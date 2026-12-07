@@ -44,6 +44,11 @@
       "../content/": "content/"
     },
     "category": "Education",
-    "shortDescription": "Bible and Socinian works study"
+    "shortDescription": "Bible and Socinian works study",
+    "macOS": {
+      "files": {
+        "Resources/Assets.car": "icons/Assets.car"
+      }
+    }
   }
 }
