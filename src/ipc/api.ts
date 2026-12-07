@@ -885,3 +885,4 @@ export function parseGuardError(error: unknown): GuardError | null {
 }
 export { readerApi } from './reader';
 export { contextApi } from './context';
+export { entityApi } from './entity';

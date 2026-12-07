@@ -6,7 +6,7 @@
 //! units around the reference), at most `MAX_HITS` per call, after checking the read throttle
 //! (`ReadKind::Excerpt`). Bible texts here are free versions only.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -14,6 +14,7 @@ use tauri::State;
 
 use crate::commands::bible::{is_protected, locate_version, version_id};
 use crate::commands::library::REF_MIN_CONFIDENCE;
+use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -497,6 +498,299 @@ pub fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64
     keywords_in(&*state.store()?, canon_from, canon_to)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Original-language words and repetition finder (Exegetical Guide, FEATURES B26)
+
+/// Maximum source words per call (Ps 119 in Hebrew has about 2,500 words with prefixes).
+pub const MAX_ORIG_WORDS: usize = 3000;
+/// Maximum repeated lemmas and phrases returned.
+pub const MAX_REPETITIONS: usize = 24;
+pub const MAX_PHRASES: usize = 12;
+/// Longest repeated phrase looked for (in words).
+const MAX_PHRASE_LEN: usize = 6;
+
+/// Is a source word a content word (noun, verb, adjective, proper name) by its morphology code?
+/// NT: Robinson codes (`N-NSM`, `V-PAI-3S`, `A-NSM`); OT: OSHB codes after the language letter,
+/// word parts separated by `/` (`HR/Ncfsa`, `Hc/Vqw3ms`) — any part that is N, V or A counts.
+pub fn is_content_word(testament: &str, morph: Option<&str>) -> bool {
+    let Some(m) = morph.map(str::trim).filter(|m| !m.is_empty()) else { return false };
+    if testament == "NT" {
+        return m.starts_with("N-") || m.starts_with("V-") || m.starts_with("A-");
+    }
+    let body = m.get(1..).unwrap_or("");
+    body.split('/').any(|part| matches!(part.as_bytes().first(), Some(b'N' | b'V' | b'A')))
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Repetition {
+    pub testament: String,
+    pub strong: i64,
+    pub count: u32,
+    /// Verses (canon IDs) the lemma occurs in, in order.
+    pub verses: Vec<i64>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Phrase {
+    pub testament: String,
+    pub strongs: Vec<i64>,
+    /// Surface forms of the first occurrence.
+    pub text: String,
+    pub count: u32,
+    /// Word IDs where each occurrence starts.
+    pub starts: Vec<i64>,
+}
+
+/// A source word reduced to what the repetition finder needs.
+#[derive(Debug, Clone)]
+pub struct RepWord {
+    pub id: i64,
+    pub canon_id: i64,
+    pub testament: String,
+    pub strong: Option<i64>,
+    pub surface: String,
+    pub content: bool,
+}
+
+/// Repeated content lemmas (at least twice), most frequent first.
+pub fn repeated_lemmas(words: &[RepWord]) -> Vec<Repetition> {
+    let mut map: HashMap<(String, i64), Repetition> = HashMap::new();
+    let mut order: Vec<(String, i64)> = Vec::new();
+    for w in words.iter().filter(|w| w.content) {
+        let Some(s) = w.strong else { continue };
+        let key = (w.testament.clone(), s);
+        let e = map.entry(key.clone()).or_insert_with(|| {
+            order.push(key.clone());
+            Repetition { testament: w.testament.clone(), strong: s, count: 0, verses: Vec::new() }
+        });
+        e.count += 1;
+        if e.verses.last() != Some(&w.canon_id) {
+            e.verses.push(w.canon_id);
+        }
+    }
+    let mut out: Vec<Repetition> = order.into_iter().filter_map(|k| map.remove(&k)).filter(|r| r.count >= 2).collect();
+    // Stable: equal counts keep the order of first appearance.
+    out.sort_by(|a, b| b.count.cmp(&a.count));
+    out.truncate(MAX_REPETITIONS);
+    out
+}
+
+/// Repeated phrases: sequences of 2..=MAX_PHRASE_LEN lemmas with at least two content words (or three
+/// words with at least one content word, like "πρὸς τὸν θεόν") that occur at least twice (non-overlapping) within one testament. A phrase contained in a longer one
+/// with the same count is dropped. Longest and most frequent first.
+pub fn repeated_phrases(words: &[RepWord]) -> Vec<Phrase> {
+    let mut found: Vec<Phrase> = Vec::new();
+    for n in (2..=MAX_PHRASE_LEN).rev() {
+        if words.len() < 2 * n {
+            continue;
+        }
+        let mut seen: HashMap<Vec<i64>, (usize, Vec<usize>)> = HashMap::new();
+        let mut order: Vec<Vec<i64>> = Vec::new();
+        for i in 0..=words.len() - n {
+            let win = &words[i..i + n];
+            if win.iter().any(|w| w.strong.is_none() || w.testament != win[0].testament) {
+                continue;
+            }
+            let content = win.iter().filter(|w| w.content).count();
+            if content < 2 && (n < 3 || content < 1) {
+                continue;
+            }
+            let key: Vec<i64> = win.iter().map(|w| w.strong.unwrap_or(0)).collect();
+            let e = seen.entry(key.clone()).or_insert_with(|| {
+                order.push(key.clone());
+                (0, Vec::new())
+            });
+            // Non-overlapping occurrences only.
+            if e.1.last().is_none_or(|&last| i >= last + n) {
+                e.0 += 1;
+                e.1.push(i);
+            }
+        }
+        for key in order {
+            let (count, starts) = &seen[&key];
+            if *count < 2 {
+                continue;
+            }
+            let contained = found.iter().any(|p| p.count as usize == *count && p.strongs.windows(n).any(|w| w == key.as_slice()));
+            if contained {
+                continue;
+            }
+            let first = starts[0];
+            found.push(Phrase {
+                testament: words[first].testament.clone(),
+                text: words[first..first + n].iter().map(|w| w.surface.as_str()).collect::<Vec<_>>().join(" "),
+                strongs: key,
+                count: *count as u32,
+                starts: starts.iter().map(|&i| words[i].id).collect(),
+            });
+        }
+    }
+    found.sort_by(|a, b| (b.strongs.len() * b.count as usize).cmp(&(a.strongs.len() * a.count as usize)).then(b.count.cmp(&a.count)));
+    found.truncate(MAX_PHRASES);
+    found
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct OriginalText {
+    /// Source words in text order (NT: Textus Receptus words, like the word study).
+    pub words: Vec<WordInfo>,
+    pub strongs: Vec<StrongBrief>,
+    /// Number of occurrences in the whole Bible per word (`T:number` → n) for the listed lemmas.
+    pub totals: Vec<(String, i64, i64)>,
+    pub truncated: bool,
+    pub repetitions: Vec<Repetition>,
+    pub phrases: Vec<Phrase>,
+}
+
+/// Original-language words of a passage with lexicon summary, plain-language morphology and the
+/// repetitions within the passage.
+pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<OriginalText> {
+    let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
+    let ids: Vec<i64> = store.with(Db::Bible, |c| {
+        let mut stmt = c.prepare_cached(
+            "SELECT id FROM src_word WHERE canon_id BETWEEN ?1 AND ?2 AND (testament = 'OT' OR text_witness LIKE '%K%')
+              ORDER BY canon_id, ordinal LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![from, to, (MAX_ORIG_WORDS + 1) as i64], |r| r.get::<_, i64>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })?;
+    let truncated = ids.len() > MAX_ORIG_WORDS;
+    let set: BTreeSet<i64> = ids.into_iter().take(MAX_ORIG_WORDS).collect();
+    let (mut words, strongs) = words_and_strongs(store, &set, &[])?;
+    words.sort_by_key(|w| (w.canon_id, w.ordinal));
+
+    let keys: BTreeSet<(String, i64)> = strongs.iter().map(|s| (s.testament.clone(), s.number)).collect();
+    let totals = store.with(Db::Studio, |c| {
+        let mut stmt = c.prepare_cached("SELECT sum(n) FROM ws_book_count WHERE testament = ?1 AND strong = ?2")?;
+        let mut out = Vec::with_capacity(keys.len());
+        for (t, n) in &keys {
+            let total: Option<i64> = stmt.query_row(params![t, n], |r| r.get(0))?;
+            out.push((t.clone(), *n, total.unwrap_or(0)));
+        }
+        Ok(out)
+    })?;
+
+    let rep: Vec<RepWord> = words
+        .iter()
+        .map(|w| RepWord {
+            id: w.id,
+            canon_id: w.canon_id,
+            testament: w.testament.clone(),
+            strong: w.strong,
+            surface: w.surface.clone(),
+            content: is_content_word(&w.testament, w.morph.as_deref()),
+        })
+        .collect();
+    let repetitions = repeated_lemmas(&rep);
+    let phrases = repeated_phrases(&rep);
+    Ok(OriginalText { words, strongs, totals, truncated, repetitions, phrases })
+}
+
+#[tauri::command]
+pub fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<OriginalText> {
+    original_text_in(&*state.store()?, canon_from, canon_to)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Outline from section headings (FEATURES L55, L56)
+
+/// Maximum headings of a book outline.
+pub const MAX_OUTLINE: usize = 600;
+/// Editions with section headings, in order of preference after the requested one (in the current
+/// packages only the BSB carries headings).
+const OUTLINE_VERSIONS: [&str; 1] = ["BSB"];
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OutlineItem {
+    pub chapter: i64,
+    pub verse: i64,
+    /// 1 = major section, 2 = subsection.
+    pub level: u8,
+    pub text: String,
+    /// First verse under the heading (canon ID).
+    pub canon_id: i64,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Outline {
+    /// Edition the headings come from (empty if none has headings for the book).
+    pub version: String,
+    pub items: Vec<OutlineItem>,
+    /// Indices of the headings whose section overlaps the passage.
+    pub current: Vec<usize>,
+}
+
+fn outline_items(c: &Connection, version: &str, book: i64) -> Result<Vec<OutlineItem>> {
+    let vid = version_id(c, version)?;
+    let mut stmt = c.prepare_cached(
+        "SELECT h.local_chapter, h.local_verse, h.kind, h.text,
+                (SELECT v.canon_id FROM verse v WHERE v.version_id = h.version_id AND v.local_book = h.local_book
+                    AND v.local_chapter = h.local_chapter AND v.local_verse >= max(h.local_verse, 1)
+                  ORDER BY v.local_verse LIMIT 1)
+           FROM verse_heading h
+          WHERE h.version_id = ?1 AND h.local_book = ?2 AND h.kind IN ('ms', 's1', 's2')
+          ORDER BY h.local_chapter, h.local_verse, h.ordinal LIMIT ?3",
+    )?;
+    let rows = stmt.query_map(params![vid, book, MAX_OUTLINE as i64], |r| {
+        let kind: String = r.get(2)?;
+        Ok(OutlineItem {
+            chapter: r.get(0)?,
+            verse: r.get(1)?,
+            level: if kind == "s2" { 2 } else { 1 },
+            text: r.get(3)?,
+            canon_id: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|i| i.canon_id > 0 && !i.text.trim().is_empty()).collect())
+}
+
+/// Indices of headings whose section [heading, next heading) overlaps `from..=to`.
+pub fn current_sections(items: &[OutlineItem], from: i64, to: i64) -> Vec<usize> {
+    let mut out = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let end = items[i + 1..].iter().find(|n| n.canon_id > item.canon_id).map(|n| n.canon_id - 1).unwrap_or(i64::MAX);
+        if item.canon_id <= to && end >= from {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// Headings outline of the passage's book in `version` (or the first edition with headings) and
+/// the sections the passage lies in.
+pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version: &str) -> Result<Outline> {
+    let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
+    let book = from / 1_000_000;
+    store.with(Db::Bible, |c| {
+        let mut tried: Vec<&str> = Vec::new();
+        for v in std::iter::once(version).chain(OUTLINE_VERSIONS) {
+            if tried.contains(&v) || is_protected(v) || locate_version(v) != Db::Bible {
+                continue;
+            }
+            tried.push(v);
+            let items = match outline_items(c, v, book) {
+                Ok(i) => i,
+                Err(_) => continue,
+            };
+            if !items.is_empty() {
+                let current = current_sections(&items, from, to);
+                return Ok(Outline { version: v.to_string(), items, current });
+            }
+        }
+        Ok(Outline { version: String::new(), items: Vec::new(), current: Vec::new() })
+    })
+}
+
+#[tauri::command]
+pub fn guide_outline(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Outline> {
+    outline_in(&*state.store()?, canon_from, canon_to, &version)
+}
+
 #[cfg(test)]
 mod excerpt_tests {
     use super::*;
@@ -621,5 +915,110 @@ mod tests {
         assert!(k.iter().any(|w| w.testament == "NT" && w.strong == 746), "{k:?}");
         assert!(k.iter().all(|w| w.total <= RARE_LIMIT));
         assert!(k.windows(2).all(|w| w[0].total <= w[1].total));
+    }
+}
+
+#[cfg(test)]
+mod repetition_tests {
+    use super::*;
+
+    fn word(id: i64, strong: i64, content: bool) -> RepWord {
+        RepWord { id, canon_id: 43001001, testament: "NT".into(), strong: Some(strong), surface: format!("w{id}"), content }
+    }
+
+    #[test]
+    fn content_words_by_morphology() {
+        assert!(is_content_word("NT", Some("N-NSM")));
+        assert!(is_content_word("NT", Some("V-IAI-3S")));
+        assert!(!is_content_word("NT", Some("T-NSM")));
+        assert!(!is_content_word("NT", Some("CONJ")));
+        assert!(is_content_word("OT", Some("HR/Ncfsa")));
+        assert!(is_content_word("OT", Some("HVqp3ms")));
+        assert!(!is_content_word("OT", Some("HTo")));
+        assert!(!is_content_word("OT", Some("HC/To")));
+        assert!(!is_content_word("OT", None));
+    }
+
+    #[test]
+    fn lemmas_and_phrases() {
+        // ἦν ὁ λόγος καὶ ἦν ὁ λόγος καὶ λόγος
+        let w = vec![
+            word(1, 1510, true),
+            word(2, 3588, false),
+            word(3, 3056, true),
+            word(4, 2532, false),
+            word(5, 1510, true),
+            word(6, 3588, false),
+            word(7, 3056, true),
+            word(8, 2532, false),
+            word(9, 3056, true),
+        ];
+        let reps = repeated_lemmas(&w);
+        assert_eq!(reps[0].strong, 3056);
+        assert_eq!(reps[0].count, 3);
+        assert_eq!(reps[1].strong, 1510);
+        assert!(reps.iter().all(|r| r.strong != 3588));
+        let ph = repeated_phrases(&w);
+        // "ἦν ὁ λόγος καὶ" twice (longest); its parts with the same count are dropped.
+        assert_eq!(ph[0].strongs, vec![1510, 3588, 3056, 2532]);
+        assert_eq!(ph[0].count, 2);
+        assert_eq!(ph[0].starts, vec![1, 5]);
+        assert!(!ph.iter().any(|p| p.strongs == vec![1510, 3588, 3056]));
+    }
+
+    #[test]
+    fn current_section_of_the_outline() {
+        let item = |canon_id: i64| OutlineItem { chapter: 1, verse: canon_id % 1000, level: 1, text: String::new(), canon_id };
+        let items = vec![item(43001001), item(43001006), item(43001014)];
+        assert_eq!(current_sections(&items, 43001001, 43001005), vec![0]);
+        assert_eq!(current_sections(&items, 43001005, 43001007), vec![0, 1]);
+        assert_eq!(current_sections(&items, 43001020, 43001020), vec![2]);
+    }
+}
+
+#[cfg(all(test, has_material))]
+mod passage_page_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn store() -> Option<ContentStore> {
+        let dir = std::env::var("SOZZINI_CONTENT_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content"));
+        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("open package"))
+    }
+
+    #[test]
+    fn john_1_1_to_5_has_original_words_outline_and_repetitions() {
+        let Some(store) = store() else { return };
+        let o = original_text_in(&store, 43001001, 43001005).unwrap();
+        assert!(!o.truncated);
+        assert!(o.words.len() > 60, "{}", o.words.len());
+        assert_eq!((o.words[1].strong, o.words[1].morph.as_deref()), (Some(746), Some("N-DSF")));
+        assert!(o.words.windows(2).all(|w| (w[0].canon_id, w[0].ordinal) < (w[1].canon_id, w[1].ordinal)));
+        assert!(o.words.iter().any(|w| w.morph_en.is_some() || w.morph_de.is_some()));
+        let logos = o.strongs.iter().find(|s| s.number == 3056).expect("λόγος");
+        assert!(logos.lemma.is_some() && logos.gloss_en.is_some());
+        assert!(o.totals.iter().any(|(t, n, total)| t == "NT" && *n == 3056 && *total > 300));
+        // λόγος (×3 in 1:1), φῶς, ζωή, σκοτία and ἦν repeat; the article never counts.
+        for s in [3056, 5457, 2222, 4653, 1510] {
+            assert!(o.repetitions.iter().any(|r| r.strong == s), "{s}: {:?}", o.repetitions);
+        }
+        assert!(o.repetitions.iter().all(|r| r.strong != 3588 && r.count >= 2));
+        assert!(o.phrases.iter().any(|p| p.strongs == vec![1510, 3588, 3056]), "{:?}", o.phrases);
+        let outline = outline_in(&store, 43001001, 43001005, "LUT1912").unwrap();
+        assert_eq!(outline.version, "BSB");
+        assert_eq!(outline.current, vec![0]);
+        assert_eq!(outline.items[0].text, "The Beginning");
+        assert_eq!(outline.items[1].canon_id, 43001006);
+    }
+
+    #[test]
+    fn hebrew_original_and_chapter_bounds() {
+        let Some(store) = store() else { return };
+        let gen = original_text_in(&store, 1001001, 1001999).unwrap();
+        assert_eq!((gen.words[0].strong, gen.words[0].morph.as_deref()), (Some(7225), Some("HR/Ncfsa")));
+        // אֱלֹהִים is repeated throughout Genesis 1.
+        assert!(gen.repetitions.iter().any(|r| r.testament == "OT" && r.strong == 430 && r.count > 20));
+        let ps = original_text_in(&store, 19119000, 19119999).unwrap();
+        assert!(ps.words.len() <= MAX_ORIG_WORDS);
     }
 }

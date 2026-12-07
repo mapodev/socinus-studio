@@ -12,6 +12,7 @@ import { useT } from '../../app/i18n';
 import { useSettings, type LinkGroup, type Passage } from '../../app/store';
 import { errorText } from '../../app/userData';
 import { openPanel, openWork } from '../../app/workspaceApi';
+import { refAttrs } from '../../app/RefHoverCard';
 import { excerptSegments } from '../guide/excerpt';
 import { noteParts } from '../reader/noteText';
 import { passageOf, refLabel } from '../work/refs';
@@ -136,7 +137,9 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
     <div className="cx-rail" aria-busy={loading}>
       <div className="cx-head">
         <div className="cx-head-text">
-          <span className="cx-verse">{label}</span>
+          <span className="cx-verse" {...(canonId != null ? refAttrs(canonId, canonId, group) : {})}>
+            {label}
+          </span>
           {view && view.passages.total > 0 && (
             <span className="cx-summary">{t('context.summary', { passages: view.passages.total, works: view.passages.works })}</span>
           )}
@@ -186,7 +189,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                       <span className="cx-note-text">
                         {noteParts(n.text, n.refsJson, n.spansJson).map((p, j) =>
                           p.ref ? (
-                            <button key={j} type="button" className="cx-ref" onClick={() => onPassage(passageOf(p.ref!.from, p.ref!.to))}>
+                            <button key={j} type="button" className="cx-ref" {...refAttrs(p.ref.from, p.ref.to, group)} onClick={() => onPassage(passageOf(p.ref!.from, p.ref!.to))}>
                               {p.text}
                             </button>
                           ) : (
@@ -236,7 +239,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                   >
                     <Scale size={15} className="cx-dossier-icon" aria-hidden="true" />
                     <span className="cx-dossier-body">
-                      <span className="cx-dossier-label">
+                      <span className="cx-dossier-label" {...refAttrs(d.canonFrom, d.canonTo, group)}>
                         {d.label} · {d.groupTitle}
                       </span>
                       <span className="cx-dossier-title">{d.title}</span>

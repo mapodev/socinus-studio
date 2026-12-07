@@ -20,6 +20,8 @@ import { CollectionsPanel } from './collections/CollectionsPanel';
 import { SlidesPanel } from './slides/SlidesPanel';
 import { WordStudyPanel } from './wordstudy/WordStudyPanel';
 import { PdfPanel } from './pdf/PdfPanel';
+import { EntityPanel } from './entity/EntityPanel';
+import { ExplorePanel } from './explore/ExplorePanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -56,6 +58,8 @@ export const PANELS: PanelDef[] = [
   { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
   { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
   { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
+  { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
+  { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

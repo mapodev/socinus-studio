@@ -13,6 +13,7 @@ pub mod today;
 pub mod wordstudy;
 pub mod pdf;
 pub mod context;
+pub mod entity;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -39,6 +40,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         guide::passage_text,
         guide::guide_cross_refs,
         guide::guide_keywords,
+        guide::guide_original,
+        guide::guide_outline,
         user::user_status, user::user_highlights_bible, user::user_highlights_work, user::user_add_highlight,
         user::user_update_highlight, user::user_delete_highlight, user::user_notes_bible, user::user_notes_work,
         user::user_get_note, user::user_add_note, user::user_update_note, user::user_delete_note,
@@ -75,5 +78,13 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         context::context_for_verse,
         context::context_passages,
         context::context_heat,
+        entity::entity_word,
+        entity::entity_work,
+        entity::entity_author,
+        entity::entity_book,
+        entity::explore_books,
+        entity::explore_intertext,
+        entity::explore_ot_nt,
+        entity::explore_pair_verses,
     ]
 }

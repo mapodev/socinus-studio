@@ -176,7 +176,7 @@ fn load_strongs(c: &Connection, keys: &BTreeSet<(String, i64)>) -> Result<Vec<St
 }
 
 /// Words and Strong summaries for word IDs plus extra numbers (own numbers of KJV/BSB).
-fn words_and_strongs(store: &ContentStore, ids: &BTreeSet<i64>, extra: &[(String, i64)]) -> Result<(Vec<WordInfo>, Vec<StrongBrief>)> {
+pub(crate) fn words_and_strongs(store: &ContentStore, ids: &BTreeSet<i64>, extra: &[(String, i64)]) -> Result<(Vec<WordInfo>, Vec<StrongBrief>)> {
     if ids.is_empty() && extra.is_empty() {
         return Ok((vec![], vec![]));
     }

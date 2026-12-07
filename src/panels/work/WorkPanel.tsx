@@ -9,32 +9,28 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Library, PanelLeft } from 'lucide-react';
-import { api, type GlossaryEntry, type PassageText, type RefSpan, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { api, type GlossaryEntry, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
+import { pinRefCard } from '../../app/RefHoverCard';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { SectionView, InlineText, type InlineHandlers } from './WorkText';
 import { TocTree, ancestorsOf } from './TocTree';
 import { RefIndex } from './RefIndex';
 import { Popover, type PopoverAnchor } from './Popover';
-import { bibleVersionForLang, passageOf, refLabel } from './refs';
+import { passageOf } from './refs';
 import '../library/texts';
 import './work.css';
 
 type Pop =
-  | { kind: 'ref'; anchor: PopoverAnchor; ref: RefSpan; text: PassageText | null; error: string | null }
   | { kind: 'footnote'; anchor: PopoverAnchor; note: WorkFootnote; number: number }
   | { kind: 'glossary'; anchor: PopoverAnchor; entry: GlossaryEntry };
-
-/** Verses shown in the reference popover (the rest is indicated by an ellipsis). */
-const POPOVER_VERSES = 8;
 
 export function WorkPanel(props: PanelProps) {
   const t = useT();
   const [group] = usePanelGroup(props);
-  const uiLang = useSettings((s) => s.uiLang);
   const fontSize = useSettings((s) => s.fontSize);
   const setPassage = useLinks((s) => s.setPassage);
   const workId = typeof props.params.workId === 'number' ? props.params.workId : null;
@@ -250,21 +246,16 @@ export function WorkPanel(props: PanelProps) {
   const workLang = toc?.work.lang ?? 'de';
   const handlers = useMemo<InlineHandlers>(
     () => ({
+      // A reference moves the link group there and pins its hover card (verse text, quick actions).
       onRef: (ref, el) => {
-        const anchor = { rect: el.getBoundingClientRect() };
         if (group) setPassage(group, passageOf(ref.canonFrom, ref.canonTo));
-        setPop({ kind: 'ref', anchor, ref, text: null, error: null });
-        api
-          .passageText([bibleVersionForLang(workLang)], ref.canonFrom, ref.canonTo)
-          .then((res) =>
-            setPop((p) => (p?.kind === 'ref' && p.ref === ref ? { ...p, text: res[0] ?? null } : p)),
-          )
-          .catch((e) => setPop((p) => (p?.kind === 'ref' && p.ref === ref ? { ...p, error: String(e) } : p)));
+        setPop(null);
+        pinRefCard(el);
       },
       onFootnote: (note, number, el) => setPop({ kind: 'footnote', anchor: { rect: el.getBoundingClientRect() }, note, number }),
       onGlossary: (entry, el) => setPop({ kind: 'glossary', anchor: { rect: el.getBoundingClientRect() }, entry }),
     }),
-    [group, setPassage, workLang],
+    [group, setPassage],
   );
   const closePop = useCallback(() => setPop(null), []);
 
@@ -352,6 +343,7 @@ export function WorkPanel(props: PanelProps) {
             onContextMenu={(e) => e.preventDefault()}
             onDragStart={(e) => e.preventDefault()}
             lang={workLang}
+            data-passage-group={group ?? undefined}
           >
             <div className="work-text" style={{ fontSize }}>
               {error && <p className="error">{error}</p>}
@@ -376,26 +368,6 @@ export function WorkPanel(props: PanelProps) {
       </div>
       {pop && (
         <Popover anchor={pop.anchor} onClose={closePop} label={pop.kind}>
-          {pop.kind === 'ref' && (
-            <div className="pop-ref">
-              <div className="pop-head">
-                <span className="pop-label">{refLabel(pop.ref.canonFrom, pop.ref.canonTo, workLang === 'de' ? 'de' : uiLang)}</span>
-                {pop.text && <span className="pop-version">{pop.text.version}</span>}
-              </div>
-              {pop.error && <p className="error">{pop.error}</p>}
-              {pop.text && (
-                <div className="pop-verses">
-                  {pop.text.verses.slice(0, POPOVER_VERSES).map((v) => (
-                    <p key={v.canonId}>
-                      <sup>{v.verse}</sup> {v.text}
-                    </p>
-                  ))}
-                  {pop.text.verses.length > POPOVER_VERSES && <p className="muted">…</p>}
-                </div>
-              )}
-              {group && <p className="pop-hint">{t('work.showInGroup', { g: group })}</p>}
-            </div>
-          )}
           {pop.kind === 'footnote' && (
             <div className="pop-note">
               <div className="pop-head">

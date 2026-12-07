@@ -1,27 +1,55 @@
 /**
- * Passage guide (PLAN §5.4) for the passage of the link group (verse or chapter): text in the main
- * versions, "What do the Socinians say?" (passages in the works from the reference index, grouped
- * by work, short excerpts only), cross references with preview, and rare original-language words.
+ * Passage page (PLAN §5.4, FEATURES 0.3: Passage + Exegetical Guide equivalent) for the passage of the
+ * link group (verse or chapter): text in the free editions, the original-language words (lemma,
+ * transliteration, gloss, plain-language morphology → word study), repetitions within the passage
+ * (B26), outline from section headings (L55, L56), rare key words, cross references, "What do the
+ * Socinians say?" (short excerpts only) and links on (book page, context rail). Every section folds;
+ * which sections are open is remembered.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { api, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BookMarked, ChevronRight, PanelRight, Waypoints } from 'lucide-react';
+import { api, entityApi, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
+import type { OriginalText, Outline } from '../../ipc/entity';
+import type { WordInfo } from '../../ipc/reader';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings, type Passage } from '../../app/store';
-import { openWork } from '../../app/workspaceApi';
+import { openEntity, openPanel, openWork } from '../../app/workspaceApi';
+import { refAttrs } from '../../app/RefHoverCard';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { WORK_LANGS } from '../library/texts';
 import { bibleVersionForLang, passageOf, passageRange, refLabel } from '../work/refs';
 import { excerptSegments, groupByWork } from './excerpt';
+import { OriginalWords } from './OriginalWords';
+import { lemmaKey, repetitionSlots, type Selection } from './original';
+import './texts';
 import './guide.css';
 
 /** Main free versions shown in the text section. */
 const MAIN_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 const PAGE = 40;
+const OPEN_KEY = 'sozzini.guide.sections';
 
 type Scope = 'verse' | 'chapter';
-type SectionKey = 'text' | 'socinians' | 'xrefs' | 'keywords';
+type SectionKey = 'text' | 'original' | 'repetitions' | 'outline' | 'socinians' | 'xrefs' | 'keywords';
+const DEFAULT_OPEN: Record<SectionKey, boolean> = {
+  text: true,
+  original: true,
+  repetitions: true,
+  outline: true,
+  socinians: true,
+  xrefs: true,
+  keywords: true,
+};
+
+function loadOpen(): Record<SectionKey, boolean> {
+  try {
+    const raw = localStorage.getItem(OPEN_KEY);
+    return raw ? { ...DEFAULT_OPEN, ...(JSON.parse(raw) as Partial<Record<SectionKey, boolean>>) } : DEFAULT_OPEN;
+  } catch {
+    return DEFAULT_OPEN;
+  }
+}
 
 function Section({ id, title, count, open, onToggle, children }: { id: SectionKey; title: string; count?: ReactNode; open: boolean; onToggle: (k: SectionKey) => void; children: ReactNode }) {
   return (
@@ -47,13 +75,17 @@ export function GuidePanel(props: PanelProps) {
   const [scope, setScope] = useState<Scope>('verse');
   const [lang, setLang] = useState<string>(uiLang === 'en' ? 'en' : 'de');
   const [indexed, setIndexed] = useState<string[]>([]);
-  const [open, setOpen] = useState<Record<SectionKey, boolean>>({ text: true, socinians: true, xrefs: true, keywords: true });
+  const [open, setOpen] = useState<Record<SectionKey, boolean>>(loadOpen);
   const [texts, setTexts] = useState<PassageText[]>([]);
   const [hits, setHits] = useState<GuideHit[]>([]);
   const [total, setTotal] = useState(0);
   const [xrefs, setXrefs] = useState<CrossRef[]>([]);
   const [keywords, setKeywords] = useState<Keyword[]>([]);
+  const [original, setOriginal] = useState<OriginalText | null>(null);
+  const [outline, setOutline] = useState<Outline | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
   const [error, setError] = useState<string | null>(null);
+  const outlineRef = useRef<HTMLOListElement>(null);
 
   const effScope: Scope = passage?.verse == null ? 'chapter' : scope;
   const range = useMemo(() => (passage ? passageRange(passage, effScope) : null), [passage, effScope]);
@@ -65,13 +97,35 @@ export function GuidePanel(props: PanelProps) {
   }, []);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify(open));
+    } catch {
+      /* storage full or unavailable: the default applies next time */
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (!range) return;
+    let alive = true;
     setError(null);
+    setSelection(null);
     const versions = effScope === 'verse' ? MAIN_VERSIONS : [bibleVersionForLang(uiLang)];
-    api.passageText(versions, from, to).then(setTexts).catch((e) => setError(String(e)));
-    api.guideCrossRefs(from, to, xrefVersion).then(setXrefs).catch(() => setXrefs([]));
-    api.guideKeywords(from, to).then(setKeywords).catch(() => setKeywords([]));
+    api.passageText(versions, from, to).then((r) => alive && setTexts(r)).catch((e) => alive && setError(String(e)));
+    api.guideCrossRefs(from, to, xrefVersion).then((r) => alive && setXrefs(r)).catch(() => alive && setXrefs([]));
+    api.guideKeywords(from, to).then((r) => alive && setKeywords(r)).catch(() => alive && setKeywords([]));
+    entityApi.original(from, to).then((r) => alive && setOriginal(r)).catch(() => alive && setOriginal(null));
+    entityApi.outline(from, to, xrefVersion).then((r) => alive && setOutline(r)).catch(() => alive && setOutline(null));
+    return () => {
+      alive = false;
+    };
   }, [range, from, to, effScope, uiLang, xrefVersion]);
+
+  // Long book outlines scroll so that the passage's section is in view.
+  useEffect(() => {
+    const ol = outlineRef.current;
+    const here = ol?.querySelector<HTMLElement>('.here');
+    if (ol && here) ol.scrollTop = Math.max(0, here.offsetTop - ol.clientHeight / 3);
+  }, [outline, open.outline]);
 
   const langIndexed = indexed.includes(lang);
   useEffect(() => {
@@ -102,6 +156,15 @@ export function GuidePanel(props: PanelProps) {
   const go = (p: Passage) => group && setPassage(group, p);
   const works = useMemo(() => groupByWork(hits), [hits]);
   const label = (a: number, b: number) => refLabel(a, b, uiLang);
+  const strongs = useMemo(() => new Map((original?.strongs ?? []).map((s) => [lemmaKey(s.testament, s.number), s])), [original]);
+  const slots = useMemo(() => repetitionSlots(original?.repetitions ?? []), [original]);
+  const studyWord = (w: WordInfo) => {
+    if (!group || w.strong == null) return;
+    setWord(group, { testament: w.testament, strong: w.strong, srcWordId: w.id, canonId: w.canonId });
+    openPanel('wordstudy', { group }, { reuse: true });
+  };
+  const gloss = (de: string | null | undefined, en: string | null | undefined) => (uiLang === 'de' ? de : null) ?? en ?? '';
+  const pick = (s: Selection) => setSelection((cur) => (JSON.stringify(cur) === JSON.stringify(s) ? null : s));
 
   if (!group || !passage) {
     return (
@@ -113,6 +176,8 @@ export function GuidePanel(props: PanelProps) {
       </div>
     );
   }
+
+  const repCount = (original?.repetitions.length ?? 0) + (original?.phrases.length ?? 0);
 
   return (
     <div className="panel guide">
@@ -137,6 +202,18 @@ export function GuidePanel(props: PanelProps) {
       <div className="gd-body">
         {error && <p className="error">{error}</p>}
 
+        <nav className="gd-links" aria-label={t('guide.links')}>
+          <button type="button" className="gd-link" onClick={() => openEntity('book', passage.book)}>
+            <BookMarked size={14} aria-hidden="true" /> {t('guide.link.book')}
+          </button>
+          <button type="button" className="gd-link" onClick={() => openPanel('context', { group }, { reuse: true })}>
+            <PanelRight size={14} aria-hidden="true" /> {t('guide.link.context')}
+          </button>
+          <button type="button" className="gd-link" onClick={() => openPanel('crossrefs', { group, canonId: from % 1000 === 0 ? from + 1 : from, version: xrefVersion }, { reuse: true })}>
+            <Waypoints size={14} aria-hidden="true" /> {t('guide.link.xrefs')}
+          </button>
+        </nav>
+
         <Section id="text" title={t('guide.text')} open={open.text} onToggle={toggle}>
           {texts.map((pt) => (
             <div key={pt.version} className="gd-version">
@@ -151,6 +228,97 @@ export function GuidePanel(props: PanelProps) {
               </p>
             </div>
           ))}
+        </Section>
+
+        <Section id="original" title={t('guide.original')} count={original?.words.length || undefined} open={open.original} onToggle={toggle}>
+          <p className="gd-hint">{t('guide.original.hint')}</p>
+          {original && <OriginalWords data={original} uiLang={uiLang} selection={selection} onWord={studyWord} />}
+        </Section>
+
+        <Section id="repetitions" title={t('guide.repetitions')} count={repCount || undefined} open={open.repetitions} onToggle={toggle}>
+          <p className="gd-hint">{t('guide.repetitions.hint')}</p>
+          {original && repCount === 0 && <p className="muted">{t('guide.repetitions.none')}</p>}
+          {original && original.repetitions.length > 0 && (
+            <>
+              <h4 className="gd-sub">{t('guide.repetitions.lemmas')}</h4>
+              <div className="gd-reps">
+                {original.repetitions.map((r) => {
+                  const key = lemmaKey(r.testament, r.strong);
+                  const s = strongs.get(key);
+                  const active = selection?.kind === 'lemma' && selection.key === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`gd-rep rep-c${slots.get(key) ?? 0}${active ? ' active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => pick({ kind: 'lemma', key })}
+                    >
+                      <span className={`gd-rep-lemma${r.testament === 'OT' ? ' hebrew' : ''}`}>{s?.lemma ?? key}</span>
+                      <span className="gd-rep-gloss">{gloss(s?.glossDe, s?.glossEn)}</span>
+                      <span className="gd-rep-count">{t('guide.repetitions.count', { n: r.count })}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {original && original.phrases.length > 0 && (
+            <>
+              <h4 className="gd-sub">{t('guide.repetitions.phrases')}</h4>
+              <div className="gd-phrases">
+                {original.phrases.map((p, i) => {
+                  const active = selection?.kind === 'phrase' && selection.index === i;
+                  return (
+                    <button key={i} type="button" className={`gd-phrase${active ? ' active' : ''}`} aria-pressed={active} onClick={() => pick({ kind: 'phrase', index: i })}>
+                      <span className={`gd-phrase-text${p.testament === 'OT' ? ' hebrew' : ''}`} dir={p.testament === 'OT' ? 'rtl' : 'ltr'}>
+                        {p.text}
+                      </span>
+                      <span className="gd-rep-gloss">
+                        {p.strongs
+                          .map((n) => gloss(strongs.get(lemmaKey(p.testament, n))?.glossDe, strongs.get(lemmaKey(p.testament, n))?.glossEn))
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                      <span className="gd-rep-count">{t('guide.repetitions.count', { n: p.count })}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {selection && (
+            <button type="button" className="gd-btn gd-clear" onClick={() => setSelection(null)}>
+              {t('guide.repetitions.clear')}
+            </button>
+          )}
+        </Section>
+
+        <Section id="outline" title={t('guide.outline')} open={open.outline} onToggle={toggle}>
+          {outline && outline.items.length === 0 && <p className="muted">{t('guide.outline.none')}</p>}
+          {outline && outline.items.length > 0 && (
+            <>
+              <p className="gd-hint">{t('guide.outline.hint', { version: outline.version })}</p>
+              <ol className="gd-outline" ref={outlineRef}>
+                {outline.items.map((it, i) => {
+                  const here = outline.current.includes(i);
+                  return (
+                    <li key={i} className={`gd-ol-item level-${it.level}${here ? ' here' : ''}`}>
+                      <button type="button" onClick={() => go(passageOf(it.canonId, it.canonId))} {...refAttrs(it.canonId, it.canonId, group)}>
+                        <span className="gd-ol-ref">
+                          {it.chapter}
+                          {uiLang === 'de' ? ',' : ':'}
+                          {Math.max(1, it.verse)}
+                        </span>
+                        <span className="gd-ol-text">{it.text}</span>
+                        {here && <span className="gd-ol-here">{t('guide.outline.here')}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
         </Section>
 
         <Section
@@ -185,14 +353,22 @@ export function GuidePanel(props: PanelProps) {
           {works.map((w) => (
             <div key={w.workId} className="gd-work">
               <div className="gd-work-head">
-                <span className="gd-work-title">{w.title}</span>
-                {w.author && <span className="gd-work-author">{w.author}</span>}
+                <button type="button" className="gd-work-title" onClick={() => openEntity('work', w.workId)}>
+                  {w.title}
+                </button>
+                {w.author && (
+                  <button type="button" className="gd-work-author" onClick={() => openEntity('author', w.author!)}>
+                    {w.author}
+                  </button>
+                )}
               </div>
               {w.hits.map((h) => (
                 <button key={h.refId} type="button" className="gd-hit" onClick={() => openWork(h.workId, h.blockId)}>
                   <span className="gd-hit-meta">
                     <span className={`gd-tier ${h.tier}`}>{t(`guide.tier.${h.tier}`)}</span>
-                    <span className="gd-raw">{h.raw}</span>
+                    <span className="gd-raw" {...refAttrs(h.canonFrom, h.canonTo, group)}>
+                      {h.raw}
+                    </span>
                     {h.inFootnote && <span className="gd-fn">{t('guide.footnote')}</span>}
                     <span className="gd-sect">{h.sectionTitle}</span>
                   </span>
@@ -218,7 +394,9 @@ export function GuidePanel(props: PanelProps) {
           {xrefs.map((x) => (
             <button key={`${x.targetFrom}-${x.targetTo}`} type="button" className="gd-xref" onClick={() => go(passageOf(x.targetFrom, x.targetTo))}>
               <span className="gd-xref-head">
-                <span className="gd-xref-ref">{label(x.targetFrom, x.targetTo)}</span>
+                <span className="gd-xref-ref" {...refAttrs(x.targetFrom, x.targetTo, group)}>
+                  {label(x.targetFrom, x.targetTo)}
+                </span>
                 {effScope === 'chapter' && <span className="gd-xref-src">{label(x.sourceCanon, x.sourceCanon)}</span>}
               </span>
               <span className="gd-xref-text">{x.preview}</span>
@@ -230,21 +408,23 @@ export function GuidePanel(props: PanelProps) {
           <p className="gd-hint">{t('guide.keywords.hint')}</p>
           {keywords.length === 0 && <p className="muted">{t('guide.keywords.none')}</p>}
           <div className="gd-kws">
-            {keywords.map((k) => (
-              <button
-                key={`${k.testament}${k.strong}`}
-                type="button"
-                className="gd-kw"
-                onClick={() => setWord(group, { testament: k.testament, strong: k.strong, canonId: from })}
-              >
-                <span className={`gd-lemma ${k.testament === 'OT' ? 'hebrew' : ''}`}>{k.lemma ?? `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`}</span>
-                <span className="gd-gloss">{(uiLang === 'de' ? k.glossDe : null) ?? k.glossEn ?? ''}</span>
-                <span className="gd-kw-meta">
-                  {k.testament === 'OT' ? 'H' : 'G'}
-                  {k.strong} · {t('guide.occurrences', { n: k.total })}
-                </span>
-              </button>
-            ))}
+            {keywords.map((k) => {
+              const id = `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`;
+              return (
+                <div key={id} className="gd-kw">
+                  <button type="button" className="gd-kw-main" onClick={() => setWord(group, { testament: k.testament, strong: k.strong, canonId: from })}>
+                    <span className={`gd-lemma ${k.testament === 'OT' ? 'hebrew' : ''}`}>{k.lemma ?? id}</span>
+                    <span className="gd-gloss">{gloss(k.glossDe, k.glossEn)}</span>
+                    <span className="gd-kw-meta">
+                      {id} · {t('guide.occurrences', { n: k.total })}
+                    </span>
+                  </button>
+                  <button type="button" className="gd-kw-page" onClick={() => openEntity('word', id)} title={t('guide.link.word')} aria-label={t('guide.link.word')}>
+                    <BookMarked size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </Section>
       </div>

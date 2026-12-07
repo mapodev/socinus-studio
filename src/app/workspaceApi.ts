@@ -48,3 +48,11 @@ export function openWork(workId: number, blockId?: number): void {
   recordWork(workId, blockId ?? null);
   openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
 }
+
+/** Kinds of entity pages (FEATURES L48): word `G3056`/`H430`, author name, work id, Bible book 1–66. */
+export type EntityKind = 'word' | 'author' | 'work' | 'book';
+
+/** Opens an entity page (panel `entity`, an existing one is reused and keeps its back history). */
+export function openEntity(kind: EntityKind, id: string | number): void {
+  openPanel('entity', { kind, id: String(id), nav: Date.now() }, { reuse: true });
+}

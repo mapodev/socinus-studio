@@ -1,0 +1,73 @@
+/* Visual set (L72). Pure SVG, calm palette, colours only via --c-*. */
+.ex-tabs { display: flex; gap: 2px; background: var(--c-surface); border-radius: 7px; padding: 2px; }
+.ex-tab {
+  border: none; background: transparent; border-radius: 5px; padding: 3px 12px; cursor: pointer;
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.ex-tab.active { background: var(--c-background); color: var(--c-text); box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 12%, transparent); }
+.ex-body { flex: 1; overflow: auto; }
+.ex-pane { padding: 16px 22px 60px; }
+.ex-hint { margin: 0 0 12px; font-size: 13px; color: var(--c-text-secondary); max-width: 70ch; }
+.ex-muted { font-size: 12.5px; color: var(--c-text-secondary); }
+.ex-h3 { margin: 18px 0 8px; font-family: var(--font-display); font-size: 15px; font-weight: 650; }
+.ex-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.ex-control { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--c-text-secondary); }
+.ex-control select {
+  font: inherit; color: var(--c-text); background: var(--c-background); border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 8px;
+}
+.ex-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--c-surface); border-radius: 7px; padding: 2px; }
+.ex-seg button {
+  border: none; background: transparent; border-radius: 5px; padding: 3px 10px; cursor: pointer;
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.ex-seg button.active { background: var(--c-background); color: var(--c-text); box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 12%, transparent); }
+.ex-pane svg { display: block; overflow: visible; }
+
+/* Books explorer: five calm hues per testament, one per book group. */
+.ex-row-label { font-family: var(--font-small); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: var(--c-text-secondary); }
+.ex-dot { cursor: pointer; outline: none; }
+.ex-dot circle { fill: color-mix(in srgb, var(--hue) 55%, var(--c-background)); stroke: var(--hue); stroke-width: 1; transition: fill 120ms ease; }
+.ex-dot:hover circle, .ex-dot:focus-visible circle { fill: var(--hue); }
+.ex-dot:focus-visible circle { stroke: var(--c-text); stroke-width: 2; }
+.ex-dot-label { font-family: var(--font-small); font-size: 10.5px; fill: var(--c-text-secondary); }
+.ex-dot.g0 { --hue: var(--c-mark-line-blue); }
+.ex-dot.g1 { --hue: var(--c-mark-line-green); }
+.ex-dot.g2 { --hue: var(--c-mark-line-violet); }
+.ex-dot.g3 { --hue: var(--c-mark-line-yellow); }
+.ex-dot.g4 { --hue: var(--c-mark-line-teal); }
+
+/* Works × books heat map */
+.ex-matrix [role='button'] { cursor: pointer; outline: none; }
+.ex-col-hit, .ex-row-hit { fill: transparent; }
+.ex-col-bar { fill: color-mix(in srgb, var(--c-accent) 45%, var(--c-background)); }
+.ex-col.nt .ex-col-bar { fill: color-mix(in srgb, var(--c-reference) 45%, var(--c-background)); }
+.ex-col:hover .ex-col-bar, .ex-col:focus-visible .ex-col-bar { fill: var(--c-text); }
+.ex-split { stroke: var(--c-separator); stroke-width: 1; }
+.ex-row-title { font-family: var(--font-small); font-size: 11px; fill: var(--c-text); }
+.ex-row-head:hover .ex-row-title, .ex-row-head:focus-visible .ex-row-title { fill: var(--c-accent); text-decoration: underline; }
+.ex-row:hover .ex-row-hit { fill: var(--c-surface); }
+.ex-cell:hover, .ex-cell:focus-visible { stroke: var(--c-text); stroke-width: 1.2; }
+
+/* OT ↔ NT arcs */
+.ex-arc { fill: none; stroke: var(--c-accent); stroke-opacity: 0.22; cursor: pointer; outline: none; transition: stroke-opacity 120ms ease; }
+.ex-arc:hover, .ex-arc:focus-visible, .ex-arc.on { stroke: var(--c-reference); stroke-opacity: 0.9; }
+.ex-arcs.focusing .ex-arc:not(.on):not(:hover) { stroke-opacity: 0.07; }
+.ex-baseline { stroke: var(--c-separator); }
+.ex-axis-book { cursor: pointer; outline: none; }
+.ex-axis-book circle { fill: var(--c-accent); }
+.ex-axis-book.nt circle { fill: var(--c-reference); }
+.ex-axis-book text { font-family: var(--font-small); font-size: 9.5px; fill: var(--c-text-secondary); }
+.ex-axis-book:hover text, .ex-axis-book.on text, .ex-axis-book:focus-visible text { fill: var(--c-text); font-weight: 600; }
+.ex-pairs { margin-top: 4px; }
+.ex-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-chip {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 11px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--c-separator); background: var(--c-background); color: var(--c-text); font-size: 12.5px;
+}
+.ex-chip:hover { border-color: var(--c-accent); }
+.ex-chip-n { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.ex-links { list-style: none; margin: 6px 0 0; padding: 0; columns: 2 220px; column-gap: 20px; }
+.ex-links li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; break-inside: avoid; }
+.ex-ref { border: none; background: none; padding: 1px 4px; border-radius: 4px; cursor: pointer; color: var(--c-reference); font-family: var(--font-small); font-size: 12.5px; }
+.ex-ref:hover { background: color-mix(in srgb, var(--c-reference) 10%, transparent); }
+.ex-arrow { color: var(--c-text-secondary); font-size: 11px; }

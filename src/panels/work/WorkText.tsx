@@ -2,6 +2,7 @@
 import { Fragment, memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { GlossaryEntry, Mark, RefSpan, WorkBlock, WorkFootnote, WorkSection } from '../../ipc/api';
 import { buildRuns, countFootnotes } from './inline';
+import { refAttrs } from '../../app/RefHoverCard';
 
 export interface InlineHandlers {
   onRef: (ref: RefSpan, el: HTMLElement) => void;
@@ -69,7 +70,7 @@ export function InlineText({ text, marks, refs, firstFootnote = 1, notes, glossa
         if (run.ref) {
           const ref = run.ref;
           node = (
-            <span className="bref" {...activate((el) => handlers.onRef(ref, el))}>
+            <span className="bref" {...refAttrs(ref.canonFrom, ref.canonTo)} {...activate((el) => handlers.onRef(ref, el))}>
               {node}
             </span>
           );
