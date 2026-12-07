@@ -28,6 +28,15 @@ impl AppState {
     }
 }
 
+fn show_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main") {
+        if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -62,9 +71,51 @@ pub fn run() {
                 },
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
             }
+            // Fallback: never leave the window hidden, even if the page load event is missed.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                show_main(&handle);
+            });
             Ok(())
+        })
+        // The main window starts hidden and is shown once the page has loaded. A window that is
+        // created visible but not yet frontmost can be treated as occluded by macOS, and WebKit
+        // then suspends painting until the user interacts with it. Showing it explicitly also
+        // avoids a blank flash on start.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished && webview.label() == "main" {
+                show_main(webview.app_handle());
+            }
         })
         .invoke_handler(commands::handler())
         .run(tauri::generate_context!())
         .expect("Sozzini Studio konnte nicht starten");
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    fn main_window(config: &str) -> Value {
+        let config: Value = serde_json::from_str(config).unwrap();
+        config["app"]["windows"][0].clone()
+    }
+
+    /// Edge-to-edge window: macOS overlays its traffic lights on our top bar; Windows and Linux run
+    /// undecorated (own controls). The platform files replace the window list, so geometry must match.
+    #[test]
+    fn main_window_has_custom_chrome_on_every_platform() {
+        let mac = main_window(include_str!("../tauri.conf.json"));
+        assert_eq!(mac["label"], "main");
+        assert_eq!(mac["titleBarStyle"], "Overlay");
+        assert_eq!(mac["hiddenTitle"], true);
+        for other in [include_str!("../tauri.windows.conf.json"), include_str!("../tauri.linux.conf.json")] {
+            let win = main_window(other);
+            assert_eq!(win["decorations"], false);
+            for key in ["label", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
+                assert_eq!(win[key], mac[key], "{key} differs from tauri.conf.json");
+            }
+        }
+    }
 }

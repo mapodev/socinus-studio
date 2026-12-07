@@ -38,7 +38,13 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   padding: 0 14px;
   background: var(--c-background);
   border-bottom: 1px solid var(--c-separator);
+  cursor: default;
 }
+/* Edge-to-edge window: the bar is the title bar. macOS keeps room for the traffic lights
+   (trafficLightPosition in tauri.conf.json), except in fullscreen where they are hidden. */
+.topbar.platform-macos { padding-left: 96px; }
+.topbar.platform-macos.is-fullscreen { padding-left: 14px; }
+.topbar.platform-windows, .topbar.platform-linux { padding-right: 0; }
 .brand { display: flex; align-items: center; gap: 10px; border: none; background: transparent; padding: 4px 6px; margin-left: -6px; border-radius: 7px; cursor: pointer; justify-self: start; }
 .brand:hover { background: var(--c-surface); }
 .brand-band { width: 6px; height: 22px; background: var(--c-reference); border-radius: 1px; }
@@ -56,15 +62,29 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   border: none; border-radius: 6px; background: transparent; cursor: pointer; color: var(--c-text-secondary);
 }
 .icon-btn:hover { background: var(--c-surface); color: var(--c-text); }
+/* Window controls (Windows, Linux): full bar height, flush with the right edge. */
+.window-controls { display: flex; align-self: stretch; margin-left: 6px; }
+.topbar-actions:has(.window-controls) { align-self: stretch; }
+.window-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 100%;
+  border: none; border-radius: 0; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary);
+  transition: background-color 80ms ease-out, color 80ms ease-out;
+}
+.window-btn:hover { background: var(--c-surface); color: var(--c-text); }
+.window-btn:active { background: color-mix(in srgb, var(--c-text) 10%, var(--c-surface)); }
+.window-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -3px; }
+.window-btn-close:hover { background: var(--c-danger); color: var(--c-on-accent); }
+.window-btn-close:active { background: color-mix(in srgb, var(--c-danger) 82%, var(--c-text)); color: var(--c-on-accent); }
 
 .workspace { flex: 1; min-height: 0; }
 .sozzini-dock {
   --dv-group-view-background-color: var(--c-background);
-  --dv-tabs-and-actions-container-background-color: var(--c-grouped-background);
+  /* Tab strips continue the top bar: same surface, hairline below, active tab by color and underline. */
+  --dv-tabs-and-actions-container-background-color: var(--c-background);
   --dv-activegroup-visiblepanel-tab-background-color: var(--c-background);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--c-grouped-background);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--c-background);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--c-background);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--c-grouped-background);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--c-background);
   --dv-activegroup-visiblepanel-tab-color: var(--c-text);
   --dv-activegroup-hiddenpanel-tab-color: var(--c-text-secondary);
   --dv-inactivegroup-visiblepanel-tab-color: var(--c-text-secondary);
@@ -82,6 +102,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   font-family: var(--font-small);
 }
 .sozzini-dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--c-accent); }
+.sozzini-dock .dv-tabs-and-actions-container { box-shadow: inset 0 -1px 0 var(--c-separator); }
 
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }
 .panel-header {

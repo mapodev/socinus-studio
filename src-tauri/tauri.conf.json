@@ -12,12 +12,17 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "visible": false,
         "title": "Socinus Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 26 }
       }
     ],
     "security": {

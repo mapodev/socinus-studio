@@ -10,6 +10,8 @@ import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
 import { SettingsDialog } from './SettingsDialog';
 import { HintStrip } from './HintStrip';
+import { WindowControls, useWindowState } from './WindowControls';
+import { PLATFORM } from './platform';
 import { useSettings } from './store';
 import { useT } from './i18n';
 import { useUi } from './ui';
@@ -35,6 +37,7 @@ export function App() {
   const redLetters = useSettings((s) => s.redLetters);
   const paragraphs = useSettings((s) => s.paragraphs);
   const openPalette = useUi((s) => s.openPalette);
+  const { maximized, fullscreen } = useWindowState();
 
   useEffect(() => applyTheme(scheme), [scheme]);
   useEffect(() => {
@@ -84,7 +87,8 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
+      {/* The whole bar drags the window ("deep"); its buttons stay clickable. Double-click zooms. */}
+      <header className={`topbar platform-${PLATFORM}${fullscreen ? ' is-fullscreen' : ''}`} data-tauri-drag-region="deep">
         <button type="button" className="brand" onClick={() => openPanel('home', {}, { reuse: true })} title={t('action.home')}>
           <span className="brand-band" aria-hidden />
           <span className="brand-name">{t('app.name')}</span>
@@ -98,6 +102,7 @@ export function App() {
           <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
             <Settings2 size={16} />
           </button>
+          {PLATFORM !== 'macos' && <WindowControls maximized={maximized} />}
         </div>
       </header>
       <HintStrip />
