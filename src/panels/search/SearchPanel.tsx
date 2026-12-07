@@ -373,7 +373,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       {page.hits.length === 0 && !loading && !error && (strongTarget || (textMode && parsed.error == null && debounced.trim())) && <p className="muted search-empty">{t('search.none')}</p>}
       <VirtualList
         count={page.hits.length}
-        rowHeight={62}
+        rowHeight={66}
         resetKey={fetchPage}
         onNearEnd={loadMore}
         render={(i) => {

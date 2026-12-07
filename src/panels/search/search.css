@@ -68,10 +68,10 @@
   border: none; border-bottom: 1px solid var(--c-separator); background: transparent; color: var(--c-text); cursor: pointer; font: inherit; overflow: hidden;
 }
 .search-hit:hover { background: var(--c-surface); }
-.search-hit .ref { font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hit .ref { line-height: 1.4; flex: none; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-hit .txt {
   font-family: var(--font-text); font-size: 14px; line-height: 1.4;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .search-hit mark { background: var(--c-highlight); color: var(--c-on-highlight); border-radius: 2px; padding: 0 1px; }
 .search-work-head {
