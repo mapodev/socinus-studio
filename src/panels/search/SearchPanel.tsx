@@ -26,7 +26,7 @@ import type { PanelProps } from '../registry';
 import { parseQuery, parseStrong } from './query';
 import { clearHistory, loadHistory, pushHistory } from './history';
 import { BookChart } from './BookChart';
-import { VirtualList } from './VirtualList';
+import { VirtualList } from '../../app/virtual/VirtualList';
 import { LangBadge } from '../lexicon/LangBadge';
 import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';

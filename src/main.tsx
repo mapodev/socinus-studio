@@ -9,6 +9,10 @@ import { useSettings } from './app/store';
 import { applyTheme, resolveScheme } from './theme/theme';
 import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';
+import { markStartup } from './ipc/perf';
+
+markStartup('page-start', false, performance.timeOrigin);
+markStartup('js-start');
 
 // Before the first paint: the saved theme and zoom, so the window never flashes the wrong colours.
 const saved = useSettings.getState();

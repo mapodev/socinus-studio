@@ -125,6 +125,7 @@ export function ErrataDialog({ workId, blockId, onClose, onMessage }: Props) {
   const chars = ctx ? [...ctx.context] : [];
 
   return (
+    // a11y-ignore: backdrop click closes; Esc does the same by keyboard
     <div className="errata-backdrop" onMouseDown={onClose}>
       <div className="errata-dialog" role="dialog" aria-modal="true" aria-label={t('errata.title')} onMouseDown={(e) => e.stopPropagation()}>
         <header className="errata-head">

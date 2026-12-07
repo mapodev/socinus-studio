@@ -1,7 +1,34 @@
-/** Table of contents of a work as a collapsible tree; the current section is highlighted. */
+/**
+ * Table of contents of a work as a collapsible tree; the current section is highlighted. The open
+ * part of the tree is flattened into rows and virtualised (works can have hundreds of sections).
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { TocEntry } from '../../ipc/api';
+import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
+
+export interface TocRow {
+  entry: TocEntry;
+  depth: number;
+  hasKids: boolean;
+  /** 1-based position among its siblings and their number (for `aria-posinset`/`aria-setsize`). */
+  pos: number;
+  size: number;
+}
+
+/** Rows of the tree as shown: every root, and the children of every open entry, depth first. */
+export function visibleRows(roots: readonly TocEntry[], children: ReadonlyMap<number, readonly TocEntry[]>, open: ReadonlySet<number>): TocRow[] {
+  const out: TocRow[] = [];
+  const walk = (items: readonly TocEntry[], depth: number) => {
+    items.forEach((entry, i) => {
+      const kids = children.get(entry.id);
+      out.push({ entry, depth, hasKids: !!kids, pos: i + 1, size: items.length });
+      if (kids && open.has(entry.id)) walk(kids, depth + 1);
+    });
+  };
+  walk(roots, 0);
+  return out;
+}
 
 export function ancestorsOf(id: number, byId: Map<number, TocEntry>): TocEntry[] {
   const chain: TocEntry[] = [];
@@ -29,7 +56,8 @@ export function TocTree({ sections, current, onOpen }: { sections: TocEntry[]; c
   }, [sections]);
 
   const [open, setOpen] = useState<Set<number>>(new Set());
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<MeasuredListHandle>(null);
+  const rows = useMemo(() => visibleRows(roots, children, open), [roots, children, open]);
 
   useEffect(() => {
     if (current == null) return;
@@ -38,7 +66,10 @@ export function TocTree({ sections, current, onOpen }: { sections: TocEntry[]; c
   }, [current, byId]);
 
   useEffect(() => {
-    listRef.current?.querySelector('.toc-row.current')?.scrollIntoView({ block: 'nearest' });
+    const i = rows.findIndex((r) => r.entry.id === current);
+    if (i >= 0) listRef.current?.scrollToIndex(i, 'nearest');
+    // Only when the current section (or the open branches) change, not on every new rows array.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, open]);
 
   const toggle = (id: number) =>
@@ -49,14 +80,30 @@ export function TocTree({ sections, current, onOpen }: { sections: TocEntry[]; c
       return next;
     });
 
-  const render = (items: TocEntry[], depth: number) =>
-    items.map((s) => {
-      const kids = children.get(s.id);
-      const isOpen = open.has(s.id);
-      return (
-        <div key={s.id} role="treeitem" aria-expanded={kids ? isOpen : undefined} aria-selected={s.id === current}>
-          <div className={`toc-row${s.id === current ? ' current' : ''}`} style={{ paddingLeft: 6 + depth * 14 }}>
-            {kids ? (
+  return (
+    <MeasuredList
+      className="toc"
+      role="tree"
+      scroll="parent"
+      handle={listRef}
+      count={rows.length}
+      estimate={30}
+      itemKey={(i) => rows[i]!.entry.id}
+      render={(i) => {
+        const { entry: s, depth, hasKids, pos, size } = rows[i]!;
+        const isOpen = open.has(s.id);
+        return (
+          <div
+            role="treeitem"
+            aria-level={depth + 1}
+            aria-posinset={pos}
+            aria-setsize={size}
+            aria-expanded={hasKids ? isOpen : undefined}
+            aria-selected={s.id === current}
+            className={`toc-row${s.id === current ? ' current' : ''}`}
+            style={{ paddingLeft: 6 + depth * 14 }}
+          >
+            {hasKids ? (
               <button type="button" className={`toc-twisty${isOpen ? ' open' : ''}`} onClick={() => toggle(s.id)} aria-label={s.title}>
                 <ChevronRight size={14} />
               </button>
@@ -67,14 +114,8 @@ export function TocTree({ sections, current, onOpen }: { sections: TocEntry[]; c
               {s.title || '—'}
             </button>
           </div>
-          {kids && isOpen && <div role="group">{render(kids, depth + 1)}</div>}
-        </div>
-      );
-    });
-
-  return (
-    <div className="toc" role="tree" ref={listRef}>
-      {render(roots, 0)}
-    </div>
+        );
+      }}
+    />
   );
 }

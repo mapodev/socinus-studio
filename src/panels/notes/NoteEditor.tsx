@@ -2,7 +2,7 @@
  * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
  * links and embedded passages. Saves automatically (debounced) through `userApi`.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
@@ -19,8 +19,8 @@ import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
+import { createAutosave, flushOnHide } from '../../app/autosave';
 
-const SAVE_DELAY_MS = 700;
 
 function splitTags(s: string): string[] {
   return s
@@ -40,8 +40,10 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const groupRef = useRef(group);
   groupRef.current = group;
-  const timer = useRef<number | null>(null);
-  const pending = useRef<(() => Promise<void>) | null>(null);
+  // Autosave (≤ 1 s of typing at risk, FEATURES 0.7): `saveRef` holds the save of the latest edit.
+  const saveRef = useRef<() => Promise<void>>(async () => undefined);
+  const autosave = useMemo(() => createAutosave(() => saveRef.current()), []);
+  useEffect(() => flushOnHide(autosave), [autosave]);
 
   const editor = useEditor({
     extensions: [
@@ -66,20 +68,14 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
     onUpdate: () => scheduleRef.current(),
   });
 
-  const flush = async () => {
-    if (timer.current != null) window.clearTimeout(timer.current);
-    timer.current = null;
-    const run = pending.current;
-    pending.current = null;
-    if (run) await run();
-  };
+  const flush = () => autosave.flush();
 
   function schedule() {
     if (!editorReady.current) return;
     const ed = editorRef.current;
     if (!ed) return;
     setStatus('saving');
-    pending.current = async () => {
+    saveRef.current = async () => {
       try {
         const doc = ed.getJSON() as DocJson;
         if (autoTitle.current) {
@@ -97,8 +93,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         setError(errorText(e, t));
       }
     };
-    if (timer.current != null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+    autosave.touch();
   }
 
   // The editor keeps its first callbacks; route updates to the current render (current `id`).
@@ -157,7 +152,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   });
 
   const remove = async () => {
-    pending.current = null;
+    autosave.cancel();
     try {
       await userApi.deleteDocument(id);
       onDeleted();

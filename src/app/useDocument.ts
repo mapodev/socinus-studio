@@ -3,12 +3,11 @@
  * into local state at once and are written after a short pause; `flush` writes pending edits
  * (before export, before switching documents).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { userApi } from '../ipc/api';
 import { errorText } from './userData';
 import { useT } from './i18n';
-
-const SAVE_DELAY_MS = 700;
+import { createAutosave, flushOnHide } from './autosave';
 
 export interface TypedDocument<T> {
   title: string;
@@ -29,15 +28,14 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
   const [status, setStatus] = useState<TypedDocument<T>['status']>('idle');
   const [error, setError] = useState<string | null>(null);
   const current = useRef<{ id: number | null; title: string; doc: T | null; tags: string[] }>({ id, title: '', doc: null, tags: [] });
-  const timer = useRef<number | null>(null);
-  const dirty = useRef(false);
+  // Autosave (≤ 1 s of typing at risk, FEATURES 0.7).
+  const save = useRef<() => Promise<void>>(async () => undefined);
+  const autosave = useMemo(() => createAutosave(() => save.current()), []);
+  useEffect(() => flushOnHide(autosave), [autosave]);
+  const flush = useCallback(() => autosave.flush(), [autosave]);
 
-  const flush = useCallback(async () => {
-    if (timer.current != null) window.clearTimeout(timer.current);
-    timer.current = null;
-    if (!dirty.current) return;
-    dirty.current = false;
-    const c = current.current;
+  /** Writes the state `c` (taken when the edit was made, so a document switch cannot redirect it). */
+  const write = async (c: typeof current.current) => {
     if (c.id == null || !c.doc) return;
     try {
       await userApi.updateDocument(c.id, c.title.trim() || t('notes.untitled'), c.doc, c.tags);
@@ -47,14 +45,15 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
       setStatus('error');
       setError(errorText(e, t));
     }
-  }, [t]);
+  };
 
   const schedule = useCallback(() => {
-    dirty.current = true;
+    const c = current.current;
+    save.current = () => write(c);
     setStatus('saving');
-    if (timer.current != null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
-  }, [flush]);
+    autosave.touch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autosave]);
 
   useEffect(() => {
     current.current = { id, title: '', doc: null, tags: [] };

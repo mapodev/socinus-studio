@@ -41,13 +41,14 @@
 .collection-add form input { flex: 1; min-width: 0; }
 .collection-error { margin: 4px 0; }
 .collection-empty { margin-top: 16px; }
-.collection-items { list-style: none; margin: 8px 0 0; padding: 0; counter-reset: entry; }
+.collection-items { list-style: none; margin: 8px 0 0; padding: 0; }
 .collection-entry {
   display: flex; gap: 8px; align-items: flex-start; padding: 8px 4px 8px 0; border-bottom: 1px solid var(--c-separator);
-  counter-increment: entry; cursor: grab;
+  cursor: grab;
 }
 .collection-entry::before {
-  content: counter(entry); width: 22px; flex: none; text-align: right; padding-top: 3px;
+  /* Number from `data-n`: the list is virtualised, so a CSS counter would restart at the first rendered row. */
+  content: attr(data-n); width: 22px; flex: none; text-align: right; padding-top: 3px;
   font-family: var(--font-small); font-size: 11px; color: var(--c-verse-number);
 }
 .collection-entry.dragging { opacity: 0.45; }

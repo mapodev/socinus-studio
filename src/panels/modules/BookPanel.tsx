@@ -13,6 +13,7 @@ import { modulesApi, parseRich, type BookSection, type EntryHit, type ModuleInfo
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { RichText } from './RichText';
+import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { opensWithTitle } from './rich';
 import { useModuleImport } from './importStore';
 import { useModuleError } from './ModulesPanel';
@@ -154,16 +155,26 @@ export function BookPanel(props: PanelProps) {
                 ))
               )
             ) : (
-              toc.map((e, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className={`mb-toc-item l${Math.min(3, e.level)}${section?.id === e.sectionId && !e.anchor ? ' on' : ''}`}
-                  onClick={() => (section?.id === e.sectionId && e.anchor ? setPendingAnchor(e.anchor) : show(e.sectionId, e.anchor))}
-                >
-                  {e.title}
-                </button>
-              ))
+              <MeasuredList
+                className="mb-toc"
+                scroll="parent"
+                count={toc.length}
+                estimate={30}
+                resetKey={moduleId}
+                itemKey={(i) => i}
+                render={(i) => {
+                  const e = toc[i]!;
+                  return (
+                    <button
+                      type="button"
+                      className={`mb-toc-item l${Math.min(3, e.level)}${section?.id === e.sectionId && !e.anchor ? ' on' : ''}`}
+                      onClick={() => (section?.id === e.sectionId && e.anchor ? setPendingAnchor(e.anchor) : show(e.sectionId, e.anchor))}
+                    >
+                      {e.title}
+                    </button>
+                  );
+                }}
+              />
             )}
           </nav>
           <div className="mb-main" ref={main}>

@@ -1,17 +1,21 @@
-/** Virtualisierte Liste mit fester Zeilenhöhe; meldet, wenn das Ende nahe ist (für Nachladen). */
+/** Virtualised list with a fixed row height; reports when the end is near (for loading more pages). */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { fixedWindow } from './windowing';
 
 interface Props {
   count: number;
   rowHeight: number;
   render: (index: number) => ReactNode;
   onNearEnd?: () => void;
+  /** Changing it scrolls back to the top (new query). */
   resetKey?: unknown;
+  /** Class of the scroll container (default `vlist`, styled by the owning panel). */
+  className?: string;
 }
 
 const OVERSCAN = 6;
 
-export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey }: Props) {
+export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey, className = 'vlist' }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(400);
@@ -30,8 +34,7 @@ export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey }: P
     setTop(0);
   }, [resetKey]);
 
-  const first = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
-  const last = Math.min(count, Math.ceil((top + height) / rowHeight) + OVERSCAN);
+  const { first, last } = fixedWindow(count, rowHeight, top, height, OVERSCAN);
   const nearEnd = count > 0 && last >= count - 3;
   useEffect(() => {
     if (nearEnd) onNearEnd?.();
@@ -46,7 +49,7 @@ export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey }: P
     );
   }
   return (
-    <div ref={box} className="vlist" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+    <div ref={box} className={className} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
       <div style={{ height: count * rowHeight, position: 'relative' }}>{rows}</div>
     </div>
   );

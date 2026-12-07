@@ -14,8 +14,9 @@ import './markTexts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, X } from 'lucide-react';
-import { api, inTauri, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
+import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
+import { ownPassageOf } from './ownPassage';
 import { readerApi, type ChapterData, type InterlinearData, type MappedVerse, type ReaderVerse, type VerseNote, type VersionColumn } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
 import { useLinks, useSettings, type Passage } from '../../app/store';
@@ -84,7 +85,8 @@ export function ReaderPanel(props: PanelProps) {
   const linked = useLinks((s) => (group ? s.passage[group] : null));
   const setPassage = useLinks((s) => s.setPassage);
   const setWord = useLinks((s) => s.setWord);
-  const [ownPassage, setOwnPassage] = useState<Passage>({ book: 43, chapter: 1 });
+  // An unlinked reader keeps its passage in the panel parameters (saved with the layout).
+  const ownPassage = useMemo(() => ownPassageOf(props.params), [props.params]);
   const passage = linked ?? ownPassage;
 
   const [versions, setVersions] = useState<VersionInfo[]>([]);
@@ -172,6 +174,10 @@ export function ReaderPanel(props: PanelProps) {
       live = false;
     };
   }, [mode, version, passage.book, passage.chapter, uiLang]);
+  // Cold-start budget (D5): the first chapter is on screen.
+  useEffect(() => {
+    if (data && data.verses.length > 0) markStartup('chapter-ready', true);
+  }, [data]);
 
   useEffect(() => {
     setHeat([]);
@@ -270,6 +276,7 @@ export function ReaderPanel(props: PanelProps) {
         if (!live) return;
         setColumns(c);
         setError(null);
+        if (c.length > 0) markStartup('chapter-ready', true);
       })
       .catch((e) => live && setError(String(e)));
     return () => {
@@ -314,9 +321,9 @@ export function ReaderPanel(props: PanelProps) {
       const cur = linked ?? ownPassage;
       if (record && (p.book !== cur.book || p.chapter !== cur.chapter)) setHistory((h) => pushHistory(h, cur));
       if (group) setPassage(group, p);
-      else setOwnPassage(p);
+      else props.api.updateParameters({ ...props.params, passage: p });
     },
-    [group, linked, ownPassage, setPassage],
+    [group, linked, ownPassage, setPassage, props.api, props.params],
   );
 
   const book = books.find((b) => b.book === passage.book);

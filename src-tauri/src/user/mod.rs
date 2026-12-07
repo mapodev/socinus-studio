@@ -12,6 +12,7 @@ pub mod mobile;
 pub mod model;
 pub mod pack;
 pub mod plans;
+pub mod safety;
 pub mod schema;
 pub mod structured;
 
@@ -188,13 +189,14 @@ impl Anchor {
 pub const ANCHOR_COLUMNS: &str =
     "anchor_type, version, canon_from, canon_to, word_from, word_to, work_slug, lang, block_id, char_start, char_end";
 
-/// Opens or creates `user.db` and migrates the schema to the latest version.
+/// Opens or creates `user.db` and migrates the schema to the latest version (no integrity check and
+/// no snapshots; the app opens it through [`UserStore::open`], which adds both).
 pub fn open_db(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut conn = Connection::open(path)?;
-    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;")?;
+    safety::configure(&conn)?;
     migrate(&mut conn)?;
     Ok(conn)
 }
@@ -244,23 +246,44 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 pub struct UserStore {
     conn: Mutex<Option<Connection>>,
     error: Option<String>,
+    /// Set when the start found `user.db` damaged and repaired it (`safety`).
+    recovery: Option<safety::Recovery>,
+    path: Option<PathBuf>,
     pub picked_backup: Mutex<Option<PathBuf>>,
 }
 
 impl UserStore {
+    /// Opens `user.db` with integrity check, recovery and automatic snapshots (`safety`).
     pub fn open(path: &Path) -> UserStore {
-        match open_db(path) {
-            Ok(c) => UserStore { conn: Mutex::new(Some(c)), error: None, picked_backup: Mutex::new(None) },
-            Err(e) => UserStore { conn: Mutex::new(None), error: Some(e.to_string()), picked_backup: Mutex::new(None) },
+        match safety::open_checked(path, env!("CARGO_PKG_VERSION")) {
+            Ok((c, recovery)) => {
+                safety::daily_snapshot_in_background(path);
+                UserStore { conn: Mutex::new(Some(c)), error: None, recovery, path: Some(path.to_path_buf()), picked_backup: Mutex::new(None) }
+            }
+            Err(e) => UserStore { error: Some(e.to_string()), path: Some(path.to_path_buf()), ..UserStore::empty() },
         }
     }
 
+    fn empty() -> UserStore {
+        UserStore { conn: Mutex::new(None), error: None, recovery: None, path: None, picked_backup: Mutex::new(None) }
+    }
+
     pub fn unavailable(reason: String) -> UserStore {
-        UserStore { conn: Mutex::new(None), error: Some(reason), picked_backup: Mutex::new(None) }
+        UserStore { error: Some(reason), ..UserStore::empty() }
     }
 
     pub fn from_connection(conn: Connection) -> UserStore {
-        UserStore { conn: Mutex::new(Some(conn)), error: None, picked_backup: Mutex::new(None) }
+        UserStore { conn: Mutex::new(Some(conn)), ..UserStore::empty() }
+    }
+
+    pub fn recovery(&self) -> Option<&safety::Recovery> {
+        self.recovery.as_ref()
+    }
+
+    /// Snapshot of the open database before a destructive operation (e.g. a replacing import).
+    pub fn snapshot(&self, reason: &str) -> Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
+        self.with(|c| safety::snapshot(c, path, reason).map(|_| ()))
     }
 
     pub fn error(&self) -> Option<&str> {

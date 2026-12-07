@@ -15,6 +15,7 @@ import type { PanelProps } from '../registry';
 import { PLANS, dateOfDay, dayLabel, dueDay, dayNumber, planById, planStatus, readingLabel, readingPassage, type PlanDay, type ReadingPlan } from './plans';
 import './texts';
 import './plans.css';
+import { MeasuredList } from '../../app/virtual/MeasuredList';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
@@ -205,13 +206,21 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
           <p className="muted small">{t('plans.progress', { done: status.completed.length, length: status.length })}</p>
         </>
       )}
-      <ol className="plan-days">
-        {plan.days.map((day) => {
+      <MeasuredList
+        as="ol"
+        className="plan-days"
+        scroll="parent"
+        count={plan.days.length}
+        estimate={64}
+        resetKey={plan.id}
+        itemKey={(i) => plan.days[i]!.day}
+        render={(i) => {
+          const day = plan.days[i]!;
           const done = status?.completed.includes(day.day) ?? false;
           const isToday = status !== null && progress?.active === true && status.today === day.day && status.elapsed <= status.length;
           const refs = refsText(day, lang, t);
           return (
-            <li key={day.day} className={`plan-day${done ? ' done' : ''}${isToday ? ' today' : ''}`}>
+            <div className={`plan-day${done ? ' done' : ''}${isToday ? ' today' : ''}`}>
               <div className="plan-day-row">
                 {progress ? (
                   <input
@@ -236,10 +245,10 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
                 </button>
               )}
               {open === day.day && <Pairing day={day} />}
-            </li>
+            </div>
           );
-        })}
-      </ol>
+        }}
+      />
     </div>
   );
 }

@@ -42,6 +42,7 @@ import {
 import './texts';
 import '../study/study.css';
 import './sermon.css';
+import { DocumentList } from '../study/DocumentList';
 
 export function SermonPanel(props: PanelProps) {
   const t = useT();
@@ -71,15 +72,7 @@ export function SermonPanel(props: PanelProps) {
             <Plus size={15} /> {t('sermon.new')}
           </button>
           <h3 className="study-side-h">{t('sermon.list')}</h3>
-          <ul className="study-list">
-            {sermons.data?.map((d) => (
-              <li key={d.id}>
-                <button type="button" className={`study-item${d.id === selected ? ' active' : ''}`} onClick={() => setSelected(d.id)}>
-                  {d.title || t('notes.untitled')}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <DocumentList docs={sermons.data ?? []} selected={selected} onSelect={setSelected} />
           {sermons.data && sermons.data.length === 0 && <p className="muted small">{t('sermon.none')}</p>}
         </aside>
         <section className="study-main">

@@ -952,8 +952,15 @@ export type ImportMode = 'merge' | 'replace';
 /** Areas announced by the `user-data-changed` event. */
 export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'all';
 
+/** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
+export interface UserStatus {
+  ok: boolean;
+  error: string | null;
+  recovery: { damagedCopy: string; restoredFrom: string | null; restoredAt: number | null } | null;
+}
+
 export const userApi = {
-  status: () => invoke<{ ok: boolean; error: string | null }>('user_status'),
+  status: () => invoke<UserStatus>('user_status'),
 
   highlightsBible: (canonFrom: number, canonTo: number, version?: string | null) =>
     invoke<Highlight[]>('user_highlights_bible', { canonFrom, canonTo, version: version ?? null }),
@@ -1151,6 +1158,7 @@ export { readerApi } from './reader';
 export { contextApi } from './context';
 export { entityApi } from './entity';
 export { semanticApi } from './semantic';
+export { markStartup } from './perf';
 export { windowsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel } from './windows';
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget } from './windows';
 export { linksApi, packApi, DEEPLINK_OPEN } from './links';

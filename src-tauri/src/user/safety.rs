@@ -1,0 +1,420 @@
+//! Crash safety of `user.db` (FEATURES 0.7): integrity check on start with a recovery path, and
+//! automatic snapshots before every schema migration, after an app upgrade, before a replacing
+//! backup import and once a day.
+//!
+//! Snapshots are complete SQLite files (`VACUUM INTO`) in `user-backups/` next to `user.db`,
+//! named `user-<unix ms>-<reason>.db`; the newest [`KEEP`] are kept. A damaged `user.db` is moved
+//! aside (never deleted) as `user.db.damaged-<unix ms>` and replaced by the newest snapshot that
+//! passes the check, or by an empty database when there is none. The UI learns about it through
+//! [`Recovery`] (`user_status`).
+//!
+//! Durability: WAL with `synchronous = FULL`. WAL alone already survives a killed process (every
+//! committed transaction is in the log); `FULL` adds a sync per commit, so a power loss right after
+//! saving does not roll the last edits back either. User data is written rarely (notes autosave at
+//! most once a second), so the extra sync costs nothing noticeable.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags};
+use serde::Serialize;
+
+use super::{now_ms, Result, UserError};
+
+/// Number of snapshots kept.
+pub const KEEP: usize = 7;
+/// Age after which the start of the app takes a fresh daily snapshot.
+pub const DAILY_MS: i64 = 24 * 60 * 60 * 1000;
+
+const DIR: &str = "user-backups";
+const VERSION_FILE: &str = "app-version";
+
+/// What the start had to repair; shown once in the UI.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovery {
+    /// File name of the damaged database, kept next to `user.db`.
+    pub damaged_copy: String,
+    /// File name of the snapshot that was restored; `None` = started with empty user data.
+    pub restored_from: Option<String>,
+    /// Time of the restored snapshot (Unix ms).
+    pub restored_at: Option<i64>,
+}
+
+pub fn backup_dir(db: &Path) -> PathBuf {
+    db.parent().unwrap_or(Path::new(".")).join(DIR)
+}
+
+/// Pragmas of every read-write connection to `user.db`.
+pub fn configure(conn: &Connection) -> Result<()> {
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;")?;
+    Ok(())
+}
+
+/// `PRAGMA quick_check` of a database file (read-only); `false` for anything that is not a sound
+/// SQLite database.
+pub fn file_is_sound(path: &Path) -> bool {
+    let Ok(c) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else {
+        return false;
+    };
+    connection_is_sound(&c)
+}
+
+fn connection_is_sound(c: &Connection) -> bool {
+    match c.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)) {
+        Ok(s) => s == "ok",
+        Err(_) => false,
+    }
+}
+
+/// Snapshot file name: `user-<unix ms>-<reason>.db` (sortable by time).
+fn snapshot_name(at: i64, reason: &str) -> String {
+    let reason: String = reason.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').take(40).collect();
+    format!("user-{at:013}-{reason}.db")
+}
+
+fn snapshot_time(name: &str) -> Option<i64> {
+    name.strip_prefix("user-")?.get(..13)?.parse().ok()
+}
+
+/// Snapshots, newest first.
+pub fn snapshots(db: &Path) -> Vec<(i64, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(backup_dir(db)) else { return Vec::new() };
+    let mut out: Vec<(i64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            (name.ends_with(".db")).then(|| snapshot_time(&name).map(|t| (t, e.path()))).flatten()
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    out
+}
+
+/// Writes a consistent copy of the open database (`VACUUM INTO`) and prunes old snapshots.
+pub fn snapshot(conn: &Connection, db: &Path, reason: &str) -> Result<PathBuf> {
+    let dir = backup_dir(db);
+    std::fs::create_dir_all(&dir)?;
+    let mut at = now_ms();
+    // Two snapshots within the same millisecond keep their own names.
+    while snapshots(db).iter().any(|(t, _)| *t == at) {
+        at += 1;
+    }
+    let target = dir.join(snapshot_name(at, reason));
+    let tmp = target.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+    std::fs::rename(&tmp, &target)?;
+    prune(db, KEEP);
+    Ok(target)
+}
+
+/// Deletes all but the newest `keep` snapshots.
+pub fn prune(db: &Path, keep: usize) {
+    for (_, path) in snapshots(db).into_iter().skip(keep) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn sidecars(db: &Path) -> [PathBuf; 2] {
+    let s = db.as_os_str().to_string_lossy();
+    [PathBuf::from(format!("{s}-wal")), PathBuf::from(format!("{s}-shm"))]
+}
+
+/// Moves a damaged `user.db` (and its WAL files) aside and puts the newest sound snapshot in its
+/// place. Returns what happened.
+fn recover(db: &Path) -> Result<Recovery> {
+    let at = now_ms();
+    let damaged_name = format!("{}.damaged-{at}", db.file_name().and_then(|n| n.to_str()).unwrap_or("user.db"));
+    let damaged = db.with_file_name(&damaged_name);
+    std::fs::rename(db, &damaged)?;
+    for (i, side) in sidecars(db).iter().enumerate() {
+        if side.exists() {
+            let _ = std::fs::rename(side, damaged.with_file_name(format!("{damaged_name}-{}", ["wal", "shm"][i])));
+        }
+    }
+    for (time, snap) in snapshots(db) {
+        if file_is_sound(&snap) {
+            std::fs::copy(&snap, db)?;
+            let name = snap.file_name().map(|n| n.to_string_lossy().to_string());
+            log::warn!("user.db was damaged; restored {name:?}, damaged copy kept as {damaged_name}");
+            return Ok(Recovery { damaged_copy: damaged_name, restored_from: name, restored_at: Some(time) });
+        }
+    }
+    log::warn!("user.db was damaged and no sound snapshot exists; starting empty (damaged copy {damaged_name})");
+    Ok(Recovery { damaged_copy: damaged_name, restored_from: None, restored_at: None })
+}
+
+fn is_corruption(e: &UserError) -> bool {
+    matches!(
+        e,
+        UserError::Sql(rusqlite::Error::SqliteFailure(f, _))
+            if matches!(f.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+    )
+}
+
+/// Opens `user.db` safely: checks it, recovers a damaged file, snapshots before a migration or
+/// after an app upgrade, migrates. `app_version` is the version of the running program.
+pub fn open_checked(db: &Path, app_version: &str) -> Result<(Connection, Option<Recovery>)> {
+    if let Some(dir) = db.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut recovery = None;
+    if db.exists() {
+        let sound = match Connection::open(db) {
+            // Opening read-write first replays a WAL left by a killed process.
+            Ok(c) => connection_is_sound(&c),
+            Err(_) => false,
+        };
+        if !sound {
+            recovery = Some(recover(db)?);
+        }
+    }
+    let conn = match open_and_prepare(db, app_version) {
+        Ok(c) => c,
+        Err(e) if is_corruption(&e) && recovery.is_none() => {
+            recovery = Some(recover(db)?);
+            open_and_prepare(db, app_version)?
+        }
+        Err(e) => return Err(e),
+    };
+    Ok((conn, recovery))
+}
+
+fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
+    let existed = db.exists();
+    let mut conn = Connection::open(db)?;
+    configure(&conn)?;
+    let current = super::schema_version(&conn)?;
+    let target = super::schema::current_version();
+    let version_file = backup_dir(db).join(VERSION_FILE);
+    let last_version = std::fs::read_to_string(&version_file).ok().map(|s| s.trim().to_string());
+    if existed && current > 0 {
+        if current < target {
+            snapshot(&conn, db, &format!("schema{current}"))?;
+        } else if last_version.as_deref().is_some_and(|v| v != app_version) {
+            snapshot(&conn, db, &format!("before-{app_version}"))?;
+        }
+    }
+    super::migrate(&mut conn)?;
+    if last_version.as_deref() != Some(app_version) {
+        std::fs::create_dir_all(backup_dir(db))?;
+        std::fs::write(&version_file, app_version)?;
+    }
+    Ok(conn)
+}
+
+/// Takes the daily snapshot in the background when the newest one is older than [`DAILY_MS`]
+/// (its own read connection, so the start is not delayed).
+pub fn daily_snapshot_in_background(db: &Path) {
+    let newest = snapshots(db).first().map(|(t, _)| *t).unwrap_or(0);
+    if now_ms() - newest < DAILY_MS || !db.exists() {
+        return;
+    }
+    let db = db.to_path_buf();
+    std::thread::spawn(move || {
+        let run = || -> Result<PathBuf> {
+            let c = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            c.execute_batch("PRAGMA busy_timeout = 3000;")?;
+            snapshot(&c, &db, "daily")
+        };
+        if let Err(e) = run() {
+            log::warn!("daily user.db snapshot failed: {e}");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user::{model, open_db, Anchor};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sozzini-safety-{tag}-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn add_note(c: &mut Connection, body: &str) {
+        let a = Anchor::Bible { version: None, canon_from: 43_001_001, canon_to: 43_001_001, word_from: None, word_to: None };
+        model::add_note(c, &a, body, &[]).unwrap();
+    }
+
+    fn note_count(c: &Connection) -> i64 {
+        c.query_row("SELECT count(*) FROM note", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn pragmas_are_wal_and_full() {
+        let dir = temp_dir("pragmas");
+        let (c, rec) = open_checked(&dir.join("user.db"), "0.1.0").unwrap();
+        assert!(rec.is_none());
+        let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let sync: i64 = c.query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "wal");
+        assert_eq!(sync, 2, "synchronous = FULL");
+    }
+
+    #[test]
+    fn snapshot_before_migration_and_after_upgrade() {
+        let dir = temp_dir("migrate");
+        let db = dir.join("user.db");
+        // A database at schema 1 with one note.
+        {
+            let mut c = Connection::open(&db).unwrap();
+            let tx = c.transaction().unwrap();
+            for ddl in crate::user::schema::MIGRATIONS[0] {
+                tx.execute_batch(ddl).unwrap();
+            }
+            tx.execute("INSERT INTO schema_version (version) VALUES (1)", []).unwrap();
+            tx.commit().unwrap();
+            add_note(&mut c, "before the migration");
+        }
+        let (c, _) = open_checked(&db, "0.1.0").unwrap();
+        assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::current_version());
+        let snaps = snapshots(&db);
+        assert_eq!(snaps.len(), 1);
+        assert!(snaps[0].1.to_string_lossy().ends_with("-schema1.db"));
+        let old = Connection::open(&snaps[0].1).unwrap();
+        assert_eq!(crate::user::schema_version(&old).unwrap(), 1, "snapshot holds the old schema");
+        assert_eq!(note_count(&old), 1);
+        drop(c);
+        // Same version again: no new snapshot. Newer program version: one more.
+        drop(open_checked(&db, "0.1.0").unwrap());
+        assert_eq!(snapshots(&db).len(), 1);
+        drop(open_checked(&db, "0.2.0").unwrap());
+        let snaps = snapshots(&db);
+        assert_eq!(snaps.len(), 2);
+        assert!(snaps[0].1.to_string_lossy().ends_with("-before-0.2.0.db"));
+    }
+
+    #[test]
+    fn only_the_newest_snapshots_are_kept() {
+        let dir = temp_dir("prune");
+        let db = dir.join("user.db");
+        let (c, _) = open_checked(&db, "0.1.0").unwrap();
+        for i in 0..(KEEP + 3) {
+            snapshot(&c, &db, &format!("t{i}")).unwrap();
+        }
+        let snaps = snapshots(&db);
+        assert_eq!(snaps.len(), KEEP);
+        assert!(snaps[0].1.to_string_lossy().ends_with(&format!("-t{}.db", KEEP + 2)), "{:?}", snaps[0].1);
+    }
+
+    #[test]
+    fn damaged_database_is_moved_aside_and_the_newest_snapshot_restored() {
+        let dir = temp_dir("recover");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "kept in the snapshot");
+            snapshot(&c, &db, "daily").unwrap();
+            add_note(&mut c, "after the snapshot");
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        }
+        // Damage the file: overwrite pages in the middle.
+        let mut bytes = std::fs::read(&db).unwrap();
+        let mid = bytes.len() / 2;
+        for b in bytes.iter_mut().skip(100).take(mid) {
+            *b = 0x5a;
+        }
+        std::fs::write(&db, bytes).unwrap();
+        assert!(!file_is_sound(&db));
+
+        let (c, rec) = open_checked(&db, "0.1.0").unwrap();
+        let rec = rec.expect("recovery reported");
+        assert!(rec.restored_from.as_deref().unwrap().ends_with("-daily.db"));
+        assert!(dir.join(&rec.damaged_copy).exists(), "damaged copy kept");
+        assert_eq!(note_count(&c), 1, "state of the snapshot");
+        assert!(connection_is_sound(&c));
+    }
+
+    #[test]
+    fn garbage_without_snapshot_starts_empty() {
+        let dir = temp_dir("garbage");
+        let db = dir.join("user.db");
+        std::fs::write(&db, b"this is not a database at all, just text").unwrap();
+        let (c, rec) = open_checked(&db, "0.1.0").unwrap();
+        let rec = rec.expect("recovery reported");
+        assert_eq!(rec.restored_from, None);
+        assert!(dir.join(&rec.damaged_copy).exists());
+        assert_eq!(note_count(&c), 0);
+        assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::current_version());
+    }
+
+    #[test]
+    fn newer_schema_is_not_treated_as_damage() {
+        let dir = temp_dir("newer");
+        let db = dir.join("user.db");
+        {
+            let c = open_db(&db).unwrap();
+            c.execute("UPDATE schema_version SET version = 999", []).unwrap();
+        }
+        assert!(open_checked(&db, "0.1.0").is_err());
+        assert!(db.exists(), "the file stays where it is");
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("damaged")));
+    }
+
+    #[test]
+    fn snapshot_names_sort_by_time() {
+        assert_eq!(snapshot_name(1_700_000_000_000, "schema 3/../x"), "user-1700000000000-schema3..x.db");
+        assert_eq!(snapshot_time("user-1700000000000-daily.db"), Some(1_700_000_000_000));
+        assert_eq!(snapshot_time("other.db"), None);
+    }
+
+    /// Child half of [`killed_writer_loses_no_committed_edit`]: saves a growing note body in a
+    /// loop (like the editor's autosave) and reports each committed save on stdout.
+    #[test]
+    #[ignore = "run by killed_writer_loses_no_committed_edit as a child process"]
+    fn crash_child_writer() {
+        let Ok(path) = std::env::var("SOZZINI_CRASH_DB") else { return };
+        let (mut c, _) = open_checked(Path::new(&path), "0.1.0").unwrap();
+        add_note(&mut c, "");
+        let id: i64 = c.query_row("SELECT max(id) FROM note", [], |r| r.get(0)).unwrap();
+        let mut body = String::new();
+        for i in 0.. {
+            body.push_str(&format!("{i} "));
+            model::update_note(&mut c, id, &body, &[]).unwrap();
+            println!("SAVED {i}");
+            use std::io::Write;
+            std::io::stdout().flush().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// Kills a process in the middle of saving note edits (SIGKILL, no clean shutdown) and checks
+    /// that the database is sound and holds every save the process reported as done.
+    #[test]
+    fn killed_writer_loses_no_committed_edit() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let dir = temp_dir("kill");
+        let db = dir.join("user.db");
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "user::safety::tests::crash_child_writer", "--ignored", "--nocapture", "--test-threads=1"])
+            .env("SOZZINI_CRASH_DB", &db)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut last = -1i64;
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        while let Some(Ok(line)) = lines.next() {
+            if let Some(n) = line.strip_prefix("SAVED ") {
+                last = n.trim().parse().unwrap();
+                if last >= 150 {
+                    break;
+                }
+            }
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(last >= 150, "child did not write ({last})");
+
+        let (c, rec) = open_checked(&db, "0.1.0").unwrap();
+        assert!(rec.is_none(), "no damage after a kill");
+        let body: String = c.query_row("SELECT body FROM note ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+        let saved: i64 = body.split_whitespace().last().unwrap().parse().unwrap();
+        assert!(saved >= last, "last reported save {last}, database has {saved}");
+    }
+}

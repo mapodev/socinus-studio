@@ -13,7 +13,9 @@
   margin: 8px 0 0; padding: 0 6px; font-family: var(--font-small); font-size: 11px; font-weight: 600;
   letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary);
 }
-.study-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.study-list { list-style: none; margin: 0; padding: 0; flex: none; }
+/* Virtualised (MeasuredList): the 1 px gap as padding, rows must not have margins. */
+.study-list > li[data-vi] { padding-bottom: 1px; }
 .study-item {
   width: 100%; text-align: left; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; cursor: pointer;
   font-size: 13px; color: var(--c-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

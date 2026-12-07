@@ -1,10 +1,11 @@
-/** Scripture index of a work: distribution of references across the books (SVG) and a list by book. */
+/** Scripture index of a work: distribution of references across the books (SVG) and a list by book (virtualised per book). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type WorkRefEntry } from '../../ipc/api';
 import { bookName } from '../../core/bibleref';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { refLabel } from './refs';
+import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
 
 const BOOKS = 66;
 const OT_BOOKS = 39;
@@ -35,7 +36,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
   const [entries, setEntries] = useState<WorkRefEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cycle = useRef(new Map<string, number>());
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<MeasuredListHandle>(null);
 
   useEffect(() => {
     setEntries(null);
@@ -62,8 +63,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
     if (loc) onJump(loc.sectionId, loc.blockId);
   };
 
-  const showBook = (book: number) =>
-    listRef.current?.querySelector(`[data-book="${book}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const showBook = (book: number) => listRef.current?.scrollToIndex(groups.findIndex((g) => g.book === book), 'start');
 
   const W = 10;
   const H = 90;
@@ -100,29 +100,40 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
           {t('work.nt')}
         </text>
       </svg>
-      <div className="ri-list" ref={listRef}>
-        {groups.map((g) => (
-          <div key={g.book} className="ri-book" data-book={g.book}>
-            <h3>
-              {bookName(g.book, nameLang)} <span className="ri-count">{g.places}</span>
-            </h3>
-            <div className="ri-chips">
-              {g.entries.map((e) => (
-                <button
-                  key={`${e.canonFrom}-${e.canonTo}`}
-                  type="button"
-                  className="ri-chip"
-                  onClick={() => jump(e)}
-                  title={e.locations.length > 1 ? t('work.refs.places', { n: e.locations.length }) : undefined}
-                >
-                  {refLabel(e.canonFrom, e.canonTo, uiLang)}
-                  {e.locations.length > 1 && <span className="ri-n">{e.locations.length}</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+      <MeasuredList
+        className="ri-list"
+        rowClassName="ri-book"
+        scroll="parent"
+        handle={listRef}
+        count={groups.length}
+        estimate={90}
+        resetKey={workId}
+        itemKey={(i) => groups[i]!.book}
+        render={(i) => {
+          const g = groups[i]!;
+          return (
+            <>
+              <h3>
+                {bookName(g.book, nameLang)} <span className="ri-count">{g.places}</span>
+              </h3>
+              <div className="ri-chips">
+                {g.entries.map((e) => (
+                  <button
+                    key={`${e.canonFrom}-${e.canonTo}`}
+                    type="button"
+                    className="ri-chip"
+                    onClick={() => jump(e)}
+                    title={e.locations.length > 1 ? t('work.refs.places', { n: e.locations.length }) : undefined}
+                  >
+                    {refLabel(e.canonFrom, e.canonTo, uiLang)}
+                    {e.locations.length > 1 && <span className="ri-n">{e.locations.length}</span>}
+                  </button>
+                ))}
+              </div>
+            </>
+          );
+        }}
+      />
     </div>
   );
 }

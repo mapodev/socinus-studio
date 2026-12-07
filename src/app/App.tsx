@@ -11,6 +11,7 @@ import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
 import { SettingsDialog } from './SettingsDialog';
 import { HintStrip } from './HintStrip';
+import { RecoveryNotice } from './RecoveryNotice';
 import { ModuleDrop } from '../panels/modules/ModuleDrop';
 import { RefHoverHost } from './RefHoverCard';
 import { WindowControls, useWindowState } from './WindowControls';
@@ -19,7 +20,7 @@ import { useSettings } from './store';
 import { useT } from './i18n';
 import { useUi } from './ui';
 import { applyTheme, resolveScheme } from '../theme/theme';
-import { setEditionOrder } from '../ipc/api';
+import { markStartup, setEditionOrder } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { openPanel, setDockApi } from './workspaceApi';
@@ -120,7 +121,10 @@ export function App() {
     setDockApi(event.api);
     connectDockContext(event.api);
     // This window's layout from the session; zero-config first run: the study layout at John 1.
-    void restoreWorkspace(event.api, KNOWN_PANELS).then(() => connectWindow(event.api, KNOWN_PANELS));
+    void restoreWorkspace(event.api, KNOWN_PANELS).then(() => {
+      markStartup('workspace-restored');
+      connectWindow(event.api, KNOWN_PANELS);
+    });
   };
 
   return (
@@ -147,6 +151,7 @@ export function App() {
           {PLATFORM !== 'macos' && <WindowControls maximized={maximized} />}
         </div>
       </header>
+      <RecoveryNotice />
       <HintStrip />
       <main className="workspace">
         <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} getTabContextMenuItems={tabContextMenu} />

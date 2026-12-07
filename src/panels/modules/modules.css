@@ -177,6 +177,9 @@
 .mb-toc-item.on { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
 .mb-toc-item.l2 { padding-left: 20px; font-size: 12.5px; }
 .mb-toc-item.l3 { padding-left: 32px; font-size: 12.5px; color: var(--c-text-secondary); }
+/* Virtualised TOC (MeasuredList, up to 5,000 entries): the gap of .mb-side as padding; rows must not have margins. */
+.mb-toc { flex: none; }
+.mb-toc > div[data-vi] { padding-bottom: 6px; }
 .mb-main { overflow: auto; padding: 18px 28px 64px; }
 .mb-main .mr-rich { max-width: 72ch; font-size: 15.5px; line-height: 1.68; }
 .mb-section-title { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; margin: 0 0 4px; }

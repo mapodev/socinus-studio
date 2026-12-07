@@ -1,5 +1,7 @@
 //! Sozzini Studio – Rust-Kern.
 
+#[cfg(test)]
+mod budget;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
@@ -34,6 +36,7 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    commands::perf::mark("process-main");
     // One instance (registered first): a second launch opens a window here and exits. `--mcp`
     // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
     let builder = tauri::Builder::default()
@@ -55,6 +58,7 @@ pub fn run() {
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
         .setup(|app| {
+            commands::perf::mark("setup-start");
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
@@ -68,12 +72,14 @@ pub fn run() {
                         Err(e) => log::warn!("modules unavailable: {e}"),
                     }
                     app.manage(user::UserStore::open(&dir.join("user.db")));
+                    commands::perf::mark("user-db-ready");
                 }
                 Err(e) => {
                     app.manage(user::UserStore::unavailable(e.to_string()));
                 }
             }
             let state = app.state::<AppState>();
+            commands::perf::mark("content-start");
             let resource_dir = app.path().resource_dir().ok();
             match content::locate_content_dir(resource_dir) {
                 Some(dir) => match content::ContentStore::open(&dir) {
@@ -86,8 +92,10 @@ pub fn run() {
                 },
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
             }
+            commands::perf::mark("content-ready");
             // The windows of the last session (bounds of the main window, the other windows).
             windows::restore(app.handle());
+            commands::perf::mark("setup-done");
             // Fallback: never leave the window hidden, even if the page load event is missed.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

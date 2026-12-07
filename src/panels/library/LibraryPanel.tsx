@@ -13,6 +13,7 @@ import type { PanelProps } from '../registry';
 import { WORK_LANGS } from './texts';
 import './library.css';
 import { MyBooks } from '../modules/MyContent';
+import { MeasuredList } from '../../app/virtual/MeasuredList';
 
 export interface CatalogFilter {
   query: string;
@@ -124,24 +125,35 @@ export function LibraryPanel(props: PanelProps) {
         {error && <p className="error">{error}</p>}
         <MyBooks query={filter.query} />
         {!error && works.length > 0 && count === 0 && <p className="muted">{t('library.empty')}</p>}
-        {groups.map((g) => (
-          <section key={g.author ?? ''} className="lib-group">
-            <h2 className="lib-author">{g.author ?? t('library.author.unknown')}</h2>
-            <div className="lib-grid">
-              {g.works.map((w) => (
-                <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang}>
-                  <span className="lib-title">{w.title}</span>
-                  <span className="lib-meta">
-                    <span className="lib-lang">{w.lang.toUpperCase()}</span>
-                    {w.yearOrig != null && <span>{w.yearOrig}</span>}
-                    {w.edition && <span>{w.edition}</span>}
-                    {w.status === 'wip' && <span className="lib-wip">{t('library.wip')}</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        ))}
+        <MeasuredList
+          className="lib-groups"
+          rowClassName="lib-group-row"
+          scroll="parent"
+          count={groups.length}
+          estimate={160}
+          itemKey={(i) => groups[i]!.author ?? ''}
+          render={(i) => {
+            const g = groups[i]!;
+            return (
+              <section className="lib-group">
+                <h2 className="lib-author">{g.author ?? t('library.author.unknown')}</h2>
+                <div className="lib-grid">
+                  {g.works.map((w) => (
+                    <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang}>
+                      <span className="lib-title">{w.title}</span>
+                      <span className="lib-meta">
+                        <span className="lib-lang">{w.lang.toUpperCase()}</span>
+                        {w.yearOrig != null && <span>{w.yearOrig}</span>}
+                        {w.edition && <span>{w.edition}</span>}
+                        {w.status === 'wip' && <span className="lib-wip">{t('library.wip')}</span>}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          }}
+        />
       </div>
     </div>
   );

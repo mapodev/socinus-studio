@@ -459,12 +459,15 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
       <ul className="ws-works">
         {res?.works.map((w) => (
           <li key={w.workId}>
-            <details>
-              <summary>
-                <span className="ws-work-title">{w.title}</span>
-                {(w.author || w.year) && <span className="ws-work-meta">{[w.author, w.year].filter(Boolean).join(', ')}</span>}
-                <span className="ws-work-n">{t('wordstudy.works.refs', { n: w.refs })}</span>
-              </summary>
+            <WorkDetails
+              summary={
+                <>
+                  <span className="ws-work-title">{w.title}</span>
+                  {(w.author || w.year) && <span className="ws-work-meta">{[w.author, w.year].filter(Boolean).join(', ')}</span>}
+                  <span className="ws-work-n">{t('wordstudy.works.refs', { n: w.refs })}</span>
+                </>
+              }
+            >
               <ul className="ws-sections">
                 {w.sections.map((s) => (
                   <li key={s.sectionId}>
@@ -484,11 +487,25 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
                 ))}
                 {w.moreSections > 0 && <li className="ws-hint">{t('wordstudy.works.moreSections', { n: w.moreSections })}</li>}
               </ul>
-            </details>
+            </WorkDetails>
           </li>
         ))}
         {res && res.moreWorks > 0 && <li className="ws-hint">{t('wordstudy.works.moreWorks', { n: res.moreWorks })}</li>}
       </ul>
     </>
+  );
+}
+
+/**
+ * A work in the work index: the sections (up to 80 per work, 120 works) are rendered only while it
+ * is open, so a frequent word does not build thousands of hidden rows.
+ */
+function WorkDetails({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{summary}</summary>
+      {open && children}
+    </details>
   );
 }

@@ -33,6 +33,7 @@ import {
 } from './model';
 import './texts';
 import './study.css';
+import { DocumentList } from './DocumentList';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
 function groupPassageText(p: { book: number; chapter: number; verse?: number; verseTo?: number } | undefined, lang: UiLang): string {
@@ -70,15 +71,7 @@ export function StudyPanel(props: PanelProps) {
             <Plus size={15} /> {t('study.new')}
           </button>
           <h3 className="study-side-h">{t('study.list')}</h3>
-          <ul className="study-list">
-            {studies.data?.map((d) => (
-              <li key={d.id}>
-                <button type="button" className={`study-item${d.id === selected ? ' active' : ''}`} onClick={() => setSelected(d.id)}>
-                  {d.title || t('notes.untitled')}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <DocumentList docs={studies.data ?? []} selected={selected} onSelect={setSelected} />
           {studies.data && studies.data.length === 0 && <p className="muted small">{t('study.none')}</p>}
         </aside>
         <section className="study-main">

@@ -24,6 +24,7 @@ pub mod locate;
 pub mod pack;
 pub mod cite;
 pub mod clipboard;
+pub mod perf;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -158,5 +159,6 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         pack::pack_cancel,
         pack::user_document_uid,
         pack::user_document_by_uid,
+        perf::perf_mark,
     ]
 }

@@ -14,6 +14,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { NoteEditor } from './NoteEditor';
 import { BackupDialog } from './BackupDialog';
+import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openDocument, openPanel } from '../../app/workspaceApi';
 import './docTexts';
 import './texts';
@@ -216,28 +217,47 @@ export function NotesPanel(props: PanelProps) {
             </div>
           )}
           {(error || listError) && <p className="error small">{error ?? listError}</p>}
-          <ul className="notes-list">
-            {hits
-              ? hits.map((h) => (
-                  <li key={`${h.kind}-${h.id}`}>
-                    <button type="button" className={`notes-item${h.kind === 'document' && h.id === selected ? ' active' : ''}`} onClick={() => openHit(h)}>
-                      <span className="notes-item-title">{h.kind === 'document' ? h.title || t('notes.untitled') : h.anchor ? anchorLabel(h.anchor, uiLang) : t('notes.passageNote')}</span>
-                      {h.kind === 'note' && <span className="notes-item-kind">{t('notes.passageNote')}</span>}
-                      <span className="notes-item-snippet">{h.snippet}</span>
-                    </button>
-                  </li>
-                ))
-              : docs.data?.map((d) => (
-                  <li key={d.id}>
-                    <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => openDoc(d.id, d.kind)}>
-                      <span className="notes-item-title">{d.title || t('notes.untitled')}</span>
-                      {d.kind !== 'note' && <span className="notes-item-kind">{t(`doc.kind.${d.kind}`)}</span>}
-                      {d.snippet && <span className="notes-item-snippet">{d.snippet}</span>}
-                      {d.tags.length > 0 && <span className="notes-item-tags">{d.tags.join(' · ')}</span>}
-                    </button>
-                  </li>
-                ))}
-          </ul>
+          {hits ? (
+            <MeasuredList
+              as="ul"
+              className="notes-list"
+              scroll="parent"
+              count={hits.length}
+              estimate={58}
+              resetKey={hits}
+              itemKey={(i) => `${hits[i]!.kind}-${hits[i]!.id}`}
+              render={(i) => {
+                const h = hits[i]!;
+                return (
+                  <button type="button" className={`notes-item${h.kind === 'document' && h.id === selected ? ' active' : ''}`} onClick={() => openHit(h)}>
+                    <span className="notes-item-title">{h.kind === 'document' ? h.title || t('notes.untitled') : h.anchor ? anchorLabel(h.anchor, uiLang) : t('notes.passageNote')}</span>
+                    {h.kind === 'note' && <span className="notes-item-kind">{t('notes.passageNote')}</span>}
+                    <span className="notes-item-snippet">{h.snippet}</span>
+                  </button>
+                );
+              }}
+            />
+          ) : (
+            <MeasuredList
+              as="ul"
+              className="notes-list"
+              scroll="parent"
+              count={docs.data?.length ?? 0}
+              estimate={58}
+              itemKey={(i) => docs.data![i]!.id}
+              render={(i) => {
+                const d = docs.data![i]!;
+                return (
+                  <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => openDoc(d.id, d.kind)}>
+                    <span className="notes-item-title">{d.title || t('notes.untitled')}</span>
+                    {d.kind !== 'note' && <span className="notes-item-kind">{t(`doc.kind.${d.kind}`)}</span>}
+                    {d.snippet && <span className="notes-item-snippet">{d.snippet}</span>}
+                    {d.tags.length > 0 && <span className="notes-item-tags">{d.tags.join(' · ')}</span>}
+                  </button>
+                );
+              }}
+            />
+          )}
           {hits && hits.length === 0 && <p className="muted small">{t('notes.noHits')}</p>}
           {!hits && docs.data && docs.data.length === 0 && !tag && folder === null && <p className="muted small">{t('notes.empty')}</p>}
         </aside>

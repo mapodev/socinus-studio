@@ -4,7 +4,7 @@
  * clicking an entry moves the link group there. Previews resolve through `userApi.resolveQuotes`
  * (protected text only for display, never stored).
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { userApi, type Collection, type CollectionItem, type ResolvedQuote } from '../../ipc/api';
 import { parseQuery } from '../../core/bibleref';
@@ -14,7 +14,11 @@ import { anchorLabel, anchorPassage, errorText, passageAnchor, useUserData } fro
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './collections.css';
+import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
+
+/** Anchors per `resolveQuotes` call (the command accepts at most 50). */
+const RESOLVE_BATCH = 50;
 
 addTexts({
   de: {
@@ -215,29 +219,43 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
     }
   };
 
-  // Previews for the visible entries (at most 50 per call).
+  // Previews for the rendered entries only (the list is virtualised), at most 50 per call.
+  const [range, setRange] = useState<[number, number]>([0, 0]);
+  const onRange = useCallback((first: number, last: number) => setRange((r) => (r[0] === first && r[1] === last ? r : [first, last])), []);
   const itemKey = list.map((i) => i.id).join(',');
+  /** Item ids already asked for (also failed ones: never ask twice for the same list). */
+  const requested = useRef(new Set<number>());
   useEffect(() => {
-    const batch = list.slice(0, 50);
+    requested.current = new Set();
+    setPreviews({});
+  }, [itemKey, defaultVersion]);
+  useEffect(() => {
+    const batch = list.slice(range[0], range[1]).filter((i) => !requested.current.has(i.id)).slice(0, RESOLVE_BATCH);
     if (batch.length === 0) return;
     let alive = true;
-    userApi
-      .resolveQuotes(batch.map((i) => i.anchor), defaultVersion)
-      .then((qs) => {
-        if (!alive) return;
-        const next: Record<number, ResolvedQuote> = {};
-        batch.forEach((item, idx) => {
-          const q = qs[idx];
-          if (q) next[item.id] = q;
-        });
-        setPreviews(next);
-      })
-      .catch((e: unknown) => alive && setError(errorText(e, t)));
+    const id = window.setTimeout(() => {
+      for (const i of batch) requested.current.add(i.id);
+      userApi
+        .resolveQuotes(batch.map((i) => i.anchor), defaultVersion)
+        .then((qs) => {
+          if (!alive) return;
+          setPreviews((prev) => {
+            const next = { ...prev };
+            batch.forEach((item, idx) => {
+              const q = qs[idx];
+              if (q) next[item.id] = q;
+            });
+            return next;
+          });
+        })
+        .catch((e: unknown) => alive && setError(errorText(e, t)));
+    }, 60);
     return () => {
       alive = false;
+      window.clearTimeout(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemKey, defaultVersion]);
+  }, [itemKey, defaultVersion, range]);
 
   const addCurrent = () => act(() => userApi.addCollectionItem(collection.id, passageAnchor(passage)));
   const addTyped = () =>
@@ -319,13 +337,21 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
       </div>
       {error && <p className="error col-small collection-error">{error}</p>}
       {items.data && list.length === 0 && <p className="muted collection-empty">{t('collections.noItems')}</p>}
-      <ol className="collection-items">
-        {list.map((item, i) => {
+      <MeasuredList
+        as="ol"
+        className="collection-items"
+        scroll="parent"
+        count={list.length}
+        estimate={96}
+        itemKey={(i) => list[i]!.id}
+        onRange={onRange}
+        render={(i) => {
+          const item = list[i]!;
           const q = previews[item.id];
           return (
-            <li
-              key={item.id}
+            <div
               className={`collection-entry${dragging === i ? ' dragging' : ''}`}
+              data-n={i + 1}
               draggable
               onDragStart={() => setDragging(i)}
               onDragEnd={() => setDragging(null)}
@@ -361,10 +387,10 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
                   <Trash2 size={14} />
                 </button>
               </div>
-            </li>
+            </div>
           );
-        })}
-      </ol>
+        }}
+      />
     </div>
   );
 }
@@ -374,6 +400,16 @@ function LabelInput({ item }: { item: CollectionItem }) {
   const t = useT();
   const [value, setValue] = useState(item.label);
   useEffect(() => setValue(item.label), [item.label]);
+  // The list is virtualised: a row scrolled out of view unmounts without a blur, so save then.
+  const pending = useRef({ value, label: item.label });
+  pending.current = { value, label: item.label };
+  useEffect(
+    () => () => {
+      const p = pending.current;
+      if (p.value !== p.label) userApi.updateCollectionItem(item.id, p.value).catch(() => undefined);
+    },
+    [item.id],
+  );
   return (
     <input
       className="entry-label"

@@ -41,11 +41,13 @@ fn changed(app: &AppHandle, area: &'static str) {
 pub struct UserStatus {
     pub ok: bool,
     pub error: Option<String>,
+    /// The start found `user.db` damaged and repaired it (`user::safety`).
+    pub recovery: Option<crate::user::safety::Recovery>,
 }
 
 #[tauri::command]
 pub fn user_status(store: State<'_, UserStore>) -> UserStatus {
-    UserStatus { ok: store.error().is_none(), error: store.error().map(str::to_string) }
+    UserStatus { ok: store.error().is_none(), error: store.error().map(str::to_string), recovery: store.recovery().cloned() }
 }
 
 // ---- highlights ------------------------------------------------------------------------------
@@ -729,6 +731,8 @@ pub async fn user_import_backup(app: AppHandle, store: State<'_, UserStore>, pas
     let path = store.picked_backup.lock().clone().ok_or_else(|| UserError::Invalid("no backup file chosen".into()))?;
     let bytes = read_backup_file(&path)?;
     let (data, _) = open_any(&app, &bytes, password.as_deref())?;
+    // An import rewrites many rows (a replacing one deletes everything first): snapshot before.
+    store.snapshot("before-import")?;
     let counts = store.with(|c| backup::restore(c, &data, mode))?;
     *store.picked_backup.lock() = None;
     changed(&app, "all");

@@ -38,7 +38,7 @@ const SAME_AS_EN: Record<'de' | 'pl', ReadonlySet<string>> = {
   pl: new Set(['Format', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),
 };
 /** Proper names and product names, the same everywhere. */
-const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Claude Desktop', 'VS Code (.vscode/mcp.json)']);
+const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)']);
 /** Keys whose text is deliberately the same in every UI language (each language named in itself). */
 const ENDONYMS = /^(action\.lang\.|(menu\.)?lang-)/;
 

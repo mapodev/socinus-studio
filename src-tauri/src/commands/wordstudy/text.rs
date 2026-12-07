@@ -132,6 +132,9 @@ pub struct WordText<'c> {
     label_pl: bool,
     morph_cache: HashMap<(bool, String), Option<LText>>,
     strong_cache: HashMap<(String, i64), Option<LText>>,
+    /// Translated context glosses by (testament, strong, English gloss, morphology): a chapter
+    /// repeats the same words many times.
+    gloss_cache: HashMap<(String, i64, String, String), Option<String>>,
 }
 
 impl<'c> WordText<'c> {
@@ -144,7 +147,7 @@ impl<'c> WordText<'c> {
         .filter(|t| has_table(c, t));
         let morph_table = has_table(c, "morph_code");
         let label_pl = lang == Lang::Pl && morph_table && has_column(c, "morph_code", "label_pl");
-        WordText { c, lang, src_gloss, morph_table, label_pl, morph_cache: HashMap::new(), strong_cache: HashMap::new() }
+        WordText { c, lang, src_gloss, morph_table, label_pl, morph_cache: HashMap::new(), strong_cache: HashMap::new(), gloss_cache: HashMap::new() }
     }
 
     /// Lexicon gloss of a Strong number (cached).
@@ -169,12 +172,20 @@ impl<'c> WordText<'c> {
         }
         if let (Some(table), Some(n), Some(en)) = (self.src_gloss, strong, en.as_deref()) {
             let col = if table == "src_gloss_de" { "gloss_de" } else { "gloss_pl" };
-            let sql = format!(
-                "SELECT {col} FROM {table} WHERE testament = ?1 AND strong = ?2 AND gloss_en = ?3 AND morph IN (?4, '')
-                  ORDER BY morph DESC LIMIT 1"
-            );
-            let local: Option<String> =
-                self.c.prepare_cached(&sql)?.query_row(params![testament, n, en, morph.unwrap_or("")], |r| r.get(0)).optional()?;
+            let key = (testament.to_string(), n, en.to_string(), morph.unwrap_or("").to_string());
+            let local: Option<String> = match self.gloss_cache.get(&key) {
+                Some(hit) => hit.clone(),
+                None => {
+                    let sql = format!(
+                        "SELECT {col} FROM {table} WHERE testament = ?1 AND strong = ?2 AND gloss_en = ?3 AND morph IN (?4, '')
+                          ORDER BY morph DESC LIMIT 1"
+                    );
+                    let found: Option<String> =
+                        self.c.prepare_cached(&sql)?.query_row(params![testament, n, en, morph.unwrap_or("")], |r| r.get(0)).optional()?;
+                    self.gloss_cache.insert(key, found.clone());
+                    found
+                }
+            };
             if let Some(text) = shown(local) {
                 return Ok(Some(LText { text, lang: self.lang.code(), fallback: false }));
             }

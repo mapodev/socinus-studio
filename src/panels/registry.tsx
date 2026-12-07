@@ -2,34 +2,66 @@
  * Panel-Register: jedes Werkzeug ist ein Panel mit Kennung, Titel und Komponente.
  * Neue Panels hier eintragen (eine Zeile) und ihre Komponente unter src/panels/<name>/ ablegen.
  */
-import type { FunctionComponent } from 'react';
+import { lazy, Suspense, type ComponentType, type FunctionComponent } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { LinkGroup } from '../app/store';
 import { HomePanel } from './home/HomePanel';
 import { ReaderPanel } from './reader/ReaderPanel';
 import { READER_PANELS } from './reader/panels';
 import { LexiconPanel } from './lexicon/LexiconPanel';
-import { SearchPanel } from './search/SearchPanel';
-import { SharePanel } from './share/SharePanel';
-import { LibraryPanel } from './library/LibraryPanel';
-import { WorkPanel } from './work/WorkPanel';
-import { GuidePanel } from './guide/GuidePanel';
-import { ContextPanel } from './context/ContextPanel';
-import { NotesPanel } from './notes/NotesPanel';
-import { CollectionsPanel } from './collections/CollectionsPanel';
-import { SlidesPanel } from './slides/SlidesPanel';
-import { WordStudyPanel } from './wordstudy/WordStudyPanel';
-import { PdfPanel } from './pdf/PdfPanel';
 import { MODULE_PANELS } from './modules/panels';
-import { StudyPanel } from './study/StudyPanel';
-import { SermonPanel } from './sermon/SermonPanel';
-import { EntityPanel } from './entity/EntityPanel';
-import { ExplorePanel } from './explore/ExplorePanel';
-import { AnswerPanel } from './answer/AnswerPanel';
-import { ShortcutsPanel } from './shortcuts/ShortcutsPanel';
-import { PlansPanel } from './plans/PlansPanel';
+import { CollectionsPanel } from './collections/CollectionsPanel';
 import { TopicsPanel } from './topics/TopicsPanel';
-import { PersonsPanel } from './persons/PersonsPanel';
+// Texts of the lazy panels stay in the start bundle: titles, menus and the palette need them before
+// a panel is opened (and the backup dialog of the app menu uses the notes texts).
+import './answer/texts';
+import './context/texts';
+import './entity/texts';
+import './explore/texts';
+import './library/texts';
+import './notes/texts';
+import './pdf/texts';
+import './persons/texts';
+import './plans/texts';
+import './search/texts';
+import './sermon/texts';
+import './share/texts';
+import './slides/texts';
+import './study/texts';
+import './wordstudy/texts';
+
+/**
+ * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
+ * and fewer modules before the first chapter is readable (cold-start budget, FEATURES D5).
+ */
+function lazyPanel(load: () => Promise<{ default: ComponentType<PanelProps> }>): FunctionComponent<PanelProps> {
+  const Lazy = lazy(load);
+  const Panel = (props: PanelProps) => (
+    <Suspense fallback={<div className="panel-loading" aria-busy="true" />}>
+      <Lazy {...props} />
+    </Suspense>
+  );
+  return Panel;
+}
+
+const SearchPanel = lazyPanel(() => import('./search/SearchPanel').then((m) => ({ default: m.SearchPanel })));
+const SharePanel = lazyPanel(() => import('./share/SharePanel').then((m) => ({ default: m.SharePanel })));
+const LibraryPanel = lazyPanel(() => import('./library/LibraryPanel').then((m) => ({ default: m.LibraryPanel })));
+const WorkPanel = lazyPanel(() => import('./work/WorkPanel').then((m) => ({ default: m.WorkPanel })));
+const GuidePanel = lazyPanel(() => import('./guide/GuidePanel').then((m) => ({ default: m.GuidePanel })));
+const ContextPanel = lazyPanel(() => import('./context/ContextPanel').then((m) => ({ default: m.ContextPanel })));
+const NotesPanel = lazyPanel(() => import('./notes/NotesPanel').then((m) => ({ default: m.NotesPanel })));
+const SlidesPanel = lazyPanel(() => import('./slides/SlidesPanel').then((m) => ({ default: m.SlidesPanel })));
+const WordStudyPanel = lazyPanel(() => import('./wordstudy/WordStudyPanel').then((m) => ({ default: m.WordStudyPanel })));
+const PdfPanel = lazyPanel(() => import('./pdf/PdfPanel').then((m) => ({ default: m.PdfPanel })));
+const StudyPanel = lazyPanel(() => import('./study/StudyPanel').then((m) => ({ default: m.StudyPanel })));
+const SermonPanel = lazyPanel(() => import('./sermon/SermonPanel').then((m) => ({ default: m.SermonPanel })));
+const EntityPanel = lazyPanel(() => import('./entity/EntityPanel').then((m) => ({ default: m.EntityPanel })));
+const ExplorePanel = lazyPanel(() => import('./explore/ExplorePanel').then((m) => ({ default: m.ExplorePanel })));
+const AnswerPanel = lazyPanel(() => import('./answer/AnswerPanel').then((m) => ({ default: m.AnswerPanel })));
+const ShortcutsPanel = lazyPanel(() => import('./shortcuts/ShortcutsPanel').then((m) => ({ default: m.ShortcutsPanel })));
+const PlansPanel = lazyPanel(() => import('./plans/PlansPanel').then((m) => ({ default: m.PlansPanel })));
+const PersonsPanel = lazyPanel(() => import('./persons/PersonsPanel').then((m) => ({ default: m.PersonsPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {

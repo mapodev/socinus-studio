@@ -103,28 +103,46 @@ pub struct StrongBrief {
     pub gloss: Option<LText>,
 }
 
-fn load_words(words: &mut WordText, c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
-    let mut stmt =
-        c.prepare_cached("SELECT id, testament, canon_id, ordinal, surface, strong, morph, gloss_en FROM src_word WHERE id = ?1")?;
-    let mut out = Vec::with_capacity(ids.len());
+/// Largest id gap still read as one range: the words of a chapter lie close together in
+/// `src_word`, so a few range scans replace hundreds of point lookups (chapter-switch budget, D5).
+const WORD_RUN_GAP: i64 = 48;
+
+/// Splits sorted ids into ranges whose neighbours are at most [`WORD_RUN_GAP`] apart.
+fn id_runs(ids: &BTreeSet<i64>) -> Vec<(i64, i64)> {
+    let mut runs: Vec<(i64, i64)> = Vec::new();
     for &id in ids {
-        if let Some(mut w) = stmt
-            .query_row([id], |r| {
-                Ok(WordInfo {
-                    id: r.get(0)?,
-                    testament: r.get(1)?,
-                    canon_id: r.get(2)?,
-                    ordinal: r.get(3)?,
-                    surface: r.get(4)?,
-                    strong: r.get(5)?,
-                    morph: r.get(6)?,
-                    gloss_en: r.get(7)?,
-                    gloss: None,
-                    morph_label: None,
-                })
-            })
-            .optional()?
-        {
+        match runs.last_mut() {
+            Some((_, hi)) if id - *hi <= WORD_RUN_GAP => *hi = id,
+            _ => runs.push((id, id)),
+        }
+    }
+    runs
+}
+
+fn load_words(words: &mut WordText, c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT id, testament, canon_id, ordinal, surface, strong, morph, gloss_en FROM src_word WHERE id BETWEEN ?1 AND ?2 ORDER BY id",
+    )?;
+    let mut out = Vec::with_capacity(ids.len());
+    for (lo, hi) in id_runs(ids) {
+        let mut rows = stmt.query(params![lo, hi])?;
+        while let Some(r) = rows.next()? {
+            let id: i64 = r.get(0)?;
+            if !ids.contains(&id) {
+                continue;
+            }
+            let mut w = WordInfo {
+                id,
+                testament: r.get(1)?,
+                canon_id: r.get(2)?,
+                ordinal: r.get(3)?,
+                surface: r.get(4)?,
+                strong: r.get(5)?,
+                morph: r.get(6)?,
+                gloss_en: r.get(7)?,
+                gloss: None,
+                morph_label: None,
+            };
             w.gloss = words.word_gloss(&w.testament, w.strong, w.gloss_en.as_deref(), w.morph.as_deref())?;
             w.morph_label = match &w.morph {
                 Some(m) => words.morph(&w.testament, m)?,
@@ -835,6 +853,18 @@ mod unit_tests {
         let mut ids = BTreeSet::new();
         token_word_ids("[[0,5],[1,6,356147,0,100],[1,4,4,0,100]]", &mut ids);
         assert_eq!(ids.into_iter().collect::<Vec<_>>(), vec![356146, 356149]);
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn ids_split_into_close_runs() {
+        let ids: BTreeSet<i64> = [1, 2, 5, 40, 49, 200, 201, 1000].into_iter().collect();
+        assert_eq!(id_runs(&ids), vec![(1, 49), (200, 201), (1000, 1000)]);
+        assert!(id_runs(&BTreeSet::new()).is_empty());
     }
 }
 
