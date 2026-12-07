@@ -27,6 +27,9 @@ import { EntityPanel } from './entity/EntityPanel';
 import { ExplorePanel } from './explore/ExplorePanel';
 import { AnswerPanel } from './answer/AnswerPanel';
 import { ShortcutsPanel } from './shortcuts/ShortcutsPanel';
+import { PlansPanel } from './plans/PlansPanel';
+import { TopicsPanel } from './topics/TopicsPanel';
+import { PersonsPanel } from './persons/PersonsPanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -70,6 +73,9 @@ export const PANELS: PanelDef[] = [
   { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
   { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },
   { id: 'shortcuts', titleKey: 'panel.shortcuts', component: ShortcutsPanel, icon: 'Keyboard', linkable: false },
+  { id: 'plans', titleKey: 'panel.plans', component: PlansPanel, icon: 'CalendarCheck', linkable: false },
+  { id: 'topics', titleKey: 'panel.topics', component: TopicsPanel, icon: 'Signpost', linkable: false },
+  { id: 'persons', titleKey: 'panel.persons', component: PersonsPanel, icon: 'Users', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

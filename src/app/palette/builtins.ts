@@ -34,6 +34,9 @@ const PANEL_KEYWORDS: Record<string, string> = {
   wordstudy: 'word study wortstudie studium słowa strong greek hebrew griechisch hebräisch',
   entity: 'look up nachschlagen hasło factbook author autor book page buchseite work page werkseite',
   explore: 'explore überblick przegląd books explorer bücher intertext arcs bögen visual chart diagramm',
+  plans: 'reading plans lesepläne leseplan plany czytania bible in a year bibel in einem jahr',
+  topics: 'topic paths themenpfade ścieżki tematyczne themen topics trinity trinität',
+  persons: 'persons personen osoby history geschichte historia timeline zeitleiste map karte mapa socinians sozinianer',
 };
 
 function refLabel(ref: Ref, lang: UiLang): string {

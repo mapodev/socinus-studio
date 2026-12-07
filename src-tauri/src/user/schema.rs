@@ -128,8 +128,26 @@ const V2: &[&str] = &[
      BEGIN UPDATE note_document SET folder_id = NULL WHERE folder_id = OLD.id; END",
 ];
 
+/// Step 3: reading plans (FEATURES B18, milestone 0.6). `start_day` is the calendar day of plan day 1 as days
+/// since 1970-01-01 (the same in every time zone, like `startedAt` of Socinus Bible); a paused plan has
+/// `active = 0`. Completed days are kept per plan.
+const V3: &[&str] = &[
+    "CREATE TABLE plan_state (
+       plan_id    TEXT PRIMARY KEY CHECK (length(plan_id) BETWEEN 1 AND 64),
+       start_day  INTEGER NOT NULL,
+       active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+       updated_at INTEGER NOT NULL)",
+    "CREATE TABLE plan_day (
+       plan_id      TEXT NOT NULL,
+       day          INTEGER NOT NULL CHECK (day >= 1),
+       completed_at INTEGER NOT NULL,
+       PRIMARY KEY (plan_id, day))",
+    "CREATE TRIGGER plan_state_delete_days AFTER DELETE ON plan_state
+     BEGIN DELETE FROM plan_day WHERE plan_id = OLD.plan_id; END",
+];
+
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2];
+pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

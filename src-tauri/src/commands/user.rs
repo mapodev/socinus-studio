@@ -1,5 +1,6 @@
 //! User data commands: highlights, notes, note documents, tags, collections, bookmarks,
-//! history, quote resolution and backups. Every mutation emits `user-data-changed` with the
+//! history, reading plan progress, quote resolution and backups (own `.szbackup` files and Socinus
+//! Bible backups, `user::mobile`). Every mutation emits `user-data-changed` with the
 //! affected area so readers and panels can redraw.
 
 use std::path::PathBuf;
@@ -7,7 +8,7 @@ use std::path::PathBuf;
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::content::Db;
@@ -17,7 +18,8 @@ use crate::user::model::{
     self, Bookmark, Collection, CollectionItem, DocumentFilter, Folder, Highlight, HistoryEntry, Note, NoteDocument, NoteDocumentSummary, SearchHit,
     Tag,
 };
-use crate::user::{Anchor, Result, UserError, UserStore};
+use crate::user::plans::{self, PlanProgress};
+use crate::user::{mobile, Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
 /// Event name for changes; payload `{ "area": "<area>" }`.
@@ -667,24 +669,51 @@ pub async fn user_export_backup(app: AppHandle, store: State<'_, UserStore>, pas
 #[serde(rename_all = "camelCase")]
 pub struct PickedBackup {
     pub name: String,
+    /// `studio` (own backup) or `socinusBible` (backup of the mobile app).
+    pub source: &'static str,
     pub encrypted: bool,
-    /// Contents (only for unencrypted backups).
+    /// Contents (only for unencrypted backups): what the import will bring.
     pub counts: Option<Counts>,
+    /// Socinus Bible backups: entries that cannot be placed and lists Studio has no counterpart for.
+    pub report: Option<mobile::Report>,
 }
 
-/// Lets the user choose a backup file to import. Only this file can then be imported.
+/// A chosen backup file, converted (Socinus Bible) or opened (Studio, unless encrypted).
+fn open_any(app: &AppHandle, bytes: &[u8], password: Option<&str>) -> Result<(backup::BackupData, Option<mobile::Report>)> {
+    if mobile::is_mobile_backup(bytes) {
+        let state = app.state::<AppState>();
+        let content = state.store().map_err(UserError::from)?;
+        let (data, report) = mobile::convert(bytes, &crate::commands::locate::ContentResolver(&content))?;
+        return Ok((data, Some(report)));
+    }
+    Ok((backup::open(bytes, password)?, None))
+}
+
+/// Lets the user choose a backup file to import (a Studio backup or a Socinus Bible backup). Only
+/// this file can then be imported.
 #[tauri::command]
 pub async fn user_pick_backup(app: AppHandle, store: State<'_, UserStore>) -> Result<Option<PickedBackup>> {
-    let Some(path) = app.dialog().file().add_filter("Socinus Studio backup", &[backup::EXTENSION]).blocking_pick_file() else {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("Socinus Studio / Socinus Bible backup", &[backup::EXTENSION, "json"])
+        .blocking_pick_file()
+    else {
         return Ok(None);
     };
     let path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
     let bytes = read_backup_file(&path)?;
-    let encrypted = backup::is_encrypted(&bytes)?;
-    let counts = if encrypted { None } else { Some(backup::open(&bytes, None)?.counts()) };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let picked = if mobile::is_mobile_backup(&bytes) {
+        let (data, report) = open_any(&app, &bytes, None)?;
+        PickedBackup { name, source: "socinusBible", encrypted: false, counts: Some(data.counts()), report }
+    } else {
+        let encrypted = backup::is_encrypted(&bytes)?;
+        let counts = if encrypted { None } else { Some(backup::open(&bytes, None)?.counts()) };
+        PickedBackup { name, source: "studio", encrypted, counts, report: None }
+    };
     *store.picked_backup.lock() = Some(path);
-    Ok(Some(PickedBackup { name, encrypted, counts }))
+    Ok(Some(picked))
 }
 
 fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
@@ -699,11 +728,47 @@ fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
 pub async fn user_import_backup(app: AppHandle, store: State<'_, UserStore>, password: Option<String>, mode: ImportMode) -> Result<Counts> {
     let path = store.picked_backup.lock().clone().ok_or_else(|| UserError::Invalid("no backup file chosen".into()))?;
     let bytes = read_backup_file(&path)?;
-    let data = backup::open(&bytes, password.as_deref())?;
+    let (data, _) = open_any(&app, &bytes, password.as_deref())?;
     let counts = store.with(|c| backup::restore(c, &data, mode))?;
     *store.picked_backup.lock() = None;
     changed(&app, "all");
     Ok(counts)
+}
+
+// ---- reading plans ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn user_plans(store: State<'_, UserStore>) -> Result<Vec<PlanProgress>> {
+    store.with(|c| plans::list(c))
+}
+
+/// Starts (or restarts) a plan; `start_day` = calendar day of plan day 1 (days since 1970-01-01).
+#[tauri::command]
+pub fn user_plan_start(app: AppHandle, store: State<'_, UserStore>, plan_id: String, start_day: i64) -> Result<PlanProgress> {
+    let p = store.with(|c| plans::start(c, &plan_id, start_day))?;
+    changed(&app, "plans");
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn user_plan_set_active(app: AppHandle, store: State<'_, UserStore>, plan_id: String, active: bool) -> Result<PlanProgress> {
+    let p = store.with(|c| plans::set_active(c, &plan_id, active))?;
+    changed(&app, "plans");
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn user_plan_mark(app: AppHandle, store: State<'_, UserStore>, plan_id: String, day: i64, done: bool) -> Result<PlanProgress> {
+    let p = store.with(|c| plans::set_day(c, &plan_id, day, done))?;
+    changed(&app, "plans");
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn user_plan_remove(app: AppHandle, store: State<'_, UserStore>, plan_id: String) -> Result<()> {
+    store.with(|c| plans::remove(c, &plan_id))?;
+    changed(&app, "plans");
+    Ok(())
 }
 
 #[cfg(test)]

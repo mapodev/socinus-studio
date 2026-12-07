@@ -898,18 +898,36 @@ export interface BackupCounts {
   collectionItems: number;
   bookmarks: number;
   history: number;
+  plans: number;
+}
+
+/** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
+export interface MobileImportReport {
+  skipped: Record<string, number>;
+  ignored: Record<string, number>;
 }
 
 export interface PickedBackup {
   name: string;
+  /** Own backup or a backup of the Socinus Bible app. */
+  source: 'studio' | 'socinusBible';
   encrypted: boolean;
   counts: BackupCounts | null;
+  report: MobileImportReport | null;
+}
+
+export interface PlanProgress {
+  planId: string;
+  /** Calendar day of plan day 1 (days since 1970-01-01). */
+  startDay: number;
+  active: boolean;
+  completed: { day: number; completedAt: number }[];
 }
 
 export type ImportMode = 'merge' | 'replace';
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'all';
 
 export const userApi = {
   status: () => invoke<{ ok: boolean; error: string | null }>('user_status'),
@@ -982,6 +1000,36 @@ export const userApi = {
   /** Opens the file dialog; only the chosen file can be imported afterwards. */
   pickBackup: () => invoke<PickedBackup | null>('user_pick_backup'),
   importBackup: (mode: ImportMode, password?: string | null) => invoke<BackupCounts>('user_import_backup', { mode, password: password || null }),
+
+  plans: () => invoke<PlanProgress[]>('user_plans'),
+  planStart: (planId: string, startDay: number) => invoke<PlanProgress>('user_plan_start', { planId, startDay }),
+  planSetActive: (planId: string, active: boolean) => invoke<PlanProgress>('user_plan_set_active', { planId, active }),
+  planMark: (planId: string, day: number, done: boolean) => invoke<PlanProgress>('user_plan_mark', { planId, day, done }),
+  planRemove: (planId: string) => invoke<void>('user_plan_remove', { planId }),
+};
+
+// --- Work passages named by Socinus Bible (commands/locate.rs) ------------------------------
+
+/** A work passage named by section slug and block ordinal (topic paths). */
+export interface WorkLocator {
+  slug: string;
+  lang: string;
+  section: string;
+  block: number;
+}
+
+export interface LocatedWork {
+  workId: number;
+  sectionId: number;
+  blockId: number;
+  workTitle: string;
+  workAuthor: string | null;
+  sectionTitle: string | null;
+}
+
+export const locateApi = {
+  /** Titles and IDs of work passages (max. 200 per call); `null` where the package lacks one. */
+  works: (passages: WorkLocator[]) => invoke<(LocatedWork | null)[]>('locate_works', { passages }),
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -1,8 +1,29 @@
-/** Dialog for backing up and restoring all user data (`.szbackup`, optional password). */
+/**
+ * Dialog for backing up and restoring all user data (`.szbackup`, optional password); restoring
+ * also reads a backup of the Socinus Bible app (`.json`) with a preview of what it brings.
+ */
 import { useState } from 'react';
-import { userApi, type BackupCounts, type ImportMode, type PickedBackup } from '../../ipc/api';
+import { userApi, type BackupCounts, type ImportMode, type MobileImportReport, type PickedBackup } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
+
+const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry'];
+
+/** What a Socinus Bible backup brings that Studio cannot take over. */
+function MobileReport({ report }: { report: MobileImportReport }) {
+  const t = useT();
+  const skipped = Object.entries(report.skipped).filter(([, n]) => n > 0);
+  const ignored = Object.values(report.ignored).reduce((a, b) => a + b, 0);
+  if (skipped.length === 0 && ignored === 0) return null;
+  return (
+    <ul className="backup-report small muted">
+      {skipped.map(([reason, n]) => (
+        <li key={reason}>{t(REASONS.includes(reason) ? `backup.reason.${reason}` : 'backup.reason.invalidEntry', { n })}</li>
+      ))}
+      {ignored > 0 && <li>{t('backup.ignored', { n: ignored })}</li>}
+    </ul>
+  );
+}
 
 export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onClose: () => void }) {
   const t = useT();
@@ -82,7 +103,11 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
               </button>
               {picked && <span className="backup-file">{picked.name}</span>}
             </div>
-            {picked?.counts && <p className="muted small">{t('backup.contents', { ...picked.counts })}</p>}
+            {picked?.source === 'socinusBible' && <p className="small">{t('backup.fromMobile')}</p>}
+            {picked?.counts && (
+              <p className="muted small">{t(picked.source === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...picked.counts })}</p>
+            )}
+            {picked?.report && <MobileReport report={picked.report} />}
             {picked?.encrypted && (
               <>
                 <p className="small">{t('backup.encrypted')}</p>

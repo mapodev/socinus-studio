@@ -1,5 +1,6 @@
 //! User data (`user.db` in the app data directory): highlights, notes, note documents, tags,
-//! collections, bookmarks, history; backups as `.szbackup`.
+//! collections, bookmarks, history, reading plan progress; backups as `.szbackup`; import of Socinus Bible
+//! backups (`mobile`).
 //!
 //! Plain SQLite (no key): the data belongs to the user (PLAN §4.3 no. 7). Work quotes are never
 //! stored as plain text, only as an [`Anchor`]; they are displayed through
@@ -7,7 +8,9 @@
 
 pub mod backup;
 pub mod doc;
+pub mod mobile;
 pub mod model;
+pub mod plans;
 pub mod schema;
 pub mod structured;
 

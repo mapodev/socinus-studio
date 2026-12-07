@@ -20,6 +20,7 @@ pub mod entity;
 pub mod semantic;
 pub mod mcp;
 pub mod windows;
+pub mod locate;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -80,6 +81,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
         user::user_delete_bookmark, user::user_list_history, user::user_add_history, user::user_clear_history,
         user::user_resolve_quotes, user::user_export_backup, user::user_pick_backup, user::user_import_backup,
+        user::user_plans, user::user_plan_start, user::user_plan_set_active, user::user_plan_mark, user::user_plan_remove,
         user::user_move_document, user::user_list_folders, user::user_create_folder, user::user_rename_folder,
         user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
         study::study_sources,
@@ -111,6 +113,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         context::context_for_verse,
         context::context_passages,
         context::context_heat,
+        locate::locate_works,
         entity::entity_word,
         entity::entity_work,
         entity::entity_author,

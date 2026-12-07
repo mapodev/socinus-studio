@@ -20,6 +20,7 @@ import { loadRecentWorks } from '../../app/recent';
 import { useUserDataChanged } from '../../app/userData';
 import type { PanelProps } from '../registry';
 import { continueItems, greetingKey, localDate, type ContinueItem } from './home';
+import { TodayReading } from '../plans/TodayReading';
 import './texts';
 import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
@@ -249,6 +250,7 @@ function TodayCard() {
         </figure>
       )}
       <TodayDevotions />
+      <TodayReading />
     </section>
   );
 }

@@ -19,6 +19,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
+use super::plans::PlanProgress;
 use super::{Result, UserError};
 
 pub const FORMAT: &str = "socinus-studio-backup";
@@ -53,6 +54,10 @@ pub struct BackupData {
     pub collection_items: Vec<CollectionItem>,
     pub bookmarks: Vec<Bookmark>,
     pub history: Vec<HistoryEntry>,
+    /// Reading plan progress; absent in backups from before plans existed (then `Replace` leaves
+    /// the plans untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plans: Option<Vec<PlanProgress>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -66,6 +71,7 @@ pub struct Counts {
     pub collection_items: usize,
     pub bookmarks: usize,
     pub history: usize,
+    pub plans: usize,
 }
 
 impl BackupData {
@@ -78,6 +84,7 @@ impl BackupData {
             collection_items: self.collection_items.len(),
             bookmarks: self.bookmarks.len(),
             history: self.history.len(),
+            plans: self.plans.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -117,6 +124,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         collection_items: model::all_items(c)?,
         bookmarks: model::list_bookmarks(c)?,
         history: model::list_history(c, model::HISTORY_KEEP)?,
+        plans: Some(super::plans::list(c)?),
     })
 }
 
@@ -219,6 +227,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
              DELETE FROM tag_link; DELETE FROM collection; DELETE FROM collection_item;
              DELETE FROM bookmark; DELETE FROM history;",
         )?;
+        if data.plans.is_some() {
+            tx.execute_batch("DELETE FROM plan_state; DELETE FROM plan_day;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -226,7 +237,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if existing_h.iter().any(|e| e.anchor == h.anchor && e.color == h.color && e.style == h.style) {
             continue;
         }
-        model::add_highlight(&tx, &h.anchor, &h.color, &h.style)?;
+        add_highlight_tx(&tx, h)?;
         n.highlights += 1;
     }
     let existing_n = model::all_notes(&tx)?;
@@ -278,9 +289,16 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     }
     for b in &data.bookmarks {
         let before = model::list_bookmarks(&tx)?.len();
-        model::add_bookmark(&tx, &b.anchor, &b.label)?;
+        let added = model::add_bookmark(&tx, &b.anchor, &b.label)?;
         if model::list_bookmarks(&tx)?.len() > before {
+            // Keep the original time of the bookmark.
+            tx.execute("UPDATE bookmark SET created_at = ?2 WHERE id = ?1", rusqlite::params![added.id, b.created_at])?;
             n.bookmarks += 1;
+        }
+    }
+    for p in data.plans.iter().flatten() {
+        if super::plans::merge(&tx, p)? {
+            n.plans += 1;
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
@@ -301,6 +319,13 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     )?;
     tx.commit()?;
     Ok(n)
+}
+
+/// Inserts a highlight with its original times (the model function stamps the current time).
+fn add_highlight_tx(tx: &rusqlite::Transaction<'_>, h: &Highlight) -> Result<()> {
+    let added = model::add_highlight(tx, &h.anchor, &h.color, &h.style)?;
+    tx.execute("UPDATE highlight SET created_at = ?2, updated_at = ?3 WHERE id = ?1", rusqlite::params![added.id, h.created_at, h.updated_at])?;
+    Ok(())
 }
 
 // The model functions for notes and documents open their own transactions; within the import

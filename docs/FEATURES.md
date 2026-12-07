@@ -546,8 +546,8 @@ Resolved by the lead decisions in §0.1: version scope of parity (D1), generativ
 - [ ] Version semantics in PLAN.md: §1 says the product version "starts at 1.0.0" and §5 uses priorities 1.0.0 / 1.1 / 1.2+, while the repo is at 0.1.0 with 0.x previews. PLAN.md should be updated to the milestones in §4 (and to D4).
 - [x] D6: light dispute support in 0.3 (links to the 63 dispute dossiers in the context rail for every disputed verse); full B09/B15 in 1.1.
 - [ ] Hand-made data tables (era, genre, book dates, Psalm authors): who authors them, from which public-domain source, in which languages?
-- [ ] Persons & history: are persons/places linked to verses? Decides L54 and part of the 0.6 exit criteria.
-- [ ] Topic paths: is there a "miracles" path or verse list? Decides the L79 equivalent.
+- [x] Persons & history: are persons/places linked to verses? No — the mobile data (`apps/mobile/src/history`, 9 authors, 31 events, 14 places) links persons to works and places, not to verses, and has no biblical persons. L54 stays open until such data exists; the 0.6 person pages, timeline and map ship without it.
+- [x] Topic paths: is there a "miracles" path or verse list? No — the six paths are Trinity, pre-existence, atonement, original sin, predestination and church; L79 has no equivalent yet.
 - [ ] Round 2 (§6): may a local port be opened (N23 presenter server) or contacted (N33 Zotero connector)? Both need an exception to the network allow-list (PLAN §4.3 layer 4).
 - [ ] Round 2 (§6): are publisher links (N43: print, audiobook, website) compatible with principle 2 / B08 if they appear only in a work's info pane?
 - [ ] Round 2 (§6): who authors the small hand-made tables (Christological loci N04, Latin abbreviations and Vulgate numbering N17/N29, catechism editions N09, archaic words N41), and from which public-domain sources?
