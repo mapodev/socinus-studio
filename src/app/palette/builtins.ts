@@ -3,7 +3,9 @@
  * ("share John 3:16"), every panel and every registered action. Synchronous, so the box reacts
  * on each key stroke; async sources (search hits) are merged in `usePaletteItems`.
  */
-import { canonId, formatReference, parseQuery, type Ref } from '../../core/bibleref';
+import { canonId, formatReference, type Ref } from '../../core/bibleref';
+import { interpretQuery, parseReferenceHits, type QueryHit } from '../../core/bibleref/query';
+import { PERICOPES } from '../../core/bibleref/pericopes';
 import { PANELS } from '../../panels/registry';
 import { formatKeys, listActions, newNote, newSlideDeck, openAtPassage, runAction, sharePassage } from '../actions';
 import { translate, type UiLang } from '../i18n';
@@ -44,7 +46,22 @@ function refLabel(ref: Ref, lang: UiLang): string {
 
 function parseRef(text: string, lang: UiLang): Ref | null {
   if (!text.trim()) return null;
-  return parseQuery(text, lang === 'en' ? 'en' : 'de', { allowTrailingText: false });
+  return parseReferenceHits(text, lang)[0]?.ref ?? null;
+}
+
+/** Label of a hit: the reference, or "Name · reference" for a passage found by name. */
+function hitLabel(hit: QueryHit, lang: UiLang): string {
+  const base = refLabel(hit.ref, lang);
+  if (hit.kind === 'pericope') return `${PERICOPES[hit.pericope!]!.names[lang][0]} · ${base}`;
+  if (hit.spans.length > 1) {
+    // A list such as Mt 5,3.5.7: the chapter label, then each span's verses.
+    const en = lang === 'en';
+    const chapter = refLabel({ ...hit.ref, verseFrom: undefined, chapterTo: undefined }, lang);
+    const verse = (id: number) => id % 1000;
+    const parts = hit.spans.map((x) => (x.from === x.to ? `${verse(x.from)}` : `${verse(x.from)}-${verse(x.to)}`));
+    return `${chapter}${en ? ':' : ','}${parts.join(en ? ',' : '.')}`;
+  }
+  return base;
 }
 
 /** Group-A passage as a Ref (for commands typed without an argument). */
@@ -133,18 +150,21 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
     }
   }
 
-  const ref = parseRef(q, lang);
-  if (ref) {
+  const hits = interpretQuery(q, lang);
+  hits.forEach((hit: QueryHit, i) => {
+    const label = hitLabel(hit, lang);
+    const base = hit.kind === 'pericope' ? `pericope-${hit.pericope}` : `ref${i === 0 ? '' : `-${i}`}`;
     items.push({
-      id: 'ref',
-      label: refLabel(ref, lang),
+      id: base,
+      label,
       hint: tr('palette.go'),
       section: 'go',
-      fixedScore: 1900,
-      run: () => openAtPassage('reader', ref),
+      fixedScore: hit.kind === 'pericope' ? 1800 - i : 1900 - i,
+      run: () => openAtPassage('reader', hit.ref),
     });
-    items.push({ id: 'ref-guide', label: tr('intent.guide', { ref: refLabel(ref, lang) }), hint: tr('panel.guide'), section: 'go', fixedScore: 1100, run: () => openAtPassage('guide', ref) });
-  }
+    // The guide offer follows the best hit only.
+    if (i === 0) items.push({ id: `${base}-guide`, label: tr('intent.guide', { ref: refLabel(hit.ref, lang) }), hint: tr('panel.guide'), section: 'go', fixedScore: 1100, run: () => openAtPassage('guide', hit.ref) });
+  });
 
   const strong = /^([GHgh])\s?(\d{1,5})$/.exec(q);
   if (strong) {
@@ -170,9 +190,9 @@ export function staticItems(lang: UiLang): PaletteItem[] {
     section: 'panel',
     run: () => openPanel(p.id, {}, { reuse: p.id === 'home' || p.id === 'search' || p.id === 'library' }),
   }));
-  const { scheme, uiLang } = useSettings.getState();
+  const { themeMode, uiLang } = useSettings.getState();
   const actions: PaletteItem[] = listActions()
-    .filter(([id, def]) => !def.hidden && id !== `theme-${scheme}` && id !== `lang-${uiLang}`)
+    .filter(([id, def]) => !def.hidden && id !== `theme-${themeMode}` && id !== `lang-${uiLang}`)
     .map(([id, def]) => ({
       id: `action-${id}`,
       label: tr(def.labelKey),

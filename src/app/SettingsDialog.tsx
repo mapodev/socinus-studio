@@ -10,6 +10,8 @@ import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
 import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { COLOR_SCHEMES } from '../theme/colors';
+import { sortEditions } from '../ipc/api';
+import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
 import { formatKeys, listActions, runAction } from './actions';
 import { DEFAULT_BIBLE } from './firstRun';
 import { addTexts, UI_LANGS, useT, type UiLang } from './i18n';
@@ -27,6 +29,12 @@ addTexts({
     'settings.language': 'Sprache der Oberfläche',
     'settings.theme': 'Darstellung',
     'settings.fontSize': 'Schriftgröße',
+    'settings.zoom': 'Zoom der Oberfläche',
+    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalieren die ganze Oberfläche.',
+    'settings.editions': 'Reihenfolge der Ausgaben',
+    'settings.editionsHint': 'So erscheinen Bibelausgaben in den Auswahllisten; gilt für neu geöffnete Panels.',
+    'settings.up': 'Nach oben',
+    'settings.down': 'Nach unten',
     'settings.bible': 'Standardbibel',
     'settings.bibleHint': 'Je Sprache gemerkt: Beim Sprachwechsel wechselt auch die Bibel.',
     'settings.layout': 'Arbeitsbereich',
@@ -54,6 +62,12 @@ addTexts({
     'settings.language': 'Interface language',
     'settings.theme': 'Appearance',
     'settings.fontSize': 'Text size',
+    'settings.zoom': 'Interface zoom',
+    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 scale the whole interface.',
+    'settings.editions': 'Edition order',
+    'settings.editionsHint': 'How Bible editions are listed in version selectors; applies to newly opened panels.',
+    'settings.up': 'Move up',
+    'settings.down': 'Move down',
     'settings.bible': 'Default Bible',
     'settings.bibleHint': 'Remembered per language: switching the language switches the Bible too.',
     'settings.layout': 'Workspace',
@@ -81,6 +95,12 @@ addTexts({
     'settings.language': 'Język interfejsu',
     'settings.theme': 'Wygląd',
     'settings.fontSize': 'Rozmiar tekstu',
+    'settings.zoom': 'Powiększenie interfejsu',
+    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalują cały interfejs.',
+    'settings.editions': 'Kolejność przekładów',
+    'settings.editionsHint': 'Tak przekłady Biblii są wymienione na listach wyboru; dotyczy nowo otwartych paneli.',
+    'settings.up': 'W górę',
+    'settings.down': 'W dół',
     'settings.bible': 'Domyślna Biblia',
     'settings.bibleHint': 'Zapamiętywana dla każdego języka: zmiana języka zmienia też Biblię.',
     'settings.layout': 'Obszar roboczy',
@@ -145,6 +165,29 @@ function useVersions(): VersionInfo[] {
   return versions;
 }
 
+function EditionOrder({ bibles, order, onChange }: { bibles: { code: string; title: string }[]; order: string[]; onChange: (codes: string[]) => void }) {
+  const t = useT();
+  const sorted = sortEditions(bibles, order);
+  const move = (i: number, d: -1 | 1) => {
+    const codes = sorted.map((b) => b.code);
+    const j = i + d;
+    if (j < 0 || j >= codes.length) return;
+    [codes[i], codes[j]] = [codes[j]!, codes[i]!];
+    onChange(codes);
+  };
+  return (
+    <ol className="set-order">
+      {sorted.map((b, i) => (
+        <li key={b.code}>
+          <span>{b.title}</span>
+          <button type="button" className="set-step" aria-label={`${t('settings.up')}: ${b.title}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+          <button type="button" className="set-step" aria-label={`${t('settings.down')}: ${b.title}`} disabled={i === sorted.length - 1} onClick={() => move(i, 1)}>↓</button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function General({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const s = useSettings();
@@ -155,7 +198,18 @@ function General({ versions }: { versions: VersionInfo[] }) {
         <Segmented label={t('settings.language')} value={s.uiLang} options={UI_LANGS.map((l) => ({ value: l, label: LANG_NAMES[l] }))} onChange={s.setUiLang} />
       </Row>
       <Row label={t('settings.theme')}>
-        <Segmented label={t('settings.theme')} value={s.scheme} options={COLOR_SCHEMES.map((c) => ({ value: c, label: t(`app.theme.${c}`) }))} onChange={s.setScheme} />
+        <Segmented
+          label={t('settings.theme')}
+          value={s.themeMode}
+          options={[...COLOR_SCHEMES, 'system' as const].map((c) => ({ value: c, label: t(`app.theme.${c}`) }))}
+          onChange={s.setThemeMode}
+        />
+      </Row>
+      <Row label={t('settings.zoom')} hint={t('settings.zoomHint')}>
+        <div className="set-font">
+          <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} step={ZOOM_STEP} value={s.zoom} aria-label={t('settings.zoom')} onChange={(e) => s.setZoom(Number(e.target.value))} />
+          <button type="button" className="set-num" title={t('action.zoomReset')} onClick={() => s.setZoom(1)}>{zoomLabel(s.zoom)}</button>
+        </div>
       </Row>
       <Row label={t('settings.fontSize')}>
         <div className="set-font">
@@ -174,6 +228,9 @@ function General({ versions }: { versions: VersionInfo[] }) {
             </option>
           ))}
         </select>
+      </Row>
+      <Row label={t('settings.editions')} hint={t('settings.editionsHint')}>
+        <EditionOrder bibles={bibles} order={s.editionOrder} onChange={s.setEditionOrder} />
       </Row>
       <div className="set-group-title">{t('settings.layout')}</div>
       <Row label={t('settings.layoutReset')} hint={t('settings.layoutHint')}>

@@ -7,9 +7,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ColorScheme } from '../theme/theme';
+import { clampZoom } from './zoom';
 import type { UiLang } from './i18n';
 import type { Testament } from '../ipc/api';
 import { DEFAULT_BIBLE, FIRST_PASSAGE, detectUiLang } from './firstRun';
+
+/** Appearance choice: a fixed theme or `system` (follows the OS appearance live). */
+export type ThemeMode = 'system' | ColorScheme;
 
 export type LinkGroup = 'A' | 'B' | 'C';
 export const LINK_GROUPS: readonly LinkGroup[] = ['A', 'B', 'C'];
@@ -41,7 +45,13 @@ export interface ReaderOptions {
 export const FONT_SIZE_DEFAULT = 18;
 
 interface Settings extends ReaderOptions {
+  /** The theme in effect (for `themeMode: 'system'` kept in step with the OS by the shell). */
   scheme: ColorScheme;
+  themeMode: ThemeMode;
+  /** Scale of the whole UI (⌘+ / ⌘− / ⌘0), 1 = 100 %. */
+  zoom: number;
+  /** Preferred order of Bible editions in version selectors (codes; others follow). */
+  editionOrder: string[];
   uiLang: UiLang;
   fontSize: number;
   /** Default Bible of the current UI language (what panels read). */
@@ -51,6 +61,11 @@ interface Settings extends ReaderOptions {
   /** The first-steps hint strip was dismissed. */
   hintsDismissed: boolean;
   setScheme: (s: ColorScheme) => void;
+  setThemeMode: (m: ThemeMode) => void;
+  /** Used by the shell to follow the OS in `system` mode (does not change the mode). */
+  setEffectiveScheme: (s: ColorScheme) => void;
+  setZoom: (z: number) => void;
+  setEditionOrder: (codes: string[]) => void;
   setUiLang: (l: UiLang) => void;
   setFontSize: (n: number) => void;
   setDefaultVersion: (v: string) => void;
@@ -65,6 +80,9 @@ export const useSettings = create<Settings>()(
   persist(
     (set) => ({
       scheme: 'light',
+      themeMode: 'light',
+      zoom: 1,
+      editionOrder: [],
       uiLang: osLang,
       fontSize: FONT_SIZE_DEFAULT,
       defaultVersion: DEFAULT_BIBLE[osLang],
@@ -73,7 +91,11 @@ export const useSettings = create<Settings>()(
       redLetters: true,
       paragraphs: false,
       hintsDismissed: false,
-      setScheme: (scheme) => set({ scheme }),
+      setScheme: (scheme) => set({ scheme, themeMode: scheme }),
+      setThemeMode: (themeMode) => set(themeMode === 'system' ? { themeMode } : { themeMode, scheme: themeMode }),
+      setEffectiveScheme: (scheme) => set({ scheme }),
+      setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
+      setEditionOrder: (editionOrder) => set({ editionOrder }),
       setUiLang: (uiLang) => set((s) => ({ uiLang, defaultVersion: s.bibleByLang[uiLang] ?? DEFAULT_BIBLE[uiLang] })),
       setFontSize: (fontSize) => set({ fontSize: Math.max(12, Math.min(32, fontSize)) }),
       setDefaultVersion: (defaultVersion) =>
@@ -87,6 +109,10 @@ export const useSettings = create<Settings>()(
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<Settings>;
         const merged = { ...current, ...p };
+        // Settings saved before the appearance choice existed: the saved theme becomes the choice.
+        if (p.themeMode == null) merged.themeMode = merged.scheme;
+        merged.zoom = clampZoom(merged.zoom);
+        if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };
         return merged;
       },

@@ -19,7 +19,22 @@ export function themeVariables(scheme: ColorScheme): Record<string, string> {
   return out;
 }
 
-export function applyTheme(scheme: ColorScheme, root: HTMLElement = document.documentElement): void {
+/** The theme for a choice; `system` follows the OS (light or dark; black is a deliberate choice only). */
+export function resolveScheme(mode: 'system' | ColorScheme, prefersDark: boolean): ColorScheme {
+  return mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+}
+
+export const THEME_FADE_MS = 220;
+
+/**
+ * Applies the palette. With `animate`, colours cross-fade for a moment (class `theme-fade`, see
+ * styles.css) so a switch is smooth; the first paint at start is not animated (no flash).
+ */
+export function applyTheme(scheme: ColorScheme, root: HTMLElement = document.documentElement, animate = false): void {
+  if (animate && root.dataset.scheme && root.dataset.scheme !== scheme) {
+    root.classList.add('theme-fade');
+    window.setTimeout(() => root.classList.remove('theme-fade'), THEME_FADE_MS + 40);
+  }
   for (const [name, value] of Object.entries(themeVariables(scheme))) {
     root.style.setProperty(name, value);
   }

@@ -523,9 +523,25 @@ export interface PdfSaved {
 }
 
 
+let editionOrder: readonly string[] = [];
+
+/** Sets the preferred edition order (L30) that `api.listVersions` applies; the shell keeps it in step with the settings. */
+export function setEditionOrder(codes: readonly string[]): void {
+  editionOrder = codes;
+}
+
+/** Editions in the preferred order: listed codes first (in that order), the rest keep their order. Stable, pure. */
+export function sortEditions<T extends { code: string }>(versions: readonly T[], order: readonly string[]): T[] {
+  const rank = (code: string) => {
+    const i = order.indexOf(code);
+    return i < 0 ? order.length : i;
+  };
+  return versions.map((v, i) => ({ v, i })).sort((a, b) => rank(a.v.code) - rank(b.v.code) || a.i - b.i).map((x) => x.v);
+}
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
-  listVersions: () => invoke<VersionInfo[]>('list_versions'),
+  listVersions: () => invoke<VersionInfo[]>('list_versions').then((v) => sortEditions(v, editionOrder)),
   listBooks: (version: string) => invoke<BookInfo[]>('list_books', { version }),
   getChapter: (version: string, book: number, chapter: number) =>
     invoke<VerseRow[]>('get_chapter', { version, book, chapter }),

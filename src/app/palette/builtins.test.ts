@@ -14,6 +14,17 @@ describe('one box: built-in items', () => {
     expect(ids('Jn 3,16', 'pl')[0]).toBe('ref');
   });
 
+  it('reads lists, ambiguity, Polish and names', () => {
+    expect(labels('Mt 5,3.5.7')[0]).toBe('Matthäus 5,3.5.7');
+    expect(labels('Mt 5:3,5,7', 'en')[0]).toBe('Matthew 5:3,5,7');
+    expect(ids('ph 1 1')).toEqual(['ref', 'ref-guide', 'ref-1']);
+    expect(labels('Rz 8,28', 'pl')[0]).toBe('Römer 8,28');
+    expect(labels('Joh 3 bis 5')[0]).toBe('Johannes 3-5');
+    expect(labels('Bergpredigt')[0]).toBe('Bergpredigt · Matthäus 5-7');
+    expect(labels('Sermon on the Mount', 'en')[0]).toBe('Sermon on the Mount · Matthew 5-7');
+    expect(ids('Kazanie na górze', 'pl')[0]).toBe('pericope-0');
+  });
+
   it('offers lexicon and word study for Strong numbers', () => {
     expect(ids('G26')).toEqual(['strong', 'strong-study']);
     expect(ids('h430')).toEqual(['strong', 'strong-study']);

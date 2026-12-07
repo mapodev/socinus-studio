@@ -62,6 +62,20 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   border: none; border-radius: 6px; background: transparent; cursor: pointer; color: var(--c-text-secondary);
 }
 .icon-btn:hover { background: var(--c-surface); color: var(--c-text); }
+/* Theme switch (light / dark / black): compact segmented control in the top bar. */
+.theme-switch { display: inline-flex; padding: 2px; gap: 1px; border-radius: 8px; background: var(--c-surface); }
+.theme-switch button {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px;
+  border: none; border-radius: 6px; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary);
+}
+.theme-switch button:hover { color: var(--c-text); }
+.theme-switch button[aria-checked='true'] { background: var(--c-background); color: var(--c-text); box-shadow: 0 0 0 1px var(--c-separator); }
+.theme-switch button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+/* Cross-fade of colours while the theme changes (class set for a moment by applyTheme). */
+html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, fill 220ms ease, stroke 220ms ease, box-shadow 220ms ease !important;
+}
+@media (prefers-reduced-motion: reduce) { html.theme-fade, html.theme-fade * { transition: none !important; } }
 /* Window controls (Windows, Linux): full bar height, flush with the right edge. */
 .window-controls { display: flex; align-self: stretch; margin-left: 6px; }
 .topbar-actions:has(.window-controls) { align-self: stretch; }

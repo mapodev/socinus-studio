@@ -17,6 +17,7 @@ import { useSlides } from '../panels/slides/store';
 import { newDeck, parsePassages, slidesFromPassages } from '../panels/slides/deck';
 import { loadPassages } from '../panels/slides/build';
 import type { ColorScheme } from '../theme/theme';
+import { stepZoom } from './zoom';
 
 export interface ActionDef {
   /** i18n key of the label. */
@@ -85,6 +86,13 @@ export function openAtPassage(kind: string, ref: Ref): void {
   openPanel(kind, {}, { reuse: true });
 }
 
+/** Closes every open panel (L40); the workspace stays and the layout is saved as empty. */
+export function closeAllPanels(): void {
+  const d = getDockApi();
+  if (!d) return;
+  for (const panel of [...d.panels]) panel.api.close();
+}
+
 const SCHEMES: readonly ColorScheme[] = ['light', 'dark', 'black'];
 
 const actions = new Map<string, ActionDef>();
@@ -121,6 +129,10 @@ export function runAction(id: string): void {
   }
 }
 
+const zoomStep = (dir: 1 | -1) => {
+  const s = useSettings.getState();
+  s.setZoom(stepZoom(s.zoom, dir));
+};
 const fontStep = (d: number) => {
   const s = useSettings.getState();
   s.setFontSize(s.fontSize + d);
@@ -147,6 +159,12 @@ registerAction('close-panel', {
   keywords: 'close schließen zamknij tab',
   run: () => getDockApi()?.activePanel?.api.close(),
 });
+registerAction('close-all', {
+  labelKey: 'action.closeAll',
+  keys: 'mod+shift+w',
+  keywords: 'close all panels schließen alle zamknij wszystkie tabs',
+  run: closeAllPanels,
+});
 registerAction('layout-reset', {
   labelKey: 'action.layoutReset',
   keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
@@ -166,9 +184,12 @@ PRESETS.forEach((p, i) =>
     },
   }),
 );
-registerAction('font-bigger', { labelKey: 'action.fontBigger', keys: 'mod+=', keywords: 'font size bigger zoom in schrift größer większy', run: () => fontStep(1) });
-registerAction('font-smaller', { labelKey: 'action.fontSmaller', keys: 'mod+-', keywords: 'font size smaller zoom out schrift kleiner mniejszy', run: () => fontStep(-1) });
-registerAction('font-reset', { labelKey: 'action.fontReset', keys: 'mod+0', keywords: 'font size reset actual normal schriftgröße', run: () => useSettings.getState().setFontSize(FONT_SIZE_DEFAULT) });
+registerAction('zoom-in', { labelKey: 'action.zoomIn', keys: 'mod+=', keywords: 'zoom in interface ui scale vergrößern powiększ', run: () => zoomStep(1) });
+registerAction('zoom-out', { labelKey: 'action.zoomOut', keys: 'mod+-', keywords: 'zoom out interface ui scale verkleinern pomniejsz', run: () => zoomStep(-1) });
+registerAction('zoom-reset', { labelKey: 'action.zoomReset', keys: 'mod+0', keywords: 'zoom reset actual size 100 interface', run: () => useSettings.getState().setZoom(1) });
+registerAction('font-bigger', { labelKey: 'action.fontBigger', keys: 'mod+alt+=', keywords: 'font size bigger zoom in schrift größer większy', run: () => fontStep(1) });
+registerAction('font-smaller', { labelKey: 'action.fontSmaller', keys: 'mod+alt+-', keywords: 'font size smaller zoom out schrift kleiner mniejszy', run: () => fontStep(-1) });
+registerAction('font-reset', { labelKey: 'action.fontReset', keys: 'mod+alt+0', keywords: 'font size reset actual normal schriftgröße', run: () => useSettings.getState().setFontSize(FONT_SIZE_DEFAULT) });
 registerAction('theme-next', {
   labelKey: 'action.themeNext',
   keys: 'mod+shift+l',
@@ -178,11 +199,11 @@ registerAction('theme-next', {
     s.setScheme(SCHEMES[(SCHEMES.indexOf(s.scheme) + 1) % SCHEMES.length]!);
   },
 });
-for (const scheme of SCHEMES) {
+for (const scheme of [...SCHEMES, 'system'] as const) {
   registerAction(`theme-${scheme}`, {
     labelKey: `action.theme.${scheme}`,
     keywords: 'theme appearance darstellung farben wygląd motyw dark light hell dunkel',
-    run: () => useSettings.getState().setScheme(scheme),
+    run: () => useSettings.getState().setThemeMode(scheme),
   });
 }
 for (const l of ['de', 'en', 'pl'] as const) {

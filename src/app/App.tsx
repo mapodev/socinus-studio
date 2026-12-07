@@ -15,7 +15,10 @@ import { PLATFORM } from './platform';
 import { useSettings } from './store';
 import { useT } from './i18n';
 import { useUi } from './ui';
-import { applyTheme } from '../theme/theme';
+import { applyTheme, resolveScheme } from '../theme/theme';
+import { setEditionOrder } from '../ipc/api';
+import { ThemeSwitch } from './ThemeSwitch';
+import { applyZoom } from './zoom';
 import { getDockApi, openPanel, setDockApi } from './workspaceApi';
 import { applyPreset, restoreCurrent, saveCurrent } from './layouts';
 import { actionForKey, connectNativeMenu, formatKeys, runAction } from './actions';
@@ -27,11 +30,14 @@ const components = Object.fromEntries(PANELS.map((p) => [p.id, p.component])) as
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
 /** Shortcuts that also work while typing in a text field. */
-const GLOBAL_IN_INPUTS = new Set(['palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail']);
+const GLOBAL_IN_INPUTS = new Set(['zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail']);
 
 export function App() {
   const t = useT();
   const scheme = useSettings((s) => s.scheme);
+  const themeMode = useSettings((s) => s.themeMode);
+  const zoom = useSettings((s) => s.zoom);
+  const editionOrder = useSettings((s) => s.editionOrder);
   const uiLang = useSettings((s) => s.uiLang);
   const verseNumbers = useSettings((s) => s.verseNumbers);
   const redLetters = useSettings((s) => s.redLetters);
@@ -39,7 +45,18 @@ export function App() {
   const openPalette = useUi((s) => s.openPalette);
   const { maximized, fullscreen } = useWindowState();
 
-  useEffect(() => applyTheme(scheme), [scheme]);
+  useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
+  // "Automatic": follow the OS appearance live.
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => useSettings.getState().setEffectiveScheme(resolveScheme(themeMode, mq.matches));
+    sync();
+    if (themeMode !== 'system') return;
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [themeMode]);
+  useEffect(() => applyZoom(zoom), [zoom]);
+  useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
   useEffect(() => {
     document.documentElement.lang = uiLang;
   }, [uiLang]);
@@ -99,6 +116,7 @@ export function App() {
           <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
+          <ThemeSwitch />
           <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
             <Settings2 size={16} />
           </button>
