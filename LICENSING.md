@@ -20,7 +20,7 @@ Sozzini Studio consists of three parts with different rights:
 
 ## Public-domain and third-party parts
 
-- Bible texts Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint (Brenton): public domain; details inside the content packages (`version.license_text`).
+- Bible texts Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint (Brenton) and the 21 further editions of `bibles.szdb` (Textbibel, ASV, WEB, YLT, Darby, Geneva, Douay-Rheims, Tyndale, Vulgata Clementina, Segond, Ostervald, Darby français, Reina-Valera 1909, Riveduta, Diodati, Statenvertaling, Bibeln 1917, Bible kralická, Synodal, Kulish, Károli): public domain; source and public-domain basis per edition inside the content packages (`version.license_text`, `version.attribution`) and in `src-tauri/src/content/editions.rs`.
 - Strong's lexicon, morphology, original-language text: STEPBible (CC BY 4.0), OpenScriptures; attribution in the About dialog.
 - Fonts Inter and Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - `src/core/bibleref/` and `src/theme/colors.ts`: taken from the Socinus Bible project of the same rights holder.

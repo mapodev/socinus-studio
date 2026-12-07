@@ -48,9 +48,18 @@ pub fn locate_version(code: &str) -> Db {
         "RNT1630" => Db::Library,
         "M_LXXG" => Db::LxxGrc,
         "M_LXXE" => Db::LxxEn,
+        _ if crate::content::editions::edition(code).is_some() => Db::Bibles,
         _ => Db::Bible,
     }
 }
+
+/// Free full Bible (not protected, not a module): the editions of `bible.szdb` and `bibles.szdb`.
+pub fn is_free_bible(code: &str) -> bool {
+    !is_protected(code) && matches!(locate_version(code), Db::Bible | Db::Bibles)
+}
+
+/// Files that hold Bible editions, in the order of the version list.
+pub const VERSION_DBS: [Db; 5] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Bibles];
 
 pub fn version_id(conn: &Connection, code: &str) -> Result<i64> {
     conn.query_row("SELECT id FROM version WHERE code = ?1", [code], |r| r.get(0))
@@ -66,7 +75,7 @@ pub fn is_protected(code: &str) -> bool {
 pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
     let store = state.store()?;
     let mut out = Vec::new();
-    for db in [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn] {
+    for db in VERSION_DBS {
         if !store.has(db) {
             continue;
         }

@@ -697,7 +697,7 @@ pub fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: 
 /// All versions of the package in a fixed order.
 fn all_versions(store: &ContentStore) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    for db in [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn] {
+    for db in crate::commands::bible::VERSION_DBS {
         if !store.has(db) {
             continue;
         }

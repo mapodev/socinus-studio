@@ -20,7 +20,7 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
 
 ## Gemeinfreie und fremde Bestandteile
 
-- Bibeltexte Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuaginta (Brenton): gemeinfrei; Angaben in den Inhaltspaketen (`version.license_text`).
+- Bibeltexte Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuaginta (Brenton) und die 21 weiteren Ausgaben aus `bibles.szdb` (Textbibel, ASV, WEB, YLT, Darby, Genfer Bibel, Douay-Rheims, Tyndale, Vulgata Clementina, Segond, Ostervald, Darby französisch, Reina-Valera 1909, Riveduta, Diodati, Statenvertaling, Bibeln 1917, Bible kralická, Synodale, Kulisch, Károli): gemeinfrei; Quelle und Grundlage der Gemeinfreiheit je Ausgabe in den Inhaltspaketen (`version.license_text`, `version.attribution`) und in `src-tauri/src/content/editions.rs`.
 - Strong-Lexikon, Morphologie, Grundtext: STEPBible (CC BY 4.0), OpenScriptures; Namensnennung in der Programminfo.
 - Schriften Inter und Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.

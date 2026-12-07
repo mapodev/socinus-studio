@@ -12,7 +12,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{is_free_bible, is_protected, locate_version, version_id};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
 use crate::content::{ContentError, ContentStore, Db, Result};
@@ -368,10 +368,10 @@ pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i6
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     let mut out = Vec::new();
     for v in versions {
-        if is_protected(v) || locate_version(v) != Db::Bible {
+        if !is_free_bible(v) {
             return Err(ContentError::Other(format!("version {v} is not available here")));
         }
-        let verses = store.with(Db::Bible, |c| verses_in(c, v, from, to, MAX_VERSES))?;
+        let verses = store.with(locate_version(v), |c| verses_in(c, v, from, to, MAX_VERSES))?;
         out.push(PassageText { version: v.clone(), verses });
     }
     Ok(out)
@@ -401,11 +401,11 @@ const PREVIEW_MAX: usize = 200;
 
 /// Cross references (TSK) of the passage, each target once, with text preview.
 pub fn cross_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, version: &str) -> Result<Vec<CrossRef>> {
-    if is_protected(version) || locate_version(version) != Db::Bible {
+    if !is_free_bible(version) {
         return Err(ContentError::Other(format!("version {version} is not available here")));
     }
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
-    store.with(Db::Bible, |c| {
+    let refs = store.with(Db::Bible, |c| {
         let mut stmt = c.prepare_cached(
             "SELECT canon_id, anchor_word, target_from, target_to FROM xref
               WHERE canon_id BETWEEN ?1 AND ?2 ORDER BY canon_id, anchor_ordinal, ordinal",
@@ -423,6 +423,10 @@ pub fn cross_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, versi
                 }
             }
         }
+        Ok(refs)
+    })?;
+    // Previews from the file of the chosen version (bible.szdb or bibles.szdb).
+    store.with(locate_version(version), |c| {
         let mut out = Vec::with_capacity(refs.len());
         for (source_canon, anchor_word, target_from, target_to) in refs {
             let verses = verses_in(c, version, target_from, target_to, 3)?;
@@ -766,6 +770,13 @@ pub fn current_sections(items: &[OutlineItem], from: i64, to: i64) -> Vec<usize>
 pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version: &str) -> Result<Outline> {
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     let book = from / 1_000_000;
+    if locate_version(version) == Db::Bibles && store.has(Db::Bibles) {
+        let items = store.with(Db::Bibles, |c| outline_items(c, version, book))?;
+        if !items.is_empty() {
+            let current = current_sections(&items, from, to);
+            return Ok(Outline { version: version.to_string(), items, current });
+        }
+    }
     store.with(Db::Bible, |c| {
         let mut tried: Vec<&str> = Vec::new();
         for v in std::iter::once(version).chain(OUTLINE_VERSIONS) {
@@ -1009,6 +1020,13 @@ mod passage_page_tests {
         assert_eq!(outline.current, vec![0]);
         assert_eq!(outline.items[0].text, "The Beginning");
         assert_eq!(outline.items[1].canon_id, 43001006);
+        if store.has(Db::Bibles) {
+            // Editions of bibles.szdb with their own headings outline in their language.
+            let lsg = outline_in(&store, 43001001, 43001005, "LSG").unwrap();
+            assert_eq!((lsg.version.as_str(), lsg.items[0].text.as_str()), ("LSG", "La Parole faite chair"));
+            assert_eq!(lsg.current, vec![0]);
+            assert_eq!(outline_in(&store, 43001001, 43001005, "YLT").unwrap().version, "BSB");
+        }
     }
 
     #[test]

@@ -422,11 +422,12 @@ pub fn slides_headings(
     chapter_to: i64,
 ) -> Result<Vec<HeadingRow>> {
     require_main(&webview)?;
-    if locate_version(&version) != Db::Bible {
+    let db = locate_version(&version);
+    if !matches!(db, Db::Bible | Db::Bibles) {
         return Ok(Vec::new());
     }
     let to = chapter_to.max(chapter_from).min(chapter_from + MAX_HEADING_CHAPTERS - 1);
-    state.store()?.with(Db::Bible, |c| headings_query(c, &version, book, chapter_from, to))
+    state.store()?.with(db, |c| headings_query(c, &version, book, chapter_from, to))
 }
 
 pub fn headings_query(c: &rusqlite::Connection, version: &str, book: i64, from: i64, to: i64) -> Result<Vec<HeadingRow>> {

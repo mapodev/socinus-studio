@@ -12,6 +12,8 @@ use serde::Serialize;
 
 use crate::keys;
 
+pub mod editions;
+
 /// Die Dateien eines Inhaltspakets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,10 +24,12 @@ pub enum Db {
     LxxEn,
     Semantic,
     Studio,
+    /// Further public-domain editions (optional, `editions::EDITIONS`).
+    Bibles,
 }
 
 impl Db {
-    pub const ALL: [Db; 6] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Semantic, Db::Studio];
+    pub const ALL: [Db; 7] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Semantic, Db::Studio, Db::Bibles];
 
     pub fn file_name(self) -> &'static str {
         match self {
@@ -35,6 +39,7 @@ impl Db {
             Db::LxxEn => "lxx_en.szdb",
             Db::Semantic => "semantic.szdb",
             Db::Studio => "studio.szdb",
+            Db::Bibles => "bibles.szdb",
         }
     }
 

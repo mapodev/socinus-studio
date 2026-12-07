@@ -7,6 +7,7 @@ import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
 import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
+import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
@@ -268,11 +269,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
             }}
           />
           <select value={version} onChange={(e) => setVersion(e.target.value)} aria-label={t('reader.version')}>
-            {(versions.length ? versions : [{ code: version, title: version } as VersionInfo]).map((v) => (
-              <option key={v.code} value={v.code}>
-                {v.code}
-              </option>
-            ))}
+            <VersionOptions<{ code: string; title: string; lang?: string }> versions={versions.length ? versions : [{ code: version, title: version }]} label={(v) => v.code} />
           </select>
           <button type="button" className="primary" onClick={() => void insert()}>
             {t('notes.embedInsert')}

@@ -9,6 +9,8 @@ import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
 import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
+import { groupByLanguage } from '../core/editions';
+import { VersionOptions } from './VersionOptions';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
@@ -221,12 +223,7 @@ function General({ versions }: { versions: VersionInfo[] }) {
       </Row>
       <Row label={t('settings.bible')} hint={t('settings.bibleHint')}>
         <select value={s.defaultVersion} aria-label={t('settings.bible')} onChange={(e) => s.setDefaultVersion(e.target.value)}>
-          {bibles.map((v) => (
-            <option key={v.code} value={v.code}>
-              {v.title}
-              {v.code === DEFAULT_BIBLE[s.uiLang] ? ' ★' : ''}
-            </option>
-          ))}
+          <VersionOptions versions={bibles} label={(v) => `${v.title}${v.code === DEFAULT_BIBLE[s.uiLang] ? ' ★' : ''}`} />
         </select>
       </Row>
       <Row label={t('settings.editions')} hint={t('settings.editionsHint')}>
@@ -375,17 +372,25 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <>
           <div className="set-group-title">{t('settings.about.editions')}</div>
           <table className="set-editions">
-            <tbody>
-              {versions.map((v) => (
-                <tr key={v.code}>
-                  <th>{v.title}</th>
-                  <td>
-                    {v.license}
-                    {v.attribution && v.attribution !== v.license ? <div className="set-hint">{v.attribution}</div> : null}
-                  </td>
+            {groupByLanguage(versions, uiLang).map((g) => (
+              <tbody key={g.lang}>
+                <tr className="set-editions-lang">
+                  <th colSpan={2}>{g.name}</th>
                 </tr>
-              ))}
-            </tbody>
+                {g.versions.map((v) => (
+                  <tr key={v.code}>
+                    <th>
+                      {v.title}
+                      <div className="set-hint">{v.code}</div>
+                    </th>
+                    <td>
+                      {v.license}
+                      {v.attribution && v.attribution !== v.license ? <div className="set-hint">{v.attribution}</div> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </>
       )}

@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, locate_version};
+use crate::commands::bible::{is_free_bible, locate_version};
 use crate::commands::guide::{make_excerpt, verses_in};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::content::{ContentError, ContentStore, Db, Result};
@@ -249,9 +249,9 @@ pub fn today_in(store: &ContentStore, date: &str, lang: &str, version: Option<&s
     let day = day_number(date).ok_or_else(|| ContentError::Other(format!("invalid date: {date}")))?;
     let canon_id = verse_for_day(day);
     let version = version
-        .filter(|v| !is_protected(v) && locate_version(v) == Db::Bible)
+        .filter(|v| is_free_bible(v))
         .unwrap_or_else(|| default_version(lang));
-    let read = |code: &str| store.with(Db::Bible, |c| verses_in(c, code, canon_id, canon_id, 1));
+    let read = |code: &str| store.with(locate_version(code), |c| verses_in(c, code, canon_id, canon_id, 1));
     let (code, verses) = match read(version) {
         Ok(v) if !v.is_empty() => (version, v),
         _ => (default_version(lang), read(default_version(lang)).unwrap_or_default()),

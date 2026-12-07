@@ -32,8 +32,10 @@ pub const MAX_PAIR_VERSES: usize = 80;
 /// Preview length of verse texts (characters).
 const PREVIEW_MAX: usize = 180;
 
-fn check_version(version: &str) -> Result<()> {
-    if is_protected(version) || locate_version(version) != Db::Bible {
+/// Free editions of `bible.szdb` and of the optional `bibles.szdb` show verse previews.
+fn check_version(store: &ContentStore, version: &str) -> Result<()> {
+    let db = locate_version(version);
+    if is_protected(version) || !(db == Db::Bible || (db == Db::Bibles && store.has(Db::Bibles))) {
         return Err(ContentError::Other(format!("version {version} is not available here")));
     }
     Ok(())
@@ -117,7 +119,7 @@ fn top_cited(store: &ContentStore, lang: &str, from: i64, to: i64, word: Option<
         Ok(rows)
     })?;
     let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
-    let texts = store.with(Db::Bible, |c| verse_previews(c, version, &ids))?;
+    let texts = store.with(locate_version(version), |c| verse_previews(c, version, &ids))?;
     Ok(rows
         .into_iter()
         .map(|(canon_id, refs, works)| CitedVerse { canon_id, refs, works, text: texts.get(&canon_id).cloned().unwrap_or_default() })
@@ -144,7 +146,7 @@ pub fn word_page_in(store: &ContentStore, testament: &str, number: i64, lang: &s
     if testament != "OT" && testament != "NT" {
         return Err(ContentError::Other(format!("unknown testament {testament}")));
     }
-    check_version(version)?;
+    check_version(store, version)?;
     let lang = work_lang(lang);
     let top_verses = top_cited(store, lang, 0, 0, Some((testament, number)), version)?;
     Ok(WordPage { lang: lang.to_string(), top_verses })
@@ -204,14 +206,14 @@ pub struct WorkPage {
 }
 
 pub fn work_page_in(store: &ContentStore, work_id: i64, version: &str) -> Result<WorkPage> {
-    check_version(version)?;
+    check_version(store, version)?;
     let toc = work_toc_in(store, work_id)?;
     let min_level = toc.sections.iter().map(|s| s.level).min().unwrap_or(1);
     let section_count = toc.sections.len();
     let top: Vec<TocEntry> = toc.sections.into_iter().filter(|s| s.level == min_level).take(MAX_TOC).collect();
     let (books, verses) = store.with(Db::Library, |c| Ok((books_cited(c, &[work_id])?, work_top_verses(c, work_id)?)))?;
     let ids: Vec<i64> = verses.iter().map(|v| v.0).collect();
-    let texts = store.with(Db::Bible, |c| verse_previews(c, version, &ids))?;
+    let texts = store.with(locate_version(version), |c| verse_previews(c, version, &ids))?;
     let top_verses = verses
         .into_iter()
         .map(|(canon_id, refs)| CitedVerse { canon_id, refs, works: 1, text: texts.get(&canon_id).cloned().unwrap_or_default() })
@@ -358,7 +360,7 @@ fn book_keywords(store: &ContentStore, book: i64) -> Result<(i64, Vec<BookKeywor
 
 pub fn book_page_in(store: &ContentStore, book: i64, lang: &str, version: &str) -> Result<BookPage> {
     check_book(book)?;
-    check_version(version)?;
+    check_version(store, version)?;
     let lang = work_lang(lang);
     let (from, to) = (book * 1_000_000, book * 1_000_000 + 999_999);
     let (chapters, verses) = store.with(Db::Bible, |c| {
@@ -638,6 +640,13 @@ mod tests {
         assert!(!p.top_works.is_empty() && p.total_refs > 100);
         assert!(book_page_in(&store, 67, "de", "LUT1912").is_err());
         assert!(book_page_in(&store, 43, "de", "RNT1630").is_err());
+        if store.has(Db::Bibles) {
+            // Editions of bibles.szdb preview the verses and outline in their own language.
+            let lsg = book_page_in(&store, 43, "de", "LSG").unwrap();
+            let v = lsg.top_verses.iter().find(|v| v.canon_id == 43001001).expect("John 1:1");
+            assert!(v.text.starts_with("Au commencement"), "{}", v.text);
+            assert_eq!(lsg.outline.version, "LSG");
+        }
     }
 
     #[test]

@@ -1,8 +1,11 @@
 //! Paketbauer: liest die Klartext-Datenbanken der Socinus-Pipeline, baut Studio-Indizes,
 //! verschlüsselt alles mit frischem Material und schreibt das Material für den Programmbau.
 //!
-//! Aufruf: `npm run pack -- --from <pipeline/out> [--out content] [--reuse]`
+//! Aufruf: `npm run pack -- --from <pipeline/out> [--out content] [--reuse] [--website <checkout>]`
 //!
+//! - `--website` (or `SOZZINI_WEBSITE`): checkout of the website repository (mapodev/sozinianismus); its Bible
+//!   reader data becomes `bibles.szdb` (further public-domain editions, `content::editions`). Without it the
+//!   optional package is skipped.
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe).
 
@@ -178,11 +181,52 @@ fn build_studio_index(from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
     Ok(())
 }
 
+/// Builds `bibles.szdb` from the website's Bible reader data (see `studio_lib::content::editions`).
+fn build_bibles(website: &Path, from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
+    use studio_lib::content::editions::{build, WebsiteSource};
+    let _ = fs::remove_file(dst);
+    let conn = Connection::open(dst).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN;
+         CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    )
+    .map_err(|e| e.to_string())?;
+    let source = WebsiteSource { root: website.to_path_buf() };
+    let (reports, input_hash) = build(&conn, &source, &from.join("bible.db"))?;
+    // Commit of the website checkout, for the record (the input hash is the reproducibility anchor).
+    let commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(website)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".into());
+    for (k, v) in [
+        ("studio_build_id", build_id.to_string()),
+        ("format_version", "1".into()),
+        ("source", "mapodev/sozinianismus com/public/bibel-leser (cleaned per-chapter JSON)".into()),
+        ("source_commit", commit.clone()),
+        ("source_sha256", input_hash.clone()),
+    ] {
+        conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", [k, &v]).map_err(|e| e.to_string())?;
+    }
+    conn.execute_batch("COMMIT; VACUUM;").map_err(|e| e.to_string())?;
+    println!("    source {} (commit {commit}, inputs sha256 {})", website.display(), &input_hash[..16]);
+    for r in &reports {
+        println!("    {:<8} {:>6} verses {:>5} headings {:>5} notes {:>4} without original", r.code, r.verses, r.headings, r.notes, r.unmapped);
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut from: Option<PathBuf> = None;
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
     let mut reuse = false;
+    let mut website: Option<PathBuf> = std::env::var("SOZZINI_WEBSITE").ok().map(PathBuf::from);
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -195,6 +239,10 @@ fn main() {
                 i += 1;
             }
             "--reuse" => reuse = true,
+            "--website" => {
+                website = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
             other => panic!("unbekannter Schalter {other}"),
         }
         i += 1;
@@ -224,6 +272,18 @@ fn main() {
     build_studio_index(&from, &dst, &key, &m.build_id).expect("studio.szdb");
     hashes.push(("studio.szdb".into(), sha256_file(&dst)));
     println!("  ✓ studio.szdb ({:.1} s)", t.elapsed().as_secs_f32());
+
+    match &website {
+        Some(w) => {
+            let t = Instant::now();
+            let dst = out.join("bibles.szdb");
+            let key = derive_file_key(&m, "bibles.szdb").unwrap();
+            build_bibles(w, &from, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("bibles.szdb: {e}"));
+            hashes.push(("bibles.szdb".into(), sha256_file(&dst)));
+            println!("  ✓ bibles.szdb ({:.1} s, {:.1} MB)", t.elapsed().as_secs_f32(), fs::metadata(&dst).unwrap().len() as f64 / 1e6);
+        }
+        None => println!("  – bibles.szdb übersprungen (--website <checkout> fehlt)"),
+    }
 
     write_material(&m, &salt, &hashes);
     let manifest = serde_json::json!({

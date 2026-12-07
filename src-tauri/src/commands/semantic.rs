@@ -476,8 +476,12 @@ pub fn default_version(lang: &str) -> &'static str {
 /// Edition and verse language for showing verses: the wanted free edition of a semantic language,
 /// otherwise the default of `lang` (protected editions are never used for these lists).
 fn display_version(store: &ContentStore, version: Option<&str>, lang: &str) -> Result<(String, &'static str)> {
-    if let Some(v) = version.filter(|v| !is_protected(v) && locate_version(v) == Db::Bible) {
-        let vlang: Option<String> = store.with(Db::Bible, |c| {
+    let free = |v: &str| {
+        let db = locate_version(v);
+        !is_protected(v) && (db == Db::Bible || (db == Db::Bibles && store.has(Db::Bibles)))
+    };
+    if let Some(v) = version.filter(|v| free(v)) {
+        let vlang: Option<String> = store.with(locate_version(v), |c| {
             Ok(c.query_row("SELECT lang FROM version WHERE code = ?1", [v], |r| r.get(0)).ok())
         })?;
         if let Some(l) = vlang.filter(|l| ["de", "en", "pl"].contains(&l.as_str())) {
@@ -500,7 +504,7 @@ fn verse_texts(store: &ContentStore, version: &str, canon_ids: &[i64]) -> Result
     if canon_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    store.with(Db::Bible, |c| {
+    store.with(locate_version(version), |c| {
         let vid = version_id(c, version)?;
         let marks = vec!["?"; canon_ids.len()].join(",");
         let mut stmt = c.prepare(&format!(
@@ -1708,6 +1712,14 @@ mod real {
             ];
             let found = r.verses.iter().filter(|v| proof.contains(&v.canon_id)).count();
             assert!(found >= 3, "{q}: only {found} classic proof texts");
+        }
+        if s.has(Db::Bibles) {
+            // A German or English edition of bibles.szdb shows the hits in its own wording.
+            let r = concept_search_in(&s, "Trinity", ConceptScope::Bible, "en", Some("WEB"), 30).unwrap();
+            assert_eq!((r.version.as_str(), r.verse_lang.as_str()), ("WEB", "en"));
+            assert!(!r.verses.is_empty() && r.verses.iter().all(|v| !v.text.is_empty()));
+            // Other languages fall back to the default edition of the UI language.
+            assert_eq!(concept_search_in(&s, "Trinität", ConceptScope::Bible, "de", Some("LSG"), 5).unwrap().version, "LUT1912");
         }
     }
 

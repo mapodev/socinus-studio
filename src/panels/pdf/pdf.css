@@ -39,6 +39,9 @@
   border-radius: 4px; padding: 1px 6px;
 }
 .pdf-versions { display: flex; flex-direction: column; gap: 3px; }
+.pdf-version-group { display: flex; flex-direction: column; gap: 3px; }
+.pdf-version-group + .pdf-version-group { margin-top: 6px; }
+.pdf-version-lang { font-family: var(--font-small); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary); }
 .pdf-check { display: flex; align-items: baseline; gap: 6px; cursor: pointer; min-width: 0; }
 .pdf-check input { accent-color: var(--c-accent); }
 .pdf-version-code { font-weight: 600; color: var(--c-accent); min-width: 62px; }

@@ -18,6 +18,7 @@ import {
   type WorkHit,
 } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
+import { VersionOptions } from '../../app/VersionOptions';
 import { useT } from '../../app/i18n';
 import { getDockApi, openPanel, openWork } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -287,11 +288,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       />
       <div className="search-filters">
         <select aria-label={t('search.version')} value={version} onChange={(e) => { setVersion(e.target.value); setScope({}); }}>
-          {versions.map((v) => (
-            <option key={v.code} value={v.code}>
-              {v.code} · {v.title}
-            </option>
-          ))}
+          <VersionOptions versions={versions} label={(v) => `${v.code} · ${v.title}`} />
         </select>
         <select
           aria-label={t('search.scope.all')}

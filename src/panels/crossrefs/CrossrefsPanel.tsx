@@ -6,6 +6,7 @@ import './crossrefs.css';
 import '../reader/texts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type VersionInfo } from '../../ipc/api';
+import { VersionOptions } from '../../app/VersionOptions';
 import { readerApi, type Crossref } from '../../ipc/reader';
 import { formatReference } from '../../core/bibleref';
 import { useLinks, useSettings } from '../../app/store';
@@ -85,11 +86,7 @@ export function CrossrefsPanel(props: PanelProps) {
           value={version}
           onChange={(e) => props.api.updateParameters({ ...props.params, version: e.target.value })}
         >
-          {versions.map((v) => (
-            <option key={v.code} value={v.code}>
-              {v.code}
-            </option>
-          ))}
+          <VersionOptions versions={versions} label={(v) => v.code} />
         </select>
       </PanelHeader>
       <div className="xr-body">

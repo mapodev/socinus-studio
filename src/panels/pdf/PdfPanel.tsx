@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpenText, Columns3, FileText, Languages, Mic, NotebookPen, Printer, Save, Sigma } from 'lucide-react';
 import { api, inTauri, type PdfOptions, type PdfPreview, type PdfTemplate, type VersionInfo } from '../../ipc/api';
+import { groupByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -239,17 +240,22 @@ export function PdfPanel(props: PanelProps) {
                     {t('pdf.none')}
                   </label>
                 )}
-                {versions.map((v) => (
-                  <label key={v.code} className="pdf-check" title={v.title}>
-                    <input
-                      type={bounds.max === 1 ? 'radio' : 'checkbox'}
-                      checked={form.versions.includes(v.code)}
-                      onChange={() => toggleVersion(v.code)}
-                    />
-                    <span className="pdf-version-code">{v.code}</span>
-                    <span className="pdf-version-title">{v.title}</span>
-                    {v.protected && <span className="pdf-protected">{t('pdf.protected')}</span>}
-                  </label>
+                {groupByLanguage(versions, uiLang).map((g) => (
+                  <div key={g.lang} className="pdf-version-group" role="group" aria-label={g.name}>
+                    <div className="pdf-version-lang">{g.name}</div>
+                    {g.versions.map((v) => (
+                      <label key={v.code} className="pdf-check" title={v.title}>
+                        <input
+                          type={bounds.max === 1 ? 'radio' : 'checkbox'}
+                          checked={form.versions.includes(v.code)}
+                          onChange={() => toggleVersion(v.code)}
+                        />
+                        <span className="pdf-version-code">{v.code}</span>
+                        <span className="pdf-version-title">{v.title}</span>
+                        {v.protected && <span className="pdf-protected">{t('pdf.protected')}</span>}
+                      </label>
+                    ))}
+                  </div>
                 ))}
               </div>
             </fieldset>

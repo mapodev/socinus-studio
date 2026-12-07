@@ -8,6 +8,7 @@ import { formatReference } from '../../core/bibleref';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { api, inTauri, userApi, type Collection, type MonitorInfo, type VersionInfo } from '../../ipc/api';
+import { VersionOptions } from '../../app/VersionOptions';
 import { parseStrong } from '../search/query';
 import { outlineQueries, parseCanonRanges, parseOutline, parsePassages, slidesFromOutline, SLIDE_FORMATS, SLIDE_STYLES, type PassageInput, type Slide } from './deck';
 import { loadPassages, refLang } from './build';
@@ -38,11 +39,7 @@ export function VersionSelect({ value, onChange, versions }: { value: string; on
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('slides.version')}>
       {versions.length === 0 && <option value={value}>{value}</option>}
-      {versions.map((v) => (
-        <option key={v.code} value={v.code}>
-          {v.title}
-        </option>
-      ))}
+      <VersionOptions versions={versions} />
     </select>
   );
 }

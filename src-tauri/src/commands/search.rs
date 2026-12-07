@@ -117,7 +117,7 @@ pub enum Fold {
     Works,
 }
 
-fn index_fold(word: &str, fold: Fold) -> String {
+pub(crate) fn index_fold(word: &str, fold: Fold) -> String {
     let lower = word.to_lowercase();
     if fold == Fold::Works {
         return lower;
@@ -528,7 +528,7 @@ pub fn bible_search(
     if is_protected(version) {
         return rnt_search(store, version, &prepared, scope, offset, limit, with_stats);
     }
-    if !FTS_VERSIONS.contains(&version) {
+    if !FTS_VERSIONS.contains(&version) && crate::content::editions::edition(version).is_none() {
         return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
     }
     let table = format!("fts_bible_{}", version.to_lowercase());

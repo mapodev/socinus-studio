@@ -7,6 +7,7 @@ import '../reader/texts';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readerApi, type MappedVerse, type VersionColumn } from '../../ipc/reader';
 import { decodeTokens } from '../../core/tokens';
+import { sortByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -56,14 +57,14 @@ export function ComparePanel(props: PanelProps) {
       .compare(from, to)
       .then((c) => {
         if (!live) return;
-        setColumns([...c].sort((a, b) => rank(a.version) - rank(b.version)));
+        setColumns(orderColumns(c, lang));
         setError(null);
       })
       .catch((e) => live && setError(String(e)));
     return () => {
       live = false;
     };
-  }, [from, to]);
+  }, [from, to, lang]);
 
   const diff = useMemo(() => {
     const rnt = columns?.find((c) => c.version === 'RNT1630');
@@ -118,7 +119,8 @@ export function ComparePanel(props: PanelProps) {
   );
 }
 
-function rank(code: string): number {
-  const i = ORDER.indexOf(code);
-  return i < 0 ? ORDER.length : i;
+/** Main editions in fixed order, then the further editions grouped by language. */
+function orderColumns<C extends { version: string; lang: string }>(columns: readonly C[], uiLang: string): C[] {
+  const main = columns.filter((c) => ORDER.includes(c.version)).sort((a, b) => ORDER.indexOf(a.version) - ORDER.indexOf(b.version));
+  return [...main, ...sortByLanguage(columns.filter((c) => !ORDER.includes(c.version)), uiLang)];
 }

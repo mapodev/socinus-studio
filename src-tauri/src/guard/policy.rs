@@ -36,16 +36,16 @@ pub const PROTECTED_VERSIONS: [&str; 1] = ["RNT1630"];
 pub fn version_protection(code: &str) -> Result<bool> {
     if PROTECTED_VERSIONS.contains(&code) {
         Ok(true)
-    } else if FREE_VERSIONS.contains(&code) {
+    } else if FREE_VERSIONS.contains(&code) || crate::content::editions::edition(code).is_some() {
         Ok(false)
     } else {
         Err(ContentError::Other(format!("unknown edition {code}")))
     }
 }
 
-/// Modules (Septuagint): free, but always cited.
+/// Modules (Septuagint) and the further editions of `bibles.szdb`: free, but always cited.
 fn is_module(code: &str) -> bool {
-    code.starts_with("M_")
+    code.starts_with("M_") || crate::content::editions::edition(code).is_some()
 }
 
 /// A work block as the rule needs it.
@@ -318,6 +318,15 @@ pub(crate) mod tests {
         assert_eq!(e.units(), 0);
         assert!(e.grant.citation_required);
         assert_eq!(e.grant.citation.as_deref(), Some("M_LXXG"));
+    }
+
+    #[test]
+    fn further_public_domain_editions_are_free_but_cited() {
+        assert_eq!(version_protection("LSG").ok(), Some(false));
+        let e = evaluate(&req(vec![ExportSource::Bible { version: "RUSV".into(), canon_ids: vec![43_003_016] }]), &Fake::new()).unwrap();
+        assert_eq!(e.units(), 0);
+        assert!(!e.grant.truncated);
+        assert!(e.grant.citation_required);
     }
 
     #[test]

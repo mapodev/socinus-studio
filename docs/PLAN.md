@@ -66,6 +66,7 @@ sozzini-studio/
 | `library.szdb` | `library.db` | 217 Werke in 8 Sprachen (DE 56, EN 56, PL 28, ES/FR/IT/NL je 19, JA 1), RNT 1630 mit Anmerkungen, Glossare, Fußnoten, Bibelstellen-Index (`ref`) |
 | `lxx.szdb` | `lxx_grc.db` + `lxx_en.db` | Septuaginta griechisch + Brenton |
 | `semantic.szdb` | `semantic.db` | Bedeutungssuche (Model2Vec, int8) |
+| `bibles.szdb` | **optional**, `studio-pack --website <checkout>` aus den bereinigten Kapitel-JSON des Bibel-Lesers der Websites | 21 weitere gemeinfreie Ausgaben in 12 Sprachen (Katalog, Quellen und Gemeinfreiheit je Ausgabe: `src-tauri/src/content/editions.rs`), Buchnamen je Sprache, Überschriften/Anmerkungen der Vorlagen, Versabbildung auf den Kanon, FTS5 je Ausgabe |
 | `studio.szdb` | **neu**, vom Paketbauer erzeugt | FTS5 über alle Werkabsätze und Fußnoten, Wortstudien-Aggregate je Strong (Vorkommen je Buch, Übersetzungen je Ausgabe), Stellen→Werk-Index, Konkordanz-Hilfstabellen |
 
 Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werden verschlüsselt, weil Zuordnungen, deutsche Glossen und Indizes eigene Arbeit sind.

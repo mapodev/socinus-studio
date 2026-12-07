@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { createPortal } from 'react-dom';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, PanelRight, Rows3, X } from 'lucide-react';
 import { api, type BookInfo, type VersionInfo } from '../../ipc/api';
+import { VersionOptions } from '../../app/VersionOptions';
 import { readerApi, type ChapterData, type InterlinearData, type MappedVerse, type ReaderVerse, type VerseNote, type VersionColumn } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
 import { useLinks, useSettings, type Passage } from '../../app/store';
@@ -437,11 +438,7 @@ export function ReaderPanel(props: PanelProps) {
             value={version}
             onChange={(e) => setParams({ version: e.target.value })}
           >
-            {versions.map((v) => (
-              <option key={v.code} value={v.code}>
-                {v.code}
-              </option>
-            ))}
+            <VersionOptions versions={versions} label={(v) => v.code} />
           </select>
         )}
         <button type="button" className="rd-passage-btn" onClick={() => setPicker((p) => !p)} aria-expanded={picker} title={t('reader.pick')}>
@@ -517,13 +514,7 @@ export function ReaderPanel(props: PanelProps) {
               onChange={(e) => e.target.value && setParams({ parallel: [...parallelVersions, e.target.value] })}
             >
               <option value="">{t('reader.addVersion')}</option>
-              {versions
-                .filter((v) => !parallelVersions.includes(v.code))
-                .map((v) => (
-                  <option key={v.code} value={v.code}>
-                    {v.code} · {v.title}
-                  </option>
-                ))}
+              <VersionOptions versions={versions.filter((v) => !parallelVersions.includes(v.code))} label={(v) => `${v.code} · ${v.title}`} />
             </select>
           )}
         </div>
