@@ -215,3 +215,19 @@
 .rd-heat.h3 { opacity: 0.55; }
 .rd-heat.h4 { opacity: 0.9; }
 .rd-heat:hover { opacity: 1; }
+
+/* ---- Highlights, selection toolbar, reading marks (B07, L35, L36, L69, L70) ------------ */
+.rd-scrollwrap { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.rd-scrollwrap > .rd-scroll { flex: 1; min-width: 0; }
+.rd-panel .icon-btn.active { color: var(--c-accent); }
+.rd-strip { position: absolute; top: 4px; bottom: 4px; right: 1px; width: 9px; z-index: 5; pointer-events: none; }
+.rd-strip-mark { position: absolute; right: 0; width: 9px; height: 9px; margin-top: -4px; padding: 0; border: none; cursor: pointer; pointer-events: auto; }
+.rd-strip-mark.fav {
+  background: var(--c-mark-line-yellow);
+  clip-path: polygon(50% 0, 62% 35%, 100% 38%, 70% 60%, 80% 100%, 50% 78%, 20% 100%, 30% 60%, 0 38%, 38% 35%);
+}
+.rd-strip-mark.last { right: 1px; width: 7px; height: 7px; border-radius: 999px; background: var(--c-accent); }
+.rd-grid button.fav, .rd-grid button.last { position: relative; }
+.rd-grid button.fav::after, .rd-grid button.last::before { content: ''; position: absolute; top: 3px; width: 5px; height: 5px; border-radius: 999px; }
+.rd-grid button.fav::after { right: 3px; background: var(--c-mark-line-yellow); }
+.rd-grid button.last::before { left: 3px; background: var(--c-accent); }

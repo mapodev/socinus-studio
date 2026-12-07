@@ -1,11 +1,12 @@
 /**
  * Notes panel: list of note documents (search, tag filter) and the editor of the chosen one.
  * Search also finds notes attached to passages; clicking one moves the link group there.
+ * Folders (notebooks, L69) group documents; studies and sermons open in their own editors.
  * Backup and restore of all user data live in the header.
  */
 import { useEffect, useState } from 'react';
-import { Download, FilePlus2, Search, Upload } from 'lucide-react';
-import { userApi, type SearchHit } from '../../ipc/api';
+import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
+import { userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
@@ -13,6 +14,8 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { NoteEditor } from './NoteEditor';
 import { BackupDialog } from './BackupDialog';
+import { openDocument, openPanel } from '../../app/workspaceApi';
+import './docTexts';
 import './texts';
 import './notes.css';
 
@@ -24,11 +27,15 @@ export function NotesPanel(props: PanelProps) {
   const [selected, setSelected] = useState<number | null>((props.params.documentId as number | undefined) ?? null);
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState<string | null>(null);
+  /** null = all documents, 0 = outside every folder, else a folder id. */
+  const [folder, setFolder] = useState<number | null>(null);
+  const [folderEdit, setFolderEdit] = useState<{ id: number | null; name: string } | null>(null);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [dialog, setDialog] = useState<'export' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const docs = useUserData(() => userApi.listDocuments(tag), ['documents', 'tags'], [tag]);
+  const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder]);
+  const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
 
   // Follow a document opened from outside (new note from the menu or the one box).
@@ -65,7 +72,7 @@ export function NotesPanel(props: PanelProps) {
 
   const create = async () => {
     try {
-      const d = await userApi.createDocument(t('notes.untitled'), { type: 'doc', content: [{ type: 'paragraph' }] }, tag ? [tag] : []);
+      const d = await userApi.createDocument(t('notes.untitled'), { type: 'doc', content: [{ type: 'paragraph' }] }, tag ? [tag] : [], 'note', folder || null);
       setQuery('');
       setSelected(d.id);
     } catch (e) {
@@ -73,9 +80,40 @@ export function NotesPanel(props: PanelProps) {
     }
   };
 
+  /** Notes open here; studies and sermons in their own editors. */
+  const openDoc = (id: number, kind: DocumentKind) => {
+    if (kind === 'note') setSelected(id);
+    else openDocument(id, kind);
+  };
+
+  const saveFolder = async () => {
+    if (!folderEdit) return;
+    const name = folderEdit.name.trim();
+    if (!name) return setFolderEdit(null);
+    try {
+      const f = folderEdit.id == null ? await userApi.createFolder(name) : await userApi.renameFolder(folderEdit.id, name);
+      setFolder(f.id);
+      setFolderEdit(null);
+    } catch (e) {
+      setError(errorText(e, t));
+    }
+  };
+
+  const removeFolder = async (id: number) => {
+    try {
+      await userApi.deleteFolder(id);
+      setFolder(null);
+    } catch (e) {
+      setError(errorText(e, t));
+    }
+  };
+
   const openHit = (h: SearchHit) => {
     if (h.kind === 'document') {
-      setSelected(h.id);
+      userApi
+        .getDocument(h.id)
+        .then((d) => openDoc(d.id, d.kind))
+        .catch((e: unknown) => setError(errorText(e, t)));
     } else if (h.anchor?.type === 'bible') {
       setPassage(group ?? 'A', anchorPassage(h.anchor));
     }
@@ -102,9 +140,69 @@ export function NotesPanel(props: PanelProps) {
             <Search size={14} aria-hidden />
             <input value={query} placeholder={t('notes.search')} aria-label={t('notes.search')} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <button type="button" className="notes-new" onClick={() => void create()}>
-            <FilePlus2 size={15} /> {t('notes.new')}
-          </button>
+          <div className="notes-new-row">
+            <button type="button" className="notes-new" onClick={() => void create()}>
+              <FilePlus2 size={15} /> {t('doc.newNote')}
+            </button>
+            <button type="button" className="notes-new" title={t('doc.newStudy')} onClick={() => openPanel('study', { documentId: null, nav: Date.now() }, { reuse: true })}>
+              <BookMarked size={15} /> {t('doc.newStudy')}
+            </button>
+            <button type="button" className="notes-new" title={t('doc.newSermon')} onClick={() => openPanel('sermon', { documentId: null, nav: Date.now() }, { reuse: true })}>
+              <Mic size={15} /> {t('doc.newSermon')}
+            </button>
+          </div>
+          {!hits && (
+            <nav className="notes-folders" aria-label={t('doc.folders')}>
+              <div className="notes-folders-head">
+                <span>{t('doc.folders')}</span>
+                <button type="button" className="icon-btn" title={t('doc.newFolder')} aria-label={t('doc.newFolder')} onClick={() => setFolderEdit({ id: null, name: '' })}>
+                  <FolderPlus size={14} />
+                </button>
+              </div>
+              <button type="button" className={`notes-folder${folder === null ? ' active' : ''}`} onClick={() => setFolder(null)}>
+                {t('doc.allDocs')}
+              </button>
+              {folders.data?.map((f) =>
+                folderEdit?.id === f.id ? null : (
+                  <span key={f.id} className={`notes-folder-row${folder === f.id ? ' active' : ''}`}>
+                    <button type="button" className={`notes-folder${folder === f.id ? ' active' : ''}`} onClick={() => setFolder(f.id)}>
+                      <FolderIcon size={13} aria-hidden /> {f.name} <span className="muted">{f.documentCount}</span>
+                    </button>
+                    {folder === f.id && (
+                      <>
+                        <button type="button" className="icon-btn" title={t('doc.renameFolder')} aria-label={t('doc.renameFolder')} onClick={() => setFolderEdit({ id: f.id, name: f.name })}>
+                          <Pencil size={13} />
+                        </button>
+                        <button type="button" className="icon-btn" title={t('doc.deleteFolder')} aria-label={t('doc.deleteFolder')} onClick={() => void removeFolder(f.id)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
+                  </span>
+                ),
+              )}
+              {(folders.data?.length ?? 0) > 0 && (
+                <button type="button" className={`notes-folder${folder === 0 ? ' active' : ''}`} onClick={() => setFolder(0)}>
+                  {t('doc.unfiled')}
+                </button>
+              )}
+              {folderEdit && (
+                <input
+                  className="notes-folder-input"
+                  autoFocus
+                  value={folderEdit.name}
+                  placeholder={t('doc.folderName')}
+                  aria-label={t('doc.folderName')}
+                  onChange={(e) => setFolderEdit({ ...folderEdit, name: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void saveFolder();
+                    if (e.key === 'Escape') setFolderEdit(null);
+                  }}
+                  onBlur={() => void saveFolder()}
+                />
+              )}
+            </nav>
+          )}
           {!hits && (tags.data?.length ?? 0) > 0 && (
             <div className="notes-tags">
               <button type="button" className={`tag-chip${tag === null ? ' active' : ''}`} onClick={() => setTag(null)}>
@@ -131,8 +229,9 @@ export function NotesPanel(props: PanelProps) {
                 ))
               : docs.data?.map((d) => (
                   <li key={d.id}>
-                    <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => setSelected(d.id)}>
+                    <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => openDoc(d.id, d.kind)}>
                       <span className="notes-item-title">{d.title || t('notes.untitled')}</span>
+                      {d.kind !== 'note' && <span className="notes-item-kind">{t(`doc.kind.${d.kind}`)}</span>}
                       {d.snippet && <span className="notes-item-snippet">{d.snippet}</span>}
                       {d.tags.length > 0 && <span className="notes-item-tags">{d.tags.join(' · ')}</span>}
                     </button>
@@ -140,7 +239,7 @@ export function NotesPanel(props: PanelProps) {
                 ))}
           </ul>
           {hits && hits.length === 0 && <p className="muted small">{t('notes.noHits')}</p>}
-          {!hits && docs.data && docs.data.length === 0 && !tag && <p className="muted small">{t('notes.empty')}</p>}
+          {!hits && docs.data && docs.data.length === 0 && !tag && folder === null && <p className="muted small">{t('notes.empty')}</p>}
         </aside>
         <section className="notes-main">
           {selected != null ? (

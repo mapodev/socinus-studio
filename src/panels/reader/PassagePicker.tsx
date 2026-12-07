@@ -1,12 +1,14 @@
 /**
  * Fast book/chapter grid popover (in the spirit of Logos/Accordance, but simpler): type a passage
- * ("Joh 3,16") or a book prefix, or click a book, then a chapter.
+ * ("Joh 3,16") or a book prefix, or click a book, then a chapter. Dots mark favourites (bookmarks)
+ * and the last-read chapter of each book (L36); the last-read chapter opens at its verse.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BookInfo } from '../../ipc/api';
 import { parseQuery } from '../../core/bibleref';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import type { Spots } from './lastRead';
 
 export interface PickTarget {
   book: number;
@@ -19,6 +21,9 @@ interface Props {
   current: { book: number; chapter: number };
   onPick: (p: PickTarget) => void;
   onClose: () => void;
+  /** "book:chapter" keys with favourites. */
+  favourites?: ReadonlySet<string>;
+  lastRead?: Spots;
 }
 
 export function bookShort(b: BookInfo, lang: string): string {
@@ -29,7 +34,7 @@ export function bookLong(b: BookInfo, lang: string): string {
   return b.nameLocal ?? (lang === 'en' ? b.nameEn : b.nameDe);
 }
 
-export function PassagePicker({ books, current, onPick, onClose }: Props) {
+export function PassagePicker({ books, current, onPick, onClose, favourites, lastRead }: Props) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const [query, setQuery] = useState('');
@@ -94,16 +99,22 @@ export function PassagePicker({ books, current, onPick, onClose }: Props) {
             ‹ {bookLong(book, lang)}
           </button>
           <div className="rd-grid rd-grid-chapters">
-            {Array.from({ length: book.chapterCount }, (_, i) => i + 1).map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={book.book === current.book && c === current.chapter ? 'current' : ''}
-                onClick={() => onPick({ book: book.book, chapter: c })}
-              >
-                {c}
-              </button>
-            ))}
+            {Array.from({ length: book.chapterCount }, (_, i) => i + 1).map((c) => {
+              const last = lastRead?.[book.book]?.chapter === c ? lastRead[book.book] : undefined;
+              const fav = favourites?.has(`${book.book}:${c}`);
+              const cls = [book.book === current.book && c === current.chapter ? 'current' : '', fav ? 'fav' : '', last ? 'last' : ''].filter(Boolean).join(' ');
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  className={cls}
+                  title={[fav ? t('reader.favourite') : '', last ? t('reader.lastRead', { verse: last.verse }) : ''].filter(Boolean).join(' · ') || undefined}
+                  onClick={() => onPick({ book: book.book, chapter: c, verse: last?.verse })}
+                >
+                  {c}
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -121,7 +132,7 @@ export function PassagePicker({ books, current, onPick, onClose }: Props) {
                     key={b.book}
                     type="button"
                     title={bookLong(b, lang)}
-                    className={b.book === current.book ? 'current' : ''}
+                    className={[b.book === current.book ? 'current' : '', lastRead?.[b.book] ? 'last' : ''].filter(Boolean).join(' ')}
                     onClick={() => (b.chapterCount === 1 ? onPick({ book: b.book, chapter: 1 }) : setBook(b))}
                   >
                     {b.nameLocal ? b.nameLocal.slice(0, 6) : bookShort(b, lang)}

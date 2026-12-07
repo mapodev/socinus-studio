@@ -29,6 +29,8 @@ export interface ContinueItem {
   workId?: number;
   blockId?: number | null;
   documentId?: number;
+  /** Kind of the note document (opens the note, study or sermon editor). */
+  documentKind?: NoteDocumentSummary['kind'];
 }
 
 /**
@@ -66,7 +68,7 @@ export function continueItems(
     });
   const notes: ContinueItem[] = [...src.docs]
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((d) => ({ key: `n-${d.id}`, kind: 'note' as const, title: d.title, at: d.updatedAt, documentId: d.id }));
+    .map((d) => ({ key: `n-${d.id}`, kind: 'note' as const, title: d.title, at: d.updatedAt, documentId: d.id, documentKind: d.kind }));
 
   const firsts = [passages[0], works[0], notes[0]].filter((x): x is ContinueItem => x !== undefined);
   const rest = [...passages.slice(1), ...works.slice(1), ...notes.slice(1)].sort((a, b) => b.at - a.at);

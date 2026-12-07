@@ -10,9 +10,12 @@ import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../..
 import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
-import { useT } from '../../app/i18n';
-import { anchorPassage, errorText, passageAnchor } from '../../app/userData';
+import { translate, useT } from '../../app/i18n';
+import { anchorLabel, anchorPassage, errorText, passageAnchor } from '../../app/userData';
+import { isUntitled } from '../../app/docTitle';
 import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
+import { noteAutoTitle } from './noteExport';
+import { ExportButtons, FolderSelect } from './DocTools';
 
 const SAVE_DELAY_MS = 700;
 
@@ -31,6 +34,7 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
   const groupRef = useRef(group);
   groupRef.current = group;
   const timer = useRef<number | null>(null);
@@ -74,7 +78,15 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
     setStatus('saving');
     pending.current = async () => {
       try {
-        await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), ed.getJSON() as DocJson, splitTags(tagsRef.current));
+        const doc = ed.getJSON() as DocJson;
+        if (autoTitle.current) {
+          const auto = noteAutoTitle(doc, (a) => anchorLabel(a, useSettings.getState().uiLang));
+          if (auto && auto !== titleRef.current) {
+            titleRef.current = auto;
+            setTitle(auto);
+          }
+        }
+        await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current));
         setStatus('saved');
         setError(null);
       } catch (e) {
@@ -96,6 +108,9 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
   titleRef.current = title;
   const tagsRef = useRef(tags);
   tagsRef.current = tags;
+  /** The title follows the content until the user writes one (L65). */
+  const autoTitle = useRef(false);
+  const [folderId, setFolderId] = useState<number | null>(null);
 
   // Load the document when the selection changes; save the previous one first.
   useEffect(() => {
@@ -108,6 +123,8 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
       .then((d) => {
         if (!alive) return;
         setTitle(d.title);
+        autoTitle.current = isUntitled(d.title, [translate('de', 'notes.untitled'), translate('en', 'notes.untitled'), translate('pl', 'notes.untitled')]);
+        setFolderId(d.folderId);
         setTags(d.tags.join(', '));
         editor.commands.setContent(d.doc as JSONContent, { emitUpdate: false });
         editorReady.current = true;
@@ -163,6 +180,7 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
           onChange={(e) => {
             setTitle(e.target.value);
             titleRef.current = e.target.value;
+            autoTitle.current = e.target.value.trim() === '';
             schedule();
           }}
         />
@@ -192,6 +210,8 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
+        {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
+        <ExportButtons documentId={id} beforeExport={flush} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
             {t('notes.deleteConfirm')}
@@ -203,6 +223,7 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
         )}
       </div>
       {error && <p className="error note-error">{error}</p>}
+      {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
       <div className="note-body">{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
     </div>
   );

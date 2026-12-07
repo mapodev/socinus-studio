@@ -40,6 +40,10 @@ export interface ReaderOptions {
   redLetters: boolean;
   /** Free editions without source layout flow as paragraphs instead of one verse per line. */
   paragraphs: boolean;
+  /** One verse per line in every edition, also those with source paragraphs (FEATURES L35). */
+  versePerLine: boolean;
+  /** Show the user's highlights (FEATURES L69). */
+  showHighlights: boolean;
 }
 
 export const FONT_SIZE_DEFAULT = 18;
@@ -90,6 +94,8 @@ export const useSettings = create<Settings>()(
       verseNumbers: true,
       redLetters: true,
       paragraphs: false,
+      versePerLine: false,
+      showHighlights: true,
       hintsDismissed: false,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' ? { themeMode } : { themeMode, scheme: themeMode }),

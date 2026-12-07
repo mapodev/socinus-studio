@@ -1,0 +1,224 @@
+/**
+ * Floating mini toolbar over a verse selection (B07): five highlight colours and underline, a note
+ * on the passage, add to a verse list, copy with reference, share, slides and favourite. Copying
+ * protected text (RNT 1630) goes through the export guard (`shareProtected`).
+ */
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, ListPlus, Presentation, Share2, Star, StickyNote, Underline, X } from 'lucide-react';
+import { api, MARK_COLORS, userApi, type Anchor, type Highlight, type MarkColor, type MarkStyle } from '../../ipc/api';
+import { formatReference } from '../../core/bibleref';
+import { useSettings } from '../../app/store';
+import { useT } from '../../app/i18n';
+import { errorText, useUserData } from '../../app/userData';
+import { newSlideDeck } from '../../app/actions';
+import { copyWithCitation, formatCitedText } from '../../app/copy';
+import { openShare } from '../share/openShare';
+import { replacedBy, runsOf, selectionAnchors } from './marks';
+import './markTexts';
+import './marks.css';
+
+export interface SelectedVerse {
+  /** Local verse number of the edition. */
+  verse: number;
+  canonIds: readonly number[];
+  text: string;
+}
+
+interface Props {
+  selection: ReadonlySet<number>;
+  /** Selected verses of the edition used for copy and share, in order. */
+  verses: SelectedVerse[];
+  book: number;
+  chapter: number;
+  version: string;
+  protectedEdition: boolean;
+  highlights: readonly Highlight[];
+  onClear: () => void;
+  onMessage: (text: string, error?: boolean) => void;
+}
+
+const LAST_COLOR_KEY = 'sozzini.markColor';
+
+export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage }: Props) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [popup, setPopup] = useState<'note' | 'list' | null>(null);
+  const [lastColor, setLastColor] = useState<MarkColor>(() => (localStorage.getItem(LAST_COLOR_KEY) as MarkColor | null) ?? 'blue');
+  const sorted = [...selection].sort((a, b) => a - b);
+  const first = sorted[0]!;
+  const last = sorted.at(-1)!;
+  const ref = formatReference(first, last, uiLang === 'en' ? 'en' : 'de', 'short');
+  const passageAnchor: Anchor = { type: 'bible', version: null, canonFrom: first, canonTo: last };
+
+  const run = async (job: () => Promise<string | null>) => {
+    try {
+      const done = await job();
+      if (done) onMessage(done);
+    } catch (e) {
+      onMessage(errorText(e, t), true);
+    }
+  };
+
+  const mark = (color: MarkColor, style: MarkStyle) =>
+    run(async () => {
+      const runs = runsOf(selection);
+      await Promise.all(replacedBy(highlights, runs, style).map((h) => userApi.deleteHighlight(h.id)));
+      for (const a of selectionAnchors(selection)) await userApi.addHighlight(a, color, style);
+      if (style === 'fill') {
+        setLastColor(color);
+        localStorage.setItem(LAST_COLOR_KEY, color);
+      }
+      onClear();
+      return null;
+    });
+
+  const copy = () =>
+    run(async () => {
+      const citation = `${ref} (${version})`;
+      if (protectedEdition) {
+        // Granted by the export guard (one chapter frame), then formatted like free text.
+        const shared = await api.shareProtected({ kind: 'rnt', book, chapter, verses: verses.map((v) => v.verse) });
+        await navigator.clipboard.writeText(formatCitedText({ text: shared.verses.map((v) => v.text).join(' '), citation, lang: uiLang }));
+      } else {
+        await copyWithCitation({ text: verses.map((v) => v.text).join(' '), citation, lang: uiLang });
+      }
+      return t('mark.copied');
+    });
+
+  const verseNumbers = verses.map((v) => v.verse);
+
+  return (
+    <div className="rd-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
+      <span className="rd-marktools-ref">{ref}</span>
+      {MARK_COLORS.map((c) => (
+        <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void mark(c, 'fill')} />
+      ))}
+      <button type="button" className={`rd-mt ul-btn ul-${lastColor}`} title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void mark(lastColor, 'underline')}>
+        <Underline size={15} />
+      </button>
+      <span className="rd-mt-sep" />
+      <button type="button" className={`rd-mt${popup === 'note' ? ' active' : ''}`} title={t('mark.note')} aria-label={t('mark.note')} onClick={() => setPopup(popup === 'note' ? null : 'note')}>
+        <StickyNote size={15} />
+      </button>
+      <button type="button" className={`rd-mt${popup === 'list' ? ' active' : ''}`} title={t('mark.list')} aria-label={t('mark.list')} onClick={() => setPopup(popup === 'list' ? null : 'list')}>
+        <ListPlus size={15} />
+      </button>
+      <button type="button" className="rd-mt" title={t('mark.copy')} aria-label={t('mark.copy')} onClick={() => void copy()}>
+        <Copy size={15} />
+      </button>
+      <button
+        type="button"
+        className="rd-mt"
+        title={t('mark.share')}
+        aria-label={t('mark.share')}
+        onClick={() => openShare({ kind: 'bible', version, book, chapter, verses: verseNumbers })}
+      >
+        <Share2 size={15} />
+      </button>
+      <button type="button" className="rd-mt" title={t('mark.slides')} aria-label={t('mark.slides')} onClick={() => void run(async () => (await newSlideDeck(ref), null))}>
+        <Presentation size={15} />
+      </button>
+      <button
+        type="button"
+        className="rd-mt"
+        title={t('mark.favourite')}
+        aria-label={t('mark.favourite')}
+        onClick={() => void run(async () => (await userApi.addBookmark(passageAnchor, ref), t('mark.favourited')))}
+      >
+        <Star size={15} />
+      </button>
+      <span className="rd-mt-sep" />
+      <button type="button" className="rd-mt" title={t('mark.clear')} aria-label={t('mark.clear')} onClick={onClear}>
+        <X size={15} />
+      </button>
+      {popup === 'note' && <NotePopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
+      {popup === 'list' && <ListPopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
+    </div>
+  );
+}
+
+function NotePopup({ anchor, refText, onDone, onError }: { anchor: Anchor; refText: string; onDone: (m: string | null) => void; onError: (m: string) => void }) {
+  const t = useT();
+  const [body, setBody] = useState('');
+  const save = async () => {
+    if (!body.trim()) return onDone(null);
+    try {
+      await userApi.addNote(anchor, body.trim());
+      onDone(t('mark.noteSaved'));
+    } catch (e) {
+      onError(errorText(e, t));
+    }
+  };
+  return (
+    <div className="rd-mt-popup">
+      <textarea
+        autoFocus
+        rows={3}
+        value={body}
+        placeholder={t('mark.notePlaceholder', { ref: refText })}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save();
+          if (e.key === 'Escape') onDone(null);
+        }}
+      />
+      <button type="button" className="rd-mt-primary" onClick={() => void save()}>
+        <Check size={14} /> {t('mark.noteSave')}
+      </button>
+    </div>
+  );
+}
+
+function ListPopup({ anchor, refText, onDone, onError }: { anchor: Anchor; refText: string; onDone: (m: string | null) => void; onError: (m: string) => void }) {
+  const t = useT();
+  const lists = useUserData(() => userApi.listCollections(), ['collections'], []);
+  const [name, setName] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (name !== null) input.current?.focus();
+  }, [name]);
+  const add = async (id: number, listName: string) => {
+    try {
+      await userApi.addCollectionItem(id, anchor, refText);
+      onDone(t('mark.listAdded', { name: listName }));
+    } catch (e) {
+      onError(errorText(e, t));
+    }
+  };
+  const create = async () => {
+    const n = name?.trim();
+    if (!n) return;
+    try {
+      const c = await userApi.createCollection(n);
+      await add(c.id, c.name);
+    } catch (e) {
+      onError(errorText(e, t));
+    }
+  };
+  return (
+    <div className="rd-mt-popup rd-mt-lists">
+      {lists.data?.map((c) => (
+        <button key={c.id} type="button" className="rd-mt-item" onClick={() => void add(c.id, c.name)}>
+          {c.name}
+        </button>
+      ))}
+      {name === null ? (
+        <button type="button" className="rd-mt-item muted" onClick={() => setName('')}>
+          {t('mark.newList')}
+        </button>
+      ) : (
+        <input
+          ref={input}
+          value={name}
+          placeholder={t('mark.listName')}
+          aria-label={t('mark.listName')}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void create();
+            if (e.key === 'Escape') setName(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

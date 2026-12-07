@@ -197,12 +197,101 @@ mod with_content {
                     { "text": "Das Elend in der Fremde", "level": 1, "refs": [{ "from": 42015014, "to": 42015016 }] },
                     { "text": "Er schlägt in sich", "level": 1, "refs": [{ "from": 42015017, "to": 42015019 }] },
                     { "text": "Der Vater nimmt auf", "level": 0, "refs": [{ "from": 42015020, "to": 42015024 }, { "from": 62004009, "to": 62004010 }] },
-                    { "text": "Gott ist Liebe – ohne Vorleistung", "level": 1 }
+                    { "text": "Gott ist Liebe – ohne Vorleistung", "level": 1 },
+                    { "text": "Ein Vater wartet jeden Abend am Bahnhof", "level": 1, "kind": "illustration" },
+                    { "text": "Pause, Blickkontakt", "level": 1, "kind": "note" }
                 ],
                 "noteLines": 4
             }),
             json!({ "paper": "a5", "marginMm": 16, "fontSize": 10, "lang": "de" }),
         );
+    }
+
+    /// The exit criterion of 0.5: a Bible study on James 1:19–27 printed as leader and participant
+    /// version, with catechism questions and Socinian quotes kept as references by the guard.
+    #[test]
+    fn james_study_prints_leader_and_participant_versions() {
+        let Some(store) = store() else { return };
+        let src = crate::commands::study::sources_in(&store, 59_001_019, 59_001_027, "de").unwrap();
+        let catechism: Vec<serde_json::Value> = src
+            .catechism
+            .iter()
+            .map(|k| json!({ "anchor": k.anchor, "label": k.citation, "answer": "Leiterhinweis zur Katechismusfrage" }))
+            .collect();
+        let quotes: Vec<serde_json::Value> = src.quotes.iter().map(|q| json!({ "anchor": q.anchor, "label": q.citation, "note": "Leiternotiz zum Zitat" })).collect();
+        let study = |leader: bool| {
+            json!({
+                "title": "Jakobus 1,19–27 · Hören und Tun",
+                "passages": [{ "from": 59001019, "to": 59001027 }],
+                "versions": ["LUT1912"],
+                "noteLines": 4,
+                "study": {
+                    "leader": leader,
+                    "intro": "Ziel: Hören führt zum Tun.",
+                    "sections": [
+                        { "title": "Beobachten", "questions": [
+                            { "text": "Wozu soll jeder Mensch schnell und wozu langsam sein (V. 19)?", "answer": "Schnell zum Hören, langsam zum Reden und zum Zorn." }
+                        ]},
+                        { "title": "Rakauer Katechismus", "questions": catechism },
+                        { "title": "Anwenden", "questions": [
+                            { "text": "Wo will ich diese Woche Täter des Wortes sein?", "answer": "" }
+                        ]}
+                    ],
+                    "quotes": quotes
+                }
+            })
+        };
+        let options = json!({ "paper": "a4", "lang": "de" });
+        let leader = document_text(&render(&store, "bibelarbeit-jakobus-leitung", Template::Handout, study(true), options.clone()));
+        let participant = document_text(&render(&store, "bibelarbeit-jakobus-teilnehmende", Template::Handout, study(false), options));
+        assert!(leader.contains("Ausgabe für die Leitung") || leader.contains("AUSGABE FÜR DIE LEITUNG"));
+        assert!(participant.contains("Teilnehmende") || participant.contains("TEILNEHMENDE"));
+        assert!(leader.contains("Schnell zum Hören, langsam"));
+        assert!(!participant.contains("Schnell zum Hören, langsam"), "answers only for the leader");
+        assert!(leader.contains("Hören führt zum Tun") && !participant.contains("Hören führt zum Tun"));
+        assert!(participant.contains("Täter des Wortes"));
+        // Jak 1,19/22 in Luther 1912: „… langsam zum Zorn“, „Seid aber Täter des Worts …“.
+        assert!(
+            participant.contains("langsam zum Zorn") && participant.contains("Täter des Worts"),
+            "James text in Luther 1912: {}",
+            participant.chars().take(1500).collect::<String>()
+        );
+        if src.catechism.len() + src.quotes.len() > 1 {
+            assert!(participant.contains("Nur als Verweis"), "the guard grants one frame; the rest stays a reference");
+        }
+    }
+
+    #[test]
+    fn note_document_renders_embeds_through_the_guard() {
+        let Some(store) = store() else { return };
+        let (work, block) = a_work_block(&store);
+        let slug: (String, String) = store
+            .with(Db::Library, |c| Ok(c.query_row("SELECT slug, lang FROM work WHERE id = ?1", [work], |r| Ok((r.get(0)?, r.get(1)?)))?))
+            .unwrap();
+        let doc = render(
+            &store,
+            "notiz-de",
+            Template::Document,
+            json!({
+                "title": "Notiz zu Joh 3",
+                "blocks": [
+                    { "kind": "heading", "level": 1, "text": "Gottes Liebe" },
+                    { "kind": "paragraph", "text": "Eigener Gedanke: #panic(\"x\")" },
+                    { "kind": "bullet", "level": 1, "text": "Punkt eins" },
+                    { "kind": "ordered", "level": 1, "text": "1. Erster Schritt" },
+                    { "kind": "embed", "anchor": { "type": "bible", "version": "LUT1912", "canonFrom": 43003016, "canonTo": 43003017 } },
+                    { "kind": "embed", "anchor": { "type": "bible", "version": "RNT1630", "canonFrom": 43003016, "canonTo": 43003016 } },
+                    { "kind": "embed", "anchor": { "type": "work", "workSlug": slug.0, "lang": slug.1, "blockId": block, "charStart": 0, "charEnd": 200 } }
+                ]
+            }),
+            json!({ "lang": "de" }),
+        );
+        let text = document_text(&doc);
+        assert!(text.contains("#panic(\"x\")"));
+        assert!(text.contains("Also hat Gott"));
+        assert!(text.contains("Punkt eins") && text.contains("Erster Schritt"));
+        // RNT verse and work quote come from different frames: one of them stays a reference.
+        assert!(text.contains("Nur als Verweis"));
     }
 
     #[test]

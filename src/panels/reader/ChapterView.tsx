@@ -1,7 +1,8 @@
 /**
  * Read mode of the Bible reader: headings, paragraph/poetry layout, red letters, KJV italics,
  * note marks (Racovian NT: carmine letters with a margin column), cross-reference marks and
- * Strong hover on every word with an original-language link.
+ * Strong hover on every word with an original-language link; the user's highlights (one click on
+ * a highlighted verse removes its newest mark) and one verse per line (L35).
  */
 import { memo, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { decodeTokens, type VerseToken } from '../../core/tokens';
@@ -11,6 +12,7 @@ import { heatLevel } from '../context/rail';
 import { useT } from '../../app/i18n';
 import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
 import { noteParts } from './noteText';
+import { markClass, type VerseMark } from './marks';
 
 export interface VerseHandlers {
   onVerseNumber: (row: ReaderVerse, e: ReactMouseEvent) => void;
@@ -22,6 +24,8 @@ export interface VerseHandlers {
   onRef: (canonFrom: number) => void;
   /** Heat mark clicked: select the verse and show the context rail. */
   onHeat: (row: ReaderVerse) => void;
+  /** A highlighted verse was clicked (not on a button, no text selected): remove its newest mark. */
+  onMark: (row: ReaderVerse) => void;
   /** Does this token carry a Strong number (linked word or own tagging)? */
   isLinked: (row: ReaderVerse, token: VerseToken) => boolean;
 }
@@ -36,6 +40,10 @@ interface Props {
   margin: boolean;
   /** Citation density per local verse (heat marks, B12). */
   heat?: ReadonlyMap<number, HeatVerse>;
+  /** User highlights per local verse. */
+  marks?: ReadonlyMap<number, VerseMark>;
+  /** One verse per line even where the edition has paragraphs. */
+  versePerLine?: boolean;
   handlers: VerseHandlers;
 }
 
@@ -57,7 +65,14 @@ interface VerseExtras {
   xrefs: number;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, handlers }: Props) {
+/** A plain click on a highlighted verse (not on a control, no text being selected). */
+export function isMarkClick(e: ReactMouseEvent): boolean {
+  if ((e.target as HTMLElement).closest('button, a')) return false;
+  const sel = window.getSelection();
+  return !sel || sel.isCollapsed;
+}
+
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, handlers }: Props) {
   const t = useT();
   const extras = useMemo(() => {
     const byCanonRed = new Map<number, Range[]>();
@@ -80,8 +95,8 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
       };
     });
   }, [data]);
-  const blocks = useMemo(() => buildBlocks(data.verses, data.layout, data.headings), [data]);
-  const verseMode = data.layout.length === 0;
+  const blocks = useMemo(() => buildBlocks(data.verses, versePerLine ? [] : data.layout, data.headings), [data, versePerLine]);
+  const verseMode = versePerLine || data.layout.length === 0;
 
   const renderInlines = (row: ReaderVerse, inl: Inline[]) =>
     inl.map((item, i) => {
@@ -125,7 +140,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
     });
 
   return (
-    <article className={`rd-page${margin ? ' with-margin' : ''}`}>
+    <article className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`}>
       <h1 className="rd-title">{title}</h1>
       {blocks.map((b) => {
         if (b.type === 'heading') {
@@ -165,12 +180,22 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                 const foc = focused.has(row.verse);
                 const showNumber = piece.first && b.style !== 'd';
                 const h = showNumber ? heat?.get(row.verse) : undefined;
+                const mark = marks?.get(row.verse);
                 return (
                   <span
                     key={`${row.verse}-${piece.from}`}
                     id={piece.first ? `${panelId}-v${row.verse}` : undefined}
                     data-canon={row.canonIds[0]}
-                    className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}`}
+                    className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}${mark ? ` ${markClass(mark)}` : ''}`}
+                    onClickCapture={
+                      mark
+                        ? (e) => {
+                            if (!isMarkClick(e) || document.documentElement.classList.contains('ro-no-hl')) return;
+                            e.stopPropagation();
+                            handlers.onMark(row);
+                          }
+                        : undefined
+                    }
                   >
                     {h && (
                       <button

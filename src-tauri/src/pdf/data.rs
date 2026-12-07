@@ -15,6 +15,7 @@ use super::{translit, Mode, PdfOptions, Template};
 use crate::commands::bible::{is_protected, locate_version, version_id};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ExportKind, ExportRequest, ExportSource, ReadKind};
+use crate::user::Anchor;
 
 // ------------------------------------------------------------------ limits
 
@@ -40,6 +41,11 @@ const MAX_NOTE_CHARS: usize = 20_000;
 const XREFS_PER_VERSE: usize = 8;
 /// Verses quoted under one reference of a sermon outline.
 const SERMON_REF_VERSES: usize = 4;
+/// Sections and questions per section of a Bible study.
+const MAX_STUDY_SECTIONS: usize = 20;
+const MAX_STUDY_QUESTIONS: usize = 60;
+/// Blocks of a note document.
+const MAX_DOC_BLOCKS: usize = 3000;
 
 // ------------------------------------------------------------------ request
 
@@ -77,6 +83,58 @@ pub struct OutlineItem {
     pub level: u8,
     #[serde(default)]
     pub refs: Vec<PassageRef>,
+    /// `point` (default), `passage`, `illustration` or `note` (sermon editor).
+    #[serde(default)]
+    pub kind: String,
+}
+
+/// One question of a Bible study (own text, or a work passage by reference only).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StudyQuestionRef {
+    pub text: String,
+    pub answer: String,
+    pub anchor: Option<Anchor>,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StudySectionRef {
+    pub title: String,
+    pub questions: Vec<StudyQuestionRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyQuoteRef {
+    pub anchor: Anchor,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A Bible study for the handout template: leader version (notes and answers) or participant
+/// version (answer lines).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StudyData {
+    pub leader: bool,
+    pub intro: String,
+    pub sections: Vec<StudySectionRef>,
+    pub quotes: Vec<StudyQuoteRef>,
+}
+
+/// One block of a note document (template `document`); embedded passages only by anchor.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DocBlock {
+    /// `heading`, `paragraph`, `bullet`, `ordered`, `quote` or `embed`.
+    pub kind: String,
+    pub level: u8,
+    pub text: String,
+    pub anchor: Option<Anchor>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,6 +171,8 @@ pub struct PdfData {
     pub outline: Vec<OutlineItem>,
     pub questions: Vec<String>,
     pub note_lines: u32,
+    pub study: Option<StudyData>,
+    pub blocks: Vec<DocBlock>,
 }
 
 // ------------------------------------------------------------------ canon IDs, names
@@ -404,7 +464,7 @@ fn char_slice(text: &str, start: usize, end: usize) -> String {
 }
 
 /// Sentence around `[start, end)` within at most `MAX_QUOTE_CHARS` characters.
-fn sentence_range(chars: &[char], start: usize, end: usize) -> (usize, usize) {
+pub(crate) fn sentence_range(chars: &[char], start: usize, end: usize) -> (usize, usize) {
     let n = chars.len();
     let is_stop = |i: usize| matches!(chars[i], '.' | '?' | '!' | ';') && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
     let window = MAX_QUOTE_CHARS / 2;
@@ -637,6 +697,7 @@ pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: 
         Template::WordStudy => word_study(&mut cx, data, mode)?,
         Template::Handout => handout(&mut cx, data, mode, false)?,
         Template::Sermon => handout(&mut cx, data, mode, true)?,
+        Template::Document => document(&mut cx, data, mode)?,
     };
     let labels = labels::labels(lang);
     let kind = labels[template.label_key()].as_str().unwrap_or_default().to_string();
@@ -1255,6 +1316,27 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
         }
         outline_raw.push((item, refs));
     }
+    // Work passages of a Bible study (catechism questions, Socinian quotes): by reference only.
+    let study = data.study.as_ref();
+    let mut study_quotes: Vec<Option<Quote>> = Vec::new();
+    if let Some(st) = study {
+        let anchors = st
+            .sections
+            .iter()
+            .take(MAX_STUDY_SECTIONS)
+            .flat_map(|s| s.questions.iter().take(MAX_STUDY_QUESTIONS).map(|q| q.anchor.as_ref()))
+            .chain(st.quotes.iter().take(MAX_EXPLICIT_QUOTES).map(|q| Some(&q.anchor)));
+        for a in anchors {
+            let q = match a {
+                Some(a) => anchor_quote(cx, a)?,
+                None => None,
+            };
+            if let Some(q) = &q {
+                cx.gate.work(q.work_id, q.block_id, q.range);
+            }
+            study_quotes.push(q);
+        }
+    }
     cx.gate.decide(mode)?;
 
     let mut passages = Vec::new();
@@ -1273,10 +1355,18 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
             }
             rs.push(json!({ "label": cx.books.label(r.from, r.to, false), "text": if sermon { Some(text) } else { None } }));
         }
-        outline.push(json!({ "text": clip(item.text.trim(), MAX_NOTE_CHARS), "level": item.level.min(3), "refs": rs }));
+        let kind = match item.kind.as_str() {
+            "passage" | "illustration" | "note" => item.kind.as_str(),
+            _ => "point",
+        };
+        outline.push(json!({ "text": clip(item.text.trim(), MAX_NOTE_CHARS), "level": item.level.min(3), "refs": rs, "kind": kind }));
     }
     let questions: Vec<String> =
         data.questions.iter().take(100).map(|q| clip(q.trim(), MAX_NOTE_CHARS)).filter(|q| !q.is_empty()).collect();
+    let study_json = match study {
+        Some(st) => Some(study_body(cx, st, study_quotes)),
+        None => None,
+    };
     let meta = version_meta(cx.store, &code)?;
     let default_title = data.passages.first().map(|p| passage_heading(cx, *p));
     Ok(json!({
@@ -1286,7 +1376,136 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
         "outline": outline,
         "questions": questions,
         "noteLines": data.note_lines.min(60),
+        "study": study_json,
     }))
+}
+
+/// Sections and questions of a Bible study per version: own questions as typed; work passages
+/// with their text where the export guard granted it, otherwise as a reference with citation.
+/// Answers and leader notes only in the leader version.
+fn study_body(cx: &mut Ctx, st: &StudyData, quotes: Vec<Option<Quote>>) -> Value {
+    fn granted(cx: &mut Ctx, q: Option<Quote>) -> Option<Value> {
+        let q = q?;
+        let range = cx.gate.work_range(q.work_id, q.block_id, q.range)?;
+        cx.works_used = true;
+        Some(quote_json(&q, range))
+    }
+    let mut quotes = quotes.into_iter();
+    let mut sections = Vec::new();
+    for s in st.sections.iter().take(MAX_STUDY_SECTIONS) {
+        let mut qs = Vec::new();
+        for q in s.questions.iter().take(MAX_STUDY_QUESTIONS) {
+            let quote = granted(cx, quotes.next().flatten());
+            let text = if q.anchor.is_some() { String::new() } else { clip(q.text.trim(), MAX_NOTE_CHARS) };
+            if text.is_empty() && q.anchor.is_none() {
+                continue;
+            }
+            qs.push(json!({
+                "text": text,
+                "quote": quote,
+                "label": clip(q.label.trim(), 300),
+                "answer": if st.leader { clip(q.answer.trim(), MAX_NOTE_CHARS) } else { String::new() },
+            }));
+        }
+        if !qs.is_empty() {
+            sections.push(json!({ "title": clip(s.title.trim(), 300), "questions": qs }));
+        }
+    }
+    let mut out_quotes = Vec::new();
+    for q in st.quotes.iter().take(MAX_EXPLICIT_QUOTES) {
+        let quote = granted(cx, quotes.next().flatten());
+        out_quotes.push(json!({ "quote": quote, "label": clip(q.label.trim(), 300), "note": clip(q.note.trim(), MAX_NOTE_CHARS) }));
+    }
+    json!({
+        "leader": st.leader,
+        "intro": if st.leader { clip(st.intro.trim(), MAX_NOTE_CHARS) } else { String::new() },
+        "sections": sections,
+        "quotes": out_quotes,
+    })
+}
+
+/// The quote of a work anchor (slug, language, block, character range), if it exists.
+fn anchor_quote(cx: &Ctx, anchor: &Anchor) -> Result<Option<Quote>> {
+    let Anchor::Work { work_slug, lang, block_id, char_start, char_end } = anchor else { return Ok(None) };
+    let (s, e) = ((*char_start).max(0) as u32, (*char_end).max(0) as u32);
+    cx.store.with(Db::Library, |c| {
+        let work_id: Option<i64> =
+            c.query_row("SELECT id FROM work WHERE slug = ?1 AND lang = ?2", params![work_slug, lang], |r| r.get(0)).optional()?;
+        match work_id {
+            Some(w) => load_quote(c, w, *block_id, Some((s, e)), false),
+            None => Ok(None),
+        }
+    })
+}
+
+// ------------------------------------------------------------------ note document
+
+/// Blocks of a note document set in order; embedded passages are fetched by anchor and pass the
+/// export guard like every other template (not granted: reference with citation only).
+fn document(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
+    enum Pending {
+        Text,
+        Bible { code: String, from: i64, to: i64, rows: Vec<Verse> },
+        Work(Option<Quote>),
+    }
+    let mut budget = MAX_VERSE_ROWS;
+    let mut pending = Vec::new();
+    for b in data.blocks.iter().take(MAX_DOC_BLOCKS) {
+        let p = match (&b.kind[..], &b.anchor) {
+            ("embed", Some(Anchor::Bible { version, canon_from, canon_to, .. })) => {
+                let code = version.clone().unwrap_or_else(|| cx.lang.default_version().to_string());
+                let rows = if budget > 0 { fetch_range(cx.store, &code, *canon_from, *canon_to, budget + 1)? } else { Vec::new() };
+                let mut rows = rows;
+                if rows.len() > budget {
+                    rows.truncate(budget);
+                    cx.limited = true;
+                }
+                budget -= rows.len();
+                cx.gate.bible(&code, &rows);
+                cx.use_version(&code);
+                Pending::Bible { code, from: *canon_from, to: *canon_to, rows }
+            }
+            ("embed", Some(a @ Anchor::Work { .. })) => {
+                let q = anchor_quote(cx, a)?;
+                if let Some(q) = &q {
+                    cx.gate.work(q.work_id, q.block_id, q.range);
+                }
+                Pending::Work(q)
+            }
+            _ => Pending::Text,
+        };
+        pending.push(p);
+    }
+    cx.gate.decide(mode)?;
+    let mut blocks = Vec::new();
+    for (b, p) in data.blocks.iter().zip(pending) {
+        let level = b.level.min(6);
+        let text = clip(b.text.trim_end(), MAX_NOTE_CHARS);
+        let out = match p {
+            Pending::Text => match b.kind.as_str() {
+                "heading" | "paragraph" | "bullet" | "ordered" | "quote" => json!({ "kind": b.kind, "level": level, "text": text }),
+                _ => continue,
+            },
+            Pending::Bible { code, from, to, rows } => {
+                let asked = rows.len();
+                let rows = cx.gate.filter(&code, rows);
+                let label = cx.books.label(from, to, true);
+                let verses = (asked > 0 && !rows.is_empty()).then(|| verses_json(cx, &rows));
+                json!({ "kind": "verses", "level": 0, "label": label, "version": code, "verses": verses })
+            }
+            Pending::Work(q) => {
+                let quote = q.as_ref().and_then(|q| cx.gate.work_range(q.work_id, q.block_id, q.range).map(|r| quote_json(q, r)));
+                cx.works_used |= quote.is_some();
+                let label = q.map(|q| match &q.section {
+                    Some(s) => format!("{} – {s}", q.work),
+                    None => q.work.clone(),
+                });
+                json!({ "kind": "work", "level": 0, "label": label.unwrap_or_else(|| text.clone()), "quote": quote })
+            }
+        };
+        blocks.push(out);
+    }
+    Ok(json!({ "blocks": blocks }))
 }
 
 #[cfg(test)]

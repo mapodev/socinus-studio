@@ -43,6 +43,7 @@ export function App() {
   const verseNumbers = useSettings((s) => s.verseNumbers);
   const redLetters = useSettings((s) => s.redLetters);
   const paragraphs = useSettings((s) => s.paragraphs);
+  const showHighlights = useSettings((s) => s.showHighlights);
   const openPalette = useUi((s) => s.openPalette);
   const { maximized, fullscreen } = useWindowState();
 
@@ -66,7 +67,8 @@ export function App() {
     c.toggle('ro-no-vnum', !verseNumbers);
     c.toggle('ro-no-red', !redLetters);
     c.toggle('ro-paragraphs', paragraphs);
-  }, [verseNumbers, redLetters, paragraphs]);
+    c.toggle('ro-no-hl', !showHighlights);
+  }, [verseNumbers, redLetters, paragraphs, showHighlights]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -13,6 +13,7 @@ pub mod today;
 pub mod wordstudy;
 pub mod pdf;
 pub mod context;
+pub mod study;
 pub mod entity;
 pub mod semantic;
 
@@ -54,6 +55,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
         user::user_delete_bookmark, user::user_list_history, user::user_add_history, user::user_clear_history,
         user::user_resolve_quotes, user::user_export_backup, user::user_pick_backup, user::user_import_backup,
+        user::user_move_document, user::user_list_folders, user::user_create_folder, user::user_rename_folder,
+        user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
+        study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         slides::slides_list,
         slides::slides_load,

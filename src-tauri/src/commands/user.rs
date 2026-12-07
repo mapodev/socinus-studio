@@ -13,7 +13,10 @@ use tauri_plugin_dialog::DialogExt;
 use crate::content::Db;
 use crate::guard::{self, ReadKind};
 use crate::user::backup::{self, Counts, ImportMode};
-use crate::user::model::{self, Bookmark, Collection, CollectionItem, Highlight, HistoryEntry, Note, NoteDocument, NoteDocumentSummary, SearchHit, Tag};
+use crate::user::model::{
+    self, Bookmark, Collection, CollectionItem, DocumentFilter, Folder, Highlight, HistoryEntry, Note, NoteDocument, NoteDocumentSummary, SearchHit,
+    Tag,
+};
 use crate::user::{Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
@@ -117,8 +120,8 @@ pub fn user_delete_note(app: AppHandle, store: State<'_, UserStore>, id: i64) ->
 // ---- note documents --------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn user_list_documents(store: State<'_, UserStore>, tag: Option<String>) -> Result<Vec<NoteDocumentSummary>> {
-    store.with(|c| model::list_documents(c, tag.as_deref()))
+pub fn user_list_documents(store: State<'_, UserStore>, filter: Option<DocumentFilter>) -> Result<Vec<NoteDocumentSummary>> {
+    store.with(|c| model::list_documents(c, &filter.unwrap_or_default()))
 }
 
 #[tauri::command]
@@ -126,11 +129,56 @@ pub fn user_get_document(store: State<'_, UserStore>, id: i64) -> Result<NoteDoc
     store.with(|c| model::get_document(c, id))
 }
 
+/// Creates a note document (`kind` `note`, default), Bible study (`study`) or sermon (`sermon`).
 #[tauri::command]
-pub fn user_create_document(app: AppHandle, store: State<'_, UserStore>, title: String, doc: Value, tags: Vec<String>) -> Result<NoteDocument> {
-    let d = store.with(|c| model::create_document(c, &title, &doc, &tags))?;
+pub fn user_create_document(
+    app: AppHandle,
+    store: State<'_, UserStore>,
+    title: String,
+    doc: Value,
+    tags: Vec<String>,
+    kind: Option<String>,
+    folder_id: Option<i64>,
+) -> Result<NoteDocument> {
+    let kind = kind.unwrap_or_else(|| "note".into());
+    let d = store.with(|c| model::create_document(c, &kind, folder_id, &title, &doc, &tags))?;
     changed(&app, "documents");
     Ok(d)
+}
+
+#[tauri::command]
+pub fn user_move_document(app: AppHandle, store: State<'_, UserStore>, id: i64, folder_id: Option<i64>) -> Result<()> {
+    store.with(|c| model::move_document(c, id, folder_id))?;
+    changed(&app, "documents");
+    Ok(())
+}
+
+// ---- folders (notebooks) -----------------------------------------------------------------------
+
+#[tauri::command]
+pub fn user_list_folders(store: State<'_, UserStore>) -> Result<Vec<Folder>> {
+    store.with(|c| model::list_folders(c))
+}
+
+#[tauri::command]
+pub fn user_create_folder(app: AppHandle, store: State<'_, UserStore>, name: String) -> Result<Folder> {
+    let f = store.with(|c| model::create_folder(c, &name))?;
+    changed(&app, "documents");
+    Ok(f)
+}
+
+#[tauri::command]
+pub fn user_rename_folder(app: AppHandle, store: State<'_, UserStore>, id: i64, name: String) -> Result<Folder> {
+    let f = store.with(|c| model::rename_folder(c, id, &name))?;
+    changed(&app, "documents");
+    Ok(f)
+}
+
+#[tauri::command]
+pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
+    store.with(|c| model::delete_folder(c, id))?;
+    changed(&app, "documents");
+    Ok(())
 }
 
 #[tauri::command]
@@ -393,6 +441,183 @@ pub fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, def
     Ok(anchors.iter().map(|a| resolve_one(&store, a, &default_version)).collect())
 }
 
+// ---- export (Markdown, B35) ------------------------------------------------------------------
+
+/// Text of one anchor for an export file.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedQuote {
+    /// Granted text; `None`: the export rule did not grant it, keep only the reference.
+    pub text: Option<String>,
+    /// Edition title or "author, title – section".
+    pub citation: String,
+    pub protected: bool,
+    /// The granted text is shorter than the passage.
+    pub truncated: bool,
+}
+
+/// A protected anchor located in the content, before the export rule.
+enum Located {
+    Work { work_id: i64, block_id: i64, range: (u32, u32), text: Vec<char>, citation: String },
+    Rnt { verses: Vec<(i64, String)>, citation: String },
+}
+
+fn locate_work(store: &crate::content::ContentStore, slug: &str, lang: &str, block_id: i64, start: i64, end: i64) -> Option<Located> {
+    let found = store
+        .with(Db::Library, |c| {
+            Ok(c.query_row(
+                "SELECT w.id, b.section_id, b.json FROM work w JOIN section s ON s.work_id = w.id JOIN block b ON b.section_id = s.id
+                  WHERE w.slug = ?1 AND w.lang = ?2 AND b.id = ?3",
+                rusqlite::params![slug, lang, block_id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
+            )
+            .optional()?)
+        })
+        .ok()
+        .flatten()?;
+    let (work_id, section_id, json) = found;
+    let text: Vec<char> = guard::block_text(&json).chars().collect();
+    let s = (start.max(0) as usize).min(text.len());
+    let e = (end.max(0) as usize).min(text.len()).max(s);
+    let citation = guard::Lookup::work_citation(store, work_id, section_id).unwrap_or_else(|| slug.to_string());
+    Some(Located::Work { work_id, block_id, range: (s as u32, e as u32), text, citation })
+}
+
+/// Resolves anchors for a note export: free Bible text as is; protected text (works, Racovian NT)
+/// only as far as one `guard::check_export` (`NoteExport`) for the whole document grants it; the
+/// rest stays a reference with citation.
+pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor], default_version: &str) -> Result<Vec<ExportedQuote>> {
+    let mut out: Vec<ExportedQuote> = Vec::with_capacity(anchors.len());
+    let mut located: Vec<Option<Located>> = Vec::with_capacity(anchors.len());
+    let mut sources: Vec<guard::ExportSource> = Vec::new();
+    for a in anchors {
+        let protected = match a {
+            Anchor::Bible { version, .. } => {
+                guard::policy::version_protection(version.as_deref().unwrap_or(default_version)).unwrap_or(true)
+            }
+            Anchor::Work { .. } => true,
+        };
+        if !protected {
+            let q = resolve_one(store, a, default_version);
+            let text = (q.error.is_none()).then(|| q.parts.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" "));
+            out.push(ExportedQuote { text, citation: q.source, protected: false, truncated: false });
+            located.push(None);
+            continue;
+        }
+        let loc = match a {
+            Anchor::Work { work_slug, lang, block_id, char_start, char_end } => locate_work(store, work_slug, lang, *block_id, *char_start, *char_end),
+            Anchor::Bible { version, canon_from, canon_to, .. } => {
+                let q = resolve_one(store, &Anchor::Bible { version: Some(version.clone().unwrap_or_else(|| default_version.into())), canon_from: *canon_from, canon_to: *canon_to, word_from: None, word_to: None }, default_version);
+                (q.error.is_none() && !q.parts.is_empty())
+                    .then(|| Located::Rnt { verses: q.parts.iter().filter_map(|p| p.canon_id.map(|id| (id, p.text.clone()))).collect(), citation: q.source })
+            }
+        };
+        let citation = match &loc {
+            Some(Located::Work { citation, .. }) | Some(Located::Rnt { citation, .. }) => citation.clone(),
+            None => match a {
+                Anchor::Work { work_slug, .. } => work_slug.clone(),
+                Anchor::Bible { version, .. } => version.clone().unwrap_or_else(|| default_version.into()),
+            },
+        };
+        match &loc {
+            Some(Located::Work { work_id, block_id, range, .. }) if range.0 < range.1 => {
+                sources.push(guard::ExportSource::Work { work_id: *work_id, blocks: vec![(*block_id, Some(*range))] })
+            }
+            Some(Located::Rnt { verses, .. }) => sources.push(guard::ExportSource::Bible {
+                version: "RNT1630".into(),
+                canon_ids: verses.iter().map(|(id, _)| *id).collect(),
+            }),
+            _ => {}
+        }
+        out.push(ExportedQuote { text: None, citation, protected: true, truncated: false });
+        located.push(loc);
+    }
+    if sources.is_empty() {
+        return Ok(out);
+    }
+    let grant = guard::check_export(&guard::ExportRequest { kind: guard::ExportKind::NoteExport, sources })?;
+    for (q, loc) in out.iter_mut().zip(located) {
+        match loc {
+            Some(Located::Work { work_id, block_id, range, text, .. }) => {
+                let granted = grant.sources.iter().find_map(|s| match s {
+                    guard::ExportSource::Work { work_id: w, blocks } if *w == work_id => {
+                        blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or(range))
+                    }
+                    _ => None,
+                });
+                if let Some((s, e)) = granted {
+                    let (s, e) = (s.max(range.0) as usize, (e.min(range.1) as usize).min(text.len()));
+                    if s < e {
+                        q.truncated = (s as u32, e as u32) != range;
+                        let mut t: String = text[s..e].iter().collect::<String>().trim().to_string();
+                        if q.truncated {
+                            t.push_str(" …");
+                        }
+                        q.text = Some(t);
+                    }
+                }
+            }
+            Some(Located::Rnt { verses, .. }) => {
+                let ids: std::collections::HashSet<i64> = grant
+                    .sources
+                    .iter()
+                    .flat_map(|s| match s {
+                        guard::ExportSource::Bible { version, canon_ids } if version == "RNT1630" => canon_ids.clone(),
+                        _ => vec![],
+                    })
+                    .collect();
+                let kept: Vec<&str> = verses.iter().filter(|(id, _)| ids.contains(id)).map(|(_, t)| t.as_str()).collect();
+                if !kept.is_empty() {
+                    q.truncated = kept.len() < verses.len();
+                    q.text = Some(kept.join(" "));
+                }
+            }
+            None => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Texts for a note export (at most `RESOLVE_LIMIT` anchors); see [`export_quotes_in`].
+#[tauri::command]
+pub fn user_export_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ExportedQuote>> {
+    if anchors.len() > RESOLVE_LIMIT {
+        return Err(UserError::Invalid(format!("at most {RESOLVE_LIMIT} passages per call")));
+    }
+    for a in &anchors {
+        a.validate()?;
+    }
+    let store = state.store()?;
+    Ok(export_quotes_in(&store, &anchors, &default_version.unwrap_or_else(|| "LUT1912".into()))?)
+}
+
+/// Largest Markdown file written.
+const MAX_MARKDOWN_BYTES: usize = 8 * 1024 * 1024;
+
+/// File name from a document title (letters, digits, spaces, dashes).
+fn markdown_name(title: &str) -> String {
+    let stem: String = title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).take(80).collect();
+    let stem = stem.trim();
+    format!("{}.md", if stem.is_empty() { "Socinus-Studio" } else { stem })
+}
+
+/// Writes a Markdown export to a file chosen in the save dialog; `None` if cancelled.
+#[tauri::command]
+pub async fn user_save_markdown(app: AppHandle, title: String, content: String) -> Result<Option<String>> {
+    if content.len() > MAX_MARKDOWN_BYTES {
+        return Err(UserError::Invalid("export too large".into()));
+    }
+    let Some(path) = app.dialog().file().add_filter("Markdown", &["md"]).set_file_name(markdown_name(&title)).blocking_save_file() else {
+        return Ok(None);
+    };
+    let mut path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
+    if path.extension().is_none() {
+        path.set_extension("md");
+    }
+    std::fs::write(&path, content)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 // ---- backups ---------------------------------------------------------------------------------
 
 fn default_backup_name() -> String {
@@ -487,6 +712,12 @@ mod tests {
         assert!(n.starts_with("Socinus-Studio-20"));
         assert!(n.ends_with(".szbackup"));
     }
+
+    #[test]
+    fn markdown_names() {
+        assert_eq!(markdown_name("Jak 1,19–27: Hören"), "Jak 1_19_27_ Hören.md");
+        assert_eq!(markdown_name("  "), "Socinus-Studio.md");
+    }
 }
 
 #[cfg(all(test, has_material))]
@@ -518,6 +749,34 @@ mod content_tests {
         assert_eq!(rnt.parts.len(), 1, "{:?}", rnt.error);
         let wide = resolve_one(&s, &Anchor::Bible { version: Some("RNT1630".into()), canon_from: 43_003_016, canon_to: 43_004_001, word_from: None, word_to: None }, "LUT1912");
         assert!(wide.error.is_some());
+    }
+
+    #[test]
+    fn note_export_grants_one_frame_and_keeps_the_rest_as_references() {
+        let Some(s) = store() else { return };
+        let s = std::sync::Arc::new(s);
+        guard::attach_content(s.clone());
+        let blocks: Vec<(String, String, i64)> = s
+            .with(Db::Library, |c| {
+                let mut stmt = c.prepare(
+                    "SELECT w.slug, w.lang, min(b.id) FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
+                      WHERE b.type = 'p' AND length(b.json) > 400 GROUP BY s.id LIMIT 2",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        assert_eq!(blocks.len(), 2);
+        let work = |(slug, lang, id): &(String, String, i64)| Anchor::Work { work_slug: slug.clone(), lang: lang.clone(), block_id: *id, char_start: 0, char_end: 100 };
+        let lut = Anchor::Bible { version: Some("LUT1912".into()), canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None };
+        let out = export_quotes_in(&s, &[work(&blocks[0]), work(&blocks[1]), lut], "LUT1912").unwrap();
+        assert!(out[0].protected);
+        let first = out[0].text.as_deref().expect("first frame granted");
+        assert!(first.chars().count() <= 100 && first.chars().count() > 20);
+        assert!(out[1].text.is_none(), "a second section in the same export stays a reference");
+        assert!(out[1].citation.len() > 3);
+        assert!(!out[2].protected);
+        assert!(out[2].text.as_deref().unwrap().starts_with("Also hat Gott"));
     }
 
     #[test]

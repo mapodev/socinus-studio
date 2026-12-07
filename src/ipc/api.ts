@@ -490,6 +490,32 @@ export interface WorksResult {
 
 /** PDF templates (src-tauri/src/pdf/templates). */
 export type PdfTemplate = 'studyFolder' | 'comparison' | 'interlinear' | 'wordStudy' | 'handout' | 'sermon';
+/** All templates incl. `document` (note documents, used by the export, not offered in the PDF panel). */
+export type PdfAnyTemplate = PdfTemplate | 'document';
+
+/** A question of a Bible study for the handout template (work passages by anchor only). */
+export interface PdfStudyQuestion {
+  text: string;
+  answer: string;
+  anchor?: Anchor | null;
+  label: string;
+}
+
+/** Bible study block of the handout template: leader version or participant version. */
+export interface PdfStudy {
+  leader: boolean;
+  intro: string;
+  sections: { title: string; questions: PdfStudyQuestion[] }[];
+  quotes: { anchor: Anchor; label: string; note: string }[];
+}
+
+/** A block of a note document (template `document`). */
+export interface PdfDocBlock {
+  kind: 'heading' | 'paragraph' | 'bullet' | 'ordered' | 'quote' | 'embed';
+  level: number;
+  text: string;
+  anchor?: Anchor | null;
+}
 
 /** Bible passage as canon ID range (`BBCCCVVV`, inclusive; whole chapter ends in 999). */
 export interface PdfPassage {
@@ -511,9 +537,11 @@ export interface PdfData {
   workQuotes?: boolean;
   quotes?: { workId: number; blockId: number; start?: number; end?: number }[];
   strong?: { testament: Testament; number: number };
-  outline?: { text: string; level: number; refs: PdfPassage[] }[];
+  outline?: { text: string; level: number; refs: PdfPassage[]; kind?: 'point' | 'passage' | 'illustration' | 'note' }[];
   questions?: string[];
   noteLines?: number;
+  study?: PdfStudy;
+  blocks?: PdfDocBlock[];
 }
 
 export interface PdfOptions {
@@ -624,11 +652,11 @@ export const api = {
       limit: opts.limit,
     }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
-  pdfRender: (template: PdfTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
+  pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
-  pdfSave: (template: PdfTemplate, data: PdfData, options: PdfOptions, path: string) =>
+  pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>
     invoke<PdfSaved>('pdf_save', { template, data, options, path }),
-  pdfOpen: (template: PdfTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
+  pdfOpen: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
   /** System save dialog for a PDF; null when cancelled. */
   pickPdfPath: async (defaultName: string) => {
     const { save } = await import('@tauri-apps/plugin-dialog');
@@ -725,10 +753,16 @@ export interface DocJson {
   content?: unknown[];
 }
 
+/** Kind of a note document: rich-text note, Bible study (L63) or sermon outline (L64). */
+export type DocumentKind = 'note' | 'study' | 'sermon';
+
 export interface NoteDocument {
   id: number;
   title: string;
-  doc: DocJson;
+  kind: DocumentKind;
+  folderId: number | null;
+  /** ProseMirror JSON for notes; typed JSON for studies and sermons (`src/panels/study/model.ts`, `src/panels/sermon/model.ts`). */
+  doc: DocJson | Record<string, unknown>;
   tags: string[];
   createdAt: number;
   updatedAt: number;
@@ -737,10 +771,37 @@ export interface NoteDocument {
 export interface NoteDocumentSummary {
   id: number;
   title: string;
+  kind: DocumentKind;
+  folderId: number | null;
   tags: string[];
   snippet: string;
   createdAt: number;
   updatedAt: number;
+}
+
+/** Filter of the document list; `folderId: 0` = outside every folder. */
+export interface DocumentFilter {
+  tag?: string | null;
+  folderId?: number | null;
+  kind?: DocumentKind | null;
+}
+
+/** A folder ("notebook", L69) of note documents. */
+export interface Folder {
+  id: number;
+  name: string;
+  position: number;
+  documentCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Text of an anchor for an export file (`null`: the export rule keeps only the reference). */
+export interface ExportedQuote {
+  text: string | null;
+  citation: string;
+  protected: boolean;
+  truncated: boolean;
 }
 
 export interface Tag {
@@ -843,11 +904,26 @@ export const userApi = {
   updateNote: (id: number, body: string, tags: string[] = []) => invoke<Note>('user_update_note', { id, body, tags }),
   deleteNote: (id: number) => invoke<void>('user_delete_note', { id }),
 
-  listDocuments: (tag?: string | null) => invoke<NoteDocumentSummary[]>('user_list_documents', { tag: tag ?? null }),
+  listDocuments: (filter: DocumentFilter = {}) =>
+    invoke<NoteDocumentSummary[]>('user_list_documents', {
+      filter: { tag: filter.tag ?? null, folderId: filter.folderId ?? null, kind: filter.kind ?? null },
+    }),
   getDocument: (id: number) => invoke<NoteDocument>('user_get_document', { id }),
-  createDocument: (title: string, doc: DocJson, tags: string[] = []) => invoke<NoteDocument>('user_create_document', { title, doc, tags }),
-  updateDocument: (id: number, title: string, doc: DocJson, tags: string[]) => invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
+  createDocument: (title: string, doc: DocJson | object, tags: string[] = [], kind: DocumentKind = 'note', folderId: number | null = null) =>
+    invoke<NoteDocument>('user_create_document', { title, doc, tags, kind, folderId }),
+  updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[]) =>
+    invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
   deleteDocument: (id: number) => invoke<void>('user_delete_document', { id }),
+  moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
+  listFolders: () => invoke<Folder[]>('user_list_folders'),
+  createFolder: (name: string) => invoke<Folder>('user_create_folder', { name }),
+  renameFolder: (id: number, name: string) => invoke<Folder>('user_rename_folder', { id, name }),
+  deleteFolder: (id: number) => invoke<void>('user_delete_folder', { id }),
+  /** Texts for an export file; protected passages only as far as one export check grants them. */
+  exportQuotes: (anchors: Anchor[], defaultVersion?: string) =>
+    invoke<ExportedQuote[]>('user_export_quotes', { anchors, defaultVersion: defaultVersion ?? null }),
+  /** Save dialog for a Markdown file; the path, or `null` if cancelled. */
+  saveMarkdown: (title: string, content: string) => invoke<string | null>('user_save_markdown', { title, content }),
   searchNotes: (query: string) => invoke<SearchHit[]>('user_search_notes', { query }),
 
   listTags: () => invoke<Tag[]>('user_list_tags'),
@@ -881,6 +957,46 @@ export const userApi = {
   /** Opens the file dialog; only the chosen file can be imported afterwards. */
   pickBackup: () => invoke<PickedBackup | null>('user_pick_backup'),
   importBackup: (mode: ImportMode, password?: string | null) => invoke<BackupCounts>('user_import_backup', { mode, password: password || null }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Bible study builder (src-tauri/src/commands/study.rs)
+
+export interface StudyCatechism {
+  anchor: Anchor;
+  workId: number;
+  sectionId: number;
+  blockId: number;
+  citation: string;
+  question: Excerpt;
+  inFootnote: boolean;
+}
+
+export interface StudyQuoteSource {
+  anchor: Anchor;
+  workId: number;
+  sectionId: number;
+  blockId: number;
+  workTitle: string;
+  workAuthor: string | null;
+  citation: string;
+  excerpt: Excerpt;
+}
+
+export interface StudySources {
+  lang: string;
+  langFallback: boolean;
+  catechism: StudyCatechism[];
+  catechismTotal: number;
+  /** No question cites the passage itself; these cite other verses of its chapter. */
+  catechismFromChapter: boolean;
+  quotes: StudyQuoteSource[];
+  worksTotal: number;
+}
+
+export const studyApi = {
+  /** Catechism questions and Socinian quotes for a passage (excerpts count against the read throttle). */
+  sources: (canonFrom: number, canonTo: number, uiLang: string) => invoke<StudySources>('study_sources', { canonFrom, canonTo, uiLang }),
 };
 
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */

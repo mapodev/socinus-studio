@@ -9,6 +9,7 @@ pub mod backup;
 pub mod doc;
 pub mod model;
 pub mod schema;
+pub mod structured;
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -286,9 +287,31 @@ mod tests {
         let path = dir.join("user.db");
         drop(open_db(&path).unwrap());
         let conn = open_db(&path).unwrap();
-        assert_eq!(schema_version(&conn).unwrap(), 1);
+        assert_eq!(schema_version(&conn).unwrap(), schema::current_version());
         let rows: i64 = conn.query_row("SELECT count(*) FROM schema_version", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn version_1_database_migrates_and_keeps_documents() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for ddl in schema::MIGRATIONS[0] {
+            tx.execute_batch(ddl).unwrap();
+        }
+        tx.execute("INSERT INTO schema_version (version) VALUES (1)", []).unwrap();
+        tx.execute(
+            "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at) VALUES ('Old', '{\"type\":\"doc\"}', '', 1, 1)",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        migrate(&mut conn).unwrap();
+        let (kind, folder): (String, Option<i64>) =
+            conn.query_row("SELECT kind, folder_id FROM note_document WHERE title = 'Old'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kind, "note");
+        assert_eq!(folder, None);
+        assert!(conn.execute("UPDATE note_document SET kind = 'poem'", []).is_err());
     }
 
     #[test]

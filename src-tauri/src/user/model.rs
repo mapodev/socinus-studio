@@ -5,7 +5,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{doc, now_ms, Anchor, Result, UserError, ANCHOR_COLUMNS};
+use super::{now_ms, structured, Anchor, Result, UserError, ANCHOR_COLUMNS};
 
 pub const COLORS: [&str; 5] = ["yellow", "green", "teal", "blue", "violet"];
 pub const STYLES: [&str; 2] = ["fill", "underline"];
@@ -312,14 +312,23 @@ pub fn all_notes(c: &Connection) -> Result<Vec<Note>> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Note documents
+// Note documents (notes, Bible studies, sermons) and folders
+
+fn default_kind() -> String {
+    "note".into()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteDocument {
     pub id: i64,
     pub title: String,
-    /// ProseMirror JSON (sanitized, see `doc`).
+    /// `note` (ProseMirror JSON, see `doc`), `study` or `sermon` (typed JSON, see `structured`).
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    /// Document body (sanitized).
     pub doc: Value,
     #[serde(default)]
     pub tags: Vec<String>,
@@ -332,11 +341,33 @@ pub struct NoteDocument {
 pub struct NoteDocumentSummary {
     pub id: i64,
     pub title: String,
+    pub kind: String,
+    pub folder_id: Option<i64>,
     pub tags: Vec<String>,
     /// Beginning of the plain text.
     pub snippet: String,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Which documents a list shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DocumentFilter {
+    pub tag: Option<String>,
+    /// `Some(0)`: documents outside every folder.
+    pub folder_id: Option<i64>,
+    pub kind: Option<String>,
+}
+
+fn check_folder(c: &Connection, folder_id: Option<i64>) -> Result<()> {
+    if let Some(id) = folder_id {
+        let exists: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM folder WHERE id = ?1)", [id], |r| r.get(0))?;
+        if !exists {
+            return Err(UserError::Invalid("unknown folder".into()));
+        }
+    }
+    Ok(())
 }
 
 fn snippet(text: &str, around: Option<usize>, len: usize) -> String {
@@ -353,14 +384,24 @@ fn snippet(text: &str, around: Option<usize>, len: usize) -> String {
     s
 }
 
-pub fn create_document(c: &mut Connection, title: &str, doc_value: &Value, tags: &[String]) -> Result<NoteDocument> {
+/// Creates a document; `kind` decides how the body is checked (`structured::sanitize`).
+pub fn create_document(
+    c: &mut Connection,
+    kind: &str,
+    folder_id: Option<i64>,
+    title: &str,
+    doc_value: &Value,
+    tags: &[String],
+) -> Result<NoteDocument> {
     check_len("title", title, MAX_NAME)?;
-    let (clean, text) = doc::sanitize(doc_value)?;
+    let (clean, text) = structured::sanitize(kind, doc_value)?;
+    check_folder(c, folder_id)?;
     let now = now_ms();
     let tx = c.transaction()?;
     tx.execute(
-        "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![title.trim(), clean.to_string(), text, now],
+        "INSERT INTO note_document (title, kind, folder_id, doc_json, plain_text, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+        params![title.trim(), kind, folder_id, clean.to_string(), text, now],
     )?;
     let id = tx.last_insert_rowid();
     set_tags(&tx, "document", id, tags)?;
@@ -369,19 +410,23 @@ pub fn create_document(c: &mut Connection, title: &str, doc_value: &Value, tags:
 }
 
 pub fn get_document(c: &Connection, id: i64) -> Result<NoteDocument> {
-    let (title, json, created_at, updated_at): (String, String, i64, i64) = c
-        .query_row("SELECT title, doc_json, created_at, updated_at FROM note_document WHERE id = ?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    type Row6 = (String, String, Option<i64>, String, i64, i64);
+    let (title, kind, folder_id, json, created_at, updated_at): Row6 = c
+        .query_row("SELECT title, kind, folder_id, doc_json, created_at, updated_at FROM note_document WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })
         .optional()?
         .ok_or(UserError::NotFound)?;
     let doc: Value = serde_json::from_str(&json).map_err(|e| UserError::Invalid(e.to_string()))?;
-    Ok(NoteDocument { id, title, doc, tags: tags_of(c, "document", id)?, created_at, updated_at })
+    Ok(NoteDocument { id, title, kind, folder_id, doc, tags: tags_of(c, "document", id)?, created_at, updated_at })
 }
 
+/// Saves title, body and tags; the kind of a document never changes.
 pub fn update_document(c: &mut Connection, id: i64, title: &str, doc_value: &Value, tags: &[String]) -> Result<NoteDocument> {
     check_len("title", title, MAX_NAME)?;
-    let (clean, text) = doc::sanitize(doc_value)?;
+    let kind: String =
+        c.query_row("SELECT kind FROM note_document WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(UserError::NotFound)?;
+    let (clean, text) = structured::sanitize(&kind, doc_value)?;
     let tx = c.transaction()?;
     ensure_changed(tx.execute(
         "UPDATE note_document SET title = ?2, doc_json = ?3, plain_text = ?4, updated_at = ?5 WHERE id = ?1",
@@ -392,27 +437,37 @@ pub fn update_document(c: &mut Connection, id: i64, title: &str, doc_value: &Val
     get_document(c, id)
 }
 
+/// Moves a document into a folder (`None`: out of every folder).
+pub fn move_document(c: &Connection, id: i64, folder_id: Option<i64>) -> Result<()> {
+    check_folder(c, folder_id)?;
+    ensure_changed(c.execute("UPDATE note_document SET folder_id = ?2 WHERE id = ?1", params![id, folder_id])?)
+}
+
 pub fn delete_document(c: &Connection, id: i64) -> Result<()> {
     ensure_changed(c.execute("DELETE FROM note_document WHERE id = ?1", [id])?)?;
     remove_orphan_tags(c)
 }
 
-/// Documents, newest first; optionally only those with a tag.
-pub fn list_documents(c: &Connection, tag: Option<&str>) -> Result<Vec<NoteDocumentSummary>> {
+/// Documents, newest first, filtered by tag, folder and kind.
+pub fn list_documents(c: &Connection, filter: &DocumentFilter) -> Result<Vec<NoteDocumentSummary>> {
     let mut stmt = c.prepare(
-        "SELECT d.id, d.title, d.plain_text, d.created_at, d.updated_at FROM note_document d
-          WHERE ?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
-                                       WHERE l.owner = 'document' AND l.owner_id = d.id AND t.name = ?1)
+        "SELECT d.id, d.title, d.kind, d.folder_id, d.plain_text, d.created_at, d.updated_at FROM note_document d
+          WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
+                                        WHERE l.owner = 'document' AND l.owner_id = d.id AND t.name = ?1))
+            AND (?2 IS NULL OR (?2 = 0 AND d.folder_id IS NULL) OR d.folder_id = ?2)
+            AND (?3 IS NULL OR d.kind = ?3)
           ORDER BY d.updated_at DESC, d.id DESC",
     )?;
     let rows = stmt
-        .query_map([tag], |r| {
+        .query_map(params![filter.tag, filter.folder_id, filter.kind], |r| {
             Ok(NoteDocumentSummary {
                 id: r.get(0)?,
                 title: r.get(1)?,
-                snippet: snippet(&r.get::<_, String>(2)?, None, 140),
-                created_at: r.get(3)?,
-                updated_at: r.get(4)?,
+                kind: r.get(2)?,
+                folder_id: r.get(3)?,
+                snippet: snippet(&r.get::<_, String>(4)?, None, 140),
+                created_at: r.get(5)?,
+                updated_at: r.get(6)?,
                 tags: vec![],
             })
         })?
@@ -428,6 +483,66 @@ pub fn all_documents(c: &Connection) -> Result<Vec<NoteDocument>> {
     let ids: Vec<i64> =
         c.prepare("SELECT id FROM note_document ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     ids.into_iter().map(|id| get_document(c, id)).collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub id: i64,
+    pub name: String,
+    pub position: i64,
+    #[serde(default)]
+    pub document_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn check_folder_name(name: &str) -> Result<()> {
+    if name.trim().is_empty() {
+        return Err(UserError::Invalid("name missing".into()));
+    }
+    check_len("name", name, MAX_NAME)
+}
+
+pub fn list_folders(c: &Connection) -> Result<Vec<Folder>> {
+    let mut stmt = c.prepare(
+        "SELECT f.id, f.name, f.position, f.created_at, f.updated_at,
+                (SELECT count(*) FROM note_document d WHERE d.folder_id = f.id)
+           FROM folder f ORDER BY f.position, f.id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(Folder {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                position: r.get(2)?,
+                created_at: r.get(3)?,
+                updated_at: r.get(4)?,
+                document_count: r.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn create_folder(c: &Connection, name: &str) -> Result<Folder> {
+    check_folder_name(name)?;
+    let now = now_ms();
+    let position: i64 = c.query_row("SELECT coalesce(max(position) + 1, 0) FROM folder", [], |r| r.get(0))?;
+    c.execute("INSERT INTO folder (name, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)", params![name.trim(), position, now])?;
+    let id = c.last_insert_rowid();
+    list_folders(c)?.into_iter().find(|f| f.id == id).ok_or(UserError::NotFound)
+}
+
+pub fn rename_folder(c: &Connection, id: i64, name: &str) -> Result<Folder> {
+    check_folder_name(name)?;
+    ensure_changed(c.execute("UPDATE folder SET name = ?2, updated_at = ?3 WHERE id = ?1", params![id, name.trim(), now_ms()])?)?;
+    list_folders(c)?.into_iter().find(|f| f.id == id).ok_or(UserError::NotFound)
+}
+
+/// Deletes a folder; its documents stay, outside every folder.
+pub fn delete_folder(c: &Connection, id: i64) -> Result<()> {
+    ensure_changed(c.execute("DELETE FROM folder WHERE id = ?1", [id])?)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -840,14 +955,15 @@ mod tests {
             {"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":3,"charStart":0,"charEnd":50}},
              "content":[{"type":"text","text":"GEHEIMER WERKTEXT"}]}
         ]});
-        let d = create_document(&mut c, "Predigt", &doc, &["Predigt".into()]).unwrap();
+        let d = create_document(&mut c, "note", None, "Predigt", &doc, &["Predigt".into()]).unwrap();
         assert!(!d.doc.to_string().contains("GEHEIM"));
         let raw: String = c.query_row("SELECT doc_json || plain_text FROM note_document", [], |r| r.get(0)).unwrap();
         assert!(!raw.contains("GEHEIM"), "never plain text in user.db");
         assert_eq!(search(&c, "joh 3").unwrap()[0].kind, "document");
         assert!(search(&c, "GEHEIM").unwrap().is_empty());
-        assert_eq!(list_documents(&c, Some("Predigt")).unwrap().len(), 1);
-        assert_eq!(list_documents(&c, Some("anderes")).unwrap().len(), 0);
+        let by_tag = |t: &str| DocumentFilter { tag: Some(t.into()), ..Default::default() };
+        assert_eq!(list_documents(&c, &by_tag("Predigt")).unwrap().len(), 1);
+        assert_eq!(list_documents(&c, &by_tag("anderes")).unwrap().len(), 0);
         let d2 = update_document(&mut c, d.id, "Neu", &json!({"type":"doc","content":[]}), &["A".into(), "B".into()]).unwrap();
         assert_eq!(d2.tags, vec!["A", "B"]);
         let tags = list_tags(&c).unwrap();
@@ -856,6 +972,56 @@ mod tests {
         assert_eq!(get_document(&c, d.id).unwrap().tags.len(), 1, "merged");
         delete_document(&c, d.id).unwrap();
         assert!(list_tags(&c).unwrap().is_empty());
+    }
+
+    fn study_json() -> Value {
+        json!({
+            "type": "study",
+            "passage": {"canonFrom": 59001019, "canonTo": 59001027},
+            "version": "LUT1912",
+            "lang": "de",
+            "sections": [{"kind": "observe", "title": "Beobachten", "questions": [{"id": "o1", "text": "Was soll jeder Mensch sein?", "answer": ""}]}],
+            "quotes": [],
+            "noteLines": 6
+        })
+    }
+
+    #[test]
+    fn studies_and_sermons_round_trip_with_kind_and_folder() {
+        let mut c = open_memory().unwrap();
+        let folder = create_folder(&c, "Hauskreis").unwrap();
+        assert!(create_folder(&c, " ").is_err());
+        let study = create_document(&mut c, "study", Some(folder.id), "Jak 1,19–27 · Bibelarbeit", &study_json(), &[]).unwrap();
+        assert_eq!(study.kind, "study");
+        assert_eq!(study.folder_id, Some(folder.id));
+        assert!(create_document(&mut c, "study", Some(999), "x", &study_json(), &[]).is_err(), "unknown folder");
+        assert!(create_document(&mut c, "study", None, "x", &json!({"type":"doc"}), &[]).is_err(), "body must match the kind");
+        let sermon = json!({"type":"sermon","version":"LUT1912","items":[{"id":"a","kind":"point","level":0,"text":"Hören","refs":[]}]});
+        let s = create_document(&mut c, "sermon", None, "Predigt", &sermon, &[]).unwrap();
+        create_document(&mut c, "note", None, "Notiz", &json!({"type":"doc","content":[]}), &[]).unwrap();
+
+        // The kind stays: a study cannot be overwritten with a note body.
+        assert!(update_document(&mut c, study.id, "x", &json!({"type":"doc","content":[]}), &[]).is_err());
+        let mut changed = study_json();
+        changed["sections"][0]["questions"][0]["answer"] = json!("schnell zum Hören");
+        let reopened = update_document(&mut c, study.id, "Jak 1,19–27 · Bibelarbeit", &changed, &[]).unwrap();
+        assert_eq!(get_document(&c, study.id).unwrap().doc, reopened.doc);
+        assert_eq!(reopened.doc["sections"][0]["questions"][0]["answer"], "schnell zum Hören");
+
+        let in_folder = DocumentFilter { folder_id: Some(folder.id), ..Default::default() };
+        assert_eq!(list_documents(&c, &in_folder).unwrap().len(), 1);
+        let unfiled = DocumentFilter { folder_id: Some(0), ..Default::default() };
+        assert_eq!(list_documents(&c, &unfiled).unwrap().len(), 2);
+        let sermons = DocumentFilter { kind: Some("sermon".into()), ..Default::default() };
+        assert_eq!(list_documents(&c, &sermons).unwrap()[0].id, s.id);
+        assert_eq!(list_folders(&c).unwrap()[0].document_count, 1);
+
+        move_document(&c, s.id, Some(folder.id)).unwrap();
+        assert_eq!(list_folders(&c).unwrap()[0].document_count, 2);
+        rename_folder(&c, folder.id, "Gemeinde").unwrap();
+        delete_folder(&c, folder.id).unwrap();
+        assert_eq!(get_document(&c, study.id).unwrap().folder_id, None, "documents survive their folder");
+        assert!(search(&c, "jeder Mensch").unwrap().iter().any(|h| h.id == study.id));
     }
 
     #[test]

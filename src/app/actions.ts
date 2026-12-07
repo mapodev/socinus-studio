@@ -146,6 +146,16 @@ registerAction('shortcuts', { labelKey: 'action.shortcuts', keys: 'mod+/', keywo
 registerAction('hints', { labelKey: 'action.hints', keywords: 'help hilfe pomoc tips first steps', run: () => useSettings.getState().setHintsDismissed(false) });
 registerAction('new-note', { labelKey: 'action.newNote', keys: 'mod+n', keywords: 'new note neue notiz nowa notatka', run: () => newNote(null) });
 registerAction('new-deck', { labelKey: 'action.newDeck', keys: 'mod+shift+n', keywords: 'new slide deck presentation folien präsentation prezentacja slajdy', run: () => newSlideDeck() });
+registerAction('new-study', {
+  labelKey: 'action.newStudy',
+  keywords: 'bible study bibelarbeit studium biblijne hauskreis group gruppe handout',
+  run: () => openPanel('study', { documentId: null, nav: Date.now() }, { reuse: true }),
+});
+registerAction('new-sermon', {
+  labelKey: 'action.newSermon',
+  keywords: 'sermon predigt kazanie outline gliederung konspekt',
+  run: () => openPanel('sermon', { documentId: null, nav: Date.now() }, { reuse: true }),
+});
 registerAction('share', {
   labelKey: 'action.share',
   keywords: 'share teilen udostępnij image bild',
@@ -218,6 +228,8 @@ for (const [key, labelKey] of [
   ['verseNumbers', 'action.toggle.verseNumbers'],
   ['redLetters', 'action.toggle.redLetters'],
   ['paragraphs', 'action.toggle.paragraphs'],
+  ['versePerLine', 'action.toggle.versePerLine'],
+  ['showHighlights', 'action.toggle.highlights'],
 ] as const) {
   registerAction(`toggle-${key}`, {
     labelKey,

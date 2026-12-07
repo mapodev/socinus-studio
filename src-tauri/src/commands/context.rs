@@ -61,7 +61,7 @@ const EDITORIAL_SLUGS: [&str; 7] = ["vorwort", "preface", "schlusswort", "afterw
 // Language
 
 /// Languages with work passages in the reference index (process-wide; the content is fixed).
-fn indexed_langs(store: &ContentStore) -> Result<&'static [String]> {
+pub(crate) fn indexed_langs(store: &ContentStore) -> Result<&'static [String]> {
     static LANGS: OnceLock<Vec<String>> = OnceLock::new();
     if let Some(l) = LANGS.get() {
         return Ok(l);
@@ -116,24 +116,29 @@ pub struct ContextPassages {
 
 /// Light data of a citing reference, enough to order and group without loading text.
 #[derive(Debug, Clone)]
-struct Cite {
-    ref_id: i64,
-    exact: bool,
-    work_id: i64,
-    slug: String,
-    width: i64,
-    host_kind: String,
-    host_id: i64,
-    char_start: i64,
-    block_id: i64,
-    block_ordinal: i64,
-    section_id: i64,
-    section_ordinal: i64,
-    section_title: String,
-    editorial: bool,
+pub(crate) struct Cite {
+    pub(crate) ref_id: i64,
+    pub(crate) exact: bool,
+    pub(crate) work_id: i64,
+    pub(crate) slug: String,
+    pub(crate) width: i64,
+    pub(crate) host_kind: String,
+    pub(crate) host_id: i64,
+    pub(crate) char_start: i64,
+    pub(crate) block_id: i64,
+    pub(crate) block_ordinal: i64,
+    pub(crate) section_id: i64,
+    pub(crate) section_ordinal: i64,
+    pub(crate) section_title: String,
+    pub(crate) editorial: bool,
 }
 
 fn cites(c: &Connection, canon_id: i64, lang: &str) -> Result<Vec<Cite>> {
+    cites_range(c, canon_id, canon_id, lang)
+}
+
+/// Citing references of any verse in `from..=to` (each reference once).
+pub(crate) fn cites_range(c: &Connection, from: i64, to: i64, lang: &str) -> Result<Vec<Cite>> {
     let mut stmt = c.prepare_cached(
         "SELECT rv.ref_id, rv.exact, r.work_id, w.slug, r.canon_to - r.canon_from, r.host_kind, r.host_id, r.char_start,
                 b.id, b.ordinal, s.id, s.ordinal, s.title, s.slug, p.slug, pp.slug
@@ -145,9 +150,10 @@ fn cites(c: &Connection, canon_id: i64, lang: &str) -> Result<Vec<Cite>> {
            JOIN section s ON s.id = b.section_id
            LEFT JOIN section p ON p.id = s.parent_id
            LEFT JOIN section pp ON pp.id = p.parent_id
-          WHERE rv.canon_id = ?1 AND rv.lang = ?2 AND rv.source = 'work' AND r.confidence >= ?3",
+          WHERE rv.canon_id BETWEEN ?1 AND ?4 AND rv.lang = ?2 AND rv.source = 'work' AND r.confidence >= ?3",
     )?;
-    let rows = stmt.query_map(params![canon_id, lang, REF_MIN_CONFIDENCE], |r| {
+    let mut seen = HashSet::new();
+    let rows = stmt.query_map(params![from, lang, REF_MIN_CONFIDENCE, to], |r| {
         Ok(Cite {
             ref_id: r.get(0)?,
             exact: r.get::<_, i64>(1)? == 1,
@@ -168,13 +174,15 @@ fn cites(c: &Connection, canon_id: i64, lang: &str) -> Result<Vec<Cite>> {
                 .any(|slug| EDITORIAL_SLUGS.contains(&slug.as_str())),
         })
     })?;
-    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    let mut out = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+    out.retain(|c| seen.insert(c.ref_id));
+    Ok(out)
 }
 
 /// Orders citing passages for the rail: one passage per host (block or footnote); the works'
 /// own text before the editors' prefaces; exact citations before ranges; then round-robin over works, the works discussing the verse most first, so the
 /// first three excerpts come from three different works where possible.
-fn rank_passages(mut list: Vec<Cite>) -> Vec<Cite> {
+pub(crate) fn rank_passages(mut list: Vec<Cite>) -> Vec<Cite> {
     let in_work = |c: &Cite| (c.editorial, !c.exact, c.host_kind == "footnote", c.width, c.section_ordinal, c.block_ordinal, c.char_start);
     list.sort_by(|a, b| (a.work_id, in_work(a)).cmp(&(b.work_id, in_work(b))));
     let mut hosts = HashSet::new();
@@ -274,7 +282,7 @@ pub fn is_question(text: &str) -> bool {
 }
 
 /// The nearest question paragraph at or before `ordinal` in the section (no heading in between).
-fn question_before(c: &Connection, section_id: i64, ordinal: i64) -> Result<Option<(i64, String)>> {
+pub(crate) fn question_before(c: &Connection, section_id: i64, ordinal: i64) -> Result<Option<(i64, String)>> {
     let mut stmt = c.prepare_cached(
         "SELECT id, type, json FROM block WHERE section_id = ?1 AND ordinal BETWEEN ?2 AND ?3 ORDER BY ordinal DESC",
     )?;

@@ -33,11 +33,20 @@ pub enum Template {
     WordStudy,
     Handout,
     Sermon,
+    /// A note document (export B35).
+    Document,
 }
 
 impl Template {
-    pub const ALL: [Template; 6] =
-        [Template::StudyFolder, Template::Comparison, Template::Interlinear, Template::WordStudy, Template::Handout, Template::Sermon];
+    pub const ALL: [Template; 7] = [
+        Template::StudyFolder,
+        Template::Comparison,
+        Template::Interlinear,
+        Template::WordStudy,
+        Template::Handout,
+        Template::Sermon,
+        Template::Document,
+    ];
 
     fn source(self) -> &'static str {
         match self {
@@ -47,6 +56,7 @@ impl Template {
             Template::WordStudy => include_str!("templates/word-study.typ"),
             Template::Handout => include_str!("templates/handout.typ"),
             Template::Sermon => include_str!("templates/sermon.typ"),
+            Template::Document => include_str!("templates/document.typ"),
         }
     }
 
@@ -59,6 +69,7 @@ impl Template {
             Template::WordStudy => "wordStudy",
             Template::Handout => "handout",
             Template::Sermon => "sermon",
+            Template::Document => "document",
         }
     }
 }

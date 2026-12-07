@@ -112,3 +112,26 @@
 .backup-mode { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .backup-mode label { flex-direction: row; align-items: center; gap: 6px; }
 .notes-panel .success { color: var(--c-success); }
+
+/* Document kinds, folders (notebooks) and export tools */
+.notes-new-row { display: flex; gap: 4px; }
+.notes-new-row .notes-new { flex: 1; min-width: 0; padding: 6px 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes-new-row .notes-new:not(:first-child) { color: var(--c-text-secondary); font-weight: 500; }
+.notes-folders { display: flex; flex-direction: column; gap: 1px; }
+.notes-folders-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 2px 6px;
+  font-family: var(--font-small); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary);
+}
+.notes-folder-row { display: flex; align-items: center; }
+.notes-folder {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; padding: 4px 8px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-text); cursor: pointer; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.notes-folder:hover { background: var(--c-surface); }
+.notes-folder.active { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.notes-folder .muted { margin-left: auto; font-size: 11px; font-weight: 400; }
+.notes-folder-input { margin: 2px 0; padding: 4px 8px; border: 1px solid var(--c-accent); border-radius: 6px; background: var(--c-sheet); color: var(--c-text); }
+.doc-folder { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.doc-folder select { max-width: 150px; padding: 2px 6px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-sheet); color: var(--c-text); font-size: 12px; }
+.doc-export { display: inline-flex; align-items: center; gap: 1px; }
+.doc-export-label { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin: 0 4px 0 8px; }

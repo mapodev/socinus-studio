@@ -1,7 +1,7 @@
 //! Localised fixed texts of the PDF documents (DE/EN/PL) and the document date.
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 /// Language of a document: UI labels, hyphenation patterns and book names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -52,69 +52,84 @@ fn pick<'a>(lang: Lang, t: [&'a str; 3]) -> &'a str {
 /// All fixed texts a template may use, as a JSON object (`doc.labels` in Typst).
 pub fn labels(lang: Lang) -> Value {
     let l = |t: [&str; 3]| Value::String(pick(lang, t).to_string());
-    json!({
-        "studyFolder": l(["Studienmappe", "Study Folder", "Teczka studyjna"]),
-        "comparison": l(["Vergleichstabelle", "Comparison Table", "Tabela porównawcza"]),
-        "interlinear": l(["Interlinearblatt", "Interlinear Sheet", "Arkusz interlinearny"]),
-        "wordStudy": l(["Wortstudie", "Word Study", "Studium słowa"]),
-        "handout": l(["Bibelarbeit", "Bible Study", "Studium biblijne"]),
-        "sermon": l(["Predigtentwurf", "Sermon Outline", "Szkic kazania"]),
-        "contents": l(["Inhalt", "Contents", "Spis treści"]),
-        "notes": l(["Notizen", "Notes", "Notatki"]),
-        "crossRefs": l(["Querverweise", "Cross References", "Odnośniki"]),
-        "quotes": l(["Aus den Werken", "From the Works", "Z dzieł"]),
-        "sources": l(["Quellen und Lizenzen", "Sources and Licences", "Źródła i licencje"]),
-        "page": l(["Seite", "Page", "Strona"]),
-        "outline": l(["Gliederung", "Outline", "Konspekt"]),
-        "questions": l(["Fragen zum Gespräch", "Questions for Discussion", "Pytania do rozmowy"]),
-        "noteSpace": l(["Eigene Notizen", "Your Notes", "Własne notatki"]),
-        "occurrences": l(["Vorkommen", "Occurrences", "Wystąpienia"]),
-        "verses": l(["Verse", "Verses", "Wersety"]),
-        "books": l(["Bücher", "Books", "Księgi"]),
-        "forms": l(["Formen", "Forms", "Formy"]),
-        "distribution": l(["Verteilung im Kanon", "Distribution in the Canon", "Rozkład w kanonie"]),
-        "renderings": l(["Wiedergabe in den Ausgaben", "Renderings in the Versions", "Oddanie w przekładach"]),
-        "concordance": l(["Konkordanz", "Concordance", "Konkordancja"]),
-        "definition": l(["Bedeutung", "Definition", "Znaczenie"]),
-        "frequentForms": l(["Häufigste Formen", "Most Frequent Forms", "Najczęstsze formy"]),
-        "mainText": l(["Predigttext", "Sermon Text", "Tekst kazania"]),
-        "text": l(["Text", "Text", "Tekst"]),
-        "of": l(["von", "of", "z"]),
-        "verseAbbr": l(["V.", "v.", "w."]),
-        "lexicon": l(["Lexikon", "Lexicon", "Leksykon"]),
-        "version": l(["Ausgabe", "Version", "Przekład"]),
-        "noText": l(["(in dieser Ausgabe nicht vorhanden)", "(not in this version)", "(brak w tym przekładzie)"]),
-        "truncated": l([
+    // A plain map: the label list outgrew the recursion limit of `json!`.
+    let entries = [
+        ("studyFolder", l(["Studienmappe", "Study Folder", "Teczka studyjna"])),
+        ("comparison", l(["Vergleichstabelle", "Comparison Table", "Tabela porównawcza"])),
+        ("interlinear", l(["Interlinearblatt", "Interlinear Sheet", "Arkusz interlinearny"])),
+        ("wordStudy", l(["Wortstudie", "Word Study", "Studium słowa"])),
+        ("handout", l(["Bibelarbeit", "Bible Study", "Studium biblijne"])),
+        ("sermon", l(["Predigtentwurf", "Sermon Outline", "Szkic kazania"])),
+        ("contents", l(["Inhalt", "Contents", "Spis treści"])),
+        ("notes", l(["Notizen", "Notes", "Notatki"])),
+        ("crossRefs", l(["Querverweise", "Cross References", "Odnośniki"])),
+        ("quotes", l(["Aus den Werken", "From the Works", "Z dzieł"])),
+        ("sources", l(["Quellen und Lizenzen", "Sources and Licences", "Źródła i licencje"])),
+        ("page", l(["Seite", "Page", "Strona"])),
+        ("outline", l(["Gliederung", "Outline", "Konspekt"])),
+        ("questions", l(["Fragen zum Gespräch", "Questions for Discussion", "Pytania do rozmowy"])),
+        ("noteSpace", l(["Eigene Notizen", "Your Notes", "Własne notatki"])),
+        ("occurrences", l(["Vorkommen", "Occurrences", "Wystąpienia"])),
+        ("verses", l(["Verse", "Verses", "Wersety"])),
+        ("books", l(["Bücher", "Books", "Księgi"])),
+        ("forms", l(["Formen", "Forms", "Formy"])),
+        ("distribution", l(["Verteilung im Kanon", "Distribution in the Canon", "Rozkład w kanonie"])),
+        ("renderings", l(["Wiedergabe in den Ausgaben", "Renderings in the Versions", "Oddanie w przekładach"])),
+        ("concordance", l(["Konkordanz", "Concordance", "Konkordancja"])),
+        ("definition", l(["Bedeutung", "Definition", "Znaczenie"])),
+        ("frequentForms", l(["Häufigste Formen", "Most Frequent Forms", "Najczęstsze formy"])),
+        ("mainText", l(["Predigttext", "Sermon Text", "Tekst kazania"])),
+        ("document", l(["Notiz", "Note", "Notatka"])),
+        ("leaderVersion", l(["Ausgabe für die Leitung", "Leader's Copy", "Wersja dla prowadzącego"])),
+        ("participantVersion", l(["Ausgabe für Teilnehmende", "Participant's Copy", "Wersja dla uczestników"])),
+        ("leaderNotes", l(["Hinweise für die Leitung", "Notes for the Leader", "Wskazówki dla prowadzącego"])),
+        ("answer", l(["Antwort / Notiz", "Answer / Note", "Odpowiedź / notatka"])),
+        ("socinianQuotes", l(["Stimmen der Sozinianer", "Socinian Voices", "Głosy socynian"])),
+        ("referenceOnly", l([
+            "Nur als Verweis: Die Ausgaberegel erlaubt je Dokument Text aus einem Abschnitt; diese Stelle bitte in Sozzini Studio nachlesen.",
+            "Reference only: the export rule allows text from one section per document; please read this passage in Socinus Studio.",
+            "Tylko odnośnik: zasada eksportu pozwala na tekst z jednej sekcji na dokument; ten fragment przeczytaj w Socinus Studio.",
+        ])),
+        ("illustration", l(["Illustration", "Illustration", "Ilustracja"])),
+        ("speakerNote", l(["Notiz", "Note", "Notatka"])),
+        ("text", l(["Text", "Text", "Tekst"])),
+        ("of", l(["von", "of", "z"])),
+        ("verseAbbr", l(["V.", "v.", "w."])),
+        ("lexicon", l(["Lexikon", "Lexicon", "Leksykon"])),
+        ("version", l(["Ausgabe", "Version", "Przekład"])),
+        ("noText", l(["(in dieser Ausgabe nicht vorhanden)", "(not in this version)", "(brak w tym przekładzie)"])),
+        ("truncated", l([
             "Gekürzt: Nach der Ausgaberegel für geschützte Texte ist nicht der ganze gewählte Umfang enthalten.",
             "Shortened: under the export rule for protected texts, not all of the selected text is included.",
             "Skrócono: zgodnie z zasadą eksportu tekstów chronionych nie cały wybrany zakres został uwzględniony.",
-        ]),
-        "limited": l([
+        ])),
+        ("limited", l([
             "Gekürzt: Ein Dokument enthält höchstens eine begrenzte Zahl von Versen; weitere Stellen sind ausgelassen.",
             "Shortened: a document holds a limited number of verses; further passages are left out.",
             "Skrócono: dokument zawiera ograniczoną liczbę wersetów; dalsze fragmenty pominięto.",
-        ]),
-        "contentRights": l([
+        ])),
+        ("contentRights", l([
             "Texte aus den Werken: © mapodev, alle Rechte vorbehalten. Zitiert mit Quellenangabe nach der Ausgaberegel von Socinus Studio.",
             "Texts from the works: © mapodev, all rights reserved. Quoted with attribution under the export rule of Socinus Studio.",
             "Teksty z dzieł: © mapodev, wszelkie prawa zastrzeżone. Cytowane ze wskazaniem źródła według zasady eksportu Socinus Studio.",
-        ]),
-        "tsk": l([
+        ])),
+        ("tsk", l([
             "Querverweise: Treasury of Scripture Knowledge, bearbeitet von CrossReferences.org (CC BY 4.0).",
             "Cross references: Treasury of Scripture Knowledge, edited by CrossReferences.org (CC BY 4.0).",
             "Odnośniki: Treasury of Scripture Knowledge, opracowane przez CrossReferences.org (CC BY 4.0).",
-        ]),
-        "step": l([
+        ])),
+        ("step", l([
             "Grundtext, Morphologie und englische Glossen: STEPBible TAGNT/TAHOT (www.STEPBible.org, CC BY 4.0); deutsche und polnische Glossen maschinell übersetzt und geprüft (siehe Programminfo).",
             "Source text, morphology and glosses: STEPBible TAGNT/TAHOT (www.STEPBible.org, CC BY 4.0).",
             "Tekst oryginalny, morfologia i glosy angielskie: STEPBible TAGNT/TAHOT (www.STEPBible.org, CC BY 4.0); glosy polskie przetłumaczone maszynowo i sprawdzone (zob. informacje o programie).",
-        ]),
-        "lexiconSource": l([
+        ])),
+        ("lexiconSource", l([
             "Lexikon: Strong’s Dictionary, Abbott-Smith bzw. BDB und STEPBible TBESG/TBESH (gemeinfrei bzw. CC BY 4.0); deutsche Fassung maschinell übersetzt und geprüft.",
             "Lexicon: Strong’s Dictionary, Abbott-Smith or BDB and STEPBible TBESG/TBESH (public domain or CC BY 4.0).",
             "Leksykon: Strong’s Dictionary, Abbott-Smith lub BDB oraz STEPBible TBESG/TBESH (domena publiczna lub CC BY 4.0); wersja polska przetłumaczona maszynowo i sprawdzona.",
-        ]),
-    })
+        ])),
+    ];
+    Value::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
 const MONTHS: [[&str; 12]; 3] = [

@@ -18,7 +18,7 @@ use rand::RngCore;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::model::{self, Bookmark, Collection, CollectionItem, Highlight, HistoryEntry, Note, NoteDocument};
+use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
 use super::{Result, UserError};
 
 pub const FORMAT: &str = "socinus-studio-backup";
@@ -47,6 +47,8 @@ pub struct BackupData {
     pub highlights: Vec<Highlight>,
     pub notes: Vec<Note>,
     pub documents: Vec<NoteDocument>,
+    /// Folders of the documents (backups before schema 2 have none).
+    pub folders: Vec<Folder>,
     pub collections: Vec<Collection>,
     pub collection_items: Vec<CollectionItem>,
     pub bookmarks: Vec<Bookmark>,
@@ -110,6 +112,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         highlights: model::all_highlights(c)?,
         notes: model::all_notes(c)?,
         documents: model::all_documents(c)?,
+        folders: model::list_folders(c)?,
         collections: model::list_collections(c)?,
         collection_items: model::all_items(c)?,
         bookmarks: model::list_bookmarks(c)?,
@@ -212,7 +215,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     let tx = c.transaction()?;
     if mode == ImportMode::Replace {
         tx.execute_batch(
-            "DELETE FROM highlight; DELETE FROM note; DELETE FROM note_document; DELETE FROM tag;
+            "DELETE FROM highlight; DELETE FROM note; DELETE FROM note_document; DELETE FROM folder; DELETE FROM tag;
              DELETE FROM tag_link; DELETE FROM collection; DELETE FROM collection_item;
              DELETE FROM bookmark; DELETE FROM history;",
         )?;
@@ -234,12 +237,22 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         add_note_tx(&tx, note)?;
         n.notes += 1;
     }
+    // Folders merge by name; documents keep their folder.
+    let mut folder_map = std::collections::HashMap::new();
+    for f in &data.folders {
+        let existing = model::list_folders(&tx)?.into_iter().find(|e| e.name == f.name);
+        let id = match existing {
+            Some(e) => e.id,
+            None => model::create_folder(&tx, &f.name)?.id,
+        };
+        folder_map.insert(f.id, id);
+    }
     let existing_d = model::all_documents(&tx)?;
     for d in &data.documents {
-        if existing_d.iter().any(|e| e.title == d.title && e.doc == d.doc) {
+        if existing_d.iter().any(|e| e.title == d.title && e.kind == d.kind && e.doc == d.doc) {
             continue;
         }
-        add_document_tx(&tx, d)?;
+        add_document_tx(&tx, d, d.folder_id.and_then(|f| folder_map.get(&f).copied()))?;
         n.documents += 1;
     }
     let existing_c = model::list_collections(&tx)?;
@@ -309,13 +322,14 @@ fn add_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<()> {
     finish_savepoint(tx, "import_note", r)
 }
 
-fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument) -> Result<()> {
+fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument, folder_id: Option<i64>) -> Result<()> {
     tx.execute_batch("SAVEPOINT import_doc")?;
     let r = (|| -> Result<()> {
-        let (clean, text) = super::doc::sanitize(&d.doc)?;
+        let (clean, text) = super::structured::sanitize(&d.kind, &d.doc)?;
         tx.execute(
-            "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![d.title, clean.to_string(), text, d.created_at, d.updated_at],
+            "INSERT INTO note_document (title, kind, folder_id, doc_json, plain_text, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![d.title, d.kind, folder_id, clean.to_string(), text, d.created_at, d.updated_at],
         )?;
         let id = tx.last_insert_rowid();
         model::set_tags(tx, "document", id, &d.tags)?;
@@ -350,7 +364,11 @@ mod tests {
         let v = Anchor::Bible { version: None, canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None };
         model::add_highlight(&c, &v, "green", "fill").unwrap();
         model::add_note(&mut c, &v, "Gott liebt die Welt", &["Liebe".into()]).unwrap();
-        model::create_document(&mut c, "Studie", &json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hallo"}]}]}), &["X".into()]).unwrap();
+        model::create_document(&mut c, "note", None, "Studie", &json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hallo"}]}]}), &["X".into()]).unwrap();
+        let folder = model::create_folder(&c, "Hauskreis").unwrap();
+        let study = json!({"type":"study","passage":{"canonFrom":59001019,"canonTo":59001027},"version":"LUT1912","lang":"de",
+            "sections":[{"kind":"observe","title":"Beobachten","questions":[{"id":"o1","text":"Was hörst du?","answer":"Gottes Wort"}]}]});
+        model::create_document(&mut c, "study", Some(folder.id), "Jak 1,19–27", &study, &[]).unwrap();
         let col = model::create_collection(&c, "Liebe", "").unwrap();
         model::add_item(&c, col.id, &v, "").unwrap();
         model::add_bookmark(&c, &v, "").unwrap();
@@ -374,7 +392,13 @@ mod tests {
         let n = restore(&mut fresh, &back, ImportMode::Merge).unwrap();
         assert_eq!(n.highlights, 1);
         assert_eq!(n.collection_items, 1);
+        assert_eq!(n.documents, 2);
         assert_eq!(model::all_notes(&fresh).unwrap()[0].tags, vec!["Liebe"]);
+        let study = model::all_documents(&fresh).unwrap().into_iter().find(|d| d.kind == "study").expect("study restored");
+        let folder = model::list_folders(&fresh).unwrap();
+        assert_eq!(folder[0].name, "Hauskreis");
+        assert_eq!(study.folder_id, Some(folder[0].id));
+        assert_eq!(study.doc["sections"][0]["questions"][0]["answer"], "Gottes Wort");
     }
 
     #[test]
@@ -423,6 +447,8 @@ mod tests {
         data.documents.push(NoteDocument {
             id: 1,
             title: "x".into(),
+            kind: "note".into(),
+            folder_id: None,
             doc: json!({"type":"doc","content":[{"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":1,"charStart":0,"charEnd":9}},"content":[{"type":"text","text":"GEHEIM"}]}]}),
             tags: vec![],
             created_at: 0,

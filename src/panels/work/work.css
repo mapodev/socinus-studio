@@ -156,3 +156,14 @@ button.crumb:hover { color: var(--c-accent); }
 }
 .ri-chip:hover { border-color: var(--c-reference); }
 .ri-n { color: var(--c-text-secondary); font-size: 11px; }
+
+/* Block highlights: gutter button on hover (colours in reader/marks.css). */
+.panel.work { position: relative; }
+.wb { position: relative; }
+.wb-mark-btn {
+  position: absolute; left: -30px; top: 0.15em; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--c-text-secondary); cursor: pointer; opacity: 0;
+  transition: opacity 0.12s;
+}
+.wb-row:hover .wb-mark-btn, .wb-mark-btn:focus-visible { opacity: 0.8; }
+.wb-mark-btn:hover { opacity: 1; background: var(--c-surface); color: var(--c-accent); }

@@ -113,8 +113,23 @@ const V1: &[&str] = &[
      BEGIN DELETE FROM collection_item WHERE collection_id = OLD.id; END",
 ];
 
+/// Step 2: document kinds (note, Bible study, sermon) and folders ("notebooks", L69).
+const V2: &[&str] = &[
+    "CREATE TABLE folder (
+       id         INTEGER PRIMARY KEY,
+       name       TEXT NOT NULL CHECK (length(trim(name)) > 0),
+       position   INTEGER NOT NULL,
+       created_at INTEGER NOT NULL,
+       updated_at INTEGER NOT NULL)",
+    "ALTER TABLE note_document ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'study', 'sermon'))",
+    "ALTER TABLE note_document ADD COLUMN folder_id INTEGER",
+    "CREATE INDEX note_document_folder_idx ON note_document (folder_id)",
+    "CREATE TRIGGER folder_delete_documents AFTER DELETE ON folder
+     BEGIN UPDATE note_document SET folder_id = NULL WHERE folder_id = OLD.id; END",
+];
+
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1];
+pub const MIGRATIONS: &[&[&str]] = &[V1, V2];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

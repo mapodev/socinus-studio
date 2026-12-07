@@ -1,23 +1,27 @@
 /**
  * Bible reader (PLAN §5.2): read, parallel and interlinear modes; headings, layout, red letters,
  * notes, cross references, Strong hover; keyboard navigation, passage grid, per-panel history,
- * font size, verse selection (⌘ for multiple) that sets the passage of the link group.
+ * font size, verse selection (⌘ for multiple) that sets the passage of the link group; highlights
+ * with a selection toolbar and click-to-remove with Undo (B07, L70), one verse per line (L35),
+ * favourite and last-read marks (L36).
  *
  * Passage numbering: `book`/`chapter` are the reader's chapter, `verse`/`verseTo` canon (KJV) verse
  * numbers, like the command palette sets them; the reader maps them to local verses via `verse_map`.
  */
 import './reader.css';
 import './texts';
+import './markTexts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, PanelRight, Rows3, X } from 'lucide-react';
-import { api, type BookInfo, type VersionInfo } from '../../ipc/api';
+import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, X } from 'lucide-react';
+import { api, inTauri, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { readerApi, type ChapterData, type InterlinearData, type MappedVerse, type ReaderVerse, type VerseNote, type VersionColumn } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
 import { useLinks, useSettings, type Passage } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { openPanel } from '../../app/workspaceApi';
+import { anchorLabel, errorText, useUserData } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { ChapterView, type VerseHandlers } from './ChapterView';
@@ -32,6 +36,10 @@ import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
 import { emptyHistory, goBack, goForward, pushHistory, type History } from './history';
 import { alignParallel } from './parallel';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
+import { marksBy, removedMark, topMark, type VerseMark } from './marks';
+import { MarkToolbar, type SelectedVerse } from './MarkToolbar';
+import { ScrollMarks, type StripMark } from './ScrollMarks';
+import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
 import { openPresentMenu } from '../slides/PresentMenu';
 
 type Mode = 'read' | 'parallel' | 'interlinear';
@@ -86,6 +94,10 @@ export function ReaderPanel(props: PanelProps) {
   const [tooltip, setTooltip] = useState<{ anchor: Anchor; entries: WordEntry[] } | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
   const [picker, setPicker] = useState(false);
+  const [toast, setToast] = useState<{ text: string; error?: boolean; undo?: () => void } | null>(null);
+  const versePerLine = useSettings((s) => s.versePerLine);
+  const showHighlights = useSettings((s) => s.showHighlights);
+  const setReaderOption = useSettings((s) => s.setReaderOption);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -166,6 +178,67 @@ export function ReaderPanel(props: PanelProps) {
     };
   }, [mode, version, passage.book, passage.chapter]);
   const heatMap = useMemo(() => heatByVerse(heat), [heat]);
+
+  // Highlights of the chapter (± one chapter for parallel rows from neighbouring chapters).
+  const chapterBase = passage.book * 1_000_000 + passage.chapter * 1000;
+  const stored = useUserData(
+    () => (inTauri() ? userApi.highlightsBible(chapterBase - 1000, chapterBase + 1999, null) : Promise.resolve([] as Highlight[])),
+    ['highlights'],
+    [chapterBase],
+  );
+  const highlights = useMemo(
+    () =>
+      (stored.data ?? []).filter(
+        (h) => h.anchor.type === 'bible' && (h.anchor.version == null || (mode === 'parallel' ? parallelKey.split(',').includes(h.anchor.version) : h.anchor.version === version)),
+      ),
+    [stored.data, mode, parallelKey, version],
+  );
+  const verseMarks = useMemo<Map<number, VerseMark>>(
+    () => marksBy((data?.verses ?? []).map((v) => ({ key: v.verse, canonIds: v.canonIds })), highlights),
+    [data, highlights],
+  );
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), toast.undo ? 7000 : 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  /** One click on a highlight removes it; the toast offers Undo (B07). */
+  const removeMark = useCallback(
+    async (h: Highlight) => {
+      try {
+        await userApi.deleteHighlight(h.id);
+        const r = removedMark(h);
+        setToast({
+          text: t('mark.removed'),
+          undo: () => {
+            setToast(null);
+            userApi.addHighlight(r.anchor, r.color, r.style).catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+          },
+        });
+      } catch (e) {
+        setToast({ text: errorText(e, t), error: true });
+      }
+    },
+    [t],
+  );
+  const onParallelMark = useCallback(
+    (m: VerseMark) => {
+      const h = topMark(m);
+      if (h) void removeMark(h);
+    },
+    [removeMark],
+  );
+
+  // Favourites (bookmarks) and the last-read place per book (L36).
+  const bookmarks = useUserData(() => (inTauri() ? userApi.listBookmarks() : Promise.resolve([])), ['bookmarks'], []);
+  const [spots, setSpots] = useState<Spots>(() => loadSpots());
+  useEffect(() => setSpots(loadSpots()), [passage.book, passage.chapter, picker]);
+  const favourites = useMemo(
+    () => favouriteChapters((bookmarks.data ?? []).flatMap((b) => (b.anchor.type === 'bible' ? [b.anchor] : []))),
+    [bookmarks.data],
+  );
 
   useEffect(() => {
     if (mode !== 'interlinear') return;
@@ -310,8 +383,8 @@ export function ReaderPanel(props: PanelProps) {
     if (panelWidth < 900) setNarrowOpen(true);
     else setRailOpen(true);
   };
-  const latest = useRef({ lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail });
-  latest.current = { lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail };
+  const latest = useRef({ lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark });
+  latest.current = { lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark };
 
   const handlers = useMemo<VerseHandlers>(() => {
     const entriesOf = (row: ReaderVerse, token: VerseToken): WordEntry[] => {
@@ -345,6 +418,10 @@ export function ReaderPanel(props: PanelProps) {
       onHeat: (row) => {
         latest.current.select(new Set(row.canonIds));
         latest.current.showRail();
+      },
+      onMark: (row) => {
+        const h = topMark(latest.current.verseMarks.get(row.verse));
+        if (h) void latest.current.removeMark(h);
       },
       isLinked: (row, token) => token.srcWordIds.length > 0 || latest.current.lookups.tokenStrongs.has(`${row.canonId}:${token.index}`),
     };
@@ -425,6 +502,49 @@ export function ReaderPanel(props: PanelProps) {
   };
   const railCanon = peek ?? canonOfPassage(passage);
 
+  // Selection toolbar: the edition used for copy and share (read mode: the edition; parallel: the first column).
+  const toolEdition = mode === 'parallel' ? columns[0] : null;
+  const toolVerses = useMemo<SelectedVerse[]>(() => {
+    if (selection.size === 0 || mode === 'interlinear') return [];
+    const rows = mode === 'parallel' ? (toolEdition?.verses ?? []) : (data?.verses ?? []);
+    return rows.filter((v) => v.canonIds.some((id) => selection.has(id))).map((v) => ({ verse: v.verse, canonIds: v.canonIds, text: v.text }));
+  }, [selection, mode, toolEdition, data]);
+
+  // Last-read place: the topmost visible verse, recorded once scrolling settles.
+  const recordTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(recordTimer.current), []);
+  const onScroll = () => {
+    if (tooltip) setTooltip(null);
+    if (mode !== 'read') return;
+    window.clearTimeout(recordTimer.current);
+    const { book: b, chapter: c } = passage;
+    recordTimer.current = window.setTimeout(() => {
+      const sc = scrollRef.current;
+      if (!sc) return;
+      const box = sc.getBoundingClientRect();
+      const el = document.elementFromPoint(box.left + box.width / 2, box.top + 48)?.closest<HTMLElement>('[data-canon]');
+      const canon = Number(el?.dataset.canon);
+      if (canon > 0 && Math.floor(canon / 1000) === b * 1000 + c) recordSpot(b, c, canon % 1000);
+    }, 1000);
+  };
+
+  const stripMarks = useMemo<StripMark[]>(() => {
+    if (mode !== 'read' || !data) return [];
+    const out: StripMark[] = [];
+    const verseOf = (canonFrom: number, canonTo: number) => data.verses.find((v) => v.canonIds.some((id) => id >= canonFrom && id <= canonTo));
+    for (const b of bookmarks.data ?? []) {
+      if (b.anchor.type !== 'bible') continue;
+      const v = verseOf(b.anchor.canonFrom, b.anchor.canonTo);
+      if (v) out.push({ key: `f${b.id}`, kind: 'fav', targetId: `${props.api.id}-v${v.verse}`, title: `${t('reader.favourite')}: ${b.label || anchorLabel(b.anchor, uiLang)}` });
+    }
+    const spot = spots[passage.book];
+    if (spot && spot.chapter === passage.chapter) {
+      const v = verseOf(chapterBase + spot.verse, chapterBase + spot.verse);
+      if (v) out.push({ key: 'last', kind: 'last', targetId: `${props.api.id}-v${v.verse}`, title: t('reader.lastRead', { verse: spot.verse }) });
+    }
+    return out;
+  }, [mode, data, bookmarks.data, spots, passage.book, passage.chapter, chapterBase, props.api.id, t, uiLang]);
+
   const empty = mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data != null && data.verses.length === 0;
 
   return (
@@ -481,6 +601,26 @@ export function ReaderPanel(props: PanelProps) {
         <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize + 1)} aria-label={t('reader.fontLarger')} title={t('reader.fontLarger')}>
           <AArrowUp size={16} />
         </button>
+        <button
+          type="button"
+          className={`icon-btn rd-hist${versePerLine ? ' active' : ''}`}
+          onClick={() => setReaderOption('versePerLine', !versePerLine)}
+          aria-pressed={versePerLine}
+          aria-label={t('reader.versePerLine')}
+          title={t('reader.versePerLine')}
+        >
+          <List size={16} />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn rd-hist${showHighlights ? ' active' : ''}`}
+          onClick={() => setReaderOption('showHighlights', !showHighlights)}
+          aria-pressed={showHighlights}
+          aria-label={showHighlights ? t('mark.hide') : t('mark.show')}
+          title={`${showHighlights ? t('mark.hide') : t('mark.show')} · ${t('mark.hintRemove')}`}
+        >
+          <Highlighter size={16} />
+        </button>
         <span className="rd-sep" />
         <button
           type="button"
@@ -520,9 +660,10 @@ export function ReaderPanel(props: PanelProps) {
         </div>
       )}
 
-      {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} />}
+      {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} />}
 
       <div className="rd-main">
+      <div className="rd-scrollwrap">
       <div
         ref={scrollRef}
         className={`rd-scroll${isProtected ? ' protected' : ''}`}
@@ -534,7 +675,7 @@ export function ReaderPanel(props: PanelProps) {
           if (selection.size > 0) openPresentMenu(e, { kind: 'verses', canonIds: [...selection], version });
           else blockCopy(e);
         }}
-        onScroll={tooltip ? () => setTooltip(null) : undefined}
+        onScroll={onScroll}
         onMouseOver={rail !== 'hidden' ? onPeek : undefined}
       >
         {error && <p className="error rd-message">{error}</p>}
@@ -548,6 +689,8 @@ export function ReaderPanel(props: PanelProps) {
             focused={focusedVerses}
             margin={data.version === 'RNT1630'}
             heat={heatMap}
+            marks={verseMarks}
+            versePerLine={versePerLine}
             handlers={handlers}
           />
         )}
@@ -571,8 +714,35 @@ export function ReaderPanel(props: PanelProps) {
             selectedCanon={selection}
             focusedCanon={focusedCanon}
             onVerse={onParallelVerse}
+            highlights={highlights}
+            onMark={onParallelMark}
           />
         )}
+      </div>
+      <ScrollMarks scrollRef={scrollRef} marks={stripMarks} layoutKey={`${fontSize}-${versePerLine}`} />
+      {toolVerses.length > 0 && (
+        <MarkToolbar
+          selection={selection}
+          verses={toolVerses}
+          book={passage.book}
+          chapter={passage.chapter}
+          version={toolEdition?.version ?? version}
+          protectedEdition={toolEdition ? toolEdition.protected : (data?.protected ?? false)}
+          highlights={highlights}
+          onClear={() => setSelection(new Set())}
+          onMessage={(text, isError) => setToast({ text, error: isError })}
+        />
+      )}
+      {toast && (
+        <div className={`rd-toast${toast.error ? ' error' : ''}`} role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button type="button" onClick={toast.undo}>
+              {t('mark.undo')}
+            </button>
+          )}
+        </div>
+      )}
       </div>
       {rail !== 'hidden' && (
         <aside className={`rd-rail ${rail}`}>

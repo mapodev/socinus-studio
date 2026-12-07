@@ -29,7 +29,12 @@
       set par(justify: false, hanging-indent: 1.8em)
       par({
         box(width: 1.8em, text(font: fonts-small, weight: 600, fill: carmine, number))
-        if l == 0 { text(weight: 600, size: 1.08em, item.text) } else { item.text }
+        let kind = item.at("kind", default: "point")
+        if kind == "illustration" {
+          text(style: "italic", [#text(font: fonts-small, weight: 600, fill: graphite, L.illustration): #item.text])
+        } else if kind == "note" {
+          text(font: fonts-small, size: 0.9em, fill: graphite, [#text(weight: 600, L.speakerNote): #item.text])
+        } else if l == 0 { text(weight: 600, size: 1.08em, item.text) } else { item.text }
       })
       for r in item.refs {
         block(above: 0.35em, inset: (left: 1.8em), {

@@ -1,0 +1,87 @@
+/* Highlights, the mark toolbar and the Undo toast, shared by the reader and the work panel (B07, L69, L70). */
+.rd-verse.hl, .rd-par-verse.hl { cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.rd-verse.hl-yellow, .rd-par-verse.hl-yellow { background: var(--c-mark-yellow); }
+.rd-verse.hl-green, .rd-par-verse.hl-green { background: var(--c-mark-green); }
+.rd-verse.hl-teal, .rd-par-verse.hl-teal { background: var(--c-mark-teal); }
+.rd-verse.hl-blue, .rd-par-verse.hl-blue { background: var(--c-mark-blue); }
+.rd-verse.hl-violet, .rd-par-verse.hl-violet { background: var(--c-mark-violet); }
+.rd-verse.ul, .rd-par-verse.ul { cursor: pointer; text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.rd-verse.ul-yellow, .rd-par-verse.ul-yellow { text-decoration-color: var(--c-mark-line-yellow); }
+.rd-verse.ul-green, .rd-par-verse.ul-green { text-decoration-color: var(--c-mark-line-green); }
+.rd-verse.ul-teal, .rd-par-verse.ul-teal { text-decoration-color: var(--c-mark-line-teal); }
+.rd-verse.ul-blue, .rd-par-verse.ul-blue { text-decoration-color: var(--c-mark-line-blue); }
+.rd-verse.ul-violet, .rd-par-verse.ul-violet { text-decoration-color: var(--c-mark-line-violet); }
+.rd-verse.selected.hl { box-shadow: 0 0 0 2px var(--c-accent); }
+html.ro-no-hl .rd-verse.hl, html.ro-no-hl .rd-verse.ul, html.ro-no-hl .rd-par-verse.hl, html.ro-no-hl .rd-par-verse.ul { cursor: auto; }
+
+.rd-marktools {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 2px;
+  padding: 5px 6px 5px 12px; border-radius: 12px; background: var(--c-sheet); border: 1px solid var(--c-separator);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent); width: max-content; max-width: calc(100% - 24px); flex-wrap: wrap;
+}
+.rd-marktools-ref { margin-right: 8px; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); white-space: nowrap; }
+.rd-swatch {
+  width: 20px; height: 20px; margin: 0 2px; padding: 0; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c-text) 18%, transparent); cursor: pointer;
+}
+.rd-swatch:hover { transform: scale(1.12); }
+.rd-swatch.sw-yellow { background: var(--c-mark-yellow); }
+.rd-swatch.sw-green { background: var(--c-mark-green); }
+.rd-swatch.sw-teal { background: var(--c-mark-teal); }
+.rd-swatch.sw-blue { background: var(--c-mark-blue); }
+.rd-swatch.sw-violet { background: var(--c-mark-violet); }
+.rd-mt {
+  width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 8px;
+  background: transparent; color: var(--c-text-secondary); cursor: pointer;
+}
+.rd-mt:hover, .rd-mt.active { background: var(--c-surface); color: var(--c-text); }
+.rd-mt.ul-yellow { color: var(--c-mark-line-yellow); }
+.rd-mt.ul-green { color: var(--c-mark-line-green); }
+.rd-mt.ul-teal { color: var(--c-mark-line-teal); }
+.rd-mt.ul-blue { color: var(--c-mark-line-blue); }
+.rd-mt.ul-violet { color: var(--c-mark-line-violet); }
+.rd-mt-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--c-separator); }
+.rd-mt-popup {
+  position: absolute; bottom: calc(100% + 8px); right: 0; width: 280px; display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px; box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+.rd-mt-popup textarea, .rd-mt-popup input {
+  width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-background);
+  color: var(--c-text); font: inherit; font-size: 13px; resize: vertical;
+}
+.rd-mt-primary {
+  align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border: none; border-radius: 6px;
+  background: var(--c-accent); color: var(--c-on-accent); font-weight: 600; font-size: 12px; cursor: pointer;
+}
+.rd-mt-lists { max-height: 260px; overflow: auto; gap: 1px; }
+.rd-mt-item { text-align: left; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; color: var(--c-text); cursor: pointer; font-size: 13px; }
+.rd-mt-item:hover { background: var(--c-surface); }
+.rd-mt-item.muted { color: var(--c-text-secondary); }
+
+.rd-toast {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 26; display: flex; align-items: center; gap: 12px;
+  padding: 7px 8px 7px 14px; border-radius: 10px; background: var(--c-selection); color: var(--c-on-selection);
+  font-family: var(--font-small); font-size: 13px; box-shadow: 0 8px 24px color-mix(in srgb, var(--c-shadow) 25%, transparent);
+}
+.rd-toast.error { background: var(--c-danger); color: var(--c-on-accent); }
+.rd-toast button {
+  padding: 3px 10px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 6px; background: transparent;
+  color: inherit; font-weight: 600; cursor: pointer;
+}
+.rd-toast button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+
+/* Work blocks (anchors on whole blocks). */
+.wb.wk-block.hl { border-radius: 4px; box-shadow: 0 0 0 3px var(--hl-bg); background: var(--hl-bg); cursor: pointer; }
+.wb.wk-block.hl-yellow { --hl-bg: var(--c-mark-yellow); }
+.wb.wk-block.hl-green { --hl-bg: var(--c-mark-green); }
+.wb.wk-block.hl-teal { --hl-bg: var(--c-mark-teal); }
+.wb.wk-block.hl-blue { --hl-bg: var(--c-mark-blue); }
+.wb.wk-block.hl-violet { --hl-bg: var(--c-mark-violet); }
+.wb.wk-block.ul { cursor: pointer; text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.wb.wk-block.ul-yellow { text-decoration-color: var(--c-mark-line-yellow); }
+.wb.wk-block.ul-green { text-decoration-color: var(--c-mark-line-green); }
+.wb.wk-block.ul-teal { text-decoration-color: var(--c-mark-line-teal); }
+.wb.wk-block.ul-blue { text-decoration-color: var(--c-mark-line-blue); }
+.wb.wk-block.ul-violet { text-decoration-color: var(--c-mark-line-violet); }
+html.ro-no-hl .wb.wk-block.hl { box-shadow: none; cursor: auto; }
+html.ro-no-hl .wb.wk-block.ul { cursor: auto; }
+.wk-marktools { display: flex; align-items: center; gap: 2px; }

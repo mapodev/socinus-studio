@@ -49,6 +49,12 @@ export function openWork(workId: number, blockId?: number): void {
   openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
 }
 
+/** Opens a note document in its editor: notes, Bible study builder or sermon editor. */
+export function openDocument(documentId: number, kind: 'note' | 'study' | 'sermon' = 'note'): void {
+  const panel = kind === 'study' ? 'study' : kind === 'sermon' ? 'sermon' : 'notes';
+  openPanel(panel, { documentId }, { reuse: true });
+}
+
 /** Kinds of entity pages (FEATURES L48): word `G3056`/`H430`, author name, work id, Bible book 1–66. */
 export type EntityKind = 'word' | 'author' | 'work' | 'book';
 

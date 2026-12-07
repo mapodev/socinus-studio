@@ -4,10 +4,60 @@
 
 #title-block()
 
+#let st = B.at("study", default: none)
+#if st != none {
+  block(above: -0.4em, below: 1em, rubric(if st.leader { L.leaderVersion } else { L.participantVersion }))
+}
+
 #for p in B.passages {
   heading(level: 1, p.heading)
   block(above: 0.6em, below: 0.35em, sticky: true, version-tag(B.version.code + " · " + B.version.title))
   if p.verses.len() == 0 { caption(L.noText) } else { text(lang: B.version.lang, verse-text(p.verses)) }
+}
+
+// Bible study builder: leader version with notes and answers, participant version with lines.
+#if st != none {
+  if st.leader and st.intro != "" {
+    heading(level: 2, L.leaderNotes)
+    note-block(st.intro)
+  }
+  let n = 0
+  let refs-only = false
+  for sec in st.sections {
+    heading(level: 1, sec.title)
+    for q in sec.questions {
+      n += 1
+      block(breakable: false, above: 1em, {
+        set par(justify: false, hanging-indent: 1.4em)
+        par({
+          box(width: 1.4em, text(font: fonts-small, weight: 600, fill: carmine, str(n) + "."))
+          if q.quote != none { q.quote.text } else if q.text != "" { q.text } else { ref-label(q.label) }
+        })
+        if q.quote != none {
+          pad(left: 1.4em, caption([— #q.label]))
+        }
+        if st.leader {
+          if q.answer != "" { pad(left: 1.4em, note-block(q.answer)) }
+        } else {
+          pad(left: 1.4em, note-lines(3))
+        }
+      })
+      if q.quote == none and q.text == "" { refs-only = true }
+    }
+  }
+  if st.quotes.len() > 0 {
+    heading(level: 1, L.socinianQuotes)
+    for q in st.quotes {
+      if q.quote != none {
+        quote-block(q.quote)
+      } else {
+        refs-only = true
+        block(above: 0.7em, below: 0.7em, inset: (left: 11pt, y: 1pt), stroke: (left: 0.8pt + carmine-light), ref-label(q.label))
+      }
+      if st.leader and q.note != "" { note-block(q.note) }
+    }
+  }
+  if refs-only { notice(L.referenceOnly) }
 }
 
 #if B.outline.len() > 0 {

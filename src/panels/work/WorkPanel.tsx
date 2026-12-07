@@ -8,11 +8,15 @@
  * Params: `{ workId, sectionId?, blockId?, nav? }` (`openWork` in `app/workspaceApi.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronUp, Library, PanelLeft } from 'lucide-react';
-import { api, type GlossaryEntry, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { ChevronDown, ChevronUp, Library, PanelLeft, Underline } from 'lucide-react';
+import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
+import { errorText, useUserData } from '../../app/userData';
+import { removedMark, topMark, workMarks, type VerseMark } from '../reader/marks';
+import '../reader/markTexts';
+import '../reader/marks.css';
 import { pinRefCard } from '../../app/RefHoverCard';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -26,7 +30,8 @@ import './work.css';
 
 type Pop =
   | { kind: 'footnote'; anchor: PopoverAnchor; note: WorkFootnote; number: number }
-  | { kind: 'glossary'; anchor: PopoverAnchor; entry: GlossaryEntry };
+  | { kind: 'glossary'; anchor: PopoverAnchor; entry: GlossaryEntry }
+  | { kind: 'mark'; anchor: PopoverAnchor; block: WorkBlock };
 
 export function WorkPanel(props: PanelProps) {
   const t = useT();
@@ -259,6 +264,53 @@ export function WorkPanel(props: PanelProps) {
   );
   const closePop = useCallback(() => setPop(null), []);
 
+  // Block highlights: stored as anchors (slug, language, block, character range), never as text.
+  const slug = toc?.work.slug ?? null;
+  const stored = useUserData(
+    () => (slug && inTauri() ? userApi.highlightsWork(slug, workLang) : Promise.resolve([] as Highlight[])),
+    ['highlights'],
+    [slug, workLang],
+  );
+  const blockMarks = useMemo(() => (slug ? workMarks(stored.data ?? [], slug, workLang) : new Map<number, VerseMark>()), [stored.data, slug, workLang]);
+  const [toast, setToast] = useState<{ text: string; error?: boolean; undo?: () => void } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), toast.undo ? 7000 : 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const onMarkMenu = useCallback((block: WorkBlock, el: HTMLElement) => setPop({ kind: 'mark', anchor: { rect: el.getBoundingClientRect() }, block }), []);
+  const markBlock = async (block: WorkBlock, color: MarkColor, style: MarkStyle) => {
+    if (!slug) return;
+    setPop(null);
+    try {
+      const old = (stored.data ?? []).filter((h) => h.style === style && h.anchor.type === 'work' && h.anchor.blockId === block.id && h.anchor.workSlug === slug);
+      await Promise.all(old.map((h) => userApi.deleteHighlight(h.id)));
+      await userApi.addHighlight({ type: 'work', workSlug: slug, lang: workLang, blockId: block.id, charStart: 0, charEnd: [...block.text].length }, color, style);
+    } catch (e) {
+      setToast({ text: errorText(e, t), error: true });
+    }
+  };
+  const onMarkRemove = useCallback(
+    (m: VerseMark) => {
+      const h = topMark(m);
+      if (!h) return;
+      userApi
+        .deleteHighlight(h.id)
+        .then(() => {
+          const r = removedMark(h);
+          setToast({
+            text: t('mark.removed'),
+            undo: () => {
+              setToast(null);
+              userApi.addHighlight(r.anchor, r.color, r.style).catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+            },
+          });
+        })
+        .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+    },
+    [t],
+  );
+
   const crumbs = current != null ? ancestorsOf(current, byId) : [];
   const chapter = crumbs.length > 1 ? crumbs[0] : undefined;
   const leaf = crumbs.at(-1);
@@ -348,7 +400,17 @@ export function WorkPanel(props: PanelProps) {
             <div className="work-text" style={{ fontSize }}>
               {error && <p className="error">{error}</p>}
               {sections.map((s) => (
-                <SectionView key={s.section.id} section={s} idPrefix={idPrefix} targetBlock={target} handlers={handlers} />
+                <SectionView
+                  key={s.section.id}
+                  section={s}
+                  idPrefix={idPrefix}
+                  targetBlock={target}
+                  handlers={handlers}
+                  marks={blockMarks}
+                  onMarkMenu={slug ? onMarkMenu : undefined}
+                  onMarkRemove={onMarkRemove}
+                  markLabel={t('mark.toolbar')}
+                />
               ))}
               {lastSection && lastSection.nextId == null && <p className="work-end">{t('work.end')}</p>}
               {sections.length === 0 && !error && <p className="muted">{t('work.loading')}</p>}
@@ -378,6 +440,16 @@ export function WorkPanel(props: PanelProps) {
               </p>
             </div>
           )}
+          {pop.kind === 'mark' && (
+            <div className="wk-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
+              {MARK_COLORS.map((c) => (
+                <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void markBlock(pop.block, c, 'fill')} />
+              ))}
+              <button type="button" className="rd-mt" title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
+                <Underline size={15} />
+              </button>
+            </div>
+          )}
           {pop.kind === 'glossary' && (
             <div className="pop-note">
               <div className="pop-head">
@@ -390,6 +462,16 @@ export function WorkPanel(props: PanelProps) {
             </div>
           )}
         </Popover>
+      )}
+      {toast && (
+        <div className={`rd-toast${toast.error ? ' error' : ''}`} role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button type="button" onClick={toast.undo}>
+              {t('mark.undo')}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

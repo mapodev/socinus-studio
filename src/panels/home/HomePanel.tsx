@@ -12,7 +12,7 @@ import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type W
 import { formatReference, fromCanonId } from '../../core/bibleref';
 import { useT, type UiLang } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
-import { openPanel, openWork } from '../../app/workspaceApi';
+import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
 import { PaletteResults, paletteKeys } from '../../app/CommandPalette';
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
@@ -121,7 +121,7 @@ function Continue() {
       setPassage('A', it.passage);
       openPanel('reader', {}, { reuse: true });
     } else if (it.kind === 'work' && it.workId != null) openWork(it.workId, it.blockId ?? undefined);
-    else if (it.kind === 'note' && it.documentId != null) openPanel('notes', { documentId: it.documentId }, { reuse: true });
+    else if (it.kind === 'note' && it.documentId != null) openDocument(it.documentId, it.documentKind);
   };
   return (
     <section className="home-section">

@@ -1,6 +1,12 @@
-/** Typesetting of a work section: block types, inline marks, footnotes and marginal notes in the margin column. */
+/**
+ * Typesetting of a work section: block types, inline marks, footnotes and marginal notes in the margin
+ * column; the user's block highlights (stored as anchors only) with a gutter button to mark a block
+ * and click-to-remove on a marked one.
+ */
 import { Fragment, memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Highlighter } from 'lucide-react';
 import type { GlossaryEntry, Mark, RefSpan, WorkBlock, WorkFootnote, WorkSection } from '../../ipc/api';
+import { markClass, type VerseMark } from '../reader/marks';
 import { buildRuns, countFootnotes } from './inline';
 import { refAttrs } from '../../app/RefHoverCard';
 
@@ -118,11 +124,22 @@ export const SectionView = memo(function SectionView({
   idPrefix,
   targetBlock,
   handlers,
+  marks,
+  onMarkMenu,
+  onMarkRemove,
+  markLabel = '',
 }: {
   section: WorkSection;
   idPrefix: string;
   targetBlock: number | null;
   handlers: InlineHandlers;
+  /** User highlights by block id. */
+  marks?: ReadonlyMap<number, VerseMark>;
+  /** Gutter button: choose a colour for the block. */
+  onMarkMenu?: (block: WorkBlock, el: HTMLElement) => void;
+  /** Plain click on a highlighted block: remove its newest mark. */
+  onMarkRemove?: (mark: VerseMark) => void;
+  markLabel?: string;
 }) {
   const notesByBlock = new Map<number, Map<number, WorkFootnote>>();
   for (const f of section.footnotes) {
@@ -158,13 +175,32 @@ export const SectionView = memo(function SectionView({
               handlers={handlers}
             />
           );
+        const mark = marks?.get(block.id);
+        const markable = onMarkMenu && block.kind !== 'hr' && block.text.length > 0;
         return (
           <div
             key={block.id}
             id={`${idPrefix}-b${block.id}`}
             className={`wb-row${targetBlock === block.id ? ' target' : ''}`}
           >
-            <div className={blockTag(block)} role={block.kind === 'h' ? 'heading' : undefined} aria-level={block.kind === 'h' ? (block.level ?? 2) + 1 : undefined}>
+            <div
+              className={`${blockTag(block)}${mark ? ` wk-block ${markClass(mark)}` : ''}`}
+              role={block.kind === 'h' ? 'heading' : undefined}
+              aria-level={block.kind === 'h' ? (block.level ?? 2) + 1 : undefined}
+              onClick={
+                mark && onMarkRemove
+                  ? (e) => {
+                      if ((e.target as HTMLElement).closest('button, [role="button"]') || document.documentElement.classList.contains('ro-no-hl')) return;
+                      onMarkRemove(mark);
+                    }
+                  : undefined
+              }
+            >
+              {markable && (
+                <button type="button" className="wb-mark-btn" title={markLabel} aria-label={markLabel} onClick={(e) => onMarkMenu(block, e.currentTarget)}>
+                  <Highlighter size={13} />
+                </button>
+              )}
               {content}
             </div>
             {hasSide && (

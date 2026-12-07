@@ -24,7 +24,7 @@ describe('continueItems', () => {
     visitedAt: at,
   });
   const works = [{ id: 7, title: 'De Iesu Christo Servatore', author: 'Fausto Sozzini' } as WorkInfo];
-  const doc = (id: number, at: number) => ({ id, title: `Note ${id}`, tags: [], snippet: '', createdAt: at, updatedAt: at }) as NoteDocumentSummary;
+  const doc = (id: number, at: number): NoteDocumentSummary => ({ id, title: `Note ${id}`, kind: 'note', folderId: null, tags: [], snippet: '', createdAt: at, updatedAt: at });
 
   it('lists one entry per chapter, newest first, with every kind represented', () => {
     const history = [h(1, 43_001_000, 100), h(2, 43_001_000, 500), h(3, 45_008_000, 400), h(4, 1_001_000, 300), h(5, 2_001_000, 200)];
