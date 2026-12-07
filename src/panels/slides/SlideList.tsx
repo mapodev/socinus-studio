@@ -50,10 +50,23 @@ export function SlideList() {
 
   return (
     <div className="slides-list">
-      <ol onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
+      <ol role="listbox" aria-label={t('slides.list')} onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
         {deck.slides.map((s, i) => (
           <li
             key={s.id}
+            role="option"
+            aria-selected={i === selected}
+            aria-label={`${i + 1}: ${t(`slides.kind.${s.kind}`)}`}
+            tabIndex={i === selected ? 0 : -1}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? deck.slides.length - 1 : -1;
+              if (to < 0 || to >= deck.slides.length) return;
+              e.preventDefault();
+              select(to);
+              const next = e.currentTarget.parentElement?.children[to];
+              if (next instanceof HTMLElement) next.focus();
+            }}
             className={`slides-item${i === selected ? ' selected' : ''}${dropAt === i ? ' drop-before' : ''}${dropAt === i + 1 && i === deck.slides.length - 1 ? ' drop-after' : ''}`}
             draggable
             onDragStart={(e) => {

@@ -3,6 +3,10 @@ import { addTexts } from './i18n';
 
 addTexts({
   de: {
+    'app.close': 'Schließen',
+    'a11y.breadcrumb': 'Pfad',
+    'layout.study': 'Studium',
+    'layout.parallel': 'Parallel (Luther · RNT · KJV)',
     'action.palette': 'Befehlsfeld',
     'action.settings': 'Einstellungen',
     'action.about': 'Über Sozzini Studio',
@@ -73,6 +77,10 @@ addTexts({
     'hints.shortcuts': 'Alle Kürzel',
   },
   en: {
+    'app.close': 'Close',
+    'a11y.breadcrumb': 'Breadcrumb',
+    'layout.study': 'Study',
+    'layout.parallel': 'Parallel (Luther · RNT · KJV)',
     'action.palette': 'Command box',
     'action.settings': 'Settings',
     'action.about': 'About Socinus Studio',
@@ -143,6 +151,10 @@ addTexts({
     'hints.shortcuts': 'All shortcuts',
   },
   pl: {
+    'app.close': 'Zamknij',
+    'a11y.breadcrumb': 'Ścieżka',
+    'layout.study': 'Studium',
+    'layout.parallel': 'Równolegle (Luter · RNT · KJV)',
     'action.palette': 'Pole poleceń',
     'action.settings': 'Ustawienia',
     'action.about': 'O Socinus Studio',

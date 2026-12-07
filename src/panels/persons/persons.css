@@ -82,7 +82,7 @@
 .map-river { fill: none; stroke: color-mix(in srgb, var(--c-accent) 22%, var(--c-separator)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .map-place { cursor: pointer; }
 .map-place circle { fill: var(--c-text-secondary); stroke: var(--c-sheet); stroke-width: 2.5; opacity: 0.45; }
-.map-place text { font-family: var(--font-small); font-size: 22px; fill: var(--c-text-secondary); opacity: 0.6; }
+.map-place text { font-family: var(--font-small); font-size: 22px; fill: var(--c-text-secondary); }
 .map-place.on circle { fill: var(--c-accent); opacity: 1; }
 .map-place.on text { fill: var(--c-text); opacity: 1; font-weight: 600; }
 .map-place.selected circle { fill: var(--c-reference); stroke: var(--c-accent-surface); stroke-width: 5; }

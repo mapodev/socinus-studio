@@ -178,9 +178,9 @@ export function MeaningTab({ props }: { props: PanelProps }) {
       <div className="search-input-wrap">
         <div className="search-input">
           <Search size={15} />
-          <input autoFocus value={input} placeholder={t('meaning.placeholder')} spellCheck={false} onChange={(e) => setInput(e.target.value)} />
+          <input autoFocus value={input} placeholder={t('meaning.placeholder')} aria-label={t('meaning.placeholder')} spellCheck={false} onChange={(e) => setInput(e.target.value)} />
           {input && (
-            <button type="button" className="icon-btn" onClick={() => setInput('')} aria-label="×">
+            <button type="button" className="icon-btn" onClick={() => setInput('')} aria-label={t('search.clear')} title={t('search.clear')}>
               <X size={14} />
             </button>
           )}

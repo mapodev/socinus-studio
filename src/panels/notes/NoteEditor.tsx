@@ -287,6 +287,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
             autoFocus
             value={ref}
             placeholder={t('notes.embedRef')}
+            aria-label={t('notes.embedRef')}
             onChange={(e) => setRef(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void insert();

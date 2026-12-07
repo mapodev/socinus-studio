@@ -114,7 +114,7 @@
   font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
 }
 .home-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c-success); margin-right: 7px; vertical-align: 1px; }
-.home-build { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.home-build { font-variant-numeric: tabular-nums; }
 .home-foot-links { margin-left: auto; display: flex; gap: 14px; }
 .home-foot-links button { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary); font: inherit; display: inline-flex; gap: 6px; align-items: center; }
 .home-foot-links button:hover { color: var(--c-text); }

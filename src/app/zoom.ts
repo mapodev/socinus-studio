@@ -2,7 +2,8 @@ import { inTauri } from '../ipc/api';
 
 /** Zoom of the whole UI (⌘+ / ⌘− / ⌘0): steps, clamping and applying it to the web view. */
 export const ZOOM_MIN = 0.7;
-export const ZOOM_MAX = 1.6;
+/** 200 % (WCAG 1.4.4 Resize Text; 0.8). */
+export const ZOOM_MAX = 2;
 export const ZOOM_STEP = 0.1;
 
 export function clampZoom(z: unknown): number {

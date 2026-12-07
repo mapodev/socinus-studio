@@ -8,6 +8,7 @@
   background: var(--c-surface); color: var(--c-text-secondary);
 }
 .lib-search input { flex: 1; border: none; background: transparent; padding: 8px 0; outline: none; color: var(--c-text); }
+.lib-search:focus-within { outline: 2px solid var(--c-accent); outline-offset: 1px; }
 .lib-filters select { min-height: 34px; max-width: 220px; }
 .lib-body { flex: 1; overflow: auto; padding: 8px 20px 60px; }
 .lib-group { margin-top: 18px; }

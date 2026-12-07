@@ -335,6 +335,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
                     className="sermon-text"
                     value={it.text}
                     placeholder={t(`sermon.placeholder.${it.kind}`)}
+                    aria-label={t(`sermon.kind.${it.kind}`)}
                     onChange={(e) => setDoc((d) => updateItem(d, it.id, { text: e.target.value }))}
                     onBlur={(e) => {
                       const chips = parseChips(e.target.value, lang);

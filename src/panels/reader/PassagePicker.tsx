@@ -84,6 +84,7 @@ export function PassagePicker({ books, current, onPick, onClose, favourites, las
         autoFocus
         className="rd-picker-input"
         placeholder={t('reader.pickInput')}
+        aria-label={t('reader.pickInput')}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);

@@ -75,7 +75,7 @@
 .study-q-anchor { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; line-height: 1.6; }
 .study-q-label { font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); }
 .study-panel textarea.study-q-answer { font-size: 13px; color: var(--c-text-secondary); background: var(--c-grouped-background); border-style: dashed; }
-.study-q-tools { display: flex; flex-direction: column; opacity: 0.35; }
+.study-q-tools { display: flex; flex-direction: column; opacity: 0.7; }
 .study-q:hover .study-q-tools, .study-q:focus-within .study-q-tools { opacity: 1; }
 .study-add {
   margin-top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: none; border-radius: 6px;

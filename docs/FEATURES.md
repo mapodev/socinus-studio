@@ -328,6 +328,7 @@ Already on `develop` (0.1.0 line): workspace with panels, link groups, command p
 - Screen-reader support, focus order, contrast checks, 200 % text (B36)
 - UI DE/EN/PL complete; works-per-verse for the other languages once `work_ref` exists; bilingual works (B16, pipeline)
 - **Exit criteria:** VoiceOver reads a chapter verse by verse with verse numbers; no untranslated UI key in DE/EN/PL (automated check).
+- *Shipped on the a11y-i18n branch (2026-12-07):* automated i18n check `src/app/i18n.test.ts` (keys used in code exist in DE/EN/PL, no empty texts, no English copies outside an allow-list, same placeholders; menu model labels, mirrored by `menu.rs::labels_are_translated`); reader announces "Verse n" before each verse, labelled text document and a live region for ↑/↓ verse moves; panels are named regions/tabpanels (dockview); palette/start box as comboboxes; dialog/popover focus handling (`src/app/focusTrap.ts`: focus in, Tab trap in modal dialogs, Esc, focus return); one focus ring for all keyboard targets; WCAG AA contrast test over the `--c-*` palettes (`src/theme/contrast.test.ts`; faded texts fixed in CSS, palettes unchanged); zoom up to 200 % (top bar and reader adapt to narrow widths); JSX a11y lint as vitest (`src/app/a11y.lint.test.ts`, no ESLint in the repo). Open: works-per-verse for other languages and bilingual works (pipeline).
 
 ### 0.9 — Installers and hardening
 - Notarised macOS (Universal), Windows (x64/ARM64), Linux (AppImage/deb); independent security review of keys, guard and packaging; `check-package` green on all bundles

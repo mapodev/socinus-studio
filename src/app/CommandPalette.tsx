@@ -4,7 +4,8 @@
  * search hits from registered sources. Fuzzy matching; recently used items first.
  * Sources register through `registerPaletteSource` (API unchanged).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useDialogFocus } from './focusTrap';
 import { useT } from './i18n';
 import { useUi } from './ui';
 import { runPaletteItem, usePaletteItems } from './palette/usePaletteItems';
@@ -21,7 +22,10 @@ export function PaletteResults({
   onRun,
   showSections,
   className,
+  id,
 }: {
+  /** Id of the listbox; options get `<id>-<index>` for `aria-activedescendant` of the input. */
+  id?: string;
   items: PaletteItem[];
   index: number;
   setIndex: (i: number) => void;
@@ -36,7 +40,7 @@ export function PaletteResults({
   }, [index]);
   let lastSection: PaletteSection | 'recent' | undefined;
   return (
-    <ul ref={list} className={className} role="listbox">
+    <ul ref={list} id={id} className={className} role="listbox">
       {items.length === 0 && <li className="palette-empty muted">{t('palette.none')}</li>}
       {items.map((it, i) => {
         const section: PaletteSection | 'recent' | undefined = showSections ? (it.recent ? 'recent' : it.section) : undefined;
@@ -46,6 +50,7 @@ export function PaletteResults({
           <li key={it.id + i} className="palette-row-wrap" role="presentation">
             {header && <div className="palette-section">{t(`palette.section.${header}`)}</div>}
             <div
+              id={id ? optionId(id, i) : undefined}
               role="option"
               aria-selected={i === index}
               className={`palette-row${i === index ? ' active' : ''}`}
@@ -62,6 +67,20 @@ export function PaletteResults({
       })}
     </ul>
   );
+}
+
+/** Id of result `i` of the listbox `listId`. */
+export const optionId = (listId: string, i: number) => `${listId}-${i}`;
+
+/** Combobox attributes of the input that drives a `PaletteResults` list (screen readers follow the active row). */
+export function comboboxProps(listId: string, count: number, index: number) {
+  return {
+    role: 'combobox',
+    'aria-controls': listId,
+    'aria-expanded': count > 0,
+    'aria-autocomplete': 'list',
+    'aria-activedescendant': count > 0 ? optionId(listId, index) : undefined,
+  } as const;
 }
 
 /** Keyboard handling shared by the palette and the start-page box. */
@@ -92,7 +111,11 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const items = usePaletteItems(query, open);
+  // Focus goes to the input (below); Tab stays in the dialog, Esc closes, focus returns afterwards.
+  useDialogFocus(dialog, open, { onClose: close, modal: true, autoFocus: false });
 
   useEffect(() => {
     if (open) {
@@ -115,13 +138,15 @@ export function CommandPalette() {
   };
 
   return (
+    // a11y-ignore: backdrop click closes; Esc does the same by keyboard
     <div className="palette-backdrop" onMouseDown={close}>
-      <div className="palette" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('app.search')}>
+      <div ref={dialog} className="palette" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('app.search')}>
         <input
           ref={input}
           value={query}
           placeholder={t('app.search')}
           aria-label={t('app.search')}
+          {...comboboxProps(listId, items.length, index)}
           spellCheck={false}
           autoCorrect="off"
           onChange={(e) => setQuery(e.target.value)}
@@ -132,7 +157,7 @@ export function CommandPalette() {
             } else paletteKeys(e, items, index, setIndex, run);
           }}
         />
-        <PaletteResults items={items} index={index} setIndex={setIndex} onRun={run} showSections={!query.trim()} />
+        <PaletteResults id={listId} items={items} index={index} setIndex={setIndex} onRun={run} showSections={!query.trim()} />
         <div className="palette-foot">
           <span><kbd>↑</kbd><kbd>↓</kbd> {t('palette.foot.move')}</span>
           <span><kbd>↵</kbd> {t('palette.foot.run')}</span>

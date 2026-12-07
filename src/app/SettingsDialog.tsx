@@ -3,7 +3,7 @@
  * layout reset, keyboard shortcuts and the About box (version, content build, licences).
  * Every change applies at once and persists in the settings store; there is no "Save".
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
@@ -25,6 +25,7 @@ import { FONT_SIZE_DEFAULT, useSettings } from './store';
 import { useUi, type SettingsTab } from './ui';
 import './settings.css';
 import { ModuleLicenses } from '../panels/modules/ModulesPanel';
+import { useDialogFocus } from './focusTrap';
 
 addTexts({
   de: {
@@ -405,6 +406,8 @@ export function SettingsDialog() {
   const open = useUi((s) => s.openSettings);
   const close = useUi((s) => s.closeSettings);
   const versions = useVersions();
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialog, !!tab, { onClose: close, modal: true });
 
   useEffect(() => {
     if (!tab) return;
@@ -420,8 +423,9 @@ export function SettingsDialog() {
 
   if (!tab) return null;
   return (
+    // a11y-ignore: backdrop click closes; Esc does the same by keyboard
     <div className="set-backdrop" onMouseDown={close}>
-      <div className="set-dialog" role="dialog" aria-modal="true" aria-label={t('settings.title')} onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialog} className="set-dialog" role="dialog" aria-modal="true" aria-label={t('settings.title')} onMouseDown={(e) => e.stopPropagation()}>
         <nav className="set-nav" aria-label={t('settings.title')}>
           <div className="set-nav-title">{t('settings.title')}</div>
           {TABS.map((id) => (
@@ -433,7 +437,7 @@ export function SettingsDialog() {
         <section className="set-body">
           <header className="set-head">
             <h2>{t(`settings.tab.${tab}`)}</h2>
-            <button type="button" className="icon-btn" aria-label="Esc" onClick={close}>
+            <button type="button" className="icon-btn" aria-label={t('app.close')} title={`${t('app.close')} (Esc)`} onClick={close}>
               <X size={16} />
             </button>
           </header>

@@ -34,6 +34,7 @@ import './texts';
 import './search.css';
 import { versionLabel } from '../../ipc/modules';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
+import { useDialogFocus } from '../../app/focusTrap';
 
 const PAGE = 50;
 type Tab = 'bible' | 'works' | 'strong' | 'meaning';
@@ -57,11 +58,13 @@ function Marked({ segs }: { segs: Seg[] }) {
 
 function SyntaxHelp({ onClose }: { onClose: () => void }) {
   const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, true, { onClose });
   return (
-    <div className="search-pop" role="dialog" aria-label={t('search.help.title')}>
+    <div ref={ref} className="search-pop" role="dialog" aria-label={t('search.help.title')}>
       <div className="search-pop-head">
         <strong>{t('search.help.title')}</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="×">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('app.close')} title={t('app.close')}>
           <X size={14} />
         </button>
       </div>
@@ -97,6 +100,7 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
           autoFocus
           value={value}
           placeholder={placeholder}
+          aria-label={placeholder}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => setFocus(true)}
@@ -107,7 +111,7 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
           }}
         />
         {value && (
-          <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label="×">
+          <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label={t('search.clear')} title={t('search.clear')}>
             <X size={14} />
           </button>
         )}
@@ -320,9 +324,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         {single && chapterCount > 1 && (
           <span className="search-chapters">
             {t('search.scope.chapters')}
-            <input type="number" min={1} max={chapterCount} value={scope.chapterFrom ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterFrom: e.target.value ? Number(e.target.value) : undefined }))} />
+            <input type="number" aria-label={t('search.scope.chapterFrom')} min={1} max={chapterCount} value={scope.chapterFrom ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterFrom: e.target.value ? Number(e.target.value) : undefined }))} />
             –
-            <input type="number" min={1} max={chapterCount} value={scope.chapterTo ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterTo: e.target.value ? Number(e.target.value) : undefined }))} />
+            <input type="number" aria-label={t('search.scope.chapterTo')} min={1} max={chapterCount} value={scope.chapterTo ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterTo: e.target.value ? Number(e.target.value) : undefined }))} />
           </span>
         )}
         {Object.keys(scope).length > 0 && (
@@ -381,6 +385,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             selected={single ? scope.bookFrom! : null}
             label={bookLabel}
             tooltip={(book, n) => t('search.chart.book', { book, n })}
+            title={t('search.chart')}
             onPick={(b) => setScope((s) => (b == null ? { testament: s.testament } : { testament: s.testament, bookFrom: b, bookTo: b }))}
           />
         </div>

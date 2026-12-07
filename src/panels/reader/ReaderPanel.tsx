@@ -35,6 +35,7 @@ import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
 import { emptyHistory, goBack, goForward, pushHistory, type History } from './history';
 import { alignParallel } from './parallel';
+import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
 import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, removedMark, topMark, type VerseMark } from './marks';
@@ -437,6 +438,7 @@ export function ReaderPanel(props: PanelProps) {
   const onParallelVerse = useCallback((v: MappedVerse, e: ReactMouseEvent) => toggleVerse(v.canonIds, e), [toggleVerse]);
 
   /** Arrow up/down: move a single selected verse through the chapter. */
+  const [announce, setAnnounce] = useState('');
   const moveSelection = (delta: number) => {
     const units: number[][] =
       mode === 'parallel'
@@ -448,6 +450,9 @@ export function ReaderPanel(props: PanelProps) {
     const nextIdx = Math.max(0, Math.min(units.length - 1, idx < 0 ? 0 : idx + delta));
     const next = units[nextIdx]!;
     select(new Set(next));
+    // Screen readers: read the verse the keyboard moved to, with its number.
+    const row = mode === 'parallel' ? null : data?.verses[nextIdx];
+    setAnnounce(row ? verseAnnouncement(t('reader.verseN', { n: row.verse }), row.text) : '');
     const id = mode === 'parallel' ? `c${next[0]}` : `v${data?.verses[nextIdx]?.verse}`;
     document.getElementById(`${props.api.id}-${id}`)?.scrollIntoView({ block: 'nearest' });
   };
@@ -757,6 +762,8 @@ export function ReaderPanel(props: PanelProps) {
         className={`rd-scroll${isProtected ? ' protected' : ''}`}
         style={{ fontSize }}
         tabIndex={0}
+        role="document"
+        aria-label={title || undefined}
         onCopy={blockCopy}
         onCut={blockCopy}
         onContextMenu={(e) => {
@@ -845,6 +852,9 @@ export function ReaderPanel(props: PanelProps) {
       )}
       </div>
       {copyHint && <div className="rd-protected-hint" role="status">{t('reader.protected')}</div>}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announce}
+      </div>
 
       {/* Portal: dock panels are transformed, which would turn `position: fixed` into panel-relative. */}
       {tooltip && createPortal(<StrongTooltip anchor={tooltip.anchor} entries={tooltip.entries} />, document.body)}

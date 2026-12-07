@@ -22,6 +22,7 @@ import './texts';
 import './texts.themes';
 import './palette';
 import './slides.css';
+import { useDialogFocus } from '../../app/focusTrap';
 
 /** Fetches text that is never stored (work quotes, protected verses) after loading a deck. */
 function useResolvedTexts(): void {
@@ -51,8 +52,10 @@ function DeckMenu({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     void refresh();
   }, []);
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, true, { onClose });
   return (
-    <div className="slides-menu" role="menu">
+    <div ref={ref} className="slides-menu" role="menu">
       {decks?.length === 0 && <p className="slides-hint">{t('slides.noDecks')}</p>}
       {decks?.map((d) => (
         <div key={d.id} className="slides-menu-row">

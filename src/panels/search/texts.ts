@@ -2,6 +2,9 @@ import { addTexts } from '../../app/i18n';
 
 addTexts({
   de: {
+    'search.clear': 'Eingabe löschen',
+    'search.scope.chapterFrom': 'Ab Kapitel',
+    'search.scope.chapterTo': 'Bis Kapitel',
     'panel.search': 'Suche',
     'search.tab.bible': 'Bibel',
     'search.tab.works': 'Werke',
@@ -60,6 +63,9 @@ addTexts({
     'palette.search.all': 'Alles durchsuchen: {q}',
   },
   en: {
+    'search.clear': 'Clear input',
+    'search.scope.chapterFrom': 'From chapter',
+    'search.scope.chapterTo': 'To chapter',
     'panel.search': 'Search',
     'search.tab.bible': 'Bible',
     'search.tab.works': 'Works',
@@ -118,6 +124,9 @@ addTexts({
     'palette.search.all': 'Search everything: {q}',
   },
   pl: {
+    'search.clear': 'Wyczyść pole',
+    'search.scope.chapterFrom': 'Od rozdziału',
+    'search.scope.chapterTo': 'Do rozdziału',
     'panel.search': 'Szukaj',
     'search.tab.bible': 'Biblia',
     'search.tab.works': 'Dzieła',
@@ -150,7 +159,7 @@ addTexts({
     'search.loading': 'Szukam …',
     'search.more': 'Kolejne trafienia wczytują się podczas przewijania.',
     'search.chart': 'Rozkład według ksiąg (kliknięcie filtruje)',
-    'search.chart.book': '{book}: {n}',
+    'search.chart.book': '{book} – trafienia: {n}',
     'search.history': 'Ostatnio szukane',
     'search.history.clear': 'Wyczyść historię',
     'search.protected': 'Tekst chroniony: tylko miejsce i fragment.',

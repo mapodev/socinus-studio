@@ -346,7 +346,7 @@ export function WorkPanel(props: PanelProps) {
         <button type="button" className={`icon-btn${tocOpen ? ' on' : ''}`} onClick={() => setTocOpen((o) => !o)} aria-label={t('work.toggleToc')} title={t('work.toggleToc')}>
           <PanelLeft size={16} />
         </button>
-        <nav className="work-crumbs" aria-label="Breadcrumb">
+        <nav className="work-crumbs" aria-label={t('a11y.breadcrumb')}>
           <span className="crumb work-crumb">{toc?.work.title ?? ''}</span>
           {chapter && chapter !== leaf && (
             <>

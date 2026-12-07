@@ -5,6 +5,7 @@ import { useT } from '../../app/i18n';
 import { noteParts } from './noteText';
 import { strongLabel, type WordEntry } from './words';
 import { LangBadge } from '../lexicon/LangBadge';
+import { useDialogFocus } from '../../app/focusTrap';
 
 export interface Anchor {
   left: number;
@@ -81,6 +82,7 @@ export function NotePopover({
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, true, { onClose });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

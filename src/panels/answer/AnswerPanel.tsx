@@ -120,7 +120,7 @@ export function AnswerPanel(props: PanelProps) {
           }}
         >
           <MessageCircleQuestion size={16} />
-          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('answer.placeholder')} spellCheck={false} />
+          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('answer.placeholder')} aria-label={t('answer.placeholder')} spellCheck={false} />
           <button type="submit" disabled={!input.trim()}>
             {t('answer.ask')}
           </button>

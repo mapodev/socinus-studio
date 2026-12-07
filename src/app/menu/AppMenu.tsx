@@ -18,6 +18,7 @@ import { MenuBar } from './MenuBar';
 import { runMenuEntry } from './menuActions';
 import { resolveMenus } from './state';
 import './texts';
+import { useDialogFocus } from '../focusTrap';
 
 /** In-app menu bar (Windows/Linux only). */
 export function AppMenuBar() {
@@ -43,6 +44,8 @@ function Prompt() {
     setValue(prompt.value ?? '');
     requestAnimationFrame(() => input.current?.select());
   }, [prompt]);
+  const dialog = useRef<HTMLFormElement>(null);
+  useDialogFocus(dialog, !!prompt, { onClose: close, modal: true, autoFocus: false });
   if (!prompt) return null;
   const submit = () => {
     const v = value.trim();
@@ -53,6 +56,7 @@ function Prompt() {
   return (
     <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form
+        ref={dialog}
         className="backup-dialog menu-prompt"
         role="dialog"
         aria-modal="true"
@@ -89,6 +93,8 @@ function Report() {
     if (open && inTauri()) api.contentStatus().then(setStatus).catch(() => setStatus(null));
     setCopied(false);
   }, [open]);
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialog, open, { onClose: () => setOpen(false), modal: true });
   if (!open) return null;
   const facts: [string, string][] = [
     [t('menu.report.version'), APP_VERSION],
@@ -99,7 +105,7 @@ function Report() {
   const text = facts.map(([k, v]) => `${k}: ${v}`).join('\n');
   return (
     <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="backup-dialog menu-report" role="dialog" aria-modal="true" aria-label={t('menu.report.title')} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+      <div ref={dialog} className="backup-dialog menu-report" role="dialog" aria-modal="true" aria-label={t('menu.report.title')} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
         <h2>{t('menu.report.title')}</h2>
         <p className="small">{t('menu.report.intro')}</p>
         <dl className="menu-facts">

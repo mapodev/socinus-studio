@@ -3,6 +3,8 @@ import { addTexts } from '../../app/i18n';
 
 addTexts({
   de: {
+    'reader.verseN': 'Vers {n}',
+    'reader.verseCN': 'Kapitel {c}, Vers {n}',
     'panel.crossrefs': 'Querverweise',
     'panel.compare': 'Vergleich',
     'reader.book': 'Buch',
@@ -33,6 +35,8 @@ addTexts({
     'reader.loading': 'Lädt …',
   },
   en: {
+    'reader.verseN': 'Verse {n}',
+    'reader.verseCN': 'Chapter {c}, verse {n}',
     'panel.crossrefs': 'Cross references',
     'panel.compare': 'Compare',
     'reader.book': 'Book',
@@ -63,6 +67,8 @@ addTexts({
     'reader.loading': 'Loading …',
   },
   pl: {
+    'reader.verseN': 'Werset {n}',
+    'reader.verseCN': 'Rozdział {c}, werset {n}',
     'panel.crossrefs': 'Odsyłacze',
     'panel.compare': 'Porównanie',
     'reader.book': 'Księga',

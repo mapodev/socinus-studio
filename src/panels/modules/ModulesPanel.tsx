@@ -283,7 +283,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
         <button type="button" className="mm-btn" onClick={() => setEdit((v) => !v)}>
           {t('modules.rename')}
         </button>
-        <button type="button" className="mm-btn" disabled={busy} onClick={() => act(modulesApi.reindex(m.id), (r) => r && onChange(r))} title={t('modules.reindex')}>
+        <button type="button" className="mm-btn" disabled={busy} onClick={() => act(modulesApi.reindex(m.id), (r) => r && onChange(r))} title={t('modules.reindex')} aria-label={t('modules.reindex')}>
           <RefreshCw size={14} />
         </button>
         <button
@@ -294,6 +294,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
             if (window.confirm(t('modules.deleteConfirm', { title: m.title }))) act(modulesApi.remove(m.id), () => onChange(null));
           }}
           title={t('modules.delete')}
+          aria-label={t('modules.delete')}
         >
           <Trash2 size={14} />
         </button>

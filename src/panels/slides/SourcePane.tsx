@@ -371,7 +371,7 @@ export function SourcePane({ group }: { group: LinkGroup | null }) {
         )}
         {kind === 'outline' && (
           <div className="slides-form">
-            <textarea value={outline} onChange={(e) => setOutline(e.target.value)} placeholder={t('slides.outlinePlaceholder')} rows={8} />
+            <textarea value={outline} onChange={(e) => setOutline(e.target.value)} placeholder={t('slides.outlinePlaceholder')} aria-label={t('slides.outlinePlaceholder')} rows={8} />
             <VersionSelect value={version} onChange={setVersion} versions={versions} />
             <div className="slides-form-row">
               <label className="slides-check">

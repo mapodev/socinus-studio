@@ -172,6 +172,7 @@ function NotePopup({ anchor, refText, onDone, onError }: { anchor: Anchor; refTe
         rows={3}
         value={body}
         placeholder={t('mark.notePlaceholder', { ref: refText })}
+        aria-label={t('mark.notePlaceholder', { ref: refText })}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save();

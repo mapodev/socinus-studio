@@ -127,6 +127,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
       const token = run.token;
       const linked = handlers.isLinked(row, token);
       return (
+        // a11y-ignore: words as tab stops would flood the tab order; word study by keyboard via the one box (G/H numbers) and the verse selection
         <span
           key={i}
           className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}`}
@@ -197,6 +198,12 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                         : undefined
                     }
                   >
+                    {/* Number first, so screen readers announce "Verse 16" before anything else of the verse. */}
+                    {showNumber && (
+                      <button type="button" className="rd-vnum" aria-label={t('reader.verseN', { n: row.verse })} onClick={(e) => handlers.onVerseNumber(row, e)}>
+                        {row.verse}
+                      </button>
+                    )}
                     {h && (
                       <button
                         type="button"
@@ -205,11 +212,6 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                         aria-label={t('context.heat', { n: h.works })}
                         onClick={() => handlers.onHeat(row)}
                       />
-                    )}
-                    {showNumber && (
-                      <button type="button" className="rd-vnum" onClick={(e) => handlers.onVerseNumber(row, e)}>
-                        {row.verse}
-                      </button>
                     )}
                     {showNumber && ex.xrefs > 0 && (
                       <button

@@ -9,6 +9,7 @@ import { isMarkClick, safeTokens } from './ChapterView';
 import { markClass, markOf, type VerseMark } from './marks';
 import type { Highlight } from '../../ipc/api';
 import { alignParallel } from './parallel';
+import { useT } from '../../app/i18n';
 
 interface Props {
   panelId: string;
@@ -41,6 +42,7 @@ function VerseText({ v }: { v: MappedVerse }) {
 }
 
 export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark }: Props) {
+  const t = useT();
   const rows = useMemo(() => alignParallel(columns.map((c) => c.verses)), [columns]);
   const marks = useMemo(() => {
     const out = new Map<string, VerseMark>();
@@ -87,7 +89,12 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
                       : undefined
                   }
                 >
-                  <button type="button" className="rd-vnum" onClick={(e) => onVerse(v, e)}>
+                  <button
+                    type="button"
+                    className="rd-vnum"
+                    aria-label={v.chapter !== chapter ? t('reader.verseCN', { c: v.chapter, n: v.verse }) : t('reader.verseN', { n: v.verse })}
+                    onClick={(e) => onVerse(v, e)}
+                  >
                     {v.chapter !== chapter ? `${v.chapter},${v.verse}` : v.verse}
                   </button>
                   <VerseText v={v} />{' '}

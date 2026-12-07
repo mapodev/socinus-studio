@@ -61,5 +61,5 @@
 .entry-text.protected { user-select: none; -webkit-user-select: none; }
 .entry-label { background: transparent; border: none; padding: 0; font-size: 12px; color: var(--c-text-secondary); }
 .entry-label:focus { background: var(--c-surface); padding: 2px 6px; }
-.entry-actions { display: flex; gap: 0; opacity: 0.5; }
+.entry-actions { display: flex; gap: 0; opacity: 0.7; }
 .collection-entry:hover .entry-actions { opacity: 1; }

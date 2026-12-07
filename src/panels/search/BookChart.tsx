@@ -8,24 +8,27 @@ interface Props {
   label: (b: BookInfo) => string;
   tooltip: (book: string, n: number) => string;
   onPick: (book: number | null) => void;
+  /** Accessible name of the chart. */
+  title: string;
 }
 
 const H = 56;
 const BAR = 8;
 const GAP = 2;
 
-export function BookChart({ books, counts, selected, label, tooltip, onPick }: Props) {
+export function BookChart({ books, counts, selected, label, tooltip, onPick, title }: Props) {
   const byBook = new Map(counts.map((c) => [c.book, c.count]));
   const max = Math.max(1, ...counts.map((c) => c.count));
   const width = books.length * (BAR + GAP);
   const firstNt = books.findIndex((b) => b.testament === 'NT');
   return (
-    <svg className="search-chart" viewBox={`0 0 ${Math.max(width, 1)} ${H + 2}`} preserveAspectRatio="none" role="img" aria-label="Treffer je Buch">
+    <svg className="search-chart" viewBox={`0 0 ${Math.max(width, 1)} ${H + 2}`} preserveAspectRatio="none" role="img" aria-label={title}>
       {books.map((b, i) => {
         const n = byBook.get(b.book) ?? 0;
         const h = n === 0 ? 0 : Math.max(2, (n / max) * H);
         const x = i * (BAR + GAP);
         return (
+          // a11y-ignore: mouse shortcut only; the book scope selects above the list do the same by keyboard
           <g key={b.book} className={`bar${selected === b.book ? ' selected' : ''}${selected != null && selected !== b.book ? ' dim' : ''}`} onClick={() => onPick(selected === b.book ? null : b.book)}>
             <title>{tooltip(label(b), n)}</title>
             <rect x={x} y={0} width={BAR + GAP} height={H} className="hit" />

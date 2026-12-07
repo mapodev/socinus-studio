@@ -2,10 +2,11 @@
  * Dialog for backing up and restoring all user data (`.szbackup`, optional password); restoring
  * also reads a backup of the Socinus Bible app (`.json`) with a preview of what it brings.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { userApi, type BackupCounts, type ImportMode, type MobileImportReport, type PickedBackup } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
+import { useDialogFocus } from '../../app/focusTrap';
 
 const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry'];
 
@@ -34,6 +35,8 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<PickedBackup | null>(null);
   const [importMode, setImportMode] = useState<ImportMode>('merge');
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialog, true, { onClose, modal: true });
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -74,7 +77,7 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
 
   return (
     <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="backup-dialog" role="dialog" aria-modal="true" aria-label={t(mode === 'export' ? 'backup.exportTitle' : 'backup.importTitle')}>
+      <div ref={dialog} className="backup-dialog" role="dialog" aria-modal="true" aria-label={t(mode === 'export' ? 'backup.exportTitle' : 'backup.importTitle')}>
         <h2>{t(mode === 'export' ? 'backup.exportTitle' : 'backup.importTitle')}</h2>
         {mode === 'export' ? (
           <>

@@ -29,7 +29,7 @@ describe('appearance', () => {
 describe('zoom and panels', () => {
   it('zoom setting is clamped', () => {
     useSettings.getState().setZoom(5);
-    expect(useSettings.getState().zoom).toBe(1.6);
+    expect(useSettings.getState().zoom).toBe(2);
     useSettings.getState().setZoom(1);
   });
   it('⌘+ ⌘− ⌘0 are zoom, text size moved to ⌥⌘', () => {

@@ -3,6 +3,7 @@ import { addTexts } from '../../app/i18n';
 
 addTexts({
   de: {
+    'slides.list': 'Folienübersicht',
     'panel.slides': 'Folien',
     'slides.untitled': 'Neuer Foliensatz',
     'slides.wordmark': 'Sozzini Studio',
@@ -101,6 +102,7 @@ addTexts({
     'slides.notInTauri': 'Vortrag und Export nur im Programmfenster.',
   },
   en: {
+    'slides.list': 'Slide overview',
     'panel.slides': 'Slides',
     'slides.untitled': 'New slide deck',
     'slides.wordmark': 'Socinus Studio',
@@ -199,6 +201,7 @@ addTexts({
     'slides.notInTauri': 'Presenting and export only in the app window.',
   },
   pl: {
+    'slides.list': 'Przegląd slajdów',
     'panel.slides': 'Slajdy',
     'slides.untitled': 'Nowy zestaw slajdów',
     'slides.wordmark': 'Socinus Studio',

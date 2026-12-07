@@ -40,7 +40,7 @@
 .sermon-chip:focus { outline: 2px solid var(--c-accent); outline-offset: 1px; }
 .sermon-chip-x {
   display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: none; border-radius: 999px;
-  background: transparent; color: inherit; opacity: 0.55; cursor: pointer;
+  background: transparent; color: inherit; opacity: 0.8; cursor: pointer;
 }
 .sermon-chip-x:hover { opacity: 1; background: var(--c-surface); }
 .sermon-chip-card {

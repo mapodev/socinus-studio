@@ -127,7 +127,7 @@ addTexts({
     'share.template.dusk': 'Zmierzch',
     'share.template.carmine': 'Karmin',
     'share.format.square': 'Kwadrat',
-    'share.format.story': 'Story',
+    'share.format.story': 'Relacja',
     'share.format.landscape': 'Poziomo',
     'share.format.banner': 'Baner',
     'share.format.square.hint': '1:1 do wpisów i czatów',

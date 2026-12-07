@@ -85,3 +85,6 @@ html.ro-no-hl .rd-verse.hl, html.ro-no-hl .rd-verse.ul, html.ro-no-hl .rd-par-ve
 html.ro-no-hl .wb.wk-block.hl { box-shadow: none; cursor: auto; }
 html.ro-no-hl .wb.wk-block.ul { cursor: auto; }
 .wk-marktools { display: flex; align-items: center; gap: 2px; }
+/* Verse numbers on a highlight switch to the reading text colour (as Strong numbers do on hits):
+   graphite on the mark colours stays under 4.5:1 (src/theme/contrast.test.ts). */
+.rd-page .rd-verse.hl > .rd-vnum, .rd-par-verse.hl > .rd-vnum.rd-vnum { color: var(--c-text); }

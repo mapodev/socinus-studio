@@ -76,6 +76,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
         {groups.map((g) => {
           const h = Math.max(2, (g.places / max) * (H - 4));
           return (
+            // a11y-ignore: mouse shortcut; the book list below holds the same places as buttons
             <rect
               key={g.book}
               className="ri-bar"

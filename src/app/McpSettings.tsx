@@ -4,13 +4,14 @@
  * reading the user's notes and highlights. Shows setup snippets, a one-click Claude Desktop entry
  * (after confirmation, with backup) and the last tool calls (local log, no returned text).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { inTauri, mcpApi, type McpInstallResult, type McpLogEntry, type McpStatus } from '../ipc/api';
 import { addTexts, useT } from './i18n';
 import { useSettings } from './store';
 import { mcpSnippets, type SnippetId } from './mcpSnippets';
 import './mcpSettings.css';
+import { useDialogFocus } from './focusTrap';
 
 addTexts({
   de: {
@@ -206,6 +207,8 @@ export function McpSettings() {
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [log, setLog] = useState<McpLogEntry[]>([]);
   const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(confirmRef, confirming, { onClose: () => setConfirming(false) });
   const [installed, setInstalled] = useState<McpInstallResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -288,7 +291,7 @@ export function McpSettings() {
         </div>
       </div>
       {confirming && status?.claudeDesktopConfig && (
-        <div className="mcp-confirm" role="dialog" aria-label={t('mcp.confirmTitle')}>
+        <div ref={confirmRef} className="mcp-confirm" role="dialog" aria-label={t('mcp.confirmTitle')}>
           <div className="set-label">{t('mcp.confirmTitle')}</div>
           <code>{status.claudeDesktopConfig}</code>
           <div className="set-hint">{t('mcp.confirmText')}</div>

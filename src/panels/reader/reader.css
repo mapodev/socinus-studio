@@ -62,6 +62,9 @@
   border-left: 1px solid var(--c-margin-rule); user-select: text; -webkit-user-select: text;
 }
 .rd-page.with-margin { max-width: 56em; }
+/* Large text in a narrow panel (200 % zoom): long words wrap instead of scrolling sideways, the page margins shrink. */
+.rd-page { overflow-wrap: break-word; }
+@container (max-width: 380px) { .rd-page { padding-left: 1em; padding-right: 1em; } }
 .rd-scroll.protected, .rd-scroll.protected * { user-select: none; -webkit-user-select: none; }
 .rd-message { padding: 1.2em 2.2em; font-size: 14px; }
 .rd-title { font-family: var(--font-display); font-weight: 700; font-size: 1.5em; letter-spacing: -0.015em; margin: 0 0 0.8em; line-height: 1.25; }
@@ -148,7 +151,9 @@
 .rd-il-trail { color: var(--c-text-secondary); }
 .rd-il-src { display: flex; flex-direction: column; font-family: var(--font-small); font-size: 0.62em; line-height: 1.35; }
 .rd-il-src + .rd-il-src { margin-top: 0.3em; padding-top: 0.3em; border-top: 1px dotted var(--c-separator); }
-.rd-il-src.cand { opacity: 0.5; }
+/* Candidate alignments: set apart by italics and the secondary colour (opacity would fail AA contrast). */
+.rd-il-src.cand { font-style: italic; }
+.rd-il-src.cand > * { color: var(--c-text-secondary); }
 .rd-il-orig { font-family: var(--font-text); font-size: 1.45em; color: var(--c-text); }
 .rd-il-orig.hebrew, .hebrew { font-family: var(--font-hebrew); direction: rtl; unicode-bidi: isolate; }
 .rd-il-translit { font-style: italic; color: var(--c-text-secondary); }

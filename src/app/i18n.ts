@@ -88,6 +88,11 @@ export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
   for (const lang of UI_LANGS) Object.assign(DICTS[lang], texts[lang] ?? {});
 }
 
+/** All registered texts per language (read-only view; used by the i18n completeness check). */
+export function dictionaries(): Readonly<Record<UiLang, Readonly<Dict>>> {
+  return DICTS;
+}
+
 export function translate(lang: UiLang, key: string, vars?: Record<string, string | number>): string {
   let s = DICTS[lang][key] ?? de[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));

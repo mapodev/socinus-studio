@@ -387,6 +387,29 @@ mod tests {
         }
     }
 
+    /// German and Polish labels are translations, not English copies (0.8; the frontend's
+    /// `src/app/i18n.test.ts` checks the same model with its full allow-list).
+    #[test]
+    fn labels_are_translated() {
+        // Language names in their own language, and words German/Polish share with English.
+        const SAME: [&str; 8] = ["Socinus Studio", "Deutsch", "English", "Polski", "Layouts", "Parallel", "Interlinear", "Website socinianism.com"];
+        let clean = |s: &str| s.replacen('&', "", 1).trim_end_matches('…').trim().to_string();
+        let mut labels: Vec<&[String; 3]> = model().menus.iter().map(|m| &m.label).collect();
+        for n in all() {
+            if let JNode::Item { label, .. } | JNode::Role { label, .. } | JNode::Submenu { label, .. } | JNode::Dynamic { label, .. } = n {
+                labels.push(label);
+            }
+        }
+        for l in labels {
+            let en = clean(&l[1]);
+            if en.chars().filter(|c| c.is_alphabetic()).count() <= 3 || SAME.contains(&en.as_str()) {
+                continue;
+            }
+            assert_ne!(clean(&l[0]), en, "German label is English: {l:?}");
+            assert_ne!(clean(&l[2]), en, "Polish label is English: {l:?}");
+        }
+    }
+
     #[test]
     fn roles_are_known() {
         let app = ["undo", "redo", "cut", "copy", "paste", "selectAll", "services", "hide", "hideOthers", "showAll", "quit", "minimize", "zoom", "fullscreen", "bringAllToFront"];

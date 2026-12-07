@@ -1,5 +1,6 @@
 /** Plain popover anchored at an element; Escape or a click outside closes it. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useDialogFocus } from '../../app/focusTrap';
 
 export interface PopoverAnchor {
   /** Rectangle of the triggering element (viewport coordinates). */
@@ -9,6 +10,7 @@ export interface PopoverAnchor {
 export function Popover({ anchor, onClose, children, label }: { anchor: PopoverAnchor; onClose: () => void; children: ReactNode; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useDialogFocus(ref, true, { onClose });
 
   useLayoutEffect(() => {
     const el = ref.current;

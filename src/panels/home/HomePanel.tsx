@@ -3,7 +3,7 @@
  * the "Today" card (verse of the day + a short Socinian excerpt, chosen in Rust by date), quick
  * tiles for the tools and a quiet content-status footer.
  */
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   ArrowRight, BookCopy, BookOpen, BookText, ChartColumn, Columns2, Compass, Languages, Library, Link2, ListOrdered, NotebookPen,
   Presentation, Search, Share2, type LucideProps,
@@ -14,7 +14,7 @@ import { useT, type UiLang } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
-import { PaletteResults, paletteKeys } from '../../app/CommandPalette';
+import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPalette';
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { useUserDataChanged } from '../../app/userData';
@@ -66,6 +66,7 @@ function OneBox() {
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const items = usePaletteItems(query, query.trim().length > 0);
+  const listId = useId();
   useEffect(() => setIndex(0), [query, items.length]);
   useEffect(() => {
     const id = window.setTimeout(() => input.current?.focus({ preventScroll: true }), 50);
@@ -85,6 +86,7 @@ function OneBox() {
           value={query}
           placeholder={t('home.box')}
           aria-label={t('home.box')}
+          {...comboboxProps(listId, Math.min(items.length, 8), index)}
           spellCheck={false}
           autoCorrect="off"
           onChange={(e) => setQuery(e.target.value)}
@@ -96,7 +98,7 @@ function OneBox() {
         <kbd>{formatKeys('mod+k')}</kbd>
       </div>
       {query.trim() ? (
-        <PaletteResults className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
+        <PaletteResults id={listId} className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
       ) : (
         <div className="home-examples">
           <span className="muted">{t('home.examples')}</span>
