@@ -1,16 +1,18 @@
-# Inhalte – alle Rechte vorbehalten
+# Content — all rights reserved
 
-Copyright © mapodev. Alle Rechte vorbehalten.
+[Deutsch](CONTENT-LICENSE.de.md)
 
-Die Inhalte, die Sozzini Studio anzeigt, sind **nicht** Teil der Open-Source-Lizenz des Programmcodes. Dazu gehören insbesondere:
+Copyright © mapodev. All rights reserved.
 
-- die deutschen, englischen, polnischen und weiteren Übersetzungen der Werke von Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, Georg Enyedi, Michael Servet und anderer, samt Einleitungen, Anmerkungen, Fußnoten und Glossaren;
-- die Transkription und die Anmerkungen des Rakower Neuen Testaments (1630);
-- deutsche und polnische Lexikonübersetzungen, Wortzuordnungen (Alignments), Indizes, Bedeutungssuche;
-- alle Inhaltsdatenbanken und Inhaltspakete (`*.szdb`) in jeder Form, verschlüsselt oder entschlüsselt.
+The content displayed by Sozzini Studio is **not** part of the open-source license of the program code. This includes in particular:
 
-Erlaubt ist das **Lesen im Programm** und das **Teilen einzelner Zitate mit Quellenangabe** über die Teilen-, Kopier-, PDF- und Präsentationsfunktionen des Programms, in dem Umfang, den das Programm zulässt.
+- the German, English, Polish and other translations of the works of Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, György Enyedi, Michael Servetus and others, including introductions, notes, footnotes and glossaries;
+- the transcription and notes of the Racovian New Testament (1630);
+- German and Polish lexicon translations, word alignments, indexes and semantic search data;
+- all content databases and content packages (`*.szdb`) in any form, encrypted or decrypted.
 
-Nicht erlaubt ist ohne schriftliche Zustimmung: Entschlüsseln, Auslesen, Kopieren, Verbreiten oder Weiterverwenden der Inhaltspakete oder ganzer Werke, Kapitel oder wesentlicher Teile davon, auch in veränderter Form, sowie das Umgehen der technischen Schutzmaßnahmen (§ 95a UrhG).
+You may **read the content in the program** and **share individual quotations with attribution** using the program's share, copy, PDF and presentation features, to the extent the program permits.
 
-Die Werke sind auch als Bücher erhältlich (Amazon KDP, tolino) und auf https://socinianism.com, https://sozinianismus.de und https://socynianizm.pl.
+Without written permission you may not decrypt, extract, copy, distribute or reuse the content packages or entire works, chapters or substantial parts thereof, including in modified form, nor circumvent the technical protection measures.
+
+The works are also available as books (Amazon KDP, tolino) and at https://socinianism.com, https://sozinianismus.de and https://socynianizm.pl.
