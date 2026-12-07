@@ -6,6 +6,17 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/content/**'] } },
-  build: { target: 'es2022', sourcemap: mode !== 'production', chunkSizeWarningLimit: 2000 },
+  build: {
+    target: 'es2022',
+    sourcemap: mode !== 'production',
+    chunkSizeWarningLimit: 2000,
+    // Second entry: the presentation window of the slides panel (only listens for frames).
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        present: 'present.html',
+      },
+    },
+  },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 }));

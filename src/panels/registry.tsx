@@ -16,6 +16,7 @@ import { WorkPanel } from './work/WorkPanel';
 import { GuidePanel } from './guide/GuidePanel';
 import { NotesPanel } from './notes/NotesPanel';
 import { CollectionsPanel } from './collections/CollectionsPanel';
+import { SlidesPanel } from './slides/SlidesPanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -48,6 +49,7 @@ export const PANELS: PanelDef[] = [
   { id: 'notes', titleKey: 'panel.notes', component: NotesPanel, icon: 'NotebookPen', linkable: true },
   { id: 'collections', titleKey: 'panel.collections', component: CollectionsPanel, icon: 'ListOrdered', linkable: true },
   ...READER_PANELS,
+  { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

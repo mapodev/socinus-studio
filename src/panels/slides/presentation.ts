@@ -1,0 +1,122 @@
+/**
+ * Presentation control in the main window: opens/closes the presentation window, pushes the
+ * current frame whenever the state changes, and handles keys from both windows.
+ *
+ * Runs once per main window (not per panel instance), so a presentation keeps going when the
+ * slides panel is hidden behind another tab.
+ */
+import { emitTo, listen } from '@tauri-apps/api/event';
+import { api, inTauri } from '../../ipc/api';
+import { translate } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import type { LayoutLabels } from './layout';
+import { shownSlides, useSlides } from './store';
+import { EV_CLOSED, EV_FRAME, EV_KEY, EV_READY, keyAction, PRESENT_WINDOW, type PresentAction, type PresentFrame } from './sync';
+
+export function slideLabels(): LayoutLabels {
+  const lang = useSettings.getState().uiLang;
+  return {
+    wordmark: translate(lang, 'slides.wordmark'),
+    wordStudy: translate(lang, 'slides.wordStudy'),
+    quotePending: translate(lang, 'slides.quotePending'),
+  };
+}
+
+/** The picture of the current state; after the last slide the end screen is black. */
+export function currentFrame(): PresentFrame {
+  const s = useSlides.getState();
+  const slides = shownSlides(s);
+  const end = s.current >= slides.length;
+  return {
+    slide: end ? null : (slides[s.current] ?? null),
+    style: s.deck.style,
+    format: s.deck.format,
+    labels: slideLabels(),
+    blackout: s.blackout || end,
+  };
+}
+
+function sendFrame(): void {
+  if (!useSlides.getState().presenting) return;
+  emitTo(PRESENT_WINDOW, EV_FRAME, currentFrame()).catch(() => undefined);
+}
+
+export async function startPresentation(): Promise<void> {
+  if (!inTauri()) return;
+  await api.slidesPresentOpen(useSlides.getState().monitor);
+  useSlides.getState().setPresenting(true);
+  sendFrame();
+}
+
+export async function stopPresentation(): Promise<void> {
+  useSlides.getState().setPresenting(false);
+  if (inTauri()) await api.slidesPresentClose().catch(() => undefined);
+}
+
+export function runAction(action: PresentAction): void {
+  const s = useSlides.getState();
+  switch (action) {
+    case 'next':
+      s.step(1);
+      break;
+    case 'prev':
+      s.step(-1);
+      break;
+    case 'first':
+      s.goTo(0);
+      break;
+    case 'last':
+      s.goTo(shownSlides(s).length - 1);
+      break;
+    case 'blackout':
+      s.toggleBlackout();
+      break;
+    case 'end':
+      void stopPresentation();
+      break;
+  }
+}
+
+function editable(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+}
+
+let started = false;
+
+/** Installs the listeners once; safe to call from every panel mount. */
+export function initPresentation(): void {
+  if (started || !inTauri()) return;
+  started = true;
+  listen(EV_READY, () => sendFrame()).catch(() => undefined);
+  listen<string>(EV_KEY, (e) => {
+    const action = keyAction(e.payload);
+    if (action) runAction(action);
+  }).catch(() => undefined);
+  listen(EV_CLOSED, () => useSlides.getState().setPresenting(false)).catch(() => undefined);
+  useSlides.subscribe((s, prev) => {
+    if (!s.presenting) return;
+    if (
+      s.presenting !== prev.presenting ||
+      s.current !== prev.current ||
+      s.blackout !== prev.blackout ||
+      s.mode !== prev.mode ||
+      s.deck !== prev.deck ||
+      s.liveSlides !== prev.liveSlides
+    ) {
+      sendFrame();
+    }
+  });
+  useSettings.subscribe((s, prev) => {
+    if (s.uiLang !== prev.uiLang) sendFrame();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!useSlides.getState().presenting || e.metaKey || e.ctrlKey || e.altKey) return;
+    // In text fields only the page keys of presenter remotes navigate (live mode keeps its input focused).
+    if (editable(e.target) && e.key !== 'PageDown' && e.key !== 'PageUp') return;
+    const action = keyAction(e.key);
+    if (!action) return;
+    e.preventDefault();
+    runAction(action);
+  });
+}

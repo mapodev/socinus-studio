@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "present",
+  "description": "Präsentationsfenster des Vortragsmodus: empfängt Folien als Ereignisse und meldet Tasten an das Hauptfenster; keine Inhaltsbefehle.",
+  "windows": ["present"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to"
+  ]
+}

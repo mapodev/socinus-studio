@@ -339,6 +339,49 @@ export interface Keyword {
   inPassage: number;
 }
 
+export interface DeckMeta {
+  id: string;
+  title: string;
+  updatedAt: number;
+  slideCount: number;
+}
+
+export interface QuoteText {
+  text: string;
+  workTitle: string;
+  author: string | null;
+  lang: string;
+  truncated: boolean;
+}
+
+export interface HeadingRow {
+  chapter: number;
+  verse: number;
+  level: number;
+  text: string;
+}
+
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  scale: number;
+  primary: boolean;
+  current: boolean;
+}
+
+/** Mirrors `guard::ExportSource` (serde: tag `type`, snake_case fields). */
+export type ExportSource =
+  | { type: 'bible'; version: string; canon_ids: number[] }
+  | { type: 'work'; work_id: number; blocks: [number, [number, number] | null][] };
+
+export interface ExportGrant {
+  sources: ExportSource[];
+  truncated: boolean;
+}
+
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () => invoke<VersionInfo[]>('list_versions'),
@@ -374,6 +417,21 @@ export const api = {
   guideCrossRefs: (canonFrom: number, canonTo: number, version: string) =>
     invoke<CrossRef[]>('guide_cross_refs', { canonFrom, canonTo, version }),
   guideKeywords: (canonFrom: number, canonTo: number) => invoke<Keyword[]>('guide_keywords', { canonFrom, canonTo }),
+  slidesList: () => invoke<DeckMeta[]>('slides_list'),
+  slidesLoad: (id: string) => invoke<unknown>('slides_load', { id }),
+  slidesSave: (id: string, deck: unknown) => invoke<void>('slides_save', { id, deck }),
+  slidesDelete: (id: string) => invoke<void>('slides_delete', { id }),
+  slidesQuote: (workId: number, blockId: number, start: number | null, end: number | null) =>
+    invoke<QuoteText>('slides_quote', { workId, blockId, start, end }),
+  slidesCheckExport: (sources: ExportSource[]) => invoke<ExportGrant>('slides_check_export', { sources }),
+  slidesHeadings: (version: string, book: number, chapterFrom: number, chapterTo: number) =>
+    invoke<HeadingRow[]>('slides_headings', { version, book, chapterFrom, chapterTo }),
+  slidesMonitors: () => invoke<MonitorInfo[]>('slides_monitors'),
+  slidesPresentOpen: (monitor: number | null) => invoke<number>('slides_present_open', { monitor }),
+  slidesPresentClose: () => invoke<void>('slides_present_close'),
+  slidesExportTarget: (format: 'pdf' | 'png', name: string) => invoke<boolean>('slides_export_target', { format, name }),
+  slidesExportWrite: (bytes: Uint8Array, index: number) =>
+    invoke<string>('slides_export_write', bytes, { headers: { 'x-slide-index': String(index) } }),
 };
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */

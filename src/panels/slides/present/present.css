@@ -1,0 +1,3 @@
+/* Presentation window: the canvas fills the screen; no cursor, no selection (ground colour set from the palette in main.ts). */
+html, body { margin: 0; height: 100%; overflow: hidden; cursor: none; user-select: none; -webkit-user-select: none; }
+#slide { display: block; width: 100vw; height: 100vh; }
