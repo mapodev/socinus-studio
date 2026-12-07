@@ -1,0 +1,136 @@
+/**
+ * Library catalogue (PLAN §5.6): all works, filtered by language, author, year and a title/author
+ * search, grouped by author. Opening a card shows the work in the `work` panel.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { api, type WorkInfo } from '../../ipc/api';
+import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { openWork } from '../../app/workspaceApi';
+import { PanelHeader } from '../PanelHeader';
+import type { PanelProps } from '../registry';
+import { WORK_LANGS } from './texts';
+import './library.css';
+
+export interface CatalogFilter {
+  query: string;
+  lang: string;
+  author: string;
+  year: string;
+}
+
+/** Case- and accent-insensitive form for matching. */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** Applies the filter and groups by author (authors alphabetically, works by title). */
+export function catalog(works: readonly WorkInfo[], f: CatalogFilter): { author: string | null; works: WorkInfo[] }[] {
+  const words = fold(f.query).split(/\s+/).filter(Boolean);
+  const hits = works.filter((w) => {
+    if (f.lang && w.lang !== f.lang) return false;
+    if (f.author && (w.author ?? '') !== f.author) return false;
+    if (f.year && String(w.yearOrig ?? '') !== f.year) return false;
+    const hay = fold(`${w.title} ${w.author ?? ''}`);
+    return words.every((word) => hay.includes(word));
+  });
+  const groups = new Map<string, WorkInfo[]>();
+  for (const w of hits) {
+    const key = w.author ?? '';
+    const list = groups.get(key) ?? [];
+    list.push(w);
+    groups.set(key, list);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
+    .map(([author, list]) => ({
+      author: author || null,
+      works: list.sort((a, b) => a.title.localeCompare(b.title) || a.lang.localeCompare(b.lang)),
+    }));
+}
+
+export function LibraryPanel(props: PanelProps) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [works, setWorks] = useState<WorkInfo[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<CatalogFilter>({ query: '', lang: uiLang, author: '', year: '' });
+
+  useEffect(() => {
+    api.listWorks().then(setWorks).catch((e) => setError(String(e)));
+  }, []);
+
+  const authors = useMemo(
+    () => [...new Set(works.filter((w) => !filter.lang || w.lang === filter.lang).map((w) => w.author ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b)),
+    [works, filter.lang],
+  );
+  const years = useMemo(() => [...new Set(works.map((w) => w.yearOrig).filter((y): y is number => y != null))].sort((a, b) => a - b), [works]);
+  const langs = useMemo(() => WORK_LANGS.filter((l) => works.some((w) => w.lang === l)), [works]);
+  const groups = useMemo(() => catalog(works, filter), [works, filter]);
+  const count = groups.reduce((n, g) => n + g.works.length, 0);
+  const set = (patch: Partial<CatalogFilter>) => setFilter((f) => ({ ...f, ...patch }));
+
+  return (
+    <div className="panel library">
+      <PanelHeader props={props}>
+        <span className="panel-title">{t('panel.library')}</span>
+        <span className="lib-count">{t('library.count', { n: count })}</span>
+      </PanelHeader>
+      <div className="lib-filters">
+        <label className="lib-search">
+          <Search size={15} />
+          <input type="search" value={filter.query} placeholder={t('library.search')} onChange={(e) => set({ query: e.target.value })} aria-label={t('library.search')} />
+        </label>
+        <select value={filter.lang} onChange={(e) => set({ lang: e.target.value, author: '' })} aria-label={t('library.lang.all')}>
+          <option value="">{t('library.lang.all')}</option>
+          {langs.map((l) => (
+            <option key={l} value={l}>
+              {t(`library.lang.${l}`)}
+            </option>
+          ))}
+        </select>
+        <select value={filter.author} onChange={(e) => set({ author: e.target.value })} aria-label={t('library.author.all')}>
+          <option value="">{t('library.author.all')}</option>
+          {authors.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        {years.length > 0 && (
+          <select value={filter.year} onChange={(e) => set({ year: e.target.value })} aria-label={t('library.year.all')}>
+            <option value="">{t('library.year.all')}</option>
+            {years.map((y) => (
+              <option key={y} value={String(y)}>
+                {y}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="lib-body">
+        {error && <p className="error">{error}</p>}
+        {!error && works.length > 0 && count === 0 && <p className="muted">{t('library.empty')}</p>}
+        {groups.map((g) => (
+          <section key={g.author ?? ''} className="lib-group">
+            <h2 className="lib-author">{g.author ?? t('library.author.unknown')}</h2>
+            <div className="lib-grid">
+              {g.works.map((w) => (
+                <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang}>
+                  <span className="lib-title">{w.title}</span>
+                  <span className="lib-meta">
+                    <span className="lib-lang">{w.lang.toUpperCase()}</span>
+                    {w.yearOrig != null && <span>{w.yearOrig}</span>}
+                    {w.edition && <span>{w.edition}</span>}
+                    {w.status === 'wip' && <span className="lib-wip">{t('library.wip')}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

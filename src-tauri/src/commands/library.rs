@@ -1,12 +1,12 @@
-//! Bibliothek der sozinianischen Werke (PLAN §5.6): Katalog, Inhaltsverzeichnis, Zitatindex und
-//! **ein Abschnitt je Aufruf**.
+//! Library of Socinian works (PLAN §5.6): catalogue, table of contents, scripture index and
+//! **one section per call**.
 //!
-//! Inhaltsschutz (PLAN §4.3, §9): Werktext verlässt Rust nur abschnittsweise. `get_work_section`
-//! liefert genau eine `section` samt ihren Blöcken, Fußnoten und den dort benutzten Glossarbegriffen
-//! und fragt vorher die Lesebremse (`guard::check_read`). Katalog, Inhaltsverzeichnis und Zitatindex
-//! enthalten nur Titel und Stellenangaben, keinen Fließtext.
+//! Content protection (PLAN §4.3, §9): work text leaves Rust only section by section.
+//! `get_work_section` returns exactly one `section` with its blocks, footnotes and the glossary
+//! terms used there, after asking the read throttle (`guard::check_read`). Catalogue, table of
+//! contents and scripture index carry only titles and references, no running text.
 //!
-//! Zeichenbereiche (`marks`, `ref.char_start/end`) zählen in UTF-16 wie JavaScript.
+//! Character ranges (`marks`, `ref.char_start/end`) count UTF-16 units like JavaScript.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -18,7 +18,7 @@ use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
 
-/// Bibelstellen im Werktext erscheinen erst ab dieser Konfidenz (wie in der App).
+/// Bible references in work text are shown from this confidence on (as in the mobile app).
 pub const REF_MIN_CONFIDENCE: f64 = 0.9;
 
 #[derive(Serialize, Clone, Debug)]
@@ -52,10 +52,10 @@ fn work_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkInfo> {
 pub fn find_work(c: &Connection, work_id: i64) -> Result<WorkInfo> {
     c.query_row(&format!("SELECT {WORK_COLUMNS} FROM work WHERE id = ?1"), [work_id], work_row)
         .optional()?
-        .ok_or_else(|| ContentError::Other(format!("Werk {work_id} unbekannt")))
+        .ok_or_else(|| ContentError::Other(format!("unknown work {work_id}")))
 }
 
-/// Katalog: alle Werke (nur Titelangaben).
+/// Catalogue: all works (title data only).
 pub fn list_works_in(store: &ContentStore) -> Result<Vec<WorkInfo>> {
     store.with(Db::Library, |c| {
         let mut stmt = c.prepare(&format!("SELECT {WORK_COLUMNS} FROM work ORDER BY author, title, lang"))?;
@@ -96,7 +96,7 @@ fn toc_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TocEntry> {
     })
 }
 
-/// Inhaltsverzeichnis eines Werks (nur Überschriften).
+/// Table of contents of a work (headings only).
 pub fn work_toc_in(store: &ContentStore, work_id: i64) -> Result<WorkToc> {
     store.with(Db::Library, |c| {
         let work = find_work(c, work_id)?;
@@ -112,7 +112,7 @@ pub fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc>
     work_toc_in(&*state.store()?, work_id)
 }
 
-/// Inline-Marke eines Texts (kursiv, fett, kapitaelchen, fussnote, glossar, link, he, el, …).
+/// Inline mark of a text (kursiv, fett, kapitaelchen, fussnote, glossar, link, he, el, …).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Mark {
@@ -139,7 +139,7 @@ fn parse_content(json: &str) -> ContentJson {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-/// Bibelstelle im Text (UTF-16-Bereich) mit Kanon-Bereich.
+/// Bible reference in a text (UTF-16 range) with its canon range.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RefSpan {
@@ -155,7 +155,7 @@ pub struct WorkBlock {
     pub id: i64,
     pub section_id: i64,
     pub ordinal: i64,
-    /// Blocktyp: p, h, quote, verse, list, argumentum, randnote, sprecher, image, table, hr.
+    /// Block type: p, h, quote, verse, list, argumentum, randnote, sprecher, image, table, hr.
     pub kind: String,
     pub text: String,
     pub marks: Vec<Mark>,
@@ -168,7 +168,7 @@ pub struct WorkBlock {
 pub struct WorkFootnote {
     pub id: i64,
     pub block_id: i64,
-    /// Die n-te Fußnotenmarke des Blocks gehört zur Fußnote mit `ordinal` n (ab 0).
+    /// The n-th footnote mark of the block belongs to the footnote with `ordinal` n (from 0).
     pub ordinal: i64,
     pub text: String,
     pub marks: Vec<Mark>,
@@ -184,7 +184,7 @@ pub struct GlossaryEntry {
     pub marks: Vec<Mark>,
 }
 
-/// Genau ein Abschnitt eines Werks mit seinem Apparat.
+/// Exactly one section of a work with its apparatus.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkSection {
@@ -220,7 +220,7 @@ fn refs_for_hosts(c: &Connection, host_kind: &str, ids: &[i64]) -> Result<HashMa
     Ok(out)
 }
 
-/// Welcher Abschnitt wird gezeigt: der des Blocks, sonst der angegebene, sonst der erste.
+/// Which section to show: the block's, else the given one, else the first.
 fn resolve_section(c: &Connection, work_id: i64, section_id: Option<i64>, block_id: Option<i64>) -> Result<i64> {
     if let Some(b) = block_id {
         let found: Option<i64> = c
@@ -243,10 +243,10 @@ fn resolve_section(c: &Connection, work_id: i64, section_id: Option<i64>, block_
     }
     c.query_row("SELECT id FROM section WHERE work_id = ?1 ORDER BY ordinal LIMIT 1", [work_id], |r| r.get(0))
         .optional()?
-        .ok_or_else(|| ContentError::Other(format!("Werk {work_id} hat keine Abschnitte")))
+        .ok_or_else(|| ContentError::Other(format!("work {work_id} has no sections")))
 }
 
-/// Liefert genau einen Abschnitt (Blöcke, Fußnoten, Glossar) nach Prüfung der Lesebremse.
+/// Returns exactly one section (blocks, footnotes, glossary) after checking the read throttle.
 pub fn work_section_in(store: &ContentStore, work_id: i64, section_id: Option<i64>, block_id: Option<i64>) -> Result<WorkSection> {
     store.with(Db::Library, |c| {
         let sid = resolve_section(c, work_id, section_id, block_id)?;
@@ -344,7 +344,7 @@ pub fn get_work_section(
     work_section_in(&*state.store()?, work_id, section_id, block_id)
 }
 
-/// Fundstelle einer Bibelstelle im Werk (nur Kennungen, kein Text).
+/// Location of a Bible reference in the work (ids only, no text).
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RefLocation {
@@ -352,7 +352,7 @@ pub struct RefLocation {
     pub block_id: i64,
 }
 
-/// Eintrag des Zitatindex: eine Stellenangabe mit allen Fundstellen in Dokumentreihenfolge.
+/// Scripture index entry: one reference with all its locations in document order.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkRefEntry {
@@ -361,7 +361,7 @@ pub struct WorkRefEntry {
     pub locations: Vec<RefLocation>,
 }
 
-/// Zitatindex eines Werks: welche Bibelstellen es behandelt, kanonisch sortiert.
+/// Scripture index of a work: which Bible passages it discusses, in canonical order.
 pub fn work_ref_index_in(store: &ContentStore, work_id: i64) -> Result<Vec<WorkRefEntry>> {
     store.with(Db::Library, |c| {
         find_work(c, work_id)?;
@@ -401,7 +401,7 @@ mod tests {
 
     fn store() -> Option<ContentStore> {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
-        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("Paket öffnen"))
+        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("open package"))
     }
 
     #[test]
@@ -425,9 +425,9 @@ mod tests {
         while let Some(id) = next {
             let sec = work_section_in(&store, work.id, Some(id), None).unwrap();
             assert_eq!(sec.section.id, id);
-            assert!(sec.blocks.iter().all(|b| b.section_id == id), "nur Blöcke dieses Abschnitts");
+            assert!(sec.blocks.iter().all(|b| b.section_id == id), "only blocks of this section");
             let ids: HashSet<i64> = sec.blocks.iter().map(|b| b.id).collect();
-            assert!(sec.footnotes.iter().all(|f| ids.contains(&f.block_id)), "nur Fußnoten dieses Abschnitts");
+            assert!(sec.footnotes.iter().all(|f| ids.contains(&f.block_id)), "only footnotes of this section");
             assert_eq!(sec.blocks.first().map(|b| b.kind.as_str()), Some("h"));
             seen += 1;
             next = if seen < 12 { sec.next_id } else { None };
@@ -452,7 +452,7 @@ mod tests {
         assert_eq!(sec.section.id, block.1);
         let b = sec.blocks.iter().find(|b| b.id == block.2).unwrap();
         assert!(b.refs.iter().any(|r| r.canon_from == 43001001));
-        // Fremder Block aus einem anderen Werk öffnet nicht dessen Abschnitt.
+        // A block of another work does not open that work's section.
         let other = work_section_in(&store, block.0 + 1, None, Some(block.2)).unwrap();
         assert_ne!(other.section.id, block.1);
     }

@@ -41,3 +41,8 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
       : undefined,
   });
 }
+
+/** Opens a work (panel `work`, an existing one is reused), optionally at a block. */
+export function openWork(workId: number, blockId?: number): void {
+  openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
+}

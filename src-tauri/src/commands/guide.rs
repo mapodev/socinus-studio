@@ -1,10 +1,10 @@
-//! Stellenführer (PLAN §5.4): zu einer Stelle (Vers, Bereich oder Kapitel) der Text in den
-//! Hauptausgaben, „Was sagen die Sozinianer?“ (Werkstellen aus dem Stellen-Index `ref_verse`/
-//! `ref_chapter`), Querverweise mit Vorschau und seltene Grundtextwörter.
+//! Passage guide (PLAN §5.4): for a passage (verse, range or chapter) the text in the main
+//! versions, "What do the Socinians say?" (passages in the works from the reference index
+//! `ref_verse`/`ref_chapter`), cross references with preview and rare original-language words.
 //!
-//! Inhaltsschutz: Werkstellen kommen nur als kurzer Auszug (≤ `EXCERPT_MAX` UTF-16-Zeichen um die
-//! Stellenangabe), höchstens `MAX_HITS` je Aufruf, nach Prüfung der Lesebremse (`ReadKind::Excerpt`).
-//! Bibeltexte hier sind nur die freien Ausgaben.
+//! Content protection: work passages are returned only as short excerpts (≤ `EXCERPT_MAX` UTF-16
+//! units around the reference), at most `MAX_HITS` per call, after checking the read throttle
+//! (`ReadKind::Excerpt`). Bible texts here are free versions only.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,31 +18,31 @@ use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
 
-/// Länge eines Auszugs um die Stellenangabe (UTF-16-Einheiten).
+/// Length of an excerpt around the reference (UTF-16 units).
 pub const EXCERPT_MAX: usize = 240;
-/// Höchstzahl der Werkstellen je Aufruf.
+/// Maximum number of work passages per call.
 pub const MAX_HITS: usize = 60;
-/// Höchstzahl der Verse je Ausgabe und Aufruf (längstes Kapitel: Ps 119 mit 176 Versen).
+/// Maximum verses per version and call (longest chapter: Ps 119 with 176 verses).
 pub const MAX_VERSES: usize = 200;
-/// Höchstzahl der Querverweise je Aufruf.
+/// Maximum cross references per call.
 pub const MAX_XREFS: usize = 80;
-/// Höchstzahl der Schlüsselwörter.
+/// Maximum number of key words.
 pub const MAX_KEYWORDS: usize = 14;
-/// Ein Grundtextwort gilt als selten bis zu so vielen Vorkommen in der ganzen Bibel.
+/// An original-language word counts as rare up to this many occurrences in the whole Bible.
 pub const RARE_LIMIT: i64 = 400;
 
 // ---------------------------------------------------------------------------------------------
-// Auszug
+// Excerpt
 
-/// Auszug aus einem Text um einen hervorgehobenen Bereich; alle Angaben in UTF-16 wie in JavaScript.
+/// Excerpt of a text around a highlighted range; all offsets in UTF-16 like JavaScript.
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Excerpt {
     pub text: String,
-    /// Hervorhebung im Auszug, [start, end).
+    /// Highlight within the excerpt, [start, end).
     pub highlight_start: u32,
     pub highlight_end: u32,
-    /// Vorn bzw. hinten gekürzt (Oberfläche setzt „…“).
+    /// Cut at the start or end (the UI adds an ellipsis).
     pub cut_start: bool,
     pub cut_end: bool,
 }
@@ -59,8 +59,8 @@ fn is_high_surrogate(u: u16) -> bool {
     (0xD800..=0xDBFF).contains(&u)
 }
 
-/// Schneidet aus `text` höchstens `max` UTF-16-Einheiten um [start, end); zieht die Ränder auf
-/// Wortgrenzen, ohne in die Hervorhebung zu schneiden, und teilt keine Ersatzzeichenpaare.
+/// Cuts at most `max` UTF-16 units of `text` around [start, end); moves the edges to word
+/// boundaries without cutting into the highlight, and never splits a surrogate pair.
 pub fn make_excerpt(text: &str, start: usize, end: usize, max: usize) -> Excerpt {
     let u: Vec<u16> = text.encode_utf16().collect();
     let len = u.len();
@@ -110,17 +110,17 @@ pub fn make_excerpt(text: &str, start: usize, end: usize, max: usize) -> Excerpt
 }
 
 // ---------------------------------------------------------------------------------------------
-// Was sagen die Sozinianer?
+// What do the Socinians say?
 
-/// Relevanz einer Werkstelle zur gesuchten Stelle.
+/// Relevance of a work passage to the requested passage.
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum HitTier {
-    /// Die Werkstelle nennt genau einen Vers der gesuchten Stelle.
+    /// The work cites exactly one verse of the requested passage.
     Verse,
-    /// Die Werkstelle nennt einen kurzen Bereich, der die Stelle berührt.
+    /// The work cites a short range touching the passage.
     Range,
-    /// Kapitelangabe oder langer Bereich.
+    /// Whole chapter or long range.
     Chapter,
 }
 
@@ -146,19 +146,19 @@ pub struct GuideHit {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct GuideRefs {
-    /// Alle Werkstellen zur Stelle (für „weitere“).
+    /// All work passages for the passage (for paging).
     pub total: u32,
     pub hits: Vec<GuideHit>,
 }
 
-/// [Buch, erstes Kapitel, letztes Kapitel] eines Kanon-Bereichs (Kapitel 0 = Überschrift zählt mit).
+/// (book, first chapter, last chapter) of a canon range (chapter 0 = superscription included).
 fn chapters_of(from: i64, to: i64) -> (i64, i64, i64) {
     let book = from / 1_000_000;
     let last = if to / 1_000_000 == book { (to / 1000) % 1000 } else { 999 };
     (book, (from / 1000) % 1000, last)
 }
 
-/// Sprachen, in denen der Stellen-Index Werkstellen kennt (derzeit DE und EN).
+/// Languages in which the reference index knows work passages (currently DE and EN).
 pub fn indexed_langs_in(store: &ContentStore) -> Result<Vec<String>> {
     store.with(Db::Library, |c| {
         let mut stmt = c.prepare("SELECT DISTINCT lang FROM ref_verse WHERE source = 'work' ORDER BY lang")?;
@@ -230,9 +230,9 @@ fn ref_detail(c: &Connection, ref_id: i64) -> Result<Option<RefDetail>> {
     }))
 }
 
-/// Werkstellen zur Stelle `canon_from..=canon_to` in `lang`, nach Relevanz (Vers > Bereich >
-/// Kapitel, dann engere Angabe, dann Werk und Dokumentfolge); `offset`/`limit` blättern
-/// (höchstens `MAX_HITS` je Aufruf). Jeder Treffer trägt nur einen kurzen Auszug.
+/// Work passages for `canon_from..=canon_to` in `lang`, by relevance (verse > range > chapter,
+/// then narrower reference, then work and document order); `offset`/`limit` page through them
+/// (at most `MAX_HITS` per call). Each hit carries only a short excerpt.
 pub fn work_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: &str, offset: usize, limit: usize) -> Result<GuideRefs> {
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     let limit = limit.clamp(1, MAX_HITS);
@@ -327,7 +327,7 @@ pub fn guide_work_refs(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bibeltext der freien Ausgaben
+// Bible text of the free versions
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -359,16 +359,16 @@ fn verses_in(c: &Connection, version: &str, from: i64, to: i64, max: usize) -> R
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-/// Text einer Stelle in freien Ausgaben (geschützte wie das Rakower NT sind hier nicht zugelassen).
+/// Text of a passage in free versions (protected ones like the Racovian NT are not allowed here).
 pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
     if versions.len() > 6 {
-        return Err(ContentError::Other("zu viele Ausgaben je Aufruf".into()));
+        return Err(ContentError::Other("too many versions per call".into()));
     }
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     let mut out = Vec::new();
     for v in versions {
         if is_protected(v) || locate_version(v) != Db::Bible {
-            return Err(ContentError::Other(format!("Ausgabe {v} ist hier nicht verfügbar")));
+            return Err(ContentError::Other(format!("version {v} is not available here")));
         }
         let verses = store.with(Db::Bible, |c| verses_in(c, v, from, to, MAX_VERSES))?;
         out.push(PassageText { version: v.clone(), verses });
@@ -382,26 +382,26 @@ pub fn passage_text(state: State<'_, AppState>, versions: Vec<String>, canon_fro
 }
 
 // ---------------------------------------------------------------------------------------------
-// Querverweise
+// Cross references
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CrossRef {
-    /// Vers der gesuchten Stelle, an dem der Verweis hängt.
+    /// Verse of the requested passage the reference hangs on.
     pub source_canon: i64,
     pub anchor_word: String,
     pub target_from: i64,
     pub target_to: i64,
-    /// Anfang des Zieltexts in der gewählten Ausgabe (frei).
+    /// Beginning of the target text in the chosen (free) version.
     pub preview: String,
 }
 
 const PREVIEW_MAX: usize = 200;
 
-/// Querverweise (TSK) der Stelle, je Ziel einmal, mit Textvorschau.
+/// Cross references (TSK) of the passage, each target once, with text preview.
 pub fn cross_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, version: &str) -> Result<Vec<CrossRef>> {
     if is_protected(version) || locate_version(version) != Db::Bible {
-        return Err(ContentError::Other(format!("Ausgabe {version} ist hier nicht verfügbar")));
+        return Err(ContentError::Other(format!("version {version} is not available here")));
     }
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     store.with(Db::Bible, |c| {
@@ -444,7 +444,7 @@ pub fn guide_cross_refs(state: State<'_, AppState>, canon_from: i64, canon_to: i
 }
 
 // ---------------------------------------------------------------------------------------------
-// Schlüsselwörter
+// Key words
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -455,14 +455,14 @@ pub struct Keyword {
     pub translit: Option<String>,
     pub gloss_de: Option<String>,
     pub gloss_en: Option<String>,
-    /// Vorkommen im Grundtext der ganzen Bibel.
+    /// Occurrences in the original text of the whole Bible.
     pub total: i64,
-    /// Vorkommen in der gesuchten Stelle.
+    /// Occurrences in the requested passage.
     pub in_passage: i64,
 }
 
-/// Seltene Grundtextwörter der Stelle: Strong-Nummern mit höchstens `RARE_LIMIT` Vorkommen,
-/// die seltensten zuerst.
+/// Rare original-language words of the passage: Strong numbers with at most `RARE_LIMIT`
+/// occurrences, rarest first.
 pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<Keyword>> {
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     store.with(Db::Bible, |c| {
@@ -530,7 +530,7 @@ mod excerpt_tests {
 
     #[test]
     fn utf16_offsets_and_surrogates() {
-        // 𝔊 liegt außerhalb der BMP (zwei UTF-16-Einheiten); kein Schnitt darf ein Paar teilen.
+        // 𝔊 lies outside the BMP (two UTF-16 units); no cut may split a pair.
         for pad in 0..4 {
             let text = format!("{}{}Joh{}", "a".repeat(pad), "𝔊".repeat(200), "𝔊".repeat(200));
             let start = pad + 400;
@@ -558,7 +558,7 @@ mod tests {
 
     fn store() -> Option<ContentStore> {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
-        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("Paket öffnen"))
+        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("open package"))
     }
 
     #[test]
