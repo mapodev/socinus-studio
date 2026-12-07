@@ -1,6 +1,6 @@
 # Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 1, 2026-12-07 · **Version:** 0.1.0 (Vorabfassungen 0.x, Ziel 1.0.0) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/sozzini-studio`)
+**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.1.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.
@@ -11,13 +11,20 @@
 
 | Frage | Entscheidung | Begründung |
 |---|---|---|
-| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (beginnt bei **1.0.0**), eigene Bundle-ID `de.mapodev.sozzinistudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
+| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (SemVer, Vorabfassungen **0.x** ab 0.1.0, §1a), eigene Bundle-ID `de.mapodev.socinusstudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
 | Plattform | Desktop: macOS (Universal), Windows (x64/ARM64), Linux (x64/arm64) | Logos-Alternative = Arbeitsplatz am großen Bildschirm |
 | Technik | **Tauri 2** (Rust-Kern) + **React 19 + Vite + TypeScript** (Oberfläche) | Schlüssel und Datenbankzugriff in kompiliertem Rust; kleine Hülle (~15 MB); Linux dabei |
 | Oberfläche | Neu für den Desktop gebaut, nicht der Expo-Web-Build der App | Mobil-Layouts passen nicht zu Panels/Docking; reine Logik (Token-Format, Stellenparser, Kanon-IDs) wird übernommen |
 | Inhalte | Aus der Socinus-Pipeline (`pipeline/out` eines Socinus-Checkouts) **eingelesen und neu verschlüsselt** mit Studio-eigenem Material | Inhalte bleiben eine Quelle der Wahrheit; Schlüssel unabhängig von der Mobil-App |
 | Datenbank | SQLite/SQLCipher 4 über `rusqlite` (gebündelt, vendored OpenSSL), FTS5 | gleiches Dateiformat wie die App (ADR 0010 der App) |
-| Versionsverwaltung | Git Flow wie Socinus: `develop` Arbeitszweig, `release/*` → `main`, Tags `v1.0.0`; **keine GitHub-CI** | bestehende Vorgaben |
+| Versionsverwaltung | `develop` Arbeitszweig, Release-PR `develop` → `main` mit Freigabe durch Marcin, Tags `vX.Y.Z` ab `v0.1.0`; **keine GitHub-CI**; Ablauf `docs/RELEASE.md` | bestehende Vorgaben |
+
+### 1a. Versionen und Meilensteine (geklärt 2026-12-07, FEATURES §7)
+
+- **Versionsnummer** = SemVer der veröffentlichten Fassung: `0.MINOR.0` je Vorabfassung, `0.MINOR.PATCH` für reine Fehlerbehebungen. Erste öffentliche Vorabfassung: **0.1.0**.
+- **Umfang und Reihenfolge** bis 1.0.0 legen die **Meilensteine 0.2–0.9 in [`FEATURES.md`](FEATURES.md) §4** mit ihren Abnahmekriterien fest, zusammen mit den Leitentscheidungen D1–D6 (FEATURES §0.1). Ein Meilenstein ist ein Umfang, keine Versionsnummer: Eine Vorabfassung darf Teile mehrerer Meilensteine enthalten (0.1.0 enthält schon große Teile von 0.2–0.8); ihre Release-Notizen nennen die erfüllten Abnahmekriterien.
+- **1.0.0** erscheint, wenn alle Abnahmekriterien bis 0.9 auf dem Release-Build grün sind (Funktionsstopp ab 0.9, FEATURES §4 „1.0“).
+- Die Prioritätsspalte in §5 bedeutet: **1.0.0** = gehört in einen der Meilensteine 0.2–0.9, **1.1** / **1.2+** = nach 1.0 (FEATURES §4 „Post-1.0“). Wo FEATURES einen Punkt anders einordnet oder vorgezogen hat (z. B. Bedeutungssuche 0.3, mehrere Fenster, Modulimport, Socinus-Bible-Sicherung 0.6, Streitstellen-Dossiers D6), gilt FEATURES.
 
 ---
 
@@ -94,7 +101,7 @@ Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werde
 
 ## 5. Funktionsumfang
 
-Legende: **P** = Gleichstand mit Socinus Bible · **S** = neu in Studio · Priorität **1.0.0** / **1.1** / **1.2+**
+Legende: **P** = Gleichstand mit Socinus Bible · **S** = neu in Studio · Priorität **1.0.0** / **1.1** / **1.2+** (Bedeutung und Vorrang von FEATURES §4: §1a)
 
 ### 5.1 Arbeitsbereich (Logos-Prinzip)
 | Funktion | Art | Prio |
@@ -174,7 +181,7 @@ Für jede Stelle oder jeden Abschnitt auf einer Seite:
 | Markierfarben (5) und Unterstreichen an Versen und Werkabsätzen | P | 1.0.0 |
 | **Notizdokumente** (Rich-Text: Überschriften, Listen, Fett/Kursiv, Stellen als Links, eingebettete Verse) | S | 1.0.0 |
 | Notizen an Vers/Abschnitt, Schlagwörter, Notizsuche | P | 1.0.0 |
-| **Sammlungen** (Verslisten) und Studienmappen | P | 1.0.0 |
+| **Verslisten** (früher „Sammlungen“, Entscheidung D4; EN „Verse lists“, PL „Listy wersetów“) und Studienmappen | P | 1.0.0 |
 | Sicherung/Wiederherstellung, optional mit Passwort | P/S | 1.0.0 |
 | Übernahme einer Socinus-Bible-Sicherung (Notizen, Markierungen) | S | 1.1 |
 | Notizen exportieren (Markdown, DOCX, PDF) — eigene Texte frei, Werkzitate nach Ausgaberegel | S | 1.0.0 (MD/PDF), 1.1 (DOCX) |
@@ -234,14 +241,14 @@ Querverweis-Bogendiagramm über die ganze Bibel · Textstruktur-Editor (Satzglie
 
 ## 6. Phasen und Abnahme
 
-| Phase | Inhalt | Abnahme |
-|---|---|---|
-| **P0 Fundament** | Repo, Tauri-Gerüst, Rust-Kern (Schlüssel, SQLCipher, Befehle), Paketbauer, Design-Tokens, Arbeitsbereich mit Panels, Befehlspalette | `studio-pack` erzeugt verschlüsselte Pakete; Programm startet, öffnet alle Pakete, zeigt Joh 3,16; `sqlite3` öffnet kein Paket |
-| **P1 Lesen** | Leser (alle Ausgaben, Parallel, Vergleich, Interlinear), Lexikon, Querverweise, Bibliothek | Leser blättert flüssig; Strong-Tooltip; Werk mit Fußnoten und Stellen-Links |
-| **P2 Studieren** | Suche (Bibel, Werke, Strong, Morph), Wortstudium, Stellenführer | Wortstudie G26 vollständig; Stellenführer Joh 1,1 zeigt Werkstellen |
-| **P3 Erstellen** | Notizen, Markierungen, Sammlungen, Predigt-Editor, PDF-Satz, Präsentationen, Teilen-Karten | PDF der fünf Vorlagen; Folien auf zweitem Bildschirm; Karte im App-Design |
-| **P4 Schutz & Paket** | Ausgaberegel/Mengenbremse, CSP, DevTools aus, Integrität, Prüfskript, signiertes `.dmg` | Prüfskript ohne Treffer; notarisiertes `.dmg` startet auf frischem Konto |
-| **P5 1.1** | Gleichstand-Rest (§5.12), Bedeutungssuche, Module, DOCX/PPTX, Windows/Linux-Pakete | — |
+| Phase | Inhalt | Abnahme | Meilenstein (FEATURES §4) |
+|---|---|---|---|
+| **P0 Fundament** | Repo, Tauri-Gerüst, Rust-Kern (Schlüssel, SQLCipher, Befehle), Paketbauer, Design-Tokens, Arbeitsbereich mit Panels, Befehlspalette | `studio-pack` erzeugt verschlüsselte Pakete; Programm startet, öffnet alle Pakete, zeigt Joh 3,16; `sqlite3` öffnet kein Paket | 0.1.0 |
+| **P1 Lesen** | Leser (alle Ausgaben, Parallel, Vergleich, Interlinear), Lexikon, Querverweise, Bibliothek | Leser blättert flüssig; Strong-Tooltip; Werk mit Fußnoten und Stellen-Links | 0.2 |
+| **P2 Studieren** | Suche (Bibel, Werke, Strong, Morph), Wortstudium, Stellenführer | Wortstudie G26 vollständig; Stellenführer Joh 1,1 zeigt Werkstellen | 0.3 |
+| **P3 Erstellen** | Notizen, Markierungen, Verslisten, Predigt-Editor, PDF-Satz, Präsentationen, Teilen-Karten | PDF der fünf Vorlagen; Folien auf zweitem Bildschirm; Karte im App-Design | 0.4, 0.5 |
+| **P4 Schutz & Paket** | Ausgaberegel/Mengenbremse, CSP, DevTools aus, Integrität, Prüfskript, signiertes `.dmg` | Prüfskript ohne Treffer; notarisiertes `.dmg` startet auf frischem Konto | 0.7, 0.9 |
+| **P5 Gleichstand und Ausbau** | Gleichstand-Rest (§5.12), Bedeutungssuche, Module, DOCX/PPTX, Windows/Linux-Pakete | — | 0.6 (Gleichstand, gekürzt nach D1); Windows-/Linux-Pakete 0.9; Rest nach 1.0 |
 
 Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine Prüfung; Risikobereiche (Verschlüsselung, Ausgaberegel, Paketbau) bekommen eine unabhängige Sicherheitsprüfung.
 

@@ -18,7 +18,7 @@ This document turns two Logos training videos into a concrete feature list for S
 | D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4) |
 | D2 | No generative AI in 1.0 — extractive cited answers only; an optional local model is a post-1.0 idea | L15, L16, B21, principle 6 |
 | D3 | Excerpt budget per answer: **max 3 excerpts × 300 characters**, more only on click | B21, L14, 0.3 exit criteria; each further excerpt passes `guard` and counts against the read brake. Applies to on-screen answers only; exported documents follow export rule v2 (`docs/adr/0001-export-rule-v2.md`, 2026-12-07: many verbatim quotes per document, up to 40 chapters/sections, 30,000 characters and 25 % of a work per export, one citation per quote) |
-| D4 | PLAN §5.7 "Sammlungen" are renamed **"Verse lists"** (DE "Verslisten", PL "Listy wersetów") | L27, 0.5; PLAN.md must be updated accordingly |
+| D4 | PLAN §5.7 "Sammlungen" are renamed **"Verse lists"** (DE "Verslisten", PL "Listy wersetów") | L27, 0.5; PLAN.md updated (§5.7, §6). The menus say "New Verse List"; the panel title (`panel.collections`) still reads "Sammlungen" / "Collections" / "Zbiory" |
 | D5 | Performance budgets: cold start ≤ 1.5 s to a readable chapter, chapter switch ≤ 50 ms, word study ≤ 300 ms (Apple M1, median of 5) | B03, exit criteria 0.2/0.3, enforced as tests from 0.7 |
 
 Status values in §1:
@@ -270,6 +270,8 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 ## 4. Release roadmap 0.2 → 1.0
 
 Not scheduled because n/a without equivalent: L08, L10, L18, L42, L59, L71, L77, L78 (and L58 → covered by B26).
+
+Milestones are scopes with exit criteria, not version numbers (PLAN §1a): the first public preview is 0.1.0 and already covers large parts of 0.2–0.8.
 
 Rule: every milestone ships as a signed macOS build at minimum and is usable on its own. Protected text leaves Rust only through `guard` from the first milestone that exports anything. IDs refer to §1 (L) and §2 (B).
 
@@ -546,7 +548,7 @@ Ordered by value ÷ effort, with existing data first and the protection model un
 
 Resolved by the lead decisions in §0.1: version scope of parity (D1), generative AI (D2), excerpt budget (D3), naming of verse lists (D4), performance budgets (D5).
 
-- [ ] Version semantics in PLAN.md: §1 says the product version "starts at 1.0.0" and §5 uses priorities 1.0.0 / 1.1 / 1.2+, while the repo is at 0.1.0 with 0.x previews. PLAN.md should be updated to the milestones in §4 (and to D4).
+- [x] Version semantics in PLAN.md: §1 said the product version "starts at 1.0.0" and §5 uses priorities 1.0.0 / 1.1 / 1.2+, while the repo is at 0.1.0 with 0.x previews. Resolved in PLAN §1a (2026-12-07): versions are SemVer release numbers (0.MINOR.0 per preview, first public preview 0.1.0); the milestones 0.2–0.9 of §4 are scopes with exit criteria, not version numbers, so one preview may cover several of them and its release notes name the exit criteria met; 1.0.0 follows when all exit criteria up to 0.9 are green. PLAN priority "1.0.0" = one of the milestones 0.2–0.9, "1.1/1.2+" = post-1.0; where §4 places an item differently, §4 wins. D4 applied to PLAN §5.7 and §6.
 - [x] D6: light dispute support in 0.3 (links to the 63 dispute dossiers in the context rail for every disputed verse); full B09/B15 in 1.1. Shipped early (2026-12-07): full dossier pages (both readings with typed arguments, key terms, work passages through the guard), reader badges, `socinusstudio://dossier/<id>` links — see `docs/adr/0002-dispute-dossiers.md`; dispute maps per doctrine (B09 proper) and B15 still 1.1.
 - [ ] Hand-made data tables (era, genre, book dates, Psalm authors): who authors them, from which public-domain source, in which languages?
 - [x] Persons & history: are persons/places linked to verses? No — the mobile data (`apps/mobile/src/history`, 9 authors, 31 events, 14 places) links persons to works and places, not to verses, and has no biblical persons. L54 stays open until such data exists; the 0.6 person pages, timeline and map ship without it.
