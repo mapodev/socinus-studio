@@ -30,6 +30,7 @@ import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { startQuickBridge } from '../quick/bridge';
 import { startDeepLinks } from './deeplinks';
 import './texts';
 import './readerOptions.css';
@@ -101,6 +102,8 @@ export function App() {
     window.addEventListener('keydown', onKey);
     const disconnect = connectNativeMenu();
     const stopHistory = startHistoryRecorder();
+    // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
+    const stopQuick = startQuickBridge();
     // Settings and link groups shared with the other windows; the window list for the menus.
     const stopWindows = startWindowSync();
     // socinusstudio:// links and opened study packs (N45, N53).
@@ -112,6 +115,7 @@ export function App() {
       window.removeEventListener('beforeunload', flushLayout);
       disconnect();
       stopHistory();
+      stopQuick();
       stopWindows();
       stopLinks();
     };

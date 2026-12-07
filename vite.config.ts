@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
       input: {
         main: 'index.html',
         present: 'present.html',
+        // Third entry: the quick-lookup popup (FEATURES N44).
+        quick: 'quick.html',
       },
     },
   },

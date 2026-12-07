@@ -14,6 +14,7 @@ import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
+import { QuickSettingsSection } from '../quick/QuickSettings';
 import { CiteSettings } from './cite/CiteSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { sortEditions } from '../ipc/api';
@@ -247,6 +248,7 @@ function General({ versions }: { versions: VersionInfo[] }) {
       <Row label={t('settings.hints')}>
         <button type="button" className="set-button" onClick={() => s.setHintsDismissed(false)} disabled={!s.hintsDismissed}>{t('action.hints')}</button>
       </Row>
+      <QuickSettingsSection />
     </>
   );
 }

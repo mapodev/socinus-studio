@@ -1,0 +1,46 @@
+/**
+ * Entry of the quick-lookup popup window (`quick.html`, label `quick`). Shares the settings of the
+ * workspace windows through local storage (read only): theme, UI language and default Bible are
+ * re-read each time the popup is shown.
+ */
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../theme/fonts.css';
+import '../styles.css';
+import './quick.css';
+import './texts';
+import { useSettings } from '../app/store';
+import { applyTheme, resolveScheme } from '../theme/theme';
+import { inTauri, listenHere, QUICK_SHOWN } from '../ipc/api';
+import { QuickPopup } from './QuickPopup';
+
+const dark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function syncAppearance(): void {
+  const s = useSettings.getState();
+  applyTheme(resolveScheme(s.themeMode, dark.matches));
+  document.documentElement.lang = s.uiLang;
+}
+
+syncAppearance();
+useSettings.subscribe(syncAppearance);
+dark.addEventListener('change', syncAppearance);
+// Another window changed the settings (same origin, shared storage).
+window.addEventListener('storage', (e) => {
+  if (e.key === 'sozzini.settings') void useSettings.persist.rehydrate();
+});
+
+if (inTauri()) {
+  void listenHere<string | null>(QUICK_SHOWN, (e) => {
+    void Promise.resolve(useSettings.persist.rehydrate()).then(() => {
+      syncAppearance();
+      window.dispatchEvent(new CustomEvent('quick:reset', { detail: e.payload ?? '' }));
+    });
+  });
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QuickPopup />
+  </StrictMode>,
+);

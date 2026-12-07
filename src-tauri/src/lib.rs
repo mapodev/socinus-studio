@@ -12,6 +12,7 @@ pub mod menu;
 pub mod modules;
 pub mod user;
 pub mod pdf;
+pub mod quick;
 pub mod windows;
 
 use std::sync::Arc;
@@ -43,7 +44,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
     // Linux show the in-app menu bar of the same model in their undecorated windows.
     #[cfg(target_os = "macos")]
@@ -52,6 +55,8 @@ pub fn run() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             // Works without any window, too.
             "new-window" | "window-new" if windows::menu_target(app).is_none() => windows::reopen(app),
+            // The tray item handles its own menu (`quick::tray`).
+            id if quick::tray::is_tray_id(id) => {}
             id => menu::forward(app, id),
         });
     builder
@@ -63,6 +68,7 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
+            app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             deeplink::install(app);
             match app.path().app_data_dir() {
                 Ok(dir) => {
@@ -95,6 +101,8 @@ pub fn run() {
             commands::perf::mark("content-ready");
             // The windows of the last session (bounds of the main window, the other windows).
             windows::restore(app.handle());
+            // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
+            quick::init(app.handle());
             commands::perf::mark("setup-done");
             // Fallback: never leave the window hidden, even if the page load event is missed.
             let handle = app.handle().clone();

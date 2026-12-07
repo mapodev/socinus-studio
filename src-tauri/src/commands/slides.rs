@@ -36,6 +36,15 @@ fn present_owner() -> &'static Mutex<String> {
     OWNER.get_or_init(|| Mutex::new(crate::windows::MAIN_LABEL.to_string()))
 }
 
+/// Event to the presenting window: a presenter key (also sent by the tray item, `crate::quick::tray`).
+pub const PRESENT_KEY_EVENT: &str = "slides:present-key";
+
+/// The workspace window that runs the open presentation, if one is open.
+pub fn presentation_owner<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.get_webview_window(PRESENT_LABEL)?;
+    Some(present_owner().lock().clone())
+}
+
 /// Höchstens so viele Folien je Satz und so groß darf eine gespeicherte Datei werden.
 const MAX_SLIDES: usize = 500;
 const MAX_DECK_BYTES: usize = 4 * 1024 * 1024;
@@ -530,6 +539,7 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
         existing.set_size(*target.size()).map_err(tauri_err)?;
         existing.set_simple_fullscreen(true).map_err(tauri_err)?;
         existing.set_focus().map_err(tauri_err)?;
+        crate::quick::tray::refresh(&app);
         return Ok(index);
     }
 
@@ -548,8 +558,10 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
         if matches!(event, WindowEvent::Destroyed) {
             let owner = present_owner().lock().clone();
             let _ = handle.emit_to(owner.as_str(), "slides:present-closed", ());
+            crate::quick::tray::refresh(&handle);
         }
     });
+    crate::quick::tray::refresh(&app);
     Ok(index)
 }
 

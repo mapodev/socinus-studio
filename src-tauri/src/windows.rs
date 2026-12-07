@@ -312,6 +312,7 @@ fn monitor_rects<R: Runtime>(app: &AppHandle<R>) -> Vec<Rect> {
 pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Option<Bounds>, panels: Vec<Value>) -> tauri::Result<String> {
     let state = app.state::<Windows>();
     let label = label.filter(|l| is_workspace_label(l) && app.get_webview_window(l).is_none()).unwrap_or_else(|| state.new_label());
+    crate::quick::on_workspace_opened(app);
     let mut config = app
         .config()
         .app
@@ -486,8 +487,12 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             state.flush();
             let _ = app.emit(CHANGED_EVENT, ());
-            // Windows and Linux quit with their last window, even if a presentation is still open.
-            if !others && !cfg!(target_os = "macos") {
+            if !others {
+                crate::quick::on_last_workspace_closed(app);
+            }
+            // Windows and Linux quit with their last window, even if a presentation is still open,
+            // unless the user keeps the app running in the tray.
+            if !others && !cfg!(target_os = "macos") && !crate::quick::keeps_running(app) {
                 state.quitting.store(true, Ordering::SeqCst);
                 app.exit(0);
             }
@@ -500,7 +505,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 /// Returns false when the app should keep running (macOS without windows, like a browser).
 pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
     let state = app.state::<Windows>();
-    if code.is_none() && cfg!(target_os = "macos") && !state.quitting.load(Ordering::SeqCst) {
+    if code.is_none() && (cfg!(target_os = "macos") || crate::quick::keeps_running(app)) && !state.quitting.load(Ordering::SeqCst) {
         return false;
     }
     state.quitting.store(true, Ordering::SeqCst);

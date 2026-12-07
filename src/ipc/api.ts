@@ -1172,6 +1172,8 @@ export { semanticApi } from './semantic';
 export { markStartup } from './perf';
 export { windowsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel } from './windows';
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget } from './windows';
+export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
+export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
 export { linksApi, packApi, DEEPLINK_OPEN } from './links';
 export type { Incoming, PackApplied, PackCatalog, PackChoice, PackEntry, PackPreview, PackSection, PackSelection, PackStatus } from './links';
 export { citeApi } from './cite';
