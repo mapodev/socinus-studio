@@ -1,6 +1,6 @@
 # Socinus Studio — Feature analysis against Logos and release roadmap
 
-**Status:** draft 2, 2026-12-07 (video A tail added; lead decisions applied, see §0.1) · **Applies to:** 0.x previews → 1.0.0 · **Companion to:** [`PLAN.md`](PLAN.md) (German; § references below point there)
+**Status:** draft 3, 2026-12-07 (video A tail added; lead decisions applied, see §0.1; round-2 feature ideas in §6) · **Applies to:** 0.x previews → 1.0.0 · **Companion to:** [`PLAN.md`](PLAN.md) (German; § references below point there)
 
 This document turns two Logos training videos into a concrete feature list for Socinus Studio. It records what Logos shows, what users struggle with, how each item maps to our plan and our data, where we can do better than Logos, and which preview release delivers what.
 
@@ -109,7 +109,7 @@ Our data, for reference: Bible texts LUT1912, KJV, BSB, ELB1905, PLBG, RNT1630 (
 | L51 | Commentary links open at the right page | Jump into the commentary at the passage | A L404–406 | — | in plan (§5.4) | Click excerpt → work opens at the block |
 | L52 | Blue links: hover definition, click Factbook | 1–2 line definition on hover; full entry on click | A L412–424, L438–440 (end) | A L416–419: forgetting OT names | new — add | Hover cards for persons, places, glossary terms, Strong numbers, verse refs; click → entity page |
 | L53 | Entity page contents | Dictionaries, media, maps, Greek/Hebrew name with audio pronunciation, events, timeline, journals | A L420–425 (end) | — | n/a in part — no dictionaries, journals, media, audio | Person page: biography, portrait, timeline, works, verses; original-language name with transliteration |
-| L54 | People, places, things in a passage | Entities found in the passage | A L410–413 | — | n/a unless persons/places are verse-tagged (validate, §3 and §6) | "People in this passage" if the data has verse links |
+| L54 | People, places, things in a passage | Entities found in the passage | A L410–413 | — | n/a unless persons/places are verse-tagged (validate, §3 and §7) | "People in this passage" if the data has verse links |
 | L55 | Biblical events | Main storyline events of the passage | A L436–438 | — | n/a — no event dataset | Section headings as event proxy |
 | L56 | Outline / place in the narrative | Where the passage sits (e.g. "divided kingdom") | A L438–441 | — | new — add (light) | Outline from headings + era from a small hand-made table (66 books) |
 | L57 | Key cross references ("mentions") | Jonah 1:9 → Gen 1 | A L441–443 | — | in plan (§5.2/§5.4 TSK) | — |
@@ -360,7 +360,186 @@ Distilled from the pain points in §1:
 
 ---
 
-## 6. Open questions
+## 6. New feature ideas (round 2)
+
+**Status:** idea pool, 2026-12-07. Not scheduled until the lead accepts an item; the milestone column is a proposal. **Scope:** ideas that are independent of presentations and are **not** already in §1–§4. Also excluded is anything currently in progress: 27 public-domain Bibles in 13 languages, DE/PL lexicon completion, module import (MyBible/Zefania/e-Sword/theWord/OSIS/USFM/SWORD/EPUB/PDF), presentation PDFs with themes, semantic search + cited answers, entity pages + visual explorers, highlights/study builder/sermon editor, backup import/reading plans/topic paths/persons, theme switch/reference parsing.
+
+Conventions:
+- **ID** `N01…N60`. **Size** as in §2: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks.
+- **Data:** `exists` = present in the content packs (`bible.szdb`, `library.szdb`, `lxx_*.szdb`, `semantic.szdb`, `studio.szdb`) or in Socinus Bible sources that can be ported (`socinus-bible/apps/mobile/src/…`); `partial` = some of it exists; `missing` = must be authored or sourced.
+- **Milestone:** 0.3–0.9 per §4; `1.1` / `1.2` = first releases after 1.0; `post-1.0` = not before 1.2.
+- **Guardrails applied to every item:**
+  - No generative AI (D2); everything below is deterministic or extractive.
+  - Excerpts follow D3; "verse lists" naming follows D4; budgets follow D5; full dispute dossiers arrive in 1.1 (D6), so items built on dossiers sit at 1.1 or later.
+  - **Automation surfaces return free texts only.** These are the CLI, system services, launcher plugins and the local presenter server. Protected text (RNT 1630, `library.szdb`, `studio.szdb`) leaves only through `guard` and counts against the read/export brake.
+  - Anything that writes user files or packs stores work quotes **as references** (work, block, character range), never as text (PLAN §9).
+  - Items that open or connect to a local port (N23 server, N33 Zotero connector) need an explicit exception to the network allow-list (PLAN §4.3 layer 4).
+
+Data facts checked for this round (2026-12-07):
+- **Socinus Bible app data** (TS/JSON in DE/EN/PL, not yet in Studio packs):
+  - 63 dispute dossiers (`dossiers/plan.ts`, 8 groups). Each has two readings, 2–6 typed arguments (`grammar`/`context`/`parallel`/`text`), key terms with Strong numbers and compare refs.
+  - 9 persons, 14 places and 31 timeline events (`history/`).
+  - 6 topic paths (`themePaths/data/paths.json`).
+  - A catalogue of 18 audiobooks (`audiobooks/catalog.json`).
+  - A Leitner scheduler (`memorize/leitner.ts`).
+  - The deep-link scheme `socinusbible://` (`app.json`).
+- **`bible.db`:**
+  - `src_word` has `surface`, `strong`, `morph`, `gloss_en` and **`text_witness`**. The witness codes come from STEPBible TAGNT/TAHOT (e.g. `N`, `K`, `O`, `L`), CC BY 4.0.
+  - `strong` has `translit`, `pronunciation`, `gloss_de` and `stats_json`.
+  - Other tables: `word_suggestion` (alignment candidates with `confidence_pm`), `verse_map`, `red_letter`.
+- **`library.db`:**
+  - `work` has `author`, `year_orig`, `edition`, `asin` and `source_commit`.
+  - `block.type` includes `randnote`, `argumentum` and `sprecher`.
+  - Other tables: `glossary`, `footnote`, `version_intro` (`vorwort`/`titelblatt`/`vorrede`/`zeichenerklaerung`), `ref`/`ref_verse` (work → verse index, DE/EN only, PLAN §9).
+- **Not in any pack:** Latin originals, facsimile page mapping, catechism Q&A markup, print places of works, archaic-word glossaries and hymn texts.
+
+### 6.1 Socinian/Unitarian study and apologetics
+
+| ID | Feature | User value | Beats Logos/Accordance/e-Sword/Olive Tree because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N01 | **Objection trainer** | Drill answers to the classic Trinitarian arguments: Studio shows the received reading's argument for a dossier verse, you recall the Socinian answer (and the reverse), scheduled by spaced repetition | No competitor has apologetics content from a Unitarian perspective, let alone a trainer for it | exists: 63 dossiers with typed arguments (port from mobile); Leitner logic exists | M | Dossier texts are Marcin's own short formulations (already quote-free by test in the app) | 1.1 |
+| N02 | **Rebuttal builder** | Paste an opponent's verse list (tract, debate slide, e-mail). Studio returns one structured response document: per verse the dossier, key original-language terms, Socinian work passages (D3-limited) and rendering differences. Dossier badges also mark disputed verses inside your own notes and sermons | Turns hours of lookup into minutes; competitors only offer generic passage guides | exists: reference parser, dossiers, `ref`/`ref_verse`, lexicon | M | Work excerpts via `guard`; document stores references only | 1.1 |
+| N03 | **Construction finder** | Preset, explainable grammar queries over the Greek NT: article–noun–καί–noun (Granville Sharp: Tit 2:13, 2 Pet 1:1), anarthrous predicate nominative (Colwell: John 1:1c), θεός with/without article with its referent list. Each preset shows its rule and links to dossiers | Logos needs licensed syntax databases and shows no rule; ours is transparent and rerunnable | exists: `src_word.surface/strong/morph`. Case/number agreement comes from the morphology decomposition planned for `studio.szdb` (PLAN §9) | M | Rule-based queries yield false positives; show the rule and let users exclude hits | 1.1 |
+| N04 | **Rendering spectrum for Christological loci** | For ~40 curated loci (προσκυνέω, punctuation of Rom 9:5, John 1:18, Heb 1:8, Phil 2:6 ἁρπαγμός …) see how every installed Bible renders the key term, grouped into clusters ("worship" / "bow down") | Makes translation bias visible across 27 Bibles at once; nobody offers this as a view | partial: `strong_rendering` + `word_align` for aligned editions (LUT1912, KJV, BSB, ELB1905, PLBG); the new 27 Bibles without alignment show verse text only. Locus list missing (~40 rows, Marcin) | M | Wording must stay descriptive, not polemical | 1.1 |
+| N05 | **Voices table** | One verse, one row per Socinian author (Sozzini, Crell, Schlichting, Racovian Catechism …) with the year and one short excerpt each, so you can see how the reading developed | Competitors have no Socinian corpus; B10 lists citing works, while this compares authors | exists: `ref`/`ref_verse` + `work.author`/`year_orig` (DE/EN) | S | Each excerpt counts against D3 and the read brake; more only on click | 1.1 |
+| N06 | **Pocket dispute cards** | Print A6 cards (4 per A4) per dossier verse: verse, key Greek/Hebrew word, three arguments, two compare refs. For debates, street evangelism and classes | No competitor prints apologetics cards | exists after the dossier port | S | Card text = dossier text (own, short) | 1.1 |
+| N07 | **Socinian introductions offline** | Marcin's topic pages from socinianism.com / sozinianismus.de / socynianizm.pl (Trinity, atonement, church, original sin, predestination) as offline entity pages with live verse and work links | A newcomer gets a coherent Unitarian introduction inside the study tool, not on a separate website | partial: pages exist on the websites (own text, partly in 3 languages); needs an import step + review | M | Treat like library content (`guard`); keep in sync with the websites per release | 1.1 |
+| N08 | **Socinian bibliography** | Catalogue of all known antitrinitarian works, including untranslated ones. Each entry shows status (in Studio / print / audiobook / untranslated), original title, year and printer, and links to public scans on socinianism.com | Becomes the reference bibliography of the movement; competitors have nothing comparable | partial: `work` for translated works; BFP work list in Marcin's books repo; Christoph Sand, *Bibliotheca Anti-Trinitariorum* (1684, public domain) needs transcription | M | Metadata only; scan links point to Marcin's own server | 1.1 |
+| N09 | **Racovian Catechism editions explorer** | Phase 1: timeline + table of editions (1605 PL, 1608 DE, 1609 LA, 1652 EN, 1665/1680 LA, 1818 Rees EN …). Phase 2: question concordance across editions (numbering differs) | Unique scholarly tool on the movement's central text | Phase 1 missing (small curated table). Phase 2 missing: catechism Q&A markup (pipeline, PLAN §9) + historical numbering table | S (1) / L (2) | Historical claims need sources (as `docs/abnahmen` do in the app) | 1.1 / post-1.0 |
+| N10 | **Works on the history map** | Extend the persons/timeline/map (0.6) with the works: where and when each was written or printed (Raków press, Amsterdam BFP). A year slider shows the movement spreading | Connects history with readable sources, one click from map to text | partial: 9 persons, 14 places, 31 events (mobile); `work.year_orig`, `edition`; print place per work missing | M | Map geometry already in the app (`mapGeometry.ts`); no online tiles | 1.1 |
+
+### 6.2 Original languages and textual criticism
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N11 | **Witness view (TR vs. critical text)** | Words marked by witness (only in TR/KJV, only in NA, other); a list of all differing verses. Christologically relevant variants (1 Tim 3:16 θεός/ὅς, Acts 20:28, 1 John 5:7–8, John 1:18) are flagged with dossier links | Logos/Accordance sell apparatus modules separately; ours ships free from open data and is tied to the disputes | exists: `src_word.text_witness` (STEPBible TAGNT/TAHOT) | M | CC BY 4.0, so attribution is required on screen and in exports; it is a witness summary, not a full apparatus (say so) | 1.1 |
+| N12 | **Reader's edition** | Read Greek/Hebrew with glosses for every word below a chosen frequency (e.g. < 30× in NT) in the margin or footer; print as PDF | Like the UBS Reader's GNT but adjustable and in DE/EN/PL | exists: `src_word`, `strong.stats_json`, `gloss_en`/`gloss_de` (PL being completed) | S–M | Glosses are own work, so the PDF goes through `guard` like other exports | 0.4 |
+| N13 | **Vocabulary & parsing trainer** | Learn words by frequency or "for the passage I read next"; parsing drills from forms that actually occur | Tied to your own reading and Socinian loci instead of a fixed textbook list | exists: `src_word`, `morph`, `strong`; Leitner logic exists | M | — | 1.1 |
+| N14 | **Paradigm explorer** | For a lemma, a table of all attested forms by tense/mood/voice or case/number with counts; click → verses | Shows real usage instead of textbook paradigms; e-Sword/Olive Tree lack it | exists: `src_word.surface` + `morph` | S | — | 1.1 |
+| N15 | **Original-script input & display** | Type `agape`, `elohim`, Beta Code or SBL transliteration to get Greek/Hebrew; on-screen keyboard; accent- and vowel-insensitive matching; toggles for niqqud/cantillation and a transliteration line | No keyboard layouts to install; works in the one box | exists: `strong.translit`, `src_word.surface` | S | — | 0.3 |
+| N16 | **Collocations & statistics export** | Which lemmas co-occur with X (verse or window), ranked; any count table (frequency per book, renderings) exported as CSV and charts as SVG | Scholars get data for papers without scripting | exists: `src_word`, studio aggregates | M | Export carries counts only, never text | 1.1 |
+| N17 | **Versification inspector** | For any verse, its numbering in every edition incl. LXX/Vulgate psalm numbering, and how 16th–17th-century works cite it | Essential when translating historic works that cite the Vulgate; competitors hide the mapping | partial: `verse_map` and LXX numbering exist; Vulgate table missing (small, public domain) | S | — | 1.1 |
+| N18 | **Morphology colouring** | Colour the Greek/Hebrew text by tense, mood or case (user presets); legend in plain language | Logos "Visual Filters" need setup; ours are one toggle with presets | exists: `morph` (+ decomposition, PLAN §9) | S–M | Colour-independent styles for accessibility (N56) | 1.1 |
+| N19 | **Alignment review & corrections** | Show alignment confidence per word. Users correct a link locally ("my alignment") and can send a corrections file (indices + Strong numbers, no text) to the publisher | Turns readers into proofreaders of the alignment pipeline; no competitor accepts corrections | exists: `word_align`, `word_suggestion.confidence_pm` | M | Corrections file must not contain verse text of protected editions | 1.1 |
+
+### 6.3 Preachers and teachers
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N20 | **Preaching log** | Record where and when each sermon/study was held; warn when re-preaching to the same congregation; heat map of passages covered over the years | Logos' sermon manager has no coverage view; e-Sword/Olive Tree have none | new `user.db` tables | S | — | 0.5 |
+| N21 | **Series planner** | Plan a series over dates (e.g. Romans in 12 weeks, split by headings and length); generates sermon/study skeletons and an `.ics` calendar | Planning and preparing in one tool | exists: `verse_heading` | M | — | 1.1 |
+| N22 | **Manuscript / teleprompter view** | Large scrolling manuscript with timer, pacing (words per minute), section times and a mirrored mode for prompter glass | Competitors stop at the document; this is for the pulpit and the livestream | none | S | — | 0.5 |
+| N23 | **Local presenter server: phone remote + stream overlay** | Pair a phone/tablet by QR on the LAN to advance slides, see notes/timer and send live verses. The same server offers a transparent lower-third URL for OBS/vMix in the share-card design, for Marcin's YouTube livestreams | Proclaim/ProPresenter-level control without another product or subscription | none | M | Opens a local port. Needs: off by default, pairing token, LAN only, serves only the current slide, protected text counted by `guard`, allow-list exception | 1.1 |
+| N24 | **Class pack round-trip** | The teacher sends a study pack with questions; participants answer in their own Studio and send it back; packs merge into a class overview | Group teaching without accounts or cloud | needs N53 format | M | Answers may contain personal data; stay in files the users control | 1.1 |
+| N25 | **Quiz & cloze generator** | Deterministic quizzes from a passage: cloze (rare key words), "which book?", "order the verses", "who speaks?" (red letters only); projector mode with reveal | No generative AI needed (D2); works offline in class | exists: verse text, `verse_heading`, `red_letter` | M | — | 1.1 |
+| N26 | **Booklet printing** | Handouts and studies as A5 folded booklets from A4/Letter (imposition, saddle stitch), plus a large-print variant | Churches print booklets; competitors print single sheets only | none (PDF pipeline) | S–M | — | 0.4 |
+| N27 | **Hymns & liturgy (public domain)** | Public-domain hymn texts, including historic Polish Brethren and Unitarian hymnody, as live-mode slides | Socinian churches get their own repertoire in the same tool | missing: a curated public-domain corpus (Marcin decides) | M | Check public-domain status per text and translation | post-1.0 |
+| N28 | **Family mode** | Simplified UI (one reader, large type, no panels), headings as story navigation, simple quizzes, OS read-aloud when available | A calm mode for families and beginners; competitors are built for professionals (A-tail L209–213) | partial: headings exist; no children's Bible text (do not promise one) | M | — | post-1.0 |
+
+### 6.4 Translators, publishers and scholars (research and citation)
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N29 | **Reference auditor** | Drop your own manuscript (DOCX/ODT/MD/TeX/TXT/PDF) and get every Bible reference found. Covers DE/EN/PL forms and the Latin forms of 16th–17th-century works (`Ioan. 1. v. 1`, `Rom. IX, 5`, `Psal. 110`). Flags non-existent verses, inconsistent formats and versification mismatches; exports a corrected list | Publisher-grade check that no Bible program has; mirrors Marcin's pipeline step (`refs-doubt.*.tsv`) | partial: reference parser, `verse_map`; Latin abbreviation table missing (small) | M | File is read locally, nothing uploaded | 1.1 |
+| N30 | **Scripture index generator** | From the same scan (TeX/DOCX/PDF with pages), build an "Index of Scripture references" sorted canonically with page numbers, as LaTeX (`imakeidx`), DOCX or Typst | Saves days per book for KDP editions | as N29 | M | — | 1.1 |
+| N31 | **Quotation checker** | Compare Bible quotations in a manuscript with a chosen edition (LUT1912, KJV …) and highlight word-level deviations | Catches transcription errors before print | exists: free edition texts | M | Free editions only; never diff against RNT or works | 1.1 |
+| N32 | **Footnote-ready copy** | Copy a verse, work quote or lexicon entry as a Word footnote (RTF/HTML clipboard), LaTeX `\footnote{}` or biblatex `\cite[]{key}`, or Markdown `[^n]`, in the chosen citation style (§5.11) | One step from study to manuscript; competitors copy plain text with a trailing reference | exists: `work` metadata, `version` | S | Protected text via `guard` | 0.4 |
+| N33 | **Zotero / BibTeX / CSL-JSON / RIS** | Bibliographic records for works and editions; push to a running Zotero through its local connector | Works with the scholar's existing manager; metadata only | exists: `work.author/title/year_orig/edition`, `version` | S–M | Never exports text; localhost-only allow-list exception | 0.4 |
+| N34 | **Stable citations & revision notes** | Each work block gets a durable anchor (work slug + section slug + block ordinal + content revision from `work.source_commit`); "what changed in this work since your last update" | Scholars can cite a digital edition precisely and reproducibly | partial: `source_commit` and slugs exist; per-release block diff missing (pipeline) | M | — | 1.1 |
+| N35 | **Errata report** | Select a passage in a work → a prefilled correction report (work, block, revision, ≤ 200 characters of context, proposed fix) as an e-mail or file the publisher imports | Readers become proofreaders of Marcin's translations; unknown in competitors | exists: `work.source_commit`, block ids | S | Sent only by the user; context limited by `guard` | 0.5 |
+| N36 | **Glossary concordance** | Search across all work glossaries: one term, its renderings across works and languages | Keeps terminology consistent across translations; useful to scholars of Socinian vocabulary | exists: `glossary` | S | Glossaries are protected, so short entries only, read brake applies | 1.1 |
+| N37 | **Translation coverage radar** | For dossier verses and the most-cited verses: which languages already have a translated work discussing them, and where the gaps are | Shows which untranslated work to translate next (publisher planning) | partial: `ref` DE/EN only; dossiers after the port | S | — | 1.1 |
+| N38 | **Facsimile beside translation** | Open the original printed page (BFP 1656, first editions) next to the translated section | Primary-source verification in one click | partial: scans exist (socinianism.com sources, per-work BFP PDFs in the books repo); section↔page mapping missing | L | Scan licence per provider (e.g. BSB terms) to verify; large, so optional download | post-1.0 |
+| N39 | **Research log** | Automatic local trail of a session (passages, searches, word studies, quotes as references), editable into a notebook and exported as Markdown with citations | Reproducible research; nothing like it in Bible software | `user.db` | M | Privacy: on by user choice, one-click wipe (N59) | 1.1 |
+
+### 6.5 Ordinary readers
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N40 | **Focus reading mode** | Full-screen single column with continuous scroll across chapters, a book-like typographic page and all chrome hidden | Logos is cluttered by design; this reads like a book | exists | S | — | 0.8 |
+| N41 | **Archaic word helper** | Hover explanations for archaic words in LUT1912, KJV, ELB1905 and PLBG ("Odem", "Weib", "anon", "letteth") | Makes public-domain Bibles readable for today's readers | missing: EN from Eastwood & Wright, *The Bible Word-Book* (1866, public domain); DE/PL to compile (~1,000 entries) | M | Sources and review needed per language | 1.1 |
+| N42 | **Phone handoff & round trip** | QR/link opens the current passage, work or dossier in Socinus Bible (`socinusbible://`) or on the website verse page. Notes and highlights can also be exported back into a Socinus Bible backup file (the reverse of the 0.6 import) | Desktop ↔ phone continuity without an account | partial: app scheme exists; route mapping and backup writer needed | M | Backup format versioning with the app | 0.6 |
+| N43 | **Where to get this work** | Unobtrusive links in a work's info pane: print edition (from `work.asin`), audiobook (Payhip), website page | Readers find the print and audio editions; supports the publisher | exists: `work.asin`, audiobook catalogue (18), website links | S | Must respect B08 / principle 2: no prices in search, no locked content, never in results lists | 0.6 |
+
+### 6.6 Desktop-native integration
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N44 | **Quick-lookup popup + tray** | A global hotkey (e.g. ⌥Space) from any app opens a mini palette: reference or Strong number → preview; Enter copies with citation, ⌘Enter opens Studio. The menu-bar/tray item offers verse of the day, recent passages, quick lookup, presentation controls and reading-plan status | Bible lookup while writing in Word, Mail or LaTeX, without switching apps | exists | M | Copy: free texts directly, protected via `guard`; budget: popup ≤ 150 ms | 0.7 |
+| N45 | **URL scheme & deep links** | `socinusstudio://ref/John.3.16`, `…/word/G26`, `…/work/<slug>#<anchor>`, `…/dossier/<id>`; "Copy link" everywhere; links work from Obsidian, mail and PDFs | Foundation for packs, logs and notes in other tools; Logos links require its web account | exists | S | Links carry references only | 0.5 |
+| N46 | **System text services** | Select "Joh 3,16" in any app → look up, or insert the verse text (macOS Services, Windows context menu, Linux portal) | Native OS integration none of the competitors offers across all three OSs | exists | M | Free editions only | 1.1 |
+| N47 | **Launchers & CLI** | Raycast/Alfred/PowerToys Run/KRunner plugins and macOS Shortcuts actions, all backed by a small CLI (`socinus ref "Joh 3,16" --edition KJV`) | Power users and Marcin's own publishing scripts | exists | M | **Free texts only**; the CLI must not become an extraction path (PLAN §9) | 1.1 |
+| N48 | **Drag and drop in and out** | Drag verses or a verse list out as formatted text with citation or as an `.sstudy` file; drop a manuscript in (→ N29) or a pack/backup (→ import) | Direct manipulation (principle 4) across apps | exists | S–M | Protected text via `guard` | 0.5 |
+| N49 | **Per-display layouts** | Remember the window/panel arrangement per monitor configuration (laptop alone vs. three monitors) and restore it automatically; move a panel to another screen | Multi-monitor work without rearranging every time | needs multi-window (PLAN §5.1, 1.1) | M | — | 1.1 |
+
+### 6.7 Audio
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N50 | **Neural offline voices (optional download)** | Small offline voices for DE/EN/PL (Piper class, ~60 MB per voice) instead of robotic OS voices, especially on Windows/Linux | Natural read-aloud without the cloud | missing: voice selection | M | Only commercially usable voice licences (e.g. Thorsten DE, CC0). **Not** Fish or OmniVoice (non-commercial weights). Reading works aloud counts against the read brake; no audio export of protected works. Read aloud itself is post-1.0 (D1) | post-1.0 |
+| N51 | **Audiobook bridge** | From a work section → "listen" opens the user's purchased M4B at the matching chapter | Uses the audiobooks Marcin already sells; chapter-level, so far simpler than sentence sync (B38) | partial: M4B chapters exist; chapter↔section table missing (small per book) | M | Files stay the user's; no bundling of paid audio | post-1.0 |
+| N52 | **Public-domain audio Bibles** | LibriVox-type recordings (KJV, others where available) with chapter playback and verse follow | Free audio Bible offline | missing: recordings + offline forced alignment in the pipeline | L | Check public-domain status per recording (LibriVox: public domain in the US) | post-1.0 |
+
+### 6.8 Collaboration without cloud lock-in
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N53 | **Study pack (`.sstudy`)** | One file with notes, verse lists, highlights, sermons and slide settings. Work quotes are stored as references, so the recipient's Studio resolves them through `guard` and no protected text travels. Import shows a preview and merges. A **shared-folder mode** (Syncthing/Nextcloud/Dropbox) keeps one pack per author and shows conflicts side by side | Sharing studies without an account, server or vendor; Logos sharing needs Faithlife accounts | `user.db` | M | Version the format; signatures optional | 0.5 |
+| N54 | **Markdown vault mirror** | Notes mirrored two-way as plain Markdown files with `socinusstudio://` links into a folder the user owns (Obsidian, Git, backups) | Notes outlive the program; B35 is only a one-time export | `user.db` | M | Quotes stay references, not text | 1.1 |
+
+### 6.9 Accessibility, offline, privacy, performance
+
+| ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
+|---|---|---|---|---|---|---|---|
+| N55 | **Legibility kit** | Font options Atkinson Hyperlegible / OpenDyslexic (OFL), line spacing, maximum line length, reading ruler / line focus | Low-vision and dyslexic readers are served out of the box | none | S | Fonts OFL | 0.8 |
+| N56 | **Colour-independent highlights** | Patterns and underline styles in addition to colour; a colour-blind-safe palette; highlight names read by screen readers | Highlights stay usable for colour-blind users | none | S | Keep the app palette (PLAN §2) as default | 0.8 |
+| N57 | **Accessible original languages** | Greek/Hebrew words get transliteration + gloss as accessible names; verse numbers announced; morphology spoken in plain language (B25) | Screen-reader users can do word study; competitors read Greek as garbage or skip it | exists: `translit`, glosses, morphology text | S | — | 0.8 |
+| N58 | **Portable, managed and offline deployment** | Run from a USB stick (Windows/Linux) with user data alongside; content update as an offline file (for regions with poor or censored internet); an organisation config file presets layouts, editions and projector settings for church/class PCs; a low-spec mode for old laptops and ARM projector boxes | Works where internet and admin rights are scarce | none | S–M | Offline update file is signed like the updater | 0.9 |
+| N59 | **Privacy vault** | `user.db` encrypted with a passphrase (SQLCipher user key, Argon2id), auto-lock after idle, history-free session, one-click wipe of history and logs | Protects notes on shared computers and in hostile environments; competitors sync notes to their cloud | none | M | A lost passphrase means lost notes; explain clearly, offer a backup | 1.1 |
+| N60 | **Diagnostics & self-benchmark** | Local page that measures the D5 budgets on this machine, shows content integrity and exports a report the user may send | Support without telemetry; honest performance claims | none | S | No automatic sending (B34) | 0.7 |
+
+**Count:** 60 items. Proposed for 0.x milestones (20): N12, N15, N20, N22, N26, N32, N33, N35, N40, N42, N43, N44, N45, N48, N53, N55, N56, N57, N58, N60. The others are 1.1 or later.
+
+### 6.10 New data dependencies from round 2
+
+| Feature(s) | Needs | Status / owner |
+|---|---|---|
+| N01, N02, N05, N06, N37 | Dossiers in a Studio pack (port from `socinus-bible/apps/mobile/src/dossiers`) | exists in TS; pack step needed (same as D6 full support) |
+| N03, N18 | Morphology decomposition in `studio.szdb` | planned (PLAN §9) |
+| N04 | Christological locus list (~40 rows, key Strong number per locus) | missing; Marcin |
+| N07 | Website topic pages as structured content | exists on the websites; import + review |
+| N08 | Bibliography rows (Sand 1684, BFP list) | public-domain source; transcription needed |
+| N09 | Catechism editions table; later the historical question numbering | missing; sources needed |
+| N10 | Print place per work | missing; one column in `work` |
+| N11 | STEPBible witness codes | exists (`src_word.text_witness`); attribution text needed |
+| N17, N29 | Vulgate numbering table; Latin abbreviation table | missing; small, public domain |
+| N34 | Block diff between content releases | pipeline step |
+| N38 | Section ↔ facsimile page mapping | missing; large |
+| N41 | Archaic-word glossaries DE/EN/PL | EN public-domain source; DE/PL to compile |
+| N51, N52 | Chapter↔section tables; aligned public-domain audio | missing |
+
+### 6.11 Top 12 next
+
+Ordered by value ÷ effort, with existing data first and the protection model unchanged.
+
+| # | ID | Why now |
+|---|---|---|
+| 1 | N45 URL scheme & deep links (S, 0.5) | Small; prerequisite for packs, the research log, the Markdown mirror and phone handoff |
+| 2 | N53 Study pack (M, 0.5) | Collaboration without cloud while work quotes stay references, so protection holds |
+| 3 | N32 Footnote-ready copy (S, 0.4) | Builds on citation styles already planned for 0.4; daily value for writers and Marcin |
+| 4 | N29 Reference auditor (M, 1.1) | Directly serves Marcin's translation/proofreading workflow; parser and `verse_map` exist |
+| 5 | N11 Witness view (M, 1.1) | Data already shipped (`text_witness`); unique tie-in to 1 Tim 3:16 / 1 John 5:7 |
+| 6 | N03 Construction finder (M, 1.1) | Sharp/Colwell transparently, a signature Socinian research tool from existing morphology |
+| 7 | N01 Objection trainer (M, 1.1) | Reuses the 63 dossiers coming with D6; strong apologetics differentiator |
+| 8 | N02 Rebuttal builder (M, 1.1) | Same data as N01; turns an opponent's verse list into a cited answer |
+| 9 | N44 Quick-lookup popup + tray (M, 0.7) | The most visible desktop-native feature; lookup from every app |
+| 10 | N12 Reader's edition (S–M, 0.4) | Existing frequency + glosses; a new PDF template in the output milestone |
+| 11 | N35 Errata report (S, 0.5) | Readers help proofread Marcin's translations; almost no code |
+| 12 | N23 Local presenter server (M, 1.1) | Phone remote + OBS overlay for Marcin's livestreams and for preachers |
+
+---
+
+## 7. Open questions
 
 Resolved by the lead decisions in §0.1: version scope of parity (D1), generative AI (D2), excerpt budget (D3), naming of verse lists (D4), performance budgets (D5).
 
@@ -369,3 +548,7 @@ Resolved by the lead decisions in §0.1: version scope of parity (D1), generativ
 - [ ] Hand-made data tables (era, genre, book dates, Psalm authors): who authors them, from which public-domain source, in which languages?
 - [ ] Persons & history: are persons/places linked to verses? Decides L54 and part of the 0.6 exit criteria.
 - [ ] Topic paths: is there a "miracles" path or verse list? Decides the L79 equivalent.
+- [ ] Round 2 (§6): may a local port be opened (N23 presenter server) or contacted (N33 Zotero connector)? Both need an exception to the network allow-list (PLAN §4.3 layer 4).
+- [ ] Round 2 (§6): are publisher links (N43: print, audiobook, website) compatible with principle 2 / B08 if they appear only in a work's info pane?
+- [ ] Round 2 (§6): who authors the small hand-made tables (Christological loci N04, Latin abbreviations and Vulgate numbering N17/N29, catechism editions N09, archaic words N41), and from which public-domain sources?
+- [ ] Round 2 (§6): licence of facsimile scans per provider (N38) and of offline voices (N50) before any download is offered.
