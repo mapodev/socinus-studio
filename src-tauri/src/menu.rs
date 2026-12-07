@@ -468,6 +468,9 @@ mod tests {
         let find = |want: &str| nodes.iter().find(|n| matches!(n, RNode::Item { id, .. } | RNode::Submenu { id, .. } if id == want)).copied();
         assert!(matches!(find("theme-dark"), Some(RNode::Item { checked: Some(true), .. })));
         assert!(matches!(find("theme-light"), Some(RNode::Item { checked: Some(false), .. })));
+        // The cream evening scheme and the time-of-day mode are radio items like the others.
+        assert!(matches!(find("theme-cream"), Some(RNode::Item { checked: Some(false), label, .. }) if label == "Creme (Abend)"));
+        assert!(matches!(find("theme-evening"), Some(RNode::Item { checked: Some(false), .. })));
         assert!(matches!(find("prev-chapter"), Some(RNode::Item { enabled: false, .. })));
         assert!(matches!(find("module-manager"), Some(RNode::Item { label, .. }) if label == "Module verwalten"));
         assert!(matches!(find("edition:LUT1912"), Some(RNode::Item { checked: Some(true), .. })));

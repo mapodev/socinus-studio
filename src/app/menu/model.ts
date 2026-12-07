@@ -192,9 +192,11 @@ export const MENUS: readonly TopMenu[] = [
     items: [
       sub('appearance', ['Darstellung', 'Appearance', 'Wygląd'], [
         item('theme-light', ['Hell', 'Light', 'Jasny'], { check: 'theme:light', radio: true }),
+        item('theme-cream', ['Creme (Abend)', 'Cream (Evening)', 'Kremowy (wieczór)'], { check: 'theme:cream', radio: true }),
         item('theme-dark', ['Dunkel', 'Dark', 'Ciemny'], { check: 'theme:dark', radio: true }),
         item('theme-black', ['Schwarz', 'Black', 'Czarny'], { check: 'theme:black', radio: true }),
         item('theme-system', ['Automatisch (System)', 'Automatic (System)', 'Automatyczny (system)'], { check: 'theme:system', radio: true }),
+        item('theme-evening', ['Automatisch (Tageszeit)', 'Automatic (Time of Day)', 'Automatyczny (pora dnia)'], { check: 'theme:evening', radio: true }),
         SEP,
         item('theme-next', ['Nächste Darstellung', 'Next Appearance', 'Następny wygląd'], { keys: 'mod+shift+l' }),
       ]),

@@ -6,14 +6,13 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { ColorScheme } from '../theme/theme';
+import { EVENING_DEFAULT, type ColorScheme, type EveningWindow, type ThemeMode } from '../theme/theme';
 import { clampZoom } from './zoom';
 import type { UiLang } from './i18n';
 import type { Testament } from '../ipc/api';
 import { DEFAULT_BIBLE, FIRST_PASSAGE, detectUiLang } from './firstRun';
 
-/** Appearance choice: a fixed theme or `system` (follows the OS appearance live). */
-export type ThemeMode = 'system' | ColorScheme;
+export type { ThemeMode };
 
 export type LinkGroup = 'A' | 'B' | 'C';
 export const LINK_GROUPS: readonly LinkGroup[] = ['A', 'B', 'C'];
@@ -53,9 +52,11 @@ export interface ReaderOptions {
 export const FONT_SIZE_DEFAULT = 18;
 
 interface Settings extends ReaderOptions {
-  /** The theme in effect (for `themeMode: 'system'` kept in step with the OS by the shell). */
+  /** The theme in effect (for `system` and `evening` kept in step with the OS or clock by the shell). */
   scheme: ColorScheme;
   themeMode: ThemeMode;
+  /** Window and scheme of `themeMode: 'evening'` (local time). */
+  evening: EveningWindow;
   /** Scale of the whole UI (⌘+ / ⌘− / ⌘0), 1 = 100 %. */
   zoom: number;
   /** Preferred order of Bible editions in version selectors (codes; others follow). */
@@ -70,6 +71,7 @@ interface Settings extends ReaderOptions {
   hintsDismissed: boolean;
   setScheme: (s: ColorScheme) => void;
   setThemeMode: (m: ThemeMode) => void;
+  setEvening: (patch: Partial<EveningWindow>) => void;
   /** Used by the shell to follow the OS in `system` mode (does not change the mode). */
   setEffectiveScheme: (s: ColorScheme) => void;
   setZoom: (z: number) => void;
@@ -89,6 +91,7 @@ export const useSettings = create<Settings>()(
     (set) => ({
       scheme: 'light',
       themeMode: 'light',
+      evening: EVENING_DEFAULT,
       zoom: 1,
       editionOrder: [],
       uiLang: osLang,
@@ -104,7 +107,8 @@ export const useSettings = create<Settings>()(
       notes: true,
       hintsDismissed: false,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
-      setThemeMode: (themeMode) => set(themeMode === 'system' ? { themeMode } : { themeMode, scheme: themeMode }),
+      setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),
+      setEvening: (patch) => set((s) => ({ evening: { ...s.evening, ...patch } })),
       setEffectiveScheme: (scheme) => set({ scheme }),
       setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
       setEditionOrder: (editionOrder) => set({ editionOrder }),
@@ -123,6 +127,7 @@ export const useSettings = create<Settings>()(
         const merged = { ...current, ...p };
         // Settings saved before the appearance choice existed: the saved theme becomes the choice.
         if (p.themeMode == null) merged.themeMode = merged.scheme;
+        merged.evening = { ...EVENING_DEFAULT, ...(p.evening ?? {}) };
         merged.zoom = clampZoom(merged.zoom);
         if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };

@@ -505,6 +505,17 @@
       },
       {
        "kind": "item",
+       "id": "theme-cream",
+       "label": [
+        "Creme (Abend)",
+        "Cream (Evening)",
+        "Kremowy (wieczór)"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
        "id": "theme-dark",
        "label": [
         "Dunkel",
@@ -532,6 +543,17 @@
         "Automatisch (System)",
         "Automatic (System)",
         "Automatyczny (system)"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "theme-evening",
+       "label": [
+        "Automatisch (Tageszeit)",
+        "Automatic (Time of Day)",
+        "Automatyczny (pora dnia)"
        ],
        "check": true,
        "radio": true

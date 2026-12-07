@@ -19,7 +19,7 @@ import { PLATFORM } from './platform';
 import { useSettings } from './store';
 import { useT } from './i18n';
 import { useUi } from './ui';
-import { applyTheme, resolveScheme } from '../theme/theme';
+import { applyTheme, msUntilEveningSwitch, resolveScheme } from '../theme/theme';
 import { markStartup, setEditionOrder } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
@@ -50,6 +50,9 @@ export function App() {
   const t = useT();
   const scheme = useSettings((s) => s.scheme);
   const themeMode = useSettings((s) => s.themeMode);
+  const eveningStart = useSettings((s) => s.evening.start);
+  const eveningEnd = useSettings((s) => s.evening.end);
+  const eveningScheme = useSettings((s) => s.evening.scheme);
   const zoom = useSettings((s) => s.zoom);
   const editionOrder = useSettings((s) => s.editionOrder);
   const uiLang = useSettings((s) => s.uiLang);
@@ -63,15 +66,32 @@ export function App() {
   const { maximized, fullscreen } = useWindowState();
 
   useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
-  // "Automatic": follow the OS appearance live.
+  // "Automatic (System)" follows the OS appearance live; "Automatic (time of day)" the local clock:
+  // a timer for the next switch, re-checked when the window comes back (timers sleep with the Mac).
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const sync = () => useSettings.getState().setEffectiveScheme(resolveScheme(themeMode, mq.matches));
+    const evening = { start: eveningStart, end: eveningEnd, scheme: eveningScheme };
+    let timer: number | undefined;
+    const sync = () => {
+      useSettings.getState().setEffectiveScheme(resolveScheme(themeMode, mq.matches, evening));
+      if (themeMode !== 'evening') return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(sync, msUntilEveningSwitch(new Date(), evening));
+    };
     sync();
-    if (themeMode !== 'system') return;
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, [themeMode]);
+    if (themeMode === 'system') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    if (themeMode !== 'evening') return;
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [themeMode, eveningStart, eveningEnd, eveningScheme]);
   useEffect(() => applyZoom(zoom), [zoom]);
   useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
   useEffect(() => {

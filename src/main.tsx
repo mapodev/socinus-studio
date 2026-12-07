@@ -16,7 +16,7 @@ markStartup('js-start');
 
 // Before the first paint: the saved theme and zoom, so the window never flashes the wrong colours.
 const saved = useSettings.getState();
-applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches));
+applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches, saved.evening));
 if (saved.zoom !== 1) applyZoom(saved.zoom);
 setEditionOrder(saved.editionOrder);
 

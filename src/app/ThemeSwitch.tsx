@@ -1,16 +1,18 @@
-/** Three-way appearance switch of the top bar: light, dark, black (like the Socinus Bible). */
-import { Circle, Moon, Sun } from 'lucide-react';
+/** Appearance switch of the top bar: light, cream (evening), dark, black. */
+import { Circle, Moon, Sun, Sunset } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ColorScheme } from '../theme/theme';
+import { COLOR_SCHEMES } from '../theme/colors';
 import { useT } from './i18n';
 import { useSettings } from './store';
 
 const ICONS: Record<ColorScheme, ReactNode> = {
   light: <Sun size={14} />,
+  cream: <Sunset size={14} />,
   dark: <Moon size={14} />,
   black: <Circle size={13} fill="currentColor" />,
 };
-const ORDER: readonly ColorScheme[] = ['light', 'dark', 'black'];
+const ORDER: readonly ColorScheme[] = COLOR_SCHEMES;
 
 export function ThemeSwitch() {
   const t = useT();
@@ -25,7 +27,7 @@ export function ThemeSwitch() {
           type="button"
           role="radio"
           aria-checked={c === scheme}
-          title={`${t(`app.theme.${c}`)}${mode === 'system' && c === scheme ? ` · ${t('app.theme.system')}` : ''}`}
+          title={`${t(`app.theme.${c}`)}${(mode === 'system' || mode === 'evening') && c === scheme ? ` · ${t(`app.theme.${mode}`)}` : ''}`}
           aria-label={t(`app.theme.${c}`)}
           onClick={() => setScheme(c)}
         >

@@ -83,7 +83,7 @@ Our data, for reference: Bible texts LUT1912, KJV, BSB, ELB1905, PLBG, RNT1630 (
 | L35 | Reformat: one verse per line | Paragraph vs. verse-per-line layout | B ~37 min (Q&A) | Hidden under Formatting › Reformat | new — add | Toggle in reader header and palette |
 | L36 | Auto and favourite bookmarks | Marks beside the text for favourites and often-visited places; click to jump | B ~39–41 min (Q&A) | Trainer could not remember what the marks are | new — add | Favourites + last-read marks in the scrollbar, with tooltip legend |
 | L37 | Zoom / large print | Make everything bigger | A L549–552 (end) | — | new — add | ⌘+/−, per-panel font size, up to 200 % |
-| L38 | Dark mode | Dark theme | A L572–575 (end) | — | in plan (§2: light/dark/black) | — |
+| L38 | Dark mode | Dark theme | A L572–575 (end) | — | on develop: light/cream/dark/black (cream = warm evening palette, 2026-12-07) | Optional "Automatic (time of day)": light by day, cream/dark/black between two local clock times |
 | L39 | Layouts | "Now" snapshot, snapshot history, save as named layout, quick-start layouts | B ~29–30 min | User must remember to save | in plan (§5.1) | Session restores itself; snapshot history; named layouts optional |
 | L40 | Close all | Clears the workspace | B ~30 min | — | new — add | ⌘⇧W |
 | L41 | Back button | Return after following links ("rabbit trails") | A L425–435 (end) | A: "I click around a lot but I got to get home" | in plan (§5.1 history per panel) | Back/forward also on mouse buttons and ⌘[ / ⌘] |

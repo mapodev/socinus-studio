@@ -17,6 +17,7 @@ import { McpSettings } from './McpSettings';
 import { QuickSettingsSection } from '../quick/QuickSettings';
 import { CiteSettings } from './cite/CiteSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
+import { clockMinutes, clockText } from '../theme/theme';
 import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
 import { runAction } from './actions';
@@ -39,6 +40,14 @@ addTexts({
     'settings.tab.about': 'Über',
     'settings.language': 'Sprache der Oberfläche',
     'settings.theme': 'Darstellung',
+    'settings.themeAuto': 'Automatisch wechseln',
+    'settings.themeAutoOff': 'Aus',
+    'settings.themeAutoSystem': 'Wie das System',
+    'settings.themeAutoEvening': 'Nach Tageszeit',
+    'settings.themeAutoHint': 'Nach Tageszeit: tagsüber Hell, abends die gewählte Darstellung (Uhrzeit dieses Rechners).',
+    'settings.evening': 'Abends',
+    'settings.eveningFrom': 'von',
+    'settings.eveningTo': 'bis',
     'settings.fontSize': 'Schriftgröße',
     'settings.zoom': 'Zoom der Oberfläche',
     'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalieren die ganze Oberfläche.',
@@ -72,6 +81,14 @@ addTexts({
     'settings.tab.about': 'About',
     'settings.language': 'Interface language',
     'settings.theme': 'Appearance',
+    'settings.themeAuto': 'Switch automatically',
+    'settings.themeAutoOff': 'Off',
+    'settings.themeAutoSystem': 'Like the system',
+    'settings.themeAutoEvening': 'By time of day',
+    'settings.themeAutoHint': 'By time of day: light during the day, the chosen appearance in the evening (this computer’s clock).',
+    'settings.evening': 'In the evening',
+    'settings.eveningFrom': 'from',
+    'settings.eveningTo': 'to',
     'settings.fontSize': 'Text size',
     'settings.zoom': 'Interface zoom',
     'settings.zoomHint': '⌘+ / ⌘− / ⌘0 scale the whole interface.',
@@ -105,6 +122,14 @@ addTexts({
     'settings.tab.about': 'O programie',
     'settings.language': 'Język interfejsu',
     'settings.theme': 'Wygląd',
+    'settings.themeAuto': 'Przełączaj automatycznie',
+    'settings.themeAutoOff': 'Wyłączone',
+    'settings.themeAutoSystem': 'Jak system',
+    'settings.themeAutoEvening': 'Według pory dnia',
+    'settings.themeAutoHint': 'Według pory dnia: w dzień jasny, wieczorem wybrany wygląd (zegar tego komputera).',
+    'settings.evening': 'Wieczorem',
+    'settings.eveningFrom': 'od',
+    'settings.eveningTo': 'do',
     'settings.fontSize': 'Rozmiar tekstu',
     'settings.zoom': 'Powiększenie interfejsu',
     'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalują cały interfejs.',
@@ -199,6 +224,8 @@ function EditionOrder({ bibles, order, onChange }: { bibles: { code: string; tit
   );
 }
 
+const AUTO_LABEL = { off: 'settings.themeAutoOff', system: 'settings.themeAutoSystem', evening: 'settings.themeAutoEvening' } as const;
+
 function General({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const s = useSettings();
@@ -209,13 +236,36 @@ function General({ versions }: { versions: VersionInfo[] }) {
         <Segmented label={t('settings.language')} value={s.uiLang} options={UI_LANGS.map((l) => ({ value: l, label: LANG_NAMES[l] }))} onChange={s.setUiLang} />
       </Row>
       <Row label={t('settings.theme')}>
+        <Segmented label={t('settings.theme')} value={s.scheme} options={COLOR_SCHEMES.map((c) => ({ value: c, label: t(`app.theme.${c}`) }))} onChange={s.setScheme} />
+      </Row>
+      <Row label={t('settings.themeAuto')} hint={t('settings.themeAutoHint')}>
         <Segmented
-          label={t('settings.theme')}
-          value={s.themeMode}
-          options={[...COLOR_SCHEMES, 'system' as const].map((c) => ({ value: c, label: t(`app.theme.${c}`) }))}
-          onChange={s.setThemeMode}
+          label={t('settings.themeAuto')}
+          value={s.themeMode === 'system' || s.themeMode === 'evening' ? s.themeMode : 'off'}
+          options={(['off', 'system', 'evening'] as const).map((m) => ({ value: m, label: t(AUTO_LABEL[m]) }))}
+          onChange={(m) => s.setThemeMode(m === 'off' ? s.scheme : m)}
         />
       </Row>
+      {s.themeMode === 'evening' && (
+        <Row label={t('settings.evening')}>
+          <div className="set-evening">
+            <Segmented
+              label={t('settings.evening')}
+              value={s.evening.scheme}
+              options={COLOR_SCHEMES.filter((c) => c !== 'light').map((c) => ({ value: c, label: t(`app.theme.${c}`) }))}
+              onChange={(scheme) => s.setEvening({ scheme })}
+            />
+            <label>
+              {t('settings.eveningFrom')}{' '}
+              <input type="time" value={clockText(s.evening.start)} onChange={(e) => { const m = clockMinutes(e.target.value); if (m != null) s.setEvening({ start: m }); }} />
+            </label>
+            <label>
+              {t('settings.eveningTo')}{' '}
+              <input type="time" value={clockText(s.evening.end)} onChange={(e) => { const m = clockMinutes(e.target.value); if (m != null) s.setEvening({ end: m }); }} />
+            </label>
+          </div>
+        </Row>
+      )}
       <Row label={t('settings.zoom')} hint={t('settings.zoomHint')}>
         <div className="set-font">
           <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} step={ZOOM_STEP} value={s.zoom} aria-label={t('settings.zoom')} onChange={(e) => s.setZoom(Number(e.target.value))} />

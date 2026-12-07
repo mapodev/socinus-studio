@@ -39,11 +39,11 @@ describe('cross-window sync reducer', () => {
     const a = localChange(initialSync('main'), ['scheme']);
     const b = localChange(initialSync('win-2'), ['scheme']);
     const fromA: SyncMessage = { store: 's', origin: 'main', clock: a.clock, patch: { scheme: 'dark' } };
-    const fromB: SyncMessage = { store: 's', origin: 'win-2', clock: b.clock, patch: { scheme: 'black' } };
+    const fromB: SyncMessage = { store: 's', origin: 'win-2', clock: b.clock, patch: { scheme: 'cream' } };
     const atA = remoteChange(a, fromB);
     const atB = remoteChange(b, fromA);
-    // A takes B's value; B keeps its own: both end with "black".
-    expect(atA.apply).toEqual({ scheme: 'black' });
+    // A takes B's value; B keeps its own: both end with the cream evening scheme.
+    expect(atA.apply).toEqual({ scheme: 'cream' });
     expect(atB.apply).toEqual({});
   });
 });

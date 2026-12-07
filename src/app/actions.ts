@@ -17,6 +17,7 @@ import { useSlides } from '../panels/slides/store';
 import { newDeck, parseCanonRanges } from '../panels/slides/deck';
 import { presentFrom, type PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
+import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
 
 export interface ActionDef {
@@ -95,7 +96,7 @@ export function closeAllPanels(): void {
   for (const panel of [...d.panels]) panel.api.close();
 }
 
-const SCHEMES: readonly ColorScheme[] = ['light', 'dark', 'black'];
+const SCHEMES: readonly ColorScheme[] = COLOR_SCHEMES;
 
 const actions = new Map<string, ActionDef>();
 
@@ -212,10 +213,10 @@ registerAction('theme-next', {
     s.setScheme(SCHEMES[(SCHEMES.indexOf(s.scheme) + 1) % SCHEMES.length]!);
   },
 });
-for (const scheme of [...SCHEMES, 'system'] as const) {
+for (const scheme of [...SCHEMES, 'system', 'evening'] as const) {
   registerAction(`theme-${scheme}`, {
     labelKey: `action.theme.${scheme}`,
-    keywords: 'theme appearance darstellung farben wygląd motyw dark light hell dunkel',
+    keywords: 'theme appearance darstellung farben wygląd motyw dark light hell dunkel cream creme kremowy evening abend wieczór sepia',
     run: () => useSettings.getState().setThemeMode(scheme),
   });
 }
