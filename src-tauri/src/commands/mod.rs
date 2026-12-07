@@ -11,6 +11,7 @@ pub mod reader;
 pub mod slides;
 pub mod wordstudy;
 pub mod pdf;
+pub mod context;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -68,5 +69,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         pdf::pdf_render,
         pdf::pdf_save,
         pdf::pdf_open,
+        context::context_for_verse,
+        context::context_passages,
+        context::context_heat,
     ]
 }

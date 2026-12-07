@@ -14,6 +14,7 @@ import { SharePanel } from './share/SharePanel';
 import { LibraryPanel } from './library/LibraryPanel';
 import { WorkPanel } from './work/WorkPanel';
 import { GuidePanel } from './guide/GuidePanel';
+import { ContextPanel } from './context/ContextPanel';
 import { NotesPanel } from './notes/NotesPanel';
 import { CollectionsPanel } from './collections/CollectionsPanel';
 import { SlidesPanel } from './slides/SlidesPanel';
@@ -48,6 +49,7 @@ export const PANELS: PanelDef[] = [
   { id: 'library', titleKey: 'panel.library', component: LibraryPanel, icon: 'Library', linkable: false },
   { id: 'work', titleKey: 'panel.work', component: WorkPanel, icon: 'BookText', linkable: true },
   { id: 'guide', titleKey: 'panel.guide', component: GuidePanel, icon: 'Compass', linkable: true },
+  { id: 'context', titleKey: 'panel.context', component: ContextPanel, icon: 'PanelRight', linkable: true },
   { id: 'notes', titleKey: 'panel.notes', component: NotesPanel, icon: 'NotebookPen', linkable: true },
   { id: 'collections', titleKey: 'panel.collections', component: CollectionsPanel, icon: 'ListOrdered', linkable: true },
   ...READER_PANELS,

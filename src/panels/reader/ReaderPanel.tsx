@@ -10,7 +10,7 @@ import './reader.css';
 import './texts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Rows3, X } from 'lucide-react';
+import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, PanelRight, Rows3, X } from 'lucide-react';
 import { api, type BookInfo, type VersionInfo } from '../../ipc/api';
 import { readerApi, type ChapterData, type InterlinearData, type MappedVerse, type ReaderVerse, type VerseNote, type VersionColumn } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
@@ -20,6 +20,10 @@ import { openPanel } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { ChapterView, type VerseHandlers } from './ChapterView';
+import { contextApi, type HeatVerse } from '../../ipc/context';
+import { ContextRail } from '../context/ContextRail';
+import { canonOfPassage, heatByVerse, railMode } from '../context/rail';
+import { useRail } from '../context/railStore';
 import { InterlinearView } from './InterlinearView';
 import { ParallelView } from './ParallelView';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
@@ -81,6 +85,28 @@ export function ReaderPanel(props: PanelProps) {
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
   const [picker, setPicker] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Context rail: remembered open state, panel width (auto-collapse), overlay in narrow panels,
+  // verse peeked with ⌥ while hovering.
+  const railOpen = useRail((s) => s.open);
+  const setRailOpen = useRail((s) => s.setOpen);
+  const [panelWidth, setPanelWidth] = useState(1200);
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  const [peek, setPeek] = useState<number | null>(null);
+  const [heat, setHeat] = useState<HeatVerse[]>([]);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => setPanelWidth(entries[0]?.contentRect.width ?? el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const rail = railMode(railOpen, panelWidth, narrowOpen);
+  const toggleRail = () => {
+    if (rail === 'overlay' || (rail === 'hidden' && panelWidth < 900)) setNarrowOpen((o) => !o);
+    else setRailOpen(!railOpen);
+  };
 
   const setParams = useCallback(
     (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch }),
@@ -112,6 +138,20 @@ export function ReaderPanel(props: PanelProps) {
       live = false;
     };
   }, [mode, version, passage.book, passage.chapter]);
+
+  useEffect(() => {
+    setHeat([]);
+    if (mode !== 'read') return;
+    let live = true;
+    contextApi
+      .heat(version, passage.book, passage.chapter)
+      .then((h) => live && setHeat(h))
+      .catch(() => live && setHeat([]));
+    return () => {
+      live = false;
+    };
+  }, [mode, version, passage.book, passage.chapter]);
+  const heatMap = useMemo(() => heatByVerse(heat), [heat]);
 
   useEffect(() => {
     if (mode !== 'interlinear') return;
@@ -146,7 +186,9 @@ export function ReaderPanel(props: PanelProps) {
     setSelection(new Set());
     setNote(null);
     setTooltip(null);
+    setPeek(null);
   }, [passage.book, passage.chapter, version, mode]);
+  useEffect(() => setPeek(null), [passage.verse]);
 
   const lookups = useMemo(() => {
     const base = buildLookups(data?.words ?? [], data?.strongs ?? [], data?.tokenStrongs ?? []);
@@ -250,8 +292,12 @@ export function ReaderPanel(props: PanelProps) {
   );
 
   // Handlers read the latest state through a ref so the memoized views do not re-render on hover.
-  const latest = useRef({ lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version });
-  latest.current = { lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version };
+  const showRail = () => {
+    if (panelWidth < 900) setNarrowOpen(true);
+    else setRailOpen(true);
+  };
+  const latest = useRef({ lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail });
+  latest.current = { lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail };
 
   const handlers = useMemo<VerseHandlers>(() => {
     const entriesOf = (row: ReaderVerse, token: VerseToken): WordEntry[] => {
@@ -282,6 +328,10 @@ export function ReaderPanel(props: PanelProps) {
         openPanel('crossrefs', { group: g, canonId: row.canonIds[0], version: v }, { reuse: true });
       },
       onRef: (canon) => latest.current.goCanon(canon),
+      onHeat: (row) => {
+        latest.current.select(new Set(row.canonIds));
+        latest.current.showRail();
+      },
       isLinked: (row, token) => token.srcWordIds.length > 0 || latest.current.lookups.tokenStrongs.has(`${row.canonId}:${token.index}`),
     };
   }, []);
@@ -318,7 +368,9 @@ export function ReaderPanel(props: PanelProps) {
     else if (!mod && e.key === 'ArrowRight') step(1);
     else if (!mod && e.key === 'ArrowUp') moveSelection(-1);
     else if (!mod && e.key === 'ArrowDown') moveSelection(1);
+    else if (mod && e.key === '\\') toggleRail();
     else if (e.key === 'Escape') {
+      if (rail === 'overlay') setNarrowOpen(false);
       setSelection(new Set());
       setNote(null);
       setPicker(false);
@@ -351,10 +403,19 @@ export function ReaderPanel(props: PanelProps) {
     { id: 'interlinear', icon: Rows3 },
   ];
 
+  /** ⌥ + hover over a verse shows it in the rail without selecting it. */
+  const onPeek = (e: ReactMouseEvent) => {
+    if (!e.altKey) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-canon]');
+    const canon = el ? Number(el.dataset.canon) : NaN;
+    if (Number.isFinite(canon) && canon !== peek) setPeek(canon);
+  };
+  const railCanon = peek ?? canonOfPassage(passage);
+
   const empty = mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data != null && data.verses.length === 0;
 
   return (
-    <div className="panel reader rd-panel" onKeyDown={onKeyDown}>
+    <div ref={rootRef} className="panel reader rd-panel" onKeyDown={onKeyDown}>
       <PanelHeader props={props}>
         {mode !== 'parallel' && (
           <select
@@ -411,6 +472,17 @@ export function ReaderPanel(props: PanelProps) {
         <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize + 1)} aria-label={t('reader.fontLarger')} title={t('reader.fontLarger')}>
           <AArrowUp size={16} />
         </button>
+        <span className="rd-sep" />
+        <button
+          type="button"
+          className={`icon-btn rd-rail-btn${rail !== 'hidden' ? ' active' : ''}`}
+          onClick={toggleRail}
+          aria-pressed={rail !== 'hidden'}
+          aria-label={t('context.toggle')}
+          title={t('context.toggle')}
+        >
+          <PanelRight size={16} />
+        </button>
       </PanelHeader>
 
       {mode === 'parallel' && (
@@ -447,6 +519,7 @@ export function ReaderPanel(props: PanelProps) {
 
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} />}
 
+      <div className="rd-main">
       <div
         ref={scrollRef}
         className={`rd-scroll${isProtected ? ' protected' : ''}`}
@@ -456,6 +529,7 @@ export function ReaderPanel(props: PanelProps) {
         onCut={blockCopy}
         onContextMenu={blockCopy}
         onScroll={tooltip ? () => setTooltip(null) : undefined}
+        onMouseOver={rail !== 'hidden' ? onPeek : undefined}
       >
         {error && <p className="error rd-message">{error}</p>}
         {empty && !error && <p className="muted rd-message">{t('reader.empty')}</p>}
@@ -467,6 +541,7 @@ export function ReaderPanel(props: PanelProps) {
             selected={selectedVerses}
             focused={focusedVerses}
             margin={data.version === 'RNT1630'}
+            heat={heatMap}
             handlers={handlers}
           />
         )}
@@ -492,6 +567,18 @@ export function ReaderPanel(props: PanelProps) {
             onVerse={onParallelVerse}
           />
         )}
+      </div>
+      {rail !== 'hidden' && (
+        <aside className={`rd-rail ${rail}`}>
+          <ContextRail
+            canonId={railCanon}
+            group={group}
+            version={version}
+            onPassage={go}
+            onClose={rail === 'overlay' ? () => setNarrowOpen(false) : () => setRailOpen(false)}
+          />
+        </aside>
+      )}
       </div>
       {copyHint && <div className="rd-protected-hint" role="status">{t('reader.protected')}</div>}
 

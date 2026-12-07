@@ -821,3 +821,4 @@ export function parseGuardError(error: unknown): GuardError | null {
   return null;
 }
 export { readerApi } from './reader';
+export { contextApi } from './context';

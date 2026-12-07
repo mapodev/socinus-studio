@@ -23,7 +23,7 @@ use crate::guard::{self, ReadKind};
 use crate::AppState;
 
 /// Note mark letters as printed in 1630: without j, v and w.
-const NOTE_LETTERS: &[u8] = b"abcdefghiklmnopqrstuxyz";
+pub(crate) const NOTE_LETTERS: &[u8] = b"abcdefghiklmnopqrstuxyz";
 /// Maximum number of versions in parallel mode.
 pub const MAX_PARALLEL: usize = 6;
 /// Maximum number of verses in the compare panel.

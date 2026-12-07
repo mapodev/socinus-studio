@@ -6,6 +6,8 @@
 import { memo, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { decodeTokens, type VerseToken } from '../../core/tokens';
 import type { ChapterData, ReaderVerse, VerseNote } from '../../ipc/reader';
+import type { HeatVerse } from '../../ipc/context';
+import { heatLevel } from '../context/rail';
 import { useT } from '../../app/i18n';
 import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
 import { noteParts } from './noteText';
@@ -18,6 +20,8 @@ export interface VerseHandlers {
   onNote: (note: VerseNote, el: HTMLElement) => void;
   onXref: (row: ReaderVerse) => void;
   onRef: (canonFrom: number) => void;
+  /** Heat mark clicked: select the verse and show the context rail. */
+  onHeat: (row: ReaderVerse) => void;
   /** Does this token carry a Strong number (linked word or own tagging)? */
   isLinked: (row: ReaderVerse, token: VerseToken) => boolean;
 }
@@ -30,6 +34,8 @@ interface Props {
   focused: ReadonlySet<number>;
   /** Show the Racovian margin column with note texts. */
   margin: boolean;
+  /** Citation density per local verse (heat marks, B12). */
+  heat?: ReadonlyMap<number, HeatVerse>;
   handlers: VerseHandlers;
 }
 
@@ -51,7 +57,7 @@ interface VerseExtras {
   xrefs: number;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, handlers }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, handlers }: Props) {
   const t = useT();
   const extras = useMemo(() => {
     const byCanonRed = new Map<number, Range[]>();
@@ -158,12 +164,23 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                 const sel = selected.has(row.verse);
                 const foc = focused.has(row.verse);
                 const showNumber = piece.first && b.style !== 'd';
+                const h = showNumber ? heat?.get(row.verse) : undefined;
                 return (
                   <span
                     key={`${row.verse}-${piece.from}`}
                     id={piece.first ? `${panelId}-v${row.verse}` : undefined}
+                    data-canon={row.canonIds[0]}
                     className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}`}
                   >
+                    {h && (
+                      <button
+                        type="button"
+                        className={`rd-heat h${heatLevel(h.works)}`}
+                        title={t('context.heat', { n: h.works })}
+                        aria-label={t('context.heat', { n: h.works })}
+                        onClick={() => handlers.onHeat(row)}
+                      />
+                    )}
                     {showNumber && (
                       <button type="button" className="rd-vnum" onClick={(e) => handlers.onVerseNumber(row, e)}>
                         {row.verse}

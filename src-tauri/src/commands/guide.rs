@@ -177,26 +177,26 @@ struct Candidate {
     tier: HitTier,
 }
 
-struct RefDetail {
-    work_id: i64,
-    work_title: String,
-    work_author: Option<String>,
-    work_lang: String,
-    host_kind: String,
-    char_start: i64,
-    char_end: i64,
-    raw: String,
-    canon_from: i64,
-    canon_to: i64,
-    block_id: i64,
-    block_ordinal: i64,
-    section_id: i64,
-    section_ordinal: i64,
-    section_title: String,
-    host_json: String,
+pub(crate) struct RefDetail {
+    pub(crate) work_id: i64,
+    pub(crate) work_title: String,
+    pub(crate) work_author: Option<String>,
+    pub(crate) work_lang: String,
+    pub(crate) host_kind: String,
+    pub(crate) char_start: i64,
+    pub(crate) char_end: i64,
+    pub(crate) raw: String,
+    pub(crate) canon_from: i64,
+    pub(crate) canon_to: i64,
+    pub(crate) block_id: i64,
+    pub(crate) block_ordinal: i64,
+    pub(crate) section_id: i64,
+    pub(crate) section_ordinal: i64,
+    pub(crate) section_title: String,
+    pub(crate) host_json: String,
 }
 
-fn ref_detail(c: &Connection, ref_id: i64) -> Result<Option<RefDetail>> {
+pub(crate) fn ref_detail(c: &Connection, ref_id: i64) -> Result<Option<RefDetail>> {
     let mut stmt = c.prepare_cached(
         "SELECT w.id, w.title, w.author, w.lang, r.host_kind, r.char_start, r.char_end, r.raw, r.canon_from, r.canon_to,
                 b.id, b.ordinal, s.id, s.ordinal, s.title,
