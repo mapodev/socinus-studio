@@ -18,6 +18,7 @@ import { parseMorph } from './morph';
 import { describeMorph } from './morphLabels';
 import './texts';
 import './lexicon.css';
+import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 
 export function strongLabel(testament: 'OT' | 'NT', number: number): string {
   return `${testament === 'OT' ? 'H' : 'G'}${number}`;
@@ -123,6 +124,7 @@ export function LexiconPanel(props: PanelProps) {
             </button>
           </article>
         )}
+        {word && <ModuleStrongEntries testament={word.testament} number={word.strong} group={group} sectionClass="lx-section" headingClass="lx-heading" />}
       </div>
     </div>
   );

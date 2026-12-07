@@ -20,6 +20,7 @@ import { CollectionsPanel } from './collections/CollectionsPanel';
 import { SlidesPanel } from './slides/SlidesPanel';
 import { WordStudyPanel } from './wordstudy/WordStudyPanel';
 import { PdfPanel } from './pdf/PdfPanel';
+import { MODULE_PANELS } from './modules/panels';
 import { StudyPanel } from './study/StudyPanel';
 import { SermonPanel } from './sermon/SermonPanel';
 import { EntityPanel } from './entity/EntityPanel';
@@ -61,6 +62,7 @@ export const PANELS: PanelDef[] = [
   { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
   { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
   { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
+  ...MODULE_PANELS,
   { id: 'study', titleKey: 'panel.study', component: StudyPanel, icon: 'BookMarked', linkable: true },
   { id: 'sermon', titleKey: 'panel.sermon', component: SermonPanel, icon: 'Mic', linkable: true },
   { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },

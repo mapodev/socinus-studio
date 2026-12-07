@@ -17,6 +17,7 @@ import { excerptSegments } from '../guide/excerpt';
 import { noteParts } from '../reader/noteText';
 import { passageOf, refLabel } from '../work/refs';
 import { hitMeta } from './rail';
+import { RailCommentaries } from '../modules/CommentaryPanel';
 import '../search/meaningTexts';
 
 const MORE_PAGE = 5;
@@ -250,6 +251,8 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                 ))}
               </section>
             )}
+
+            <RailCommentaries canonId={canonId} group={group} />
 
             {view.xrefCount > 0 && (
               <section className="cx-sec">

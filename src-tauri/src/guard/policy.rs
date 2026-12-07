@@ -32,20 +32,25 @@ pub const FREE_VERSIONS: [&str; 7] = ["LUT1912", "KJV", "BSB", "ELB1905", "PLBG"
 /// Protected Bible editions.
 pub const PROTECTED_VERSIONS: [&str; 1] = ["RNT1630"];
 
-/// Whether a Bible edition is protected. Unknown codes are an error, never free.
+/// Whether a Bible edition is protected. Unknown codes are an error, never free. Bibles the user
+/// imported (`U_…`, served only from the module store) are the user's own data.
 pub fn version_protection(code: &str) -> Result<bool> {
     if PROTECTED_VERSIONS.contains(&code) {
         Ok(true)
-    } else if FREE_VERSIONS.contains(&code) || crate::content::editions::edition(code).is_some() {
+    } else if FREE_VERSIONS.contains(&code)
+        || crate::content::editions::edition(code).is_some()
+        || crate::modules::is_module_code(code)
+    {
         Ok(false)
     } else {
         Err(ContentError::Other(format!("unknown edition {code}")))
     }
 }
 
-/// Modules (Septuagint) and the further editions of `bibles.szdb`: free, but always cited.
+/// Modules (Septuagint, imported Bibles) and the further editions of `bibles.szdb`: free, but
+/// always cited with title and licence.
 fn is_module(code: &str) -> bool {
-    code.starts_with("M_") || crate::content::editions::edition(code).is_some()
+    code.starts_with("M_") || crate::content::editions::edition(code).is_some() || crate::modules::is_module_code(code)
 }
 
 /// A work block as the rule needs it.
@@ -318,6 +323,15 @@ pub(crate) mod tests {
         assert_eq!(e.units(), 0);
         assert!(e.grant.citation_required);
         assert_eq!(e.grant.citation.as_deref(), Some("M_LXXG"));
+    }
+
+    #[test]
+    fn imported_bible_is_free_but_cited() {
+        let code = "U_0123456789";
+        let e = evaluate(&req(vec![ExportSource::Bible { version: code.into(), canon_ids: vec![43_003_016] }]), &Fake::new()).unwrap();
+        assert_eq!(e.units(), 0);
+        assert!(e.grant.citation_required);
+        assert_eq!(e.grant.citation.as_deref(), Some(code));
     }
 
     #[test]

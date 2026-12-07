@@ -24,6 +24,8 @@ pub enum Db {
     LxxEn,
     Semantic,
     Studio,
+    /// An imported user module (`crate::modules`), by its index id.
+    Module(u32),
     /// Further public-domain editions (optional, `editions::EDITIONS`).
     Bibles,
 }
@@ -39,6 +41,7 @@ impl Db {
             Db::LxxEn => "lxx_en.szdb",
             Db::Semantic => "semantic.szdb",
             Db::Studio => "studio.szdb",
+            Db::Module(_) => "module",
             Db::Bibles => "bibles.szdb",
         }
     }
@@ -81,6 +84,11 @@ pub struct Pool {
 }
 
 impl Pool {
+    pub fn new(conns: Vec<Connection>) -> Pool {
+        assert!(!conns.is_empty(), "pool without connections");
+        Pool { conns: conns.into_iter().map(Mutex::new).collect() }
+    }
+
     /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, wartet es auf die erste.
     pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         for c in &self.conns {
@@ -145,10 +153,16 @@ impl ContentStore {
     }
 
     pub fn has(&self, db: Db) -> bool {
-        self.pools.contains_key(&db)
+        match db {
+            Db::Module(id) => crate::modules::module_exists(id),
+            _ => self.pools.contains_key(&db),
+        }
     }
 
     pub fn with<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if let Db::Module(id) = db {
+            return crate::modules::with_module(id, f);
+        }
         self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?.with(f)
     }
 

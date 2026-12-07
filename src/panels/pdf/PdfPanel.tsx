@@ -14,6 +14,8 @@ import type { PanelProps } from '../registry';
 import { DEFAULT_OPTIONS, TEMPLATES, buildData, formProblem, parsePassages, versionBounds, type PdfForm } from './model';
 import './texts';
 import './pdf.css';
+import { versionLabel } from '../../ipc/modules';
+import '../modules/modules.css';
 
 const ICONS: Record<PdfTemplate, typeof FileText> = {
   studyFolder: NotebookPen,
@@ -250,9 +252,10 @@ export function PdfPanel(props: PanelProps) {
                           checked={form.versions.includes(v.code)}
                           onChange={() => toggleVersion(v.code)}
                         />
-                        <span className="pdf-version-code">{v.code}</span>
+                        <span className="pdf-version-code">{versionLabel(v)}</span>
                         <span className="pdf-version-title">{v.title}</span>
                         {v.protected && <span className="pdf-protected">{t('pdf.protected')}</span>}
+                        {v.module && <span className="mm-badge">{t('modules.badge')}</span>}
                       </label>
                     ))}
                   </div>

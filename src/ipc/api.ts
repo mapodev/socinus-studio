@@ -21,6 +21,9 @@ export interface VersionInfo {
   attribution: string;
   protected: boolean;
   testaments: Testament[];
+  /** Imported by the user (module manager); `short` is its label in version lists. */
+  module: boolean;
+  short: string;
 }
 
 export interface BookInfo {

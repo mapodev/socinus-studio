@@ -22,6 +22,7 @@ import type { PanelProps } from '../registry';
 import { continueItems, greetingKey, localDate, type ContinueItem } from './home';
 import './texts';
 import './home.css';
+import { TodayDevotions } from '../modules/MyContent';
 
 const refLang = (l: UiLang) => (l === 'en' ? 'en' : 'de');
 
@@ -247,6 +248,7 @@ function TodayCard() {
           </button>
         </figure>
       )}
+      <TodayDevotions />
     </section>
   );
 }

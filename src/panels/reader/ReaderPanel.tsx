@@ -36,6 +36,7 @@ import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
 import { emptyHistory, goBack, goForward, pushHistory, type History } from './history';
 import { alignParallel } from './parallel';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
+import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, removedMark, topMark, type VerseMark } from './marks';
 import { MarkToolbar, type SelectedVerse } from './MarkToolbar';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
@@ -558,7 +559,7 @@ export function ReaderPanel(props: PanelProps) {
             value={version}
             onChange={(e) => setParams({ version: e.target.value })}
           >
-            <VersionOptions versions={versions} label={(v) => v.code} />
+            <VersionOptions versions={versions} label={(v) => versionOption(v, t('modules.badge'))} />
           </select>
         )}
         <button type="button" className="rd-passage-btn" onClick={() => setPicker((p) => !p)} aria-expanded={picker} title={t('reader.pick')}>
@@ -654,7 +655,10 @@ export function ReaderPanel(props: PanelProps) {
               onChange={(e) => e.target.value && setParams({ parallel: [...parallelVersions, e.target.value] })}
             >
               <option value="">{t('reader.addVersion')}</option>
-              <VersionOptions versions={versions.filter((v) => !parallelVersions.includes(v.code))} label={(v) => `${v.code} · ${v.title}`} />
+              <VersionOptions
+                versions={versions.filter((v) => !parallelVersions.includes(v.code))}
+                label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`}
+              />
             </select>
           )}
         </div>

@@ -40,6 +40,9 @@ pub struct VersionInfo {
     /// Geschützter Text (Ausgaberegel mit Grenzen), z. B. das Rakower NT.
     pub protected: bool,
     pub testaments: Vec<String>,
+    /// Imported by the user (module manager); `short` is its label in version lists.
+    pub module: bool,
+    pub short: String,
 }
 
 /// Wo eine Ausgabe liegt: Datei und `version.id`.
@@ -48,6 +51,8 @@ pub fn locate_version(code: &str) -> Db {
         "RNT1630" => Db::Library,
         "M_LXXG" => Db::LxxGrc,
         "M_LXXE" => Db::LxxEn,
+        // Imported Bibles; unknown or disabled codes resolve to a slot that reports "not installed".
+        c if crate::modules::is_module_code(c) => Db::Module(crate::modules::bible_slot(c).unwrap_or(0)),
         _ if crate::content::editions::edition(code).is_some() => Db::Bibles,
         _ => Db::Bible,
     }
@@ -97,6 +102,8 @@ pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
                     license: r.get(3)?,
                     attribution: r.get(4)?,
                     testaments: t.unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+                    module: false,
+                    short: String::new(),
                 })
             })?;
             for row in rows {
@@ -104,6 +111,19 @@ pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
             }
             Ok(())
         })?;
+    }
+    for m in crate::modules::enabled_bibles() {
+        out.push(VersionInfo {
+            code: m.code,
+            lang: m.lang,
+            title: m.title,
+            license: m.license,
+            attribution: m.author,
+            protected: false,
+            testaments: m.stats.testaments,
+            module: true,
+            short: m.short,
+        });
     }
     Ok(out)
 }

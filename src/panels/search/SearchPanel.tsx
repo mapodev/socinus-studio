@@ -31,6 +31,7 @@ import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';
 import './texts';
 import './search.css';
+import { versionLabel } from '../../ipc/modules';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 
 const PAGE = 50;
@@ -288,7 +289,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       />
       <div className="search-filters">
         <select aria-label={t('search.version')} value={version} onChange={(e) => { setVersion(e.target.value); setScope({}); }}>
-          <VersionOptions versions={versions} label={(v) => `${v.code} · ${v.title}`} />
+          <VersionOptions versions={versions} label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`} />
         </select>
         <select
           aria-label={t('search.scope.all')}

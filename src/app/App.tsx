@@ -10,6 +10,7 @@ import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
 import { SettingsDialog } from './SettingsDialog';
 import { HintStrip } from './HintStrip';
+import { ModuleDrop } from '../panels/modules/ModuleDrop';
 import { RefHoverHost } from './RefHoverCard';
 import { WindowControls, useWindowState } from './WindowControls';
 import { PLATFORM } from './platform';
@@ -132,6 +133,7 @@ export function App() {
       </main>
       <CommandPalette />
       <SettingsDialog />
+      <ModuleDrop />
       <RefHoverHost />
     </div>
   );

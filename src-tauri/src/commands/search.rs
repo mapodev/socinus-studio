@@ -115,12 +115,26 @@ pub enum Fold {
     BiblePl,
     /// Werke: nur Kleinschreibung; den Rest erledigt der Tokenizer.
     Works,
+    /// Imported modules: like `BiblePl`, plus all combining marks removed (Greek accents and
+    /// breathings, Hebrew points) and final sigma folded, so unaccented input finds accented text.
+    Module,
 }
 
 pub(crate) fn index_fold(word: &str, fold: Fold) -> String {
     let lower = word.to_lowercase();
     if fold == Fold::Works {
         return lower;
+    }
+    if fold == Fold::Module {
+        use unicode_normalization::UnicodeNormalization;
+        let stripped: String = lower
+            .nfd()
+            .filter(|c| !matches!(*c as u32, 0x0300..=0x036F | 0x0591..=0x05C7 | 0x1DC0..=0x1DFF))
+            .map(|c| if c == 'ς' { 'σ' } else { c })
+            .collect::<String>()
+            .nfc()
+            .collect();
+        return index_fold(&stripped, Fold::BiblePl);
     }
     let mut out = String::with_capacity(lower.len());
     for c in lower.chars() {
@@ -153,6 +167,11 @@ fn strip_diacritics(s: &str) -> String {
 
 fn words_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+}
+
+/// Folded words of a text for an FTS column (`text_norm` of imported Bibles, module entries).
+pub fn fold_for_index(text: &str, fold: Fold) -> String {
+    words_of(text).map(|w| index_fold(w, fold)).collect::<Vec<_>>().join(" ")
 }
 
 #[derive(Debug, Clone)]
@@ -506,7 +525,9 @@ fn verse_page(
 }
 
 fn fold_of(version: &str) -> Fold {
-    if version == "PLBG" {
+    if crate::modules::is_module_code(version) {
+        Fold::Module
+    } else if version == "PLBG" {
         Fold::BiblePl
     } else {
         Fold::Bible
@@ -528,7 +549,10 @@ pub fn bible_search(
     if is_protected(version) {
         return rnt_search(store, version, &prepared, scope, offset, limit, with_stats);
     }
-    if !FTS_VERSIONS.contains(&version) && crate::content::editions::edition(version).is_none() {
+    if !FTS_VERSIONS.contains(&version)
+        && crate::content::editions::edition(version).is_none()
+        && crate::modules::bible_slot(version).is_none()
+    {
         return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
     }
     let table = format!("fts_bible_{}", version.to_lowercase());
@@ -656,7 +680,13 @@ pub fn strong_search(
     let testament = if testament == "OT" { "OT" } else { "NT" };
     store.with(locate_version(version), |c| {
         let vid = version_id(c, version)?;
-        let mut sources = String::from("SELECT canon_id FROM src_word WHERE testament = ?2 AND strong = ?3 UNION SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3");
+        // Imported Bibles carry no original-language words: only their own Strong tags count.
+        let module = crate::modules::is_module_code(version);
+        let mut sources = if module {
+            String::from("SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3")
+        } else {
+            String::from("SELECT canon_id FROM src_word WHERE testament = ?2 AND strong = ?3 UNION SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3")
+        };
         if version == "KJV" {
             sources.push_str(" UNION SELECT canon_id FROM kjv_token_strong WHERE testament = ?2 AND strong = ?3");
         }
@@ -669,7 +699,10 @@ pub fn strong_search(
                 order: "v.rowid".into(),
             };
             // Positionsparameter in Reihenfolge des Auftretens: Ausgabe, Testament, Nummer, Ausgabe, Testament, Nummer (, Testament, Nummer).
-            let mut params = vec![Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)];
+            let mut params = vec![Value::Integer(vid)];
+            if !module {
+                params.extend([Value::Text(testament.into()), Value::Integer(number)]);
+            }
             params.extend([Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)]);
             if version == "KJV" {
                 params.extend([Value::Text(testament.into()), Value::Integer(number)]);

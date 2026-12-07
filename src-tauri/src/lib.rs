@@ -5,6 +5,7 @@ pub mod content;
 pub mod guard;
 pub mod keys;
 pub mod menu;
+pub mod modules;
 pub mod user;
 pub mod pdf;
 
@@ -45,6 +46,7 @@ pub fn run() {
         .menu(|app| menu::build(app, "en"))
         .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
+        .manage(commands::modules::ModulesState::default())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
@@ -52,6 +54,10 @@ pub fn run() {
             match app.path().app_data_dir() {
                 Ok(dir) => {
                     guard::init(&dir);
+                    match modules::ModuleStore::open(&dir.join("modules")) {
+                        Ok(store) => modules::install(Arc::new(store)),
+                        Err(e) => log::warn!("modules unavailable: {e}"),
+                    }
                     app.manage(user::UserStore::open(&dir.join("user.db")));
                 }
                 Err(e) => {

@@ -464,11 +464,15 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
                 let xrefs = stmt
                     .query_map(params![lo, hi], |r| Ok(XrefCount { canon_id: r.get(0)?, count: r.get(1)? }))?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                let token_strongs = load_token_strongs(c, version, lo, hi)?;
+                let token_strongs = if matches!(db, Db::Module(_)) { vec![] } else { load_token_strongs(c, version, lo, hi)? };
                 Ok((xrefs, token_strongs))
             })?;
             data.xrefs = xrefs;
             data.token_strongs = token_strongs;
+            // Imported Bibles keep their Strong numbers in their own file.
+            if matches!(db, Db::Module(_)) {
+                data.token_strongs = store.with(db, |c| load_token_strongs(c, version, lo, hi))?;
+            }
         }
     }
     let extra: Vec<(String, i64)> = data.token_strongs.iter().map(|t| (t.testament.clone(), t.strong)).collect();
@@ -494,7 +498,7 @@ fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result
         )?;
         return Ok(stmt.query_map(params![lo, hi], map)?.collect::<std::result::Result<Vec<_>, _>>()?);
     }
-    if locate_version(version) != Db::Bible || !has_table(c, "token_strong") {
+    if !matches!(locate_version(version), Db::Bible | Db::Module(_)) || !has_table(c, "token_strong") {
         return Ok(vec![]);
     }
     let vid = version_id(c, version)?;
@@ -709,6 +713,7 @@ fn all_versions(store: &ContentStore) -> Result<Vec<String>> {
             Ok(())
         })?;
     }
+    out.extend(crate::modules::enabled_bibles().into_iter().map(|m| m.code));
     Ok(out)
 }
 
@@ -745,6 +750,8 @@ pub struct Crossref {
     /// Text of the first target verses (at most three) in `preview_version`.
     pub preview: String,
     pub preview_version: String,
+    /// Imported cross-reference module (short label); `None` for the built-in references.
+    pub source: Option<String>,
 }
 
 /// Preview text in `version`; `None` if it lacks the verses (the caller falls back to Luther/KJV).
@@ -784,7 +791,28 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Res
             Some(t) => (t, version.to_string()),
             None => (preview_text(store, &mut cache, fallback, target_from, target_to)?.unwrap_or_default(), fallback.to_string()),
         };
-        out.push(Crossref { anchor_ordinal, anchor_word, target_from, target_to, preview, preview_version });
+        out.push(Crossref { anchor_ordinal, anchor_word, target_from, target_to, preview, preview_version, source: None });
+    }
+    // Imported cross-reference modules follow, each with its label; targets already listed are skipped.
+    if let Some(mods) = crate::modules::global() {
+        for x in crate::modules::query::xrefs_for(&mods, canon_id, MAX_CROSSREFS) {
+            if out.len() >= 2 * MAX_CROSSREFS || out.iter().any(|o| o.target_from == x.target_from && o.target_to == x.target_to) {
+                continue;
+            }
+            let (preview, preview_version) = match preview_text(store, &mut cache, version, x.target_from, x.target_to)? {
+                Some(t) => (t, version.to_string()),
+                None => (preview_text(store, &mut cache, fallback, x.target_from, x.target_to)?.unwrap_or_default(), fallback.to_string()),
+            };
+            out.push(Crossref {
+                anchor_ordinal: 1_000_000,
+                anchor_word: String::new(),
+                target_from: x.target_from,
+                target_to: x.target_to,
+                preview,
+                preview_version,
+                source: Some(if x.module.short.is_empty() { x.module.title } else { x.module.short }),
+            });
+        }
     }
     Ok(out)
 }

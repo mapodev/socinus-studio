@@ -13,6 +13,7 @@ pub mod today;
 pub mod wordstudy;
 pub mod pdf;
 pub mod context;
+pub mod modules;
 pub mod study;
 pub mod entity;
 pub mod semantic;
@@ -20,6 +21,27 @@ pub mod semantic;
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         bible::content_status,
+        modules::modules_list,
+        modules::modules_stage,
+        modules::modules_commit,
+        modules::modules_discard,
+        modules::modules_set_enabled,
+        modules::modules_rename,
+        modules::modules_delete,
+        modules::modules_reorder,
+        modules::modules_reindex,
+        modules::module_commentary_verse,
+        modules::module_commentary_chapter,
+        modules::module_commentary_marks,
+        modules::module_dict_search,
+        modules::module_dict_entry,
+        modules::module_dict_strong,
+        modules::module_dict_lookup,
+        modules::module_xrefs,
+        modules::module_devotions,
+        modules::module_book_toc,
+        modules::module_book_section,
+        modules::module_search,
         bible::list_versions,
         bible::list_books,
         bible::get_chapter,

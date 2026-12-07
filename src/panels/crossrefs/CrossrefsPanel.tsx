@@ -4,6 +4,8 @@
  */
 import './crossrefs.css';
 import '../reader/texts';
+import '../modules/texts';
+import { versionOption } from '../../ipc/modules';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
@@ -57,11 +59,12 @@ export function CrossrefsPanel(props: PanelProps) {
   }, [canon, version]);
 
   const groups = useMemo(() => {
-    const out: { anchor: string; items: Crossref[] }[] = [];
+    // TSK groups by anchor word; imported modules form one group each, labelled with their source.
+    const out: { anchor: string; source: string | null; items: Crossref[] }[] = [];
     for (const r of refs ?? []) {
       const last = out.at(-1);
-      if (last && last.anchor === r.anchorWord) last.items.push(r);
-      else out.push({ anchor: r.anchorWord, items: [r] });
+      if (last && last.anchor === r.anchorWord && last.source === r.source) last.items.push(r);
+      else out.push({ anchor: r.anchorWord, source: r.source, items: [r] });
     }
     return out;
   }, [refs]);
@@ -86,7 +89,7 @@ export function CrossrefsPanel(props: PanelProps) {
           value={version}
           onChange={(e) => props.api.updateParameters({ ...props.params, version: e.target.value })}
         >
-          <VersionOptions versions={versions} label={(v) => v.code} />
+          <VersionOptions versions={versions} label={(v) => versionOption(v, t('modules.badge'))} />
         </select>
       </PanelHeader>
       <div className="xr-body">
@@ -96,9 +99,13 @@ export function CrossrefsPanel(props: PanelProps) {
         {refs && refs.length === 0 && <p className="muted">{t('crossrefs.empty')}</p>}
         {groups.map((g, gi) => (
           <div key={gi} className="xr-group">
-            <div className="xr-anchor" lang="en">
-              „{g.anchor}“
-            </div>
+            {g.source != null ? (
+              <div className="xr-anchor">{t('xref.source', { source: g.source })}</div>
+            ) : (
+              <div className="xr-anchor" lang="en">
+                „{g.anchor}“
+              </div>
+            )}
             {g.items.map((r, i) => (
               <button key={i} type="button" className="xr-item" onClick={() => go(r)}>
                 <span className="xr-ref">{refLabel(r.targetFrom, r.targetTo, lang)}</span>

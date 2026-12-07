@@ -20,6 +20,7 @@ import { addTexts, UI_LANGS, useT, type UiLang } from './i18n';
 import { FONT_SIZE_DEFAULT, useSettings } from './store';
 import { useUi, type SettingsTab } from './ui';
 import './settings.css';
+import { ModuleLicenses } from '../panels/modules/ModulesPanel';
 
 addTexts({
   de: {
@@ -193,7 +194,7 @@ function EditionOrder({ bibles, order, onChange }: { bibles: { code: string; tit
 function General({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const s = useSettings();
-  const bibles = versions.length > 0 ? versions.filter((v) => !v.protected && !v.code.startsWith('M_')) : FALLBACK_BIBLES.map((code) => ({ code, title: code }) as VersionInfo);
+  const bibles = versions.length > 0 ? versions.filter((v) => !v.protected && !v.module && !v.code.startsWith('M_')) : FALLBACK_BIBLES.map((code) => ({ code, title: code }) as VersionInfo);
   return (
     <>
       <Row label={t('settings.language')}>
@@ -228,6 +229,9 @@ function General({ versions }: { versions: VersionInfo[] }) {
       </Row>
       <Row label={t('settings.editions')} hint={t('settings.editionsHint')}>
         <EditionOrder bibles={bibles} order={s.editionOrder} onChange={s.setEditionOrder} />
+      </Row>
+      <Row label={t('panel.modules')} hint={t('modules.settingsHint')}>
+        <button type="button" className="set-button" onClick={() => runAction('modules')}>{t('modules.manage')}</button>
       </Row>
       <div className="set-group-title">{t('settings.layout')}</div>
       <Row label={t('settings.layoutReset')} hint={t('settings.layoutHint')}>
@@ -372,7 +376,7 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <>
           <div className="set-group-title">{t('settings.about.editions')}</div>
           <table className="set-editions">
-            {groupByLanguage(versions, uiLang).map((g) => (
+            {groupByLanguage(versions.filter((v) => !v.module), uiLang).map((g) => (
               <tbody key={g.lang}>
                 <tr className="set-editions-lang">
                   <th colSpan={2}>{g.name}</th>
@@ -394,6 +398,7 @@ function About({ versions }: { versions: VersionInfo[] }) {
           </table>
         </>
       )}
+      <ModuleLicenses />
       <div className="set-group-title">{t('settings.about.licensing')}</div>
       <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
     </div>

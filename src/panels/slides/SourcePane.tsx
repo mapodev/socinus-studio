@@ -39,7 +39,7 @@ export function VersionSelect({ value, onChange, versions }: { value: string; on
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('slides.version')}>
       {versions.length === 0 && <option value={value}>{value}</option>}
-      <VersionOptions versions={versions} />
+      <VersionOptions versions={versions} label={(v) => (v.module ? `${v.title} · ${t('modules.badge')}` : v.title)} />
     </select>
   );
 }

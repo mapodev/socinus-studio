@@ -494,9 +494,24 @@ pub fn context_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result<
         }
         Ok((passages, catechism, notes))
     })?;
-    let xref_count = store.with(Db::Bible, |c| {
-        Ok(c.prepare_cached("SELECT count(*) FROM xref WHERE canon_id = ?1")?.query_row([canon_id], |r| r.get(0))?)
+    let tsk: Vec<(i64, i64)> = store.with(Db::Bible, |c| {
+        let mut s = c.prepare_cached("SELECT target_from, target_to FROM xref WHERE canon_id = ?1")?;
+        let rows = s.query_map([canon_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     })?;
+    // Imported cross-reference modules count too, without targets TSK already lists (as in the panel).
+    let extra = crate::modules::global().map_or(0, |mods| {
+        let mut seen = tsk.clone();
+        let mut n = 0i64;
+        for x in crate::modules::query::xrefs_for(&mods, canon_id, 300) {
+            if !seen.contains(&(x.target_from, x.target_to)) {
+                seen.push((x.target_from, x.target_to));
+                n += 1;
+            }
+        }
+        n
+    });
+    let xref_count = tsk.len() as i64 + extra;
     Ok(VerseContext {
         canon_id,
         lang_fallback: lang != ui_lang,

@@ -14,6 +14,7 @@ import { translate, useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, errorText, passageAnchor } from '../../app/userData';
 import { isUntitled } from '../../app/docTitle';
 import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
+import { versionOption } from '../../ipc/modules';
 import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
 
@@ -290,7 +291,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
             }}
           />
           <select value={version} onChange={(e) => setVersion(e.target.value)} aria-label={t('reader.version')}>
-            <VersionOptions<{ code: string; title: string; lang?: string }> versions={versions.length ? versions : [{ code: version, title: version }]} label={(v) => v.code} />
+            <VersionOptions versions={versions.length ? versions : [{ code: version, title: version } as VersionInfo]} label={(v) => versionOption(v, t('modules.badge'))} />
           </select>
           <button type="button" className="primary" onClick={() => void insert()}>
             {t('notes.embedInsert')}

@@ -156,6 +156,8 @@ export interface Crossref {
   targetTo: number;
   preview: string;
   previewVersion: string;
+  /** Imported cross-reference module (short label); null for the built-in references. */
+  source: string | null;
 }
 
 export const readerApi = {

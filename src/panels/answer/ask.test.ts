@@ -32,6 +32,8 @@ const v = (code: string, lang: string, isProtected = false): VersionInfo => ({
   attribution: '',
   protected: isProtected,
   testaments: ['OT', 'NT'],
+  module: false,
+  short: '',
 });
 
 describe('meaning tab helpers', () => {

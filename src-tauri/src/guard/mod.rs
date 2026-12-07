@@ -310,11 +310,25 @@ impl Lookup for ContentStore {
     }
 
     fn version_title(&self, code: &str) -> Option<String> {
-        self.with(version_db(code), |c| {
-            Ok(c.query_row("SELECT title FROM version WHERE code = ?1", [code], |r| r.get(0)).optional()?)
-        })
-        .ok()
-        .flatten()
+        let (title, notice) = self
+            .with(version_db(code), |c| {
+                Ok(c.query_row(
+                    "SELECT title, COALESCE(NULLIF(attribution, ''), license_text, '') FROM version WHERE code = ?1",
+                    [code],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())),
+                )
+                .optional()?)
+            })
+            .ok()
+            .flatten()?;
+        // Imported Bibles carry their licence notice into every export.
+        let notice = notice.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        if crate::modules::is_module_code(code) && !notice.is_empty() {
+            let short: String = notice.chars().take(160).collect();
+            Some(format!("{title} ({short})"))
+        } else {
+            Some(title)
+        }
     }
 }
 

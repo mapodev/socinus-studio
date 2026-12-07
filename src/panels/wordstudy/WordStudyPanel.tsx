@@ -28,6 +28,7 @@ import { BookChart } from './BookChart';
 import { Concordance } from './Concordance';
 import './texts';
 import './wordstudy.css';
+import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
 
 /** Free versions offered in the concordance (the protected RNT never is). */
@@ -163,6 +164,8 @@ export function WordStudyPanel(props: PanelProps) {
             <Section id="works" title={t('wordstudy.section.works')}>
               <WorksSection testament={testament} strong={strong} onPassage={goPassage} />
             </Section>
+
+            <ModuleStrongEntries testament={testament} number={strong} group={group} sectionClass="ws-section mm-host-section" headingClass="mm-host-heading" />
           </>
         )}
       </div>

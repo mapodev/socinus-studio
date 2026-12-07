@@ -1,0 +1,194 @@
+/**
+ * Personal book reader (EPUB, PDF, Markdown, text): table of contents, one section at a time,
+ * full-text search inside the book, internal links, and verse references in the text that move
+ * the link group to the passage.
+ */
+import './modules.css';
+import './texts';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { modulesApi, parseRich, type BookSection, type EntryHit, type ModuleInfo, type TocEntry } from '../../ipc/modules';
+import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import type { PanelProps } from '../registry';
+import { RichText } from './RichText';
+import { opensWithTitle } from './rich';
+import { useModuleImport } from './importStore';
+import { useModuleError } from './ModulesPanel';
+
+export function BookPanel(props: PanelProps) {
+  const t = useT();
+  const explain = useModuleError();
+  const [group] = usePanelGroup(props);
+  const uiLang = useSettings((s) => s.uiLang);
+  const revision = useModuleImport((s) => s.revision);
+  const moduleId = (props.params.moduleId as number | undefined) ?? null;
+  const [books, setBooks] = useState<ModuleInfo[]>([]);
+  const [toc, setToc] = useState<TocEntry[]>([]);
+  const [section, setSection] = useState<BookSection | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<EntryHit[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const main = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    modulesApi
+      .list()
+      .then((l) => setBooks(l.filter((m) => m.kind === 'book' && m.enabled)))
+      .catch(() => setBooks([]));
+  }, [revision]);
+
+  const book = books.find((b) => b.id === moduleId) ?? null;
+
+  const show = (sectionId: number | null, anchor: string | null) => {
+    if (moduleId == null) return;
+    modulesApi
+      .bookSection(moduleId, sectionId, sectionId == null ? anchor : null)
+      .then((s) => {
+        setSection(s);
+        // TOC anchors are element ids; link anchors are `doc#id`.
+        setPendingAnchor(anchor == null ? null : anchor.includes('#') ? anchor.split('#').pop()! : sectionId != null ? anchor : null);
+        setError(null);
+        if (!anchor) main.current?.scrollTo({ top: 0 });
+      })
+      .catch((e) => setError(explain(e)));
+  };
+
+  useEffect(() => {
+    if (moduleId == null) return;
+    setSection(null);
+    setHits(null);
+    setQuery('');
+    modulesApi
+      .bookToc(moduleId)
+      .then((toc) => {
+        setToc(toc);
+        setError(null);
+      })
+      .catch((e) => setError(explain(e)));
+    show((props.params.sectionId as number | undefined) ?? null, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleId, props.params.nav]);
+
+  // Scroll to an anchor (TOC entry or internal link) once the section is rendered.
+  useEffect(() => {
+    if (!pendingAnchor || !main.current) return;
+    const el = main.current.querySelector(`[data-anchor="${CSS.escape(pendingAnchor)}"]`);
+    if (el) {
+      el.scrollIntoView({ block: 'start' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1400);
+    }
+    setPendingAnchor(null);
+  }, [section, pendingAnchor]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || moduleId == null) {
+      setHits(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      modulesApi
+        .search(q, { id: moduleId, limit: 80 })
+        .then((h) => live && setHits(h))
+        .catch((e) => live && setError(explain(e)));
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, moduleId]);
+
+  /** Internal link `doc#frag`: scroll if the target is on screen, else load its section. */
+  const onAnchor = (a: string) => {
+    const frag = a.includes('#') ? a.split('#').pop()! : null;
+    if (frag && main.current?.querySelector(`[data-anchor="${CSS.escape(frag)}"]`)) {
+      setPendingAnchor(frag);
+      return;
+    }
+    show(null, a);
+  };
+
+  const lang = book?.lang || uiLang;
+
+  return (
+    <div className="panel book">
+      <PanelHeader props={props}>
+        <span className="panel-title">{t('panel.book')}</span>
+        <select
+          className="rd-version"
+          value={moduleId ?? ''}
+          onChange={(e) => props.api.updateParameters({ ...props.params, moduleId: e.target.value ? Number(e.target.value) : null, nav: Date.now() })}
+          aria-label={t('book.mine')}
+        >
+          <option value="" disabled>
+            {t('book.mine')}
+          </option>
+          {books.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.title}
+            </option>
+          ))}
+        </select>
+      </PanelHeader>
+      {moduleId == null || !book ? (
+        <p className="mb-empty">{t('book.pick')}</p>
+      ) : (
+        <div className="mb-wrap">
+          <nav className="mb-side" aria-label={t('book.toc')}>
+            <input type="search" value={query} placeholder={t('book.search')} spellCheck={false} onChange={(e) => setQuery(e.target.value)} aria-label={t('book.search')} />
+            {hits ? (
+              hits.length === 0 ? (
+                <p className="muted mb-empty">{t('book.noHits')}</p>
+              ) : (
+                hits.map((h) => (
+                  <button key={h.id} type="button" className="mb-hit" onClick={() => show(h.id, null)}>
+                    <span className="mb-hit-title">{h.title}</span>
+                    <span className="mb-hit-snippet">{h.snippet}</span>
+                  </button>
+                ))
+              )
+            ) : (
+              toc.map((e, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={`mb-toc-item l${Math.min(3, e.level)}${section?.id === e.sectionId && !e.anchor ? ' on' : ''}`}
+                  onClick={() => (section?.id === e.sectionId && e.anchor ? setPendingAnchor(e.anchor) : show(e.sectionId, e.anchor))}
+                >
+                  {e.title}
+                </button>
+              ))
+            )}
+          </nav>
+          <div className="mb-main" ref={main}>
+            {error && <p className="mm-error">{error}</p>}
+            {section && (
+              <>
+                {!opensWithTitle(parseRich(section.body), section.title) && <h2 className="mb-section-title">{section.title}</h2>}
+                <div className="mb-section-meta">
+                  {section.page != null ? t('book.page', { n: section.page }) : `${section.index} / ${section.count}`}
+                  {book.author ? ` · ${book.author}` : ''}
+                </div>
+                <RichText body={section.body} group={group} lang={lang} onAnchor={onAnchor} />
+                <div className="mb-nav">
+                  <button type="button" className="mm-btn" disabled={section.prev == null} onClick={() => show(section.prev, null)}>
+                    <ChevronLeft size={14} /> {t('book.prev')}
+                  </button>
+                  <button type="button" className="mm-btn" disabled={section.next == null} onClick={() => show(section.next, null)}>
+                    {t('book.next')} <ChevronRight size={14} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

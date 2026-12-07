@@ -12,6 +12,7 @@ import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { WORK_LANGS } from './texts';
 import './library.css';
+import { MyBooks } from '../modules/MyContent';
 
 export interface CatalogFilter {
   query: string;
@@ -111,6 +112,7 @@ export function LibraryPanel(props: PanelProps) {
       </div>
       <div className="lib-body">
         {error && <p className="error">{error}</p>}
+        <MyBooks query={filter.query} />
         {!error && works.length > 0 && count === 0 && <p className="muted">{t('library.empty')}</p>}
         {groups.map((g) => (
           <section key={g.author ?? ''} className="lib-group">
