@@ -1,0 +1,127 @@
+/** Scripture index of a work: distribution of references across the books (SVG) and a list by book. */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, type WorkRefEntry } from '../../ipc/api';
+import { bookName } from '../../core/bibleref';
+import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { refLabel } from './refs';
+
+const BOOKS = 66;
+const OT_BOOKS = 39;
+
+export interface BookGroup {
+  book: number;
+  entries: WorkRefEntry[];
+  /** Total locations (for the chart). */
+  places: number;
+}
+
+/** Groups entries by the book they start in (entries arrive in canonical order). */
+export function groupByBook(entries: readonly WorkRefEntry[]): BookGroup[] {
+  const groups = new Map<number, BookGroup>();
+  for (const e of entries) {
+    const book = Math.floor(e.canonFrom / 1_000_000);
+    let g = groups.get(book);
+    if (!g) groups.set(book, (g = { book, entries: [], places: 0 }));
+    g.entries.push(e);
+    g.places += e.locations.length;
+  }
+  return [...groups.values()].sort((a, b) => a.book - b.book);
+}
+
+export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionId: number, blockId: number) => void }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [entries, setEntries] = useState<WorkRefEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cycle = useRef(new Map<string, number>());
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setEntries(null);
+    cycle.current.clear();
+    api
+      .getWorkRefIndex(workId)
+      .then(setEntries)
+      .catch((e) => setError(String(e)));
+  }, [workId]);
+
+  const groups = useMemo(() => groupByBook(entries ?? []), [entries]);
+  const max = Math.max(1, ...groups.map((g) => g.places));
+  const nameLang = uiLang === 'de' ? 'de' : 'en';
+
+  if (error) return <p className="error ri-pad">{error}</p>;
+  if (!entries) return null;
+  if (entries.length === 0) return <p className="muted ri-pad">{t('work.refs.empty')}</p>;
+
+  const jump = (e: WorkRefEntry) => {
+    const key = `${e.canonFrom}-${e.canonTo}`;
+    const i = cycle.current.get(key) ?? 0;
+    const loc = e.locations[i % e.locations.length];
+    cycle.current.set(key, i + 1);
+    if (loc) onJump(loc.sectionId, loc.blockId);
+  };
+
+  const showBook = (book: number) =>
+    listRef.current?.querySelector(`[data-book="${book}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+
+  const W = 10;
+  const H = 90;
+  return (
+    <div className="ri">
+      <p className="ri-summary">{t('work.refs.summary', { n: entries.length, b: groups.length })}</p>
+      <svg className="ri-chart" viewBox={`0 0 ${BOOKS * W} ${H + 18}`} role="img" aria-label={t('work.refs.chart')}>
+        <line x1={0} x2={BOOKS * W} y1={H + 0.5} y2={H + 0.5} className="ri-axis" />
+        <line x1={OT_BOOKS * W} x2={OT_BOOKS * W} y1={0} y2={H + 14} className="ri-divider" />
+        {groups.map((g) => {
+          const h = Math.max(2, (g.places / max) * (H - 4));
+          return (
+            <rect
+              key={g.book}
+              className="ri-bar"
+              x={(g.book - 1) * W + 1.5}
+              y={H - h}
+              width={W - 3}
+              height={h}
+              rx={1.5}
+              onClick={() => showBook(g.book)}
+            >
+              <title>
+                {bookName(g.book, nameLang) ?? g.book}: {g.places}
+              </title>
+            </rect>
+          );
+        })}
+        <text x={(OT_BOOKS * W) / 2} y={H + 14} className="ri-label">
+          {t('work.ot')}
+        </text>
+        <text x={OT_BOOKS * W + ((BOOKS - OT_BOOKS) * W) / 2} y={H + 14} className="ri-label">
+          {t('work.nt')}
+        </text>
+      </svg>
+      <div className="ri-list" ref={listRef}>
+        {groups.map((g) => (
+          <div key={g.book} className="ri-book" data-book={g.book}>
+            <h3>
+              {bookName(g.book, nameLang)} <span className="ri-count">{g.places}</span>
+            </h3>
+            <div className="ri-chips">
+              {g.entries.map((e) => (
+                <button
+                  key={`${e.canonFrom}-${e.canonTo}`}
+                  type="button"
+                  className="ri-chip"
+                  onClick={() => jump(e)}
+                  title={e.locations.length > 1 ? t('work.refs.places', { n: e.locations.length }) : undefined}
+                >
+                  {refLabel(e.canonFrom, e.canonTo, uiLang)}
+                  {e.locations.length > 1 && <span className="ri-n">{e.locations.length}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

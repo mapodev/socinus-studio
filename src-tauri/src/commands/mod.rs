@@ -4,6 +4,8 @@
 pub mod bible;
 pub mod search;
 pub mod share;
+pub mod guide;
+pub mod library;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -21,5 +23,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         search::search_all,
         share::share_protected,
         share::share_write_png,
+        library::list_works,
+        library::get_work_toc,
+        library::get_work_section,
+        library::get_work_ref_index,
+        guide::guide_ref_langs,
+        guide::guide_work_refs,
+        guide::passage_text,
+        guide::guide_cross_refs,
+        guide::guide_keywords,
     ]
 }

@@ -10,6 +10,9 @@ import { ReaderPanel } from './reader/ReaderPanel';
 import { LexiconPanel } from './lexicon/LexiconPanel';
 import { SearchPanel } from './search/SearchPanel';
 import { SharePanel } from './share/SharePanel';
+import { LibraryPanel } from './library/LibraryPanel';
+import { WorkPanel } from './work/WorkPanel';
+import { GuidePanel } from './guide/GuidePanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -36,6 +39,9 @@ export const PANELS: PanelDef[] = [
   { id: 'lexicon', titleKey: 'panel.lexicon', component: LexiconPanel, icon: 'Languages', linkable: true },
   { id: 'search', titleKey: 'panel.search', component: SearchPanel, icon: 'Search', linkable: true },
   { id: 'share', titleKey: 'panel.share', component: SharePanel, icon: 'Share2', linkable: false },
+  { id: 'library', titleKey: 'panel.library', component: LibraryPanel, icon: 'Library', linkable: false },
+  { id: 'work', titleKey: 'panel.work', component: WorkPanel, icon: 'BookText', linkable: true },
+  { id: 'guide', titleKey: 'panel.guide', component: GuidePanel, icon: 'Compass', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {
