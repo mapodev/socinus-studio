@@ -21,10 +21,18 @@ export const LANGUAGE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   ru: 'Русский',
   uk: 'Українська',
   hu: 'Magyar',
+  ja: '日本語',
+  he: 'עברית',
+  el: 'Ελληνικά',
+  pt: 'Português',
+  ro: 'Română',
+  fi: 'Suomi',
+  da: 'Dansk',
+  no: 'Norsk',
 });
 
 /** Order of the language groups after the UI language. */
-const GROUP_ORDER = ['de', 'en', 'pl', 'grc', 'la', 'fr', 'es', 'it', 'nl', 'sv', 'cs', 'ru', 'uk', 'hu'];
+const GROUP_ORDER = ['de', 'en', 'pl', 'grc', 'la', 'fr', 'es', 'it', 'nl', 'sv', 'cs', 'ru', 'uk', 'hu', 'ja', 'he', 'el', 'pt', 'ro', 'fi', 'da', 'no'];
 
 export function languageName(lang: string): string {
   return LANGUAGE_NAMES[lang] ?? lang;

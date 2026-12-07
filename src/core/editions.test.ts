@@ -42,3 +42,10 @@ describe('sortByLanguage', () => {
     expect(sortByLanguage(versions, 'de').map((v) => v.code).slice(0, 5)).toEqual(['LUT1912', 'RNT1630', 'TB1906', 'KJV', 'BSB']);
   });
 });
+
+describe('languageName', () => {
+  it('names every language of the works catalogue natively', () => {
+    expect(languageName('ja')).toBe('日本語');
+    for (const code of ['de', 'en', 'pl', 'fr', 'es', 'it', 'nl', 'ja']) expect(languageName(code)).not.toBe(code);
+  });
+});
