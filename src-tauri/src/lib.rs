@@ -5,6 +5,7 @@ pub mod content;
 pub mod guard;
 pub mod keys;
 pub mod user;
+pub mod pdf;
 
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ impl AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .setup(|app| {
             if cfg!(debug_assertions) {

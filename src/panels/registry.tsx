@@ -18,6 +18,7 @@ import { NotesPanel } from './notes/NotesPanel';
 import { CollectionsPanel } from './collections/CollectionsPanel';
 import { SlidesPanel } from './slides/SlidesPanel';
 import { WordStudyPanel } from './wordstudy/WordStudyPanel';
+import { PdfPanel } from './pdf/PdfPanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -52,6 +53,7 @@ export const PANELS: PanelDef[] = [
   ...READER_PANELS,
   { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
   { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
+  { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

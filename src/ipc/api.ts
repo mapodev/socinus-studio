@@ -475,6 +475,54 @@ export interface WorksResult {
 }
 
 
+/** PDF templates (src-tauri/src/pdf/templates). */
+export type PdfTemplate = 'studyFolder' | 'comparison' | 'interlinear' | 'wordStudy' | 'handout' | 'sermon';
+
+/** Bible passage as canon ID range (`BBCCCVVV`, inclusive; whole chapter ends in 999). */
+export interface PdfPassage {
+  from: number;
+  to: number;
+}
+
+/**
+ * What a PDF contains — references only. Rust fetches the texts itself and passes them through
+ * the export guard; protected text never travels from the UI to Rust.
+ */
+export interface PdfData {
+  title?: string;
+  subtitle?: string;
+  passages: PdfPassage[];
+  versions: string[];
+  notes?: { passage: number; text: string }[];
+  crossRefs?: boolean;
+  workQuotes?: boolean;
+  quotes?: { workId: number; blockId: number; start?: number; end?: number }[];
+  strong?: { testament: Testament; number: number };
+  outline?: { text: string; level: number; refs: PdfPassage[] }[];
+  questions?: string[];
+  noteLines?: number;
+}
+
+export interface PdfOptions {
+  paper: 'a4' | 'a5' | 'letter';
+  marginMm: number;
+  fontSize: number;
+  columns: 1 | 2;
+  toc: boolean;
+  lang: 'de' | 'en' | 'pl';
+}
+
+export interface PdfPreview {
+  svgPages: string[];
+  pageCount: number;
+}
+
+export interface PdfSaved {
+  path: string;
+  pageCount: number;
+}
+
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () => invoke<VersionInfo[]>('list_versions'),
@@ -544,6 +592,16 @@ export const api = {
       limit: opts.limit,
     }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
+  pdfRender: (template: PdfTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
+    invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
+  pdfSave: (template: PdfTemplate, data: PdfData, options: PdfOptions, path: string) =>
+    invoke<PdfSaved>('pdf_save', { template, data, options, path }),
+  pdfOpen: (template: PdfTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
+  /** System save dialog for a PDF; null when cancelled. */
+  pickPdfPath: async (defaultName: string) => {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    return save({ defaultPath: defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  },
 };
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */

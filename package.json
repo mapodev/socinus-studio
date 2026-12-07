@@ -13,11 +13,11 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tiptap/core": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "@tauri-apps/plugin-dialog": "~2.9.0",
     "dockview-react": "8.10.0",
     "lucide-react": "^1.88.0",
     "pdf-lib": "^1.17.1",
