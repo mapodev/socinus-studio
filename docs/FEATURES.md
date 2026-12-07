@@ -259,7 +259,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | B16 | `block_align` table | Pipeline task in socinus-bible |
 | L54, L53 | Persons/places linked to verses | Check persons & history schema for verse refs |
 | L16 | Section summaries | New pipeline step + review; decide language set |
-| L19, L24, B22 | Verse vectors in `semantic.szdb` | Check which corpora are embedded (Bible editions? works?) |
+| L19, L24, B22 | Verse vectors in `semantic.szdb` | **Checked 2026-12-07:** Model2Vec (`potion-multilingual-128M`, bge-m3 distilled, MIT), 128 dims int8, 38,218 word pieces with Unigram scores in the file → query vectors are computed offline in Rust (`commands/semantic.rs`, same algorithm as the app). Embedded: 58,922 work paragraphs (de/en/es/fr/it/nl/pl, `block.id`) and 93,518 verse vectors (one per verse and language: de = LUT1912+ELB1905, en = KJV+BSB, pl = PLBG). Static vectors match word pieces, so a doctrinal term alone finds noise ("Trinität" → "trinken"); concept search therefore fuses the verse vectors with the works: query expanded by the closest paragraphs, verses cited by the best paragraphs (own and section-heading references) and BSB headings for events. PL works carry no Bible references yet (citations then come from the EN works) |
 | L56, L73, L74, L76 | Hand-made tables: era per book, genre per book, book dates, Psalm authors | ~500 rows total; source and licence to be decided |
 | L75 | OT quotation list | TSK is cross references, not quotations → label honestly or source a quotation list |
 | B38 | Audio ↔ text alignment | Not available; post-1.0 unless the audiobook pipeline emits timestamps |

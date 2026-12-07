@@ -14,6 +14,7 @@ pub mod wordstudy;
 pub mod pdf;
 pub mod context;
 pub mod entity;
+pub mod semantic;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -86,5 +87,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         entity::explore_intertext,
         entity::explore_ot_nt,
         entity::explore_pair_verses,
+        semantic::concept_search,
+        semantic::similar_verses,
+        semantic::spelling_suggest,
+        semantic::cited_answer,
     ]
 }

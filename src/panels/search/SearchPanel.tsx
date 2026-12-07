@@ -1,5 +1,5 @@
 /**
- * Suche: Reiter Bibel | Werke | Grundtext. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
+ * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,11 +26,13 @@ import { parseQuery, parseStrong } from './query';
 import { clearHistory, loadHistory, pushHistory } from './history';
 import { BookChart } from './BookChart';
 import { VirtualList } from './VirtualList';
+import { MeaningTab } from './MeaningTab';
+import { DidYouMean } from './DidYouMean';
 import './texts';
 import './search.css';
 
 const PAGE = 50;
-type Tab = 'bible' | 'works' | 'strong';
+type Tab = 'bible' | 'works' | 'strong' | 'meaning';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -371,6 +373,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       )}
 
       {page.hits.length === 0 && !loading && !error && (strongTarget || (textMode && parsed.error == null && debounced.trim())) && <p className="muted search-empty">{t('search.none')}</p>}
+      <DidYouMean text={debounced} target={rnt ? null : { kind: 'bible', version }} active={textMode && !loading && !error && parsed.error == null && page.total === 0 && debounced.trim() !== ''} onPick={setInput} />
       <VirtualList
         count={page.hits.length}
         rowHeight={66}
@@ -564,6 +567,7 @@ function WorksTab({ props }: { props: PanelProps }) {
         </div>
       )}
       {hits.length === 0 && !loading && !error && active && <p className="muted search-empty">{t('search.none')}</p>}
+      <DidYouMean text={debounced} target={{ kind: 'works', lang: lang || uiLang }} active={active && !loading && !error && total === 0} onPick={setInput} />
       <VirtualList
         count={rows.length}
         rowHeight={74}
@@ -615,7 +619,7 @@ export function SearchPanel(props: PanelProps) {
     <div className="panel search-panel">
       <PanelHeader props={props}>
         <div className="search-tabs" role="tablist">
-          {(['bible', 'works', 'strong'] as Tab[]).map((k) => (
+          {(['bible', 'works', 'strong', 'meaning'] as Tab[]).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {t(`search.tab.${k}`)}
             </button>
@@ -623,7 +627,13 @@ export function SearchPanel(props: PanelProps) {
         </div>
       </PanelHeader>
       <div className="search-body">
-        {tab === 'works' ? <WorksTab key="works" props={props} /> : <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />}
+        {tab === 'works' ? (
+          <WorksTab key="works" props={props} />
+        ) : tab === 'meaning' ? (
+          <MeaningTab key="meaning" props={props} />
+        ) : (
+          <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />
+        )}
       </div>
     </div>
   );

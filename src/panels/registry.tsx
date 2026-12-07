@@ -22,6 +22,7 @@ import { WordStudyPanel } from './wordstudy/WordStudyPanel';
 import { PdfPanel } from './pdf/PdfPanel';
 import { EntityPanel } from './entity/EntityPanel';
 import { ExplorePanel } from './explore/ExplorePanel';
+import { AnswerPanel } from './answer/AnswerPanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -60,6 +61,7 @@ export const PANELS: PanelDef[] = [
   { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
   { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
   { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
+  { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

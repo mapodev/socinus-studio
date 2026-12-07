@@ -1,0 +1,69 @@
+/* Answer card. Colours only via --c-*: carmine (--c-reference, --c-margin-rule) marks sources and
+   quoted text, ultramarine (--c-accent) is for controls only. */
+
+.ans-panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }
+.ans-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px 40px; display: flex; flex-direction: column; gap: 14px; }
+
+.ans-ask {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px;
+  background: var(--c-surface); border-radius: var(--radius); color: var(--c-text-secondary);
+}
+.ans-ask:focus-within { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.ans-ask input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--c-text); font: inherit; font-size: 15px; outline: none; }
+.ans-ask button {
+  border: none; border-radius: 7px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+  background: var(--c-accent); color: var(--c-on-accent);
+}
+.ans-ask button:disabled { opacity: 0.45; cursor: default; }
+
+.ans-title { margin: 4px 0 0; font-family: var(--font-display); font-size: 21px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; color: var(--c-text); }
+.ans-explain { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--c-text-secondary); max-width: 62ch; }
+.ans-error { margin: 0; font-size: 13px; color: var(--c-danger); }
+.ans-note { margin: 6px 0 0; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+
+.ans-sec h3 {
+  margin: 0 0 10px; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.ans-sec { display: flex; flex-direction: column; }
+
+.ans-card {
+  margin: 0 0 12px; padding: 10px 14px 10px 14px; border-left: 2px solid var(--c-margin-rule);
+  border-radius: 0 9px 9px 0; background: var(--c-sheet);
+}
+.ans-question { margin: 0 0 6px; font-family: var(--font-text); font-size: 14px; font-style: italic; line-height: 1.5; color: var(--c-text-secondary); }
+.ans-excerpt { margin: 0; font-family: var(--font-text); font-size: 15px; line-height: 1.6; color: var(--c-text); }
+.ans-excerpt mark { background: none; color: var(--c-text); font-weight: 600; box-shadow: inset 0 -0.4em 0 color-mix(in srgb, var(--c-highlight) 70%, transparent); }
+.ans-source {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; padding: 4px 6px 4px 0;
+  border: none; background: none; cursor: pointer; text-align: left;
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.ans-source svg { color: var(--c-reference); flex: none; }
+.ans-work { color: var(--c-reference); font-weight: 650; }
+.ans-section { font-style: italic; }
+.ans-go { opacity: 0; transition: opacity 120ms ease; }
+.ans-source:hover .ans-go, .ans-source:focus-visible .ans-go { opacity: 1; }
+.ans-source:hover .ans-work { text-decoration: underline; }
+
+.ans-more {
+  align-self: flex-start; border: 1px solid var(--c-separator); background: transparent; color: var(--c-accent);
+  border-radius: 8px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+}
+.ans-more:hover { background: var(--c-accent-surface); }
+.ans-more:disabled { opacity: 0.5; cursor: default; }
+
+.ans-verses { list-style: none; margin: 0; padding: 0; }
+.ans-verses button {
+  display: grid; grid-template-columns: 82px 1fr; column-gap: 10px; row-gap: 2px; width: 100%; padding: 6px 8px; margin: 0 0 2px;
+  border: none; border-radius: 7px; background: transparent; cursor: pointer; text-align: left; color: var(--c-text);
+}
+.ans-verses button:hover { background: var(--c-surface); }
+.ans-ref { font-family: var(--font-small); font-size: 12px; font-weight: 650; color: var(--c-reference); padding-top: 2px; }
+.ans-vtext { font-family: var(--font-text); font-size: 14px; line-height: 1.5; }
+.ans-cited { grid-column: 2; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+
+.ans-skeleton { display: flex; flex-direction: column; gap: 10px; }
+.ans-skeleton span { height: 64px; border-radius: 9px; background: var(--c-surface); animation: ans-pulse 1.2s ease-in-out infinite; }
+@keyframes ans-pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .ans-skeleton span { animation: none; } }

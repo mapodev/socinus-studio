@@ -1,6 +1,6 @@
 /* Suche: Farben nur über --c-*, Schriften über --font-*. */
 .search-panel .search-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 10px 12px 0; gap: 8px; }
-.search-tabs { display: flex; gap: 2px; }
+.search-tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .search-tabs button {
   border: none; background: transparent; color: var(--c-text-secondary); cursor: pointer;
   padding: 4px 10px; border-radius: 6px; font: inherit; font-weight: 600;
@@ -78,3 +78,31 @@
   display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 100%; padding: 0 12px;
   background: var(--c-grouped-background); font-weight: 600; border-bottom: 1px solid var(--c-separator);
 }
+
+/* Meaning tab (search by meaning, verses like this) and spelling hint. */
+.search-dym { margin: 0; font-size: 13px; color: var(--c-text-secondary); }
+.search-dym .search-link { font-size: 13px; font-weight: 600; padding: 0 2px; }
+.meaning-scope { display: inline-flex; background: var(--c-surface); border-radius: 7px; padding: 2px; gap: 2px; }
+.meaning-scope button {
+  border: none; background: transparent; color: var(--c-text-secondary); font: inherit; font-size: 12px; font-weight: 600;
+  padding: 3px 10px; border-radius: 5px; cursor: pointer;
+}
+.meaning-scope button.on { background: var(--c-sheet); color: var(--c-text); box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 18%, transparent); }
+.meaning-note { font-size: 12px; }
+.meaning-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -12px; padding-bottom: 12px; }
+.meaning-sec {
+  position: sticky; top: 0; z-index: 1; margin: 0; padding: 6px 12px; background: var(--c-grouped-background);
+  font-family: var(--font-small); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary);
+}
+.meaning-hit {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 8px 12px;
+  border: none; border-bottom: 1px solid var(--c-separator); background: transparent; color: var(--c-text); cursor: pointer; font: inherit;
+}
+.meaning-hit:hover { background: var(--c-surface); }
+.meaning-hit .ref { display: flex; gap: 8px; align-items: baseline; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); }
+.meaning-heading { font-weight: 500; color: var(--c-text-secondary); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meaning-hit .txt { font-family: var(--font-text); font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.meaning-hit mark { background: var(--c-highlight); color: var(--c-on-highlight); border-radius: 2px; padding: 0 1px; }
+.meaning-why { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.meaning-like-head { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.meaning-source { margin: 0; font-family: var(--font-text); font-size: 14px; line-height: 1.45; color: var(--c-text); border-left: 3px solid var(--c-accent); padding: 2px 0 2px 10px; }

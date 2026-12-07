@@ -17,6 +17,7 @@ import { excerptSegments } from '../guide/excerpt';
 import { noteParts } from '../reader/noteText';
 import { passageOf, refLabel } from '../work/refs';
 import { hitMeta } from './rail';
+import '../search/meaningTexts';
 
 const MORE_PAGE = 5;
 /** Skeleton only for loads that take noticeably long (no flicker on fast verse changes). */
@@ -264,6 +265,17 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                 </button>
               </section>
             )}
+
+            <section className="cx-sec">
+              <button
+                type="button"
+                className="cx-xrefs"
+                onClick={() => openPanel('search', { group, tab: 'meaning', like: canonId, version, nav: Date.now() }, { reuse: true })}
+              >
+                <span className="cx-sec-title">{t('reader.versesLike')}</span>
+                <ChevronRight size={14} />
+              </button>
+            </section>
           </>
         )}
       </div>
