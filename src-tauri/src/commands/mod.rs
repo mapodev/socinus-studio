@@ -8,6 +8,7 @@ pub mod guide;
 pub mod library;
 pub mod user;
 pub mod reader;
+pub mod xref_anchor;
 pub mod slides;
 pub mod today;
 pub mod wordstudy;

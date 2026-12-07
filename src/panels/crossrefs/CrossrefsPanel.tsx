@@ -46,7 +46,7 @@ export function CrossrefsPanel(props: PanelProps) {
   useEffect(() => {
     let live = true;
     readerApi
-      .crossrefs(canon, version)
+      .crossrefs(canon, version, lang)
       .then((r) => {
         if (!live) return;
         setRefs(r);
@@ -56,15 +56,15 @@ export function CrossrefsPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [canon, version]);
+  }, [canon, version, lang]);
 
   const groups = useMemo(() => {
     // TSK groups by anchor word; imported modules form one group each, labelled with their source.
-    const out: { anchor: string; source: string | null; items: Crossref[] }[] = [];
+    const out: { ordinal: number; anchor: string; local: string; en: boolean; source: string | null; items: Crossref[] }[] = [];
     for (const r of refs ?? []) {
       const last = out.at(-1);
-      if (last && last.anchor === r.anchorWord && last.source === r.source) last.items.push(r);
-      else out.push({ anchor: r.anchorWord, source: r.source, items: [r] });
+      if (last && last.ordinal === r.anchorOrdinal && last.anchor === r.anchorWord && last.source === r.source) last.items.push(r);
+      else out.push({ ordinal: r.anchorOrdinal, anchor: r.anchorWord, local: r.anchorLocal, en: r.anchorKind === 'en', source: r.source, items: [r] });
     }
     return out;
   }, [refs]);
@@ -102,8 +102,9 @@ export function CrossrefsPanel(props: PanelProps) {
             {g.source != null ? (
               <div className="xr-anchor">{t('xref.source', { source: g.source })}</div>
             ) : (
-              <div className="xr-anchor" lang="en">
-                „{g.anchor}“
+              <div className="xr-anchor" lang={g.en ? 'en' : undefined} title={g.local !== g.anchor ? g.anchor : undefined}>
+                „{g.local}“
+                {g.en && <span className="xr-ver">EN</span>}
               </div>
             )}
             {g.items.map((r, i) => (

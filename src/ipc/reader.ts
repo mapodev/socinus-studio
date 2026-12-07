@@ -151,7 +151,12 @@ export interface VersionColumn {
 
 export interface Crossref {
   anchorOrdinal: number;
+  /** English TSK anchor (KJV word); groups the references. */
   anchorWord: string;
+  /** Anchor in the language of the linked edition or the UI language. */
+  anchorLocal: string;
+  /** `en`: no localization possible, the English anchor stays (mark it). */
+  anchorKind: 'source' | 'edition' | 'gloss' | 'en';
   targetFrom: number;
   targetTo: number;
   preview: string;
@@ -168,5 +173,6 @@ export const readerApi = {
   parallel: (versions: string[], book: number, chapter: number) =>
     invoke<VersionColumn[]>('reader_parallel', { versions, book, chapter }),
   compare: (canonFrom: number, canonTo: number) => invoke<VersionColumn[]>('reader_compare', { canonFrom, canonTo }),
-  crossrefs: (canonId: number, version: string) => invoke<Crossref[]>('reader_crossrefs', { canonId, version }),
+  crossrefs: (canonId: number, version: string, lang: string) =>
+    invoke<Crossref[]>('reader_crossrefs', { canonId, version, lang }),
 };

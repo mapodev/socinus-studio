@@ -17,6 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
+use crate::commands::xref_anchor::{localize_anchors, AnchorKind};
 use crate::commands::bible::{is_protected, locate_version, version_id};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
@@ -604,7 +605,7 @@ pub struct VersionColumn {
 }
 
 /// Verses of a version whose canon IDs lie in [lo, hi], in canon order.
-fn mapped_verses(c: &Connection, vid: i64, lo: i64, hi: i64, with_aligns: bool) -> Result<Vec<MappedVerse>> {
+pub(super) fn mapped_verses(c: &Connection, vid: i64, lo: i64, hi: i64, with_aligns: bool) -> Result<Vec<MappedVerse>> {
     let mut stmt = c.prepare_cached(
         "SELECT v.local_book, v.local_chapter, v.local_verse, v.text, v.tokens_json,
                 (SELECT group_concat(x.canon_id) FROM verse_map x
@@ -744,7 +745,11 @@ pub fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64
 #[serde(rename_all = "camelCase")]
 pub struct Crossref {
     pub anchor_ordinal: i64,
+    /// English TSK anchor (KJV word); groups the references.
     pub anchor_word: String,
+    /// Anchor in the language of the linked edition (or UI language); see `anchor_kind`.
+    pub anchor_local: String,
+    pub anchor_kind: AnchorKind,
     pub target_from: i64,
     pub target_to: i64,
     /// Text of the first target verses (at most three) in `preview_version`.
@@ -775,7 +780,7 @@ fn preview_text(store: &ContentStore, cache: &mut HashMap<String, Option<i64>>, 
     })
 }
 
-pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Result<Vec<Crossref>> {
+pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: &str) -> Result<Vec<Crossref>> {
     let rows: Vec<(i64, String, i64, i64)> = store.with(Db::Bible, |c| {
         let mut stmt = c.prepare_cached(
             "SELECT anchor_ordinal, anchor_word, target_from, target_to FROM xref WHERE canon_id = ?1 ORDER BY anchor_ordinal, ordinal",
@@ -783,6 +788,10 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Res
         let rows = stmt.query_map([canon_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         Ok(rows.take(MAX_CROSSREFS).collect::<std::result::Result<Vec<_>, _>>()?)
     })?;
+    let mut seen = BTreeSet::new();
+    let anchors: Vec<(i64, String)> = rows.iter().filter(|r| seen.insert(r.0)).map(|r| (r.0, r.1.clone())).collect();
+    // Best effort: a missing table or verse leaves the English anchors.
+    let local = localize_anchors(store, canon_id, version, lang, &anchors).unwrap_or_default();
     let fallback = if matches!(version, "M_LXXE" | "KJV" | "BSB") { "KJV" } else { "LUT1912" };
     let mut cache = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
@@ -791,7 +800,11 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Res
             Some(t) => (t, version.to_string()),
             None => (preview_text(store, &mut cache, fallback, target_from, target_to)?.unwrap_or_default(), fallback.to_string()),
         };
-        out.push(Crossref { anchor_ordinal, anchor_word, target_from, target_to, preview, preview_version, source: None });
+        let (anchor_local, anchor_kind) = match local.get(&anchor_ordinal) {
+            Some(l) => (l.text.clone(), l.kind),
+            None => (anchor_word.clone(), AnchorKind::Source),
+        };
+        out.push(Crossref { anchor_ordinal, anchor_word, anchor_local, anchor_kind, target_from, target_to, preview, preview_version, source: None });
     }
     // Imported cross-reference modules follow, each with its label; targets already listed are skipped.
     if let Some(mods) = crate::modules::global() {
@@ -806,6 +819,8 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Res
             out.push(Crossref {
                 anchor_ordinal: 1_000_000,
                 anchor_word: String::new(),
+                anchor_local: String::new(),
+                anchor_kind: AnchorKind::Source,
                 target_from: x.target_from,
                 target_to: x.target_to,
                 preview,
@@ -818,10 +833,10 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Res
 }
 
 #[tauri::command]
-pub fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String) -> Result<Vec<Crossref>> {
+pub fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
     let store = state.store()?;
     guard_protected(&version, ReadKind::Excerpt)?;
-    load_crossrefs(&store, canon_id, &version)
+    load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))
 }
 
 #[cfg(test)]
@@ -954,12 +969,12 @@ mod tests {
     #[test]
     fn crossrefs_john_1_1() {
         let Some(s) = store() else { return };
-        let refs = load_crossrefs(&s, 43001001, "LUT1912").unwrap();
+        let refs = load_crossrefs(&s, 43001001, "LUT1912", "de").unwrap();
         let gen = refs.iter().find(|r| r.target_from == 1001001).expect("Gen 1,1");
         assert!(gen.preview.starts_with("Am Anfang"));
         assert_eq!(gen.preview_version, "LUT1912");
         // The RNT has no OT: the preview falls back to Luther.
-        let rnt = load_crossrefs(&s, 43001001, "RNT1630").unwrap();
+        let rnt = load_crossrefs(&s, 43001001, "RNT1630", "de").unwrap();
         assert_eq!(rnt.iter().find(|r| r.target_from == 1001001).unwrap().preview_version, "LUT1912");
     }
 }
