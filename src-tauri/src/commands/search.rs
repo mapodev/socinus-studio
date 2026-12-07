@@ -1,0 +1,1136 @@
+//! Suche: Bibel je Ausgabe (FTS5), Rakower NT (im Speicher), Werke, Strong, Lexikon, Alles-Suche.
+//!
+//! Die Oberfläche schickt nie FTS-Syntax oder SQL, sondern die gegliederte Abfrage (`SearchQuery`:
+//! UND-Gruppen von ODER-Gliedern, Ausschlüsse, NEAR). Hier entsteht daraus ein sicher gequoteter
+//! FTS5-Ausdruck: Jedes Wort wird auf Buchstaben und Ziffern reduziert, nie gelangt ein Zeichen der
+//! Eingabe ungequotet in den Ausdruck. Die Indizes der Bibel sind inhaltslos (`content=''`);
+//! `rowid` ist `verse.rowid`, Text und Hervorhebung baut dieses Modul selbst.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use rusqlite::{params_from_iter, types::Value, Connection};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::content::{ContentError, ContentStore, Db, Result};
+use crate::guard::{check_read, ReadKind};
+use crate::AppState;
+
+const MAX_PAGE: i64 = 100;
+const EXCERPT_RNT: usize = 160;
+const EXCERPT_WORK: usize = 200;
+const FTS_VERSIONS: [&str; 5] = ["KJV", "LUT1912", "BSB", "ELB1905", "PLBG"];
+
+fn err(msg: &str) -> ContentError {
+    ContentError::Other(msg.to_string())
+}
+
+// --- Abfrage ----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AltKind {
+    Term,
+    Phrase,
+    Prefix,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alt {
+    pub kind: AltKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Near {
+    pub a: Alt,
+    pub b: Alt,
+    pub distance: u32,
+}
+
+/// Gegliederte Abfrage: alle Gruppen müssen treffen (UND), in einer Gruppe genügt ein Glied (ODER).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchQuery {
+    #[serde(default)]
+    pub all: Vec<Vec<Alt>>,
+    #[serde(default)]
+    pub not: Vec<Alt>,
+    #[serde(default)]
+    pub near: Vec<Near>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scope {
+    pub testament: Option<String>,
+    pub book_from: Option<i64>,
+    pub book_to: Option<i64>,
+    pub chapter_from: Option<i64>,
+    pub chapter_to: Option<i64>,
+}
+
+impl Scope {
+    fn is_empty(&self) -> bool {
+        self.testament.is_none()
+            && self.book_from.is_none()
+            && self.book_to.is_none()
+            && self.chapter_from.is_none()
+            && self.chapter_to.is_none()
+    }
+
+    /// Bedingung über dem Vers-Alias `v`; Werte nur gebunden.
+    fn sql(&self, params: &mut Vec<Value>) -> String {
+        let mut out = String::new();
+        if let Some(t) = &self.testament {
+            out.push_str(" AND EXISTS (SELECT 1 FROM book bk WHERE bk.id = v.local_book AND bk.testament = ?)");
+            params.push(Value::Text(if t == "NT" { "NT".into() } else { "OT".into() }));
+        }
+        for (cond, val) in [
+            ("v.local_book >= ?", self.book_from),
+            ("v.local_book <= ?", self.book_to),
+            ("v.local_chapter >= ?", self.chapter_from),
+            ("v.local_chapter <= ?", self.chapter_to),
+        ] {
+            if let Some(n) = val {
+                out.push_str(" AND ");
+                out.push_str(cond);
+                params.push(Value::Integer(n));
+            }
+        }
+        out
+    }
+}
+
+/// Wie ein Wort für Index und Vergleich gefaltet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fold {
+    /// `text_norm` der Bibel: Kleinschreibung, ä→ae, ö→oe, ü→ue, ß→ss.
+    Bible,
+    /// wie `Bible`, zusätzlich ł→l (Biblia Gdańska).
+    BiblePl,
+    /// Werke: nur Kleinschreibung; den Rest erledigt der Tokenizer.
+    Works,
+}
+
+fn index_fold(word: &str, fold: Fold) -> String {
+    let lower = word.to_lowercase();
+    if fold == Fold::Works {
+        return lower;
+    }
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            'ł' if fold == Fold::BiblePl => out.push('l'),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+const DIA_FROM: &str = "àáâãåāăąçćčďéèêëēęěìíîïīńňñòóôõøōőřśšťùúûūůűýÿźżžł";
+const DIA_TO: &str = "aaaaaaaacccdeeeeeeeiiiiinnnooooooorsstuuuuuuyyzzzl";
+
+/// Wie der Tokenizer `remove_diacritics`, für den Vergleich beim Hervorheben.
+fn strip_diacritics(s: &str) -> String {
+    let from: Vec<char> = DIA_FROM.chars().collect();
+    let to: Vec<char> = DIA_TO.chars().collect();
+    s.chars()
+        .map(|c| from.iter().position(|f| *f == c).map(|i| to[i]).unwrap_or(c))
+        .collect()
+}
+
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+}
+
+#[derive(Debug, Clone)]
+struct Clean {
+    kind: AltKind,
+    /// Wörter für den FTS-Ausdruck.
+    idx: Vec<String>,
+    /// Wörter für den Vergleich im Text (ohne Diakritika).
+    mt: Vec<String>,
+}
+
+fn clean_alt(alt: &Alt, fold: Fold) -> Option<Clean> {
+    let idx: Vec<String> = words_of(&alt.text).map(|w| index_fold(w, fold)).collect();
+    if idx.is_empty() {
+        return None;
+    }
+    let mt = idx.iter().map(|w| strip_diacritics(w)).collect();
+    let kind = if alt.kind == AltKind::Term && idx.len() > 1 { AltKind::Phrase } else { alt.kind };
+    Some(Clean { kind, idx, mt })
+}
+
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    all: Vec<Vec<Clean>>,
+    not: Vec<Clean>,
+    near: Vec<(Clean, Clean, u32)>,
+}
+
+pub fn prepare(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
+    if q.all.len() > 24 || q.near.len() > 8 || q.not.len() > 24 || q.all.iter().any(|g| g.len() > 24) {
+        return Err(err("Die Suchanfrage ist zu lang."));
+    }
+    let all: Vec<Vec<Clean>> = q
+        .all
+        .iter()
+        .map(|g| g.iter().filter_map(|a| clean_alt(a, fold)).collect::<Vec<_>>())
+        .filter(|g| !g.is_empty())
+        .collect();
+    let near: Vec<(Clean, Clean, u32)> = q
+        .near
+        .iter()
+        .filter_map(|n| Some((clean_alt(&n.a, fold)?, clean_alt(&n.b, fold)?, n.distance.min(100))))
+        .collect();
+    let not: Vec<Clean> = q.not.iter().filter_map(|a| clean_alt(a, fold)).collect();
+    if all.is_empty() && near.is_empty() {
+        return Err(err("Bitte mindestens ein Suchwort eingeben (ein Ausschluss allein sucht nichts)."));
+    }
+    Ok(Prepared { all, not, near })
+}
+
+fn alt_expr(c: &Clean) -> String {
+    format!("\"{}\"{}", c.idx.join(" "), if c.kind == AltKind::Prefix { "*" } else { "" })
+}
+
+/// Sicher gequoteter FTS5-Ausdruck.
+fn fts_expr(p: &Prepared) -> String {
+    let mut pos: Vec<String> = p
+        .all
+        .iter()
+        .map(|g| if g.len() == 1 { alt_expr(&g[0]) } else { format!("({})", g.iter().map(alt_expr).collect::<Vec<_>>().join(" OR ")) })
+        .collect();
+    for (a, b, d) in &p.near {
+        pos.push(format!("NEAR({} {}, {})", alt_expr(a), alt_expr(b), d));
+    }
+    let positive = pos.join(" AND ");
+    if p.not.is_empty() {
+        positive
+    } else {
+        format!("({}) {}", positive, p.not.iter().map(|a| format!("NOT {}", alt_expr(a))).collect::<Vec<_>>().join(" "))
+    }
+}
+
+// --- Text, Treffer im Text, Auszüge -----------------------------------------------------
+
+struct Tok {
+    s: usize,
+    e: usize,
+    w: String,
+}
+
+fn tokenize(text: &str, fold: Fold) -> Vec<Tok> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut push = |s: usize, e: usize| out.push(Tok { s, e, w: strip_diacritics(&index_fold(&text[s..e], fold)) });
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            start.get_or_insert(i);
+        } else if let Some(s) = start.take() {
+            push(s, i);
+        }
+    }
+    if let Some(s) = start {
+        push(s, text.len());
+    }
+    out
+}
+
+/// Fundstellen eines Glieds als (erstes Token, Länge in Tokens).
+fn occurrences(c: &Clean, toks: &[Tok]) -> Vec<(usize, usize)> {
+    let n = c.mt.len();
+    let mut out = Vec::new();
+    if toks.len() < n {
+        return out;
+    }
+    for i in 0..=toks.len() - n {
+        let ok = c.mt.iter().enumerate().all(|(k, w)| {
+            let t = &toks[i + k].w;
+            if k + 1 == n && c.kind == AltKind::Prefix {
+                t.starts_with(w.as_str())
+            } else {
+                t == w
+            }
+        });
+        if ok {
+            out.push((i, n));
+        }
+    }
+    out
+}
+
+/// Prüft die Abfrage am Text; liefert die zu markierenden Tokenbereiche oder `None`.
+fn eval(p: &Prepared, toks: &[Tok]) -> Option<Vec<(usize, usize)>> {
+    let mut marks = Vec::new();
+    for g in &p.all {
+        let mut any = false;
+        for a in g {
+            let o = occurrences(a, toks);
+            any |= !o.is_empty();
+            marks.extend(o);
+        }
+        if !any {
+            return None;
+        }
+    }
+    for (a, b, d) in &p.near {
+        let (oa, ob) = (occurrences(a, toks), occurrences(b, toks));
+        let mut found = false;
+        for &(s1, l1) in &oa {
+            for &(s2, l2) in &ob {
+                let gap = if s2 >= s1 + l1 { s2 - (s1 + l1) } else if s1 >= s2 + l2 { s1 - (s2 + l2) } else { 0 };
+                if gap as u32 <= *d && (s1, l1) != (s2, l2) {
+                    found = true;
+                    marks.push((s1, l1));
+                    marks.push((s2, l2));
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+    }
+    for a in &p.not {
+        if !occurrences(a, toks).is_empty() {
+            return None;
+        }
+    }
+    Some(marks)
+}
+
+/// Ein Stück Text, ggf. hervorgehoben.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Seg {
+    pub t: String,
+    pub h: bool,
+}
+
+/// Zerlegt `text` an den Byte-Bereichen `ranges`; mit `clip` nur ein Fenster um den ersten Treffer.
+fn segments(text: &str, toks: &[Tok], marks: &[(usize, usize)], clip: Option<usize>) -> Vec<Seg> {
+    let mut ranges: Vec<(usize, usize)> = marks.iter().map(|&(s, l)| (toks[s].s, toks[s + l - 1].e)).collect();
+    ranges.sort();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (s, e) in ranges {
+        match merged.last_mut() {
+            Some(last) if s <= last.1 => last.1 = last.1.max(e),
+            _ => merged.push((s, e)),
+        }
+    }
+    let (mut lo, mut hi) = (0, text.len());
+    let (mut pre, mut post) = (false, false);
+    if let Some(max) = clip {
+        if text.chars().count() > max {
+            let first = merged.first().map(|r| r.0).unwrap_or(0);
+            let chars: Vec<(usize, char)> = text.char_indices().collect();
+            let ci = chars.iter().position(|(b, _)| *b >= first).unwrap_or(0);
+            let mut cs = ci.saturating_sub(max / 3);
+            while cs > 0 && !chars[cs - 1].1.is_whitespace() && ci - cs < max / 2 + 20 {
+                cs -= 1;
+            }
+            let ce = (cs + max).min(chars.len());
+            lo = chars[cs].0;
+            hi = if ce >= chars.len() { text.len() } else { chars[ce].0 };
+            pre = lo > 0;
+            post = hi < text.len();
+        }
+    }
+    let mut out = Vec::new();
+    if pre {
+        out.push(Seg { t: "…".into(), h: false });
+    }
+    let mut pos = lo;
+    for (s, e) in merged {
+        let (s, e) = (s.max(lo), e.min(hi));
+        if s >= e {
+            continue;
+        }
+        if s > pos {
+            out.push(Seg { t: text[pos..s].to_string(), h: false });
+        }
+        out.push(Seg { t: text[s..e].to_string(), h: true });
+        pos = e;
+    }
+    if pos < hi {
+        out.push(Seg { t: text[pos..hi].to_string(), h: false });
+    }
+    if post {
+        out.push(Seg { t: "…".into(), h: false });
+    }
+    out
+}
+
+/// Snippet mit Markern (\u{1} … \u{2}) in Teile zerlegen und auf `max` Zeichen kürzen.
+fn parse_snippet(s: &str, max: usize) -> Vec<Seg> {
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    let mut cur = String::new();
+    let mut hit = false;
+    let mut flush = |cur: &mut String, hit: bool, out: &mut Vec<Seg>, used: &mut usize| {
+        if cur.is_empty() {
+            return;
+        }
+        let room = max.saturating_sub(*used);
+        let n = cur.chars().count();
+        if n > room {
+            let t: String = cur.chars().take(room).collect();
+            if !t.is_empty() {
+                out.push(Seg { t: format!("{t}…"), h: hit });
+            }
+            *used = max;
+        } else {
+            *used += n;
+            out.push(Seg { t: std::mem::take(cur), h: hit });
+        }
+        cur.clear();
+    };
+    for c in s.chars() {
+        match c {
+            '\u{1}' => {
+                flush(&mut cur, hit, &mut out, &mut used);
+                hit = true;
+            }
+            '\u{2}' => {
+                flush(&mut cur, hit, &mut out, &mut used);
+                hit = false;
+            }
+            _ => cur.push(c),
+        }
+    }
+    flush(&mut cur, hit, &mut out, &mut used);
+    out
+}
+
+// --- Bibel ------------------------------------------------------------------------------
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct VerseHit {
+    pub book: i64,
+    pub chapter: i64,
+    pub verse: i64,
+    pub canon_id: i64,
+    pub segs: Vec<Seg>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BookCount {
+    pub book: i64,
+    pub count: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BibleSearchPage {
+    /// Gesamtzahl im Bereich (nur bei `with_stats`, sonst 0).
+    pub total: i64,
+    /// Verteilung nach Büchern über die ganze Ausgabe, ohne Bereich (nur bei `with_stats`).
+    pub by_book: Vec<BookCount>,
+    pub hits: Vec<VerseHit>,
+    /// Hat die Ausgabe weitere Treffer hinter dieser Seite?
+    pub more: bool,
+    /// Auszüge eines geschützten Textes (RNT).
+    pub protected: bool,
+    pub ms: u64,
+}
+
+fn clamp_page(offset: i64, limit: i64) -> (i64, i64) {
+    (offset.max(0), limit.clamp(1, MAX_PAGE))
+}
+
+/// Gemeinsame Seite über Verse: `base` ist `FROM … WHERE …` mit dem Vers-Alias `v`.
+struct VerseSource {
+    base: String,
+    params: Vec<Value>,
+    order: String,
+}
+
+fn verse_page(
+    c: &Connection,
+    src: &VerseSource,
+    scope: &Scope,
+    offset: i64,
+    limit: i64,
+    with_stats: bool,
+    tokenizer: &dyn Fn(&str) -> Vec<Seg>,
+) -> Result<BibleSearchPage> {
+    let t0 = Instant::now();
+    let (mut total, mut by_book) = (0, Vec::new());
+    if with_stats {
+        let mut stmt = c.prepare(&format!("SELECT v.local_book, count(*) {} GROUP BY v.local_book ORDER BY v.local_book", src.base))?;
+        by_book = stmt
+            .query_map(params_from_iter(src.params.iter()), |r| Ok(BookCount { book: r.get(0)?, count: r.get(1)? }))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        total = by_book.iter().map(|b| b.count).sum();
+        if !scope.is_empty() {
+            let mut params = src.params.clone();
+            let sc = scope.sql(&mut params);
+            total = c.query_row(&format!("SELECT count(*) {}{}", src.base, sc), params_from_iter(params.iter()), |r| r.get(0))?;
+        }
+    }
+    let mut params = src.params.clone();
+    let sc = scope.sql(&mut params);
+    params.push(Value::Integer(limit + 1));
+    params.push(Value::Integer(offset));
+    let sql = format!(
+        "SELECT v.local_book, v.local_chapter, v.local_verse, v.canon_id, v.text {}{} ORDER BY {} LIMIT ? OFFSET ?",
+        src.base, sc, src.order
+    );
+    let mut stmt = c.prepare(&sql)?;
+    let mut rows = stmt
+        .query_map(params_from_iter(params.iter()), |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let more = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+    let hits = rows
+        .into_iter()
+        .map(|(book, chapter, verse, canon_id, text)| VerseHit { book, chapter, verse, canon_id, segs: tokenizer(&text) })
+        .collect();
+    Ok(BibleSearchPage { total, by_book, hits, more, protected: false, ms: t0.elapsed().as_millis() as u64 })
+}
+
+fn fold_of(version: &str) -> Fold {
+    if version == "PLBG" {
+        Fold::BiblePl
+    } else {
+        Fold::Bible
+    }
+}
+
+pub fn bible_search(
+    store: &ContentStore,
+    version: &str,
+    query: &SearchQuery,
+    scope: &Scope,
+    offset: i64,
+    limit: i64,
+    with_stats: bool,
+) -> Result<BibleSearchPage> {
+    let (offset, limit) = clamp_page(offset, limit);
+    let fold = fold_of(version);
+    let prepared = prepare(query, fold)?;
+    if is_protected(version) {
+        return rnt_search(store, version, &prepared, scope, offset, limit, with_stats);
+    }
+    if !FTS_VERSIONS.contains(&version) {
+        return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
+    }
+    let table = format!("fts_bible_{}", version.to_lowercase());
+    let expr = format!("text_norm : ({})", fts_expr(&prepared));
+    store.with(locate_version(version), |c| {
+        let vid = version_id(c, version)?;
+        let src = VerseSource {
+            base: format!("FROM {table} JOIN verse v ON v.rowid = {table}.rowid WHERE {table} MATCH ? AND v.version_id = ?"),
+            params: vec![Value::Text(expr.clone()), Value::Integer(vid)],
+            order: format!("{table}.rowid"),
+        };
+        let hl = |text: &str| {
+            let toks = tokenize(text, fold);
+            let marks = eval(&prepared, &toks).unwrap_or_default();
+            segments(text, &toks, &marks, None)
+        };
+        verse_page(c, &src, scope, offset, limit, with_stats, &hl).map_err(friendly_fts)
+    })
+}
+
+/// FTS5-Fehler (sollte durch das Quoten nicht vorkommen) freundlich melden.
+fn friendly_fts(e: ContentError) -> ContentError {
+    match e {
+        ContentError::Sql(ref s) if s.to_string().contains("fts5") => err("Diese Suchanfrage kann nicht ausgeführt werden. Bitte einfacher formulieren."),
+        other => other,
+    }
+}
+
+/// Rakower NT: kein Suchindex; die Verse werden in Rust geprüft. Nur Stelle und kurzer Auszug.
+fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, offset: i64, limit: i64, with_stats: bool) -> Result<BibleSearchPage> {
+    let t0 = Instant::now();
+    let fold = Fold::Bible;
+    let all = store.with(Db::Library, |c| {
+        let vid = version_id(c, version)?;
+        let mut stmt = c.prepare("SELECT v.local_book, v.local_chapter, v.local_verse, v.canon_id, v.text FROM verse v WHERE v.version_id = ? ORDER BY v.local_book, v.local_chapter, v.local_verse")?;
+        let rows = stmt
+            .query_map([vid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let nt: Vec<i64> = if scope.testament.is_some() {
+            let mut s = c.prepare("SELECT id FROM book WHERE testament = ?")?;
+            let v = s.query_map([scope.testament.as_deref().unwrap_or("NT")], |r| r.get(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            v
+        } else {
+            Vec::new()
+        };
+        Ok((rows, nt))
+    })?;
+    let (rows, testament_books) = all;
+    let mut by_book: Vec<BookCount> = Vec::new();
+    let mut hits: Vec<(i64, i64, i64, i64, Vec<Seg>)> = Vec::new();
+    let mut total = 0i64;
+    for (book, chapter, verse, canon, text) in rows {
+        let toks = tokenize(&text, fold);
+        let Some(marks) = eval(p, &toks) else { continue };
+        match by_book.last_mut() {
+            Some(b) if b.book == book => b.count += 1,
+            _ => by_book.push(BookCount { book, count: 1 }),
+        }
+        let in_scope = scope.testament.is_none() || testament_books.contains(&book);
+        let in_scope = in_scope
+            && scope.book_from.map_or(true, |b| book >= b)
+            && scope.book_to.map_or(true, |b| book <= b)
+            && scope.chapter_from.map_or(true, |c| chapter >= c)
+            && scope.chapter_to.map_or(true, |c| chapter <= c);
+        if !in_scope {
+            continue;
+        }
+        total += 1;
+        if total > offset && (hits.len() as i64) <= limit {
+            hits.push((book, chapter, verse, canon, segments(&text, &toks, &marks, Some(EXCERPT_RNT))));
+        }
+    }
+    let more = hits.len() as i64 > limit;
+    hits.truncate(limit as usize);
+    check_read(ReadKind::Excerpt, hits.len() as u32)?;
+    Ok(BibleSearchPage {
+        total: if with_stats { total } else { 0 },
+        by_book: if with_stats { by_book } else { Vec::new() },
+        hits: hits.into_iter().map(|(book, chapter, verse, canon_id, segs)| VerseHit { book, chapter, verse, canon_id, segs }).collect(),
+        more,
+        protected: true,
+        ms: t0.elapsed().as_millis() as u64,
+    })
+}
+
+/// Strong-Suche: alle Verse der Ausgabe mit der Nummer (Grundtext, eigene Zuordnung der Ausgabe).
+pub fn strong_search(
+    store: &ContentStore,
+    version: &str,
+    testament: &str,
+    number: i64,
+    scope: &Scope,
+    offset: i64,
+    limit: i64,
+    with_stats: bool,
+) -> Result<BibleSearchPage> {
+    if is_protected(version) {
+        return Err(err("Für das Rakower NT gibt es keine Strong-Zuordnung."));
+    }
+    let (offset, limit) = clamp_page(offset, limit);
+    let testament = if testament == "OT" { "OT" } else { "NT" };
+    store.with(locate_version(version), |c| {
+        let vid = version_id(c, version)?;
+        let mut sources = String::from("SELECT canon_id FROM src_word WHERE testament = ?2 AND strong = ?3 UNION SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3");
+        if version == "KJV" {
+            sources.push_str(" UNION SELECT canon_id FROM kjv_token_strong WHERE testament = ?2 AND strong = ?3");
+        }
+        // Nummerierte Parameter gelten auch für die Hauptabfrage (?1 = Ausgabe).
+        let base = format!("FROM verse v WHERE v.version_id = ?1 AND v.canon_id IN ({sources})");
+        let page = {
+            let src = VerseSource {
+                base: base.replace("?1", "?").replace("?2", "?").replace("?3", "?"),
+                params: Vec::new(),
+                order: "v.rowid".into(),
+            };
+            // Positionsparameter in Reihenfolge des Auftretens: Ausgabe, Testament, Nummer, Ausgabe, Testament, Nummer (, Testament, Nummer).
+            let mut params = vec![Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)];
+            params.extend([Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)]);
+            if version == "KJV" {
+                params.extend([Value::Text(testament.into()), Value::Integer(number)]);
+            }
+            let src = VerseSource { params, ..src };
+            let plain = |text: &str| vec![Seg { t: text.to_string(), h: false }];
+            verse_page(c, &src, scope, offset, limit, with_stats, &plain)?
+        };
+        Ok(page)
+    })
+}
+
+// --- Lexikon ----------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrongHit {
+    pub testament: String,
+    pub number: i64,
+    pub lemma: Option<String>,
+    pub translit: Option<String>,
+    pub gloss: Option<String>,
+}
+
+pub fn strong_entries(store: &ContentStore, text: &str, limit: i64) -> Result<Vec<StrongHit>> {
+    let word: String = text.trim().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    if word.is_empty() {
+        return Ok(Vec::new());
+    }
+    let like = format!("%{}%", word.to_lowercase());
+    let starts = format!("{}%", word.to_lowercase());
+    let limit = limit.clamp(1, 50);
+    store.with(Db::Bible, |c| {
+        let mut stmt = c.prepare(
+            "SELECT testament, number, lemma, translit, coalesce(gloss_de, gloss_en) FROM strong
+              WHERE lower(lemma) LIKE ?1 OR lower(translit) LIKE ?1 OR lower(gloss_de) LIKE ?1 OR lower(gloss_en) LIKE ?1
+              ORDER BY (lower(gloss_de) = ?3 OR lower(gloss_en) = ?3 OR lower(translit) = ?3 OR lower(lemma) = ?3) DESC,
+                       (lower(gloss_de) LIKE ?2 OR lower(gloss_en) LIKE ?2 OR lower(translit) LIKE ?2 OR lower(lemma) LIKE ?2) DESC,
+                       length(coalesce(gloss_de, gloss_en, '')), number
+              LIMIT ?4",
+        )?;
+        let rows = stmt
+            .query_map(rusqlite::params![like, starts, word.to_lowercase(), limit], |r| {
+                Ok(StrongHit { testament: r.get(0)?, number: r.get(1)?, lemma: r.get(2)?, translit: r.get(3)?, gloss: r.get(4)? })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    })
+}
+
+// --- Werke ------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkFilter {
+    pub lang: Option<String>,
+    pub author: Option<String>,
+    pub work_id: Option<i64>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkCount {
+    pub work_id: i64,
+    pub title: String,
+    pub author: Option<String>,
+    pub lang: String,
+    pub count: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkHit {
+    pub work_id: i64,
+    pub work_title: String,
+    pub section_id: i64,
+    pub section_title: Option<String>,
+    pub block_id: i64,
+    /// `block` oder `footnote`.
+    pub kind: String,
+    pub segs: Vec<Seg>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkSearchPage {
+    /// Nur auf der ersten Seite.
+    pub total: i64,
+    pub works: Vec<WorkCount>,
+    pub hits: Vec<WorkHit>,
+    pub more: bool,
+    pub ms: u64,
+}
+
+struct WorkMeta {
+    title: String,
+    author: Option<String>,
+    lang: String,
+}
+
+fn work_meta(store: &ContentStore, ids: &[i64]) -> Result<HashMap<i64, WorkMeta>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    store.with(Db::Library, |c| {
+        let mut stmt = c.prepare(&format!("SELECT id, title, author, lang FROM work WHERE id IN ({list})"))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, WorkMeta { title: r.get(1)?, author: r.get(2)?, lang: r.get(3)? })))?
+            .collect::<std::result::Result<HashMap<_, _>, _>>()?;
+        Ok(rows)
+    })
+}
+
+fn filter_ids(store: &ContentStore, f: &WorkFilter) -> Result<Option<Vec<i64>>> {
+    if f.lang.is_none() && f.author.is_none() && f.work_id.is_none() {
+        return Ok(None);
+    }
+    store
+        .with(Db::Library, |c| {
+            let mut stmt = c.prepare("SELECT id FROM work WHERE (?1 IS NULL OR lang = ?1) AND (?2 IS NULL OR author = ?2) AND (?3 IS NULL OR id = ?3)")?;
+            let ids = stmt.query_map(rusqlite::params![f.lang, f.author, f.work_id], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
+            Ok(ids)
+        })
+        .map(Some)
+}
+
+pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilter, offset: i64, limit: i64) -> Result<WorkSearchPage> {
+    let t0 = Instant::now();
+    let (offset, limit) = clamp_page(offset, limit.min(50));
+    let prepared = prepare(query, Fold::Works)?;
+    let expr = fts_expr(&prepared);
+    let ids = filter_ids(store, filter)?;
+    let empty = WorkSearchPage { total: 0, works: Vec::new(), hits: Vec::new(), more: false, ms: 0 };
+    let work_cond = match &ids {
+        Some(v) if v.is_empty() => return Ok(empty),
+        Some(v) => format!(" AND work_id IN ({})", v.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+        None => String::new(),
+    };
+    let (mut total, mut counts) = (0i64, Vec::<(i64, i64)>::new());
+    if offset == 0 {
+        counts = store.with(Db::Studio, |c| {
+            let mut stmt = c.prepare(&format!("SELECT work_id, count(*) FROM work_fts WHERE work_fts MATCH ?1{work_cond} GROUP BY work_id"))?;
+            let v = stmt.query_map([&expr], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(v)
+        })
+        .map_err(friendly_fts)?;
+        total = counts.iter().map(|c| c.1).sum();
+    }
+    let rows = store
+        .with(Db::Studio, |c| {
+            let mut stmt = c.prepare(&format!(
+                "SELECT work_id, section_id, block_id, kind, snippet(work_fts, 0, char(1), char(2), '…', 24)
+                   FROM work_fts WHERE work_fts MATCH ?1{work_cond} ORDER BY rowid LIMIT ?2 OFFSET ?3"
+            ))?;
+            let v = stmt
+                .query_map(rusqlite::params![expr, limit + 1, offset], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(v)
+        })
+        .map_err(friendly_fts)?;
+    let more = rows.len() as i64 > limit;
+    let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    check_read(ReadKind::Excerpt, rows.len() as u32)?;
+
+    let mut wids: Vec<i64> = rows.iter().map(|r| r.0).chain(counts.iter().map(|c| c.0)).collect();
+    wids.sort_unstable();
+    wids.dedup();
+    let meta = work_meta(store, &wids)?;
+    let sids: Vec<String> = rows.iter().map(|r| r.1.to_string()).collect();
+    let mut sections: HashMap<i64, Option<String>> = HashMap::new();
+    if !sids.is_empty() {
+        sections = store.with(Db::Library, |c| {
+            let mut stmt = c.prepare(&format!("SELECT id, title FROM section WHERE id IN ({})", sids.join(",")))?;
+            let m = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)))?.collect::<std::result::Result<HashMap<_, _>, _>>()?;
+            Ok(m)
+        })?;
+    }
+    let hits = rows
+        .into_iter()
+        .map(|(work_id, section_id, block_id, kind, snip)| WorkHit {
+            work_id,
+            work_title: meta.get(&work_id).map(|m| m.title.clone()).unwrap_or_default(),
+            section_id,
+            section_title: sections.get(&section_id).cloned().flatten(),
+            block_id,
+            kind,
+            segs: parse_snippet(&snip, EXCERPT_WORK),
+        })
+        .collect();
+    let mut works: Vec<WorkCount> = counts
+        .into_iter()
+        .filter_map(|(id, count)| meta.get(&id).map(|m| WorkCount { work_id: id, title: m.title.clone(), author: m.author.clone(), lang: m.lang.clone(), count }))
+        .collect();
+    works.sort_by(|a, b| b.count.cmp(&a.count).then(a.work_id.cmp(&b.work_id)));
+    Ok(WorkSearchPage { total, works, hits, more, ms: t0.elapsed().as_millis() as u64 })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkFacet {
+    pub id: i64,
+    pub title: String,
+    pub author: Option<String>,
+    pub lang: String,
+}
+
+/// Auswahllisten der Werkesuche (Kataloginformation, kein Werktext).
+pub fn work_facets(store: &ContentStore) -> Result<Vec<WorkFacet>> {
+    store.with(Db::Library, |c| {
+        let mut stmt = c.prepare("SELECT id, title, author, lang FROM work ORDER BY lang, author, title")?;
+        let v = stmt
+            .query_map([], |r| Ok(WorkFacet { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, lang: r.get(3)? }))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(v)
+    })
+}
+
+// --- Alles-Suche ------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllSearch {
+    pub bible: BibleSearchPage,
+    pub works: WorkSearchPage,
+    pub lexicon: Vec<StrongHit>,
+}
+
+// --- Befehle ----------------------------------------------------------------------------
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn search_bible(
+    state: State<'_, AppState>,
+    version: String,
+    query: SearchQuery,
+    scope: Option<Scope>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    with_stats: Option<bool>,
+) -> Result<BibleSearchPage> {
+    let store = state.store()?;
+    bible_search(&store, &version, &query, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn search_strong(
+    state: State<'_, AppState>,
+    version: String,
+    testament: String,
+    number: i64,
+    scope: Option<Scope>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    with_stats: Option<bool>,
+) -> Result<BibleSearchPage> {
+    let store = state.store()?;
+    strong_search(&store, &version, &testament, number, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))
+}
+
+#[tauri::command]
+pub async fn search_strong_entries(state: State<'_, AppState>, text: String, limit: Option<i64>) -> Result<Vec<StrongHit>> {
+    let store = state.store()?;
+    strong_entries(&store, &text, limit.unwrap_or(20))
+}
+
+#[tauri::command]
+pub async fn search_works(state: State<'_, AppState>, query: SearchQuery, filter: Option<WorkFilter>, offset: Option<i64>, limit: Option<i64>) -> Result<WorkSearchPage> {
+    let store = state.store()?;
+    work_search(&store, &query, &filter.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50))
+}
+
+#[tauri::command]
+pub async fn search_work_facets(state: State<'_, AppState>) -> Result<Vec<WorkFacet>> {
+    let store = state.store()?;
+    work_facets(&store)
+}
+
+/// Ein Feld für alles: Bibel (Ausgabe der Gruppe), Werke, Lexikon (`text` = erstes Suchwort).
+#[tauri::command]
+pub async fn search_all(state: State<'_, AppState>, version: String, query: SearchQuery, text: String, limit: Option<i64>) -> Result<AllSearch> {
+    let store = state.store()?;
+    let n = limit.unwrap_or(5).clamp(1, 10);
+    let bible = bible_search(&store, &version, &query, &Scope::default(), 0, n, true)?;
+    let works = work_search(&store, &query, &WorkFilter::default(), 0, n)?;
+    let lexicon = strong_entries(&store, &text, n)?;
+    Ok(AllSearch { bible, works, lexicon })
+}
+
+// --- Tests ------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    fn term(s: &str) -> Alt {
+        Alt { kind: AltKind::Term, text: s.into() }
+    }
+
+    #[test]
+    fn diacritic_tables_have_equal_length() {
+        assert_eq!(DIA_FROM.chars().count(), DIA_TO.chars().count());
+    }
+
+    #[test]
+    fn expression_is_quoted_and_composed() {
+        let q = SearchQuery {
+            all: vec![vec![term("Gnade\"; DROP")], vec![term("Liebe"), Alt { kind: AltKind::Prefix, text: "Glaub".into() }]],
+            not: vec![Alt { kind: AltKind::Phrase, text: "falsche Propheten".into() }],
+            near: vec![Near { a: term("Gott"), b: term("Wort"), distance: 5 }],
+        };
+        let e = fts_expr(&prepare(&q, Fold::Bible).unwrap());
+        assert_eq!(e, "(\"gnade drop\" AND (\"liebe\" OR \"glaub\"*) AND NEAR(\"gott\" \"wort\", 5)) NOT \"falsche propheten\"");
+    }
+
+    #[test]
+    fn only_exclusion_is_friendly_error() {
+        let q = SearchQuery { all: vec![], not: vec![term("x")], near: vec![] };
+        assert!(prepare(&q, Fold::Bible).unwrap_err().to_string().contains("Suchwort"));
+    }
+
+    #[test]
+    fn highlight_folds_umlauts_and_prefix() {
+        let q = SearchQuery { all: vec![vec![term("Gnade")], vec![Alt { kind: AltKind::Prefix, text: "glaeub".into() }]], ..Default::default() };
+        let p = prepare(&q, Fold::Bible).unwrap();
+        let text = "Aus Gnade seid ihr gläubig geworden";
+        let toks = tokenize(text, Fold::Bible);
+        let marks = eval(&p, &toks).unwrap();
+        let segs = segments(text, &toks, &marks, None);
+        let hits: Vec<&str> = segs.iter().filter(|s| s.h).map(|s| s.t.as_str()).collect();
+        assert_eq!(hits, vec!["Gnade", "gläubig"]);
+    }
+
+    #[test]
+    fn near_and_not_in_matcher() {
+        let q = SearchQuery { near: vec![Near { a: term("a"), b: term("d"), distance: 2 }], ..Default::default() };
+        let p = prepare(&q, Fold::Bible).unwrap();
+        assert!(eval(&p, &tokenize("a b c d", Fold::Bible)).is_some());
+        assert!(eval(&p, &tokenize("a b c x d", Fold::Bible)).is_none());
+        let q = SearchQuery { all: vec![vec![term("a")]], not: vec![term("b")], near: vec![] };
+        let p = prepare(&q, Fold::Bible).unwrap();
+        assert!(eval(&p, &tokenize("a c", Fold::Bible)).is_some());
+        assert!(eval(&p, &tokenize("a b", Fold::Bible)).is_none());
+    }
+
+    #[test]
+    fn excerpt_is_clipped() {
+        let text = format!("{} Rechtfertigung {}", "wort ".repeat(60), "wort ".repeat(60));
+        let q = SearchQuery { all: vec![vec![term("Rechtfertigung")]], ..Default::default() };
+        let p = prepare(&q, Fold::Bible).unwrap();
+        let toks = tokenize(&text, Fold::Bible);
+        let marks = eval(&p, &toks).unwrap();
+        let segs = segments(&text, &toks, &marks, Some(160));
+        let len: usize = segs.iter().map(|s| s.t.chars().count()).sum();
+        assert!(len <= 165, "{len}");
+        assert!(segs.iter().any(|s| s.h && s.t == "Rechtfertigung"));
+    }
+
+    #[test]
+    fn snippet_parsing_clips() {
+        let s = format!("{}\u{1}Treffer\u{2}{}", "a".repeat(150), "b".repeat(150));
+        let segs = parse_snippet(&s, 200);
+        let len: usize = segs.iter().map(|x| x.t.chars().count()).sum();
+        assert!(len <= 201);
+        assert!(segs.iter().any(|x| x.h));
+    }
+}
+
+#[cfg(all(test, has_material))]
+mod real {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn store() -> Option<ContentStore> {
+        let dir = std::env::var("SOZZINI_CONTENT_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content"));
+        if !dir.join("bible.szdb").exists() {
+            eprintln!("kein Inhaltspaket, übersprungen");
+            return None;
+        }
+        Some(ContentStore::open(&dir).expect("Paket öffnen"))
+    }
+
+    fn q(words: &[&str]) -> SearchQuery {
+        SearchQuery { all: words.iter().map(|w| vec![Alt { kind: AltKind::Term, text: (*w).into() }]).collect(), ..Default::default() }
+    }
+
+    fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
+        let t = Instant::now();
+        let r = f();
+        eprintln!("{label}: {} ms", t.elapsed().as_millis());
+        r
+    }
+
+    #[test]
+    fn bible_liebe_lut1912() {
+        let Some(s) = store() else { return };
+        let p = timed("Liebe LUT1912 (kalt, mit Statistik)", || bible_search(&s, "LUT1912", &q(&["Liebe"]), &Scope::default(), 0, 50, true).unwrap());
+        assert!(p.total > 200, "{}", p.total);
+        assert_eq!(p.hits.len(), 50);
+        assert!(p.hits[0].segs.iter().any(|g| g.h), "Hervorhebung fehlt");
+        assert_eq!(p.by_book.iter().map(|b| b.count).sum::<i64>(), p.total);
+        // Bereich AT, NT
+        let nt = bible_search(&s, "LUT1912", &q(&["Liebe"]), &Scope { testament: Some("NT".into()), ..Default::default() }, 0, 50, true).unwrap();
+        let at = bible_search(&s, "LUT1912", &q(&["Liebe"]), &Scope { testament: Some("OT".into()), ..Default::default() }, 0, 50, true).unwrap();
+        assert_eq!(nt.total + at.total, p.total);
+        assert!(nt.hits.iter().all(|h| h.book >= 40));
+        for (label, query) in [("Liebe", q(&["Liebe"])), ("Gott Liebe", q(&["Gott", "Liebe"])), ("und", q(&["und"]))] {
+            let pg = timed(label, || bible_search(&s, "LUT1912", &query, &Scope::default(), 0, 50, true).unwrap());
+            assert!(pg.ms < 150, "{label}: {} ms", pg.ms);
+        }
+    }
+
+    #[test]
+    fn bible_operators_and_all_editions() {
+        let Some(s) = store() else { return };
+        let phrase = SearchQuery { all: vec![vec![Alt { kind: AltKind::Phrase, text: "Also hat Gott die Welt geliebt".into() }]], ..Default::default() };
+        let p = bible_search(&s, "LUT1912", &phrase, &Scope::default(), 0, 10, true).unwrap();
+        assert!(p.total >= 1);
+        assert_eq!((p.hits[0].book, p.hits[0].chapter, p.hits[0].verse), (43, 3, 16));
+        let or = SearchQuery { all: vec![vec![Alt { kind: AltKind::Term, text: "Gnade".into() }, Alt { kind: AltKind::Term, text: "Barmherzigkeit".into() }]], ..Default::default() };
+        let po = bible_search(&s, "LUT1912", &or, &Scope::default(), 0, 10, true).unwrap();
+        let g = bible_search(&s, "LUT1912", &q(&["Gnade"]), &Scope::default(), 0, 10, true).unwrap();
+        assert!(po.total > g.total);
+        let not = SearchQuery { all: vec![vec![Alt { kind: AltKind::Term, text: "Gnade".into() }]], not: vec![Alt { kind: AltKind::Term, text: "Gott".into() }], near: vec![] };
+        assert!(bible_search(&s, "LUT1912", &not, &Scope::default(), 0, 10, true).unwrap().total < g.total);
+        let near = SearchQuery { near: vec![Near { a: Alt { kind: AltKind::Term, text: "Gott".into() }, b: Alt { kind: AltKind::Term, text: "Liebe".into() }, distance: 3 }], ..Default::default() };
+        let pn = bible_search(&s, "LUT1912", &near, &Scope::default(), 0, 10, true).unwrap();
+        assert!(pn.total > 5);
+        assert!(pn.hits[0].segs.iter().filter(|g| g.h).count() >= 2);
+        let pre = SearchQuery { all: vec![vec![Alt { kind: AltKind::Prefix, text: "Gerechtig".into() }]], ..Default::default() };
+        assert!(bible_search(&s, "LUT1912", &pre, &Scope::default(), 0, 10, true).unwrap().total > 50);
+        for (v, w) in [("KJV", "love"), ("BSB", "love"), ("ELB1905", "Liebe"), ("PLBG", "miłość")] {
+            let p = bible_search(&s, v, &q(&[w]), &Scope::default(), 0, 10, true).unwrap();
+            assert!(p.total > 100, "{v}: {}", p.total);
+            assert!(p.hits[0].segs.iter().any(|g| g.h), "{v} ohne Hervorhebung");
+        }
+        // Ohne Treffer, unsinnige Zeichen: kein Fehler
+        let weird = bible_search(&s, "LUT1912", &q(&["a\"b*(c)NEAR"]), &Scope::default(), 0, 10, true).unwrap();
+        let _ = weird.total;
+    }
+
+    #[test]
+    fn rnt_search_excerpts() {
+        let Some(s) = store() else { return };
+        let p = timed("RNT Liebe", || bible_search(&s, "RNT1630", &q(&["Liebe"]), &Scope::default(), 0, 50, true).unwrap());
+        assert!(p.protected && p.total > 50, "{}", p.total);
+        for h in &p.hits {
+            let n: usize = h.segs.iter().map(|g| g.t.chars().count()).sum();
+            assert!(n <= EXCERPT_RNT + 2, "{n}");
+        }
+    }
+
+    #[test]
+    fn works_rechtfertigung_de() {
+        let Some(s) = store() else { return };
+        let f = WorkFilter { lang: Some("de".into()), ..Default::default() };
+        let p = timed("Werke Rechtfertigung DE", || work_search(&s, &q(&["Rechtfertigung"]), &f, 0, 50).unwrap());
+        assert!(p.total > 50, "{}", p.total);
+        assert_eq!(p.hits.len(), 50);
+        assert!(p.works.iter().all(|w| w.lang == "de"));
+        assert!(p.works.iter().map(|w| w.count).sum::<i64>() == p.total);
+        for h in &p.hits {
+            let n: usize = h.segs.iter().map(|g| g.t.chars().count()).sum();
+            assert!(n <= EXCERPT_WORK + 2);
+        }
+        let p2 = work_search(&s, &q(&["Rechtfertigung"]), &f, 50, 50).unwrap();
+        assert!(p2.hits.first().map(|h| h.block_id) != p.hits.first().map(|h| h.block_id));
+        let one = work_search(&s, &q(&["Rechtfertigung"]), &WorkFilter { work_id: Some(p.works[0].work_id), ..Default::default() }, 0, 50).unwrap();
+        assert_eq!(one.total, p.works[0].count);
+        let common = timed("Werke und (alle)", || work_search(&s, &q(&["und"]), &WorkFilter::default(), 0, 50).unwrap());
+        assert!(common.total > 1000);
+        assert!(!work_facets(&s).unwrap().is_empty());
+    }
+
+    #[test]
+    fn strong_and_lexicon() {
+        let Some(s) = store() else { return };
+        for v in ["KJV", "LUT1912", "BSB"] {
+            let p = timed(&format!("G26 {v}"), || strong_search(&s, v, "NT", 26, &Scope::default(), 0, 50, true).unwrap());
+            assert!(p.total > 80, "{v}: {}", p.total);
+            assert!(p.by_book.iter().all(|b| b.book >= 40));
+        }
+        let h = strong_search(&s, "KJV", "OT", 430, &Scope::default(), 0, 50, true).unwrap();
+        assert!(h.total > 1000, "{}", h.total);
+        let e = strong_entries(&s, "Liebe", 10).unwrap();
+        assert!(e.iter().any(|x| x.testament == "NT" && x.number == 26), "{:?}", e.iter().map(|x| x.number).collect::<Vec<_>>());
+    }
+}

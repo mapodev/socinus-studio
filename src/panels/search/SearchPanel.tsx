@@ -1,0 +1,630 @@
+/**
+ * Suche: Reiter Bibel | Werke | Grundtext. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
+ * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CircleHelp, Search, X } from 'lucide-react';
+import {
+  api,
+  type BibleSearchPage,
+  type BookInfo,
+  type SearchScope,
+  type Seg,
+  type StrongHit,
+  type Testament,
+  type VersionInfo,
+  type WorkCount,
+  type WorkFacet,
+  type WorkHit,
+} from '../../ipc/api';
+import { useLinks, useSettings } from '../../app/store';
+import { useT } from '../../app/i18n';
+import { getDockApi, openPanel, openWork } from '../../app/workspaceApi';
+import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import type { PanelProps } from '../registry';
+import { parseQuery, parseStrong } from './query';
+import { clearHistory, loadHistory, pushHistory } from './history';
+import { BookChart } from './BookChart';
+import { VirtualList } from './VirtualList';
+import './texts';
+import './search.css';
+
+const PAGE = 50;
+type Tab = 'bible' | 'works' | 'strong';
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return v;
+}
+
+function Marked({ segs }: { segs: Seg[] }) {
+  return (
+    <>
+      {segs.map((s, i) => (s.h ? <mark key={i}>{s.t}</mark> : <span key={i}>{s.t}</span>))}
+    </>
+  );
+}
+
+function SyntaxHelp({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  return (
+    <div className="search-pop" role="dialog" aria-label={t('search.help.title')}>
+      <div className="search-pop-head">
+        <strong>{t('search.help.title')}</strong>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="×">
+          <X size={14} />
+        </button>
+      </div>
+      <ul>
+        {['and', 'phrase', 'or', 'not', 'wild', 'near', 'strong', 'caps'].map((k) => (
+          <li key={k}>{t(`search.help.${k}`)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface InputProps {
+  value: string;
+  onChange: (v: string) => void;
+  onCommit: () => void;
+  placeholder: string;
+  history: string[];
+  onClearHistory: () => void;
+  notes: string[];
+}
+
+function SearchInput({ value, onChange, onCommit, placeholder, history, onClearHistory, notes }: InputProps) {
+  const t = useT();
+  const [help, setHelp] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const shown = history.filter((h) => h !== value && h.toLowerCase().startsWith(value.trim().toLowerCase())).slice(0, 8);
+  return (
+    <div className="search-input-wrap">
+      <div className="search-input">
+        <Search size={15} />
+        <input
+          autoFocus
+          value={value}
+          placeholder={placeholder}
+          spellCheck={false}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setTimeout(() => setFocus(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onCommit();
+            if (e.key === 'Escape') setFocus(false);
+          }}
+        />
+        {value && (
+          <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label="×">
+            <X size={14} />
+          </button>
+        )}
+        <button type="button" className="icon-btn" onClick={() => setHelp((h) => !h)} aria-label={t('search.help')} title={t('search.help')} aria-pressed={help}>
+          <CircleHelp size={15} />
+        </button>
+      </div>
+      {help && <SyntaxHelp onClose={() => setHelp(false)} />}
+      {focus && shown.length > 0 && (
+        <div className="search-history" role="listbox" aria-label={t('search.history')}>
+          {shown.map((h) => (
+            <button key={h} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(h)}>
+              {h}
+            </button>
+          ))}
+          <button type="button" className="clear" onMouseDown={(e) => e.preventDefault()} onClick={onClearHistory}>
+            {t('search.history.clear')}
+          </button>
+        </div>
+      )}
+      {notes.map((n) => (
+        <div key={n} className="search-note">
+          {n}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const EMPTY_PAGE: BibleSearchPage = { total: 0, byBook: [], hits: [], more: false, protected: false, ms: 0 };
+
+function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong' }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const defaultVersion = useSettings((s) => s.defaultVersion);
+  const setPassage = useLinks((s) => s.setPassage);
+  const [group] = usePanelGroup(props);
+
+  const [input, setInput] = useState((props.params.query as string | undefined) ?? '');
+  useEffect(() => {
+    const q = props.params.query as string | undefined;
+    if (q) setInput(q);
+  }, [props.params.query]);
+  const [history, setHistory] = useState(loadHistory);
+  const [version, setVersion] = useState((props.params.version as string | undefined) ?? defaultVersion);
+  const [versions, setVersions] = useState<VersionInfo[]>([]);
+  const [books, setBooks] = useState<BookInfo[]>([]);
+  const [scope, setScope] = useState<SearchScope>({});
+  const [page, setPage] = useState<BibleSearchPage>(EMPTY_PAGE);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [entries, setEntries] = useState<StrongHit[]>([]);
+  const [picked, setPicked] = useState<{ testament: Testament; number: number } | null>(null);
+  const seq = useRef(0);
+  const loadingMore = useRef(false);
+
+  const debounced = useDebounced(input, 200);
+  const parsed = useMemo(() => parseQuery(debounced), [debounced]);
+  const typedStrong = useMemo(() => parseStrong(debounced), [debounced]);
+  const strongTarget = mode === 'strong' ? (typedStrong ?? picked) : typedStrong;
+  const textMode = strongTarget == null && mode === 'bible';
+
+  useEffect(() => {
+    api.listVersions().then(setVersions).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    api.listBooks(version).then(setBooks).catch(() => setBooks([]));
+  }, [version]);
+
+  const bookLabel = useCallback((b: BookInfo) => b.nameLocal ?? (uiLang === 'de' ? b.nameDe : b.nameEn), [uiLang]);
+  const bookName = useCallback((id: number) => {
+    const b = books.find((x) => x.book === id);
+    return b ? bookLabel(b) : String(id);
+  }, [books, bookLabel]);
+
+  const fetchPage = useCallback(
+    (offset: number, stats: boolean): Promise<BibleSearchPage> =>
+      strongTarget
+        ? api.searchStrong(version, strongTarget.testament, strongTarget.number, scope, offset, PAGE, stats)
+        : api.searchBible(version, parsed.query, scope, offset, PAGE, stats),
+    [strongTarget, version, scope, parsed],
+  );
+
+  // Neue Suche bei Änderung von Eingabe, Ausgabe oder Bereich.
+  useEffect(() => {
+    const id = ++seq.current;
+    loadingMore.current = false;
+    const runnable = strongTarget != null || (textMode && parsed.error == null);
+    if (!runnable) {
+      setPage(EMPTY_PAGE);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    setLoading(true);
+    fetchPage(0, true)
+      .then((p) => {
+        if (id !== seq.current) return;
+        setPage(p);
+        setError(null);
+      })
+      .catch((e) => id === seq.current && setError(String(e)))
+      .finally(() => id === seq.current && setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchPage]);
+
+  // Lexikon-Kandidaten im Reiter Grundtext.
+  useEffect(() => {
+    if (mode !== 'strong' || typedStrong || parsed.error != null) {
+      setEntries([]);
+      return;
+    }
+    let alive = true;
+    api
+      .searchStrongEntries(parsed.firstWord, 20)
+      .then((e) => alive && setEntries(e))
+      .catch(() => alive && setEntries([]));
+    return () => {
+      alive = false;
+    };
+  }, [mode, typedStrong, parsed]);
+
+  const loadMore = useCallback(() => {
+    if (!page.more || loadingMore.current) return;
+    loadingMore.current = true;
+    const id = seq.current;
+    fetchPage(page.hits.length, false)
+      .then((p) => {
+        if (id !== seq.current) return;
+        setPage((old) => ({ ...old, hits: [...old.hits, ...p.hits], more: p.more, ms: p.ms }));
+      })
+      .catch((e) => id === seq.current && setError(String(e)))
+      .finally(() => {
+        loadingMore.current = false;
+      });
+  }, [page.more, page.hits.length, fetchPage]);
+
+  const commit = () => setHistory(pushHistory(input));
+  const go = (h: BibleSearchPage['hits'][number]) => {
+    commit();
+    setPassage(group ?? 'A', { book: h.book, chapter: h.chapter, verse: h.verse });
+    const dock = getDockApi();
+    if (dock && !dock.panels.some((p) => p.api.component === 'reader')) openPanel('reader', { version });
+  };
+
+  const notes = [
+    ...(debounced.trim() && textMode && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
+    ...(textMode ? parsed.warnings.map((w) => t(`search.warn.${w}`)) : []),
+    ...(error ? [t('search.err.backend', { msg: error })] : []),
+  ];
+
+  const nt = books.some((b) => b.testament === 'NT');
+  const ot = books.some((b) => b.testament === 'OT');
+  const single = scope.bookFrom != null && scope.bookFrom === scope.bookTo;
+  const setBook = (key: 'bookFrom' | 'bookTo', v: string) =>
+    setScope((s) => {
+      const n = { ...s, [key]: v === '' ? undefined : Number(v) } as SearchScope;
+      if (n.bookFrom !== n.bookTo) {
+        delete n.chapterFrom;
+        delete n.chapterTo;
+      }
+      return n;
+    });
+  const rnt = versions.find((v) => v.code === version)?.protected ?? false;
+  const chapterCount = single ? (books.find((b) => b.book === scope.bookFrom)?.chapterCount ?? 0) : 0;
+
+  return (
+    <>
+      <SearchInput
+        value={input}
+        onChange={setInput}
+        onCommit={commit}
+        placeholder={t(`search.placeholder.${mode}`)}
+        history={history}
+        onClearHistory={() => {
+          clearHistory();
+          setHistory([]);
+        }}
+        notes={notes}
+      />
+      <div className="search-filters">
+        <select aria-label={t('search.version')} value={version} onChange={(e) => { setVersion(e.target.value); setScope({}); }}>
+          {versions.map((v) => (
+            <option key={v.code} value={v.code}>
+              {v.code} · {v.title}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t('search.scope.all')}
+          value={scope.testament ?? ''}
+          onChange={(e) => setScope((s) => ({ ...s, testament: (e.target.value || undefined) as Testament | undefined }))}
+        >
+          <option value="">{t('search.scope.all')}</option>
+          {ot && <option value="OT">{t('search.scope.OT')}</option>}
+          {nt && <option value="NT">{t('search.scope.NT')}</option>}
+        </select>
+        <select aria-label={t('search.scope.from')} value={scope.bookFrom ?? ''} onChange={(e) => setBook('bookFrom', e.target.value)}>
+          <option value="">{t('search.scope.from')}</option>
+          {books.map((b) => (
+            <option key={b.book} value={b.book}>
+              {bookLabel(b)}
+            </option>
+          ))}
+        </select>
+        <select aria-label={t('search.scope.to')} value={scope.bookTo ?? ''} onChange={(e) => setBook('bookTo', e.target.value)}>
+          <option value="">{t('search.scope.to')}</option>
+          {books.map((b) => (
+            <option key={b.book} value={b.book}>
+              {bookLabel(b)}
+            </option>
+          ))}
+        </select>
+        {single && chapterCount > 1 && (
+          <span className="search-chapters">
+            {t('search.scope.chapters')}
+            <input type="number" min={1} max={chapterCount} value={scope.chapterFrom ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterFrom: e.target.value ? Number(e.target.value) : undefined }))} />
+            –
+            <input type="number" min={1} max={chapterCount} value={scope.chapterTo ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterTo: e.target.value ? Number(e.target.value) : undefined }))} />
+          </span>
+        )}
+        {Object.keys(scope).length > 0 && (
+          <button type="button" className="search-link" onClick={() => setScope({})}>
+            {t('search.scope.reset')}
+          </button>
+        )}
+      </div>
+
+      {mode === 'strong' && !typedStrong && entries.length > 0 && (
+        <div className="search-entries" aria-label={t('search.strong.entries')}>
+          {entries.map((e) => {
+            const id = `${e.testament === 'OT' ? 'H' : 'G'}${e.number}`;
+            const on = picked?.number === e.number && picked.testament === e.testament;
+            return (
+              <button key={id} type="button" className={on ? 'on' : ''} onClick={() => setPicked({ testament: e.testament, number: e.number })}>
+                <span className="strong-no">{id}</span> <span className="lemma">{e.lemma}</span> <span className="muted">{e.gloss}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="search-status">
+        {loading ? (
+          <span className="muted">{t('search.loading')}</span>
+        ) : strongTarget || (textMode && parsed.error == null && debounced.trim()) ? (
+          <>
+            <strong>{page.total === 1 ? t('search.total1') : t('search.total', { n: page.total.toLocaleString(uiLang) })}</strong>
+            {strongTarget && <span className="strong-no">{`${strongTarget.testament === 'OT' ? 'H' : 'G'}${strongTarget.number}`}</span>}
+            <span className="muted">{t('search.ms', { ms: page.ms })}</span>
+            {rnt && <span className="muted">{t('search.protected')}</span>}
+          </>
+        ) : null}
+      </div>
+
+      {page.byBook.length > 0 && books.length > 0 && (
+        <div className="search-chart-box" title={t('search.chart')}>
+          <BookChart
+            books={books}
+            counts={page.byBook}
+            selected={single ? scope.bookFrom! : null}
+            label={bookLabel}
+            tooltip={(book, n) => t('search.chart.book', { book, n })}
+            onPick={(b) => setScope((s) => (b == null ? { testament: s.testament } : { testament: s.testament, bookFrom: b, bookTo: b }))}
+          />
+        </div>
+      )}
+
+      {page.hits.length === 0 && !loading && !error && (strongTarget || (textMode && parsed.error == null && debounced.trim())) && <p className="muted search-empty">{t('search.none')}</p>}
+      <VirtualList
+        count={page.hits.length}
+        rowHeight={62}
+        resetKey={fetchPage}
+        onNearEnd={loadMore}
+        render={(i) => {
+          const h = page.hits[i]!;
+          return (
+            <button type="button" className="search-hit" onClick={() => go(h)}>
+              <span className="ref">
+                {bookName(h.book)} {h.chapter},{h.verse}
+              </span>
+              <span className="txt">
+                <Marked segs={h.segs} />
+              </span>
+            </button>
+          );
+        }}
+      />
+    </>
+  );
+}
+
+type Row = { kind: 'head'; workId: number; title: string; count: number | null } | { kind: 'hit'; hit: WorkHit };
+
+function WorksTab({ props }: { props: PanelProps }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [group] = usePanelGroup(props);
+  void group;
+  const [input, setInput] = useState((props.params.query as string | undefined) ?? '');
+  useEffect(() => {
+    const q = props.params.query as string | undefined;
+    if (q) setInput(q);
+  }, [props.params.query]);
+  const [history, setHistory] = useState(loadHistory);
+  const [facets, setFacets] = useState<WorkFacet[]>([]);
+  const [lang, setLang] = useState('');
+  const [author, setAuthor] = useState('');
+  const [workId, setWorkId] = useState<number | null>(null);
+  const [hits, setHits] = useState<WorkHit[]>([]);
+  const [works, setWorks] = useState<WorkCount[]>([]);
+  const [total, setTotal] = useState(0);
+  const [more, setMore] = useState(false);
+  const [ms, setMs] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
+  const loadingMore = useRef(false);
+
+  const debounced = useDebounced(input, 250);
+  const parsed = useMemo(() => parseQuery(debounced), [debounced]);
+
+  useEffect(() => {
+    api.searchWorkFacets().then(setFacets).catch(() => undefined);
+  }, []);
+
+  const langs = useMemo(() => [...new Set(facets.map((f) => f.lang))], [facets]);
+  const authors = useMemo(
+    () => [...new Set(facets.filter((f) => !lang || f.lang === lang).map((f) => f.author).filter((a): a is string => !!a))].sort(),
+    [facets, lang],
+  );
+  const workOptions = useMemo(() => facets.filter((f) => (!lang || f.lang === lang) && (!author || f.author === author)), [facets, lang, author]);
+
+  const filter = useMemo(() => ({ lang: lang || undefined, author: author || undefined, workId: workId ?? undefined }), [lang, author, workId]);
+  const run = useCallback((offset: number) => api.searchWorks(parsed.query, filter, offset, PAGE), [parsed, filter]);
+
+  useEffect(() => {
+    const id = ++seq.current;
+    loadingMore.current = false;
+    if (parsed.error != null) {
+      setHits([]);
+      setWorks([]);
+      setTotal(0);
+      setMore(false);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    setLoading(true);
+    run(0)
+      .then((p) => {
+        if (id !== seq.current) return;
+        setHits(p.hits);
+        setWorks(p.works);
+        setTotal(p.total);
+        setMore(p.more);
+        setMs(p.ms);
+        setError(null);
+      })
+      .catch((e) => id === seq.current && setError(String(e)))
+      .finally(() => id === seq.current && setLoading(false));
+  }, [run, parsed.error]);
+
+  const loadMore = useCallback(() => {
+    if (!more || loadingMore.current) return;
+    loadingMore.current = true;
+    const id = seq.current;
+    run(hits.length)
+      .then((p) => {
+        if (id !== seq.current) return;
+        setHits((old) => [...old, ...p.hits]);
+        setMore(p.more);
+      })
+      .catch((e) => id === seq.current && setError(String(e)))
+      .finally(() => {
+        loadingMore.current = false;
+      });
+  }, [more, hits.length, run]);
+
+  const counts = useMemo(() => new Map(works.map((w) => [w.workId, w.count])), [works]);
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    let last = -1;
+    for (const hit of hits) {
+      if (hit.workId !== last) {
+        out.push({ kind: 'head', workId: hit.workId, title: hit.workTitle, count: counts.get(hit.workId) ?? null });
+        last = hit.workId;
+      }
+      out.push({ kind: 'hit', hit });
+    }
+    return out;
+  }, [hits, counts]);
+
+  const commit = () => setHistory(pushHistory(input));
+  const active = debounced.trim() !== '' && parsed.error == null;
+  const notes = [
+    ...(debounced.trim() && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
+    ...parsed.warnings.map((w) => t(`search.warn.${w}`)),
+    ...(error ? [t('search.err.backend', { msg: error })] : []),
+  ];
+
+  return (
+    <>
+      <SearchInput
+        value={input}
+        onChange={setInput}
+        onCommit={commit}
+        placeholder={t('search.placeholder.works')}
+        history={history}
+        onClearHistory={() => {
+          clearHistory();
+          setHistory([]);
+        }}
+        notes={notes}
+      />
+      <div className="search-filters">
+        <select aria-label={t('search.works.lang')} value={lang} onChange={(e) => { setLang(e.target.value); setAuthor(''); setWorkId(null); }}>
+          <option value="">{t('search.works.lang')}: {t('search.works.any')}</option>
+          {langs.map((l) => (
+            <option key={l} value={l}>
+              {l.toUpperCase()}
+            </option>
+          ))}
+        </select>
+        <select aria-label={t('search.works.author')} value={author} onChange={(e) => { setAuthor(e.target.value); setWorkId(null); }}>
+          <option value="">{t('search.works.author')}: {t('search.works.any')}</option>
+          {authors.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <select aria-label={t('search.works.work')} value={workId ?? ''} onChange={(e) => setWorkId(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">{t('search.works.work')}: {t('search.works.any')}</option>
+          {workOptions.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.title} ({w.lang})
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="search-status">
+        {loading ? (
+          <span className="muted">{t('search.loading')}</span>
+        ) : active ? (
+          <>
+            <strong>{total === 1 ? t('search.total1') : t('search.total', { n: total.toLocaleString(uiLang) })}</strong>
+            <span className="muted">{t('search.ms', { ms })}</span>
+            <span className="muted">{t('search.protected')}</span>
+          </>
+        ) : null}
+      </div>
+      {works.length > 1 && (
+        <div className="search-entries" aria-label={t('search.works.counts')} title={t('search.works.counts')}>
+          {works.slice(0, 12).map((w) => (
+            <button key={w.workId} type="button" onClick={() => setWorkId(w.workId)}>
+              {w.title} <span className="muted">{w.lang.toUpperCase()} · {w.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {hits.length === 0 && !loading && !error && active && <p className="muted search-empty">{t('search.none')}</p>}
+      <VirtualList
+        count={rows.length}
+        rowHeight={74}
+        resetKey={run}
+        onNearEnd={loadMore}
+        render={(i) => {
+          const r = rows[i]!;
+          if (r.kind === 'head') {
+            return (
+              <div className="search-work-head">
+                <span>{r.title}</span>
+                {r.count != null && <span className="muted">{t('search.works.count', { n: r.count })}</span>}
+              </div>
+            );
+          }
+          const h = r.hit;
+          return (
+            <button
+              type="button"
+              className="search-hit"
+              onClick={() => {
+                commit();
+                openWork(h.workId, h.blockId);
+              }}
+            >
+              <span className="ref">
+                {h.sectionTitle ?? h.workTitle}
+                {h.kind === 'footnote' ? ` · ${t('search.works.footnote')}` : ''}
+              </span>
+              <span className="txt">
+                <Marked segs={h.segs} />
+              </span>
+            </button>
+          );
+        }}
+      />
+    </>
+  );
+}
+
+export function SearchPanel(props: PanelProps) {
+  const t = useT();
+  const [tab, setTab] = useState<Tab>((props.params.tab as Tab | undefined) ?? 'bible');
+  useEffect(() => {
+    const p = props.params.tab as Tab | undefined;
+    if (p) setTab(p);
+  }, [props.params.tab]);
+  return (
+    <div className="panel search-panel">
+      <PanelHeader props={props}>
+        <div className="search-tabs" role="tablist">
+          {(['bible', 'works', 'strong'] as Tab[]).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+              {t(`search.tab.${k}`)}
+            </button>
+          ))}
+        </div>
+      </PanelHeader>
+      <div className="search-body">
+        {tab === 'works' ? <WorksTab key="works" props={props} /> : <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />}
+      </div>
+    </div>
+  );
+}

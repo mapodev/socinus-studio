@@ -5,6 +5,7 @@ import './theme/fonts.css';
 import './styles.css';
 import { App } from './app/App';
 import { addTexts } from './app/i18n';
+import './panels/search/paletteSource';
 
 addTexts({
   de: { 'layout.study': 'Studium', 'layout.parallel': 'Parallel (Luther · RNT · KJV)' },
