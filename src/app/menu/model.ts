@@ -335,6 +335,7 @@ export const MENUS: readonly TopMenu[] = [
       item('sermon-editor', ['Predigt-Editor', 'Sermon Editor', 'Edytor kazań'], { action: 'panel-sermon' }),
       item('pdf-templates', ['PDF-Vorlagen', 'PDF Templates', 'Szablony PDF'], { action: 'panel-pdf' }),
       item('share-card', ['Teilen-Karte', 'Share Card', 'Karta do udostępnienia'], { action: 'panel-share' }),
+      item('reference-auditor', ['Bibelstellen im Manuskript prüfen', 'Reference Auditor', 'Kontrola odnośników w rękopisie'], { action: 'panel-refaudit', requires: ['refaudit'] }),
       SEP,
       item('verse-lists', ['Verslisten', 'Verse Lists', 'Listy wersetów'], { action: 'panel-collections' }),
       item('notes', ['Notizen und Dokumente', 'Notes and Documents', 'Notatki i dokumenty'], { action: 'panel-notes', keys: 'mod+shift+o' }),

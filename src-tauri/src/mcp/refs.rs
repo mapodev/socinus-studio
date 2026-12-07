@@ -204,18 +204,165 @@ fn polish_aliases() -> AliasMap {
     map
 }
 
-static ALIASES: LazyLock<[(Lang, AliasMap); 3]> = LazyLock::new(|| {
+/// Alias tables. The query parser ([`parse`]) consults them all (the caller's language first); the
+/// running-text scanner of the reference auditor (`crate::audit`) picks the tables per document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Table {
+    De,
+    En,
+    Pl,
+    /// Latin forms of 16th–17th-century works (`data/bibleref-latin.tsv`).
+    La,
+}
+
+impl Table {
+    pub const ALL: [Table; 4] = [Table::De, Table::En, Table::Pl, Table::La];
+
+    fn of(lang: Lang) -> Table {
+        match lang {
+            Lang::De => Table::De,
+            Lang::En => Table::En,
+            Lang::Pl => Table::Pl,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Table::De => "de",
+            Table::En => "en",
+            Table::Pl => "pl",
+            Table::La => "la",
+        }
+    }
+}
+
+/// Latin table: book per form and ordinal, second readings of ambiguous forms, risky forms.
+struct Latin {
+    map: AliasMap,
+    alternatives: HashMap<(String, u8), Vec<i64>>,
+    risky: Vec<String>,
+}
+
+/// Forms spelt with initial I + vowel also match with J ("Ioan" = "Joan").
+fn ij_variants(form: &str) -> Vec<String> {
+    let mut out = vec![form.to_string()];
+    let mut chars = form.chars();
+    if let (Some('I'), Some(second)) = (chars.next(), chars.next()) {
+        if "aeiou".contains(second) {
+            out.push(format!("J{}", &form[1..]));
+        }
+    }
+    out
+}
+
+static LATIN: LazyLock<Latin> = LazyLock::new(|| {
+    let mut latin = Latin { map: AliasMap::new(), alternatives: HashMap::new(), risky: Vec::new() };
+    for line in include_str!("../../data/bibleref-latin.tsv").lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        let form = cols[0].trim();
+        let plain = cols.get(1).and_then(|b| b.trim().parse::<i64>().ok());
+        let ordinals = cols.get(2).copied().unwrap_or("").trim();
+        let risky = cols.get(3).is_some_and(|f| f.contains("risky"));
+        for variant in ij_variants(form) {
+            let key = fold(&variant);
+            let entry = latin.map.entry(key.clone()).or_default();
+            if plain.is_some() {
+                entry.plain = plain;
+            }
+            for pair in ordinals.split(',').filter(|p| !p.is_empty()) {
+                let Some((o, books)) = pair.split_once('=') else { continue };
+                let Ok(o) = o.trim().parse::<u8>() else { continue };
+                let books: Vec<i64> = books.split('|').filter_map(|b| b.trim().parse().ok()).collect();
+                if let (Some(&first), true) = (books.first(), (o as usize) < 6) {
+                    entry.ordinals[o as usize] = Some(first);
+                    if books.len() > 1 {
+                        latin.alternatives.insert((key.clone(), o), books[1..].to_vec());
+                    }
+                }
+            }
+            if risky {
+                latin.risky.push(key);
+            }
+        }
+    }
+    latin
+});
+
+/// The strings of a TypeScript `readonly string[]` constant (`RISKY_ALIASES_DE = ['am', …]`).
+fn ts_strings(source: &str, name: &str) -> Vec<String> {
+    let head = format!("{name}: readonly string[] = [");
+    let Some(at) = source.find(&head) else { return Vec::new() };
+    let body = &source[at + head.len()..];
+    let body = &body[..body.find("];").unwrap_or(body.len())];
+    body.split(',').map(|s| s.trim().trim_matches('\'')).filter(|s| !s.is_empty()).map(fold).collect()
+}
+
+static ALIASES: LazyLock<[(Table, AliasMap); 3]> = LazyLock::new(|| {
     [
-        (Lang::De, ts_aliases(include_str!("../../../src/core/bibleref/aliases.de.ts"), "RISKY_ALIASES_DE")),
-        (Lang::En, ts_aliases(include_str!("../../../src/core/bibleref/aliases.en.ts"), "RISKY_ALIASES_EN")),
-        (Lang::Pl, polish_aliases()),
+        (Table::De, ts_aliases(include_str!("../../../src/core/bibleref/aliases.de.ts"), "RISKY_ALIASES_DE")),
+        (Table::En, ts_aliases(include_str!("../../../src/core/bibleref/aliases.en.ts"), "RISKY_ALIASES_EN")),
+        (Table::Pl, polish_aliases()),
     ]
 });
+
+/// Short forms that are also common words (`RISKY_ALIASES_*` of the TypeScript tables, the "risky"
+/// rows of the Latin table).
+static RISKY: LazyLock<HashMap<Table, Vec<String>>> = LazyLock::new(|| {
+    HashMap::from([
+        (Table::De, ts_strings(include_str!("../../../src/core/bibleref/aliases.de.ts"), "RISKY_ALIASES_DE")),
+        (Table::En, ts_strings(include_str!("../../../src/core/bibleref/aliases.en.ts"), "RISKY_ALIASES_EN")),
+        (Table::Pl, Vec::new()),
+        (Table::La, LATIN.risky.clone()),
+    ])
+});
+
+fn table_map(table: Table) -> &'static AliasMap {
+    match table {
+        Table::La => &LATIN.map,
+        t => &ALIASES.iter().find(|(x, _)| *x == t).expect("three vernacular tables").1,
+    }
+}
 
 /// OSIS codes ("1John", "Gen") for links and machine input.
 static OSIS: LazyLock<HashMap<String, i64>> = LazyLock::new(|| BOOKS.iter().map(|b| (fold(&b.osis), b.id)).collect());
 
-/// Resolves a book name with optional ordinal, preferring the aliases of `lang`.
+/// Book of a name in one table. The Latin table also answers 0 for deuterocanonical books
+/// ("Sap.", "Eccli.", "2 Macc."), which lie outside the canon IDs.
+pub fn lookup_table(table: Table, ordinal: Option<u8>, name: &str) -> Option<i64> {
+    let stem = table_map(table).get(&fold(name))?;
+    match ordinal {
+        Some(o) => stem.ordinals.get(o as usize).copied().flatten(),
+        None => stem.plain,
+    }
+}
+
+/// Further readings of an ambiguous Latin form ("1 Reg." = 1 Kings, also 1 Samuel).
+pub fn latin_alternatives(ordinal: Option<u8>, name: &str) -> Vec<i64> {
+    ordinal.and_then(|o| LATIN.alternatives.get(&(fold(name), o)).cloned()).unwrap_or_default()
+}
+
+/// A short form that is also a common word ("Am", "Es", "Mal"): accepted in running text only
+/// with chapter and verse.
+pub fn is_risky(table: Table, name: &str) -> bool {
+    let key = fold(name);
+    RISKY.get(&table).is_some_and(|r| r.contains(&key))
+}
+
+/// Polish citation abbreviation of a book ("J", "1 Kor").
+pub fn pl_abbr(book: i64) -> Option<&'static str> {
+    PL_ABBR.get(usize::try_from(book - 1).ok()?).copied()
+}
+
+/// Polish short book name ("Jana", "1 Koryntian").
+pub fn pl_name(book: i64) -> Option<&'static str> {
+    PL_NAMES.get(usize::try_from(book - 1).ok()?).copied()
+}
+
+/// Resolves a book name with optional ordinal, preferring the aliases of `lang` (then German,
+/// English, Polish, Latin).
 fn lookup(ordinal: Option<u8>, name: &str, lang: Lang) -> Option<i64> {
     let key = fold(name);
     if key.is_empty() {
@@ -225,16 +372,11 @@ fn lookup(ordinal: Option<u8>, name: &str, lang: Lang) -> Option<i64> {
     if let Some(&id) = OSIS.get(&with_ordinal) {
         return Some(id);
     }
-    let order = ALIASES.iter().filter(|(l, _)| *l == lang).chain(ALIASES.iter().filter(|(l, _)| *l != lang));
-    for (_, map) in order {
-        if let Some(stem) = map.get(&key) {
-            let found = match ordinal {
-                Some(o) => stem.ordinals.get(o as usize).copied().flatten(),
-                None => stem.plain,
-            };
-            if found.is_some() {
-                return found;
-            }
+    let first = Table::of(lang);
+    let order = std::iter::once(first).chain(Table::ALL.into_iter().filter(|t| *t != first));
+    for table in order {
+        if let Some(found) = lookup_table(table, ordinal, name).filter(|b| *b > 0) {
+            return Some(found);
         }
     }
     None
@@ -453,6 +595,34 @@ fn tokens(text: &str) -> Option<Vec<Tok>> {
 
 /// Parses the chapter/verse part of one reference with a known book.
 fn parse_numbers(book: i64, text: &str, raw: &str) -> Result<Vec<Passage>, RefError> {
+    let out = parse_numbers_unchecked(book, text, raw)?;
+    let chapters = self::book(book).map(|b| b.chapters).unwrap_or(150);
+    for p in &out {
+        for c in [p.chapter_from, p.chapter_to] {
+            if c < 1 || c > chapters {
+                let name = self::book(book).map(|b| b.name_en.clone()).unwrap_or_default();
+                return Err(RefError::Chapter { book: name, max: chapters, chapter: c });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Chapter/verse part of a reference to `book` ("3:16, 18; 4:2", "5-7", "3:16ff"): ':' between
+/// chapter and verse, ',' between verses, ';' between chapters. Chapter numbers are not checked
+/// against the book: the reference auditor (`crate::audit`) checks them per versification.
+pub fn parse_chapter_verse(book: i64, text: &str) -> Result<Vec<Passage>, RefError> {
+    let mut out = Vec::new();
+    for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        out.extend(parse_numbers_unchecked(book, part, text)?);
+    }
+    if out.is_empty() {
+        return Err(RefError::Empty);
+    }
+    Ok(out)
+}
+
+fn parse_numbers_unchecked(book: i64, text: &str, raw: &str) -> Result<Vec<Passage>, RefError> {
     let syntax = || RefError::Syntax(raw.to_string());
     let chapters = self::book(book).map(|b| b.chapters).unwrap_or(150);
     let toks = tokens(text).ok_or_else(syntax)?;
@@ -489,13 +659,7 @@ fn parse_numbers(book: i64, text: &str, raw: &str) -> Result<Vec<Passage>, RefEr
         out.push(Passage { book, ..p });
     }
     for p in &out {
-        for c in [p.chapter_from, p.chapter_to] {
-            if c < 1 || c > chapters {
-                let name = self::book(book).map(|b| b.name_en.clone()).unwrap_or_default();
-                return Err(RefError::Chapter { book: name, max: chapters, chapter: c });
-            }
-        }
-        if p.canon_to() < p.canon_from() {
+        if p.chapter_from < 1 || p.canon_to() < p.canon_from() {
             return Err(syntax());
         }
     }

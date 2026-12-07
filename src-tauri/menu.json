@@ -1578,6 +1578,16 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "reference-auditor",
+     "label": [
+      "Bibelstellen im Manuskript prüfen",
+      "Reference Auditor",
+      "Kontrola odnośników w rękopisie"
+     ],
+     "requires": true
+    },
+    {
      "kind": "sep"
     },
     {

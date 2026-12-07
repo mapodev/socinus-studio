@@ -28,6 +28,9 @@ pub struct TextDevice {
     out: String,
     last: Option<(Point, f64)>,
     pub truncated: bool,
+    /// Leave out digits set clearly smaller than the text before them (footnote marks such as the
+    /// "75" in "Hebr. 1,5.⁷⁵"), for the reference auditor.
+    pub drop_small_digits: bool,
 }
 
 impl TextDevice {
@@ -39,6 +42,10 @@ impl TextDevice {
             return;
         }
         let size = size.abs().max(1.0);
+        let same_line_smaller = self.last.is_some_and(|(p, prev)| size < 0.8 * prev && (at.y - p.y).abs() < 0.6 * prev);
+        if self.drop_small_digits && same_line_smaller && !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()) {
+            return;
+        }
         if let Some((prev, prev_size)) = self.last {
             let dy = (at.y - prev.y).abs();
             if dy > 0.6 * size.max(prev_size) {
@@ -47,6 +54,10 @@ impl TextDevice {
                 if !self.out.ends_with('\n') {
                     self.out.push_str(gap);
                 }
+            } else if self.drop_small_digits && (at.x - prev.x > 3.0 * size || at.x < prev.x - size) {
+                // A jump to another column on the same baseline (margin note numbers): an
+                // invisible separator keeps the auditor from reading it as part of a reference.
+                self.out.push_str(" \u{2063} ");
             } else if at.x - prev.x > 0.15 * size && !self.out.ends_with([' ', '\n']) && !text.starts_with(' ') {
                 self.out.push(' ');
             }
@@ -121,10 +132,10 @@ pub fn probe(path: &Path) -> Result<Meta> {
     Ok(Meta { title: s(&m.title), author: s(&m.author), description: s(&m.subject), ..Meta::default() })
 }
 
-fn page_blocks(text: &str) -> Vec<Block> {
+/// Paragraphs of a page text: blank lines separate them; hyphenated line ends are joined.
+pub fn paragraphs(text: &str) -> Vec<String> {
     text.split("\n\n")
         .map(|p| {
-            // Join hyphenated line ends, then lines.
             let mut joined = String::new();
             for line in p.lines() {
                 let l = line.trim();
@@ -141,8 +152,41 @@ fn page_blocks(text: &str) -> Vec<Block> {
             joined
         })
         .filter(|p| !p.is_empty())
-        .map(|t| Block { k: "p".into(), s: vec![Span { t, ..Span::default() }], ids: vec![] })
         .collect()
+}
+
+fn page_blocks(text: &str) -> Vec<Block> {
+    paragraphs(text).into_iter().map(|t| Block { k: "p".into(), s: vec![Span { t, ..Span::default() }], ids: vec![] }).collect()
+}
+
+/// Text layer of one page (`None` when the page cannot be interpreted).
+fn page_text<'a>(page: &hayro_interpret::hayro_syntax::page::Page<'a>, cache: &InterpreterCache<'a>, drop_small_digits: bool) -> Option<(String, bool)> {
+    let mut dev = TextDevice { drop_small_digits, ..TextDevice::default() };
+    let transform = page.initial_transform(true).to_kurbo();
+    let (w, h) = page.render_dimensions();
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut ctx = Context::new(transform, Rect::new(0.0, 0.0, w as f64, h as f64), cache, page.xref(), InterpreterSettings::default());
+        interpret_page(page, &mut ctx, &mut dev);
+    }));
+    run.ok()?;
+    let truncated = dev.truncated;
+    Some((dev.take(), truncated))
+}
+
+/// Raw text of every page (lines separated by `\n`, paragraphs by a blank line), for the
+/// reference auditor (`crate::audit`). Pages without text or that fail to interpret are empty.
+pub fn page_texts(path: &Path) -> Result<Vec<String>> {
+    let pdf = load(path)?;
+    let pages = pdf.pages();
+    if pages.len() > MAX_PAGES {
+        return Err(ModuleError::new("limit", "PDF with too many pages"));
+    }
+    let cache = InterpreterCache::new();
+    let out: Vec<String> = pages.iter().map(|p| page_text(p, &cache, true).map(|(t, _)| t).unwrap_or_default()).collect();
+    if out.iter().all(|t| t.trim().is_empty()) {
+        return Err(ModuleError::new("empty", "PDF without a text layer (scanned pages need OCR first)"));
+    }
+    Ok(out)
 }
 
 pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
@@ -155,21 +199,13 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let total = pages.len() as u64;
     let mut with_text = 0;
     for (i, page) in pages.iter().enumerate() {
-        let mut dev = TextDevice::default();
-        let transform = page.initial_transform(true).to_kurbo();
-        let (w, h) = page.render_dimensions();
-        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut ctx = Context::new(transform, Rect::new(0.0, 0.0, w as f64, h as f64), &cache, page.xref(), InterpreterSettings::default());
-            interpret_page(page, &mut ctx, &mut dev);
-        }));
-        if run.is_err() {
+        let Some((text, truncated)) = page_text(page, &cache, false) else {
             sink.skip(1);
             continue;
-        }
-        if dev.truncated {
+        };
+        if truncated {
             sink.truncated();
         }
-        let text = dev.take();
         let body = page_blocks(&text);
         let n = i as i64 + 1;
         if body.is_empty() {

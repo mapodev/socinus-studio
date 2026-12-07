@@ -33,6 +33,7 @@ import './dossier/texts';
 import './drill/texts';
 import './rebuttal/texts';
 import './textcrit/texts';
+import './refaudit/texts';
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -71,6 +72,7 @@ const DrillPanel = lazyPanel(() => import('./drill/DrillPanel').then((m) => ({ d
 const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m) => ({ default: m.RebuttalPanel })));
 const WitnessPanel = lazyPanel(() => import('./textcrit/WitnessPanel').then((m) => ({ default: m.WitnessPanel })));
 const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel').then((m) => ({ default: m.ConstructionPanel })));
+const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -122,6 +124,7 @@ export const PANELS: PanelDef[] = [
   { id: 'rebuttal', titleKey: 'panel.rebuttal', component: RebuttalPanel, icon: 'ScrollText', linkable: false },
   { id: 'witnesses', titleKey: 'panel.witnesses', component: WitnessPanel, icon: 'ScrollText', linkable: true },
   { id: 'constructions', titleKey: 'panel.constructions', component: ConstructionPanel, icon: 'Waypoints', linkable: true },
+  { id: 'refaudit', titleKey: 'panel.refaudit', component: RefAuditPanel, icon: 'FileSearch', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

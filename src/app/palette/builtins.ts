@@ -41,6 +41,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   dossier: 'dispute dossiers streitstellen streitfragen miejsca sporne spory trinity trinität trójca apologetics apologetik',
   drill: 'objection trainer einwand trainer trening zarzutów drill practise üben ćwicz flashcards karteikarten apologetics',
   rebuttal: 'rebuttal builder antwort baukasten kreator odpowiedzi response proof texts belegstellen verse list stellenliste',
+  refaudit: 'reference auditor stellenprüfung bibelstellen prüfen manuskript manuscript kontrola odnośników scripture index register indeks proofread korrektur',
 };
 
 function refLabel(ref: Ref, lang: UiLang): string {

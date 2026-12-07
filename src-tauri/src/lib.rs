@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod budget;
+pub mod audit;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
