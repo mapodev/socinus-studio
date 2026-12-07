@@ -380,3 +380,215 @@ export const api = {
 export function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
+
+// ---------------------------------------------------------------------------------------------
+// User data (src-tauri/src/commands/user.rs). Work quotes are stored only as anchors; their text
+// is shown via `resolveQuotes` (read throttle) and never saved.
+
+export type MarkColor = 'yellow' | 'green' | 'teal' | 'blue' | 'violet';
+export const MARK_COLORS: readonly MarkColor[] = ['yellow', 'green', 'teal', 'blue', 'violet'];
+export type MarkStyle = 'fill' | 'underline';
+
+/** Reference to a Bible passage (canon IDs, optional edition and word range) or a work passage. */
+export type Anchor =
+  | { type: 'bible'; version?: string | null; canonFrom: number; canonTo: number; wordFrom?: number | null; wordTo?: number | null }
+  | { type: 'work'; workSlug: string; lang: string; blockId: number; charStart: number; charEnd: number };
+
+export interface Highlight {
+  id: number;
+  anchor: Anchor;
+  color: MarkColor;
+  style: MarkStyle;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Note {
+  id: number;
+  anchor: Anchor;
+  body: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** ProseMirror/TipTap JSON document. */
+export interface DocJson {
+  type: 'doc';
+  content?: unknown[];
+}
+
+export interface NoteDocument {
+  id: number;
+  title: string;
+  doc: DocJson;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NoteDocumentSummary {
+  id: number;
+  title: string;
+  tags: string[];
+  snippet: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Tag {
+  id: number;
+  name: string;
+  count: number;
+}
+
+export interface SearchHit {
+  kind: 'document' | 'note';
+  id: number;
+  title: string;
+  snippet: string;
+  anchor: Anchor | null;
+  tags: string[];
+  updatedAt: number;
+}
+
+export interface Collection {
+  id: number;
+  name: string;
+  description: string;
+  position: number;
+  itemCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CollectionItem {
+  id: number;
+  collectionId: number;
+  anchor: Anchor;
+  label: string;
+  position: number;
+  addedAt: number;
+}
+
+export interface Bookmark {
+  id: number;
+  anchor: Anchor;
+  label: string;
+  createdAt: number;
+}
+
+export interface HistoryEntry {
+  id: number;
+  anchor: Anchor;
+  visitedAt: number;
+}
+
+export interface QuotePart {
+  canonId: number | null;
+  text: string;
+}
+
+export interface ResolvedQuote {
+  parts: QuotePart[];
+  /** Edition title or "author, title – section". */
+  source: string;
+  protected: boolean;
+  error: string | null;
+}
+
+export interface BackupCounts {
+  highlights: number;
+  notes: number;
+  documents: number;
+  collections: number;
+  collectionItems: number;
+  bookmarks: number;
+  history: number;
+}
+
+export interface PickedBackup {
+  name: string;
+  encrypted: boolean;
+  counts: BackupCounts | null;
+}
+
+export type ImportMode = 'merge' | 'replace';
+
+/** Areas announced by the `user-data-changed` event. */
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'all';
+
+export const userApi = {
+  status: () => invoke<{ ok: boolean; error: string | null }>('user_status'),
+
+  highlightsBible: (canonFrom: number, canonTo: number, version?: string | null) =>
+    invoke<Highlight[]>('user_highlights_bible', { canonFrom, canonTo, version: version ?? null }),
+  highlightsWork: (workSlug: string, lang: string) => invoke<Highlight[]>('user_highlights_work', { workSlug, lang }),
+  addHighlight: (anchor: Anchor, color: MarkColor, style: MarkStyle = 'fill') => invoke<Highlight>('user_add_highlight', { anchor, color, style }),
+  updateHighlight: (id: number, color: MarkColor, style: MarkStyle) => invoke<Highlight>('user_update_highlight', { id, color, style }),
+  deleteHighlight: (id: number) => invoke<void>('user_delete_highlight', { id }),
+
+  notesBible: (canonFrom: number, canonTo: number, version?: string | null) =>
+    invoke<Note[]>('user_notes_bible', { canonFrom, canonTo, version: version ?? null }),
+  notesWork: (workSlug: string, lang: string) => invoke<Note[]>('user_notes_work', { workSlug, lang }),
+  getNote: (id: number) => invoke<Note>('user_get_note', { id }),
+  addNote: (anchor: Anchor, body: string, tags: string[] = []) => invoke<Note>('user_add_note', { anchor, body, tags }),
+  updateNote: (id: number, body: string, tags: string[] = []) => invoke<Note>('user_update_note', { id, body, tags }),
+  deleteNote: (id: number) => invoke<void>('user_delete_note', { id }),
+
+  listDocuments: (tag?: string | null) => invoke<NoteDocumentSummary[]>('user_list_documents', { tag: tag ?? null }),
+  getDocument: (id: number) => invoke<NoteDocument>('user_get_document', { id }),
+  createDocument: (title: string, doc: DocJson, tags: string[] = []) => invoke<NoteDocument>('user_create_document', { title, doc, tags }),
+  updateDocument: (id: number, title: string, doc: DocJson, tags: string[]) => invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
+  deleteDocument: (id: number) => invoke<void>('user_delete_document', { id }),
+  searchNotes: (query: string) => invoke<SearchHit[]>('user_search_notes', { query }),
+
+  listTags: () => invoke<Tag[]>('user_list_tags'),
+  renameTag: (id: number, name: string) => invoke<void>('user_rename_tag', { id, name }),
+  deleteTag: (id: number) => invoke<void>('user_delete_tag', { id }),
+
+  listCollections: () => invoke<Collection[]>('user_list_collections'),
+  createCollection: (name: string, description = '') => invoke<Collection>('user_create_collection', { name, description }),
+  updateCollection: (id: number, name: string, description: string) => invoke<Collection>('user_update_collection', { id, name, description }),
+  deleteCollection: (id: number) => invoke<void>('user_delete_collection', { id }),
+  reorderCollections: (ids: number[]) => invoke<void>('user_reorder_collections', { ids }),
+  collectionItems: (collectionId: number) => invoke<CollectionItem[]>('user_collection_items', { collectionId }),
+  addCollectionItem: (collectionId: number, anchor: Anchor, label = '') => invoke<CollectionItem>('user_add_collection_item', { collectionId, anchor, label }),
+  updateCollectionItem: (id: number, label: string) => invoke<CollectionItem>('user_update_collection_item', { id, label }),
+  removeCollectionItem: (id: number) => invoke<void>('user_remove_collection_item', { id }),
+  reorderCollectionItems: (collectionId: number, ids: number[]) => invoke<void>('user_reorder_collection_items', { collectionId, ids }),
+
+  listBookmarks: () => invoke<Bookmark[]>('user_list_bookmarks'),
+  addBookmark: (anchor: Anchor, label = '') => invoke<Bookmark>('user_add_bookmark', { anchor, label }),
+  deleteBookmark: (id: number) => invoke<void>('user_delete_bookmark', { id }),
+  listHistory: (limit = 100) => invoke<HistoryEntry[]>('user_list_history', { limit }),
+  addHistory: (anchor: Anchor) => invoke<HistoryEntry>('user_add_history', { anchor }),
+  clearHistory: () => invoke<void>('user_clear_history'),
+
+  /** Text of anchors for display (max. 50 per call); protected anchors count against the read throttle. */
+  resolveQuotes: (anchors: Anchor[], defaultVersion?: string) =>
+    invoke<ResolvedQuote[]>('user_resolve_quotes', { anchors, defaultVersion: defaultVersion ?? null }),
+
+  /** Opens the save dialog and writes a backup; `null` if cancelled. */
+  exportBackup: (password?: string | null) => invoke<string | null>('user_export_backup', { password: password || null }),
+  /** Opens the file dialog; only the chosen file can be imported afterwards. */
+  pickBackup: () => invoke<PickedBackup | null>('user_pick_backup'),
+  importBackup: (mode: ImportMode, password?: string | null) => invoke<BackupCounts>('user_import_backup', { mode, password: password || null }),
+};
+
+/** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
+export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<{ area: UserDataArea }>('user-data-changed', (e) => cb(e.payload.area));
+}
+
+/** Parsed guard error (read/export pause, locked content); `null` for other errors. */
+export type GuardError = { kind: 'readPause' | 'exportPause'; minutes: number } | { kind: 'blocked' };
+
+export function parseGuardError(error: unknown): GuardError | null {
+  const msg = String(error);
+  const pause = /\[(read|export)-pause:(\d+)\]/.exec(msg);
+  if (pause) return { kind: pause[1] === 'read' ? 'readPause' : 'exportPause', minutes: Number(pause[2]) };
+  if (msg.includes('[guard-blocked]')) return { kind: 'blocked' };
+  return null;
+}

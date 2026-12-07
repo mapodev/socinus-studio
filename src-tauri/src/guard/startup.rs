@@ -1,9 +1,9 @@
-//! Start-Prüfung: Hinweise auf angehängte Entwicklerwerkzeuge oder eingeschleusten Code.
+//! Startup check: indicators of attached developer tools or injected code.
 //!
-//! Im Release-Bau sperrt ein Treffer die Auslieferung geschützter Inhalte für die ganze Sitzung
-//! (freie Bibeltexte bleiben lesbar). Debug-Bauten prüfen nicht (dort sind DevTools gewollt).
+//! In release builds a hit blocks protected content for the whole session (free Bible texts stay
+//! readable). Debug builds do not check (devtools are intended there).
 
-/// Umgebungsvariablen, deren bloßes Vorhandensein auf einen Inspektor/Injektion hinweist.
+/// Environment variables whose mere presence indicates an inspector or injection.
 const SUSPICIOUS_VARS: [&str; 5] = [
     "WEBKIT_INSPECTOR_SERVER",
     "WEBKIT_INSPECTOR_HTTP_SERVER",
@@ -12,10 +12,10 @@ const SUSPICIOUS_VARS: [&str; 5] = [
     "TAURI_WEBVIEW_AUTOMATION",
 ];
 
-/// Argumente bzw. Teile davon, die einen Fernzugang zur WebView öffnen.
+/// Arguments (or prefixes) that open remote access to the WebView.
 const SUSPICIOUS_ARGS: [&str; 4] = ["--remote-debugging-port", "--remote-debugging-pipe", "--remote-debugging", "--auto-open-devtools"];
 
-/// Liefert die gefundenen Hinweise (leer: unauffällig).
+/// Returns the indicators found (empty: clean).
 pub fn debug_indicators<V, A>(vars: V, args: A) -> Vec<String>
 where
     V: IntoIterator<Item = (String, String)>,
@@ -41,7 +41,7 @@ where
     found
 }
 
-/// Prüft die laufende Umgebung; im Debug-Bau immer unauffällig.
+/// Checks the running environment; always clean in debug builds.
 pub fn check_environment() -> Vec<String> {
     if cfg!(debug_assertions) {
         return Vec::new();

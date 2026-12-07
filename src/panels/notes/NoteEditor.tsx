@@ -1,0 +1,285 @@
+/**
+ * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
+ * links and embedded passages. Saves automatically (debounced) through `userApi`.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
+import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
+import { formatReference, parseQuery } from '../../core/bibleref';
+import { useLinks, useSettings, type LinkGroup } from '../../app/store';
+import { useT } from '../../app/i18n';
+import { anchorPassage, errorText, passageAnchor } from '../../app/userData';
+import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
+
+const SAVE_DELAY_MS = 700;
+
+function splitTags(s: string): string[] {
+  return s
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGroup | null; onDeleted: () => void }) {
+  const t = useT();
+  const [title, setTitle] = useState('');
+  const [tags, setTags] = useState('');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const groupRef = useRef(group);
+  groupRef.current = group;
+  const timer = useRef<number | null>(null);
+  const pending = useRef<(() => Promise<void>) | null>(null);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, code: false, codeBlock: false, link: false }),
+      PassageLink,
+      PassageAutolink.configure({ lang: () => (useSettings.getState().uiLang === 'en' ? 'en' : 'de') }),
+      VerseEmbed,
+    ],
+    editorProps: {
+      attributes: { class: 'note-prose', spellcheck: 'true' },
+      handleClick: (_view, _pos, event) => {
+        const link = (event.target as HTMLElement | null)?.closest('a.passage-link') as HTMLElement | null;
+        if (!link) return false;
+        const canonFrom = Number(link.dataset.passageFrom);
+        const canonTo = Number(link.dataset.passageTo);
+        if (!canonFrom) return false;
+        useLinks.getState().setPassage(groupRef.current ?? 'A', anchorPassage({ type: 'bible', canonFrom, canonTo }));
+        event.preventDefault();
+        return true;
+      },
+    },
+    onUpdate: () => scheduleRef.current(),
+  });
+
+  const flush = async () => {
+    if (timer.current != null) window.clearTimeout(timer.current);
+    timer.current = null;
+    const run = pending.current;
+    pending.current = null;
+    if (run) await run();
+  };
+
+  function schedule() {
+    if (!editorReady.current) return;
+    const ed = editorRef.current;
+    if (!ed) return;
+    setStatus('saving');
+    pending.current = async () => {
+      try {
+        await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), ed.getJSON() as DocJson, splitTags(tagsRef.current));
+        setStatus('saved');
+        setError(null);
+      } catch (e) {
+        setStatus('error');
+        setError(errorText(e, t));
+      }
+    };
+    if (timer.current != null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+  }
+
+  // The editor keeps its first callbacks; route updates to the current render (current `id`).
+  const scheduleRef = useRef(schedule);
+  scheduleRef.current = schedule;
+  const editorRef = useRef<Editor | null>(null);
+  editorRef.current = editor;
+  const editorReady = useRef(false);
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const tagsRef = useRef(tags);
+  tagsRef.current = tags;
+
+  // Load the document when the selection changes; save the previous one first.
+  useEffect(() => {
+    if (!editor) return;
+    let alive = true;
+    editorReady.current = false;
+    setLoaded(false);
+    userApi
+      .getDocument(id)
+      .then((d) => {
+        if (!alive) return;
+        setTitle(d.title);
+        setTags(d.tags.join(', '));
+        editor.commands.setContent(d.doc as JSONContent, { emitUpdate: false });
+        editorReady.current = true;
+        setLoaded(true);
+        setStatus('idle');
+        setError(null);
+      })
+      .catch((e: unknown) => alive && setError(errorText(e, t)));
+    return () => {
+      alive = false;
+      void flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, editor]);
+
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      h1: e?.isActive('heading', { level: 1 }) ?? false,
+      h2: e?.isActive('heading', { level: 2 }) ?? false,
+      bold: e?.isActive('bold') ?? false,
+      italic: e?.isActive('italic') ?? false,
+      bullet: e?.isActive('bulletList') ?? false,
+      ordered: e?.isActive('orderedList') ?? false,
+      quote: e?.isActive('blockquote') ?? false,
+    }),
+  });
+
+  const remove = async () => {
+    pending.current = null;
+    try {
+      await userApi.deleteDocument(id);
+      onDeleted();
+    } catch (e) {
+      setError(errorText(e, t));
+    }
+  };
+
+  const tool = (label: string, on: boolean | undefined, run: () => void, Icon: typeof Bold) => (
+    <button type="button" className={`note-tool${on ? ' active' : ''}`} title={label} aria-label={label} aria-pressed={on} onMouseDown={(e) => e.preventDefault()} onClick={run}>
+      <Icon size={16} />
+    </button>
+  );
+
+  return (
+    <div className="note-editor">
+      <div className="note-meta">
+        <input
+          className="note-title"
+          value={title}
+          placeholder={t('notes.title')}
+          aria-label={t('notes.title')}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            titleRef.current = e.target.value;
+            schedule();
+          }}
+        />
+        <input
+          className="note-tags"
+          value={tags}
+          placeholder={t('notes.tags')}
+          aria-label={t('notes.tags')}
+          onChange={(e) => {
+            setTags(e.target.value);
+            tagsRef.current = e.target.value;
+            schedule();
+          }}
+        />
+      </div>
+      <div className="note-toolbar" role="toolbar">
+        {editor && (
+          <>
+            {tool(t('notes.h1'), active?.h1, () => editor.chain().focus().toggleHeading({ level: 1 }).run(), Heading1)}
+            {tool(t('notes.h2'), active?.h2, () => editor.chain().focus().toggleHeading({ level: 2 }).run(), Heading2)}
+            {tool(t('notes.bold'), active?.bold, () => editor.chain().focus().toggleBold().run(), Bold)}
+            {tool(t('notes.italic'), active?.italic, () => editor.chain().focus().toggleItalic().run(), Italic)}
+            {tool(t('notes.bullet'), active?.bullet, () => editor.chain().focus().toggleBulletList().run(), List)}
+            {tool(t('notes.ordered'), active?.ordered, () => editor.chain().focus().toggleOrderedList().run(), ListOrdered)}
+            {tool(t('notes.quote'), active?.quote, () => editor.chain().focus().toggleBlockquote().run(), Quote)}
+            <EmbedButton editor={editor} group={group} icon={BookOpenText} />
+          </>
+        )}
+        <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
+        {confirmDelete ? (
+          <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
+            {t('notes.deleteConfirm')}
+          </button>
+        ) : (
+          <button type="button" className="note-tool" title={t('notes.delete')} aria-label={t('notes.delete')} onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={16} />
+          </button>
+        )}
+      </div>
+      {error && <p className="error note-error">{error}</p>}
+      <div className="note-body">{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+    </div>
+  );
+}
+
+/** Toolbar popover: parse a reference, pick an edition, insert the passage as an embed. */
+function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: LinkGroup | null; icon: typeof Bold }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const defaultVersion = useSettings((s) => s.defaultVersion);
+  const passage = useLinks((s) => s.passage[group ?? 'A']);
+  const [open, setOpen] = useState(false);
+  const [ref, setRef] = useState('');
+  const [version, setVersion] = useState(defaultVersion);
+  const [versions, setVersions] = useState<VersionInfo[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const lang = uiLang === 'en' ? 'en' : 'de';
+
+  useEffect(() => {
+    if (!open) return;
+    api.listVersions().then(setVersions).catch(() => setVersions([]));
+    const a = passageAnchor(passage);
+    if (a.type === 'bible') setRef(formatReference(a.canonFrom, a.canonTo, lang, 'short'));
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const insert = async () => {
+    const parsed = parseQuery(ref, lang);
+    if (!parsed) {
+      setError(t('notes.embedInvalid'));
+      return;
+    }
+    const anchor: Anchor = { type: 'bible', version, canonFrom: parsed.canonFrom, canonTo: parsed.canonTo };
+    try {
+      const [q] = await userApi.resolveQuotes([anchor], defaultVersion);
+      if (q?.error) {
+        setError(q.error);
+        return;
+      }
+      const text = q && !q.protected ? q.parts.map((p) => (q.parts.length > 1 && p.canonId != null ? `${p.canonId % 1000} ${p.text}` : p.text)).join(' ') : null;
+      editor.chain().focus().insertVerseEmbed({ anchor, text }).run();
+      setOpen(false);
+    } catch (e) {
+      setError(errorText(e, t));
+    }
+  };
+
+  return (
+    <span className="embed-anchor">
+      <button type="button" className={`note-tool${open ? ' active' : ''}`} title={t('notes.embed')} aria-label={t('notes.embed')} onClick={() => setOpen((o) => !o)}>
+        <Icon size={16} />
+      </button>
+      {open && (
+        <div className="embed-popover" role="dialog" aria-label={t('notes.embed')}>
+          <input
+            autoFocus
+            value={ref}
+            placeholder={t('notes.embedRef')}
+            onChange={(e) => setRef(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void insert();
+              if (e.key === 'Escape') setOpen(false);
+            }}
+          />
+          <select value={version} onChange={(e) => setVersion(e.target.value)} aria-label={t('reader.version')}>
+            {(versions.length ? versions : [{ code: version, title: version } as VersionInfo]).map((v) => (
+              <option key={v.code} value={v.code}>
+                {v.code}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="primary" onClick={() => void insert()}>
+            {t('notes.embedInsert')}
+          </button>
+          {error && <div className="error">{error}</div>}
+        </div>
+      )}
+    </span>
+  );
+}

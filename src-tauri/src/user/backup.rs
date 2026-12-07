@@ -1,0 +1,441 @@
+//! Backup of all user data as a file (`.szbackup`), optionally password protected.
+//!
+//! Format (JSON):
+//! ```text
+//! { "format": "socinus-studio-backup", "version": 1, "encrypted": false, "data": { … } }
+//! { "format": "socinus-studio-backup", "version": 1, "encrypted": true,
+//!   "kdf": { "name": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": "<hex>" },
+//!   "nonce": "<hex>", "ciphertext": "<hex>" }
+//! ```
+//! Encrypted: AES-256-GCM with a key derived from the password via Argon2id; the associated data
+//! (AAD) is format and version. The data holds only user text and references, never work text
+//! (note documents are sanitized again on import).
+
+use aes_gcm::aead::{Aead, Payload};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use argon2::{Algorithm, Argon2, Params, Version};
+use rand::RngCore;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use super::model::{self, Bookmark, Collection, CollectionItem, Highlight, HistoryEntry, Note, NoteDocument};
+use super::{Result, UserError};
+
+pub const FORMAT: &str = "socinus-studio-backup";
+pub const VERSION: u32 = 1;
+pub const EXTENSION: &str = "szbackup";
+const AAD: &[u8] = b"socinus-studio-backup/v1";
+/// Largest backup that is read.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Key derivation parameters (memory in KiB, iterations, parallelism).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KdfParams {
+    pub m: u32,
+    pub t: u32,
+    pub p: u32,
+}
+
+/// 64 MiB, 3 iterations (above the OWASP minimum for Argon2id).
+pub const DEFAULT_KDF: KdfParams = KdfParams { m: 64 * 1024, t: 3, p: 1 };
+
+/// All user data.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BackupData {
+    pub created_at: i64,
+    pub highlights: Vec<Highlight>,
+    pub notes: Vec<Note>,
+    pub documents: Vec<NoteDocument>,
+    pub collections: Vec<Collection>,
+    pub collection_items: Vec<CollectionItem>,
+    pub bookmarks: Vec<Bookmark>,
+    pub history: Vec<HistoryEntry>,
+}
+
+/// Amounts per kind (shown before and after import).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub highlights: usize,
+    pub notes: usize,
+    pub documents: usize,
+    pub collections: usize,
+    pub collection_items: usize,
+    pub bookmarks: usize,
+    pub history: usize,
+}
+
+impl BackupData {
+    pub fn counts(&self) -> Counts {
+        Counts {
+            highlights: self.highlights.len(),
+            notes: self.notes.len(),
+            documents: self.documents.len(),
+            collections: self.collections.len(),
+            collection_items: self.collection_items.len(),
+            bookmarks: self.bookmarks.len(),
+            history: self.history.len(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Kdf {
+    name: String,
+    #[serde(flatten)]
+    params: KdfParams,
+    salt: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    format: String,
+    version: u32,
+    encrypted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<BackupData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kdf: Option<Kdf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ciphertext: Option<String>,
+}
+
+/// Reads all user data.
+pub fn collect(c: &Connection) -> Result<BackupData> {
+    Ok(BackupData {
+        created_at: super::now_ms(),
+        highlights: model::all_highlights(c)?,
+        notes: model::all_notes(c)?,
+        documents: model::all_documents(c)?,
+        collections: model::list_collections(c)?,
+        collection_items: model::all_items(c)?,
+        bookmarks: model::list_bookmarks(c)?,
+        history: model::list_history(c, model::HISTORY_KEEP)?,
+    })
+}
+
+fn derive_key(password: &str, salt: &[u8], p: KdfParams) -> Result<[u8; 32]> {
+    // Bounds against deliberately expensive files.
+    if p.m < 8 || p.m > 1024 * 1024 || p.t == 0 || p.t > 10 || p.p == 0 || p.p > 8 {
+        return Err(UserError::Format("invalid key derivation parameters".into()));
+    }
+    let params = Params::new(p.m, p.t, p.p, Some(32)).map_err(|e| UserError::Format(e.to_string()))?;
+    let mut key = [0u8; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, &mut key)
+        .map_err(|e| UserError::Format(e.to_string()))?;
+    Ok(key)
+}
+
+/// Produces the file content; encrypted if a password is given.
+pub fn seal(data: &BackupData, password: Option<&str>, kdf: KdfParams) -> Result<Vec<u8>> {
+    let env = match password.filter(|p| !p.is_empty()) {
+        None => Envelope { format: FORMAT.into(), version: VERSION, encrypted: false, data: Some(data.clone()), kdf: None, nonce: None, ciphertext: None },
+        Some(pw) => {
+            let mut salt = [0u8; 16];
+            let mut nonce = [0u8; 12];
+            rand::rngs::OsRng.fill_bytes(&mut salt);
+            rand::rngs::OsRng.fill_bytes(&mut nonce);
+            let key = derive_key(pw, &salt, kdf)?;
+            let plain = serde_json::to_vec(data).map_err(|e| UserError::Format(e.to_string()))?;
+            let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| UserError::Decrypt)?;
+            let ct = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain, aad: AAD }).map_err(|_| UserError::Decrypt)?;
+            Envelope {
+                format: FORMAT.into(),
+                version: VERSION,
+                encrypted: true,
+                data: None,
+                kdf: Some(Kdf { name: "argon2id".into(), params: kdf, salt: hex::encode(salt) }),
+                nonce: Some(hex::encode(nonce)),
+                ciphertext: Some(hex::encode(ct)),
+            }
+        }
+    };
+    serde_json::to_vec(&env).map_err(|e| UserError::Format(e.to_string()))
+}
+
+fn parse_envelope(bytes: &[u8]) -> Result<Envelope> {
+    let env: Envelope = serde_json::from_slice(bytes).map_err(|_| UserError::Format("not a Socinus Studio backup".into()))?;
+    if env.format != FORMAT {
+        return Err(UserError::Format("not a Socinus Studio backup".into()));
+    }
+    if env.version > VERSION {
+        return Err(UserError::Format(format!("backup from a newer version of Socinus Studio (format {})", env.version)));
+    }
+    Ok(env)
+}
+
+/// Whether a backup is encrypted (without opening it).
+pub fn is_encrypted(bytes: &[u8]) -> Result<bool> {
+    Ok(parse_envelope(bytes)?.encrypted)
+}
+
+/// Opens a backup.
+pub fn open(bytes: &[u8], password: Option<&str>) -> Result<BackupData> {
+    let env = parse_envelope(bytes)?;
+    if !env.encrypted {
+        return env.data.ok_or_else(|| UserError::Format("data missing".into()));
+    }
+    let pw = password.filter(|p| !p.is_empty()).ok_or(UserError::PasswordRequired)?;
+    let kdf = env.kdf.ok_or_else(|| UserError::Format("key derivation missing".into()))?;
+    if kdf.name != "argon2id" {
+        return Err(UserError::Format(format!("unknown key derivation {}", kdf.name)));
+    }
+    let salt = hex::decode(&kdf.salt).map_err(|_| UserError::Format("salt".into()))?;
+    let nonce = hex::decode(env.nonce.unwrap_or_default()).map_err(|_| UserError::Format("nonce".into()))?;
+    let ct = hex::decode(env.ciphertext.unwrap_or_default()).map_err(|_| UserError::Format("ciphertext".into()))?;
+    if nonce.len() != 12 || salt.len() < 8 {
+        return Err(UserError::Format("header".into()));
+    }
+    let key = derive_key(pw, &salt, kdf.params)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| UserError::Decrypt)?;
+    let plain = cipher.decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: AAD }).map_err(|_| UserError::Decrypt)?;
+    serde_json::from_slice(&plain).map_err(|e| UserError::Format(e.to_string()))
+}
+
+/// How a backup is imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportMode {
+    /// Add to the existing data (identical entries are not duplicated).
+    Merge,
+    /// Delete the existing data first.
+    Replace,
+}
+
+/// Imports a backup into the database (one transaction; an error leaves everything unchanged).
+/// Returns the amounts of entries actually inserted.
+pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Result<Counts> {
+    let tx = c.transaction()?;
+    if mode == ImportMode::Replace {
+        tx.execute_batch(
+            "DELETE FROM highlight; DELETE FROM note; DELETE FROM note_document; DELETE FROM tag;
+             DELETE FROM tag_link; DELETE FROM collection; DELETE FROM collection_item;
+             DELETE FROM bookmark; DELETE FROM history;",
+        )?;
+    }
+    let mut n = Counts::default();
+    let existing_h = model::all_highlights(&tx)?;
+    for h in &data.highlights {
+        if existing_h.iter().any(|e| e.anchor == h.anchor && e.color == h.color && e.style == h.style) {
+            continue;
+        }
+        model::add_highlight(&tx, &h.anchor, &h.color, &h.style)?;
+        n.highlights += 1;
+    }
+    let existing_n = model::all_notes(&tx)?;
+    for note in &data.notes {
+        if existing_n.iter().any(|e| e.anchor == note.anchor && e.body == note.body) {
+            continue;
+        }
+        add_note_tx(&tx, note)?;
+        n.notes += 1;
+    }
+    let existing_d = model::all_documents(&tx)?;
+    for d in &data.documents {
+        if existing_d.iter().any(|e| e.title == d.title && e.doc == d.doc) {
+            continue;
+        }
+        add_document_tx(&tx, d)?;
+        n.documents += 1;
+    }
+    let existing_c = model::list_collections(&tx)?;
+    for col in &data.collections {
+        // A collection with the same name receives the items (without duplicates).
+        let target = match existing_c.iter().find(|e| e.name == col.name) {
+            Some(e) => e.id,
+            None => {
+                n.collections += 1;
+                model::create_collection(&tx, &col.name, &col.description)?.id
+            }
+        };
+        let present = model::list_items(&tx, target)?;
+        let mut items: Vec<&CollectionItem> = data.collection_items.iter().filter(|i| i.collection_id == col.id).collect();
+        items.sort_by_key(|i| (i.position, i.id));
+        for item in items {
+            if present.iter().any(|p| p.anchor == item.anchor) {
+                continue;
+            }
+            model::add_item(&tx, target, &item.anchor, &item.label)?;
+            n.collection_items += 1;
+        }
+    }
+    for b in &data.bookmarks {
+        let before = model::list_bookmarks(&tx)?.len();
+        model::add_bookmark(&tx, &b.anchor, &b.label)?;
+        if model::list_bookmarks(&tx)?.len() > before {
+            n.bookmarks += 1;
+        }
+    }
+    let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
+    history.sort_by_key(|h| h.visited_at);
+    for h in history {
+        h.anchor.validate()?;
+        let mut values: Vec<rusqlite::types::Value> = h.anchor.values().to_vec();
+        values.push(h.visited_at.into());
+        tx.execute(
+            &format!("INSERT INTO history ({}, visited_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", super::ANCHOR_COLUMNS),
+            rusqlite::params_from_iter(values),
+        )?;
+        n.history += 1;
+    }
+    tx.execute(
+        "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC, id DESC LIMIT ?1)",
+        [model::HISTORY_KEEP],
+    )?;
+    tx.commit()?;
+    Ok(n)
+}
+
+// The model functions for notes and documents open their own transactions; within the import
+// transaction these helpers use a savepoint instead.
+fn add_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<()> {
+    tx.execute_batch("SAVEPOINT import_note")?;
+    let r = (|| -> Result<()> {
+        let mut values: Vec<rusqlite::types::Value> = note.anchor.values().to_vec();
+        note.anchor.validate()?;
+        values.extend([note.body.clone().into(), note.created_at.into(), note.updated_at.into()]);
+        tx.execute(
+            &format!("INSERT INTO note ({}, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", super::ANCHOR_COLUMNS),
+            rusqlite::params_from_iter(values),
+        )?;
+        let id = tx.last_insert_rowid();
+        model::set_tags(tx, "note", id, &note.tags)?;
+        Ok(())
+    })();
+    finish_savepoint(tx, "import_note", r)
+}
+
+fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument) -> Result<()> {
+    tx.execute_batch("SAVEPOINT import_doc")?;
+    let r = (|| -> Result<()> {
+        let (clean, text) = super::doc::sanitize(&d.doc)?;
+        tx.execute(
+            "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![d.title, clean.to_string(), text, d.created_at, d.updated_at],
+        )?;
+        let id = tx.last_insert_rowid();
+        model::set_tags(tx, "document", id, &d.tags)?;
+        Ok(())
+    })();
+    finish_savepoint(tx, "import_doc", r)
+}
+
+fn finish_savepoint(tx: &rusqlite::Transaction<'_>, name: &str, r: Result<()>) -> Result<()> {
+    match r {
+        Ok(()) => {
+            tx.execute_batch(&format!("RELEASE {name}"))?;
+            Ok(())
+        }
+        Err(e) => {
+            tx.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;
+            Err(e)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user::{open_memory, Anchor};
+    use serde_json::json;
+
+    const FAST: KdfParams = KdfParams { m: 64, t: 1, p: 1 };
+
+    fn sample() -> Connection {
+        let mut c = open_memory().unwrap();
+        let v = Anchor::Bible { version: None, canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None };
+        model::add_highlight(&c, &v, "green", "fill").unwrap();
+        model::add_note(&mut c, &v, "Gott liebt die Welt", &["Liebe".into()]).unwrap();
+        model::create_document(&mut c, "Studie", &json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hallo"}]}]}), &["X".into()]).unwrap();
+        let col = model::create_collection(&c, "Liebe", "").unwrap();
+        model::add_item(&c, col.id, &v, "").unwrap();
+        model::add_bookmark(&c, &v, "").unwrap();
+        model::add_history(&c, &v).unwrap();
+        c
+    }
+
+    #[test]
+    fn plain_roundtrip_and_merge_without_duplicates() {
+        let mut c = sample();
+        let data = collect(&c).unwrap();
+        let bytes = seal(&data, None, FAST).unwrap();
+        assert!(!is_encrypted(&bytes).unwrap());
+        let back = open(&bytes, None).unwrap();
+        assert_eq!(back.counts(), data.counts());
+
+        let n = restore(&mut c, &back, ImportMode::Merge).unwrap();
+        assert_eq!((n.highlights, n.notes, n.documents, n.collections, n.collection_items, n.bookmarks), (0, 0, 0, 0, 0, 0));
+
+        let mut fresh = open_memory().unwrap();
+        let n = restore(&mut fresh, &back, ImportMode::Merge).unwrap();
+        assert_eq!(n.highlights, 1);
+        assert_eq!(n.collection_items, 1);
+        assert_eq!(model::all_notes(&fresh).unwrap()[0].tags, vec!["Liebe"]);
+    }
+
+    #[test]
+    fn replace_clears_first() {
+        let mut c = sample();
+        let mut other = open_memory().unwrap();
+        model::create_collection(&other, "Alt", "").unwrap();
+        let data = collect(&c).unwrap();
+        restore(&mut other, &data, ImportMode::Replace).unwrap();
+        let names: Vec<String> = model::list_collections(&other).unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(names, vec!["Liebe"]);
+        // Replacing again yields the same.
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        assert_eq!(collect(&c).unwrap().counts(), data.counts());
+    }
+
+    #[test]
+    fn encrypted_roundtrip_and_wrong_password() {
+        let c = sample();
+        let data = collect(&c).unwrap();
+        let bytes = seal(&data, Some("geheim"), FAST).unwrap();
+        assert!(is_encrypted(&bytes).unwrap());
+        assert!(!String::from_utf8_lossy(&bytes).contains("Gott liebt"), "no plain text in the file");
+        assert!(matches!(open(&bytes, None), Err(UserError::PasswordRequired)));
+        assert!(matches!(open(&bytes, Some("falsch")), Err(UserError::Decrypt)));
+        assert_eq!(open(&bytes, Some("geheim")).unwrap(), data);
+    }
+
+    #[test]
+    fn tampered_ciphertext_and_absurd_kdf_are_rejected() {
+        let data = collect(&sample()).unwrap();
+        let bytes = seal(&data, Some("pw"), FAST).unwrap();
+        let mut env: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let ct = env["ciphertext"].as_str().unwrap().to_string();
+        let flipped = format!("{}{}", if ct.starts_with('0') { "1" } else { "0" }, &ct[1..]);
+        env["ciphertext"] = json!(flipped);
+        assert!(matches!(open(&serde_json::to_vec(&env).unwrap(), Some("pw")), Err(UserError::Decrypt)));
+        env["kdf"]["m"] = json!(u32::MAX);
+        assert!(open(&serde_json::to_vec(&env).unwrap(), Some("pw")).is_err());
+        assert!(open(b"{\"format\":\"anders\",\"version\":1,\"encrypted\":false}", None).is_err());
+    }
+
+    #[test]
+    fn imported_documents_are_sanitized_again() {
+        let mut data = BackupData::default();
+        data.documents.push(NoteDocument {
+            id: 1,
+            title: "x".into(),
+            doc: json!({"type":"doc","content":[{"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":1,"charStart":0,"charEnd":9}},"content":[{"type":"text","text":"GEHEIM"}]}]}),
+            tags: vec![],
+            created_at: 0,
+            updated_at: 0,
+        });
+        let mut c = open_memory().unwrap();
+        restore(&mut c, &data, ImportMode::Merge).unwrap();
+        let raw: String = c.query_row("SELECT doc_json FROM note_document", [], |r| r.get(0)).unwrap();
+        assert!(!raw.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn default_kdf_parameters_are_accepted() {
+        assert!(derive_key("pw", &[1u8; 16], DEFAULT_KDF).is_ok());
+    }
+}

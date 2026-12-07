@@ -1,83 +1,83 @@
-//! Ausgaberegel (Port von `exportPolicy.ts` der Socinus Bible, ADR 0010 dort).
+//! Export rule (port of `exportPolicy.ts` from the Socinus Bible app, ADR 0010 there).
 //!
-//! - **Frei** sind Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska und die Septuaginta: keine
-//!   Grenze, keine Zählung. Bei der Septuaginta (Modul) hängt die Quelle trotzdem immer an.
-//! - **Geschützt** sind das Rakower NT 1630 und die Werke. Je Aktion: mehrere, auch nicht
-//!   zusammenhängende Verse bzw. Zitate aus **einem** Kapitel bzw. **einem** Abschnitt;
-//!   RNT höchstens [`RNT_VERSE_LIMIT`] Verse und [`RNT_CHAR_LIMIT`] Zeichen, Werke höchstens
-//!   [`PROTECTED_QUOTE_LIMIT`] Zeichen. Was darüber hinausgeht, fällt weg bzw. wird an einer
-//!   Wortgrenze gekürzt (`truncated`). Die Quelle hängt immer an.
+//! - **Free**: Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska and the Septuagint — no
+//!   limit, no counting. For the Septuagint (a module) the source is still always attached.
+//! - **Protected**: the Racovian NT 1630 and the works. Per action: several, also non-contiguous
+//!   verses or quotes from **one** chapter or **one** section; RNT at most [`RNT_VERSE_LIMIT`]
+//!   verses and [`RNT_CHAR_LIMIT`] characters, works at most [`PROTECTED_QUOTE_LIMIT`] characters.
+//!   Anything beyond is dropped or cut at a word boundary (`truncated`). The source is always
+//!   attached.
 //!
-//! Zeichen zählen als Unicode-Skalarwerte (Rust `char`); für Text ohne Zeichen außerhalb der BMP
-//! entspricht das den Indizes von JavaScript-Strings.
+//! Characters are Unicode scalar values (Rust `char`); for text without characters outside the BMP
+//! this equals JavaScript string indices.
 //!
-//! Reine Logik ohne Speicher: Die Inhalte liefert ein [`Lookup`], die Mengenbremse liegt in `throttle`.
+//! Pure logic without storage: content comes from a [`Lookup`], the rate limit lives in `throttle`.
 
 use std::collections::HashSet;
 
 use super::{ExportGrant, ExportRequest, ExportSource};
 use crate::content::{ContentError, Result};
 
-/// Höchstlänge eines geschützten Zitats aus Werken je Aktion (wie die App).
+/// Maximum length of a protected quote from works per action (as in the app).
 pub const PROTECTED_QUOTE_LIMIT: usize = 1200;
-/// Höchstzahl der Verse des Rakower NT je Aktion.
+/// Maximum number of Racovian NT verses per action.
 pub const RNT_VERSE_LIMIT: usize = 12;
-/// Höchstzahl der Zeichen aus dem Rakower NT je Aktion.
+/// Maximum number of Racovian NT characters per action.
 pub const RNT_CHAR_LIMIT: usize = 1500;
-/// Zeichen je Einheit der Mengenbremse.
+/// Characters per unit of the export rate limit.
 pub const EXPORT_UNIT_CHARS: usize = 600;
 
-/// Gemeinfreie bzw. freie Ausgaben (Code wie in `version.code`).
+/// Public-domain / free editions (codes as in `version.code`).
 pub const FREE_VERSIONS: [&str; 7] = ["LUT1912", "KJV", "BSB", "ELB1905", "PLBG", "M_LXXG", "M_LXXE"];
-/// Geschützte Bibelausgaben.
+/// Protected Bible editions.
 pub const PROTECTED_VERSIONS: [&str; 1] = ["RNT1630"];
 
-/// Ob eine Bibelausgabe geschützt ist. Unbekannte Codes gelten als Fehler, nicht als frei.
+/// Whether a Bible edition is protected. Unknown codes are an error, never free.
 pub fn version_protection(code: &str) -> Result<bool> {
     if PROTECTED_VERSIONS.contains(&code) {
         Ok(true)
     } else if FREE_VERSIONS.contains(&code) {
         Ok(false)
     } else {
-        Err(ContentError::Other(format!("Ausgabe {code} unbekannt")))
+        Err(ContentError::Other(format!("unknown edition {code}")))
     }
 }
 
-/// Module (Septuaginta): frei, aber immer mit Quelle.
+/// Modules (Septuagint): free, but always cited.
 fn is_module(code: &str) -> bool {
     code.starts_with("M_")
 }
 
-/// Ein Werkblock, wie die Regel ihn braucht.
+/// A work block as the rule needs it.
 #[derive(Debug, Clone)]
 pub struct BlockInfo {
     pub section_id: i64,
     pub text: String,
 }
 
-/// Zugriff auf die Inhalte, den die Regel braucht (im Programm: `ContentStore`, in Tests: Attrappe).
+/// Content access needed by the rule (`ContentStore` in the app, a fake in tests).
 pub trait Lookup {
-    /// Länge (Zeichen) eines Verses einer Ausgabe; `None`, wenn es ihn nicht gibt.
+    /// Length (characters) of a verse of an edition; `None` if it does not exist.
     fn verse_len(&self, version: &str, canon_id: i64) -> Option<usize>;
-    /// Block eines Werks; `None`, wenn es ihn nicht gibt oder er nicht zum Werk gehört.
+    /// Block of a work; `None` if it does not exist or belongs to another work.
     fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo>;
-    /// Quellenangabe eines Abschnitts („Autor, Titel – Abschnitt“).
+    /// Citation of a section ("author, title – section").
     fn work_citation(&self, work_id: i64, section_id: i64) -> Option<String>;
-    /// Voller Titel einer Ausgabe.
+    /// Full title of an edition.
     fn version_title(&self, code: &str) -> Option<String>;
 }
 
-/// Ergebnis der Regel vor der Mengenbremse.
+/// Result of the rule before the rate limit.
 #[derive(Debug, Clone)]
 pub struct Evaluation {
     pub grant: ExportGrant,
-    /// Zeichen geschützten Texts im erlaubten Umfang (0: nichts Geschütztes).
+    /// Characters of protected text within the granted scope (0: nothing protected).
     pub protected_chars: usize,
     pub has_protected: bool,
 }
 
 impl Evaluation {
-    /// Einheiten der Mengenbremse: je angefangene 600 Zeichen eine, mindestens eine.
+    /// Rate-limit units: one per started 600 characters, at least one.
     pub fn units(&self) -> u32 {
         if !self.has_protected {
             return 0;
@@ -86,22 +86,22 @@ impl Evaluation {
     }
 }
 
-/// Der eine Kapitel- bzw. Abschnittsrahmen, aus dem eine Aktion geschützten Text nehmen darf.
+/// The single chapter or section frame an action may take protected text from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Frame {
     RntChapter(i64),
     Section { work_id: i64, section_id: i64 },
 }
 
-/// Kürzt `text[start..end)` (Zeichen) auf höchstens `budget` Zeichen, möglichst an einer Wortgrenze.
-/// Liefert das neue Ende. Platz für „ …“ bleibt frei, damit der Text samt Auslassung die Grenze hält.
+/// Shortens `text[start..end)` (chars) to at most `budget` characters, preferably at a word
+/// boundary. Returns the new end. Leaves room for " …" so text plus ellipsis stays within the limit.
 pub fn cut_at_word(chars: &[char], start: usize, end: usize, budget: usize) -> usize {
     if end - start <= budget {
         return end;
     }
     let room = budget.saturating_sub(2).max(1);
     let hard = start + room;
-    // Letzte Leerstelle innerhalb des Raums, aber nicht in der ersten Hälfte.
+    // Last whitespace within the room, but not in its first half.
     let mut cut = hard;
     let mut i = hard;
     while i > start + room / 2 {
@@ -111,17 +111,17 @@ pub fn cut_at_word(chars: &[char], start: usize, end: usize, budget: usize) -> u
         }
         i -= 1;
     }
-    // Leerraum am Ende fällt weg.
+    // Drop trailing whitespace.
     while cut > start + 1 && chars[cut - 1].is_whitespace() {
         cut -= 1;
     }
     cut
 }
 
-/// Wendet die Ausgaberegel an (ohne Mengenbremse).
+/// Applies the export rule (without the rate limit).
 pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluation> {
     if request.sources.is_empty() {
-        return Err(ContentError::Other("leerer Export".into()));
+        return Err(ContentError::Other("empty export".into()));
     }
     let mut frame: Option<Frame> = None;
     let mut out: Vec<ExportSource> = Vec::new();
@@ -155,7 +155,7 @@ pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluati
                     }
                     let len = lookup
                         .verse_len(version, id)
-                        .ok_or_else(|| ContentError::Other(format!("Vers {id} in {version} nicht gefunden")))?;
+                        .ok_or_else(|| ContentError::Other(format!("verse {id} not found in {version}")))?;
                     let chapter = Frame::RntChapter(id / 1000);
                     match frame {
                         None => frame = Some(chapter),
@@ -188,7 +188,7 @@ pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluati
                 for &(block_id, range) in blocks {
                     let block = lookup
                         .block(*work_id, block_id)
-                        .ok_or_else(|| ContentError::Other(format!("Block {block_id} gehört nicht zu Werk {work_id}")))?;
+                        .ok_or_else(|| ContentError::Other(format!("block {block_id} does not belong to work {work_id}")))?;
                     let section = Frame::Section { work_id: *work_id, section_id: block.section_id };
                     match frame {
                         None => frame = Some(section),
@@ -227,7 +227,7 @@ pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluati
                     has_protected = true;
                     needs_citation = true;
                     if let Some(Frame::Section { section_id, .. }) = frame {
-                        let c = lookup.work_citation(*work_id, section_id).unwrap_or_else(|| format!("Werk {work_id}"));
+                        let c = lookup.work_citation(*work_id, section_id).unwrap_or_else(|| format!("work {work_id}"));
                         if !citations.contains(&c) {
                             citations.push(c);
                         }
@@ -239,7 +239,7 @@ pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluati
     }
 
     if out.is_empty() {
-        return Err(ContentError::Other("nichts zu exportieren".into()));
+        return Err(ContentError::Other("nothing to export".into()));
     }
     let citation = if needs_citation { Some(citations.join("; ")) } else { None };
     Ok(Evaluation {
@@ -255,7 +255,7 @@ pub(crate) mod tests {
     use crate::guard::ExportKind;
     use std::collections::HashMap;
 
-    /// Attrappe: RNT-Verse mit fester Länge, Werk 7 mit Abschnitten 1 und 2.
+    /// Fake: RNT verses of fixed length, work 7 with sections 1 and 2.
     pub struct Fake {
         pub verse_len: usize,
         pub blocks: HashMap<i64, BlockInfo>,
@@ -265,10 +265,10 @@ pub(crate) mod tests {
         pub fn new() -> Fake {
             let mut blocks = HashMap::new();
             let long: String = (0..400).map(|i| format!("wort{i} ")).collect();
-            blocks.insert(10, BlockInfo { section_id: 1, text: "Erster Absatz im ersten Abschnitt.".into() });
+            blocks.insert(10, BlockInfo { section_id: 1, text: "First paragraph in the first section.".into() });
             blocks.insert(11, BlockInfo { section_id: 1, text: long.clone() });
-            blocks.insert(12, BlockInfo { section_id: 1, text: "Dritter Absatz.".into() });
-            blocks.insert(20, BlockInfo { section_id: 2, text: "Anderer Abschnitt.".into() });
+            blocks.insert(12, BlockInfo { section_id: 1, text: "Third paragraph.".into() });
+            blocks.insert(20, BlockInfo { section_id: 2, text: "Other section.".into() });
             Fake { verse_len: 100, blocks }
         }
     }
@@ -281,7 +281,7 @@ pub(crate) mod tests {
             (work_id == 7).then(|| self.blocks.get(&block_id).cloned()).flatten()
         }
         fn work_citation(&self, _work_id: i64, section_id: i64) -> Option<String> {
-            Some(format!("Sozzini, Werk – Abschnitt {section_id}"))
+            Some(format!("Sozzini, Work – section {section_id}"))
         }
         fn version_title(&self, code: &str) -> Option<String> {
             Some(match code {
@@ -378,12 +378,12 @@ pub(crate) mod tests {
             &Fake::new(),
         )
         .unwrap();
-        assert!(e.grant.truncated, "Block aus Abschnitt 2 muss wegfallen");
+        assert!(e.grant.truncated, "block from section 2 must be dropped");
         match &e.grant.sources[0] {
-            ExportSource::Work { blocks, .. } => assert_eq!(blocks, &vec![(10, Some((0, 6))), (12, Some((0, 15)))]),
+            ExportSource::Work { blocks, .. } => assert_eq!(blocks, &vec![(10, Some((0, 6))), (12, Some((0, 16)))]),
             _ => panic!(),
         }
-        assert_eq!(e.grant.citation.as_deref(), Some("Sozzini, Werk – Abschnitt 1"));
+        assert_eq!(e.grant.citation.as_deref(), Some("Sozzini, Work – section 1"));
     }
 
     #[test]
@@ -399,7 +399,7 @@ pub(crate) mod tests {
         assert!((end as usize) <= PROTECTED_QUOTE_LIMIT - 2);
         let text: Vec<char> = f.blocks[&11].text.chars().collect();
         assert!(!text[end as usize - 1].is_whitespace());
-        assert!(text[end as usize].is_whitespace(), "Schnitt an Wortgrenze");
+        assert!(text[end as usize].is_whitespace(), "cut at a word boundary");
         assert_eq!(e.units(), 2);
     }
 
@@ -407,7 +407,7 @@ pub(crate) mod tests {
     fn work_ranges_are_clamped() {
         let e = evaluate(&req(vec![ExportSource::Work { work_id: 7, blocks: vec![(12, Some((5, 9999)))] }]), &Fake::new()).unwrap();
         match &e.grant.sources[0] {
-            ExportSource::Work { blocks, .. } => assert_eq!(blocks[0].1, Some((5, 15))),
+            ExportSource::Work { blocks, .. } => assert_eq!(blocks[0].1, Some((5, 16))),
             _ => panic!(),
         }
     }

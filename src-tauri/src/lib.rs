@@ -4,6 +4,7 @@ pub mod commands;
 pub mod content;
 pub mod guard;
 pub mod keys;
+pub mod user;
 
 use std::sync::Arc;
 
@@ -34,11 +35,24 @@ pub fn run() {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
+            match app.path().app_data_dir() {
+                Ok(dir) => {
+                    guard::init(&dir);
+                    app.manage(user::UserStore::open(&dir.join("user.db")));
+                }
+                Err(e) => {
+                    app.manage(user::UserStore::unavailable(e.to_string()));
+                }
+            }
             let state = app.state::<AppState>();
             let resource_dir = app.path().resource_dir().ok();
             match content::locate_content_dir(resource_dir) {
                 Some(dir) => match content::ContentStore::open(&dir) {
-                    Ok(store) => *state.content.write() = Some(Arc::new(store)),
+                    Ok(store) => {
+                        let store = Arc::new(store);
+                        guard::attach_content(store.clone());
+                        *state.content.write() = Some(store);
+                    }
                     Err(e) => *state.content_error.write() = Some(e.to_string()),
                 },
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),

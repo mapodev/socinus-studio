@@ -1,0 +1,151 @@
+/**
+ * User data in React: `useUserData` loads data through `userApi` and reloads whenever the Rust
+ * side announces a change (`user-data-changed`) in one of the given areas. Readers and work views
+ * use it to redraw highlights and notes, e.g.
+ *
+ *   const { data } = useUserData(() => userApi.highlightsBible(from, to, version), ['highlights'], [from, to, version]);
+ *
+ * Also: `errorText` turns errors (including guard pauses) into localized UI text, and
+ * anchor helpers shared by the notes and collections panels.
+ */
+import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
+import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
+import { formatReference, fromCanonId } from '../core/bibleref';
+import type { Passage } from './store';
+import { addTexts, type UiLang } from './i18n';
+
+addTexts({
+  de: {
+    'guard.readPause': 'Lesepause: In kurzer Zeit wurde sehr viel geschützter Text geöffnet. Bitte in {n} Min. weiterlesen.',
+    'guard.exportPause': 'Ausgabepause: In kurzer Zeit wurde viel geschützter Text kopiert oder geteilt. Bitte in {n} Min. erneut versuchen.',
+    'guard.blocked': 'Geschützte Inhalte sind gesperrt, weil Entwicklerwerkzeuge oder fremder Code erkannt wurden. Bitte das Programm normal neu starten.',
+    'userdata.unavailable': 'Nutzerdaten nicht verfügbar',
+  },
+  en: {
+    'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
+    'guard.exportPause': 'Export pause: a lot of protected text was copied or shared in a short time. Please try again in {n} min.',
+    'guard.blocked': 'Protected content is locked because developer tools or injected code were detected. Please restart the program normally.',
+    'userdata.unavailable': 'User data unavailable',
+  },
+  pl: {
+    'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
+    'guard.exportPause': 'Przerwa w eksporcie: w krótkim czasie skopiowano lub udostępniono dużo chronionego tekstu. Spróbuj ponownie za {n} min.',
+    'guard.blocked': 'Chronione treści są zablokowane, ponieważ wykryto narzędzia deweloperskie lub obcy kod. Uruchom program ponownie w zwykły sposób.',
+    'userdata.unavailable': 'Dane użytkownika niedostępne',
+  },
+});
+
+type Listener = (area: UserDataArea) => void;
+const listeners = new Set<Listener>();
+let subscribed = false;
+
+/** One Tauri listener for the whole app, fanned out to all subscribers. */
+function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  if (!subscribed && inTauri()) {
+    subscribed = true;
+    void listenUserDataChanged((area) => {
+      for (const l of [...listeners]) l(area);
+    }).catch(() => {
+      subscribed = false;
+    });
+  }
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** Calls `fn` whenever user data in one of `areas` changes (`all` always matches). */
+export function useUserDataChanged(areas: readonly UserDataArea[], fn: (area: UserDataArea) => void): void {
+  const ref = useRef(fn);
+  ref.current = fn;
+  const key = areas.join(',');
+  useEffect(() => {
+    const wanted = key.split(',');
+    return subscribe((area) => {
+      if (area === 'all' || wanted.includes(area)) ref.current(area);
+    });
+  }, [key]);
+}
+
+export interface UserDataState<T> {
+  data: T | undefined;
+  error: unknown;
+  loading: boolean;
+  reload: () => void;
+}
+
+/** Loads data with `load` (again when `deps` change or the given areas change). */
+export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataArea[], deps: DependencyList): UserDataState<T> {
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  useUserDataChanged(areas, reload);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    loadRef
+      .current()
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, ...deps]);
+
+  return { data, error, loading, reload };
+}
+
+/** Localized text for an error; guard pauses get their own wording. */
+export function errorText(error: unknown, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const g = parseGuardError(error);
+  if (g?.kind === 'readPause') return t('guard.readPause', { n: g.minutes });
+  if (g?.kind === 'exportPause') return t('guard.exportPause', { n: g.minutes });
+  if (g?.kind === 'blocked') return t('guard.blocked');
+  return String(error);
+}
+
+/** Bible anchor for a passage of a link group (whole chapter if no verse). */
+export function passageAnchor(p: Passage, version?: string | null): Anchor {
+  const base = p.book * 1_000_000 + p.chapter * 1_000;
+  // Whole chapter = verse 0 … 999, as `formatReference` expects.
+  const from = p.verse != null ? base + p.verse : base;
+  const to = p.verse != null ? base + (p.verseTo ?? p.verse) : base + 999;
+  return { type: 'bible', version: version ?? null, canonFrom: from, canonTo: to };
+}
+
+/** Passage of a link group for a Bible anchor. */
+export function anchorPassage(a: Extract<Anchor, { type: 'bible' }>): Passage {
+  const from = fromCanonId(a.canonFrom);
+  const to = fromCanonId(a.canonTo);
+  const sameChapter = from.book === to.book && from.chapter === to.chapter;
+  return {
+    book: from.book,
+    chapter: from.chapter,
+    verse: from.verse > 0 ? from.verse : undefined,
+    verseTo: sameChapter && to.verse !== from.verse && to.verse < 999 ? to.verse : undefined,
+  };
+}
+
+/** Short label of an anchor ("Joh 3,16" or "work · § block"). */
+export function anchorLabel(a: Anchor, lang: UiLang): string {
+  if (a.type === 'work') return `${a.workSlug} (${a.lang})`;
+  const ref = formatReference(a.canonFrom, a.canonTo, lang === 'en' ? 'en' : 'de', 'short');
+  return a.version ? `${ref} ${a.version}` : ref;
+}

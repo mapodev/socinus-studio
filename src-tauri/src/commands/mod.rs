@@ -6,6 +6,7 @@ pub mod search;
 pub mod share;
 pub mod guide;
 pub mod library;
+pub mod user;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -32,5 +33,16 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         guide::passage_text,
         guide::guide_cross_refs,
         guide::guide_keywords,
+        user::user_status, user::user_highlights_bible, user::user_highlights_work, user::user_add_highlight,
+        user::user_update_highlight, user::user_delete_highlight, user::user_notes_bible, user::user_notes_work,
+        user::user_get_note, user::user_add_note, user::user_update_note, user::user_delete_note,
+        user::user_list_documents, user::user_get_document, user::user_create_document, user::user_update_document,
+        user::user_delete_document, user::user_search_notes, user::user_list_tags, user::user_rename_tag,
+        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_update_collection,
+        user::user_delete_collection, user::user_reorder_collections, user::user_collection_items,
+        user::user_add_collection_item, user::user_update_collection_item, user::user_remove_collection_item,
+        user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
+        user::user_delete_bookmark, user::user_list_history, user::user_add_history, user::user_clear_history,
+        user::user_resolve_quotes, user::user_export_backup, user::user_pick_backup, user::user_import_backup,
     ]
 }

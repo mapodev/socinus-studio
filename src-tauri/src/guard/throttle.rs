@@ -1,13 +1,12 @@
-//! Mengen- und Lesebremse: gleitende Zeitfenster über einer monotonen Uhr (`Instant`), dazu eine
-//! HMAC-gesicherte Ablage im App-Datenordner, damit ein Neustart die Bremse nicht löst.
+//! Export and read throttles: sliding windows over a monotonic clock (`Instant`), plus an
+//! HMAC-protected state file in the app data directory so a restart does not reset them.
 //!
-//! Im Speicher zählt nur die monotone Uhr: Wer während des Laufs die Systemuhr verstellt, ändert
-//! nichts. Für die Ablage werden die Zeitpunkte in Systemzeit umgerechnet; beim Laden zählen
-//! Zeitpunkte in der Zukunft (Uhr zurückgestellt) als „jetzt“ und damit noch ein volles Fenster.
+//! In memory only the monotonic clock counts: changing the system clock while running has no
+//! effect. For the file, stamps are converted to wall-clock time; on load, stamps in the future
+//! (clock set back) count as "now" and therefore for a full window.
 //!
-//! **Manipulation** (falsche Prüfsumme, unlesbare Datei) setzt alle Zähler auf den strengsten
-//! Zustand: Jedes Fenster ist voll, bis die längste Spanne abgelaufen ist. Gespeichert werden nur
-//! Zeitpunkte und Mengen, nie Text.
+//! **Tampering** (wrong MAC, unreadable file) puts all counters into the strictest state: every
+//! window is full until the longest span has elapsed. Only stamps and amounts are stored, never text.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -19,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use super::ReadKind;
 
-/// Ein Zeitfenster: höchstens `limit` Einheiten in `span`.
+/// A time window: at most `limit` units within `span`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     pub span: Duration,
@@ -29,7 +28,7 @@ pub struct Window {
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Grenzen der Lesebremse je Art (deutlich über menschlichem Lesetempo).
+/// Read throttle limits per kind (well above human reading speed).
 pub fn read_windows(kind: ReadKind) -> [Window; 2] {
     match kind {
         ReadKind::WorkSection => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
@@ -39,10 +38,10 @@ pub fn read_windows(kind: ReadKind) -> [Window; 2] {
     }
 }
 
-/// Mengenbremse der Exporte: höchstens 40 Einheiten (je 600 Zeichen) in einer Stunde, wie die App.
+/// Export rate limit: at most 40 units (600 characters each) per hour, as in the app.
 pub const EXPORT_WINDOWS: [Window; 1] = [Window { span: HOUR, limit: 40 }];
 
-/// Zähler einer Art: Zeitpunkte mit Mengen, aufsteigend.
+/// Counter of one kind: stamps with amounts, ascending.
 #[derive(Debug, Clone)]
 pub struct Bucket {
     windows: Vec<Window>,
@@ -69,7 +68,7 @@ impl Bucket {
         }
     }
 
-    /// Ob `units` weitere Einheiten jetzt passen; sonst die Wartezeit bis dahin.
+    /// Whether `units` more units fit now; otherwise the time to wait.
     pub fn check(&mut self, now: Instant, units: u32) -> Result<(), Duration> {
         self.prune(now);
         let mut wait = Duration::ZERO;
@@ -81,7 +80,7 @@ impl Bucket {
             if used + weight <= w.limit {
                 continue;
             }
-            // Frei wird es, sobald genug Einheiten aus dem Fenster gefallen sind.
+            // Free again once enough units have left the window.
             let mut need = used + weight - w.limit;
             for &(t, u) in &inside {
                 if u >= need {
@@ -99,13 +98,13 @@ impl Bucket {
         }
     }
 
-    /// Zählt `units` Einheiten zum Zeitpunkt `now`.
+    /// Records `units` units at `now`.
     pub fn record(&mut self, now: Instant, units: u32) {
         let cap = self.windows.iter().map(|w| w.limit).max().unwrap_or(1);
         self.stamps.push_back((now, units.clamp(1, cap)));
     }
 
-    /// Strengster Zustand: jedes Fenster voll ab `now`.
+    /// Strictest state: every window full from `now`.
     pub fn saturate(&mut self, now: Instant) {
         let cap = self.windows.iter().map(|w| w.limit).max().unwrap_or(1);
         self.stamps.clear();
@@ -113,7 +112,7 @@ impl Bucket {
     }
 }
 
-/// Alle Zähler: je Leseart einer und einer für Exporte.
+/// All counters: one per read kind and one for exports.
 #[derive(Debug, Clone)]
 pub struct Counters {
     pub read: BTreeMap<&'static str, Bucket>,
@@ -143,7 +142,7 @@ impl Default for Counters {
 
 impl Counters {
     pub fn read_bucket(&mut self, kind: ReadKind) -> &mut Bucket {
-        self.read.get_mut(kind_key(kind)).expect("alle Arten angelegt")
+        self.read.get_mut(kind_key(kind)).expect("all kinds are created")
     }
 
     pub fn saturate(&mut self, now: Instant) {
@@ -167,19 +166,19 @@ impl Counters {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Ablage
+// State file
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Inhalt der Ablage: je Zähler Paare (Unix-Millisekunden, Einheiten).
+/// File payload: per counter pairs of (Unix milliseconds, units).
 #[derive(Serialize, Deserialize, Default)]
 struct Payload {
     v: u32,
     buckets: BTreeMap<String, Vec<(u64, u32)>>,
 }
 
-/// Die Datei: Kennung des Pakets (um Schlüsselwechsel nach einem Update zu erkennen), Nutzlast als
-/// Zeichenkette, HMAC-SHA-256 darüber.
+/// The file: content build fingerprint (to detect key changes after an update), payload as a
+/// string, HMAC-SHA-256 over it.
 #[derive(Serialize, Deserialize)]
 struct Envelope {
     build: String,
@@ -187,18 +186,18 @@ struct Envelope {
     mac: String,
 }
 
-/// Wie die Ablage gelesen wurde.
+/// How the state file was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadOutcome {
-    /// Keine Datei oder Datei eines anderen Pakets: frische Zähler.
+    /// No file, or a file from another content build: fresh counters.
     Fresh,
-    /// Datei geprüft und übernommen.
+    /// File verified and restored.
     Restored,
-    /// Prüfsumme falsch oder Datei unlesbar: strengster Zustand.
+    /// Wrong MAC or unreadable file: strictest state.
     Tampered,
 }
 
-/// Schlüssel und Ort der Ablage.
+/// Key and location of the state file.
 pub struct Store {
     pub path: PathBuf,
     key: [u8; 32],
@@ -216,14 +215,14 @@ impl Store {
     }
 
     fn mac(&self, payload: &str) -> String {
-        let mut m = <HmacSha256 as Mac>::new_from_slice(&self.key).expect("HMAC nimmt jede Schlüssellänge");
+        let mut m = <HmacSha256 as Mac>::new_from_slice(&self.key).expect("HMAC accepts any key length");
         m.update(self.build.as_bytes());
         m.update(&[0]);
         m.update(payload.as_bytes());
         hex::encode(m.finalize().into_bytes())
     }
 
-    /// Schreibt die Zähler (atomar über eine temporäre Datei).
+    /// Writes the counters (atomically via a temporary file).
     pub fn save(&self, counters: &Counters, now: Instant, wall: SystemTime) -> std::io::Result<()> {
         let now_ms = unix_ms(wall);
         let mut payload = Payload { v: 1, buckets: BTreeMap::new() };
@@ -246,7 +245,7 @@ impl Store {
         std::fs::rename(&tmp, &self.path)
     }
 
-    /// Liest die Zähler in `counters` ein (dort bereits Gezähltes bleibt).
+    /// Loads the counters into `counters` (stamps already there are kept).
     pub fn load(&self, counters: &mut Counters, now: Instant, wall: SystemTime) -> LoadOutcome {
         let text = match std::fs::read_to_string(&self.path) {
             Ok(t) => t,
@@ -261,8 +260,8 @@ impl Store {
             return LoadOutcome::Tampered;
         };
         if env.build != self.build {
-            // Anderes Inhaltspaket (Update): anderer Schlüssel, Prüfung unmöglich. Gewinnt nichts
-            // gegenüber Löschen der Datei, darum kein Strafzustand.
+            // Different content build (update): different key, cannot verify. Gains nothing over
+            // deleting the file, hence no penalty state.
             return LoadOutcome::Fresh;
         }
         let expected = self.mac(&env.payload);
@@ -281,7 +280,7 @@ impl Store {
             let Some(bucket) = counters.bucket_mut(&key) else { continue };
             let keep = bucket.longest();
             for (ms, units) in stamps {
-                // Zukunft (Uhr zurückgestellt) zählt als jetzt.
+                // Future stamps (clock set back) count as now.
                 let age = Duration::from_millis(now_ms.saturating_sub(ms));
                 if age >= keep {
                     continue;
@@ -295,8 +294,8 @@ impl Store {
     }
 }
 
-/// Schlüssel der Ablage: aus dem Inhaltsmaterial abgeleitet (wie ein Dateischlüssel), ohne Material
-/// ein fester Wert (dann gibt es ohnehin keine geschützten Inhalte).
+/// Key of the state file: derived from the content key material (like a file key); without
+/// material a fixed value (then there is no protected content anyway).
 pub fn store_key() -> ([u8; 32], String) {
     if let Some(m) = crate::keys::material() {
         if let Ok(k) = crate::keys::derive_file_key(&m, "guard.state") {
@@ -338,7 +337,7 @@ mod tests {
     fn hour_window_blocks_steady_scraping() {
         let mut b = Bucket::new(&read_windows(ReadKind::WorkSection));
         let t0 = Instant::now();
-        // 30 je Minute bleibt unter der Minutengrenze, erreicht aber nach 20 Minuten die Stundengrenze.
+        // 30 per minute stays under the minute limit but reaches the hour limit after 20 minutes.
         let mut t = t0;
         let mut ok = 0;
         while b.check(t, 1).is_ok() {
@@ -349,7 +348,7 @@ mod tests {
         assert_eq!(ok, 600);
         let wait = b.check(t, 1).unwrap_err();
         assert!(wait > Duration::from_secs(30 * 60), "{wait:?}");
-        // Nach einer Stunde ab dem ersten Zeitpunkt wird es frei.
+        // One hour after the first stamp it is free again.
         assert!(b.check(t0 + HOUR + Duration::from_secs(1), 1).is_ok());
     }
 
@@ -360,7 +359,7 @@ mod tests {
         b.record(t0, 38);
         assert!(b.check(t0, 2).is_ok());
         assert!(b.check(t0, 3).is_err());
-        // Mehr als die Grenze in einer Aktion zählt als volle Grenze, nicht als Dauersperre.
+        // More than the limit in one action counts as the full limit, not a permanent block.
         let mut fresh = Bucket::new(&EXPORT_WINDOWS);
         assert!(fresh.check(t0, 500).is_ok());
     }
@@ -378,7 +377,7 @@ mod tests {
         let mut c2 = Counters::default();
         assert_eq!(store.load(&mut c2, now, wall), LoadOutcome::Restored);
         assert!(c2.export.check(now, 1).is_err());
-        // Eine Stunde später (Systemzeit) ist alles abgelaufen.
+        // One hour later (wall clock) everything has expired.
         let mut c3 = Counters::default();
         store.load(&mut c3, now, wall + HOUR + Duration::from_secs(1));
         assert!(c3.export.check(now, 1).is_ok());
@@ -407,7 +406,7 @@ mod tests {
         let mut c = Counters::default();
         c.export.record(now, 1);
         store.save(&c, now, wall).unwrap();
-        // Zähler herausnehmen, Prüfsumme bleibt alt.
+        // Remove the counters, keep the old MAC.
         let text = std::fs::read_to_string(&store.path).unwrap();
         let mut env: Envelope = serde_json::from_str(&text).unwrap();
         env.payload = r#"{"v":1,"buckets":{}}"#.into();
@@ -420,8 +419,8 @@ mod tests {
         assert!(c2.read_bucket(ReadKind::Excerpt).check(now + Duration::from_secs(120), 1).is_err());
         assert!(c2.read_bucket(ReadKind::Excerpt).check(now + HOUR + Duration::from_secs(1), 1).is_ok());
 
-        // Unlesbarer Müll ebenso.
-        std::fs::write(&store.path, "kaputt").unwrap();
+        // Unreadable garbage likewise.
+        std::fs::write(&store.path, "garbage").unwrap();
         let mut c3 = Counters::default();
         assert_eq!(store.load(&mut c3, now, wall), LoadOutcome::Tampered);
     }

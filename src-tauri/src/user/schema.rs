@@ -1,0 +1,122 @@
+//! Schema of `user.db` as migration steps. A step is immutable once shipped; changes are appended
+//! as a new step at the end of [`MIGRATIONS`].
+//!
+//! **Anchors** (Bible passage or work passage) live in fixed columns, never as passage text:
+//! Bible `version?`, `canon_from`, `canon_to`, optional word range `word_from`/`word_to`;
+//! work `work_slug`, `lang`, `block_id`, `char_start`, `char_end`. Work quotes are never stored as
+//! plain text (PLAN §9), only as references.
+//!
+//! Timestamps are Unix milliseconds. Triggers clean up links (they apply regardless of
+//! `PRAGMA foreign_keys`).
+
+macro_rules! anchor_cols {
+    () => {
+        "anchor_type TEXT NOT NULL CHECK (anchor_type IN ('bible', 'work')),
+         version     TEXT,
+         canon_from  INTEGER,
+         canon_to    INTEGER,
+         word_from   INTEGER,
+         word_to     INTEGER,
+         work_slug   TEXT,
+         lang        TEXT,
+         block_id    INTEGER,
+         char_start  INTEGER,
+         char_end    INTEGER"
+    };
+}
+
+/// Table constraint for the anchor columns (must follow all column definitions).
+macro_rules! anchor_check {
+    () => {
+        "CHECK ((anchor_type = 'bible' AND canon_from IS NOT NULL AND canon_to IS NOT NULL AND canon_to >= canon_from)
+             OR (anchor_type = 'work' AND work_slug IS NOT NULL AND lang IS NOT NULL AND block_id IS NOT NULL
+                 AND char_start IS NOT NULL AND char_end IS NOT NULL AND char_end > char_start))"
+    };
+}
+
+/// Step 1: all user data tables.
+const V1: &[&str] = &[
+    "CREATE TABLE schema_version (version INTEGER NOT NULL)",
+    concat!(
+        "CREATE TABLE highlight (id INTEGER PRIMARY KEY, ",
+        anchor_cols!(),
+        ", color TEXT NOT NULL CHECK (color IN ('yellow', 'green', 'teal', 'blue', 'violet')),
+           style TEXT NOT NULL CHECK (style IN ('fill', 'underline')),
+           created_at INTEGER NOT NULL,
+           updated_at INTEGER NOT NULL, ",
+        anchor_check!(),
+        ")"
+    ),
+    "CREATE INDEX highlight_bible_idx ON highlight (anchor_type, canon_from, canon_to)",
+    "CREATE INDEX highlight_work_idx ON highlight (work_slug, lang, block_id)",
+    concat!(
+        "CREATE TABLE note (id INTEGER PRIMARY KEY, ",
+        anchor_cols!(),
+        ", body TEXT NOT NULL,
+           created_at INTEGER NOT NULL,
+           updated_at INTEGER NOT NULL, ",
+        anchor_check!(),
+        ")"
+    ),
+    "CREATE INDEX note_bible_idx ON note (anchor_type, canon_from, canon_to)",
+    "CREATE INDEX note_work_idx ON note (work_slug, lang, block_id)",
+    "CREATE TABLE note_document (
+       id         INTEGER PRIMARY KEY,
+       title      TEXT NOT NULL,
+       doc_json   TEXT NOT NULL,
+       plain_text TEXT NOT NULL,
+       created_at INTEGER NOT NULL,
+       updated_at INTEGER NOT NULL)",
+    "CREATE TABLE tag (
+       id         INTEGER PRIMARY KEY,
+       name       TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(trim(name)) > 0),
+       created_at INTEGER NOT NULL)",
+    "CREATE TABLE tag_link (
+       tag_id   INTEGER NOT NULL,
+       owner    TEXT NOT NULL CHECK (owner IN ('document', 'note')),
+       owner_id INTEGER NOT NULL,
+       PRIMARY KEY (tag_id, owner, owner_id))",
+    "CREATE INDEX tag_link_owner_idx ON tag_link (owner, owner_id)",
+    "CREATE TABLE collection (
+       id          INTEGER PRIMARY KEY,
+       name        TEXT NOT NULL CHECK (length(trim(name)) > 0),
+       description TEXT NOT NULL DEFAULT '',
+       position    INTEGER NOT NULL,
+       created_at  INTEGER NOT NULL,
+       updated_at  INTEGER NOT NULL)",
+    concat!(
+        "CREATE TABLE collection_item (id INTEGER PRIMARY KEY, collection_id INTEGER NOT NULL, ",
+        anchor_cols!(),
+        ", label TEXT NOT NULL DEFAULT '',
+           position INTEGER NOT NULL,
+           added_at INTEGER NOT NULL, ",
+        anchor_check!(),
+        ")"
+    ),
+    "CREATE INDEX collection_item_idx ON collection_item (collection_id, position)",
+    concat!(
+        "CREATE TABLE bookmark (id INTEGER PRIMARY KEY, ",
+        anchor_cols!(),
+        ", label TEXT NOT NULL DEFAULT '',
+           created_at INTEGER NOT NULL, ",
+        anchor_check!(),
+        ")"
+    ),
+    concat!("CREATE TABLE history (id INTEGER PRIMARY KEY, ", anchor_cols!(), ", visited_at INTEGER NOT NULL, ", anchor_check!(), ")"),
+    "CREATE INDEX history_visited_idx ON history (visited_at)",
+    "CREATE TRIGGER tag_delete_links AFTER DELETE ON tag BEGIN DELETE FROM tag_link WHERE tag_id = OLD.id; END",
+    "CREATE TRIGGER note_document_delete_links AFTER DELETE ON note_document
+     BEGIN DELETE FROM tag_link WHERE owner = 'document' AND owner_id = OLD.id; END",
+    "CREATE TRIGGER note_delete_links AFTER DELETE ON note
+     BEGIN DELETE FROM tag_link WHERE owner = 'note' AND owner_id = OLD.id; END",
+    "CREATE TRIGGER collection_delete_items AFTER DELETE ON collection
+     BEGIN DELETE FROM collection_item WHERE collection_id = OLD.id; END",
+];
+
+/// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
+pub const MIGRATIONS: &[&[&str]] = &[V1];
+
+/// Current schema version.
+pub fn current_version() -> i64 {
+    MIGRATIONS.len() as i64
+}

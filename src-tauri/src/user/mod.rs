@@ -1,0 +1,336 @@
+//! User data (`user.db` in the app data directory): highlights, notes, note documents, tags,
+//! collections, bookmarks, history; backups as `.szbackup`.
+//!
+//! Plain SQLite (no key): the data belongs to the user (PLAN §4.3 no. 7). Work quotes are never
+//! stored as plain text, only as an [`Anchor`]; they are displayed through
+//! `commands::user::user_resolve_quotes`, which uses the read throttle.
+
+pub mod backup;
+pub mod doc;
+pub mod model;
+pub mod schema;
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use parking_lot::Mutex;
+use rusqlite::types::Value;
+use rusqlite::{Connection, Row};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, thiserror::Error)]
+pub enum UserError {
+    #[error("user data database error: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("not found")]
+    NotFound,
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("backup unreadable: {0}")]
+    Format(String),
+    #[error("wrong password or damaged backup")]
+    Decrypt,
+    #[error("the backup is password protected")]
+    PasswordRequired,
+    #[error("user data unavailable: {0}")]
+    Unavailable(String),
+    #[error("{0}")]
+    Content(String),
+}
+
+impl Serialize for UserError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_string())
+    }
+}
+
+impl From<crate::content::ContentError> for UserError {
+    fn from(e: crate::content::ContentError) -> Self {
+        UserError::Content(e.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, UserError>;
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Reference to a Bible passage or a work passage. Never text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Anchor {
+    /// Bible passage as canon IDs; no `version` = applies to every edition; optional word range.
+    Bible {
+        #[serde(default)]
+        version: Option<String>,
+        canon_from: i64,
+        canon_to: i64,
+        #[serde(default)]
+        word_from: Option<i64>,
+        #[serde(default)]
+        word_to: Option<i64>,
+    },
+    /// Character range [char_start, char_end) of a work block.
+    Work { work_slug: String, lang: String, block_id: i64, char_start: i64, char_end: i64 },
+}
+
+const MAX_CANON: i64 = 99_999_999;
+
+impl Anchor {
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Anchor::Bible { version, canon_from, canon_to, word_from, word_to } => {
+                if *canon_from < 1_000_000 || *canon_to < *canon_from || *canon_to > MAX_CANON {
+                    return Err(UserError::Invalid("invalid Bible passage".into()));
+                }
+                if let Some(v) = version {
+                    if v.is_empty() || v.len() > 32 {
+                        return Err(UserError::Invalid("invalid edition".into()));
+                    }
+                }
+                match (word_from, word_to) {
+                    (Some(a), Some(b)) if *a < 0 || *b < 0 => return Err(UserError::Invalid("invalid word range".into())),
+                    (Some(a), Some(b)) if canon_from == canon_to && a > b => {
+                        return Err(UserError::Invalid("invalid word range".into()))
+                    }
+                    (Some(_), None) | (None, Some(_)) => return Err(UserError::Invalid("incomplete word range".into())),
+                    _ => {}
+                }
+                Ok(())
+            }
+            Anchor::Work { work_slug, lang, block_id, char_start, char_end } => {
+                if work_slug.trim().is_empty() || work_slug.len() > 200 || lang.is_empty() || lang.len() > 8 || *block_id < 0 {
+                    return Err(UserError::Invalid("invalid work passage".into()));
+                }
+                if *char_start < 0 || *char_end <= *char_start {
+                    return Err(UserError::Invalid("invalid character range".into()));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Protected: work passages and Racovian NT passages. Bible anchors without edition count as
+    /// free here; code that resolves them picks the edition and decides.
+    pub fn is_protected(&self) -> bool {
+        match self {
+            Anchor::Work { .. } => true,
+            Anchor::Bible { version: Some(v), .. } => crate::guard::policy::version_protection(v).unwrap_or(true),
+            Anchor::Bible { version: None, .. } => false,
+        }
+    }
+
+    /// Column values in the order of [`ANCHOR_COLUMNS`].
+    pub fn values(&self) -> [Value; 11] {
+        let opt_i = |v: &Option<i64>| v.map(Value::Integer).unwrap_or(Value::Null);
+        match self {
+            Anchor::Bible { version, canon_from, canon_to, word_from, word_to } => [
+                Value::Text("bible".into()),
+                version.clone().map(Value::Text).unwrap_or(Value::Null),
+                Value::Integer(*canon_from),
+                Value::Integer(*canon_to),
+                opt_i(word_from),
+                opt_i(word_to),
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+            ],
+            Anchor::Work { work_slug, lang, block_id, char_start, char_end } => [
+                Value::Text("work".into()),
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Text(work_slug.clone()),
+                Value::Text(lang.clone()),
+                Value::Integer(*block_id),
+                Value::Integer(*char_start),
+                Value::Integer(*char_end),
+            ],
+        }
+    }
+
+    /// Reads an anchor starting at column `at` (order as in [`ANCHOR_COLUMNS`]).
+    pub fn from_row(row: &Row<'_>, at: usize) -> rusqlite::Result<Anchor> {
+        let kind: String = row.get(at)?;
+        if kind == "work" {
+            Ok(Anchor::Work {
+                work_slug: row.get(at + 6)?,
+                lang: row.get(at + 7)?,
+                block_id: row.get(at + 8)?,
+                char_start: row.get(at + 9)?,
+                char_end: row.get(at + 10)?,
+            })
+        } else {
+            Ok(Anchor::Bible {
+                version: row.get(at + 1)?,
+                canon_from: row.get(at + 2)?,
+                canon_to: row.get(at + 3)?,
+                word_from: row.get(at + 4)?,
+                word_to: row.get(at + 5)?,
+            })
+        }
+    }
+}
+
+/// Anchor columns in fixed order.
+pub const ANCHOR_COLUMNS: &str =
+    "anchor_type, version, canon_from, canon_to, word_from, word_to, work_slug, lang, block_id, char_start, char_end";
+
+/// Opens or creates `user.db` and migrates the schema to the latest version.
+pub fn open_db(path: &Path) -> Result<Connection> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;")?;
+    migrate(&mut conn)?;
+    Ok(conn)
+}
+
+/// In-memory database (tests).
+pub fn open_memory() -> Result<Connection> {
+    let mut conn = Connection::open_in_memory()?;
+    migrate(&mut conn)?;
+    Ok(conn)
+}
+
+pub fn schema_version(conn: &Connection) -> Result<i64> {
+    let has: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has {
+        return Ok(0);
+    }
+    Ok(conn.query_row("SELECT coalesce(max(version), 0) FROM schema_version", [], |r| r.get(0))?)
+}
+
+/// Runs all missing steps, each in its own transaction.
+pub fn migrate(conn: &mut Connection) -> Result<()> {
+    let current = schema_version(conn)?;
+    let target = schema::current_version();
+    if current > target {
+        return Err(UserError::Invalid(format!(
+            "user.db has schema {current}, this program only knows up to {target} (a newer version of Socinus Studio is needed)"
+        )));
+    }
+    for step in current..target {
+        let tx = conn.transaction()?;
+        for ddl in schema::MIGRATIONS[step as usize] {
+            tx.execute_batch(ddl)?;
+        }
+        tx.execute("DELETE FROM schema_version", [])?;
+        tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [step + 1])?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Managed state: the connection (or the reason it is missing) and the backup last chosen in the
+/// file dialog (only that path may be imported).
+pub struct UserStore {
+    conn: Mutex<Option<Connection>>,
+    error: Option<String>,
+    pub picked_backup: Mutex<Option<PathBuf>>,
+}
+
+impl UserStore {
+    pub fn open(path: &Path) -> UserStore {
+        match open_db(path) {
+            Ok(c) => UserStore { conn: Mutex::new(Some(c)), error: None, picked_backup: Mutex::new(None) },
+            Err(e) => UserStore { conn: Mutex::new(None), error: Some(e.to_string()), picked_backup: Mutex::new(None) },
+        }
+    }
+
+    pub fn unavailable(reason: String) -> UserStore {
+        UserStore { conn: Mutex::new(None), error: Some(reason), picked_backup: Mutex::new(None) }
+    }
+
+    pub fn from_connection(conn: Connection) -> UserStore {
+        UserStore { conn: Mutex::new(Some(conn)), error: None, picked_backup: Mutex::new(None) }
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub fn with<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut guard = self.conn.lock();
+        let conn = guard.as_mut().ok_or_else(|| UserError::Unavailable(self.error.clone().unwrap_or_default()))?;
+        f(conn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_fresh_db_to_current_version() {
+        let conn = open_memory().unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), schema::current_version());
+    }
+
+    #[test]
+    fn migration_is_idempotent_on_disk() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("user.db");
+        drop(open_db(&path).unwrap());
+        let conn = open_db(&path).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+        let rows: i64 = conn.query_row("SELECT count(*) FROM schema_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn newer_schema_is_refused() {
+        let mut conn = open_memory().unwrap();
+        conn.execute("UPDATE schema_version SET version = 99", []).unwrap();
+        assert!(migrate(&mut conn).is_err());
+    }
+
+    #[test]
+    fn anchor_json_shape() {
+        let a: Anchor = serde_json::from_str(r#"{"type":"bible","canonFrom":43003016,"canonTo":43003017}"#).unwrap();
+        assert_eq!(a, Anchor::Bible { version: None, canon_from: 43_003_016, canon_to: 43_003_017, word_from: None, word_to: None });
+        let w: Anchor =
+            serde_json::from_str(r#"{"type":"work","workSlug":"katechismus","lang":"de","blockId":5,"charStart":0,"charEnd":12}"#).unwrap();
+        assert!(w.is_protected());
+        assert_eq!(serde_json::to_value(&w).unwrap()["workSlug"], "katechismus");
+    }
+
+    #[test]
+    fn anchor_validation() {
+        assert!(Anchor::Bible { version: None, canon_from: 43_003_017, canon_to: 43_003_016, word_from: None, word_to: None }
+            .validate()
+            .is_err());
+        assert!(Anchor::Work { work_slug: "x".into(), lang: "de".into(), block_id: 1, char_start: 5, char_end: 5 }.validate().is_err());
+        assert!(Anchor::Bible { version: Some("RNT1630".into()), canon_from: 43_003_016, canon_to: 43_003_016, word_from: Some(2), word_to: Some(4) }
+            .validate()
+            .is_ok());
+    }
+
+    #[test]
+    fn schema_rejects_invalid_rows() {
+        let conn = open_memory().unwrap();
+        let bad = conn.execute(
+            "INSERT INTO highlight (anchor_type, canon_from, canon_to, color, style, created_at, updated_at) VALUES ('bible', 5, 4, 'yellow', 'fill', 0, 0)",
+            [],
+        );
+        assert!(bad.is_err());
+        let bad_color = conn.execute(
+            "INSERT INTO highlight (anchor_type, canon_from, canon_to, color, style, created_at, updated_at) VALUES ('bible', 4, 4, 'red', 'fill', 0, 0)",
+            [],
+        );
+        assert!(bad_color.is_err());
+    }
+}

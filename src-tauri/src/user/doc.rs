@@ -1,0 +1,153 @@
+//! Note documents: rich text as ProseMirror JSON (TipTap in the `notes` panel).
+//!
+//! Before saving, Rust sanitizes every document: nodes with a protected anchor (`attrs.anchor`,
+//! work passage or Racovian NT, or a Bible anchor without edition) lose their content and text
+//! attributes. Protected text therefore never reaches `user.db`, whatever the UI sends; it is
+//! displayed via `user_resolve_quotes`. Free verses (Luther 1912, KJV …) stay embedded as text.
+
+use serde_json::Value;
+
+use super::{Anchor, Result, UserError};
+
+/// Maximum size of a document (JSON).
+pub const MAX_DOC_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DEPTH: usize = 64;
+
+/// Attributes that could carry text and are removed for protected anchors.
+const TEXT_ATTRS: [&str; 4] = ["text", "html", "content", "quote"];
+
+/// Validates and sanitizes a document; returns the clean document and its plain text (search).
+pub fn sanitize(doc: &Value) -> Result<(Value, String)> {
+    if doc.get("type").and_then(Value::as_str) != Some("doc") {
+        return Err(UserError::Invalid("note document must be of type doc".into()));
+    }
+    let mut clean = doc.clone();
+    strip(&mut clean, 0)?;
+    let bytes = serde_json::to_vec(&clean).map_err(|e| UserError::Invalid(e.to_string()))?;
+    if bytes.len() > MAX_DOC_BYTES {
+        return Err(UserError::Invalid("note document too large".into()));
+    }
+    let mut text = String::new();
+    plain(&clean, &mut text);
+    Ok((clean, text.trim().to_string()))
+}
+
+fn protected_anchor(node: &Value) -> Option<bool> {
+    let anchor = node.get("attrs")?.get("anchor")?;
+    match serde_json::from_value::<Anchor>(anchor.clone()) {
+        // An embed without edition counts as protected: it could carry RNT text.
+        Ok(Anchor::Bible { version: None, .. }) => Some(true),
+        Ok(a) => Some(a.is_protected()),
+        // Unreadable anchor: treat as protected to be safe.
+        Err(_) => Some(true),
+    }
+}
+
+fn strip(node: &mut Value, depth: usize) -> Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(UserError::Invalid("note document nested too deeply".into()));
+    }
+    let Some(obj) = node.as_object_mut() else {
+        return Err(UserError::Invalid("node must be an object".into()));
+    };
+    if protected_anchor(&Value::Object(obj.clone())) == Some(true) {
+        obj.remove("content");
+        obj.remove("text");
+        if let Some(attrs) = obj.get_mut("attrs").and_then(Value::as_object_mut) {
+            for a in TEXT_ATTRS {
+                attrs.remove(a);
+            }
+        }
+        return Ok(());
+    }
+    if let Some(children) = obj.get_mut("content") {
+        let Some(list) = children.as_array_mut() else {
+            return Err(UserError::Invalid("content must be a list".into()));
+        };
+        for child in list {
+            strip(child, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
+const BLOCKS: [&str; 8] = ["paragraph", "heading", "blockquote", "listItem", "bulletList", "orderedList", "verseEmbed", "codeBlock"];
+
+fn plain(node: &Value, out: &mut String) {
+    if let Some(t) = node.get("text").and_then(Value::as_str) {
+        out.push_str(t);
+    }
+    // Embedded free verses keep their text as an attribute (protected ones lost it in `strip`).
+    if let Some(t) = node.get("attrs").and_then(|a| a.get("text")).and_then(Value::as_str) {
+        out.push_str(t);
+    }
+    if let Some(children) = node.get("content").and_then(Value::as_array) {
+        for c in children {
+            plain(c, out);
+        }
+    }
+    let is_block = node.get("type").and_then(Value::as_str).is_some_and(|t| BLOCKS.contains(&t));
+    if is_block && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn protected_embeds_lose_their_text() {
+        let doc = json!({"type":"doc","content":[
+            {"type":"paragraph","content":[{"type":"text","text":"Own thoughts"}]},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":3,"charStart":0,"charEnd":50},"text":"GEHEIM"},
+             "content":[{"type":"text","text":"GEHEIMER WERKTEXT"}]},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016}},
+             "content":[{"type":"text","text":"RNT-TEXT"}]},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"LUT1912","canonFrom":43003016,"canonTo":43003016}},
+             "content":[{"type":"text","text":"Also hat Gott die Welt geliebt"}]}
+        ]});
+        let (clean, text) = sanitize(&doc).unwrap();
+        let s = clean.to_string();
+        assert!(!s.contains("GEHEIM"));
+        assert!(!s.contains("RNT-TEXT"));
+        assert!(s.contains("Also hat Gott"));
+        assert!(text.contains("Own thoughts"));
+        assert!(text.contains("Also hat Gott"));
+        assert!(!text.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn free_embed_text_attribute_is_kept_and_searchable() {
+        let doc = json!({"type":"doc","content":[
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"KJV","canonFrom":43003016,"canonTo":43003016},"text":"For God so loved"}},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016},"text":"RNT-ATTR"}}
+        ]});
+        let (clean, text) = sanitize(&doc).unwrap();
+        assert!(text.contains("For God so loved"));
+        assert!(!clean.to_string().contains("RNT-ATTR"));
+        assert!(!text.contains("RNT-ATTR"));
+    }
+
+    #[test]
+    fn embed_without_version_or_with_broken_anchor_is_stripped() {
+        let doc = json!({"type":"doc","content":[
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","canonFrom":43003016,"canonTo":43003016}},"content":[{"type":"text","text":"X1"}]},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"unsinn"}},"content":[{"type":"text","text":"X2"}]}
+        ]});
+        let (clean, _) = sanitize(&doc).unwrap();
+        assert!(!clean.to_string().contains("X1"));
+        assert!(!clean.to_string().contains("X2"));
+    }
+
+    #[test]
+    fn rejects_non_documents_and_deep_nesting() {
+        assert!(sanitize(&json!({"type":"paragraph"})).is_err());
+        let mut node = json!({"type":"text","text":"x"});
+        for _ in 0..100 {
+            node = json!({"type":"blockquote","content":[node]});
+        }
+        assert!(sanitize(&json!({"type":"doc","content":[node]})).is_err());
+    }
+}
