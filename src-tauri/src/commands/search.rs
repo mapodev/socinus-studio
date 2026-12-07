@@ -166,8 +166,13 @@ fn strip_diacritics(s: &str) -> String {
         .collect()
 }
 
+/// Letters, digits and combining marks (Hebrew points and accents, decomposed Greek accents) form words.
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || unicode_normalization::char::is_combining_mark(c)
+}
+
 fn words_of(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+    text.split(|c: char| !is_word_char(c)).filter(|w| !w.is_empty())
 }
 
 /// Folded words of a text for an FTS column (`text_norm` of imported Bibles, module entries).
@@ -258,7 +263,7 @@ fn tokenize(text: &str, fold: Fold) -> Vec<Tok> {
     let mut start: Option<usize> = None;
     let mut push = |s: usize, e: usize| out.push(Tok { s, e, w: strip_diacritics(&index_fold(&text[s..e], fold)) });
     for (i, c) in text.char_indices() {
-        if c.is_alphanumeric() {
+        if is_word_char(c) {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
             push(s, i);
@@ -528,6 +533,9 @@ fn verse_page(
 fn fold_of(version: &str) -> Fold {
     if crate::modules::is_module_code(version) {
         Fold::Module
+    } else if let Some(e) = crate::content::editions::edition(version) {
+        // Greek/Hebrew editions: accent-, breathing- and point-insensitive.
+        e.fold()
     } else if version == "PLBG" {
         Fold::BiblePl
     } else {
@@ -1057,6 +1065,26 @@ mod unit {
         let segs = segments(text, &toks, &marks, None);
         let hits: Vec<&str> = segs.iter().filter(|s| s.h).map(|s| s.t.as_str()).collect();
         assert_eq!(hits, vec!["Gnade", "gläubig"]);
+    }
+
+    #[test]
+    fn original_languages_match_without_accents_and_points() {
+        // Hebrew words keep their points together (no split at combining marks); maqqef separates.
+        let gen = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים עַל־פְּנֵ֣י";
+        assert_eq!(fold_for_index(gen, Fold::Module), "בראשית ברא אלהים על פני");
+        let q = SearchQuery { all: vec![vec![term("אלהים")]], ..Default::default() };
+        let p = prepare(&q, Fold::Module).unwrap();
+        let toks = tokenize(gen, Fold::Module);
+        let segs = segments(gen, &toks, &eval(&p, &toks).unwrap(), None);
+        assert_eq!(segs.iter().filter(|s| s.h).map(|s| s.t.as_str()).collect::<Vec<_>>(), vec!["אֱלֹהִ֑ים"]);
+        // Greek: unaccented input, final sigma, breathing; decomposed input as well.
+        let joh = "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν";
+        assert_eq!(fold_for_index(joh, Fold::Module), "εν αρχη ην ο λογοσ και ο λογοσ ην προσ τον θεον");
+        for input in ["λογος", "ΛΌΓΟΣ", "λο\u{301}γος"] {
+            let q = SearchQuery { all: vec![vec![term(input)]], ..Default::default() };
+            let p = prepare(&q, Fold::Module).unwrap();
+            assert_eq!(eval(&p, &tokenize(joh, Fold::Module)).map(|m| m.len()), Some(2), "{input}");
+        }
     }
 
     #[test]

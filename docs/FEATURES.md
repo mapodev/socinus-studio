@@ -278,6 +278,7 @@ Already on `develop` (0.1.0 line): workspace with panels, link groups, command p
 ### 0.2 — Core study: "reads better than Logos"
 - Reader complete: all editions incl. RNT 1630 and LXX, parallel view, verse-by-verse compare, interlinear/reverse interlinear, TSK cross refs (§5.2) · L28, L29, L34, L57
 - RNT 1630 comparison highlighting (B13)
+- **Shipped:** original-language editions as full free texts in `bibles.szdb` (`scripts/source-texts/`): Textus Receptus Stephanus 1550 / Elzevir 1624 / Scrivener 1894, Robinson-Pierpont 2018, Tischendorf 8, Westcott-Hort 1881, Nestle 1904, Westminster Leningrad Codex (right to left, vowel points and cantillation can be hidden). Reader, parallel, compare with word-level Greek differences against a chosen base edition, accent-/point-insensitive search, licences in About. Not a critical apparatus (that is N11).
 - One box: references DE/EN/PL with ambiguity list, pericope suggestions (B01, L31, L49); range words (B23, L20)
 - Workspace: click-to-open (L32), auto-join link group (L33, L47), back/forward (L41), close all (L40), session restore + snapshot history + named layouts (B05, L39)
 - Keyboard-first (B06), zoom (L37), one-verse-per-line (L35), favourites/last-read marks (L36), edition order (L30), zero-config first run (B02)

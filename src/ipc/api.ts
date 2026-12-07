@@ -4,6 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { UiLang } from '../app/i18n';
+import { editionTitle } from '../core/originalText';
 
 export type Testament = 'OT' | 'NT';
 
@@ -607,6 +608,23 @@ export interface PdfSaved {
 
 
 let editionOrder: readonly string[] = [];
+let titleLang: string | null = null;
+
+/** Interface language for the names of the original-language editions in `api.listVersions`. */
+export function setEditionTitleLang(lang: string): void {
+  titleLang = lang;
+}
+
+/** Until the shell has set it: the saved interface language (panels may load before the shell's effects run). */
+function currentTitleLang(): string {
+  if (titleLang) return titleLang;
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem('sozzini.settings') ?? 'null') as { state?: { uiLang?: string } } | null;
+    return saved?.state?.uiLang ?? 'en';
+  } catch {
+    return 'en';
+  }
+}
 
 /** Sets the preferred edition order (L30) that `api.listVersions` applies; the shell keeps it in step with the settings. */
 export function setEditionOrder(codes: readonly string[]): void {
@@ -624,7 +642,10 @@ export function sortEditions<T extends { code: string }>(versions: readonly T[],
 
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
-  listVersions: () => invoke<VersionInfo[]>('list_versions').then((v) => sortEditions(v, editionOrder)),
+  listVersions: () =>
+    invoke<VersionInfo[]>('list_versions').then((v) =>
+      sortEditions(v.map((x) => ({ ...x, title: editionTitle(x.code, x.title, currentTitleLang()) })), editionOrder),
+    ),
   listBooks: (version: string) => invoke<BookInfo[]>('list_books', { version }),
   getChapter: (version: string, book: number, chapter: number) =>
     invoke<VerseRow[]>('get_chapter', { version, book, chapter }),

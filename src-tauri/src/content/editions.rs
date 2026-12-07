@@ -34,11 +34,42 @@ pub struct Edition {
     pub license: &'static str,
     /// Full title, translators, text source and changes (stored as `version.attribution`).
     pub attribution: &'static str,
+    /// Where the per-chapter JSON comes from.
+    pub origin: Origin,
+}
+
+/// Input directory of an edition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// The website's Bible reader (`--website`).
+    Website,
+    /// The original-language texts converted by `scripts/source-texts/build.py` (`--source-texts`);
+    /// sources, checksums and licences in its `manifest.json`.
+    SourceTexts,
+}
+
+impl Edition {
+    /// Greek or Hebrew original-language text: search folds accents, breathings and points.
+    pub fn is_original_language(&self) -> bool {
+        matches!(self.lang, "grc" | "hbo")
+    }
+
+    /// Folding of the search index and of queries.
+    pub fn fold(&self) -> crate::commands::search::Fold {
+        if self.is_original_language() {
+            crate::commands::search::Fold::Module
+        } else {
+            crate::commands::search::Fold::Bible
+        }
+    }
 }
 
 macro_rules! edition {
     ($code:literal, $src:literal, $lang:literal, $title:literal, $license:literal, $attr:literal) => {
-        Edition { code: $code, source_id: $src, lang: $lang, title: $title, license: $license, attribution: $attr }
+        Edition { code: $code, source_id: $src, lang: $lang, title: $title, license: $license, attribution: $attr, origin: Origin::Website }
+    };
+    (source $code:literal, $src:literal, $lang:literal, $title:literal, $license:literal, $attr:literal) => {
+        Edition { code: $code, source_id: $src, lang: $lang, title: $title, license: $license, attribution: $attr, origin: Origin::SourceTexts }
     };
 }
 
@@ -107,6 +138,32 @@ pub const EDITIONS: &[Edition] = &[
     edition!("KAR1908", "karoli", "hu", "Revideált Károli Biblia",
         "Public Domain. CrossWire SWORD module HunKar 2.0: DistributionLicense=Public Domain; revision of 1908. The section headings of the source are not included.",
         "Szent Biblia (Károli Gáspár fordítása, revideált kiadás 1908), without the section headings of the source. Text: OSIS of the CrossWire module HunKar (github.com/krisek/HunKar)."),
+    // Original-language editions (`scripts/source-texts/build.py`, `manifest.json` there: pinned URLs, SHA-256,
+    // verbatim licence quotes). Greek NT in Elzevir/KJV verse numbering of the canon, Hebrew in Hebrew numbering.
+    edition!(source "TR1550", "tr1550", "grc", "Textus Receptus (Stephanus 1550)",
+        "Public Domain. Robert Estienne, Paris 1550; transcription by Maurice A. Robinson (github.com/byztxt/greektext-stephens): “This work is licensed to the Public Domain.”",
+        "Novum Testamentum Graece, Editio Regia of Robert Estienne (Stephanus), Paris 1550. Text: Maurice A. Robinson's unaccented transcription (byztxt/greektext-stephens @ 4314af2). Accents, breathings, capitals and punctuation added by machine from the public-domain texts Robinson-Pierpont 2018, Nestle 1904 and Tischendorf 8 (word alignment per verse; the letters of the edition are unchanged; about 300 words such as rare names stay unaccented). Matthew 23:13/14 in the order of the edition."),
+    edition!(source "ELZ1624", "elz1624", "grc", "Textus Receptus (Elzevir 1624)",
+        "Public Domain. Bonaventura and Abraham Elzevir, Leiden 1624; transcription by Maurice A. Robinson (github.com/byztxt/greektext-elzevir): “Public Domain. Copy freely.”",
+        "Ἡ Καινὴ Διαθήκη, Novum Testamentum, Elzevir edition, Leiden 1624 (the Textus Receptus behind the Racovian NT of 1630; the 1633 reprint differs only in minor details). Text: Maurice A. Robinson's unaccented transcription (byztxt/greektext-elzevir @ 94f31e2). Accents, breathings, capitals and punctuation added by machine from Robinson-Pierpont 2018, Nestle 1904 and Tischendorf 8 (letters unchanged; about 300 words stay unaccented)."),
+    edition!(source "SCR1894", "scr1894", "grc", "Textus Receptus (Scrivener 1894)",
+        "Public Domain. F. H. A. Scrivener, Cambridge 1894 († 1891); transcription by Maurice A. Robinson (github.com/byztxt/greektext-scrivener): “Public Domain. Copy freely.”",
+        "Ἡ Καινὴ Διαθήκη, The New Testament in the Original Greek according to the text followed in the Authorised Version, ed. F. H. A. Scrivener (Cambridge 1894). Text: Maurice A. Robinson's unaccented transcription (byztxt/greektext-scrivener @ 6049a43). Accents, breathings, capitals and punctuation added by machine from Robinson-Pierpont 2018, Nestle 1904 and Tischendorf 8 (letters unchanged; about 300 words stay unaccented)."),
+    edition!(source "RP2018", "rp2018", "grc", "Byzantine Textform (Robinson-Pierpont 2018)",
+        "Public Domain. github.com/byztxt/byzantine-majority-text LICENSE: “THIS REPOSITORY, INCLUDING CODE AND TEXTUAL CONTENTS, IS IN THE PUBLIC DOMAIN.” (CC0 1.0); print edition: “Anyone is permitted to copy and distribute this text or any portion of this text.”",
+        "The New Testament in the Original Greek: Byzantine Textform 2018, compiled and arranged by Maurice A. Robinson and William G. Pierpont (Chilton Book Publishing, 2018). Text: byztxt/byzantine-majority-text @ ec71074 (editions/rp2018, accented, without variants). The doxology Romans 14:24-26 is shown at Romans 16:25-27 of the canon; Matthew 23:13/14 in the order of the edition."),
+    edition!(source "TISCH8", "tisch8", "grc", "Tischendorf, Editio octava critica maior",
+        "Public Domain. github.com/morphgnt/tischendorf-data (2.8): “The text and its analysis are in the Public Domain. Copy freely.”",
+        "Novum Testamentum Graece, ed. Constantin von Tischendorf, editio octava critica maior (Leipzig 1869-1872). Text: Clint Yale's digitisation, edited by Ulrik Sandborg-Petersen (morphgnt/tischendorf-data @ 795f2f4, version 2.8, corrected forms); John 7:53-8:11 in the accented form of the source."),
+    edition!(source "WH1881", "wh1881", "grc", "Westcott-Hort 1881",
+        "Public Domain. B. F. Westcott († 1901), F. J. A. Hort († 1892); transcription by Maurice A. Robinson (github.com/byztxt/greektext-westcott-hort): “Public Domain. Copy freely.”",
+        "The New Testament in the Original Greek, ed. Brooke Foss Westcott and Fenton John Anthony Hort (Cambridge 1881), with its brackets [ ] and [[ ]]. Text: Maurice A. Robinson's unaccented transcription (byztxt/greektext-westcott-hort @ 9147389), verse numbers as in the KJV. Accents, breathings, capitals and punctuation added by machine from Nestle 1904, Tischendorf 8 and Robinson-Pierpont 2018 (letters unchanged; about 130 words stay unaccented)."),
+    edition!(source "NES1904", "nestle1904", "grc", "Nestle 1904",
+        "Public Domain. Eberhard Nestle († 1913); digitisation by Diego Renato dos Santos, biblicalhumanities/Nestle1904 xhtml/README.md: “Copyright: The site declares that its content is public domain.” (only the base text is used, not the CC BY-SA XML markup).",
+        "Ἡ Καινὴ Διαθήκη, Text with critical apparatus, ed. Eberhard Nestle (British and Foreign Bible Society, London 1904). Text: Diego Renato dos Santos's digitisation, text column of biblicalhumanities/Nestle1904 morph/Nestle1904.csv @ 713f28a; the shorter ending of Mark (printed after 16:20) follows Mark 16:20."),
+    edition!(source "WLC", "wlc", "hbo", "Westminster Leningrad Codex",
+        "Public Domain. Westminster Leningrad Codex 4.20 (J. Alan Groves Center): <rights>Public Domain</rights>; github.com/openscriptures/morphhb LICENSE.md: “This work is based on The Westminster Leningrad Codex, which is in the public domain.” Taken from the Open Scriptures Hebrew Bible, whose own data is CC BY 4.0: “Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb”.",
+        "Biblia Hebraica: the Masoretic text of the Leningrad Codex (B19a, 1008) in the Westminster Leningrad Codex 4.20, with vowel points and cantillation marks, Hebrew verse numbering (e.g. Malachi 3:19-24 = 4:1-6). Ketiv in the text, the pointed qere after it in brackets. Text: openscriptures/morphhb @ db6c5c9 (wlc/*.xml), only the text of the WLC — without the OSHB morphology, the petuhah/setumah markers and the textual notes."),
 ];
 
 /// The edition with `code`, if it lives in `bibles.szdb`.
@@ -244,9 +301,12 @@ struct BookNames {
     namen: HashMap<String, HashMap<String, String>>,
 }
 
-/// Paths of a website checkout.
+/// Paths of a website checkout, and optionally of the converted original-language texts.
 pub struct WebsiteSource {
     pub root: PathBuf,
+    /// Output directory of `scripts/source-texts/build.py` (same per-chapter JSON layout as the
+    /// website, plus `manifest.json`). Without it the `Origin::SourceTexts` editions are skipped.
+    pub source_texts: Option<PathBuf>,
 }
 
 impl WebsiteSource {
@@ -378,7 +438,8 @@ pub fn build(conn: &Connection, website: &WebsiteSource, bible_db: &Path) -> Res
     let website_names: BookNames = hash.json(&website.book_names())?;
     let extra: HashMap<String, serde_json::Value> = serde_json::from_str(EXTRA_BOOK_NAMES).map_err(|e| e.to_string())?;
     let langs: Vec<&str> = {
-        let mut l: Vec<&str> = EDITIONS.iter().map(|e| e.lang).filter(|l| *l != "de" && *l != "en").collect();
+        // Greek and Hebrew editions keep the book names of the interface language (as NA/BHS do).
+        let mut l: Vec<&str> = EDITIONS.iter().filter(|e| !e.is_original_language()).map(|e| e.lang).filter(|l| *l != "de" && *l != "en").collect();
         l.dedup();
         l
     };
@@ -396,17 +457,45 @@ pub fn build(conn: &Connection, website: &WebsiteSource, bible_db: &Path) -> Res
         }
     }
 
+    // Converted original-language texts (optional): same layout, own catalogue and manifest.
+    let source_catalogue: Vec<SourceEdition> = match &website.source_texts {
+        Some(d) => {
+            // The manifest (URLs, checksums, licences) is part of the input hash.
+            hash.read(&d.join("manifest.json"))?;
+            hash.json(&d.join("ausgaben.json"))?
+        }
+        None => Vec::new(),
+    };
+    let source_by_id: HashMap<&str, &SourceEdition> = source_catalogue.iter().map(|e| (e.id.as_str(), e)).collect();
+
     let mut reports = Vec::new();
     for (i, ed) in EDITIONS.iter().enumerate() {
-        let src = by_id.get(ed.source_id).ok_or_else(|| format!("ausgaben.json: {} missing", ed.source_id))?;
-        if src.lizenz != "Public Domain" {
-            return Err(format!("{}: licence on the website is “{}”, not Public Domain", ed.source_id, src.lizenz));
-        }
+        let (dir, src) = match ed.origin {
+            Origin::Website => {
+                let src = by_id.get(ed.source_id).ok_or_else(|| format!("ausgaben.json: {} missing", ed.source_id))?;
+                if src.lizenz != "Public Domain" {
+                    return Err(format!("{}: licence on the website is “{}”, not Public Domain", ed.source_id, src.lizenz));
+                }
+                (dir.clone(), *src)
+            }
+            Origin::SourceTexts => {
+                let Some(root) = &website.source_texts else { continue };
+                let src = source_by_id.get(ed.source_id).ok_or_else(|| format!("source texts: {} missing in ausgaben.json", ed.source_id))?;
+                // The manifest's licence must be the one the catalogue states (PD or CC BY).
+                if !ed.license.starts_with(&format!("{}.", src.lizenz)) {
+                    return Err(format!("{}: licence “{}” of the source texts ≠ catalogue “{}”", ed.source_id, src.lizenz, ed.license));
+                }
+                (root.clone(), *src)
+            }
+        };
         if src.sprache != ed.lang {
             return Err(format!("{}: language {} ≠ {}", ed.source_id, src.sprache, ed.lang));
         }
         let vid = FIRST_VERSION_ID + i as i64;
-        let attribution = format!("{} Cleaned for the Bible reader of sozinianismus.de / socinianism.com.", ed.attribution);
+        let attribution = match ed.origin {
+            Origin::Website => format!("{} Cleaned for the Bible reader of sozinianismus.de / socinianism.com.", ed.attribution),
+            Origin::SourceTexts => ed.attribution.to_string(),
+        };
         conn.execute(
             "INSERT INTO version (id, code, lang, title, license_text, attribution) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![vid, ed.code, ed.lang, ed.title, ed.license, attribution],
@@ -482,7 +571,12 @@ fn insert_edition(conn: &Connection, ed: &Edition, vid: i64, rows: &[Row]) -> ru
         last.insert((r.book, r.chapter), canon);
         verse.execute(params![vid, r.book, r.chapter, r.verse, canon, r.text])?;
         let rowid = conn.last_insert_rowid();
-        fts.execute(params![rowid, crate::commands::search::index_fold(&r.text, crate::commands::search::Fold::Bible)])?;
+        let norm = if ed.is_original_language() {
+            crate::commands::search::fold_for_index(&r.text, ed.fold())
+        } else {
+            crate::commands::search::index_fold(&r.text, crate::commands::search::Fold::Bible)
+        };
+        fts.execute(params![rowid, norm])?;
         for id in &r.canon {
             let relation = if r.canon.len() > 1 {
                 "1:n"
@@ -527,6 +621,14 @@ mod package_tests {
     const JOHN_3_16: i64 = 43_003_016;
     const GEN_1_1: i64 = 1_001_001;
 
+    /// Editions of the catalogue the package holds (the original-language ones need `--source-texts`).
+    fn packed(store: &ContentStore) -> Vec<&'static Edition> {
+        EDITIONS
+            .iter()
+            .filter(|e| store.with(Db::Bibles, |c| Ok(version_id(c, e.code).is_ok())).unwrap())
+            .collect()
+    }
+
     /// Verse text by canon ID (primary ID of the verse).
     fn verse(store: &ContentStore, code: &str, canon: i64) -> Option<String> {
         store
@@ -549,7 +651,7 @@ mod package_tests {
                 Ok(ids)
             })
             .unwrap();
-        for ed in EDITIONS {
+        for ed in packed(&store) {
             assert_eq!(locate_version(ed.code), Db::Bibles);
             let (verses, books, headings, notes): (i64, i64, i64, i64) = store
                 .with(Db::Bibles, |c| {
@@ -582,9 +684,14 @@ mod package_tests {
                 ed.code, ed.lang, verses, books, headings, notes, share * 100.0
             );
             assert!(share > 0.99, "{}: only {:.2} % of the canon reached", ed.code, share * 100.0);
+            if ed.lang == "hbo" {
+                assert_eq!((books, verses), (39, 23_213), "{}", ed.code);
+                assert!(verse(&store, ed.code, GEN_1_1).is_some());
+                continue;
+            }
             let john = verse(&store, ed.code, JOHN_3_16).unwrap_or_else(|| panic!("{}: John 3:16 missing", ed.code));
             assert!(john.chars().count() > 40, "{}: {john}", ed.code);
-            if ed.code == "TYNDALE" {
+            if ed.code == "TYNDALE" || ed.lang == "grc" {
                 assert_eq!(books, 27);
                 assert!(verses > 7_900);
             } else {
@@ -640,14 +747,19 @@ mod package_tests {
     #[test]
     fn search_finds_john_3_16_in_every_edition() {
         let Some(store) = store() else { return };
-        for ed in EDITIONS {
-            let text = verse(&store, ed.code, JOHN_3_16).unwrap();
-            // Longest word of the verse as search term.
-            let word = text.split(|c: char| !c.is_alphanumeric()).max_by_key(|w| w.chars().count()).unwrap().to_string();
+        for ed in packed(&store) {
+            let (canon, book) = if ed.lang == "hbo" { (GEN_1_1, 1) } else { (JOHN_3_16, 43) };
+            let text = verse(&store, ed.code, canon).unwrap();
+            // Longest word of the verse as search term (Hebrew points and Greek accents belong to the word).
+            let word = text
+                .split(|c: char| !c.is_alphanumeric() && !unicode_normalization::char::is_combining_mark(c))
+                .max_by_key(|w| w.chars().count())
+                .unwrap()
+                .to_string();
             let query: search::SearchQuery = serde_json::from_value(serde_json::json!({ "all": [[{ "kind": "term", "text": word }]] })).unwrap();
-            let scope = search::Scope { book_from: Some(43), book_to: Some(43), ..Default::default() };
+            let scope = search::Scope { book_from: Some(book), book_to: Some(book), ..Default::default() };
             let page = search::bible_search(&store, ed.code, &query, &scope, 0, 100, true).unwrap();
-            assert!(page.hits.iter().any(|h| h.canon_id == JOHN_3_16), "{}: “{word}” not found in John 3:16", ed.code);
+            assert!(page.hits.iter().any(|h| h.canon_id == canon), "{}: “{word}” not found in {canon}", ed.code);
             assert!(page.hits.iter().all(|h| h.segs.iter().any(|s| s.h)), "{}: hit without highlight", ed.code);
         }
     }
@@ -669,8 +781,73 @@ mod package_tests {
         assert!(jnd[0].verses.iter().any(|v| v.chapter == 3 && v.verse == 19 && v.canon_ids == vec![39_004_001]));
         // Compare lists every edition that has the verse.
         let all = reader::load_compare(&store, JOHN_3_16, JOHN_3_16).unwrap();
-        for ed in EDITIONS {
+        for ed in packed(&store).into_iter().filter(|e| e.lang != "hbo") {
             assert!(all.iter().any(|c| c.version == ed.code), "{} missing in compare", ed.code);
+        }
+    }
+
+    #[test]
+    fn original_language_editions() {
+        let Some(store) = store() else { return };
+        if !packed(&store).iter().any(|e| e.code == "WLC") {
+            eprintln!("bibles.szdb without --source-texts, skipped");
+            return;
+        }
+        // 1 John 5:7: the Johannine Comma in the Textus Receptus editions, not in the critical and Byzantine texts.
+        const COMMA: i64 = 62_005_007;
+        for code in ["TR1550", "ELZ1624", "SCR1894"] {
+            let v = verse(&store, code, COMMA).unwrap();
+            assert!(v.contains("ἐν τῷ οὐρανῷ") && v.contains("ὁ πατὴρ ὁ λόγος") && v.contains("ἕν εἰσιν"), "{code}: {v}");
+        }
+        for code in ["NES1904", "TISCH8", "WH1881", "RP2018"] {
+            let v = verse(&store, code, COMMA).unwrap();
+            assert!(!v.contains("οὐρανῷ"), "{code}: {v}");
+            assert!(v.contains("μαρτυροῦντες"), "{code}: {v}");
+        }
+        // Acts 8:37 only in the TR; Mark 16:9-20 and John 7:53-8:11 bracketed in Westcott-Hort.
+        assert!(verse(&store, "TR1550", 44_008_037).is_some());
+        assert!(verse(&store, "NES1904", 44_008_037).is_none());
+        assert!(verse(&store, "WH1881", 41_016_009).unwrap().starts_with("[["));
+        assert!(verse(&store, "WH1881", 43_007_053).unwrap().starts_with("[["));
+        // Greek verse ranges onto the canon: RP Rom 14:24-26 = 16:25-27, critical 3 John 1:15 = 1:14, Rev 12:18 = 13:1.
+        let rp = reader::load_parallel(&store, &["KJV".into(), "RP2018".into()], 45, 16).unwrap();
+        let doxology = rp[1].verses.iter().find(|v| v.canon_ids.contains(&45_016_025)).expect("RP doxology at Rom 16:25");
+        assert_eq!((doxology.chapter, doxology.verse), (14, 24));
+        let na = reader::load_parallel(&store, &["NES1904".into()], 64, 1).unwrap();
+        assert!(na[0].verses.iter().any(|v| v.verse == 15 && v.canon_ids == vec![64_001_014]));
+        let na = reader::load_parallel(&store, &["NES1904".into()], 66, 12).unwrap();
+        assert!(na[0].verses.iter().any(|v| v.chapter == 12 && v.verse == 18 && v.canon_ids == vec![66_013_001]));
+        // Tischendorf numbers John 1:39-52 one higher than the KJV.
+        let tis = reader::load_parallel(&store, &["TISCH8".into()], 43, 1).unwrap();
+        assert!(tis[0].verses.iter().any(|v| v.verse == 52 && v.canon_ids == vec![43_001_051]));
+
+        // Hebrew: WLC Genesis 1:1 with points and accents; Hebrew numbering Mal 3:19 = canon Mal 4:1.
+        // (The WLC keeps its own mark order, e.g. dagesh before shewa; compare canonically.)
+        use unicode_normalization::UnicodeNormalization;
+        let gen: String = verse(&store, "WLC", GEN_1_1).unwrap().nfc().collect();
+        assert_eq!(gen, "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃".nfc().collect::<String>());
+        let mal = reader::load_parallel(&store, &["KJV".into(), "WLC".into()], 39, 4).unwrap();
+        let hebrew = mal[1].verses.iter().find(|v| v.canon_ids.contains(&39_004_001)).expect("Mal 4:1 in WLC");
+        assert_eq!((hebrew.chapter, hebrew.verse), (3, 19));
+        assert!(hebrew.text.nfc().collect::<String>().starts_with(&"כִּֽי־הִנֵּ֤ה".nfc().collect::<String>()), "{}", hebrew.text);
+        let ch = reader::load_chapter(&store, "WLC", 39, 3, crate::pdf::labels::Lang::De).unwrap();
+        assert_eq!(ch.verses.len(), 24);
+
+        // Search ignores accents, breathings and Hebrew points; book names stay those of the interface.
+        let find = |code: &str, word: &str, book: i64| {
+            let q: search::SearchQuery = serde_json::from_value(serde_json::json!({ "all": [[{ "kind": "term", "text": word }]] })).unwrap();
+            let scope = search::Scope { book_from: Some(book), book_to: Some(book), ..Default::default() };
+            search::bible_search(&store, code, &q, &scope, 0, 200, false).unwrap()
+        };
+        assert!(find("NES1904", "λογος", 43).hits.iter().any(|h| h.canon_id == 43_001_001));
+        assert!(find("TR1550", "ΛΟΓΟΣ", 43).hits.iter().any(|h| h.canon_id == 43_001_001));
+        let elohim = find("WLC", "אלהים", 1);
+        assert!(elohim.hits.iter().any(|h| h.canon_id == GEN_1_1 && h.segs.iter().any(|s| s.h && s.t == "אֱלֹהִ֑ים")));
+        let names: i64 = store.with(Db::Bibles, |c| Ok(c.query_row("SELECT count(*) FROM book_name WHERE lang IN ('grc', 'hbo')", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(names, 0);
+        // Free editions: export without limits.
+        for code in ["TR1550", "NES1904", "WLC"] {
+            assert!(crate::commands::bible::is_free_bible(code), "{code}");
         }
     }
 
@@ -751,6 +928,7 @@ mod tests {
             assert!(e.code.chars().all(|c| c.is_ascii_alphanumeric()), "{} must be usable as FTS table name", e.code);
             assert!(e.license.starts_with("Public Domain."), "{}", e.code);
             assert!(!["LUT1912", "KJV", "BSB", "ELB1905", "PLBG", "RNT1630"].contains(&e.code));
+            assert_eq!(e.is_original_language(), e.origin == Origin::SourceTexts, "{}", e.code);
         }
         let extra: HashMap<String, serde_json::Value> = serde_json::from_str(EXTRA_BOOK_NAMES).unwrap();
         for lang in ["la", "cs", "ru", "uk", "hu"] {

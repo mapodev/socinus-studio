@@ -6,6 +6,9 @@
 //! - `--website` (or `SOZZINI_WEBSITE`): checkout of the website repository (mapodev/sozinianismus); its Bible
 //!   reader data becomes `bibles.szdb` (further public-domain editions, `content::editions`). Without it the
 //!   optional package is skipped.
+//! - `--source-texts <dir>` (or `SOZZINI_SOURCE_TEXTS`): output of `scripts/source-texts/build.py`, the Greek
+//!   and Hebrew original-language editions (Textus Receptus, Robinson-Pierpont, Nestle 1904, WLC …) for
+//!   `bibles.szdb`; sources, checksums and licences in its `manifest.json`. Needs `--website`.
 //! - `--dossiers <checkout>` (or `SOZZINI_DOSSIERS`): Socinus Bible checkout whose dispute dossiers
 //!   (`apps/mobile/src/dossiers`) become `dossiers.szdb` (full texts, `commands::dossier`, ADR 0002);
 //!   read through `node scripts/import-dossiers.mjs --full` on stdout, never written as plaintext.
@@ -367,7 +370,7 @@ fn lexicon_counts(db: &Path, key: &[u8; 32]) -> rusqlite::Result<Vec<(&'static s
 }
 
 /// Builds `bibles.szdb` from the website's Bible reader data (see `studio_lib::content::editions`).
-fn build_bibles(website: &Path, from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
+fn build_bibles(website: &Path, source_texts: Option<&Path>, from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
     use studio_lib::content::editions::{build, WebsiteSource};
     let _ = fs::remove_file(dst);
     let conn = Connection::open(dst).map_err(|e| e.to_string())?;
@@ -377,7 +380,7 @@ fn build_bibles(website: &Path, from: &Path, dst: &Path, key: &[u8; 32], build_i
          CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )
     .map_err(|e| e.to_string())?;
-    let source = WebsiteSource { root: website.to_path_buf() };
+    let source = WebsiteSource { root: website.to_path_buf(), source_texts: source_texts.map(Path::to_path_buf) };
     let (reports, input_hash) = build(&conn, &source, &from.join("bible.db"))?;
     // Commit of the website checkout, for the record (the input hash is the reproducibility anchor).
     let commit = std::process::Command::new("git")
@@ -395,6 +398,10 @@ fn build_bibles(website: &Path, from: &Path, dst: &Path, key: &[u8; 32], build_i
         ("source", "mapodev/sozinianismus com/public/bibel-leser (cleaned per-chapter JSON)".into()),
         ("source_commit", commit.clone()),
         ("source_sha256", input_hash.clone()),
+        (
+            "source_texts",
+            source_texts.map_or_else(|| "none".into(), |_| "scripts/source-texts/build.py output (manifest.json: URLs, sha256, licences)".into()),
+        ),
     ] {
         conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", [k, &v]).map_err(|e| e.to_string())?;
     }
@@ -445,6 +452,7 @@ fn main() {
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
     let mut reuse = false;
     let mut website: Option<PathBuf> = std::env::var("SOZZINI_WEBSITE").ok().map(PathBuf::from);
+    let mut source_texts: Option<PathBuf> = std::env::var("SOZZINI_SOURCE_TEXTS").ok().map(PathBuf::from);
     let mut dossiers: Option<PathBuf> = std::env::var("SOZZINI_DOSSIERS").ok().map(PathBuf::from);
     let mut only: Option<String> = None;
     let mut i = 1;
@@ -465,6 +473,10 @@ fn main() {
             }
             "--website" => {
                 website = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--source-texts" => {
+                source_texts = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
             "--dossiers" => {
@@ -534,7 +546,7 @@ fn main() {
             let t = Instant::now();
             let dst = out.join("bibles.szdb");
             let key = derive_file_key(&m, "bibles.szdb").unwrap();
-            build_bibles(w, &from, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("bibles.szdb: {e}"));
+            build_bibles(w, source_texts.as_deref(), &from, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("bibles.szdb: {e}"));
             hashes.push(("bibles.szdb".into(), sha256_file(&dst)));
             println!("  ✓ bibles.szdb ({:.1} s, {:.1} MB)", t.elapsed().as_secs_f32(), fs::metadata(&dst).unwrap().len() as f64 / 1e6);
         }

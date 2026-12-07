@@ -107,3 +107,4 @@
 .meaning-why { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
 .meaning-like-head { display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .meaning-source { margin: 0; font-family: var(--font-text); font-size: 14px; line-height: 1.45; color: var(--c-text); border-left: 3px solid var(--c-accent); padding: 2px 0 2px 10px; }
+.search-hit .txt[lang='hbo'] { font-family: var(--font-hebrew); direction: rtl; unicode-bidi: isolate; font-size: 1.1em; }

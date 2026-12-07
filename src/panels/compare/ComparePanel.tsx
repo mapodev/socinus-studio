@@ -1,9 +1,12 @@
 /**
  * Compare: the group's verse or section in all versions, one below the other. Word differences
- * Racovian NT 1630 ↔ Luther 1912 are shown in `--c-difference` (see `rntDiff.ts`).
+ * Racovian NT 1630 ↔ Luther 1912 are shown in `--c-difference` (see `rntDiff.ts`), and so are the
+ * textual differences between the Greek editions (TR, Byzantine, critical texts) against a chosen base
+ * edition (`originalText.ts`). Hebrew follows the vowel/accent display options.
  */
 import './compare.css';
 import '../reader/texts';
+import './texts';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readerApi, type MappedVerse, type VersionColumn } from '../../ipc/reader';
 import { decodeTokens } from '../../core/tokens';
@@ -14,6 +17,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { buildTokens, diffTokens } from './rntDiff';
+import { diffAgainstBase, hebrewDisplay, isGreek, isHebrew, markedPieces } from '../../core/originalText';
 
 const ORDER = ['LUT1912', 'RNT1630', 'ELB1905', 'KJV', 'BSB', 'PLBG', 'M_LXXG', 'M_LXXE'];
 
@@ -50,6 +54,9 @@ export function ComparePanel(props: PanelProps) {
 
   const [columns, setColumns] = useState<VersionColumn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [greekBase, setGreekBase] = useState<string | null>(null);
+  const hebrewAccents = useSettings((s) => s.hebrewAccents);
+  const hebrewVowels = useSettings((s) => s.hebrewVowels);
 
   useEffect(() => {
     let live = true;
@@ -76,6 +83,11 @@ export function ComparePanel(props: PanelProps) {
     return { RNT1630: d.a, LUT1912: d.b, count: d.a.size + d.b.size };
   }, [columns]);
 
+  // Greek editions of the passage (at least two): differences against the chosen base.
+  const greek = useMemo(() => (columns ?? []).filter((c) => isGreek(c.lang)), [columns]);
+  const greekBaseCode = greek.some((c) => c.version === greekBase) ? greekBase! : (greek[0]?.version ?? null);
+  const greekDiff = useMemo(() => (greek.length >= 2 && greekBaseCode ? diffAgainstBase(greek, greekBaseCode) : null), [greek, greekBaseCode]);
+
   return (
     <div className="panel compare">
       <PanelHeader props={props}>
@@ -89,14 +101,35 @@ export function ComparePanel(props: PanelProps) {
             {t('compare.diff')}
           </div>
         )}
+        {greekDiff && greekBaseCode && (
+          <div className="cmp-legend cmp-greek" title={t('compare.greekHint')}>
+            <span className="cmp-swatch" />
+            {t('compare.greek')}
+            <select value={greekBaseCode} onChange={(e) => setGreekBase(e.target.value)} aria-label={t('compare.greek')}>
+              {greek.map((c) => (
+                <option key={c.version} value={c.version}>
+                  {c.version} · {c.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
         {columns && columns.length === 0 && <p className="muted">{t('compare.empty')}</p>}
         {columns?.map((c) => {
           const marks = diff ? (diff[c.version as 'RNT1630' | 'LUT1912'] ?? null) : null;
+          const greekMarks = greekDiff?.marks.get(c.version);
+          const greekCount = greekDiff?.counts.get(c.version) ?? 0;
+          const hebrew = isHebrew(c.lang);
           return (
             <div key={c.version} className="cmp-row">
               <div className="cmp-code" title={c.title}>
                 {c.version}
+                {greekMarks && (
+                  <div className={`cmp-count${c.version === greekBaseCode ? ' base' : ''}`} title={t('compare.greekHint')}>
+                    {t('compare.greekCount', { n: greekCount })}
+                  </div>
+                )}
               </div>
               <div
                 className={`cmp-text${c.protected ? ' protected' : ''}`}
@@ -106,8 +139,24 @@ export function ComparePanel(props: PanelProps) {
               >
                 {c.verses.map((v) => (
                   <span key={`${v.chapter}:${v.verse}`}>
-                    {(c.verses.length > 1 || v.verse !== from % 1000) && <span className="cmp-vnum">{v.verse}</span>}
-                    <VerseWithDiff code={c.version} v={v} diff={marks} />{' '}
+                    {(c.verses.length > 1 || v.verse !== from % 1000 || v.chapter !== Math.floor(from / 1000) % 1000) && (
+                      <span className="cmp-vnum">{v.chapter !== Math.floor(from / 1000) % 1000 ? `${v.chapter},${v.verse}` : v.verse}</span>
+                    )}
+                    {greekMarks ? (
+                      markedPieces(c.version, v, greekMarks).map((p, i) =>
+                        p.mark ? (
+                          <span key={i} className="cmp-diff">
+                            {p.text}
+                          </span>
+                        ) : (
+                          p.text
+                        ),
+                      )
+                    ) : hebrew ? (
+                      hebrewDisplay(v.text, { accents: hebrewAccents, vowels: hebrewVowels })
+                    ) : (
+                      <VerseWithDiff code={c.version} v={v} diff={marks} />
+                    )}{' '}
                   </span>
                 ))}
               </div>

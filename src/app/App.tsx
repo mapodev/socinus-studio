@@ -20,7 +20,7 @@ import { useSettings } from './store';
 import { useT } from './i18n';
 import { useUi } from './ui';
 import { applyTheme, msUntilEveningSwitch, resolveScheme } from '../theme/theme';
-import { markStartup, setEditionOrder } from '../ipc/api';
+import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { openPanel, setDockApi } from './workspaceApi';
@@ -96,6 +96,7 @@ export function App() {
   useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
   useEffect(() => {
     document.documentElement.lang = uiLang;
+    setEditionTitleLang(uiLang);
   }, [uiLang]);
   useEffect(() => {
     const c = document.documentElement.classList;

@@ -46,6 +46,7 @@ import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
 import { openPresentMenu } from '../slides/PresentMenu';
+import { hebrewDisplay, isHebrew } from '../../core/originalText';
 // Text-witness marks (FEATURES N11).
 import '../textcrit/texts';
 import '../textcrit/marks.css';
@@ -110,6 +111,8 @@ export function ReaderPanel(props: PanelProps) {
   const versePerLine = useSettings((s) => s.versePerLine);
   const showHighlights = useSettings((s) => s.showHighlights);
   const setReaderOption = useSettings((s) => s.setReaderOption);
+  const hebrewAccents = useSettings((s) => s.hebrewAccents);
+  const hebrewVowels = useSettings((s) => s.hebrewVowels);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -133,6 +136,23 @@ export function ReaderPanel(props: PanelProps) {
     if (rail === 'overlay' || (rail === 'hidden' && panelWidth < 900)) setNarrowOpen((o) => !o);
     else setRailOpen(!railOpen);
   };
+
+  // Original-language display: language of the edition (Hebrew right-to-left) and the Hebrew
+  // vowel/cantillation options. Hebrew editions carry no word tokens, so the text can be rewritten.
+  const versionLang = versions.find((v) => v.code === version)?.lang;
+  const hebrewOpts = useMemo(() => ({ accents: hebrewAccents, vowels: hebrewVowels }), [hebrewAccents, hebrewVowels]);
+  const plainHebrew = hebrewAccents && hebrewVowels;
+  const shownData = useMemo(() => {
+    if (!data || plainHebrew || !isHebrew(versionLang)) return data;
+    return { ...data, verses: data.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) };
+  }, [data, plainHebrew, versionLang, hebrewOpts]);
+  const shownColumns = useMemo(
+    () =>
+      plainHebrew
+        ? columns
+        : columns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) } : c)),
+    [columns, plainHebrew, hebrewOpts],
+  );
 
   // Menu entries and global shortcuts arrive as actions (`sozzini:action`); only the active reader
   // reacts. The handler is set further down, once everything it calls exists.
@@ -867,14 +887,15 @@ export function ReaderPanel(props: PanelProps) {
       >
         {error && <p className="error rd-message">{error}</p>}
         {empty && !error && <p className="muted rd-message">{t('reader.empty')}</p>}
-        {mode === 'read' && data && (
+        {mode === 'read' && shownData && (
           <ChapterView
             panelId={props.api.id}
-            data={data}
+            data={shownData}
+            lang={versionLang}
             title={title}
             selected={selectedVerses}
             focused={focusedVerses}
-            margin={data.version === 'RNT1630'}
+            margin={shownData.version === 'RNT1630'}
             heat={heatMap}
             marks={verseMarks}
             versePerLine={versePerLine}
@@ -898,7 +919,7 @@ export function ReaderPanel(props: PanelProps) {
         {mode === 'parallel' && (
           <ParallelView
             panelId={props.api.id}
-            columns={columns}
+            columns={shownColumns}
             chapter={passage.chapter}
             selectedCanon={selection}
             focusedCanon={focusedCanon}

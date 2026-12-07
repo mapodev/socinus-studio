@@ -766,6 +766,26 @@
     },
     {
      "kind": "item",
+     "id": "toggle-hebrewVowels",
+     "label": [
+      "Hebräisch: Vokalzeichen",
+      "Hebrew: Vowel Points",
+      "Hebrajski: samogłoski"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-hebrewAccents",
+     "label": [
+      "Hebräisch: Akzente",
+      "Hebrew: Cantillation",
+      "Hebrajski: akcenty"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
      "id": "view-interlinear",
      "label": [
       "Interlinear",

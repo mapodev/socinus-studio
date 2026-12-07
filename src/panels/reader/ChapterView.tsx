@@ -50,6 +50,8 @@ interface Props {
   marks?: ReadonlyMap<number, VerseMark>;
   /** One verse per line even where the edition has paragraphs. */
   versePerLine?: boolean;
+  /** Language of the edition (`hbo` reads right to left). */
+  lang?: string;
   handlers: VerseHandlers;
   /** Extra class of a word, e.g. its text-witness mark (FEATURES N11). */
   wordClass?: (row: ReaderVerse, token: VerseToken) => string | undefined;
@@ -80,7 +82,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, handlers, wordClass }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, wordClass }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -151,7 +153,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
     });
 
   return (
-    <article className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`}>
+    <article className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`} lang={lang}>
       <h1 className="rd-title">{title}</h1>
       {blocks.map((b) => {
         if (b.type === 'heading') {

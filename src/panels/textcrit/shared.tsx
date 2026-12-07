@@ -62,12 +62,14 @@ export function Attribution() {
 }
 
 /**
- * Hook for the readable Greek editions (Scrivener 1894, Nestle 1904 …) that another package adds to
- * `bibles.szdb`: the first installed edition whose code matches one of the candidates.
+ * Hook for the readable Greek editions of `bibles.szdb` (`content/editions.rs`, built from
+ * `scripts/source-texts/`): the first installed edition of each side, in order of preference.
+ * TR: Scrivener 1894 (the TR of the KJV, closest to TAGNT's "TR"), Elzevir 1624, Stephanus 1550;
+ * critical: Nestle 1904, Westcott-Hort 1881, Tischendorf 8.
  */
 const EDITION_CANDIDATES: Record<'tr' | 'na', readonly string[]> = {
-  tr: ['TR1894', 'SCR1894', 'SCRIVENER1894', 'TR1550', 'STE1550', 'ELZ1633'],
-  na: ['NES1904', 'NESTLE1904', 'WH1881', 'SBLGNT'],
+  tr: ['SCR1894', 'ELZ1624', 'TR1550'],
+  na: ['NES1904', 'WH1881', 'TISCH8'],
 };
 
 export function useSourceEditions(): Partial<Record<'tr' | 'na', VersionInfo>> {

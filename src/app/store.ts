@@ -47,6 +47,10 @@ export interface ReaderOptions {
   headings: boolean;
   /** Note marks and the margin notes (Racovian NT). */
   notes: boolean;
+  /** Hebrew editions (WLC): show the cantillation marks. */
+  hebrewAccents: boolean;
+  /** Hebrew editions (WLC): show the vowel points (off = consonantal text). */
+  hebrewVowels: boolean;
 }
 
 export const FONT_SIZE_DEFAULT = 18;
@@ -105,6 +109,8 @@ export const useSettings = create<Settings>()(
       showHighlights: true,
       headings: true,
       notes: true,
+      hebrewAccents: true,
+      hebrewVowels: true,
       hintsDismissed: false,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),

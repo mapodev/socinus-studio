@@ -158,6 +158,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const [history, setHistory] = useState(loadHistory);
   const [version, setVersion] = useState((props.params.version as string | undefined) ?? defaultVersion);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
+  /** Language of the searched edition (Hebrew hits read right to left). */
+  const versionLang = versions.find((v) => v.code === version)?.lang;
   const [books, setBooks] = useState<BookInfo[]>([]);
   const [scope, setScope] = useState<SearchScope>({});
   const [page, setPage] = useState<BibleSearchPage>(EMPTY_PAGE);
@@ -405,7 +407,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
               <span className="ref">
                 {bookName(h.book)} {h.chapter},{h.verse}
               </span>
-              <span className="txt">
+              <span className="txt" lang={versionLang}>
                 <Marked segs={h.segs} />
               </span>
             </button>

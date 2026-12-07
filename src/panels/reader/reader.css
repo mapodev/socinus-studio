@@ -243,3 +243,7 @@
 .rd-grid button.fav::after, .rd-grid button.last::before { content: ''; position: absolute; top: 3px; width: 5px; height: 5px; border-radius: 999px; }
 .rd-grid button.fav::after { right: 3px; background: var(--c-mark-line-yellow); }
 .rd-grid button.last::before { left: 3px; background: var(--c-accent); }
+
+/* Original-language editions: Hebrew (WLC) right to left in Noto Sans Hebrew with room for points and accents. */
+.rd-page[lang='hbo'] .rd-text, .rd-par-cell[lang='hbo'] { font-family: var(--font-hebrew); direction: rtl; unicode-bidi: isolate; font-size: 1.15em; line-height: 1.95; }
+.rd-page[lang='hbo'] .rd-vnum, .rd-par-cell[lang='hbo'] .rd-vnum { font-family: var(--font-small); }

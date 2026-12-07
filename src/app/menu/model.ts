@@ -222,6 +222,8 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-notes', ['Anmerkungen', 'Notes', 'Przypisy'], { check: 'set:notes' }),
       item('toggle-redLetters', ['Worte Jesu rot', 'Words of Jesus in Red', 'Słowa Jezusa na czerwono'], { check: 'set:redLetters' }),
       item('toggle-showHighlights', ['Markierungen', 'Highlights', 'Zakreślenia'], { action: 'toggle-showHighlights', check: 'set:showHighlights' }),
+      item('toggle-hebrewVowels', ['Hebräisch: Vokalzeichen', 'Hebrew: Vowel Points', 'Hebrajski: samogłoski'], { check: 'set:hebrewVowels' }),
+      item('toggle-hebrewAccents', ['Hebräisch: Akzente', 'Hebrew: Cantillation', 'Hebrajski: akcenty'], { check: 'set:hebrewAccents' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
       SEP,
