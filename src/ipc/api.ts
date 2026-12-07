@@ -68,6 +68,92 @@ export interface SrcWord {
   glossEn: string | null;
 }
 
+export interface SearchAlt {
+  kind: 'term' | 'phrase' | 'prefix';
+  text: string;
+}
+export interface SearchQueryDto {
+  all: SearchAlt[][];
+  not: SearchAlt[];
+  near: { a: SearchAlt; b: SearchAlt; distance: number }[];
+}
+export interface SearchScope {
+  testament?: Testament;
+  bookFrom?: number;
+  bookTo?: number;
+  chapterFrom?: number;
+  chapterTo?: number;
+}
+export interface Seg {
+  t: string;
+  h: boolean;
+}
+export interface VerseHit {
+  book: number;
+  chapter: number;
+  verse: number;
+  canonId: number;
+  segs: Seg[];
+}
+export interface BookCount {
+  book: number;
+  count: number;
+}
+export interface BibleSearchPage {
+  total: number;
+  byBook: BookCount[];
+  hits: VerseHit[];
+  more: boolean;
+  protected: boolean;
+  ms: number;
+}
+export interface WorkFilter {
+  lang?: string;
+  author?: string;
+  workId?: number;
+}
+export interface WorkCount {
+  workId: number;
+  title: string;
+  author: string | null;
+  lang: string;
+  count: number;
+}
+export interface WorkHit {
+  workId: number;
+  workTitle: string;
+  sectionId: number;
+  sectionTitle: string | null;
+  blockId: number;
+  kind: 'block' | 'footnote';
+  segs: Seg[];
+}
+export interface WorkSearchPage {
+  total: number;
+  works: WorkCount[];
+  hits: WorkHit[];
+  more: boolean;
+  ms: number;
+}
+export interface WorkFacet {
+  id: number;
+  title: string;
+  author: string | null;
+  lang: string;
+}
+export interface StrongHit {
+  testament: Testament;
+  number: number;
+  lemma: string | null;
+  translit: string | null;
+  gloss: string | null;
+}
+export interface AllSearch {
+  bible: BibleSearchPage;
+  works: WorkSearchPage;
+  lexicon: StrongHit[];
+}
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () => invoke<VersionInfo[]>('list_versions'),
@@ -76,6 +162,16 @@ export const api = {
     invoke<VerseRow[]>('get_chapter', { version, book, chapter }),
   getStrong: (testament: Testament, number: number) => invoke<StrongEntry | null>('get_strong', { testament, number }),
   getSrcWords: (ids: number[]) => invoke<SrcWord[]>('get_src_words', { ids }),
+  searchBible: (version: string, query: SearchQueryDto, scope: SearchScope, offset: number, limit: number, withStats: boolean) =>
+    invoke<BibleSearchPage>('search_bible', { version, query, scope, offset, limit, withStats }),
+  searchStrong: (version: string, testament: Testament, number: number, scope: SearchScope, offset: number, limit: number, withStats: boolean) =>
+    invoke<BibleSearchPage>('search_strong', { version, testament, number, scope, offset, limit, withStats }),
+  searchStrongEntries: (text: string, limit: number) => invoke<StrongHit[]>('search_strong_entries', { text, limit }),
+  searchWorks: (query: SearchQueryDto, filter: WorkFilter, offset: number, limit: number) =>
+    invoke<WorkSearchPage>('search_works', { query, filter, offset, limit }),
+  searchWorkFacets: () => invoke<WorkFacet[]>('search_work_facets'),
+  searchAll: (version: string, query: SearchQueryDto, text: string, limit: number) =>
+    invoke<AllSearch>('search_all', { version, query, text, limit }),
 };
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */

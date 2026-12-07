@@ -41,3 +41,8 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
       : undefined,
   });
 }
+
+/** Öffnet das Werk-Panel bei einem Absatz (das Panel `work` wertet `workId` und `blockId` aus). */
+export function openWork(workId: number, blockId?: number): void {
+  openPanel('work', { workId, blockId }, { reuse: true });
+}

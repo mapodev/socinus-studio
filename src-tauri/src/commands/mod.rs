@@ -2,6 +2,7 @@
 //! Regel: kein Befehl nimmt SQL entgegen, keiner gibt eine ganze Datenbank oder ein ganzes Werk heraus.
 
 pub mod bible;
+pub mod search;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -11,5 +12,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         bible::get_chapter,
         bible::get_strong,
         bible::get_src_words,
+        search::search_bible,
+        search::search_strong,
+        search::search_strong_entries,
+        search::search_works,
+        search::search_work_facets,
+        search::search_all,
     ]
 }
