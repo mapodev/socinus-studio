@@ -1,0 +1,490 @@
+//! Bibliothek der sozinianischen Werke (PLAN §5.6): Katalog, Inhaltsverzeichnis, Zitatindex und
+//! **ein Abschnitt je Aufruf**.
+//!
+//! Inhaltsschutz (PLAN §4.3, §9): Werktext verlässt Rust nur abschnittsweise. `get_work_section`
+//! liefert genau eine `section` samt ihren Blöcken, Fußnoten und den dort benutzten Glossarbegriffen
+//! und fragt vorher die Lesebremse (`guard::check_read`). Katalog, Inhaltsverzeichnis und Zitatindex
+//! enthalten nur Titel und Stellenangaben, keinen Fließtext.
+//!
+//! Zeichenbereiche (`marks`, `ref.char_start/end`) zählen in UTF-16 wie JavaScript.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::content::{ContentError, ContentStore, Db, Result};
+use crate::guard::{self, ReadKind};
+use crate::AppState;
+
+/// Bibelstellen im Werktext erscheinen erst ab dieser Konfidenz (wie in der App).
+pub const REF_MIN_CONFIDENCE: f64 = 0.9;
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkInfo {
+    pub id: i64,
+    pub slug: String,
+    pub lang: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub year_orig: Option<i64>,
+    pub edition: Option<String>,
+    pub status: String,
+}
+
+const WORK_COLUMNS: &str = "id, slug, lang, title, author, year_orig, edition, status";
+
+fn work_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkInfo> {
+    Ok(WorkInfo {
+        id: r.get(0)?,
+        slug: r.get(1)?,
+        lang: r.get(2)?,
+        title: r.get(3)?,
+        author: r.get(4)?,
+        year_orig: r.get(5)?,
+        edition: r.get(6)?,
+        status: r.get(7)?,
+    })
+}
+
+pub fn find_work(c: &Connection, work_id: i64) -> Result<WorkInfo> {
+    c.query_row(&format!("SELECT {WORK_COLUMNS} FROM work WHERE id = ?1"), [work_id], work_row)
+        .optional()?
+        .ok_or_else(|| ContentError::Other(format!("Werk {work_id} unbekannt")))
+}
+
+/// Katalog: alle Werke (nur Titelangaben).
+pub fn list_works_in(store: &ContentStore) -> Result<Vec<WorkInfo>> {
+    store.with(Db::Library, |c| {
+        let mut stmt = c.prepare(&format!("SELECT {WORK_COLUMNS} FROM work ORDER BY author, title, lang"))?;
+        let rows = stmt.query_map([], work_row)?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })
+}
+
+#[tauri::command]
+pub fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkInfo>> {
+    list_works_in(&*state.store()?)
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TocEntry {
+    pub id: i64,
+    pub parent_id: Option<i64>,
+    pub ordinal: i64,
+    pub level: i64,
+    pub title: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkToc {
+    pub work: WorkInfo,
+    pub sections: Vec<TocEntry>,
+}
+
+fn toc_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TocEntry> {
+    Ok(TocEntry {
+        id: r.get(0)?,
+        parent_id: r.get(1)?,
+        ordinal: r.get(2)?,
+        level: r.get(3)?,
+        title: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+    })
+}
+
+/// Inhaltsverzeichnis eines Werks (nur Überschriften).
+pub fn work_toc_in(store: &ContentStore, work_id: i64) -> Result<WorkToc> {
+    store.with(Db::Library, |c| {
+        let work = find_work(c, work_id)?;
+        let mut stmt =
+            c.prepare_cached("SELECT id, parent_id, ordinal, level, title FROM section WHERE work_id = ?1 ORDER BY ordinal")?;
+        let sections = stmt.query_map([work_id], toc_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(WorkToc { work, sections })
+    })
+}
+
+#[tauri::command]
+pub fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc> {
+    work_toc_in(&*state.store()?, work_id)
+}
+
+/// Inline-Marke eines Texts (kursiv, fett, kapitaelchen, fussnote, glossar, link, he, el, …).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Mark {
+    pub kind: String,
+    pub start: i64,
+    pub end: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ContentJson {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    marks: Vec<Mark>,
+    #[serde(default)]
+    level: Option<i64>,
+}
+
+fn parse_content(json: &str) -> ContentJson {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+/// Bibelstelle im Text (UTF-16-Bereich) mit Kanon-Bereich.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RefSpan {
+    pub start: i64,
+    pub end: i64,
+    pub canon_from: i64,
+    pub canon_to: i64,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkBlock {
+    pub id: i64,
+    pub section_id: i64,
+    pub ordinal: i64,
+    /// Blocktyp: p, h, quote, verse, list, argumentum, randnote, sprecher, image, table, hr.
+    pub kind: String,
+    pub text: String,
+    pub marks: Vec<Mark>,
+    pub level: Option<i64>,
+    pub refs: Vec<RefSpan>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkFootnote {
+    pub id: i64,
+    pub block_id: i64,
+    /// Die n-te Fußnotenmarke des Blocks gehört zur Fußnote mit `ordinal` n (ab 0).
+    pub ordinal: i64,
+    pub text: String,
+    pub marks: Vec<Mark>,
+    pub refs: Vec<RefSpan>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GlossaryEntry {
+    pub key: String,
+    pub name: String,
+    pub text: String,
+    pub marks: Vec<Mark>,
+}
+
+/// Genau ein Abschnitt eines Werks mit seinem Apparat.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkSection {
+    pub work_id: i64,
+    pub section: TocEntry,
+    pub prev_id: Option<i64>,
+    pub next_id: Option<i64>,
+    pub blocks: Vec<WorkBlock>,
+    pub footnotes: Vec<WorkFootnote>,
+    pub glossary: Vec<GlossaryEntry>,
+}
+
+fn refs_for_hosts(c: &Connection, host_kind: &str, ids: &[i64]) -> Result<HashMap<i64, Vec<RefSpan>>> {
+    let mut out: HashMap<i64, Vec<RefSpan>> = HashMap::new();
+    let (Some(&lo), Some(&hi)) = (ids.iter().min(), ids.iter().max()) else {
+        return Ok(out);
+    };
+    let wanted: HashSet<i64> = ids.iter().copied().collect();
+    let mut stmt = c.prepare_cached(
+        "SELECT host_id, char_start, char_end, canon_from, canon_to FROM ref
+          WHERE host_kind = ?1 AND host_id BETWEEN ?2 AND ?3 AND confidence >= ?4
+          ORDER BY host_id, char_start",
+    )?;
+    let rows = stmt.query_map(params![host_kind, lo, hi, REF_MIN_CONFIDENCE], |r| {
+        Ok((r.get::<_, i64>(0)?, RefSpan { start: r.get(1)?, end: r.get(2)?, canon_from: r.get(3)?, canon_to: r.get(4)? }))
+    })?;
+    for row in rows {
+        let (host, span) = row?;
+        if wanted.contains(&host) {
+            out.entry(host).or_default().push(span);
+        }
+    }
+    Ok(out)
+}
+
+/// Welcher Abschnitt wird gezeigt: der des Blocks, sonst der angegebene, sonst der erste.
+fn resolve_section(c: &Connection, work_id: i64, section_id: Option<i64>, block_id: Option<i64>) -> Result<i64> {
+    if let Some(b) = block_id {
+        let found: Option<i64> = c
+            .query_row(
+                "SELECT s.id FROM block b JOIN section s ON s.id = b.section_id WHERE b.id = ?1 AND s.work_id = ?2",
+                [b, work_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+    }
+    if let Some(s) = section_id {
+        let found: Option<i64> =
+            c.query_row("SELECT id FROM section WHERE id = ?1 AND work_id = ?2", [s, work_id], |r| r.get(0)).optional()?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+    }
+    c.query_row("SELECT id FROM section WHERE work_id = ?1 ORDER BY ordinal LIMIT 1", [work_id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| ContentError::Other(format!("Werk {work_id} hat keine Abschnitte")))
+}
+
+/// Liefert genau einen Abschnitt (Blöcke, Fußnoten, Glossar) nach Prüfung der Lesebremse.
+pub fn work_section_in(store: &ContentStore, work_id: i64, section_id: Option<i64>, block_id: Option<i64>) -> Result<WorkSection> {
+    store.with(Db::Library, |c| {
+        let sid = resolve_section(c, work_id, section_id, block_id)?;
+        let section = c.query_row("SELECT id, parent_id, ordinal, level, title FROM section WHERE id = ?1", [sid], toc_row)?;
+        guard::check_read(ReadKind::WorkSection, 1)?;
+
+        let neighbour = |sql: &str| -> Result<Option<i64>> {
+            Ok(c.query_row(sql, params![work_id, section.ordinal], |r| r.get(0)).optional()?)
+        };
+        let prev_id = neighbour("SELECT id FROM section WHERE work_id = ?1 AND ordinal < ?2 ORDER BY ordinal DESC LIMIT 1")?;
+        let next_id = neighbour("SELECT id FROM section WHERE work_id = ?1 AND ordinal > ?2 ORDER BY ordinal LIMIT 1")?;
+
+        let mut stmt = c.prepare_cached("SELECT id, ordinal, type, json FROM block WHERE section_id = ?1 ORDER BY ordinal")?;
+        let raw = stmt
+            .query_map([sid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let block_ids: Vec<i64> = raw.iter().map(|b| b.0).collect();
+        let mut block_refs = refs_for_hosts(c, "block", &block_ids)?;
+        let mut glossary_keys: Vec<String> = Vec::new();
+        let mut note_key = |marks: &[Mark]| {
+            for m in marks {
+                if m.kind == "glossar" {
+                    if let Some(k) = &m.key {
+                        if !glossary_keys.contains(k) {
+                            glossary_keys.push(k.clone());
+                        }
+                    }
+                }
+            }
+        };
+        let mut blocks = Vec::with_capacity(raw.len());
+        for (id, ordinal, kind, json) in raw {
+            let content = parse_content(&json);
+            note_key(&content.marks);
+            blocks.push(WorkBlock {
+                id,
+                section_id: sid,
+                ordinal,
+                kind,
+                text: content.text,
+                marks: content.marks,
+                level: content.level,
+                refs: block_refs.remove(&id).unwrap_or_default(),
+            });
+        }
+
+        let mut stmt = c.prepare_cached(
+            "SELECT f.id, f.block_id, f.ordinal, f.json FROM footnote f JOIN block b ON b.id = f.block_id
+              WHERE b.section_id = ?1 ORDER BY b.ordinal, f.ordinal",
+        )?;
+        let raw_notes = stmt
+            .query_map([sid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let note_ids: Vec<i64> = raw_notes.iter().map(|n| n.0).collect();
+        let mut note_refs = refs_for_hosts(c, "footnote", &note_ids)?;
+        let mut footnotes = Vec::with_capacity(raw_notes.len());
+        for (id, block_id, ordinal, json) in raw_notes {
+            let content = parse_content(&json);
+            note_key(&content.marks);
+            footnotes.push(WorkFootnote {
+                id,
+                block_id,
+                ordinal,
+                text: content.text,
+                marks: content.marks,
+                refs: note_refs.remove(&id).unwrap_or_default(),
+            });
+        }
+
+        let mut glossary = Vec::new();
+        let mut stmt = c.prepare_cached("SELECT name, description_json FROM glossary WHERE work_id = ?1 AND key = ?2")?;
+        for key in glossary_keys {
+            if let Some((name, json)) =
+                stmt.query_row(params![work_id, key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional()?
+            {
+                let content = parse_content(&json);
+                glossary.push(GlossaryEntry { key, name, text: content.text, marks: content.marks });
+            }
+        }
+        if !footnotes.is_empty() || !glossary.is_empty() {
+            guard::check_read(ReadKind::Apparatus, 1)?;
+        }
+
+        Ok(WorkSection { work_id, section, prev_id, next_id, blocks, footnotes, glossary })
+    })
+}
+
+#[tauri::command]
+pub fn get_work_section(
+    state: State<'_, AppState>,
+    work_id: i64,
+    section_id: Option<i64>,
+    block_id: Option<i64>,
+) -> Result<WorkSection> {
+    work_section_in(&*state.store()?, work_id, section_id, block_id)
+}
+
+/// Fundstelle einer Bibelstelle im Werk (nur Kennungen, kein Text).
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RefLocation {
+    pub section_id: i64,
+    pub block_id: i64,
+}
+
+/// Eintrag des Zitatindex: eine Stellenangabe mit allen Fundstellen in Dokumentreihenfolge.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkRefEntry {
+    pub canon_from: i64,
+    pub canon_to: i64,
+    pub locations: Vec<RefLocation>,
+}
+
+/// Zitatindex eines Werks: welche Bibelstellen es behandelt, kanonisch sortiert.
+pub fn work_ref_index_in(store: &ContentStore, work_id: i64) -> Result<Vec<WorkRefEntry>> {
+    store.with(Db::Library, |c| {
+        find_work(c, work_id)?;
+        let mut stmt = c.prepare_cached(
+            "SELECT r.canon_from, r.canon_to, s.id, b.id
+               FROM ref r
+               LEFT JOIN footnote f ON r.host_kind = 'footnote' AND f.id = r.host_id
+               JOIN block b ON b.id = CASE r.host_kind WHEN 'footnote' THEN f.block_id ELSE r.host_id END
+               JOIN section s ON s.id = b.section_id
+              WHERE r.work_id = ?1 AND r.confidence >= ?2
+              ORDER BY s.ordinal, b.ordinal, r.char_start",
+        )?;
+        let mut grouped: BTreeMap<(i64, i64), Vec<RefLocation>> = BTreeMap::new();
+        let rows = stmt.query_map(params![work_id, REF_MIN_CONFIDENCE], |r| {
+            Ok(((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?), RefLocation { section_id: r.get(2)?, block_id: r.get(3)? }))
+        })?;
+        for row in rows {
+            let (key, loc) = row?;
+            grouped.entry(key).or_default().push(loc);
+        }
+        Ok(grouped
+            .into_iter()
+            .map(|((canon_from, canon_to), locations)| WorkRefEntry { canon_from, canon_to, locations })
+            .collect())
+    })
+}
+
+#[tauri::command]
+pub fn get_work_ref_index(state: State<'_, AppState>, work_id: i64) -> Result<Vec<WorkRefEntry>> {
+    work_ref_index_in(&*state.store()?, work_id)
+}
+
+#[cfg(all(test, has_material))]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn store() -> Option<ContentStore> {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
+        dir.join("library.szdb").exists().then(|| ContentStore::open(&dir).expect("Paket öffnen"))
+    }
+
+    #[test]
+    fn catalog_lists_all_works_in_eight_languages() {
+        let Some(store) = store() else { return };
+        let works = list_works_in(&store).unwrap();
+        assert!(works.len() > 200, "{}", works.len());
+        let langs: HashSet<&str> = works.iter().map(|w| w.lang.as_str()).collect();
+        assert_eq!(langs.len(), 8, "{langs:?}");
+    }
+
+    #[test]
+    fn section_call_returns_exactly_one_section() {
+        let Some(store) = store() else { return };
+        let works = list_works_in(&store).unwrap();
+        let work = works.iter().find(|w| w.slug == "1-johannes-kommentar" && w.lang == "de").unwrap();
+        let toc = work_toc_in(&store, work.id).unwrap();
+        assert!(toc.sections.len() > 50);
+        let mut seen = 0;
+        let mut next = Some(toc.sections[0].id);
+        while let Some(id) = next {
+            let sec = work_section_in(&store, work.id, Some(id), None).unwrap();
+            assert_eq!(sec.section.id, id);
+            assert!(sec.blocks.iter().all(|b| b.section_id == id), "nur Blöcke dieses Abschnitts");
+            let ids: HashSet<i64> = sec.blocks.iter().map(|b| b.id).collect();
+            assert!(sec.footnotes.iter().all(|f| ids.contains(&f.block_id)), "nur Fußnoten dieses Abschnitts");
+            assert_eq!(sec.blocks.first().map(|b| b.kind.as_str()), Some("h"));
+            seen += 1;
+            next = if seen < 12 { sec.next_id } else { None };
+        }
+        assert_eq!(seen, 12);
+    }
+
+    #[test]
+    fn block_id_opens_its_section_and_refs_are_linked() {
+        let Some(store) = store() else { return };
+        let block: (i64, i64, i64) = store
+            .with(Db::Library, |c| {
+                Ok(c.query_row(
+                    "SELECT r.work_id, b.section_id, b.id FROM ref r JOIN block b ON b.id = r.host_id
+                      WHERE r.host_kind = 'block' AND r.canon_from = 43001001 ORDER BY r.id LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?)
+            })
+            .unwrap();
+        let sec = work_section_in(&store, block.0, None, Some(block.2)).unwrap();
+        assert_eq!(sec.section.id, block.1);
+        let b = sec.blocks.iter().find(|b| b.id == block.2).unwrap();
+        assert!(b.refs.iter().any(|r| r.canon_from == 43001001));
+        // Fremder Block aus einem anderen Werk öffnet nicht dessen Abschnitt.
+        let other = work_section_in(&store, block.0 + 1, None, Some(block.2)).unwrap();
+        assert_ne!(other.section.id, block.1);
+    }
+
+    #[test]
+    fn glossary_and_footnotes_come_with_their_section() {
+        let Some(store) = store() else { return };
+        let (work_id, section_id): (i64, i64) = store
+            .with(Db::Library, |c| {
+                Ok(c.query_row(
+                    "SELECT s.work_id, s.id FROM block b JOIN section s ON s.id = b.section_id
+                      WHERE b.json LIKE '%\"kind\":\"glossar\"%' AND EXISTS (SELECT 1 FROM footnote f WHERE f.block_id = b.id)
+                      LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .unwrap();
+        let sec = work_section_in(&store, work_id, Some(section_id), None).unwrap();
+        assert!(!sec.footnotes.is_empty());
+        assert!(!sec.glossary.is_empty());
+        assert!(sec.glossary.iter().all(|g| !g.text.is_empty()));
+    }
+
+    #[test]
+    fn ref_index_lists_john_in_the_john_commentary() {
+        let Some(store) = store() else { return };
+        let works = list_works_in(&store).unwrap();
+        let work = works.iter().find(|w| w.slug == "1-johannes-kommentar" && w.lang == "de").unwrap();
+        let index = work_ref_index_in(&store, work.id).unwrap();
+        assert!(index.len() > 100);
+        assert!(index.iter().any(|e| e.canon_from / 1_000_000 == 62 && e.locations.len() > 1));
+        assert!(index.windows(2).all(|w| (w[0].canon_from, w[0].canon_to) < (w[1].canon_from, w[1].canon_to)));
+    }
+}
