@@ -392,9 +392,20 @@ export type ExportSource =
   | { type: 'bible'; version: string; canon_ids: number[] }
   | { type: 'work'; work_id: number; blocks: [number, [number, number] | null][] };
 
+/** Mirrors `guard::FrameCitation`: the source line of one granted chapter or section. */
+export type FrameCitation =
+  | { type: 'rnt'; version: string; chapter: number; canonIds: number[]; citation: string }
+  | { type: 'work'; workId: number; sectionId: number; blockIds: number[]; citation: string };
+
+/** Mirrors `guard::ExportGrant`. */
 export interface ExportGrant {
   sources: ExportSource[];
   truncated: boolean;
+  citationRequired: boolean;
+  /** All sources joined with "; ". */
+  citation: string | null;
+  /** One source line per granted protected frame (to print next to each quote). */
+  citations: FrameCitation[];
 }
 
 

@@ -81,7 +81,7 @@ Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werde
 ### 4.3 Schutzschichten
 
 1. **Kein SQL aus der Oberfläche** — nur benannte Befehle (§3).
-2. **Ausgaberegel in Rust** (wie `exportPolicy.ts` der App): Teilen/Kopieren mehrerer Verse bzw. Zitate aus *einem* Kapitel/Abschnitt erlaubt; für RNT und Werke Zeichen-/Versgrenze je Aktion und **Mengenbremse** je Zeitfenster. Freie Bibeltexte (Luther 1912, KJV, BSB, ELB, PLBG) ohne Grenze.
+2. **Ausgaberegel in Rust** (Regel v2, `docs/adr/0001-export-rule-v2.md`): je Aktion Verse bzw. Zitate aus bis zu **40** Kapiteln/Abschnitten; je RNT-Kapitel ≤ 12 Verse/1.500 Zeichen, je Werkabschnitt ≤ 1.200 Zeichen, insgesamt ≤ 30.000 geschützte Zeichen und ≤ 25 % eines Werks bzw. RNT-Buchs; jede Stelle mit eigener Quellenangabe. **Mengenbremse** 300 Einheiten (à 600 Zeichen) je Stunde, 1.000 je Tag. Freie Bibeltexte (Luther 1912, KJV, BSB, ELB, PLBG) ohne Grenze.
 3. **Kein freies Markieren** geschützter Werktexte über das System; Kopieren geht über die eigene Auswahl. `copy`-Ereignis, Kontextmenü und Systemdruck (⌘P) abgefangen.
 4. **Release-Build:** Entwicklerwerkzeuge der WebView aus, strenge CSP (kein `eval`, keine fremden Skripte), Netz nur zu einer Freigabeliste (Updates, Livestream, Hörbuch-Shop).
 5. **Integrität:** Hash der Inhaltsdateien im Binary; Start bricht bei veränderten Paketen ab. Code-Signatur (Developer ID / Authenticode / GPG).
@@ -272,6 +272,7 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 | Werkzitate in Notizen/Predigten als Klartext in `user.db` umgehen die Mengenbremse | Werkzitate nur als **Verweis** (Werk, Block, Zeichenbereich) speichern und beim Anzeigen/Exportieren über die Ausgaberegel auflösen |
 | Mengenbremse lässt sich zurücksetzen | Zähler per HMAC gesichert, Ablage zusätzlich im Schlüsselbund/Anmeldeverwaltung, monotone Uhr |
 | Ausgaberegel erst in P4 | **`guard`-Schnittstelle als einziger Exportweg ab P1**, vor PDF/Folien/Karten |
+| Ein Kapitel/Abschnitt je Aktion: Bibelarbeiten, Predigten, Notizen und Folien druckten nur ein Zitat, der Rest blieb Verweis (Entscheidung Marcin 2026-12-07: „viele Zitate“) | **Ausgaberegel v2** (ADR 0001): bis zu 40 Kapitel/Abschnitte je Aktion mit den bisherigen Grenzen je Rahmen, ≤ 30.000 Zeichen und ≤ 25 % eines Werks je Aktion, Quellenangabe je Zitat; Mengenbremse 300/Stunde und 1.000/Tag — ganze Werke bleiben ausgeschlossen |
 | Stellen-Index (`ref`) nur DE und EN; keine Abschnittsentsprechung zwischen Sprachen | „Werke zur Stelle“ 1.0.0 für DE/EN; übrige Sprachen und **zweisprachig parallel** ab 1.1 nach neuer Pipeline-Tabelle `block_align` (Aufgabe in socinus-bible) |
 | Katechismusfragen nicht ausgezeichnet | Pipeline-Aufgabe: Fragen/Antworten im TeX auszeichnen (`block.role`, `qa_no`); bis dahin Katechismus über den Stellen-Index wie andere Werke |
 | Übersetzungen je Ausgabe liegen schon vor (`strong.stats_json`, `library.strong_rendering`) | Wortstudium nutzt sie direkt; Zuordnungsstufe (sicher/Kandidat) anzeigen und filterbar |

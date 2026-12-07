@@ -27,6 +27,7 @@ pub struct Window {
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
+const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// Read throttle limits per kind (well above human reading speed).
 pub fn read_windows(kind: ReadKind) -> [Window; 2] {
@@ -38,8 +39,16 @@ pub fn read_windows(kind: ReadKind) -> [Window; 2] {
     }
 }
 
-/// Export rate limit: at most 40 units (600 characters each) per hour, as in the app.
-pub const EXPORT_WINDOWS: [Window; 1] = [Window { span: HOUR, limit: 40 }];
+/// Export rate limit (export rule v2, `docs/adr/0001-export-rule-v2.md`): units of 600 protected
+/// characters, at most 300 per hour (180,000 characters: a full 30,000-character document six
+/// times, a typical 40-quote document eleven times) and 1,000 per day (600,000 characters, about
+/// what rule v1 allowed in 24 full hours), so exporting a large work piece by piece takes days.
+pub const EXPORT_WINDOWS: [Window; 2] = [Window { span: HOUR, limit: 300 }, Window { span: DAY, limit: 1000 }];
+
+/// Export limit per hour of state files version 1 (export rule v1), to recognise their penalty state.
+const V1_EXPORT_CAP: u32 = 40;
+/// Current version of the state file payload.
+const PAYLOAD_VERSION: u32 = 2;
 
 /// Counter of one kind: stamps with amounts, ascending.
 #[derive(Debug, Clone)]
@@ -225,7 +234,7 @@ impl Store {
     /// Writes the counters (atomically via a temporary file).
     pub fn save(&self, counters: &Counters, now: Instant, wall: SystemTime) -> std::io::Result<()> {
         let now_ms = unix_ms(wall);
-        let mut payload = Payload { v: 1, buckets: BTreeMap::new() };
+        let mut payload = Payload { v: PAYLOAD_VERSION, buckets: BTreeMap::new() };
         for (key, bucket) in counters.buckets() {
             let stamps: Vec<(u64, u32)> = bucket
                 .stamps
@@ -275,6 +284,16 @@ impl Store {
             counters.saturate(now);
             return LoadOutcome::Tampered;
         };
+        // Version 1 (export rule v1) used the same units (600 characters), so its stamps count
+        // unchanged under the new windows. Only its penalty state (every counter one stamp at its
+        // cap, the export counter at the old 40 per hour) keeps its meaning: export blocked until
+        // the old hour has passed.
+        let mut payload = payload;
+        if payload.v < PAYLOAD_VERSION {
+            if let Some(ms) = v1_penalty_stamp(&payload) {
+                payload.buckets.insert(EXPORT_KEY.to_string(), vec![(ms, EXPORT_WINDOWS[0].limit)]);
+            }
+        }
         let now_ms = unix_ms(wall);
         for (key, stamps) in payload.buckets {
             let Some(bucket) = counters.bucket_mut(&key) else { continue };
@@ -292,6 +311,21 @@ impl Store {
         }
         LoadOutcome::Restored
     }
+}
+
+/// Time of the strictest state in a version-1 payload (written after tampering): every counter has
+/// exactly one stamp at its cap, all at the same time. Normal use never produces this.
+fn v1_penalty_stamp(payload: &Payload) -> Option<u64> {
+    let caps = Counters::default();
+    let mut at: Option<u64> = None;
+    for (key, bucket) in caps.buckets() {
+        let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1) };
+        match payload.buckets.get(key).map(Vec::as_slice) {
+            Some(&[(ms, units)]) if units == cap && at.is_none_or(|t| t == ms) => at = Some(ms),
+            _ => return None,
+        }
+    }
+    at
 }
 
 /// Key of the state file: derived from the content key material (like a file key); without
@@ -356,12 +390,51 @@ mod tests {
     fn export_window_counts_units() {
         let mut b = Bucket::new(&EXPORT_WINDOWS);
         let t0 = Instant::now();
-        b.record(t0, 38);
+        b.record(t0, 298);
         assert!(b.check(t0, 2).is_ok());
         assert!(b.check(t0, 3).is_err());
         // More than the limit in one action counts as the full limit, not a permanent block.
         let mut fresh = Bucket::new(&EXPORT_WINDOWS);
-        assert!(fresh.check(t0, 500).is_ok());
+        assert!(fresh.check(t0, 5000).is_ok());
+    }
+
+    #[test]
+    fn normal_documents_export_several_times_an_hour() {
+        // A document with 40 quotes of ~400 characters: 16,000 characters = 27 units.
+        let mut b = Bucket::new(&EXPORT_WINDOWS);
+        let t0 = Instant::now();
+        for i in 0..11 {
+            let t = t0 + Duration::from_secs(i * 5 * 60);
+            assert!(b.check(t, 27).is_ok(), "export {i}");
+            b.record(t, 27);
+        }
+        // Eleven fit into the hour (297 units); the twelfth waits until the first leaves the window.
+        let wait = b.check(t0 + Duration::from_secs(55 * 60), 27).unwrap_err();
+        assert!(wait <= Duration::from_secs(5 * 60) && wait >= Duration::from_secs(4 * 60), "{wait:?}");
+    }
+
+    #[test]
+    fn day_window_stops_bulk_export() {
+        // Maximal actions (30,000 characters = 50 units) as often as allowed, for a whole day.
+        let mut b = Bucket::new(&EXPORT_WINDOWS);
+        let t0 = Instant::now();
+        let mut first_day = 0u32;
+        let mut t = t0;
+        while t < t0 + DAY {
+            if b.check(t, 50).is_ok() {
+                b.record(t, 50);
+                first_day += 50;
+            }
+            t += MINUTE;
+        }
+        assert_eq!(first_day, 1000, "600,000 characters per day at most");
+        // Six full actions per hour, then the hour window; after 20 actions the day window.
+        let mut c = Bucket::new(&EXPORT_WINDOWS);
+        for i in 0..6 {
+            c.record(t0 + Duration::from_secs(i), 50);
+        }
+        assert!(c.check(t0 + Duration::from_secs(10), 50).is_err());
+        assert!(c.check(t0 + HOUR + Duration::from_secs(10), 50).is_ok());
     }
 
     #[test]
@@ -371,16 +444,21 @@ mod tests {
         let now = Instant::now();
         let wall = SystemTime::now();
         let mut c = Counters::default();
-        c.export.record(now, 40);
+        c.export.record(now, 300);
         store.save(&c, now, wall).unwrap();
 
         let mut c2 = Counters::default();
         assert_eq!(store.load(&mut c2, now, wall), LoadOutcome::Restored);
         assert!(c2.export.check(now, 1).is_err());
-        // One hour later (wall clock) everything has expired.
+        // One hour later (wall clock) the hour window is free again; the day still counts 300.
         let mut c3 = Counters::default();
         store.load(&mut c3, now, wall + HOUR + Duration::from_secs(1));
-        assert!(c3.export.check(now, 1).is_ok());
+        assert!(c3.export.check(now, 300).is_ok());
+        assert!(c3.export.check(now, 701).is_err(), "300 + 701 exceeds the day");
+        // A day later everything has expired.
+        let mut c4 = Counters::default();
+        store.load(&mut c4, now, wall + DAY + Duration::from_secs(1));
+        assert!(c4.export.stamps.is_empty());
     }
 
     #[test]
@@ -390,11 +468,61 @@ mod tests {
         let now = Instant::now();
         let wall = SystemTime::now();
         let mut c = Counters::default();
-        c.export.record(now, 40);
+        c.export.record(now, 300);
         store.save(&c, now, wall).unwrap();
         let mut c2 = Counters::default();
         store.load(&mut c2, now, wall - Duration::from_secs(5 * 3600));
         assert!(c2.export.check(now, 1).is_err());
+    }
+
+    /// Writes a payload as an older app version would have, with a valid MAC.
+    fn write_payload(store: &Store, payload: &str) {
+        let env = Envelope { build: store.build.clone(), mac: store.mac(payload), payload: payload.to_string() };
+        std::fs::write(&store.path, serde_json::to_string(&env).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn version_1_state_is_migrated() {
+        let dir = tmpdir("v1");
+        let store = Store::new(state_path(&dir), [3; 32], "b1");
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let ten_min_ago = unix_ms(wall) - 10 * 60 * 1000;
+        // Under rule v1 the hour was full (40 units); the same units count under the new windows.
+        write_payload(&store, &format!(r#"{{"v":1,"buckets":{{"export":[[{ten_min_ago},40]],"excerpt":[[{ten_min_ago},3]]}}}}"#));
+        let mut c = Counters::default();
+        assert_eq!(store.load(&mut c, now, wall), LoadOutcome::Restored);
+        assert!(c.export.check(now, 260).is_ok());
+        assert!(c.export.check(now, 261).is_err());
+        assert!(c.read_bucket(ReadKind::Excerpt).check(now, 5997).is_ok());
+        assert!(c.read_bucket(ReadKind::Excerpt).check(now, 5998).is_err());
+
+        // Saving writes version 2.
+        store.save(&c, now, wall).unwrap();
+        let env: Envelope = serde_json::from_str(&std::fs::read_to_string(&store.path).unwrap()).unwrap();
+        assert!(env.payload.starts_with(r#"{"v":2,"#), "{}", env.payload);
+    }
+
+    #[test]
+    fn version_1_penalty_state_keeps_its_hour() {
+        let dir = tmpdir("v1-penalty");
+        let store = Store::new(state_path(&dir), [3; 32], "b1");
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let t = unix_ms(wall) - 10 * 60 * 1000;
+        write_payload(
+            &store,
+            &format!(
+                r#"{{"v":1,"buckets":{{"apparatus":[[{t},1800]],"excerpt":[[{t},6000]],"export":[[{t},40]],"rntChapter":[[{t},600]],"workSection":[[{t},600]]}}}}"#
+            ),
+        );
+        let mut c = Counters::default();
+        assert_eq!(store.load(&mut c, now, wall), LoadOutcome::Restored);
+        let wait = c.export.check(now, 1).unwrap_err();
+        assert!(wait <= Duration::from_secs(50 * 60) && wait >= Duration::from_secs(49 * 60), "{wait:?}");
+        assert!(c.read_bucket(ReadKind::WorkSection).check(now, 1).is_err());
+        // Not a day-long penalty: after the old hour exporting works again.
+        assert!(c.export.check(now + Duration::from_secs(51 * 60), 50).is_ok());
     }
 
     #[test]
@@ -418,6 +546,9 @@ mod tests {
         assert!(c2.read_bucket(ReadKind::WorkSection).check(now, 1).is_err());
         assert!(c2.read_bucket(ReadKind::Excerpt).check(now + Duration::from_secs(120), 1).is_err());
         assert!(c2.read_bucket(ReadKind::Excerpt).check(now + HOUR + Duration::from_secs(1), 1).is_ok());
+        // Export stays blocked for the longest window (a day).
+        assert!(c2.export.check(now + HOUR + Duration::from_secs(1), 1).is_err());
+        assert!(c2.export.check(now + DAY + Duration::from_secs(1), 1).is_ok());
 
         // Unreadable garbage likewise.
         std::fs::write(&store.path, "garbage").unwrap();

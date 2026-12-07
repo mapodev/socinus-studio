@@ -736,22 +736,27 @@ export function exportSources(slides: readonly Slide[]): ExportSource[] {
 
 /**
  * Keeps the slides the guard granted; unprotected slides always stay. A comparison loses the
- * protected columns that were not granted and is dropped only if no column is left.
+ * protected columns that were not granted and is dropped only if no column is left. A granted quote
+ * without any source line gets the guard's citation of its section, so every quote stays cited.
  */
 export function applyGrant(slides: readonly Slide[], grant: ExportGrant): Slide[] {
   const verses = new Map<string, Set<number>>();
   const blocks = new Set<string>();
+  const cites = new Map<string, string>();
   for (const src of grant.sources) {
-    if (src.type === 'bible') verses.set(src.version, new Set(src.canon_ids));
+    if (src.type === 'bible') verses.set(src.version, new Set([...(verses.get(src.version) ?? []), ...src.canon_ids]));
     else for (const [block] of src.blocks) blocks.add(`${src.work_id}:${block}`);
   }
+  for (const c of grant.citations) if (c.type === 'work') for (const b of c.blockIds) cites.set(`${c.workId}:${b}`, c.citation);
   const granted = (src: VerseSource) => src.canonIds.every((id) => verses.get(src.version)?.has(id));
   const out: Slide[] = [];
   for (const s of slides) {
     if (s.kind === 'verse' && s.protected) {
       if (granted(s.source)) out.push(s);
     } else if (s.kind === 'quote') {
-      if (blocks.has(`${s.quote.workId}:${s.quote.blockId}`)) out.push(s);
+      const key = `${s.quote.workId}:${s.quote.blockId}`;
+      const cite = cites.get(key);
+      if (blocks.has(key)) out.push(!s.author.trim() && !s.work.trim() && cite ? { ...s, work: cite } : s);
     } else if (s.kind === 'compare') {
       const columns = s.columns.filter((c) => !c.protected || granted(c.source));
       if (columns.length > 0) out.push(columns.length === s.columns.length ? s : { ...s, columns });

@@ -256,8 +256,42 @@ mod with_content {
             "James text in Luther 1912: {}",
             participant.chars().take(1500).collect::<String>()
         );
-        if src.catechism.len() + src.quotes.len() > 1 {
-            assert!(participant.contains("Nur als Verweis"), "the guard grants one frame; the rest stays a reference");
+        // Export rule v2: every catechism question and Socinian quote is printed, none as reference.
+        assert!(!participant.contains("Nur als Verweis"), "{}", participant.chars().take(3000).collect::<String>());
+    }
+
+    /// Text without whitespace (Typst splits runs at line breaks).
+    fn squeeze(s: &str) -> String {
+        s.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// Export rule v2 on the real package: a Bible study handout with Socinian quotes from at least
+    /// ten different works prints every quote verbatim with its own source line.
+    #[test]
+    fn study_handout_prints_many_socinian_quotes_verbatim() {
+        let Some(store) = store() else { return };
+        let quotes = crate::commands::user::content_tests::socinian_quotes(&store, 12);
+        assert!(quotes.len() >= 10, "only {} works", quotes.len());
+        let data = json!({
+            "title": "Joh 1 · Der Sohn und der Vater",
+            "passages": [{ "from": 43001001, "to": 43001014 }],
+            "versions": ["LUT1912"],
+            "study": {
+                "leader": false,
+                "sections": [{ "title": "Beobachten", "questions": [{ "text": "Was sagt Johannes über das Wort?", "answer": "" }] }],
+                "quotes": quotes.iter().map(|q| json!({ "anchor": q.anchor, "label": q.citation, "note": "" })).collect::<Vec<_>>()
+            }
+        });
+        let doc = render(&store, "bibelarbeit-viele-zitate", Template::Handout, data, json!({ "paper": "a4", "lang": "de" }));
+        let text = squeeze(&document_text(&doc));
+        assert!(!text.contains("NuralsVerweis"), "every quote granted");
+        for q in &quotes {
+            let crate::user::Anchor::Work { block_id, char_start, char_end, .. } = &q.anchor else { panic!("work anchor") };
+            let block = crate::guard::Lookup::block(store.as_ref(), q.work_id, *block_id).unwrap();
+            let quoted: String = block.text.chars().skip(*char_start as usize).take((char_end - char_start) as usize).collect();
+            let head: String = squeeze(&quoted).chars().take(40).collect();
+            assert!(text.contains(&head), "{}: quote missing: {head}", q.citation);
+            assert!(text.contains(&squeeze(&q.work_title)), "{}: source line missing", q.citation);
         }
     }
 
@@ -290,8 +324,8 @@ mod with_content {
         assert!(text.contains("#panic(\"x\")"));
         assert!(text.contains("Also hat Gott"));
         assert!(text.contains("Punkt eins") && text.contains("Erster Schritt"));
-        // RNT verse and work quote come from different frames: one of them stays a reference.
-        assert!(text.contains("Nur als Verweis"));
+        // RNT verse and work quote come from different frames: export rule v2 grants both.
+        assert!(!text.contains("Nur als Verweis"), "{}", text.chars().take(1500).collect::<String>());
     }
 
     #[test]

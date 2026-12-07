@@ -31,14 +31,17 @@ import {
 } from './deck';
 
 /** Most work quotes in one generated deck. */
-export const MAX_DECK_QUOTES = 3;
+export const MAX_DECK_QUOTES = 6;
 /** Longest work quote on one generated slide (characters). */
 export const QUOTE_WINDOW = 420;
-/** Guard limits (src-tauri/src/guard/policy.rs): characters of work quotes per export action. */
+/** Guard limits (src-tauri/src/guard/policy.rs, export rule v2): characters of work quotes per section and action. */
 export const GUARD_QUOTE_CHARS = 1200;
-/** Guard limits: verses and characters of the Racovian NT per export action. */
+/** Guard limits: verses and characters of the Racovian NT per chapter and action. */
 export const GUARD_RNT_VERSES = 12;
 export const GUARD_RNT_CHARS = 1500;
+/** Guard limits: distinct frames (RNT chapters, work sections) and protected characters per action. */
+export const GUARD_MAX_FRAMES = 40;
+export const GUARD_TOTAL_CHARS = 30_000;
 /** Most verse slides taken from a search result or a concordance. */
 export const MAX_LIST_VERSES = 20;
 /** Most cross references in notes per verse and on a cross-reference slide. */
@@ -161,26 +164,28 @@ export function fillVerseNotes(slides: Slide[], passages: readonly PassageInput[
 // -------------------------------------------------------------------------------------------------
 
 /**
- * Work quotes for one deck, as the export guard allows them in one action: all from the section of
- * the first candidate, at most `MAX_DECK_QUOTES`, each at most `QUOTE_WINDOW` characters and
- * together at most `GUARD_QUOTE_CHARS`.
+ * Work quotes for one deck, as the export guard allows them in one action: at most
+ * `MAX_DECK_QUOTES`, each at most `QUOTE_WINDOW` characters, per section together at most
+ * `GUARD_QUOTE_CHARS`, from at most `GUARD_MAX_FRAMES` sections and `GUARD_TOTAL_CHARS` in all.
  */
 export function planQuotes(candidates: readonly QuoteInput[], max = MAX_DECK_QUOTES): QuoteInput[] {
-  const first = candidates[0];
-  if (!first) return [];
   const out: QuoteInput[] = [];
-  let chars = 0;
+  const perSection = new Map<string, number>();
+  let total = 0;
   const seen = new Set<string>();
   for (const c of candidates) {
     if (out.length >= max) break;
-    if (c.workId !== first.workId || c.sectionId !== first.sectionId) continue;
     const key = `${c.blockId}:${c.start}`;
     if (seen.has(key)) continue;
+    const section = `${c.workId}:${c.sectionId}`;
+    const used = perSection.get(section);
+    if (used === undefined && perSection.size >= GUARD_MAX_FRAMES) continue;
     const end = Math.min(c.end, c.start + QUOTE_WINDOW);
     const len = Math.max(0, end - c.start);
-    if (len === 0 || chars + len > GUARD_QUOTE_CHARS) continue;
+    if (len === 0 || (used ?? 0) + len > GUARD_QUOTE_CHARS || total + len > GUARD_TOTAL_CHARS) continue;
     seen.add(key);
-    chars += len;
+    perSection.set(section, (used ?? 0) + len);
+    total += len;
     out.push({ ...c, end });
   }
   return out;
@@ -190,27 +195,32 @@ export function planQuotes(candidates: readonly QuoteInput[], max = MAX_DECK_QUO
 type Frame = string;
 
 /**
- * Removes what the export guard would drop in one action, mirroring `guard::policy::evaluate`:
- * all protected material must share one frame (the first one met), the Racovian NT at most
- * `GUARD_RNT_VERSES` verses / `GUARD_RNT_CHARS` characters, work quotes at most `GUARD_QUOTE_CHARS`.
- * Protected comparison columns beyond the limits are removed, the free columns stay.
- * `sectionOf` gives the section of a quote block (from the loader).
+ * Removes what the export guard would drop in one action, mirroring `guard::policy::evaluate`
+ * (export rule v2): protected material from at most `GUARD_MAX_FRAMES` frames (RNT chapters, work
+ * sections), per chapter at most `GUARD_RNT_VERSES` verses / `GUARD_RNT_CHARS` characters, per
+ * section at most `GUARD_QUOTE_CHARS` characters, at most `GUARD_TOTAL_CHARS` in all. (The guard's
+ * share cap per work needs the work's length and is left to the guard.) Protected comparison
+ * columns beyond the limits are removed, the free columns stay. `sectionOf` gives the section of a
+ * quote block (from the loader).
  */
 export function fitToGuard(slides: readonly Slide[], sectionOf: (workId: number, blockId: number) => number | undefined): Slide[] {
-  let frame: Frame | null = null;
-  let rntVerses = 0;
-  let rntChars = 0;
-  let workChars = 0;
+  const frames = new Map<Frame, { verses: number; chars: number }>();
+  let total = 0;
   const seenVerses = new Set<string>();
+  /** Takes `len` characters (and `verses` verses) into frame `f` if every limit allows it. */
+  const take = (f: Frame, len: number, verses: number, maxVerses: number, maxChars: number): boolean => {
+    const used = frames.get(f);
+    if (!used && frames.size >= GUARD_MAX_FRAMES) return false;
+    const u = used ?? { verses: 0, chars: 0 };
+    if (u.verses + verses > maxVerses || u.chars + len > maxChars || total + len > GUARD_TOTAL_CHARS) return false;
+    frames.set(f, { verses: u.verses + verses, chars: u.chars + len });
+    total += len;
+    return true;
+  };
   const takeVerse = (version: string, canon: number, len: number): boolean => {
     const key = `${version}:${canon}`;
     if (seenVerses.has(key)) return true;
-    const f = `bible:${Math.floor(canon / 1000)}`;
-    if (frame !== null && frame !== f) return false;
-    if (rntVerses + 1 > GUARD_RNT_VERSES || rntChars + len > GUARD_RNT_CHARS) return false;
-    frame = f;
-    rntVerses++;
-    rntChars += len;
+    if (!take(`bible:${Math.floor(canon / 1000)}`, len, 1, GUARD_RNT_VERSES, GUARD_RNT_CHARS)) return false;
     seenVerses.add(key);
     return true;
   };
@@ -225,11 +235,7 @@ export function fitToGuard(slides: readonly Slide[], sectionOf: (workId: number,
     } else if (s.kind === 'quote') {
       const f = `work:${s.quote.workId}:${sectionOf(s.quote.workId, s.quote.blockId) ?? -1}`;
       const len = Math.max(0, (s.quote.end ?? 0) - (s.quote.start ?? 0));
-      if ((frame === null || frame === f) && workChars + len <= GUARD_QUOTE_CHARS && s.quote.end !== null) {
-        frame = f;
-        workChars += len;
-        out.push(s);
-      }
+      if (s.quote.end !== null && take(f, len, 0, Infinity, GUARD_QUOTE_CHARS)) out.push(s);
     } else {
       out.push(s);
     }

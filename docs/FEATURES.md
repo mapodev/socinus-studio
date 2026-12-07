@@ -17,7 +17,7 @@ This document turns two Logos training videos into a concrete feature list for S
 |---|---|---|
 | D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4) |
 | D2 | No generative AI in 1.0 — extractive cited answers only; an optional local model is a post-1.0 idea | L15, L16, B21, principle 6 |
-| D3 | Excerpt budget per answer: **max 3 excerpts × 300 characters**, more only on click | B21, L14, 0.3 exit criteria; each further excerpt passes `guard` and counts against the read brake |
+| D3 | Excerpt budget per answer: **max 3 excerpts × 300 characters**, more only on click | B21, L14, 0.3 exit criteria; each further excerpt passes `guard` and counts against the read brake. Applies to on-screen answers only; exported documents follow export rule v2 (`docs/adr/0001-export-rule-v2.md`, 2026-12-07: many verbatim quotes per document, up to 40 chapters/sections, 30,000 characters and 25 % of a work per export, one citation per quote) |
 | D4 | PLAN §5.7 "Sammlungen" are renamed **"Verse lists"** (DE "Verslisten", PL "Listy wersetów") | L27, 0.5; PLAN.md must be updated accordingly |
 | D5 | Performance budgets: cold start ≤ 1.5 s to a readable chapter, chapter switch ≤ 50 ms, word study ≤ 300 ms (Apple M1, median of 5) | B03, exit criteria 0.2/0.3, enforced as tests from 0.7 |
 

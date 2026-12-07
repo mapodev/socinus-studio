@@ -262,9 +262,26 @@ describe('export guard', () => {
       { type: 'bible', version: 'RNT1630', canon_ids: [45008028, 45008029, 45008030] },
       { type: 'work', work_id: 7, blocks: [[99, null]] },
     ]);
-    const kept = applyGrant(slides, { sources: [{ type: 'bible', version: 'RNT1630', canon_ids: [45008028] }], truncated: true });
+    const grant = { citationRequired: true, citation: null, citations: [] };
+    const kept = applyGrant(slides, { ...grant, sources: [{ type: 'bible', version: 'RNT1630', canon_ids: [45008028] }], truncated: true });
     expect(kept.length).toBe(free.length + 1);
-    expect(applyGrant(slides, { sources, truncated: false })).toHaveLength(slides.length);
+    expect(applyGrant(slides, { ...grant, sources, truncated: false })).toHaveLength(slides.length);
+  });
+
+  it('gives a granted quote without source line the citation of its section', () => {
+    const bare = quoteSlide({ workId: 7, blockId: 99, start: 0, end: 40 }, '', '', ids());
+    const named = quoteSlide({ workId: 7, blockId: 98, start: 0, end: 40 }, 'Crell', 'Ethica', ids());
+    const out = applyGrant([bare, named], {
+      sources: [{ type: 'work', work_id: 7, blocks: [[99, [0, 40]], [98, [0, 40]]] }],
+      truncated: false,
+      citationRequired: true,
+      citation: 'Crell, Ethica – I 2',
+      citations: [{ type: 'work', workId: 7, sectionId: 3, blockIds: [99, 98], citation: 'Crell, Ethica – I 2' }],
+    });
+    expect(out.map((s) => (s.kind === 'quote' ? [s.author, s.work] : []))).toEqual([
+      ['', 'Crell, Ethica – I 2'],
+      ['Crell', 'Ethica'],
+    ]);
   });
 });
 

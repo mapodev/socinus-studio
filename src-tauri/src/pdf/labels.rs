@@ -86,9 +86,9 @@ pub fn labels(lang: Lang) -> Value {
         ("answer", l(["Antwort / Notiz", "Answer / Note", "Odpowiedź / notatka"])),
         ("socinianQuotes", l(["Stimmen der Sozinianer", "Socinian Voices", "Głosy socynian"])),
         ("referenceOnly", l([
-            "Nur als Verweis: Die Ausgaberegel erlaubt je Dokument Text aus einem Abschnitt; diese Stelle bitte in Sozzini Studio nachlesen.",
-            "Reference only: the export rule allows text from one section per document; please read this passage in Socinus Studio.",
-            "Tylko odnośnik: zasada eksportu pozwala na tekst z jednej sekcji na dokument; ten fragment przeczytaj w Socinus Studio.",
+            "Nur als Verweis: Die Ausgaberegel begrenzt geschützten Text je Dokument; diese Stelle bitte in Sozzini Studio nachlesen.",
+            "Reference only: the export rule limits protected text per document; please read this passage in Socinus Studio.",
+            "Tylko odnośnik: zasada eksportu ogranicza chroniony tekst w dokumencie; ten fragment przeczytaj w Socinus Studio.",
         ])),
         ("illustration", l(["Illustration", "Illustration", "Ilustracja"])),
         ("speakerNote", l(["Notiz", "Note", "Notatka"])),

@@ -389,7 +389,7 @@ mod tests {
 
     /// Pass-through guard: these tests check the share limits, not the guard policy.
     fn pass(r: &ExportRequest) -> Result<ExportGrant> {
-        Ok(ExportGrant { sources: r.sources.clone(), truncated: false, citation_required: true, citation: None })
+        Ok(ExportGrant { sources: r.sources.clone(), truncated: false, citation_required: true, citation: None, citations: Vec::new() })
     }
 
     fn load_rnt(c: &Connection, b: i64, ch: i64, v: &[i64]) -> Result<ShareProtected> {

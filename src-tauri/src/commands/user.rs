@@ -484,8 +484,9 @@ fn locate_work(store: &crate::content::ContentStore, slug: &str, lang: &str, blo
 }
 
 /// Resolves anchors for a note export: free Bible text as is; protected text (works, Racovian NT)
-/// only as far as one `guard::check_export` (`NoteExport`) for the whole document grants it; the
-/// rest stays a reference with citation.
+/// only as far as one `guard::check_export` (`NoteExport`) for the whole document grants it (rule
+/// v2: quotes from up to 40 chapters/sections verbatim, each with its own citation); the rest stays
+/// a reference with citation.
 pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor], default_version: &str) -> Result<Vec<ExportedQuote>> {
     let mut out: Vec<ExportedQuote> = Vec::with_capacity(anchors.len());
     let mut located: Vec<Option<Located>> = Vec::with_capacity(anchors.len());
@@ -539,10 +540,13 @@ pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor]
     for (q, loc) in out.iter_mut().zip(located) {
         match loc {
             Some(Located::Work { work_id, block_id, range, text, .. }) => {
+                // Several quotes may come from one block: the guard keeps each start, only cuts ends.
                 let granted = grant.sources.iter().find_map(|s| match s {
-                    guard::ExportSource::Work { work_id: w, blocks } if *w == work_id => {
-                        blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or(range))
-                    }
+                    guard::ExportSource::Work { work_id: w, blocks } if *w == work_id => blocks
+                        .iter()
+                        .map(|(b, r)| (*b, r.unwrap_or(range)))
+                        .find(|(b, r)| *b == block_id && r.0 == range.0)
+                        .map(|(_, r)| r),
                     _ => None,
                 });
                 if let Some((s, e)) = granted {
@@ -721,7 +725,7 @@ mod tests {
 }
 
 #[cfg(all(test, has_material))]
-mod content_tests {
+pub(crate) mod content_tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -752,7 +756,7 @@ mod content_tests {
     }
 
     #[test]
-    fn note_export_grants_one_frame_and_keeps_the_rest_as_references() {
+    fn note_export_grants_quotes_from_several_sections() {
         let Some(s) = store() else { return };
         let s = std::sync::Arc::new(s);
         guard::attach_content(s.clone());
@@ -771,12 +775,77 @@ mod content_tests {
         let lut = Anchor::Bible { version: Some("LUT1912".into()), canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None };
         let out = export_quotes_in(&s, &[work(&blocks[0]), work(&blocks[1]), lut], "LUT1912").unwrap();
         assert!(out[0].protected);
-        let first = out[0].text.as_deref().expect("first frame granted");
-        assert!(first.chars().count() <= 100 && first.chars().count() > 20);
-        assert!(out[1].text.is_none(), "a second section in the same export stays a reference");
-        assert!(out[1].citation.len() > 3);
+        for q in &out[..2] {
+            let text = q.text.as_deref().expect("both sections granted");
+            assert!(text.chars().count() <= 100 && text.chars().count() > 20);
+            assert!(!q.truncated);
+            assert!(q.citation.len() > 3);
+        }
         assert!(!out[2].protected);
         assert!(out[2].text.as_deref().unwrap().starts_with("Also hat Gott"));
+    }
+
+    /// Socinian quotes of at least `works` different works, gathered like the study builder does
+    /// (one quote per work and passage) over passages much discussed by the Socinians. Quotes the
+    /// builder anchors on a heading block are skipped: the PDF templates never set headings as quotes.
+    pub(crate) fn socinian_quotes(s: &crate::content::ContentStore, works: usize) -> Vec<crate::commands::study::StudyQuoteSource> {
+        const PASSAGES: [(i64, i64); 12] = [
+            (43_001_001, 43_001_014),
+            (43_003_016, 43_003_018),
+            (43_008_058, 43_008_058),
+            (43_010_030, 43_010_036),
+            (43_017_003, 43_017_005),
+            (45_009_005, 45_009_005),
+            (46_008_006, 46_008_006),
+            (50_002_006, 50_002_011),
+            (51_001_015, 51_001_017),
+            (54_002_005, 54_002_006),
+            (58_001_008, 58_001_010),
+            (40_028_019, 40_028_019),
+        ];
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (from, to) in PASSAGES {
+            for q in crate::commands::study::sources_in(s, from, to, "de").unwrap().quotes {
+                let kind: String = s.with(Db::Library, |c| Ok(c.query_row("SELECT type FROM block WHERE id = ?1", [q.block_id], |r| r.get(0))?)).unwrap();
+                if kind == "p" && seen.insert(q.work_id) {
+                    out.push(q);
+                }
+            }
+            if out.len() >= works {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Export rule v2: a Bible study with many Socinian quotes from different works exports all
+    /// of them verbatim (Markdown path), each with its own citation.
+    #[test]
+    fn bible_study_exports_many_socinian_quotes_verbatim() {
+        let Some(s) = store() else { return };
+        let s = std::sync::Arc::new(s);
+        guard::attach_content(s.clone());
+        let quotes = socinian_quotes(&s, 12);
+        assert!(quotes.len() >= 10, "only {} works cite the passages", quotes.len());
+        let mut anchors: Vec<Anchor> = vec![Anchor::Bible { version: Some("LUT1912".into()), canon_from: 59_001_019, canon_to: 59_001_027, word_from: None, word_to: None }];
+        anchors.extend(quotes.iter().map(|q| q.anchor.clone()));
+        let out = export_quotes_in(&s, &anchors, "LUT1912").unwrap();
+        assert!(out[0].text.as_deref().unwrap().contains("Täter des Worts"));
+        let mut chars = 0;
+        for (q, src) in out[1..].iter().zip(&quotes) {
+            let Anchor::Work { block_id, char_start, char_end, .. } = &src.anchor else { panic!("work anchor") };
+            let block = guard::Lookup::block(s.as_ref(), src.work_id, *block_id).unwrap();
+            let expected: String = block.text.chars().skip(*char_start as usize).take((char_end - char_start) as usize).collect();
+            assert!(q.protected);
+            assert!(!q.truncated, "{}: within the limits nothing is cut", src.citation);
+            assert_eq!(q.text.as_deref(), Some(expected.trim()), "{}: verbatim", src.citation);
+            assert_eq!(q.citation, src.citation, "own citation per quote");
+            chars += expected.chars().count();
+        }
+        let distinct: std::collections::HashSet<&str> = out[1..].iter().map(|q| q.citation.as_str()).collect();
+        assert_eq!(distinct.len(), quotes.len());
+        eprintln!("study export: {} Socinian quotes from {} works verbatim, {chars} protected characters", quotes.len(), quotes.len());
     }
 
     #[test]

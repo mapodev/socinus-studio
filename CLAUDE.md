@@ -13,7 +13,7 @@ Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. 
 ## Content protection (non-negotiable)
 - No command accepts SQL; none returns whole works, databases or unbounded amounts.
 - Protected: `RNT1630` and everything from `library.szdb`/`studio.szdb` (works, footnotes, glossaries). Free: LUT1912, KJV, BSB, ELB1905, PLBG, LXX, lexicon, and the public-domain editions of the optional `bibles.szdb` (`content/editions.rs`; build with `npm run pack -- … --website <website checkout>`).
-- Every export of protected text (copy, share, PDF, slides, note export) goes through `src-tauri/src/guard/`.
+- Every export of protected text (copy, share, PDF, slides, note export) goes through `src-tauri/src/guard/`. Export rule v2 (`docs/adr/0001-export-rule-v2.md`): many quotes per document, but per action at most 40 chapters/sections, 30,000 characters and 25 % of any work; rate limit per hour and day.
 - Never commit: `src-tauri/src/keys/material.generated.rs`, `content/`, `*.szdb`, plaintext databases (`scripts/check-repo.mjs` enforces this as pre-commit hook; run `sh scripts/install-hooks.sh` once).
 
 ## Build and check

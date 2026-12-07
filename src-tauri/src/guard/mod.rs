@@ -5,8 +5,8 @@
 //! - `check_export(&request)` before every export (copy, share, PDF, slides, note export).
 //!
 //! Structure:
-//! - [`policy`]: export rule (port of `exportPolicy.ts`): one chapter or section per action,
-//!   verse/character limits, cutting at word boundaries, source always attached.
+//! - [`policy`]: export rule v2: up to 40 chapters/sections per action with per-frame limits, a
+//!   total cap and a share cap per work, cutting at word boundaries, one citation per frame.
 //! - [`throttle`]: read and export throttles over a monotonic clock, HMAC-protected state file
 //!   `guard.state` in the app data directory; tampering → strictest state.
 //! - [`startup`]: release builds block protected content when a debug environment is detected.
@@ -34,7 +34,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::{ContentError, ContentStore, Db, Result};
 
-pub use policy::{BlockInfo, Lookup, EXPORT_UNIT_CHARS, PROTECTED_QUOTE_LIMIT, RNT_CHAR_LIMIT, RNT_VERSE_LIMIT};
+pub use policy::{
+    BlockInfo, Lookup, Whole, EXPORT_UNIT_CHARS, MAX_FRAMES, PROTECTED_QUOTE_LIMIT, RNT_CHAR_LIMIT, RNT_VERSE_LIMIT, TOTAL_CHAR_LIMIT,
+    WHOLE_SHARE_PERCENT,
+};
 
 /// Kind of a read delivery of protected text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,8 +89,41 @@ pub struct ExportGrant {
     pub truncated: bool,
     /// The source must be attached to the exported text, whatever the copy format says.
     pub citation_required: bool,
-    /// Citation for protected text and modules ("author, title – section" or edition title).
+    /// Citation for protected text and modules ("author, title – section" or edition title),
+    /// all sources joined with "; ".
     pub citation: Option<String>,
+    /// One source line per granted protected frame, so an export can print it next to each quote.
+    pub citations: Vec<FrameCitation>,
+}
+
+/// Source line of one granted frame (RNT chapter or work section) with what it covers.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum FrameCitation {
+    /// A chapter of a protected edition; `chapter` is `canon_id / 1000`.
+    #[serde(rename_all = "camelCase")]
+    Rnt { version: String, chapter: i64, canon_ids: Vec<i64>, citation: String },
+    /// A section of a work.
+    #[serde(rename_all = "camelCase")]
+    Work { work_id: i64, section_id: i64, block_ids: Vec<i64>, citation: String },
+}
+
+impl ExportGrant {
+    /// Source line of a granted work block.
+    pub fn citation_for_block(&self, work_id: i64, block_id: i64) -> Option<&str> {
+        self.citations.iter().find_map(|c| match c {
+            FrameCitation::Work { work_id: w, block_ids, citation, .. } if *w == work_id && block_ids.contains(&block_id) => Some(citation.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Source line of a granted protected verse.
+    pub fn citation_for_verse(&self, version: &str, canon_id: i64) -> Option<&str> {
+        self.citations.iter().find_map(|c| match c {
+            FrameCitation::Rnt { version: v, canon_ids, citation, .. } if v == version && canon_ids.contains(&canon_id) => Some(citation.as_str()),
+            _ => None,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -241,6 +277,12 @@ impl Lookup for NoContent {
     fn version_title(&self, _: &str) -> Option<String> {
         None
     }
+    fn chapter_citation(&self, _: &str, _: i64) -> Option<String> {
+        None
+    }
+    fn whole_len(&self, _: &Whole) -> Option<usize> {
+        None
+    }
 }
 
 /// Text of a block from its JSON (`{"text": …}`).
@@ -330,6 +372,50 @@ impl Lookup for ContentStore {
             Some(title)
         }
     }
+
+    fn chapter_citation(&self, version: &str, chapter: i64) -> Option<String> {
+        let (title, lang): (String, String) = self
+            .with(version_db(version), |c| {
+                Ok(c.query_row("SELECT title, lang FROM version WHERE code = ?1", [version], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+            })
+            .ok()
+            .flatten()?;
+        let (book, number) = (chapter / 1000, chapter % 1000);
+        let abbr: Option<String> = self
+            .with(Db::Bible, |c| {
+                Ok(c.query_row("SELECT abbr_de, abbr_en FROM book WHERE id = ?1", [book], |r| {
+                    let (de, en): (String, String) = (r.get(0)?, r.get(1)?);
+                    Ok(if lang == "de" { de } else { en })
+                })
+                .optional()?)
+            })
+            .ok()
+            .flatten();
+        Some(format!("{title} – {} {number}", abbr.unwrap_or_else(|| book.to_string())))
+    }
+
+    fn whole_len(&self, whole: &Whole) -> Option<usize> {
+        let n: Option<i64> = match whole {
+            Whole::Work(work_id) => self.with(Db::Library, |c| {
+                Ok(c.query_row(
+                    "SELECT SUM(length(json_extract(b.json, '$.text'))) FROM block b JOIN section s ON s.id = b.section_id WHERE s.work_id = ?1",
+                    [work_id],
+                    |r| r.get(0),
+                )?)
+            }),
+            Whole::Book { version, book } => self.with(version_db(version), |c| {
+                Ok(c.query_row(
+                    "SELECT SUM(length(v.text)) FROM verse v JOIN version x ON x.id = v.version_id
+                      WHERE x.code = ?1 AND v.canon_id BETWEEN ?2 * 1000000 AND ?2 * 1000000 + 999999",
+                    rusqlite::params![version, book],
+                    |r| r.get(0),
+                )?)
+            }),
+        }
+        .ok()
+        .flatten();
+        n.map(|n| n.max(0) as usize)
+    }
 }
 
 #[cfg(test)]
@@ -343,11 +429,20 @@ mod tests {
             truncated: true,
             citation_required: true,
             citation: Some("X".into()),
+            citations: vec![
+                FrameCitation::Work { work_id: 1, section_id: 9, block_ids: vec![2], citation: "A, W – S".into() },
+                FrameCitation::Rnt { version: "RNT1630".into(), chapter: 43_003, canon_ids: vec![43_003_016], citation: "R – Joh 3".into() },
+            ],
         };
         let v = serde_json::to_value(&g).unwrap();
         assert_eq!(v["truncated"], true);
         assert_eq!(v["citationRequired"], true);
         assert_eq!(v["sources"][0]["type"], "work");
+        assert_eq!(v["citations"][0], serde_json::json!({ "type": "work", "workId": 1, "sectionId": 9, "blockIds": [2], "citation": "A, W – S" }));
+        assert_eq!(v["citations"][1]["canonIds"], serde_json::json!([43_003_016]));
+        assert_eq!(g.citation_for_block(1, 2), Some("A, W – S"));
+        assert_eq!(g.citation_for_block(1, 3), None);
+        assert_eq!(g.citation_for_verse("RNT1630", 43_003_016), Some("R – Joh 3"));
     }
 
     #[test]
@@ -387,5 +482,55 @@ mod tests {
         assert_eq!(caps["windows"], serde_json::json!(["main"]));
         assert_eq!(caps["local"], true);
         assert!(caps.get("remote").is_none(), "no remote origins");
+    }
+}
+
+#[cfg(all(test, has_material))]
+mod content_tests {
+    use super::*;
+
+    fn store() -> Option<ContentStore> {
+        let dir = crate::content::locate_content_dir(None)?;
+        Some(ContentStore::open(&dir).expect("open package"))
+    }
+
+    /// The share rule's totals and the per-frame citations on the real package.
+    #[test]
+    fn whole_lengths_and_chapter_citations() {
+        let Some(s) = store() else { return };
+        let blocks: Vec<(i64, String)> = s
+            .with(Db::Library, |c| {
+                let mut stmt = c.prepare("SELECT s.work_id, b.json FROM block b JOIN section s ON s.id = b.section_id")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        let mut sums: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for (w, json) in &blocks {
+            *sums.entry(*w).or_default() += block_text(json).chars().count();
+        }
+        let t0 = Instant::now();
+        for (w, n) in &sums {
+            assert_eq!(s.whole_len(&Whole::Work(*w)), Some(*n), "work {w}: SQL length equals the Rust character count");
+        }
+        let per_work = t0.elapsed() / sums.len() as u32;
+        assert!(per_work < Duration::from_millis(20), "{per_work:?} per work total");
+        let mut sizes: Vec<usize> = sums.values().copied().collect();
+        sizes.sort_unstable();
+        eprintln!(
+            "{} works; characters: median {}, 90 % {}, largest {}; {} works above 900,000; {per_work:?} per total",
+            sizes.len(),
+            sizes[sizes.len() / 2],
+            sizes[sizes.len() * 9 / 10],
+            sizes[sizes.len() - 1],
+            sizes.iter().filter(|n| **n > 900_000).count()
+        );
+        assert_eq!(s.whole_len(&Whole::Work(-1)), None, "unknown work: no total, nothing granted");
+
+        let john = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 43 }).unwrap();
+        let jude = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 65 }).unwrap();
+        assert!(john > 50_000 && jude > 1_000 && jude < john, "John {john}, Jude {jude}");
+        eprintln!("RNT1630: John {john} characters, Jude {jude}");
+        assert_eq!(s.chapter_citation("RNT1630", 43_003).as_deref(), Some("Das Neue Testament (Raków 1630) – Joh 3"));
     }
 }

@@ -12,9 +12,11 @@ import {
   deckFromVerseList,
   deckFromWordStudy,
   fitToGuard,
+  GUARD_MAX_FRAMES,
   GUARD_QUOTE_CHARS,
   GUARD_RNT_CHARS,
   GUARD_RNT_VERSES,
+  GUARD_TOTAL_CHARS,
   MAX_DECK_QUOTES,
   planQuotes,
   QUOTE_WINDOW,
@@ -141,7 +143,8 @@ describe('other generators', () => {
     expect(slides[1]!.kind === 'section' && slides[1]!.subtitle).toBe(d.question);
     expect(slides.filter((s) => s.kind === 'compare')).toHaveLength(3);
     const q = slides.filter((s): s is QuoteSlide => s.kind === 'quote');
-    expect(q).toHaveLength(MAX_DECK_QUOTES);
+    // All five quotes (four from one section, one from another) fit the guard's per-section limit.
+    expect(q).toHaveLength(5);
     expect(q.every((s) => s.text === '')).toBe(true);
     expect(q[0]!.notes).toBe('Fausto Sozzini · De Jesu Christo Servatore · Pars I');
   });
@@ -179,13 +182,18 @@ describe('dispute dossiers', () => {
 });
 
 describe('guard limits of generated decks', () => {
-  it('plans quotes from one section, bounded per quote and in total', () => {
+  it('plans quotes from several sections, bounded per quote, per section and in total', () => {
     const long = [quote(1, 7, 3, 2000), quote(2, 7, 3, 2000), quote(3, 7, 3, 2000), quote(4, 9, 3, 100), quote(5, 7, 4, 100)];
     const plan = planQuotes(long);
-    expect(plan.every((q) => q.sectionId === 7 && q.workId === 3)).toBe(true);
+    expect(plan.map((q) => q.blockId)).toEqual([101, 102, 104, 105]);
     expect(plan.every((q) => q.end - q.start <= QUOTE_WINDOW)).toBe(true);
-    expect(plan.reduce((n, q) => n + q.end - q.start, 0)).toBeLessThanOrEqual(GUARD_QUOTE_CHARS);
+    const section7 = plan.filter((q) => q.workId === 3 && q.sectionId === 7);
+    expect(section7.reduce((n, q) => n + q.end - q.start, 0)).toBeLessThanOrEqual(GUARD_QUOTE_CHARS);
     expect(plan.length).toBeLessThanOrEqual(MAX_DECK_QUOTES);
+    // Many candidates from many works: capped at MAX_DECK_QUOTES (or the caller's maximum).
+    const many = Array.from({ length: 20 }, (_, i) => quote(i, i, 100 + i));
+    expect(planQuotes(many)).toHaveLength(MAX_DECK_QUOTES);
+    expect(planQuotes(many, 50)).toHaveLength(20);
   });
 
   it('keeps only what the export guard allows in one action', () => {
@@ -209,19 +217,39 @@ describe('guard limits of generated decks', () => {
     const deck: Slide[] = [...free, ...rnt(8, 15), ...rnt(9, 2), quoteSlide(quote(1))];
     const fitted = fitToGuard(deck, () => 7);
     const kept = verseSlidesOf(fitted).filter((v) => v.protected);
-    expect(kept).toHaveLength(GUARD_RNT_VERSES);
-    expect(kept.every((v) => v.source.chapter === 8)).toBe(true);
-    expect(kept.reduce((c, v) => c + v.text.length, 0)).toBeLessThanOrEqual(GUARD_RNT_CHARS);
-    // The quote is another frame than the RNT chapter: dropped. Free slides all stay.
-    expect(fitted.filter((s) => s.kind === 'quote')).toHaveLength(0);
-    expect(fitted.filter((s) => !(s.kind === 'verse' && s.protected))).toEqual(free);
+    // Romans 8 hits the chapter limit; Romans 9 and the quote are further frames and stay.
+    const rom8 = kept.filter((v) => v.source.chapter === 8);
+    expect(rom8).toHaveLength(GUARD_RNT_VERSES);
+    expect(rom8.reduce((c, v) => c + v.text.length, 0)).toBeLessThanOrEqual(GUARD_RNT_CHARS);
+    expect(kept.filter((v) => v.source.chapter === 9)).toHaveLength(2);
+    expect(fitted.filter((s) => s.kind === 'quote')).toHaveLength(1);
+    // Free slides all stay.
+    expect(fitted.filter((s) => !(s.kind === 'verse' && s.protected) && s.kind !== 'quote')).toEqual(free);
     // The export sources the guard sees stay inside the limits.
-    const rnt8 = exportSources(fitted).filter((s) => s.type === 'bible' && s.version === 'RNT1630');
-    expect(rnt8.flatMap((s) => (s.type === 'bible' ? s.canon_ids : []))).toHaveLength(GUARD_RNT_VERSES);
+    const rntIds = exportSources(fitted).flatMap((s) => (s.type === 'bible' && s.version === 'RNT1630' ? s.canon_ids : []));
+    expect(rntIds).toHaveLength(GUARD_RNT_VERSES + 2);
 
-    const quotesOnly = fitToGuard([quoteSlide(quote(1)), quoteSlide(quote(2)), quoteSlide(quote(3)), quoteSlide(quote(4)), quoteSlide(quote(5, 8))], (_w, b) => (b === 105 ? 8 : 7));
-    const total = quotesOnly.reduce((c, s) => c + (s.kind === 'quote' ? (s.quote.end ?? 0) - (s.quote.start ?? 0) : 0), 0);
-    expect(total).toBeLessThanOrEqual(GUARD_QUOTE_CHARS);
-    expect(quotesOnly).toHaveLength(4);
+    // Per section at most GUARD_QUOTE_CHARS: four 300-character quotes fill section 7, a fifth from
+    // it is dropped, one from section 8 passes.
+    const quotesOnly = fitToGuard(
+      [quoteSlide(quote(1)), quoteSlide(quote(2)), quoteSlide(quote(3)), quoteSlide(quote(4)), quoteSlide(quote(6)), quoteSlide(quote(5, 8))],
+      (_w, b) => (b === 105 ? 8 : 7),
+    );
+    expect(quotesOnly.map((s) => (s.kind === 'quote' ? s.quote.blockId : 0))).toEqual([101, 102, 103, 104, 105]);
+  });
+
+  it('allows quotes from up to 40 sections and 30,000 characters per export', () => {
+    let n = 0;
+    const id = () => `f${++n}`;
+    const quoteSlide = (q: QuoteInput): Slide => ({ id: id(), kind: 'quote', notes: '', text: '', author: 'A', work: 'W', quote: { workId: q.workId, blockId: q.blockId, start: q.start, end: q.end } });
+    // One quote from each of 41 works: the 41st frame is dropped.
+    const frames = Array.from({ length: GUARD_MAX_FRAMES + 1 }, (_, i) => quoteSlide(quote(i, 1, 500 + i)));
+    const fitted = fitToGuard(frames, () => 1);
+    expect(fitted).toHaveLength(GUARD_MAX_FRAMES);
+    const last = fitted.at(-1)!;
+    expect(last.kind === 'quote' && last.quote.workId).toBe(500 + GUARD_MAX_FRAMES - 1);
+    // 40 sections × 1,000 characters = 40,000 asked: the total cap keeps 30.
+    const big = Array.from({ length: GUARD_MAX_FRAMES }, (_, i) => quoteSlide(quote(i, i, 3, 1000)));
+    expect(fitToGuard(big, (_w, b) => b)).toHaveLength(GUARD_TOTAL_CHARS / 1000);
   });
 });
