@@ -64,6 +64,14 @@ flate2 = "1"
 hayro-syntax = "0.7"
 hayro-interpret = "0.7"
 kurbo = "0.13"
+# Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).
+arboard = { version = "3.6", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
 
 [profile.release]
 codegen-units = 1

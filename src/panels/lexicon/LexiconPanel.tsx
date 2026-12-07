@@ -3,8 +3,10 @@
  * pronunciation, gloss and meaning in the interface language (field-level fallback marked), source, the
  * morphology of the clicked word in plain words, clickable references, and the word-study switch.
  */
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ChartColumn } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { ChartColumn, Copy, Quote } from 'lucide-react';
+import { CopyMenu, useCopyRunner } from '../../app/cite/CopyMenu';
+import { lexiconQuotable } from '../../app/cite/copy';
 import { api, type LexiconEntry, type SrcWord } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup, type WordFocus } from '../../app/store';
 import { useT } from '../../app/i18n';
@@ -84,6 +86,7 @@ export function LexiconPanel(props: PanelProps) {
     <div className="panel lexicon">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.lexicon')}</span>
+        {entry && <LexiconCopy entry={entry} />}
         {entry && (
           <button type="button" className="lx-study-btn" onClick={openStudy} title={t('lexicon.openStudy')}>
             <ChartColumn size={15} aria-hidden />
@@ -134,6 +137,54 @@ export function LexiconPanel(props: PanelProps) {
         )}
         {word && <ModuleStrongEntries testament={word.testament} number={word.strong} group={group} sectionClass="lx-section" headingClass="lx-heading" />}
       </div>
+    </div>
+  );
+}
+
+/** Copy the entry with its citation, or as a footnote / BibTeX entry (L17, N32). */
+function LexiconCopy({ entry }: { entry: LexiconEntry }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!msg) return;
+    const timer = setTimeout(() => setMsg(null), 3000);
+    return () => clearTimeout(timer);
+  }, [msg]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const onMessage = (text: string, error?: boolean) => setMsg({ text, error });
+  const run = useCopyRunner(onMessage);
+  const load = async () => lexiconQuotable(entry, uiLang);
+  return (
+    <div className="lx-cite" ref={box}>
+      <button type="button" className="icon-btn" title={t('cite.format.cited')} aria-label={t('cite.format.cited')} onClick={() => void run(load, 'cited')}>
+        <Copy size={15} />
+      </button>
+      <button type="button" className={`icon-btn${open ? ' on' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+        <Quote size={15} />
+      </button>
+      {open && (
+        <div className="cite-pop">
+          <CopyMenu load={load} onMessage={onMessage} onDone={() => setOpen(false)} />
+        </div>
+      )}
+      {msg && (
+        <div className={`cite-status${msg.error ? ' error' : ''}`} role="status">
+          {msg.text}
+        </div>
+      )}
     </div>
   );
 }

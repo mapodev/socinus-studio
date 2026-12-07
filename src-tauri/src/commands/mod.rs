@@ -22,6 +22,8 @@ pub mod mcp;
 pub mod windows;
 pub mod locate;
 pub mod pack;
+pub mod cite;
+pub mod clipboard;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -60,6 +62,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         search::search_all,
         share::share_protected,
         share::share_write_png,
+        cite::cite_work_quote,
+        cite::errata_context,
+        cite::cite_save_file,
+        cite::errata_open_mail,
+        clipboard::clipboard_write,
         library::list_works,
         library::get_work_toc,
         library::get_work_section,

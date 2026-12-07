@@ -14,6 +14,7 @@ import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
+import { CiteSettings } from './cite/CiteSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
@@ -265,6 +266,7 @@ function Reader() {
         {s.verseNumbers && <sup>1</sup>}
         {t('settings.preview')}
       </div>
+      <CiteSettings />
     </>
   );
 }

@@ -1,18 +1,19 @@
 /**
  * Floating mini toolbar over a verse selection (B07): five highlight colours and underline, a note
- * on the passage, add to a verse list, copy with reference, share, slides and favourite. Copying
- * protected text (RNT 1630) goes through the export guard (`shareProtected`).
+ * on the passage, add to a verse list, copy with citation (and "Copy as…" footnote formats), share,
+ * slides and favourite. Copying protected text (RNT 1630) goes through the export guard (`shareProtected`).
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ListPlus, Presentation, Share2, Star, StickyNote, Underline, X } from 'lucide-react';
-import { api, MARK_COLORS, userApi, type Anchor, type Highlight, type MarkColor, type MarkStyle } from '../../ipc/api';
+import { Check, Copy, ListPlus, Presentation, Quote, Share2, Star, StickyNote, Underline, X } from 'lucide-react';
+import { MARK_COLORS, userApi, type Anchor, type Highlight, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { formatReference } from '../../core/bibleref';
 import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { errorText, useUserData } from '../../app/userData';
 import { newSlideDeck } from '../../app/actions';
-import { copyWithCitation, formatCitedText, type CitationStyle } from '../../app/copy';
-import type { UiLang } from '../../app/i18n';
+import { copyQuotable, verseQuotable, type VerseSelection } from '../../app/cite/copy';
+import { CopyMenu } from '../../app/cite/CopyMenu';
+import type { CopyFormat } from '../../core/cite/formats';
 import { openShare } from '../share/openShare';
 import { CopyLinkButton } from '../../app/CopyLinkButton';
 import { refLink } from '../../core/deeplink';
@@ -43,34 +44,19 @@ interface Props {
 const LAST_COLOR_KEY = 'sozzini.markColor';
 
 /**
- * Copies selected verses with their reference: `after` (“text” (Joh 3,16 (LUT1912))) for the
- * toolbar and Edit › Copy with Citation, `before` (reference first) for Edit › Copy as Footnote.
- * Protected text (RNT 1630) is granted by the export guard first.
+ * Copies selected verses with their citation in the default style: `cited` for the toolbar and
+ * Edit › Copy with Citation, the footnote format of the settings for Edit › Copy as Footnote.
+ * Protected text (RNT 1630) is granted by the export guard first. Resolves to "shortened".
  */
-export async function copySelectedVerses(o: {
-  verses: readonly SelectedVerse[];
-  book: number;
-  chapter: number;
-  version: string;
-  protectedEdition: boolean;
-  ref: string;
-  lang: UiLang;
-  style?: CitationStyle;
-}): Promise<void> {
-  const citation = `${o.ref} (${o.version})`;
-  if (o.protectedEdition) {
-    // Granted by the export guard (one chapter frame), then formatted like free text.
-    const shared = await api.shareProtected({ kind: 'rnt', book: o.book, chapter: o.chapter, verses: o.verses.map((v) => v.verse) });
-    await navigator.clipboard.writeText(formatCitedText({ text: shared.verses.map((v) => v.text).join(' '), citation, lang: o.lang, style: o.style }));
-  } else {
-    await copyWithCitation({ text: o.verses.map((v) => v.text).join(' '), citation, lang: o.lang, style: o.style });
-  }
+export async function copySelectedVerses(sel: VerseSelection, format: CopyFormat = 'cited'): Promise<boolean> {
+  const r = await copyQuotable(await verseQuotable(sel), format);
+  return r.truncated;
 }
 
 export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
-  const [popup, setPopup] = useState<'note' | 'list' | null>(null);
+  const [popup, setPopup] = useState<'note' | 'list' | 'cite' | null>(null);
   const [lastColor, setLastColor] = useState<MarkColor>(() => (localStorage.getItem(LAST_COLOR_KEY) as MarkColor | null) ?? 'blue');
   const sorted = [...selection].sort((a, b) => a - b);
   const first = sorted[0]!;
@@ -102,8 +88,8 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
 
   const copy = () =>
     run(async () => {
-      await copySelectedVerses({ verses, book, chapter, version, protectedEdition, ref, lang: uiLang });
-      return t('mark.copied');
+      const truncated = await copySelectedVerses({ verses, book, chapter, version, protectedEdition });
+      return truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied');
     });
 
   const verseNumbers = verses.map((v) => v.verse);
@@ -128,6 +114,9 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
         <Copy size={15} />
       </button>
       <CopyLinkButton className="rd-mt" link={refLink(first, last, version)} />
+      <button type="button" className={`rd-mt${popup === 'cite' ? ' active' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" onClick={() => setPopup(popup === 'cite' ? null : 'cite')}>
+        <Quote size={15} />
+      </button>
       <button
         type="button"
         className="rd-mt"
@@ -154,6 +143,11 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
         <X size={15} />
       </button>
       {popup === 'note' && <NotePopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
+      {popup === 'cite' && (
+        <div className="cite-pop">
+          <CopyMenu load={() => verseQuotable({ verses, book, chapter, version, protectedEdition })} onMessage={onMessage} onDone={() => setPopup(null)} />
+        </div>
+      )}
       {popup === 'list' && <ListPopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
     </div>
   );

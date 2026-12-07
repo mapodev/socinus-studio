@@ -39,7 +39,7 @@ import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEnt
 import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, removedMark, topMark, type VerseMark } from './marks';
 import { MarkToolbar, copySelectedVerses, type SelectedVerse } from './MarkToolbar';
-import { formatReference } from '../../core/bibleref';
+import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
@@ -517,14 +517,13 @@ export function ReaderPanel(props: PanelProps) {
     return rows.filter((v) => v.canonIds.some((id) => selection.has(id))).map((v) => ({ verse: v.verse, canonIds: v.canonIds, text: v.text }));
   }, [selection, mode, toolEdition, data]);
 
-  const copySelection = (style: 'after' | 'before') => {
+  const copySelection = (footnote: boolean) => {
     if (toolVerses.length === 0) return;
-    const sorted = [...selection].sort((a, b) => a - b);
-    const ref = formatReference(sorted[0]!, sorted.at(-1)!, uiLang === 'en' ? 'en' : 'de', 'short');
     const edition = toolEdition?.version ?? version;
     const prot = toolEdition ? toolEdition.protected : (data?.protected ?? false);
-    copySelectedVerses({ verses: toolVerses, book: passage.book, chapter: passage.chapter, version: edition, protectedEdition: prot, ref, lang: uiLang, style })
-      .then(() => setToast({ text: t('mark.copied') }))
+    const format = footnote ? useCiteSettings.getState().footnoteFormat : 'cited';
+    copySelectedVerses({ verses: toolVerses, book: passage.book, chapter: passage.chapter, version: edition, protectedEdition: prot }, format)
+      .then((truncated) => setToast({ text: truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied') }))
       .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
   };
   const stepBook = (delta: 1 | -1) => {
@@ -575,10 +574,10 @@ export function ReaderPanel(props: PanelProps) {
         setParams({ mode: mode === 'interlinear' ? 'read' : 'interlinear' });
         break;
       case 'copy-cited':
-        copySelection('after');
+        copySelection(false);
         break;
       case 'copy-footnote':
-        copySelection('before');
+        copySelection(true);
         break;
     }
   };

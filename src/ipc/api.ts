@@ -1155,3 +1155,5 @@ export { windowsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel 
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget } from './windows';
 export { linksApi, packApi, DEEPLINK_OPEN } from './links';
 export type { Incoming, PackApplied, PackCatalog, PackChoice, PackEntry, PackPreview, PackSection, PackSelection, PackStatus } from './links';
+export { citeApi } from './cite';
+export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';

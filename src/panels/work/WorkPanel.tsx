@@ -3,12 +3,14 @@
  *
  * Content protection: Rust returns exactly one section per call. The DOM holds only the visible
  * section and its neighbours; scrolling adds sections and drops those far out of view.
- * No free selection, no copying, no context menu in the work text.
+ * No free selection, no copying, no context menu in the work text. A paragraph's menu (marker
+ * button) offers highlights, copy with citation through the guard (`citeApi.workQuote`) and an
+ * errata report (`ErrataDialog`).
  *
  * Params: `{ workId, sectionId?, blockId?, nav? }` (`openWork` in `app/workspaceApi.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronUp, Library, PanelLeft, Underline } from 'lucide-react';
+import { ChevronDown, ChevronUp, Flag, Library, PanelLeft, Underline } from 'lucide-react';
 import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -25,6 +27,9 @@ import { SectionView, InlineText, type InlineHandlers } from './WorkText';
 import { TocTree, ancestorsOf } from './TocTree';
 import { RefIndex } from './RefIndex';
 import { Popover, type PopoverAnchor } from './Popover';
+import { CopyMenu } from '../../app/cite/CopyMenu';
+import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
+import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
 import '../library/texts';
 import './work.css';
@@ -51,6 +56,7 @@ export function WorkPanel(props: PanelProps) {
   const [tocOpen, setTocOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
+  const [errata, setErrata] = useState<ErrataTarget | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef<WorkSection[]>([]);
@@ -451,6 +457,21 @@ export function WorkPanel(props: PanelProps) {
                 <Underline size={15} />
               </button>
               {slug && <CopyLinkButton className="rd-mt" link={{ kind: 'work', slug, lang: workLang, block: pop.block.id }} />}
+              <div className="wk-cite">
+                <CopyMenu load={() => workQuotable(workId, pop.block.id)} onMessage={(text, error) => setToast({ text, error })} onDone={() => setPop(null)}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cite-menu-item"
+                    onClick={() => {
+                      setPop(null);
+                      setErrata({ workId, blockId: pop.block.id });
+                    }}
+                  >
+                    <Flag size={13} /> {t('cite.errata')}
+                  </button>
+                </CopyMenu>
+              </div>
             </div>
           )}
           {pop.kind === 'glossary' && (
@@ -466,6 +487,7 @@ export function WorkPanel(props: PanelProps) {
           )}
         </Popover>
       )}
+      {errata && <ErrataDialog {...errata} onClose={() => setErrata(null)} onMessage={(text, error) => setToast({ text, error })} />}
       {toast && (
         <div className={`rd-toast${toast.error ? ' error' : ''}`} role="status">
           <span>{toast.text}</span>
