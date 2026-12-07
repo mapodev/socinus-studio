@@ -8,7 +8,7 @@
  * Bricht mit Code 1 ab, wenn etwas gefunden wird.
  */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -22,8 +22,9 @@ if (!target || !library) {
   process.exit(2);
 }
 
+// Symlinks are not followed: a .dmg links to /Applications, which is not part of the package.
 function walk(p, out = []) {
-  const st = statSync(p);
+  const st = lstatSync(p);
   if (st.isDirectory()) for (const e of readdirSync(p)) walk(join(p, e), out);
   else if (st.isFile()) out.push(p);
   return out;
@@ -43,7 +44,7 @@ const needles = rows.map((t) => {
 });
 
 // 2. Schlüssel dieses Baus.
-const probe = execFileSync('cargo', ['run', '-q', '--release', '--manifest-path', 'src-tauri/Cargo.toml', '--bin', 'key-probe'], { encoding: 'utf8' });
+const probe = execFileSync('cargo', ['run', '-q', '--release', '--manifest-path', 'src-tauri/Cargo.toml', '--features', 'tools', '--bin', 'key-probe'], { encoding: 'utf8' });
 const keyNeedles = [];
 for (const line of probe.split('\n').filter(Boolean)) {
   const hex = line.split(' ').pop();

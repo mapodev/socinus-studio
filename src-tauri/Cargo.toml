@@ -16,13 +16,21 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "sozzini-studio"
 path = "src/main.rs"
 
+# Build tools, never part of an installer: Tauri bundles every binary target it finds built, and
+# key-probe prints the content keys. They only build with `--features tools` (`npm run pack`,
+# scripts/check-package.mjs).
 [[bin]]
 name = "studio-pack"
 path = "src/bin/studio-pack.rs"
+required-features = ["tools"]
 
 [[bin]]
 name = "key-probe"
 path = "src/bin/key-probe.rs"
+required-features = ["tools"]
+
+[features]
+tools = []
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }

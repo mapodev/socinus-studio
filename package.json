@@ -9,7 +9,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "tauri": "tauri",
-    "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --bin studio-pack --",
+    "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --features tools --bin studio-pack --",
     "budget": "node scripts/budget.mjs",
     "menu:json": "UPDATE_MENU_JSON=1 vitest run src/app/menu/model.test.ts"
   },

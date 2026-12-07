@@ -340,6 +340,7 @@ Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio
 - Notarised macOS (Universal), Windows (x64/ARM64), Linux (AppImage/deb); independent security review of keys, guard and packaging; `check-package` green on all bundles
 - Offline help (L04, L07, B37), privacy statement (B34)
 - **Exit criteria:** installers start on a fresh account on each OS; package check finds no plaintext sample and no key material.
+- *Preview builds for 0.1.0 (2026-12-07):* reproducible installer scripts in `scripts/release/` (`docs/BUILD-INSTALLERS.md`): macOS aarch64 `.dmg` (ad-hoc signed, not notarised), Linux arm64 AppImage + deb and x86_64 deb (Docker), Windows x64 NSIS setup (mingw-w64 cross-build, unsigned); `check-bundle.sh` runs the package check on every unpacked bundle (also fails on the build tools `key-probe`/`studio-pack`, now behind the Cargo feature `tools`); smoke tests per OS (macOS GUI + MCP, Linux GUI under Xvfb + MCP, Windows MCP under Wine). Open: notarisation and Authenticode, universal macOS, x86_64 AppImage, Windows ARM64, a run on real Windows, the independent security review.
 
 ### 1.0 — Stable
 - Feature freeze from 0.9; only fixes. Release notes, screenshots, website.

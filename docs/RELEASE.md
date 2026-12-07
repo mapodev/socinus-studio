@@ -92,17 +92,18 @@ codesign --verify --deep --strict "$B/macos/Socinus Studio.app" && codesign -dv 
 cp "$B"/dmg/*.dmg dist-release/Socinus-Studio-$VERSION-macOS.dmg
 ```
 
-`Signature=adhoc` is expected. With Developer ID and notarisation instead: `APPLE_SIGNING_IDENTITY=… node scripts/release.mjs mac` (it also staples and runs `spctl`).
+`Signature=adhoc` is expected. With Developer ID and notarisation instead: `APPLE_SIGNING_IDENTITY=… node scripts/release.mjs mac` (it also staples and runs `spctl`; `--allow-reused-material` lets it accept a package packed with `--reuse`).
+
+Host architecture only (no `rustup`, e.g. Homebrew Rust): `sh scripts/release/build-macos.sh` builds, verifies and checks the `.app`/`.dmg`; `sh scripts/release/smoke-macos.sh <dmg>` launches it headless-safe (`docs/BUILD-INSTALLERS.md`).
 
 ### Linux (AppImage + deb, in Docker)
 
 ```sh
-mkdir -p dist-release
-sh scripts/linux/build-in-docker.sh $VERSION amd64
-npm ci        # the container ran `npm ci` in the mounted checkout: restore the macOS node_modules
+sh scripts/release/build-linux.sh amd64     # emulated on Apple silicon, slow
+sh scripts/release/build-linux.sh arm64     # native on Apple silicon
 ```
 
-Result: `dist-release/Socinus-Studio-$VERSION-Linux-amd64.AppImage` and `.deb` (Ubuntu 22.04 base, glibc 2.35). `arm64` works the same way under emulation and is slow.
+The frontend is built on the host; the container (official `rust:1-bookworm`, glibc 2.36) never touches `node_modules`. Each run checks its `.deb` and `.AppImage` (§5) and copies them with `SHA256SUMS` to `SOZZINI_RELEASE_DIR`. Details and disk use: `docs/BUILD-INSTALLERS.md`.
 
 ### Windows (x64)
 
@@ -113,38 +114,15 @@ npx tauri build --bundles nsis
 copy src-tauri\target\release\bundle\nsis\*.exe dist-release\Socinus-Studio-%VERSION%-Windows-Setup.exe
 ```
 
-Alternative from the Mac (Tauri's experimental cross-build; NSIS only; **not yet tried** with the vendored OpenSSL of SQLCipher, PLAN §9 names SQLite3 Multiple Ciphers as fallback):
-
-```sh
-brew install nsis llvm && export PATH="$(brew --prefix llvm)/bin:$PATH"
-rustup target add x86_64-pc-windows-msvc
-cargo install --locked cargo-xwin
-CARGO_INCREMENTAL=0 npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
-cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe dist-release/Socinus-Studio-$VERSION-Windows-Setup.exe
-```
+Alternative from the Mac, tried for 0.1.0 (`docs/BUILD-INSTALLERS.md` has the results): `sh scripts/release/build-windows.sh gnu` cross-builds with mingw-w64 in Docker. The msvc route (`cargo-xwin`) fails at the vendored OpenSSL of SQLCipher: OpenSSL's `VC-WIN64A` configuration needs a Windows Perl and `nmake`.
 
 ## 5. Package check
 
-`scripts/check-package.mjs` searches a build for plaintext samples of the works, key material and unencrypted SQLite files. It reads files as they are, so run it on **unpacked** trees: inside a `.dmg`, `.AppImage`, `.deb` or NSIS `.exe` everything is compressed and a hit cannot be found.
+`scripts/check-package.mjs` searches a build for plaintext samples of the works, key material and unencrypted SQLite files. It reads files as they are, so it must run on **unpacked** trees: inside a `.dmg`, `.AppImage`, `.deb` or NSIS `.exe` everything is compressed and a hit cannot be found. `scripts/release/check-bundle.sh` unpacks first (`.dmg` mounted read-only, `.deb` with `ar`/`tar`, `.AppImage` and `.exe` in a small Docker container) and also fails on a missing `*.szdb`, on Rust sources, plaintext databases and on the build tools `key-probe`/`studio-pack`. The build scripts of §4 call it for every bundle.
 
 ```sh
-export SOZZINI_LIBRARY_DB="$PIPELINE_OUT/library.db"
-check() { node scripts/check-package.mjs "$1" --library "$SOZZINI_LIBRARY_DB" --samples 500; }
-
-check "src-tauri/target/universal-apple-darwin/release/bundle/macos/Socinus Studio.app"
-
-hdiutil attach -nobrowse -readonly -mountpoint /tmp/ss-dmg dist-release/Socinus-Studio-$VERSION-macOS.dmg
-check /tmp/ss-dmg; hdiutil detach /tmp/ss-dmg
-
-DEB="$PWD/dist-release/Socinus-Studio-$VERSION-Linux-amd64.deb"
-mkdir -p /tmp/ss-deb/root && (cd /tmp/ss-deb && ar x "$DEB" && tar -xf data.tar.* -C root)
-check /tmp/ss-deb/root
-
-docker run --rm --platform linux/amd64 -v "$PWD":/src -w /tmp sozzini-studio-linux:amd64 \
-  sh -c "/src/dist-release/Socinus-Studio-$VERSION-Linux-amd64.AppImage --appimage-extract >/dev/null && cp -r squashfs-root /src/dist-release/appimage-root"
-check dist-release/appimage-root && rm -rf dist-release/appimage-root
-
-check src-tauri/target/x86_64-pc-windows-msvc/release      # Windows binary + resources (or the Windows machine's target/release)
+export SOZZINI_LIBRARY_DB="$PIPELINE_OUT/library.db" SOZZINI_CHECK_SAMPLES=500
+for f in dist-release/Socinus-Studio-$VERSION-*; do sh scripts/release/check-bundle.sh "$f"; done
 ```
 
 - [ ] Every run ends without a finding (exit code 0).

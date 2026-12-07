@@ -88,8 +88,10 @@ impl Context {
 }
 
 /// Resource directory of the installed bundle, as Tauri computes it (`tauri_utils::platform::resource_dir`).
-fn installed_resource_dir() -> Option<PathBuf> {
+pub(crate) fn installed_resource_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    // Resolve symlinks in the launch path (e.g. /var → /private/var), which Tauri's own lookup misses.
+    let exe = exe.canonicalize().unwrap_or(exe);
     let dir = exe.parent()?.to_path_buf();
     if cfg!(target_os = "windows") {
         return Some(dir);

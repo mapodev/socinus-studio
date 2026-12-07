@@ -188,6 +188,13 @@ pub fn locate_content_dir(resource_dir: Option<PathBuf>) -> Option<PathBuf> {
             return Some(p);
         }
     }
+    // Fallback: the bundle's resource folder computed from the canonical executable path.
+    if let Some(r) = crate::mcp::installed_resource_dir() {
+        let p = r.join("content");
+        if p.join("bible.szdb").exists() {
+            return Some(p);
+        }
+    }
     #[cfg(debug_assertions)]
     {
         let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
