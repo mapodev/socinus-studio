@@ -39,6 +39,8 @@ interface Props {
   highlights: readonly Highlight[];
   onClear: () => void;
   onMessage: (text: string, error?: boolean) => void;
+  /** Opens a popup from outside (context menu "Add note …", "New verse list …"); `n` makes repeats count. */
+  request?: { tool: 'note' | 'list'; n: number } | null;
 }
 
 const LAST_COLOR_KEY = 'sozzini.markColor';
@@ -53,10 +55,13 @@ export async function copySelectedVerses(sel: VerseSelection, format: CopyFormat
   return r.truncated;
 }
 
-export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage }: Props) {
+export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage, request }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [popup, setPopup] = useState<'note' | 'list' | 'cite' | null>(null);
+  useEffect(() => {
+    if (request) setPopup(request.tool);
+  }, [request]);
   const [lastColor, setLastColor] = useState<MarkColor>(() => (localStorage.getItem(LAST_COLOR_KEY) as MarkColor | null) ?? 'blue');
   const sorted = [...selection].sort((a, b) => a - b);
   const first = sorted[0]!;

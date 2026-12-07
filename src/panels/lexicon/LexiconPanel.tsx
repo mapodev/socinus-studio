@@ -16,6 +16,8 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { CopyLinkButton } from '../../app/CopyLinkButton';
 import type { PanelProps } from '../registry';
 import { definitionRuns, type RunLink } from './lexiconMarkup';
+import { openContextMenu } from '../../app/contextmenu/open';
+import '../search/ctxItems';
 import { entryText } from './entryText';
 import { LangBadge } from './LangBadge';
 import { parseMorph } from './morph';
@@ -99,7 +101,19 @@ export function LexiconPanel(props: PanelProps) {
         {!word && <p className="muted">{t('lexicon.empty')}</p>}
         {word && missing && <p className="muted">{t('lexicon.notFound', { strong: strongLabel(word.testament, word.strong) })}</p>}
         {entry && text && (
-          <article aria-labelledby={`${props.api.id}-lemma`}>
+          <article
+            aria-labelledby={`${props.api.id}-lemma`}
+            onContextMenu={(e) => {
+              if (!word) return;
+              e.preventDefault();
+              const sel = window.getSelection();
+              const textSelection = sel && !sel.isCollapsed && sel.anchorNode && e.currentTarget.contains(sel.anchorNode) ? sel.toString().trim() || undefined : undefined;
+              void openContextMenu(
+                { kind: 'lexiconEntry', testament: word.testament, strong: word.strong, lemma: entry.lemma ?? null, group, textSelection, quote: async () => lexiconQuotable(entry, uiLang) },
+                { x: e.clientX, y: e.clientY },
+              );
+            }}
+          >
             <h2 id={`${props.api.id}-lemma`} className={`lx-lemma ${hebrew ? 'hebrew' : 'greek'}`} lang={hebrew ? 'he' : 'grc'}>
               {entry.lemma}
             </h2>

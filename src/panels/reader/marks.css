@@ -88,3 +88,10 @@ html.ro-no-hl .wb.wk-block.ul { cursor: auto; }
 /* Verse numbers on a highlight switch to the reading text colour (as Strong numbers do on hits):
    graphite on the mark colours stays under 4.5:1 (src/theme/contrast.test.ts). */
 .rd-page .rd-verse.hl > .rd-vnum, .rd-par-verse.hl > .rd-vnum.rd-vnum { color: var(--c-text); }
+
+/* "Highlight this lemma everywhere" (context menu of a word). */
+.rd-page .w.lemma-hl, .rd-il-cell.lemma-hl {
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, transparent);
+  border-radius: 3px;
+}

@@ -45,8 +45,14 @@ import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
-import { openPresentMenu } from '../slides/PresentMenu';
 import { hebrewDisplay, isHebrew } from '../../core/originalText';
+import { anchorPoint, detectTarget, type DomHit } from '../../app/contextmenu/detect';
+import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
+import { useLemmaHighlight } from '../../app/contextmenu/common';
+import { runContextMenuDemo } from '../../app/contextmenu/demo';
+import type { ReaderHost, Target, TargetVerse, VerseTarget, WordInfo as CtxWord } from '../../app/contextmenu/types';
+import { safeTokens } from './ChapterView';
+import './ctxItems';
 // Text-witness marks (FEATURES N11).
 import '../textcrit/texts';
 import '../textcrit/marks.css';
@@ -471,15 +477,17 @@ export function ReaderPanel(props: PanelProps) {
   const latest = useRef({ lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark });
   latest.current = { lookups, uiLang, group, interlinear, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark };
 
+  /** Original-language words behind a token (own tagging, else the interlinear alignment). */
+  const entriesOf = useCallback((row: ReaderVerse, token: VerseToken): WordEntry[] => {
+    const { lookups: lk, interlinear: il } = latest.current;
+    const own = entriesForToken(lk, token, row.canonId);
+    if (own.length > 0 || !il) return own;
+    const a = il.alignments.find((x) => x.verse === row.verse && x.tokenIndex === token.index);
+    const e = a ? entryForWord(lk, a.srcWordId, a.kind, a.confidence / 1000) : null;
+    return e ? [e] : [];
+  }, []);
+
   const handlers = useMemo<VerseHandlers>(() => {
-    const entriesOf = (row: ReaderVerse, token: VerseToken): WordEntry[] => {
-      const { lookups: lk, interlinear: il } = latest.current;
-      const own = entriesForToken(lk, token, row.canonId);
-      if (own.length > 0 || !il) return own;
-      const a = il.alignments.find((x) => x.verse === row.verse && x.tokenIndex === token.index);
-      const e = a ? entryForWord(lk, a.srcWordId, a.kind, a.confidence / 1000) : null;
-      return e ? [e] : [];
-    };
     return {
       onVerseNumber: (row, e) => latest.current.toggleVerse(row.canonIds, e),
       onWordEnter: (row, token, el) => {
@@ -510,7 +518,7 @@ export function ReaderPanel(props: PanelProps) {
       },
       isLinked: (row, token) => token.srcWordIds.length > 0 || latest.current.lookups.tokenStrongs.has(`${row.canonId}:${token.index}`),
     };
-  }, []);
+  }, [entriesOf]);
 
   const onParallelVerse = useCallback((v: MappedVerse, e: ReactMouseEvent) => toggleVerse(v.canonIds, e), [toggleVerse]);
 
@@ -537,6 +545,11 @@ export function ReaderPanel(props: PanelProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    if (isContextMenuKey(e) && scrollRef.current?.contains(target)) {
+      e.preventDefault();
+      openByKeyboard(keyboardHit());
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
     let handled = true;
     if (mod && (e.key === '+' || e.key === '=')) setFontSize(fontSize + 1);
@@ -608,6 +621,129 @@ export function ReaderPanel(props: PanelProps) {
       .then((truncated) => setToast({ text: truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied') }))
       .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
   };
+  // Context menus on words, verses and the chapter (right-click, Shift+F10, context-menu key).
+  const [toolRequest, setToolRequest] = useState<{ tool: 'note' | 'list'; n: number } | null>(null);
+  const kbOpened = useRef(0);
+  const ctxHost = (): ReaderHost => ({
+    group,
+    mode,
+    setMode: (m) => setParams({ mode: m, parallel: m === 'parallel' && !props.params.parallel ? defaultParallel(version) : props.params.parallel }),
+    select: (ids) => select(new Set(ids)),
+    showRail,
+    openTool: (tool) => setToolRequest({ tool, n: Date.now() }),
+    message: (text, isError) => setToast({ text, error: isError }),
+    highlights,
+    go: (p) => go(p),
+    pick: () => setPicker(true),
+  });
+  /** Text the user selected with the mouse in this reader (offered for copying in free editions). */
+  const textSelection = (): string | undefined => {
+    const s = window.getSelection();
+    const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
+    return text || undefined;
+  };
+  const ctxTarget = (hit: DomHit | null): Target | null => {
+    const col = mode === 'parallel' ? (columns.find((c) => c.version === hit?.version) ?? columns[0] ?? null) : null;
+    if (!col && !data) return null;
+    const edition = col?.version ?? data?.version ?? version;
+    const prot = col ? col.protected : (data?.protected ?? false);
+    const all: (TargetVerse & { chapter: number })[] = (col ? col.verses : (data?.verses ?? [])).map((v) => ({ verse: v.verse, chapter: v.chapter, canonIds: v.canonIds, text: v.text }));
+    const base = { version: edition, protected: prot, book: passage.book, chapter: passage.chapter, host: ctxHost(), textSelection: prot ? undefined : textSelection() };
+    const verseOf = (canon: number, withSelection: boolean): VerseTarget | null => {
+      if (withSelection && selection.has(canon)) {
+        const vs = all.filter((v) => v.canonIds.some((id) => selection.has(id)));
+        return { ...base, kind: vs.length > 1 ? 'verses' : 'verse', canonIds: [...selection].sort((a, b) => a - b), verses: vs };
+      }
+      const row = all.find((v) => v.canonIds.includes(canon));
+      return row ? { ...base, kind: 'verse', canonIds: [...row.canonIds].sort((a, b) => a - b), verses: [row] } : null;
+    };
+    if (hit?.kind === 'word' && data && !col) {
+      const row = data.verses.find((v) => v.verse === hit.verse);
+      const token = row ? safeTokens(row.tokensJson).find((tk) => tk.index === hit.token) : undefined;
+      const verse = row ? verseOf(row.canonIds[0]!, false) : null;
+      if (row && token && verse) {
+        const words = entriesOf(row, token).map<CtxWord>((e) => ({
+          testament: e.testament,
+          strong: e.strong,
+          lemma: e.lemma,
+          surface: e.surface,
+          translit: e.translit,
+          gloss: e.gloss?.text ?? null,
+          morph: e.morph,
+          morphText: e.morphLabel?.text ?? null,
+          srcWordId: e.srcWordId,
+        }));
+        return { ...base, kind: 'word', text: row.text.slice(token.start, token.end), canonId: row.canonId, token: token.index, words, verse };
+      }
+    }
+    if ((hit?.kind === 'word' || hit?.kind === 'verse') && hit.canon != null) {
+      const v = verseOf(hit.canon, true);
+      if (v) return v;
+    }
+    const rows = all.filter((v) => v.chapter === passage.chapter);
+    return { ...base, kind: 'chapter', bookName: book ? bookLong(book, uiLang) : title, verseCount: rows.length, chapterCount: book?.chapterCount ?? 0, verses: rows };
+  };
+  const onContextMenu = (e: ReactMouseEvent) => {
+    // Always replaces the web view's menu (which would offer "Copy" for protected text).
+    e.preventDefault();
+    if (performance.now() - kbOpened.current < 500) return;
+    const target = ctxTarget(detectTarget(e.target, scrollRef.current));
+    if (target) void openContextMenu(target, { x: e.clientX, y: e.clientY });
+  };
+  /** Keyboard: the focused element, else the selected or focused verse, else the chapter. */
+  const keyboardHit = (): DomHit | null => {
+    const root = scrollRef.current;
+    if (!root) return null;
+    const active = document.activeElement;
+    const fromFocus = active && active !== root && root.contains(active) ? detectTarget(active, root) : null;
+    if (fromFocus && fromFocus.kind !== 'chapter') return fromFocus;
+    const canon = selection.size > 0 ? Math.min(...selection) : [...focusedCanon][0];
+    const verseEl =
+      canon != null
+        ? [...root.querySelectorAll<HTMLElement>('[data-ctx="verse"]')].find((el) => {
+            const row = (mode === 'parallel' ? columns[0]?.verses : data?.verses)?.find((v) => v.canonIds[0] === Number(el.dataset.canon));
+            return row?.canonIds.includes(canon) ?? false;
+          })
+        : undefined;
+    return detectTarget(verseEl ?? root.querySelector('[data-ctx="chapter"]'), root);
+  };
+  const openByKeyboard = (hit: DomHit | null) => {
+    const target = ctxTarget(hit);
+    const el = hit?.el ?? scrollRef.current;
+    if (!target || !el) return;
+    kbOpened.current = performance.now();
+    void openContextMenu(target, { ...anchorPoint(el), keyboard: true });
+  };
+  /** Test-only (VITE_CTXMENU_DEMO): opens the menus through the keyboard path for screenshots. */
+  const demoRef = useRef<(kind: 'word' | 'verse' | 'chapter') => void>(() => undefined);
+  demoRef.current = (kind) => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const verse = root.querySelector('[data-ctx="verse"][data-verse="16"]') ?? root.querySelector('[data-ctx="verse"]');
+    const el = kind === 'word' ? (verse?.querySelector('[data-ctx="word"].linked') ?? root.querySelector('[data-ctx="word"].linked')) : kind === 'verse' ? verse : root.querySelector('.rd-title');
+    if (el) openByKeyboard(detectTarget(el, root));
+  };
+  useEffect(() => {
+    if (!data || !import.meta.env.DEV) return;
+    runContextMenuDemo(props.api.id, () => go({ book: 43, chapter: 3 }), (kind) => demoRef.current(kind));
+  }, [data, props.api.id]);
+
+  // "Highlight this lemma everywhere": mark the words of the lemma in this reader.
+  const lemma = useLemmaHighlight((s) => s.lemma);
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    root.querySelectorAll('.lemma-hl').forEach((el) => el.classList.remove('lemma-hl'));
+    if (!lemma || mode === 'parallel' || !data) return;
+    const tokens = new Map<number, { row: ReaderVerse; byIndex: Map<number, VerseToken> }>();
+    for (const row of data.verses) tokens.set(row.verse, { row, byIndex: new Map(safeTokens(row.tokensJson).map((tk) => [tk.index, tk])) });
+    for (const el of root.querySelectorAll<HTMLElement>('[data-ctx="word"]')) {
+      const v = tokens.get(Number(el.closest<HTMLElement>('[data-ctx="verse"]')?.dataset.verse));
+      const token = v?.byIndex.get(Number(el.dataset.tok));
+      if (v && token && entriesOf(v.row, token).some((e) => e.testament === lemma.testament && e.strong === lemma.strong)) el.classList.add('lemma-hl');
+    }
+  }, [lemma, mode, data, interlinear, versePerLine, entriesOf]);
+
   const stepBook = (delta: 1 | -1) => {
     const idx = book ? books.indexOf(book) : -1;
     const next = books[idx + delta];
@@ -731,7 +867,18 @@ export function ReaderPanel(props: PanelProps) {
             <VersionOptions versions={versions} label={(v) => versionOption(v, t('modules.badge'))} />
           </select>
         )}
-        <button type="button" className="rd-passage-btn" onClick={() => setPicker((p) => !p)} aria-expanded={picker} title={t('reader.pick')}>
+        <button
+          type="button"
+          className="rd-passage-btn"
+          onClick={() => setPicker((p) => !p)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const target = ctxTarget(null);
+            if (target) void openContextMenu(target, { x: e.clientX, y: e.clientY });
+          }}
+          aria-expanded={picker}
+          title={t('reader.pick')}
+        >
           {title || t('reader.pick')}
           <ChevronDown size={14} />
         </button>
@@ -878,10 +1025,7 @@ export function ReaderPanel(props: PanelProps) {
         aria-label={title || undefined}
         onCopy={blockCopy}
         onCut={blockCopy}
-        onContextMenu={(e) => {
-          if (selection.size > 0) openPresentMenu(e, { kind: 'verses', canonIds: [...selection], version });
-          else blockCopy(e);
-        }}
+        onContextMenu={onContextMenu}
         onScroll={onScroll}
         onMouseOver={rail !== 'hidden' ? onPeek : undefined}
       >
@@ -941,6 +1085,7 @@ export function ReaderPanel(props: PanelProps) {
           highlights={highlights}
           onClear={() => setSelection(new Set())}
           onMessage={(text, isError) => setToast({ text, error: isError })}
+          request={toolRequest}
         />
       )}
       {toast && (

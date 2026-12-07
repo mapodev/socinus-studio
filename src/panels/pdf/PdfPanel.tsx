@@ -84,6 +84,13 @@ export function PdfPanel(props: PanelProps) {
     api.listVersions().then(setVersions).catch((e) => setError(String(e)));
   }, []);
 
+  // Passages handed over by other panels (context menu "Print / PDF"): `passages`, `version`, `nav`.
+  const paramPassages = props.params.passages as string | undefined;
+  const paramVersion = props.params.version as string | undefined;
+  useEffect(() => {
+    if (paramPassages) setForm((f) => ({ ...f, passages: paramPassages, versions: paramVersion ? [paramVersion] : f.versions }));
+  }, [paramPassages, paramVersion, props.params.nav]);
+
   // A word chosen in the linked group fills the word study.
   useEffect(() => {
     if (linkedWord) setForm((f) => ({ ...f, strong: `${linkedWord.testament === 'OT' ? 'H' : 'G'}${linkedWord.strong}` }));

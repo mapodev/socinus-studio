@@ -33,6 +33,8 @@ import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
 import '../library/texts';
 import './work.css';
+import { openContextMenu } from '../../app/contextmenu/open';
+import './ctxItems';
 
 type Pop =
   | { kind: 'footnote'; anchor: PopoverAnchor; note: WorkFootnote; number: number }
@@ -400,7 +402,30 @@ export function WorkPanel(props: PanelProps) {
             tabIndex={0}
             onCopy={(e) => e.preventDefault()}
             onCut={(e) => e.preventDefault()}
-            onContextMenu={(e) => e.preventDefault()}
+            onContextMenu={(e) => {
+              // Never the web view's menu (it would offer "Copy" for protected text).
+              e.preventDefault();
+              const row = (e.target as HTMLElement).closest<HTMLElement>('.wb-row');
+              const blockId = Number(row?.id.slice(row.id.lastIndexOf('-b') + 2));
+              if (!row || workId == null || !Number.isFinite(blockId)) return;
+              const block = sections.flatMap((s) => s.blocks).find((b) => b.id === blockId);
+              const markEl = row.firstElementChild as HTMLElement | null;
+              const markable = slug != null && block != null && block.kind !== 'hr' && block.text.length > 0 && markEl != null;
+              void openContextMenu(
+                {
+                  kind: 'workBlock',
+                  workId,
+                  blockId,
+                  title: toc?.work.title ?? '',
+                  slug,
+                  lang: workLang,
+                  mark: markable ? () => onMarkMenu(block, markEl) : undefined,
+                  report: () => setErrata({ workId, blockId }),
+                  message: (text, isError) => setToast({ text, error: isError }),
+                },
+                { x: e.clientX, y: e.clientY },
+              );
+            }}
             onDragStart={(e) => e.preventDefault()}
             lang={workLang}
             data-passage-group={group ?? undefined}

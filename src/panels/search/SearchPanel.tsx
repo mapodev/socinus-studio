@@ -33,7 +33,11 @@ import { DidYouMean } from './DidYouMean';
 import './texts';
 import './search.css';
 import { versionLabel } from '../../ipc/modules';
-import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
+import { PresentButton } from '../slides/PresentMenu';
+import { anchorPoint } from '../../app/contextmenu/detect';
+import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
+import type { SearchHitTarget } from '../../app/contextmenu/types';
+import './ctxItems';
 import { useDialogFocus } from '../../app/focusTrap';
 
 const PAGE = 50;
@@ -259,6 +263,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     if (dock && !dock.panels.some((p) => p.api.component === 'reader')) openPanel('reader', { version });
   };
 
+  const hitTarget = (h: BibleSearchPage['hits'][number]): SearchHitTarget => ({ kind: 'searchHit', canonId: h.canonId, version, query: debounced, group, open: () => go(h) });
+
   const notes = [
     ...(debounced.trim() && textMode && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
     ...(textMode ? parsed.warnings.map((w) => t(`search.warn.${w}`)) : []),
@@ -403,7 +409,20 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         render={(i) => {
           const h = page.hits[i]!;
           return (
-            <button type="button" className="search-hit" onClick={() => go(h)} onContextMenu={(e) => openPresentMenu(e, { kind: 'verses', canonIds: [h.canonId], version })}>
+            <button
+              type="button"
+              className="search-hit"
+              onClick={() => go(h)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                void openContextMenu(hitTarget(h), { x: e.clientX, y: e.clientY });
+              }}
+              onKeyDown={(e) => {
+                if (!isContextMenuKey(e)) return;
+                e.preventDefault();
+                void openContextMenu(hitTarget(h), { ...anchorPoint(e.currentTarget), keyboard: true });
+              }}
+            >
               <span className="ref">
                 {bookName(h.book)} {h.chapter},{h.verse}
               </span>

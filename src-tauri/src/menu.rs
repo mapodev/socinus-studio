@@ -276,6 +276,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, state: &MenuState) -> tauri::Result
 /// Forwards a menu item as `menu` event (payload: the item id) to the focused workspace window.
 /// "New Window" also works without any window (macOS keeps running without one).
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    // Context menus built by the frontend (`src/app/contextmenu/native.ts`) handle their own clicks.
+    if id.starts_with("ctx.") {
+        return;
+    }
     match crate::windows::menu_target(app) {
         Some(label) => {
             let _ = app.emit_to(label.as_str(), "menu", id.to_string());

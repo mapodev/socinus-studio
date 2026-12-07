@@ -69,13 +69,16 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
   const anyAlignment = rows.some((r) => r.cells.some((c) => c.entries.length > 0));
 
   return (
-    <article className="rd-page rd-interlinear">
+    <article data-ctx="chapter" className="rd-page rd-interlinear">
       <h1 className="rd-title">{title}</h1>
       {!anyAlignment && <p className="muted">{t('reader.noInterlinear')}</p>}
       {rows.map(({ row, cells, lead }) => (
         <div
           key={row.verse}
           id={`${panelId}-v${row.verse}`}
+          data-ctx="verse"
+          data-verse={row.verse}
+          data-canon={row.canonIds[0]}
           className={`rd-il-verse${selected.has(row.verse) ? ' selected' : ''}${focused.has(row.verse) ? ' focused' : ''}`}
         >
           <button type="button" className="rd-vnum" aria-label={t('reader.verseN', { n: row.verse })} onClick={(e) => handlers.onVerseNumber(row, e)}>
@@ -108,6 +111,8 @@ function IlCell({
   return (
     // a11y-ignore: see ChapterView: word cells are a mouse shortcut
     <span
+      data-ctx="word"
+      data-tok={token.index}
       className={`rd-il-cell${cell.entries.length ? ' linked' : ''}`}
       onClick={cell.entries.length ? () => onClick(row, token) : undefined}
     >

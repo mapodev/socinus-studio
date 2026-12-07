@@ -142,6 +142,8 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
         // a11y-ignore: words as tab stops would flood the tab order; word study by keyboard via the one box (G/H numbers) and the verse selection
         <span
           key={i}
+          data-ctx="word"
+          data-tok={token.index}
           className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}`}
           onMouseEnter={linked ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
           onMouseLeave={linked ? handlers.onWordLeave : undefined}
@@ -153,7 +155,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
     });
 
   return (
-    <article className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`} lang={lang}>
+    <article data-ctx="chapter" className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`} lang={lang}>
       <h1 className="rd-title">{title}</h1>
       {blocks.map((b) => {
         if (b.type === 'heading') {
@@ -200,6 +202,8 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                   <span
                     key={`${row.verse}-${piece.from}`}
                     id={piece.first ? `${panelId}-v${row.verse}` : undefined}
+                    data-ctx="verse"
+                    data-verse={row.verse}
                     data-canon={row.canonIds[0]}
                     className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}${mark ? ` ${markClass(mark)}` : ''}`}
                     onClickCapture={

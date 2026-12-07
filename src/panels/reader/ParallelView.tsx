@@ -57,7 +57,7 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
   }, [columns, highlights]);
   const template = `repeat(${columns.length}, minmax(9em, 1fr))`;
   return (
-    <div className="rd-parallel" style={{ gridTemplateColumns: template }}>
+    <div data-ctx="chapter" className="rd-parallel" style={{ gridTemplateColumns: template }}>
       {columns.map((c) => (
         <div key={c.version} className="rd-par-head" title={c.title}>
           {c.version}
@@ -72,12 +72,16 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
             id={ci === 0 ? `${panelId}-c${row.canonIds[0]}` : undefined}
             className={`rd-par-cell${columns[ci]!.protected ? ' protected' : ''}${sel ? ' selected' : ''}${foc ? ' focused' : ''}`}
             lang={columns[ci]!.lang}
+            data-version={columns[ci]!.version}
           >
             {cell.map((v) => {
               const mark = marks.get(v.canonIds.join(','));
               return (
                 <span
                   key={`${v.chapter}:${v.verse}`}
+                  data-ctx="verse"
+                  data-verse={v.verse}
+                  data-canon={v.canonIds[0]}
                   className={`rd-par-verse${mark ? ` ${markClass(mark)}` : ''}`}
                   onClickCapture={
                     mark && onMark
