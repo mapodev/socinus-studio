@@ -1,6 +1,6 @@
 [package]
 name = "sozzini-studio"
-version = "1.0.0"
+version = "0.1.0"
 description = "Sozzini Studio – Bibel- und Werkstudium"
 authors = ["mapodev"]
 license = "UNLICENSED"

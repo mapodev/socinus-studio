@@ -1,6 +1,6 @@
-# Sozzini Studio — Gesamtplan
+# Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 1, 2026-12-07 · **Produktversion:** 1.0.0 · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/sozzini-studio`)
+**Stand:** Fassung 1, 2026-12-07 · **Version:** 0.1.0 (Vorabfassungen 0.x, Ziel 1.0.0) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/sozzini-studio`)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.

@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Sozzini Studio",
-  "version": "1.0.0",
-  "identifier": "de.mapodev.sozzinistudio",
+  "productName": "Socinus Studio",
+  "version": "0.1.0",
+  "identifier": "de.mapodev.socinusstudio",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Sozzini Studio",
+        "title": "Socinus Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
@@ -39,6 +39,6 @@
       "../content/": "content/"
     },
     "category": "Education",
-    "shortDescription": "Bibel- und Werkstudium"
+    "shortDescription": "Bible and Socinian works study"
   }
 }

@@ -8,5 +8,5 @@ docker run --rm --platform "linux/$arch" \
   -v "$PWD":/src -v sozzini-cargo-"$arch":/root/.cargo/registry -v sozzini-target-"$arch":/src/src-tauri/target \
   -w /src sozzini-studio-linux:"$arch" \
   sh -c "npm ci && npx tauri build --bundles appimage,deb && \
-         cp src-tauri/target/release/bundle/appimage/*.AppImage dist-release/Sozzini-Studio-$version-Linux-$arch.AppImage && \
-         cp src-tauri/target/release/bundle/deb/*.deb dist-release/Sozzini-Studio-$version-Linux-$arch.deb"
+         cp src-tauri/target/release/bundle/appimage/*.AppImage dist-release/Socinus-Studio-$version-Linux-$arch.AppImage && \
+         cp src-tauri/target/release/bundle/deb/*.deb dist-release/Socinus-Studio-$version-Linux-$arch.deb"

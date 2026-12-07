@@ -61,7 +61,7 @@ function mac() {
     env: { ...process.env, APPLE_SIGNING_IDENTITY: identity },
   });
   const base = 'src-tauri/target/universal-apple-darwin/release/bundle';
-  const app = join(base, 'macos', 'Sozzini Studio.app');
+  const app = join(base, 'macos', 'Socinus Studio.app');
   checkPackage(app);
   const dmgDir = join(base, 'dmg');
   const dmg = readdirSync(dmgDir).find((f) => f.endsWith('.dmg'));
@@ -70,7 +70,7 @@ function mac() {
   run('xcrun', ['notarytool', 'submit', dmgPath, '--keychain-profile', process.env.APPLE_NOTARY_PROFILE ?? 'sozzini-notary', '--wait']);
   run('xcrun', ['stapler', 'staple', dmgPath]);
   run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '-v', dmgPath]);
-  copyFileSync(dmgPath, join(OUT, `Sozzini-Studio-${version}-macOS.dmg`));
+  copyFileSync(dmgPath, join(OUT, `Socinus-Studio-${version}-macOS.dmg`));
 }
 
 function linux() {
@@ -86,14 +86,14 @@ function windows() {
   const exe = readdirSync(dir).find((f) => f.endsWith('.exe'));
   if (!exe) fail('kein Installer gebaut');
   checkPackage(join(dir, exe));
-  copyFileSync(join(dir, exe), join(OUT, `Sozzini-Studio-${version}-Windows-Setup.exe`));
+  copyFileSync(join(dir, exe), join(OUT, `Socinus-Studio-${version}-Windows-Setup.exe`));
 }
 
 function upload() {
   const files = readdirSync(OUT).map((f) => join(OUT, f));
   if (!files.length) fail(`${OUT}/ ist leer`);
   const notes = existsSync('docs/RELEASE-NOTES.md') ? ['--notes-file', 'docs/RELEASE-NOTES.md'] : ['--generate-notes'];
-  run('gh', ['release', 'create', `v${version}`, '--repo', 'mapodev/socinus-studio', '--draft', '--title', `Sozzini Studio ${version}`, ...notes, ...files]);
+  run('gh', ['release', 'create', `v${version}`, '--repo', 'mapodev/socinus-studio', '--draft', '--title', `Socinus Studio ${version}`, ...notes, ...files]);
   console.log('Entwurf angelegt – veröffentlichen erst nach Freigabe durch Marcin.');
 }
 

@@ -33,6 +33,7 @@ const de: Dict = {
 };
 
 const en: Dict = {
+  'app.name': 'Socinus Studio',
   'app.search': 'Passage, word, work or command …',
   'app.layout': 'Layout',
   'app.theme.light': 'Light',
@@ -55,6 +56,7 @@ const en: Dict = {
 };
 
 const pl: Dict = {
+  'app.name': 'Socinus Studio',
   'app.search': 'Fragment, słowo, dzieło lub polecenie …',
   'app.layout': 'Układ',
   'app.theme.light': 'Jasny',
