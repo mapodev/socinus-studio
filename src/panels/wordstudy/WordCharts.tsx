@@ -226,12 +226,17 @@ export function WordCharts({
         locale: uiLang,
         colors: themeExportColors(),
       });
-      const { save } = await import('@tauri-apps/plugin-dialog');
       const stem = `${word}-${dim}${dim === 'rendering' ? `-${edition}` : ''}`;
+      if (kind === 'svg') {
+        // Rust opens the save dialog itself and refuses SVGs with active content.
+        const saved = await api.shareSaveSvg(stem, svg);
+        if (saved) setStatus(t('wordstudy.chart.export.saved', { path: saved }));
+        return;
+      }
+      const { save } = await import('@tauri-apps/plugin-dialog');
       const path = await save({ defaultPath: `${stem}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
       if (!path) return;
-      if (kind === 'svg') await api.shareWriteSvg(path, svg);
-      else await api.shareWritePng(path, await svgToPng(svg, width, height));
+      await api.shareWritePng(path, await svgToPng(svg, width, height));
       setStatus(t('wordstudy.chart.export.saved', { path }));
     } catch (e) {
       setStatus(t('wordstudy.chart.export.error', { message: String(e instanceof Error ? e.message : e) }));

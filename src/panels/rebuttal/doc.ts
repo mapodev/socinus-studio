@@ -5,14 +5,17 @@
  * Content protection: work passages go in as `verseEmbed` nodes with a work anchor and **no text**
  * (Rust strips text of protected anchors anyway; display and export resolve them through the
  * guard). Footnote citations without a block range stay a citation line. Bible passages embed the
- * first free edition's text, as the note editor does. Dossier text is what `rebuttal_build`
- * granted (Socinian summary and up to three arguments, received summary), within its budget.
+ * first free edition's text, as the note editor does. Dossier text (Socinian answer, received
+ * summary, key-term notes) goes in as a `dossierEmbed` node with **no text** either: dossier id and
+ * language only (Rust strips anything else); the note view and the export resolve it through the
+ * guard (ADR 0002). Only the index data (title, label, question) is written as text.
  */
 import type { ContextHit } from '../../ipc/context';
 import type { ArgumentKind, Rebuttal, RebuttalEntry, WorkAnchor } from '../../ipc/dossier';
 import type { DocJson } from '../../ipc/api';
 import { refLabel } from '../work/refs';
 import { termLabel } from '../dossier/terms';
+import { DOSSIER_EMBED } from '../notes/dossierEmbed';
 
 export interface RebuttalLabels {
   intro: string;
@@ -39,6 +42,7 @@ const para = (t: string): Node => (t ? { type: 'paragraph', content: [text(t)] }
 const heading = (level: number, t: string): Node => ({ type: 'heading', attrs: { level }, content: [text(t)] });
 const bullets = (items: string[]): Node => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [para(i)] })) });
 const embed = (anchor: object, t: string | null): Node => ({ type: 'verseEmbed', attrs: { anchor, text: t } });
+const dossierEmbed = (dossierId: string, lang: string): Node => ({ type: DOSSIER_EMBED, attrs: { dossierId, lang } });
 
 function citation(h: ContextHit): string {
   return [h.workAuthor, h.workTitle].filter(Boolean).join(', ') + (h.sectionTitle ? ` – ${h.sectionTitle}` : '');
@@ -56,16 +60,14 @@ function entryNodes(e: RebuttalEntry, works: EntryWorks | undefined, labels: Reb
   const d = e.dossier;
   if (d) {
     out.push(para(d.question));
-    if (d.common) out.push(heading(3, labels.received), para(d.common));
-    if (d.socinian) {
-      out.push(heading(3, labels.socinian), para(d.socinian.summary));
-      if (d.socinian.arguments.length > 0) out.push(bullets(d.socinian.arguments.map((a) => `${labels.kinds[a.kind]}: ${a.text}`)));
-    }
-    out.push(para(`${labels.dossier}: ${d.title} · ${d.label} · socinusstudio://dossier/${d.id}`));
+    // Granted dossier text: reference only (answer, received reading and key-term notes).
+    if (d.socinian) out.push(dossierEmbed(d.id, lang));
+    else out.push(para(`${labels.dossier}: ${d.title} · ${d.label} · socinusstudio://dossier/${d.id}`));
   } else {
     out.push(para(labels.noDossier));
   }
-  if (e.terms.length > 0) {
+  // Key terms of a dossier travel inside its embed (their notes are dossier text).
+  if (e.terms.length > 0 && !d?.socinian) {
     out.push(heading(3, labels.terms), bullets(e.terms.map((t) => termLabel(t) + (t.note ? ` — ${t.note}` : ''))));
   }
   if (e.renderings.length > 1) {

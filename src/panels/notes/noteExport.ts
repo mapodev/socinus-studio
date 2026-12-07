@@ -2,9 +2,19 @@
  * Export of a note document (B35): ProseMirror JSON → Markdown and → blocks of the PDF template
  * `document`. Embedded passages are exported through their anchors: `noteExportAnchors` lists them
  * in document order, the caller resolves them with `userApi.exportQuotes` (export guard) and
- * `noteMarkdown` takes the results in the same order. Pure.
+ * `noteMarkdown` takes the results in the same order. Embedded dispute dossiers likewise:
+ * `noteDossierRefs` lists them, the caller resolves them with `dossierApi.embeds(…, 'export')`
+ * (cap and dossier export pot in Rust) and passes the results in the same order. Pure.
  */
 import type { Anchor, DocJson, ExportedQuote, PdfDocBlock } from '../../ipc/api';
+import type { DossierEmbed } from '../../ipc/dossier';
+import { dossierLines, dossierRefOf, type DossierEmbedLabels } from './dossierEmbed';
+
+/** Resolved dossiers of a document (`noteDossierRefs` order) and the labels to print them. */
+export interface ExportDossiers {
+  embeds: readonly (DossierEmbed | undefined)[];
+  labels: DossierEmbedLabels;
+}
 
 interface PmNode {
   type?: string;
@@ -91,8 +101,15 @@ export function noteExportAnchors(doc: DocJson): Anchor[] {
 }
 
 /** The document as Markdown; `resolved` are the export texts of `noteExportAnchors(doc)`. */
-export function noteMarkdown(doc: DocJson, title: string, resolved: readonly (ExportedQuote | undefined)[], referenceOnly: string): string {
+export function noteMarkdown(
+  doc: DocJson,
+  title: string,
+  resolved: readonly (ExportedQuote | undefined)[],
+  referenceOnly: string,
+  dossiers?: ExportDossiers,
+): string {
   let k = 0;
+  let d = 0;
   const lines: string[] = [`# ${title}`, ''];
   const block = (n: PmNode, prefix: string, listDepth: number) => {
     switch (n.type) {
@@ -134,6 +151,19 @@ export function noteMarkdown(doc: DocJson, title: string, resolved: readonly (Ex
         }
         return;
       }
+      case 'dossierEmbed': {
+        const ref = dossierRefOf(n);
+        if (!ref) return;
+        const e = dossiers?.embeds[d++];
+        if (!dossiers) return;
+        for (const l of dossierLines(e, ref, dossiers.labels)) {
+          if (l.kind === 'heading') lines.push(`${prefix}#### ${l.text}`, '');
+          else if (l.kind === 'bullet') lines.push(`${prefix}- ${l.text}`);
+          else lines.push(`${prefix}${l.text}`, '');
+        }
+        lines.push('');
+        return;
+      }
       case 'horizontalRule':
         lines.push('---', '');
         return;
@@ -146,8 +176,9 @@ export function noteMarkdown(doc: DocJson, title: string, resolved: readonly (Ex
 }
 
 /** Blocks of the PDF template `document` (own text; embedded passages by anchor only). */
-export function notePdfBlocks(doc: DocJson): PdfDocBlock[] {
+export function notePdfBlocks(doc: DocJson, dossiers?: ExportDossiers): PdfDocBlock[] {
   const out: PdfDocBlock[] = [];
+  let d = 0;
   const walk = (n: PmNode, depth: number, inQuote: boolean) => {
     switch (n.type) {
       case 'heading':
@@ -176,6 +207,16 @@ export function notePdfBlocks(doc: DocJson): PdfDocBlock[] {
       case 'verseEmbed': {
         const anchor = anchorOf(n);
         if (anchor) out.push({ kind: 'embed', level: 0, text: '', anchor });
+        return;
+      }
+      case 'dossierEmbed': {
+        const ref = dossierRefOf(n);
+        if (!ref) return;
+        const e = dossiers?.embeds[d++];
+        if (!dossiers) return;
+        for (const l of dossierLines(e, ref, dossiers.labels)) {
+          out.push(l.kind === 'heading' ? { kind: 'heading', level: 3, text: l.text } : { kind: l.kind, level: l.kind === 'bullet' ? depth + 1 : 0, text: l.text });
+        }
         return;
       }
       default:

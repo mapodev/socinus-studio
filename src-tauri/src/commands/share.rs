@@ -300,14 +300,32 @@ pub fn share_write_png(request: tauri::ipc::Request<'_>) -> Result<u64> {
     write_png(Path::new(&path), data)
 }
 
-/// Writes a chart SVG (word-study charts: counts and short labels only).
+/// Saves a chart SVG (word-study charts: counts and short labels only) to a file the user picks
+/// in the save dialog, which Rust opens itself: the UI cannot name a path. The SVG must be inert
+/// ([`check_svg`]). Returns the path, `None` if the dialog was cancelled.
 #[tauri::command]
-pub fn share_write_svg(path: String, svg: String) -> Result<u64> {
-    write_svg(Path::new(&path), &svg)
+pub async fn share_save_svg(app: tauri::AppHandle, name: String, svg: String) -> Result<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    check_svg(&svg)?;
+    let file = crate::commands::cite::safe_file_name(&name, "svg");
+    let Some(path) = app.dialog().file().add_filter("SVG", &["svg"]).set_file_name(file).blocking_save_file() else {
+        return Ok(None);
+    };
+    let mut path: std::path::PathBuf = path.into_path().map_err(|e| ContentError::Other(e.to_string()))?;
+    if path.extension().is_none() {
+        path.set_extension("svg");
+    }
+    write_svg(&path, &svg)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-pub fn write_svg(path: &Path, svg: &str) -> Result<u64> {
-    const MAX_SVG_BYTES: usize = 2 * 1024 * 1024;
+/// Largest SVG the app writes (bytes).
+const MAX_SVG_BYTES: usize = 2 * 1024 * 1024;
+
+/// An SVG document without active content: no scripts, embedded HTML or frames, no event-handler
+/// attributes, no `javascript:` URLs. Chart SVGs never contain any of them, so anything else is
+/// refused rather than cleaned.
+pub fn check_svg(svg: &str) -> Result<()> {
     let head = svg.trim_start();
     if !(head.starts_with("<svg") || head.starts_with("<?xml")) || !svg.trim_end().ends_with("</svg>") {
         return Err(ContentError::Other("kein SVG-Bild".into()));
@@ -315,6 +333,44 @@ pub fn write_svg(path: &Path, svg: &str) -> Result<u64> {
     if svg.len() > MAX_SVG_BYTES {
         return Err(ContentError::Other("Bild zu groß".into()));
     }
+    let lower = svg.to_ascii_lowercase();
+    let active = ["<script", "<foreignobject", "<iframe", "<embed", "<object", "<!entity", "javascript:", "data:text/html"];
+    if active.iter().any(|a| lower.contains(a)) || has_event_handler(&lower) {
+        return Err(ContentError::Other("SVG mit aktivem Inhalt".into()));
+    }
+    Ok(())
+}
+
+/// An attribute `on<name>=` inside a tag (lower-case input).
+fn has_event_handler(lower: &str) -> bool {
+    let b = lower.as_bytes();
+    let mut in_tag = false;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'<' => in_tag = true,
+            b'>' => in_tag = false,
+            c if in_tag && c.is_ascii_whitespace() && b[i + 1..].starts_with(b"on") => {
+                let mut j = i + 3;
+                while j < b.len() && b[j].is_ascii_alphabetic() {
+                    j += 1;
+                }
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j > i + 3 && j < b.len() && b[j] == b'=' {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn write_svg(path: &Path, svg: &str) -> Result<u64> {
+    check_svg(svg)?;
     let is_svg = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("svg"));
     if !is_svg || !path.is_absolute() || path.is_dir() {
         return Err(ContentError::Other("Zielpfad muss eine .svg-Datei sein".into()));
@@ -359,6 +415,23 @@ mod tests {
         assert!(write_svg(&dir.join("x.svg"), "<html></html>").is_err());
         assert!(write_svg(Path::new("relative.svg"), svg).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn svg_with_active_content_is_refused() {
+        let chart = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10"><title>λόγος – on the word</title><text x="1" font-family="Inter">onward = 3</text><path d="M0 0" fill="#123"/></svg>"##;
+        assert!(check_svg(chart).is_ok(), "chart text may contain 'on' and '='");
+        for bad in [
+            r#"<svg><script>alert(1)</script></svg>"#,
+            r#"<svg><SCRIPT href="x"/></svg>"#,
+            r#"<svg onload="alert(1)"></svg>"#,
+            r#"<svg><rect ONCLICK = "x"/></svg>"#,
+            r#"<svg><a href="javascript:alert(1)"><text>x</text></a></svg>"#,
+            r#"<svg><foreignObject><div>x</div></foreignObject></svg>"#,
+            r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg></svg>"#,
+        ] {
+            assert!(check_svg(bad).is_err(), "{bad}");
+        }
     }
 
     fn db() -> Connection {

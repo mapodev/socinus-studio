@@ -5,6 +5,8 @@
  * - `verseEmbed` node: an embedded passage (anchor). Free editions keep their text in the `text`
  *   attribute; protected ones (RNT 1630, works) keep only the anchor — Rust strips any text on
  *   save — and the node view resolves the text for display.
+ * - `dossierEmbed` node: a dispute dossier of a saved rebuttal (ADR 0002): dossier id and language
+ *   only; the node view resolves the text through the guard and never writes it back.
  */
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
@@ -14,6 +16,8 @@ import type { Lang } from '../../core/bibleref';
 import type { Anchor } from '../../ipc/api';
 import { findPassageSpans, sameSpans, type PassageSpan } from './autolink';
 import { VerseEmbedView } from './VerseEmbedView';
+import { DossierEmbedView } from './DossierEmbedView';
+import { DOSSIER_EMBED } from './dossierEmbed';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -162,5 +166,37 @@ export const VerseEmbed = Node.create({
         ({ commands }) =>
           commands.insertContent({ type: this.name, attrs }),
     };
+  },
+});
+
+export const DossierEmbed = Node.create({
+  name: DOSSIER_EMBED,
+  group: 'block',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      dossierId: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-dossier-id'),
+        renderHTML: (attrs) => ({ 'data-dossier-id': attrs.dossierId as string }),
+      },
+      lang: {
+        default: 'en',
+        parseHTML: (el) => el.getAttribute('data-lang') ?? 'en',
+        renderHTML: (attrs) => ({ 'data-lang': attrs.lang as string }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-dossier-embed]' }];
+  },
+  // The clipboard gets the reference only, never the resolved text.
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-dossier-embed': '' })];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(DossierEmbedView);
   },
 });

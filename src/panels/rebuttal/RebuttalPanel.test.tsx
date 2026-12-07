@@ -32,6 +32,7 @@ const REBUTTAL: Rebuttal = {
   ],
   truncated: false,
   budgetExhausted: false,
+  paused: false,
   dossiersMissing: false,
 } as unknown as Rebuttal;
 

@@ -133,6 +133,28 @@ export interface Rebuttal {
   truncated: boolean;
   budgetExhausted: boolean;
   dossiersMissing: boolean;
+  /** The dossier read throttle paused; further dossiers are links only. */
+  paused: boolean;
+}
+
+/** A dossier embedded in a note document (`dossierEmbed` node): reference only, never text. */
+export interface DossierRef {
+  id: string;
+  lang: string;
+}
+
+/** The rebuttal form of an embedded dossier, resolved through the guard. */
+export interface DossierEmbed {
+  id: string;
+  lang: string;
+  label: string;
+  title: string;
+  question: string;
+  common: string | null;
+  socinian: DossierReading | null;
+  terms: RebuttalTerm[];
+  /** `missing`, `budget` (export cap reached) or the guard's pause message; null = text given. */
+  error: string | null;
 }
 
 /** Stored SM-2 state of a trainer card (`user::drill`). */
@@ -155,6 +177,8 @@ export const dossierApi = {
   passages: (canonFrom: number, canonTo: number, uiLang: string, offset: number) =>
     invoke<PassagePage>('dossier_passages', { canonFrom, canonTo, uiLang, offset }),
   rebuttal: (ranges: RebuttalRange[], uiLang: string, versions: string[]) => invoke<Rebuttal>('rebuttal_build', { ranges, uiLang, versions }),
+  /** Text of dossiers embedded in a note: `display` (read throttle) or `export` (cap + export pot). */
+  embeds: (refs: DossierRef[], purpose: 'display' | 'export') => invoke<DossierEmbed[]>('dossier_embeds', { refs, purpose }),
   drillCards: () => invoke<DrillCardState[]>('user_drill_cards'),
   drillSave: (card: DrillCardState) => invoke<DrillCardState>('user_drill_save', { card }),
   drillReset: (dossier: string | null) => invoke<number>('user_drill_reset', { dossier }),

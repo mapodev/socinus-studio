@@ -3,7 +3,8 @@
 //! The popup (`quick`) may only call `quick_lookup`, `quick_model`, `quick_hide` and `quick_open`;
 //! the workspace windows manage the settings, send the tray contents and take pending targets.
 //! Previews are bounded: one passage of at most `MAX_VERSES` verses (protected editions: one
-//! chapter, `MAX_PROTECTED_VERSES`, counted as an excerpt by the read throttle), a few lexicon
+//! chapter, `MAX_PROTECTED_VERSES`, counted as an RNT chapter by the read throttle, like the
+//! reader), a few lexicon
 //! entries and verse hits. Copying protected text goes through the guard (`share_protected`).
 
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,12 @@ fn shorten(t: LText, max: usize) -> LText {
     LText { text, ..t }
 }
 
+/// A preview of the protected edition costs what the reader pays for opening the chapter: the
+/// popup must not be a cheaper way through the Racovian NT than the reader.
+fn charge_protected_preview() -> Result<()> {
+    guard::check_read(ReadKind::RntChapter, 1)
+}
+
 fn passage_preview(store: &ContentStore, requested: &str, lang: &str, from: i64, to: i64) -> Result<QuickPreview> {
     if !(QuickTarget::Passage { from, to }).is_valid() {
         return Err(ContentError::Other("invalid passage".into()));
@@ -126,7 +133,7 @@ fn passage_preview(store: &ContentStore, requested: &str, lang: &str, from: i64,
     if is_protected(&version) {
         // One chapter of the protected edition, counted against the read throttle.
         let chapter_end = (from / 1000) * 1000 + 999;
-        guard::check_read(ReadKind::Excerpt, 1)?;
+        charge_protected_preview()?;
         let mut verses = store.with(locate_version(&version), |c| verses_in(c, &version, from, to.min(chapter_end), MAX_PROTECTED_VERSES + 1))?;
         let more = verses.len() > MAX_PROTECTED_VERSES || to > chapter_end;
         verses.truncate(MAX_PROTECTED_VERSES);
@@ -288,6 +295,18 @@ pub async fn quick_set(app: AppHandle, webview: Webview, settings: QuickSettings
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RNT previews draw on the reader's RNT budget (40 chapters a minute), not the large excerpt
+    /// pot (600 a minute).
+    #[test]
+    fn protected_previews_use_the_rnt_chapter_budget() {
+        for _ in 0..40 {
+            charge_protected_preview().unwrap();
+        }
+        assert!(charge_protected_preview().unwrap_err().to_string().starts_with("[read-pause:"));
+        assert!(guard::check_read(ReadKind::RntChapter, 1).is_err(), "the reader shares the pause");
+        assert!(guard::check_read(ReadKind::Excerpt, 1).is_ok());
+    }
 
     #[test]
     fn previews_read_free_or_protected_bibles_only() {

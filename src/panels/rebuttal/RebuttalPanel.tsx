@@ -3,8 +3,8 @@
  * response — per passage the dispute dossier (Socinian answer with up to three arguments, the
  * received reading's summary), key original-language terms, Socinian work passages (three at a
  * time through the guard, D3) and the rendering in several free editions with differing words
- * marked. The result is saved as a note document (work passages as references only) and from
- * there exported as Markdown or PDF through the existing paths.
+ * marked. The result is saved as a note document (work passages and dossier text as references
+ * only) and from there exported as Markdown or PDF through the existing paths.
  */
 import '../dossier/dossier.css';
 import './rebuttal.css';
@@ -204,6 +204,7 @@ export function RebuttalPanel(props: PanelProps) {
             <>
               {result.dossiersMissing && <p className="ds-notice">{t('rebuttal.missing')}</p>}
               {result.budgetExhausted && <p className="ds-notice">{t('rebuttal.budget')}</p>}
+              {result.paused && <p className="ds-notice">{t('rebuttal.paused')}</p>}
               <div className="ds-actions rb-export">
                 <button type="button" className="ds-btn" onClick={() => void save(false)}>
                   <NotebookPen size={14} aria-hidden /> {t('rebuttal.saveNote')}

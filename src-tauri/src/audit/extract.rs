@@ -21,8 +21,9 @@ use crate::modules::sniff::decode_text;
 
 /// Largest file read (bytes).
 pub const MAX_FILE: u64 = 300 * 1024 * 1024;
-/// Largest XML part unpacked from DOCX/ODT (bytes).
-const MAX_XML: u64 = 200 * 1024 * 1024;
+/// Largest XML part unpacked from DOCX/ODT (bytes). The `document.xml` of a 1,000-page book is
+/// a few tens of megabytes; a larger declared part is refused before it is inflated.
+const MAX_XML: u64 = 64 * 1024 * 1024;
 const MAX_LINES: usize = 2_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

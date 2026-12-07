@@ -16,6 +16,7 @@ import { errorText } from '../app/userData';
 import { PLATFORM } from '../app/platform';
 import { candidateOfTarget, definitionPreview, passageLabel, resolveQuick, targetOf, type QuickCandidate } from './resolve';
 import type { LookupRequest } from '../ipc/quick';
+import { previewClipboardGuard } from './protect';
 
 const MAC = PLATFORM === 'macos';
 const MOD = MAC ? '⌘' : 'Ctrl+';
@@ -233,7 +234,12 @@ export function QuickPopup() {
             ))}
           </div>
         )}
-        <div className="qk-preview" aria-live="polite">
+        <div
+          className={`qk-preview${preview?.protected ? ' protected' : ''}`}
+          aria-live="polite"
+          onCopy={previewClipboardGuard(!!preview?.protected)}
+          onCut={previewClipboardGuard(!!preview?.protected)}
+        >
           {error && <div className="qk-error">{error}</div>}
           {!error && !current && <div className="qk-empty">{input.trim() ? t('quick.none') : t('quick.empty')}</div>}
           {!error && current && preview && <PreviewBody candidate={current} preview={preview} lang={lang} />}

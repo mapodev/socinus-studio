@@ -700,7 +700,8 @@ export const api = {
   shareWritePng: (path: string, png: Uint8Array) =>
     invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
   /** Writes a chart SVG (aggregates only) to `path` (an absolute .svg path chosen in the save dialog). */
-  shareWriteSvg: (path: string, svg: string) => invoke<number>('share_write_svg', { path, svg }),
+  /** Saves a chart SVG; Rust opens the save dialog. The path, or null when cancelled. */
+  shareSaveSvg: (name: string, svg: string) => invoke<string | null>('share_save_svg', { name, svg }),
   listWorks: () => invoke<WorkInfo[]>('list_works'),
   getWorkToc: (workId: number) => invoke<WorkToc>('get_work_toc', { workId }),
   getWorkSection: (workId: number, sectionId?: number | null, blockId?: number | null) =>

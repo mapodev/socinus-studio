@@ -70,12 +70,9 @@ export const auditApi = {
       ui,
       format,
     }),
-  /** Native open dialog for one manuscript; null when cancelled. */
-  pickFile: async (name: string): Promise<string | null> => {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const r = await open({ multiple: false, directory: false, filters: [{ name, extensions: AUDIT_EXTENSIONS }] });
-    return typeof r === 'string' ? r : null;
-  },
+  /** Native open dialog for one manuscript, shown by Rust (only picked or dropped files are
+   * read); null when cancelled. */
+  pickFile: (name: string) => invoke<string | null>('audit_pick', { name }),
 };
 
 /** Highest severity of a hit, or null. */

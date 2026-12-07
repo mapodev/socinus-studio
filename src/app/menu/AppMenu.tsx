@@ -141,13 +141,25 @@ function NoticeToast() {
   const show = useUi((s) => s.showNotice);
   useEffect(() => {
     if (!notice) return;
-    const id = window.setTimeout(() => show(null), notice.error ? 9000 : 5000);
+    const id = window.setTimeout(() => show(null), notice.action ? 15000 : notice.error ? 9000 : 5000);
     return () => window.clearTimeout(id);
   }, [notice, show]);
   if (!notice) return null;
   return (
     <div className={`menu-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : 'status'}>
       <span>{notice.text}</span>
+      {notice.action && (
+        <button
+          type="button"
+          className="menu-notice-action"
+          onClick={() => {
+            show(null);
+            notice.action!.run();
+          }}
+        >
+          {notice.action.label}
+        </button>
+      )}
       <button type="button" className="icon-btn" aria-label={t('menu.close')} onClick={() => show(null)}>
         <X size={14} />
       </button>

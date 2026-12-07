@@ -12,9 +12,14 @@
 //!
 //! Everything waits in the [`Inbox`] until a window takes it (`deeplink_take`): a window that is
 //! still loading (cold start by link) picks the items up as soon as its page has mounted.
+//!
+//! Links are throttled ([`LINK_INTERVAL`]): a link arriving sooner than that after the last one
+//! replaces a link still waiting, or is dropped, so a flood of links (a web page opening the scheme
+//! in a loop) cannot drive the app; the frontend also asks before a link loads protected text.
 
 use std::collections::VecDeque;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -32,6 +37,8 @@ pub const OPEN_EVENT: &str = "deeplink:open";
 pub const MAX_URL: usize = 2048;
 /// Items kept until a window takes them.
 const MAX_PENDING: usize = 32;
+/// At most one link per this interval reaches the app; links in between coalesce.
+pub const LINK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Something the OS asked the app to open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -101,21 +108,44 @@ pub fn from_args(args: &[String]) -> Vec<Incoming> {
 
 /// Items waiting for a window (managed state).
 #[derive(Default)]
-pub struct Inbox(Mutex<VecDeque<Incoming>>);
+pub struct Inbox(Mutex<InboxState>);
+
+#[derive(Default)]
+pub struct InboxState {
+    queue: VecDeque<Incoming>,
+    /// When the last link was accepted.
+    last_link: Option<Instant>,
+}
 
 impl Inbox {
     pub fn push(&self, items: impl IntoIterator<Item = Incoming>) {
-        let mut q = self.0.lock();
+        self.push_at(items, Instant::now());
+    }
+
+    /// Queues `items` received at `now`. A link within [`LINK_INTERVAL`] of the last accepted one
+    /// replaces the newest link still waiting (the newest wins) or, if none waits, is dropped.
+    pub fn push_at(&self, items: impl IntoIterator<Item = Incoming>, now: Instant) {
+        let mut st = self.0.lock();
         for item in items {
-            if q.len() >= MAX_PENDING {
-                q.pop_front();
+            if matches!(item, Incoming::Link { .. }) {
+                let soon = st.last_link.is_some_and(|t| now.saturating_duration_since(t) < LINK_INTERVAL);
+                if soon {
+                    if let Some(waiting) = st.queue.iter_mut().rev().find(|i| matches!(i, Incoming::Link { .. })) {
+                        *waiting = item;
+                    }
+                    continue;
+                }
+                st.last_link = Some(now);
             }
-            q.push_back(item);
+            if st.queue.len() >= MAX_PENDING {
+                st.queue.pop_front();
+            }
+            st.queue.push_back(item);
         }
     }
 
     pub fn take(&self) -> Vec<Incoming> {
-        self.0.lock().drain(..).collect()
+        self.0.lock().queue.drain(..).collect()
     }
 }
 
@@ -208,14 +238,41 @@ mod tests {
         assert!(from_args(&[]).is_empty());
     }
 
+    fn link(i: usize) -> Incoming {
+        Incoming::Link { url: format!("socinusstudio://ref/John.1.{i}") }
+    }
+
     #[test]
     fn inbox_keeps_order_and_a_bound() {
         let inbox = Inbox::default();
-        inbox.push((0..40).map(|i| Incoming::Link { url: format!("socinusstudio://ref/John.1.{i}") }));
+        let t0 = Instant::now();
+        for i in 0..40 {
+            inbox.push_at([link(i)], t0 + LINK_INTERVAL * i as u32);
+        }
         let got = inbox.take();
         assert_eq!(got.len(), MAX_PENDING);
-        assert_eq!(got[0], Incoming::Link { url: "socinusstudio://ref/John.1.8".into() });
+        assert_eq!(got[0], link(8));
         assert!(inbox.take().is_empty());
+        // Packs are not throttled.
+        inbox.push_at((0..3).map(|i| Incoming::Pack { path: format!("/a/{i}.sstudy") }), t0);
+        assert_eq!(inbox.take().len(), 3);
+    }
+
+    /// A flood of links (a page opening the scheme in a loop) reaches the app as at most one link
+    /// per second: the newest of a burst waits, the rest are dropped.
+    #[test]
+    fn link_flood_is_throttled_and_coalesced() {
+        let inbox = Inbox::default();
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        inbox.push_at((0..500).map(link), t0);
+        assert_eq!(inbox.take(), vec![link(499)], "one burst: the newest link only");
+        inbox.push_at([link(1)], ms(300));
+        assert!(inbox.take().is_empty(), "within the interval and nothing waiting: dropped");
+        inbox.push_at([link(2)], ms(1000));
+        inbox.push_at([link(3)], ms(1500));
+        inbox.push_at([link(4)], ms(2100));
+        assert_eq!(inbox.take(), vec![link(3), link(4)]);
     }
 
     #[test]

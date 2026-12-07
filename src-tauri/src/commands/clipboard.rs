@@ -10,17 +10,23 @@
 //!   other editors get the visible text with its note).
 //!
 //! The text was already granted by the guard (protected quotes come from `cite_work_quote` or
-//! `share_protected`); this command only caps the size so it cannot be used to move bulk text.
+//! `share_protected`); this command caps every flavour at about one export action of the guard
+//! (`MAX_PLAIN_CHARS`), so it cannot be used to move bulk text. A grant token from
+//! `guard::check_export` is not required: the quote paths hand the text to JS first anyway.
 
 use parking_lot::Mutex;
 use serde::Deserialize;
 
 use crate::content::{ContentError, Result};
 
-/// Largest flavour accepted (bytes). A guarded quote is at most a few thousand characters; RTF
-/// escapes every non-ASCII character, so it gets more room than the plain text.
-pub const MAX_PLAIN_BYTES: usize = 64 * 1024;
-pub const MAX_RICH_BYTES: usize = 256 * 1024;
+/// Largest plain text accepted (characters): the guard's per-action total (export rule v2) plus
+/// room for the citation and footnote, so this command cannot move more than one granted export.
+pub const MAX_PLAIN_CHARS: usize = crate::guard::TOTAL_CHAR_LIMIT + 2_000;
+/// Largest HTML flavour (bytes): the plain text in UTF-8 with escapes and footnote markup.
+pub const MAX_HTML_BYTES: usize = 128 * 1024;
+/// Largest RTF flavour (bytes): RTF escapes every non-ASCII character (`\uNNNN?`), so Greek or
+/// Polish text needs several bytes per character.
+pub const MAX_RTF_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -33,13 +39,12 @@ pub struct ClipboardContent {
 impl ClipboardContent {
     /// Size limits and RTF sanity (it must be an RTF document, never arbitrary bytes).
     pub fn validate(&self) -> Result<()> {
-        if self.plain.len() > MAX_PLAIN_BYTES {
+        // Bytes first: a cheap bound before counting characters.
+        if self.plain.len() > MAX_PLAIN_CHARS * 4 || self.plain.chars().count() > MAX_PLAIN_CHARS {
             return Err(ContentError::Other("clipboard text too large".into()));
         }
-        for rich in [&self.html, &self.rtf].into_iter().flatten() {
-            if rich.len() > MAX_RICH_BYTES {
-                return Err(ContentError::Other("clipboard text too large".into()));
-            }
+        if self.html.as_ref().is_some_and(|h| h.len() > MAX_HTML_BYTES) || self.rtf.as_ref().is_some_and(|r| r.len() > MAX_RTF_BYTES) {
+            return Err(ContentError::Other("clipboard text too large".into()));
         }
         if let Some(rtf) = &self.rtf {
             if !rtf.starts_with("{\\rtf1") {
@@ -133,10 +138,16 @@ mod tests {
     fn validates_sizes_and_rtf() {
         let ok = ClipboardContent { plain: "a".into(), html: Some("<p>a</p>".into()), rtf: Some("{\\rtf1 a}".into()) };
         assert!(ok.validate().is_ok());
-        let big = ClipboardContent { plain: "x".repeat(MAX_PLAIN_BYTES + 1), ..Default::default() };
+        // One maximal guarded export with its citation fits, in any script; more does not.
+        let full = ClipboardContent { plain: "λ".repeat(crate::guard::TOTAL_CHAR_LIMIT + 1_000), ..Default::default() };
+        assert!(full.validate().is_ok());
+        let big = ClipboardContent { plain: "x".repeat(MAX_PLAIN_CHARS + 1), ..Default::default() };
         assert!(big.validate().is_err());
-        let big_html = ClipboardContent { plain: "a".into(), html: Some("x".repeat(MAX_RICH_BYTES + 1)), rtf: None };
+        assert!(MAX_PLAIN_CHARS < 40_000, "about one export action, not a bulk channel");
+        let big_html = ClipboardContent { plain: "a".into(), html: Some("x".repeat(MAX_HTML_BYTES + 1)), rtf: None };
         assert!(big_html.validate().is_err());
+        let big_rtf = ClipboardContent { plain: "a".into(), html: None, rtf: Some(format!("{{\\rtf1 {}}}", "x".repeat(MAX_RTF_BYTES))) };
+        assert!(big_rtf.validate().is_err());
         let not_rtf = ClipboardContent { plain: "a".into(), html: None, rtf: Some("hello".into()) };
         assert!(not_rtf.validate().is_err());
     }

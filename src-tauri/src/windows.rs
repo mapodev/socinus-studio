@@ -564,6 +564,8 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let state = app.state::<Windows>();
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => record_bounds(app, window),
+        // Files dropped here may be read by the reference auditor (`commands::audit`).
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => crate::commands::audit::approve_paths(paths),
         WindowEvent::Focused(true) => {
             *state.focused.lock() = Some(label.clone());
             if let Some(menu) = state.menus.lock().get(&label) {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openLinkText, passageOf } from './deeplinks';
+import { offerLink, openLinkText, opensWithoutConfirm, passageOf } from './deeplinks';
 import { useLinks, useSettings } from './store';
 import { useUi } from './ui';
 
@@ -41,5 +41,40 @@ describe('openLinkText', () => {
   it('reports a dossier that does not exist', async () => {
     await openLinkText('socinusstudio://dossier/does-not-exist');
     expect(useUi.getState().notice).toMatchObject({ error: true });
+  });
+});
+
+describe('links from the OS (inbox)', () => {
+  beforeEach(() => {
+    useUi.getState().showNotice(null);
+    useSettings.getState().setUiLang('en');
+    useLinks.getState().setPassage('A', { book: 1, chapter: 1 });
+  });
+
+  it('opens lexicon links at once', async () => {
+    expect(opensWithoutConfirm({ kind: 'word', testament: 'NT', number: 26 })).toBe(true);
+    await offerLink('socinusstudio://word/G26');
+    expect(useLinks.getState().word.A).toEqual({ testament: 'NT', strong: 26 });
+    expect(useUi.getState().notice).toBeNull();
+  });
+
+  it('asks before anything that may load protected text', async () => {
+    for (const kind of ['ref', 'work', 'dossier', 'note', 'search'] as const) {
+      expect(opensWithoutConfirm({ kind } as never)).toBe(false);
+    }
+    await offerLink('socinusstudio://ref/John.3.16?v=RNT1630');
+    expect(useLinks.getState().passage.A).toEqual({ book: 1, chapter: 1 });
+    const n = useUi.getState().notice;
+    expect(n?.text).toContain('socinusstudio://ref/John.3.16');
+    expect(n?.action?.label).toBe('Open link');
+    n!.action!.run();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useLinks.getState().passage.A).toMatchObject({ book: 43, chapter: 3, verse: 16 });
+  });
+
+  it('reports links it does not understand', async () => {
+    await offerLink('socinusstudio://nonsense');
+    expect(useUi.getState().notice).toMatchObject({ error: true });
+    expect(useUi.getState().notice?.action).toBeUndefined();
   });
 });

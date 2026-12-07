@@ -36,6 +36,10 @@ pub fn read_windows(kind: ReadKind) -> [Window; 2] {
         ReadKind::RntChapter => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
         ReadKind::Apparatus => [Window { span: MINUTE, limit: 120 }, Window { span: HOUR, limit: 1800 }],
         ReadKind::Excerpt => [Window { span: MINUTE, limit: 600 }, Window { span: HOUR, limit: 6000 }],
+        // Distinct dispute dossiers (id + language) opened: the trainer and the dossier page stay
+        // usable (a round of new cards, a study evening), paging through all 189 language
+        // variants takes days (`guard::check_dossier`, ADR 0002).
+        ReadKind::Dossier => [Window { span: HOUR, limit: 20 }, Window { span: DAY, limit: 60 }],
     }
 }
 
@@ -44,6 +48,12 @@ pub fn read_windows(kind: ReadKind) -> [Window; 2] {
 /// times, a typical 40-quote document eleven times) and 1,000 per day (600,000 characters, about
 /// what rule v1 allowed in 24 full hours), so exporting a large work piece by piece takes days.
 pub const EXPORT_WINDOWS: [Window; 2] = [Window { span: HOUR, limit: 300 }, Window { span: DAY, limit: 1000 }];
+
+/// Export rate limit for dispute-dossier text (ADR 0002): units of 600 characters, at most 60 per
+/// hour (36,000 characters: one rebuttal document at the 30,000-character action cap with room to
+/// spare) and 200 per day (120,000 characters, about half of one language's dossier texts), so the
+/// dossiers cannot leave in bulk through note exports.
+pub const DOSSIER_EXPORT_WINDOWS: [Window; 2] = [Window { span: HOUR, limit: 60 }, Window { span: DAY, limit: 200 }];
 
 /// Export limit per hour of state files version 1 (export rule v1), to recognise their penalty state.
 const V1_EXPORT_CAP: u32 = 40;
@@ -126,6 +136,8 @@ impl Bucket {
 pub struct Counters {
     pub read: BTreeMap<&'static str, Bucket>,
     pub export: Bucket,
+    /// Exported dispute-dossier text ([`DOSSIER_EXPORT_WINDOWS`]).
+    pub dossier_export: Bucket,
 }
 
 pub fn kind_key(kind: ReadKind) -> &'static str {
@@ -134,17 +146,22 @@ pub fn kind_key(kind: ReadKind) -> &'static str {
         ReadKind::RntChapter => "rntChapter",
         ReadKind::Apparatus => "apparatus",
         ReadKind::Excerpt => "excerpt",
+        ReadKind::Dossier => "dossier",
     }
 }
 
-const READ_KINDS: [ReadKind; 4] = [ReadKind::WorkSection, ReadKind::RntChapter, ReadKind::Apparatus, ReadKind::Excerpt];
+const READ_KINDS: [ReadKind; 5] = [ReadKind::WorkSection, ReadKind::RntChapter, ReadKind::Apparatus, ReadKind::Excerpt, ReadKind::Dossier];
+/// Counters a version-1 payload knew (its penalty state has exactly these).
+const V1_KEYS: [&str; 5] = ["workSection", "rntChapter", "apparatus", "excerpt", EXPORT_KEY];
 const EXPORT_KEY: &str = "export";
+const DOSSIER_EXPORT_KEY: &str = "dossierExport";
 
 impl Default for Counters {
     fn default() -> Self {
         Counters {
             read: READ_KINDS.iter().map(|&k| (kind_key(k), Bucket::new(&read_windows(k)))).collect(),
             export: Bucket::new(&EXPORT_WINDOWS),
+            dossier_export: Bucket::new(&DOSSIER_EXPORT_WINDOWS),
         }
     }
 }
@@ -159,17 +176,21 @@ impl Counters {
             b.saturate(now);
         }
         self.export.saturate(now);
+        self.dossier_export.saturate(now);
     }
 
     fn buckets(&self) -> impl Iterator<Item = (&'static str, &Bucket)> {
-        self.read.iter().map(|(k, b)| (*k, b)).chain(std::iter::once((EXPORT_KEY, &self.export)))
+        self.read
+            .iter()
+            .map(|(k, b)| (*k, b))
+            .chain([(EXPORT_KEY, &self.export), (DOSSIER_EXPORT_KEY, &self.dossier_export)])
     }
 
     fn bucket_mut(&mut self, key: &str) -> Option<&mut Bucket> {
-        if key == EXPORT_KEY {
-            Some(&mut self.export)
-        } else {
-            self.read.get_mut(key)
+        match key {
+            EXPORT_KEY => Some(&mut self.export),
+            DOSSIER_EXPORT_KEY => Some(&mut self.dossier_export),
+            _ => self.read.get_mut(key),
         }
     }
 }
@@ -207,8 +228,14 @@ pub enum LoadOutcome {
 }
 
 /// Key and location of the state file.
+///
+/// The counters are written to two places: `path` (app data directory) and an optional `mirror`
+/// (cache directory, [`mirror_path`]). Loading takes both and keeps, per counter and stamp, the
+/// larger count, so deleting one file does not reset the budget; only deleting both does
+/// (accepted risk, ADR 0001).
 pub struct Store {
     pub path: PathBuf,
+    mirror: Option<PathBuf>,
     key: [u8; 32],
     build: String,
 }
@@ -217,10 +244,24 @@ fn unix_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// What one state file holds.
+enum FileState {
+    /// No file, or one from another content build (cannot be verified, gains nothing over deleting).
+    Fresh,
+    Tampered,
+    Valid(Payload),
+}
+
 impl Store {
     pub fn new(path: PathBuf, key: [u8; 32], build_id: &str) -> Store {
         let fp = Sha256::digest(build_id.as_bytes());
-        Store { path, key, build: hex::encode(&fp[..8]) }
+        Store { path, mirror: None, key, build: hex::encode(&fp[..8]) }
+    }
+
+    /// Also keeps a copy of the counters at `mirror`.
+    pub fn with_mirror(mut self, mirror: Option<PathBuf>) -> Store {
+        self.mirror = mirror.filter(|m| *m != self.path);
+        self
     }
 
     fn mac(&self, payload: &str) -> String {
@@ -231,7 +272,17 @@ impl Store {
         hex::encode(m.finalize().into_bytes())
     }
 
-    /// Writes the counters (atomically via a temporary file).
+    fn write(path: &Path, text: &str) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    /// Writes the counters (atomically via a temporary file) to the state file and its mirror. A
+    /// failing mirror is logged, not an error: the state file is the one that counts.
     pub fn save(&self, counters: &Counters, now: Instant, wall: SystemTime) -> std::io::Result<()> {
         let now_ms = unix_ms(wall);
         let mut payload = Payload { v: PAYLOAD_VERSION, buckets: BTreeMap::new() };
@@ -246,56 +297,65 @@ impl Store {
         let payload = serde_json::to_string(&payload).map_err(std::io::Error::other)?;
         let env = Envelope { build: self.build.clone(), mac: self.mac(&payload), payload };
         let text = serde_json::to_string(&env).map_err(std::io::Error::other)?;
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
+        Self::write(&self.path, &text)?;
+        if let Some(mirror) = &self.mirror {
+            if let Err(e) = Self::write(mirror, &text) {
+                log::warn!("guard: counter mirror not saved: {e}");
+            }
         }
-        let tmp = self.path.with_extension("tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, &self.path)
+        Ok(())
     }
 
-    /// Loads the counters into `counters` (stamps already there are kept).
-    pub fn load(&self, counters: &mut Counters, now: Instant, wall: SystemTime) -> LoadOutcome {
-        let text = match std::fs::read_to_string(&self.path) {
+    fn read(&self, path: &Path) -> FileState {
+        let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LoadOutcome::Fresh,
-            Err(_) => {
-                counters.saturate(now);
-                return LoadOutcome::Tampered;
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FileState::Fresh,
+            Err(_) => return FileState::Tampered,
         };
-        let Ok(env) = serde_json::from_str::<Envelope>(&text) else {
-            counters.saturate(now);
-            return LoadOutcome::Tampered;
-        };
+        let Ok(env) = serde_json::from_str::<Envelope>(&text) else { return FileState::Tampered };
         if env.build != self.build {
             // Different content build (update): different key, cannot verify. Gains nothing over
             // deleting the file, hence no penalty state.
-            return LoadOutcome::Fresh;
+            return FileState::Fresh;
         }
         let expected = self.mac(&env.payload);
         let equal = expected.len() == env.mac.len()
             && expected.bytes().zip(env.mac.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
         if !equal {
-            counters.saturate(now);
-            return LoadOutcome::Tampered;
+            return FileState::Tampered;
         }
-        let Ok(payload) = serde_json::from_str::<Payload>(&env.payload) else {
-            counters.saturate(now);
-            return LoadOutcome::Tampered;
-        };
+        let Ok(mut payload) = serde_json::from_str::<Payload>(&env.payload) else { return FileState::Tampered };
         // Version 1 (export rule v1) used the same units (600 characters), so its stamps count
         // unchanged under the new windows. Only its penalty state (every counter one stamp at its
         // cap, the export counter at the old 40 per hour) keeps its meaning: export blocked until
         // the old hour has passed.
-        let mut payload = payload;
         if payload.v < PAYLOAD_VERSION {
             if let Some(ms) = v1_penalty_stamp(&payload) {
                 payload.buckets.insert(EXPORT_KEY.to_string(), vec![(ms, EXPORT_WINDOWS[0].limit)]);
             }
         }
+        FileState::Valid(payload)
+    }
+
+    /// Loads the counters into `counters` (stamps already there are kept). With a mirror, both
+    /// files are read; any tampered one gives the strictest state.
+    pub fn load(&self, counters: &mut Counters, now: Instant, wall: SystemTime) -> LoadOutcome {
+        let mut payloads = Vec::new();
+        for path in std::iter::once(&self.path).chain(self.mirror.as_ref()) {
+            match self.read(path) {
+                FileState::Fresh => {}
+                FileState::Tampered => {
+                    counters.saturate(now);
+                    return LoadOutcome::Tampered;
+                }
+                FileState::Valid(p) => payloads.push(p),
+            }
+        }
+        if payloads.is_empty() {
+            return LoadOutcome::Fresh;
+        }
         let now_ms = unix_ms(wall);
-        for (key, stamps) in payload.buckets {
+        for (key, stamps) in merge_payloads(payloads) {
             let Some(bucket) = counters.bucket_mut(&key) else { continue };
             let keep = bucket.longest();
             for (ms, units) in stamps {
@@ -313,12 +373,33 @@ impl Store {
     }
 }
 
+/// Stamps of several copies of the state: per counter each `(time, units)` stamp as often as the
+/// copy that has it most often (the same save written twice counts once; a stamp only one copy
+/// knows still counts).
+fn merge_payloads(payloads: Vec<Payload>) -> BTreeMap<String, Vec<(u64, u32)>> {
+    let mut merged: BTreeMap<String, BTreeMap<(u64, u32), usize>> = BTreeMap::new();
+    for p in payloads {
+        for (key, stamps) in p.buckets {
+            let mut counts: BTreeMap<(u64, u32), usize> = BTreeMap::new();
+            for s in stamps {
+                *counts.entry(s).or_default() += 1;
+            }
+            let into = merged.entry(key).or_default();
+            for (s, n) in counts {
+                let e = into.entry(s).or_default();
+                *e = (*e).max(n);
+            }
+        }
+    }
+    merged.into_iter().map(|(k, counts)| (k, counts.into_iter().flat_map(|(s, n)| std::iter::repeat_n(s, n)).collect())).collect()
+}
+
 /// Time of the strictest state in a version-1 payload (written after tampering): every counter has
 /// exactly one stamp at its cap, all at the same time. Normal use never produces this.
 fn v1_penalty_stamp(payload: &Payload) -> Option<u64> {
     let caps = Counters::default();
     let mut at: Option<u64> = None;
-    for (key, bucket) in caps.buckets() {
+    for (key, bucket) in caps.buckets().filter(|(k, _)| V1_KEYS.contains(k)) {
         let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1) };
         match payload.buckets.get(key).map(Vec::as_slice) {
             Some(&[(ms, units)]) if units == cap && at.is_none_or(|t| t == ms) => at = Some(ms),
@@ -341,6 +422,16 @@ pub fn store_key() -> ([u8; 32], String) {
 
 pub fn state_path(dir: &Path) -> PathBuf {
     dir.join("guard.state")
+}
+
+/// Second copy of the counters, outside the app data directory: the user cache directory under
+/// the same folder name (`~/Library/Caches/<identifier>/` on macOS). Tests keep it next to the
+/// state file so they never write into the real cache directory.
+pub fn mirror_path(data_dir: &Path) -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(data_dir.join("mirror").join("counters.bin"));
+    }
+    Some(dirs::cache_dir()?.join(data_dir.file_name()?).join("counters.bin"))
 }
 
 #[cfg(test)]
@@ -554,6 +645,78 @@ mod tests {
         std::fs::write(&store.path, "garbage").unwrap();
         let mut c3 = Counters::default();
         assert_eq!(store.load(&mut c3, now, wall), LoadOutcome::Tampered);
+    }
+
+    #[test]
+    fn deleting_the_state_file_does_not_reset_the_counters() {
+        let dir = tmpdir("mirror");
+        let mirrored = || Store::new(state_path(&dir), [3; 32], "b1").with_mirror(mirror_path(&dir));
+        let store = mirrored();
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut c = Counters::default();
+        c.export.record(now, 200);
+        c.read_bucket(ReadKind::Dossier).record(now, 1);
+        c.read_bucket(ReadKind::Dossier).record(now, 1);
+        store.save(&c, now, wall).unwrap();
+        assert!(mirror_path(&dir).unwrap().exists());
+
+        // Both copies hold the same stamps: they count once, not twice.
+        let mut both = Counters::default();
+        assert_eq!(store.load(&mut both, now, wall), LoadOutcome::Restored);
+        assert!(both.export.check(now, 100).is_ok());
+        assert!(both.export.check(now, 101).is_err());
+        assert!(both.read_bucket(ReadKind::Dossier).check(now, 18).is_ok(), "two equal stamps stay two");
+        assert!(both.read_bucket(ReadKind::Dossier).check(now, 19).is_err());
+
+        // Without the state file the mirror restores the counters.
+        std::fs::remove_file(state_path(&dir)).unwrap();
+        let mut c2 = Counters::default();
+        assert_eq!(mirrored().load(&mut c2, now, wall), LoadOutcome::Restored);
+        assert!(c2.export.check(now, 101).is_err());
+
+        // A state file rewritten without the old stamps (deleted, then saved anew): the mirror's
+        // stamps still count next to the new ones.
+        let mut c3 = Counters::default();
+        c3.export.record(now, 50);
+        Store::new(state_path(&dir), [3; 32], "b1").save(&c3, now, wall).unwrap();
+        let mut merged = Counters::default();
+        mirrored().load(&mut merged, now, wall);
+        assert!(merged.export.check(now, 50).is_ok() && merged.export.check(now, 51).is_err(), "200 + 50 used");
+
+        // Both deleted: fresh (accepted risk, ADR 0001).
+        std::fs::remove_file(state_path(&dir)).unwrap();
+        std::fs::remove_file(mirror_path(&dir).unwrap()).unwrap();
+        assert_eq!(mirrored().load(&mut Counters::default(), now, wall), LoadOutcome::Fresh);
+    }
+
+    #[test]
+    fn a_tampered_mirror_gives_the_strictest_state() {
+        let dir = tmpdir("mirror-tamper");
+        let store = Store::new(state_path(&dir), [3; 32], "b1").with_mirror(mirror_path(&dir));
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        store.save(&Counters::default(), now, wall).unwrap();
+        std::fs::write(mirror_path(&dir).unwrap(), "garbage").unwrap();
+        let mut c = Counters::default();
+        assert_eq!(store.load(&mut c, now, wall), LoadOutcome::Tampered);
+        assert!(c.dossier_export.check(now, 1).is_err());
+    }
+
+    #[test]
+    fn dossier_windows() {
+        let mut d = Bucket::new(&read_windows(ReadKind::Dossier));
+        let t0 = Instant::now();
+        d.record(t0, 20);
+        assert!(d.check(t0, 1).is_err(), "20 dossiers an hour");
+        assert!(d.check(t0 + HOUR, 1).is_ok());
+        d.record(t0 + HOUR, 20);
+        d.record(t0 + 2 * HOUR, 20);
+        assert!(d.check(t0 + 3 * HOUR, 1).is_err(), "60 a day");
+        let mut e = Bucket::new(&DOSSIER_EXPORT_WINDOWS);
+        assert!(e.check(t0, 50).is_ok(), "a 30,000-character rebuttal fits the hour");
+        e.record(t0, 50);
+        assert!(e.check(t0, 11).is_err());
     }
 
     #[test]

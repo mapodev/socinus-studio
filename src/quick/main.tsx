@@ -13,6 +13,7 @@ import { useSettings } from '../app/store';
 import { applyTheme, resolveScheme } from '../theme/theme';
 import { inTauri, listenHere, QUICK_SHOWN } from '../ipc/api';
 import { QuickPopup } from './QuickPopup';
+import { installContextMenuGuard } from './protect';
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -23,6 +24,7 @@ function syncAppearance(): void {
 }
 
 syncAppearance();
+installContextMenuGuard();
 useSettings.subscribe(syncAppearance);
 dark.addEventListener('change', syncAppearance);
 // Another window changed the settings (same origin, shared storage).

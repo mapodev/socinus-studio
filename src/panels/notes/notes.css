@@ -80,6 +80,9 @@
 .verse-embed.protected .verse-embed-text { user-select: none; -webkit-user-select: none; }
 .verse-embed-num { font-family: var(--font-small); font-size: 0.65em; color: var(--c-verse-number); margin-right: 2px; }
 .verse-embed-hint { margin-top: 4px; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.dossier-embed .verse-embed-text, .dossier-embed .verse-embed-text * { user-select: none; -webkit-user-select: none; }
+.dossier-embed-part { margin: 4px 0; }
+.dossier-embed-list { margin: 2px 0 4px; padding-left: 1.2em; }
 
 .embed-anchor { position: relative; display: inline-flex; }
 .embed-popover {

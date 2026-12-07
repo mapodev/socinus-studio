@@ -22,6 +22,7 @@ pub mod policy;
 pub mod startup;
 pub mod throttle;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 #[cfg(not(test))]
@@ -51,6 +52,8 @@ pub enum ReadKind {
     Apparatus,
     /// An excerpt (hit list, passage guide), at most one paragraph.
     Excerpt,
+    /// A dispute dossier in one language (`commands::dossier`); see [`check_dossier`].
+    Dossier,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,10 +141,19 @@ struct GuardState {
     saved: bool,
     /// Debug indicators found (release); non-empty → protected content blocked.
     blocked: Vec<String>,
+    /// Dossiers (id + language) charged in this process and when: opening one again within
+    /// [`DOSSIER_RECHARGE`] is free.
+    dossiers_seen: HashMap<String, Instant>,
 }
 
 fn fresh_state() -> Mutex<GuardState> {
-    Mutex::new(GuardState { counters: throttle::Counters::default(), store: None, saved: true, blocked: Vec::new() })
+    Mutex::new(GuardState {
+        counters: throttle::Counters::default(),
+        store: None,
+        saved: true,
+        blocked: Vec::new(),
+        dossiers_seen: HashMap::new(),
+    })
 }
 
 #[cfg(not(test))]
@@ -167,7 +179,7 @@ static CONTENT: RwLock<Option<Arc<ContentStore>>> = RwLock::new(None);
 /// Starts the protection layer: checks the environment and loads counters from `app_data_dir/guard.state`.
 pub fn init(app_data_dir: &Path) -> throttle::LoadOutcome {
     let (key, build) = throttle::store_key();
-    let store = throttle::Store::new(throttle::state_path(app_data_dir), key, &build);
+    let store = throttle::Store::new(throttle::state_path(app_data_dir), key, &build).with_mirror(throttle::mirror_path(app_data_dir));
     let mut st = state().lock();
     st.blocked = startup::check_environment();
     if !st.blocked.is_empty() {
@@ -241,8 +253,28 @@ fn sync(st: &mut GuardState) {
     }
 }
 
-/// Checks whether `units` deliveries of kind `kind` are allowed now (read throttle) and records them.
-pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
+fn read_pause(wait: Duration) -> ContentError {
+    ContentError::Other(format!(
+        "[read-pause:{}] Reading pause: a lot of protected text was opened in a short time. Please continue in {}.",
+        minutes(wait),
+        minutes_text(wait)
+    ))
+}
+
+fn export_pause(wait: Duration) -> ContentError {
+    ContentError::Other(format!(
+        "[export-pause:{}] Export pause: a lot of protected text was copied or shared in a short time. Please try again in {}.",
+        minutes(wait),
+        minutes_text(wait)
+    ))
+}
+
+/// Checks `units` against the bucket `pick` chooses and records them; `pause` builds the error.
+fn charge(
+    pick: impl Fn(&mut throttle::Counters) -> &mut throttle::Bucket,
+    units: u32,
+    pause: fn(Duration) -> ContentError,
+) -> Result<()> {
     let mut st = state().lock();
     if !st.blocked.is_empty() {
         return Err(blocked_error(&st.blocked));
@@ -250,17 +282,51 @@ pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
     let _file = lock_file(&st);
     sync(&mut st);
     let now = Instant::now();
-    let bucket = st.counters.read_bucket(kind);
-    if let Err(wait) = bucket.check(now, units) {
-        return Err(ContentError::Other(format!(
-            "[read-pause:{}] Reading pause: a lot of protected text was opened in a short time. Please continue in {}.",
-            minutes(wait),
-            minutes_text(wait)
-        )));
-    }
+    let bucket = pick(&mut st.counters);
+    bucket.check(now, units).map_err(pause)?;
     bucket.record(now, units);
     persist(&mut st);
     Ok(())
+}
+
+/// Checks whether `units` deliveries of kind `kind` are allowed now (read throttle) and records them.
+pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
+    charge(|c| c.read_bucket(kind), units, read_pause)
+}
+
+/// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
+/// the note view may all show it).
+pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);
+
+/// Read throttle for dispute dossiers (ADR 0002): counts **distinct** dossiers (`id` + language)
+/// per hour and day, so moving between a handful of dossiers is free while paging through all of
+/// them is slow. `Err` with `[read-pause:…]` when the budget is used up.
+pub fn check_dossier(id: &str, lang: &str) -> Result<()> {
+    let key = format!("{id}\u{1f}{lang}");
+    {
+        let mut st = state().lock();
+        if !st.blocked.is_empty() {
+            return Err(blocked_error(&st.blocked));
+        }
+        let now = Instant::now();
+        st.dossiers_seen.retain(|_, t| now.saturating_duration_since(*t) < DOSSIER_RECHARGE);
+        if st.dossiers_seen.contains_key(&key) {
+            return Ok(());
+        }
+    }
+    check_read(ReadKind::Dossier, 1)?;
+    state().lock().dossiers_seen.insert(key, Instant::now());
+    Ok(())
+}
+
+/// Export rate limit for dispute-dossier text (`throttle::DOSSIER_EXPORT_WINDOWS`): `chars`
+/// characters in units of [`EXPORT_UNIT_CHARS`]. Nothing is charged for no text.
+pub fn check_dossier_export(chars: usize) -> Result<()> {
+    if chars == 0 {
+        return Ok(());
+    }
+    let units = chars.div_ceil(EXPORT_UNIT_CHARS).min(u32::MAX as usize) as u32;
+    charge(|c| &mut c.dossier_export, units, export_pause)
 }
 
 /// Applies the export rule and the export rate limit. Free texts are not counted.
@@ -282,11 +348,7 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
     let now = Instant::now();
     let units = eval.units();
     if let Err(wait) = st.counters.export.check(now, units) {
-        return Err(ContentError::Other(format!(
-            "[export-pause:{}] Export pause: a lot of protected text was copied or shared in a short time. Please try again in {}.",
-            minutes(wait),
-            minutes_text(wait)
-        )));
+        return Err(export_pause(wait));
     }
     st.counters.export.record(now, units);
     persist(&mut st);
@@ -498,6 +560,32 @@ mod tests {
         assert!(err.starts_with("[read-pause:1]"), "{err}");
     }
 
+    /// Dossiers count once per hour each: moving between a few is free, a 21st distinct one in the
+    /// hour pauses.
+    #[test]
+    fn dossiers_count_distinct_per_hour() {
+        for i in 0..20 {
+            check_dossier(&format!("d{i}"), "de").unwrap();
+        }
+        for _ in 0..50 {
+            check_dossier("d3", "de").unwrap();
+        }
+        let err = check_dossier("d20", "de").unwrap_err().to_string();
+        assert!(err.starts_with("[read-pause:"), "{err}");
+        assert!(check_dossier("d0", "en").is_err(), "another language is another dossier");
+        assert!(check_dossier("d0", "de").is_ok());
+    }
+
+    #[test]
+    fn dossier_export_has_its_own_pot() {
+        check_dossier_export(0).unwrap();
+        check_dossier_export(TOTAL_CHAR_LIMIT).unwrap();
+        let err = check_dossier_export(TOTAL_CHAR_LIMIT).unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+        // The pot for protected works and the RNT is untouched.
+        assert!(state().lock().counters.export.check(Instant::now(), 300).is_ok());
+    }
+
     /// The app and the MCP server are two processes with one `guard.state`: stamps written by the
     /// other process count here, and ours reach the file for the other one.
     #[test]
@@ -543,10 +631,12 @@ mod tests {
         }
     }
 
-    /// Content commands only for the workspace windows (`main`, `win-<n>`) with the local origin;
-    /// the presentation window keeps its own event-only capability.
+    /// Core and plugin permissions only for the workspace windows (`main`, `win-<n>`) with the
+    /// local origin; the presentation window keeps its own event-only capability. Capabilities do
+    /// not govern app commands (no app manifest): those are enforced per window label in
+    /// `commands::handler()` (`commands::command_allowed`), checked at the end.
     #[test]
-    fn capabilities_limit_ipc_to_main_window_and_local_origin() {
+    fn capabilities_and_command_allowlist_limit_ipc_to_workspace_windows() {
         let caps: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
         assert_eq!(caps["windows"], serde_json::json!(["main", "win-*"]));
         assert_eq!(caps["local"], true);
@@ -569,6 +659,16 @@ mod tests {
         assert!(present.get("remote").is_none(), "no remote origins");
         let perms: Vec<&str> = present["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert_eq!(perms, ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to"]);
+
+        // The real gate for app commands: the label check in the command handler.
+        use crate::commands::command_allowed;
+        for label in ["main", "win-2"] {
+            assert!(command_allowed(label, "get_chapter") && command_allowed(label, "dossier_get"));
+        }
+        for label in ["present", "popup", "main2", "settings", ""] {
+            assert!(!command_allowed(label, "get_chapter") && !command_allowed(label, "share_protected"), "{label}");
+        }
+        assert!(command_allowed("quick", "quick_lookup") && !command_allowed("quick", "get_work_section"));
     }
 }
 

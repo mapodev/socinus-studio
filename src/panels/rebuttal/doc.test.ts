@@ -38,6 +38,7 @@ const REBUTTAL: Rebuttal = {
   truncated: false,
   budgetExhausted: true,
   dossiersMissing: false,
+  paused: false,
   entries: [
     {
       canonFrom: 43001001,
@@ -91,14 +92,17 @@ describe('rebuttal document', () => {
     expect(json).toContain('Sozzini, De Christo – Chapter 1');
   });
 
-  it('carries dossier, terms and renderings per passage', () => {
+  it('carries the dossier as a reference, and renderings per passage', () => {
     expect(json).toContain('Jhn 1:1 — Was the Word the one God?');
-    expect(json).toContain('Grammar: Article argument.');
-    expect(json).toContain('λόγος (logos, G3056) – word — Why it matters.');
+    expect(json).toContain('The question.');
+    expect(doc.content).toContainEqual({ type: 'dossierEmbed', attrs: { dossierId: 'joh-1-1', lang: 'en' } });
     expect(json).toContain('BSB: In the beginning was the Word,');
-    expect(json).toContain('socinusstudio://dossier/joh-1-1');
     // The free verse is embedded with its text.
     expect(json).toContain('"version":"KJV"');
+  });
+
+  it('never stores dossier text: answer, received reading and key-term notes stay in Rust', () => {
+    for (const secret of ['Received summary.', 'Socinian summary.', 'Article argument.', 'Why it matters.']) expect(json).not.toContain(secret);
   });
 
   it('gives a dossier beyond the budget as link only and marks passages without one', () => {

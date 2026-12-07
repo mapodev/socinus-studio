@@ -8,7 +8,8 @@
 //!   history of interpretation, compare passages, related dossiers) are Marcin's own writing and
 //!   ship encrypted in the optional package `dossiers.szdb`, built by `studio-pack --dossiers`
 //!   with [`build`]. They leave Rust only through the commands below, one dossier per call, each
-//!   call counted by the read throttle (`guard::check_read(ReadKind::WorkSection, 1)`).
+//!   distinct dossier counted by its own read throttle (`guard::check_dossier`: 20 per hour, 60
+//!   per day).
 //!
 //! Work passages for a dossier or a rebuttal verse come from the reference index in pages of
 //! [`PASSAGES_PER_PAGE`] excerpts of at most `context::EXCERPT_CHARS` UTF-16 units (FEATURES D3:
@@ -19,6 +20,12 @@
 //! reading's summary), key original-language terms and the passage in free editions. The dossier
 //! text of one rebuttal is capped at [`REBUTTAL_DOSSIER_CHARS`] (the per-action total of export
 //! rule v2) and the passages at `guard::MAX_FRAMES`; beyond the cap a dossier is given as link only.
+//!
+//! Note documents never store dossier text: a rebuttal saved as a note holds `dossierEmbed` nodes
+//! (dossier id + language; `user::doc` strips any text), resolved by [`dossier_embeds`] for
+//! display (read throttle) and for Markdown/PDF export (30,000 characters per action and the
+//! dossier export pot, `guard::check_dossier_export`). Study packs (`.sstudy`) carry the reference
+//! only.
 
 use std::collections::HashMap;
 
@@ -31,7 +38,7 @@ use crate::commands::context::{self, indexed_langs, resolve_lang, ContextPassage
 use crate::commands::guide::{keywords_in, passage_text_in, ref_detail, PassageText};
 use crate::commands::wordstudy::text::{lang_of, LText, WordText};
 use crate::content::{ContentError, ContentStore, Db, Result};
-use crate::guard::{self, ReadKind};
+use crate::guard;
 use crate::AppState;
 
 /// Format of the tables in `dossiers.szdb`.
@@ -388,7 +395,7 @@ pub fn page_in(store: &ContentStore, id: &str, ui_lang: &str) -> Result<DossierP
         return Err(ContentError::NotLoaded(Db::Dossiers.file_name()));
     }
     let mut dossier = store.with(Db::Dossiers, |c| doc_in(c, id, ui_lang))?.ok_or_else(|| ContentError::Other(format!("no dossier {id}")))?;
-    guard::check_read(ReadKind::WorkSection, 1)?;
+    guard::check_dossier(id, ui_code(ui_lang))?;
     enrich_terms(store, &mut dossier.key_terms, ui_lang)?;
     let index = context::all_dossiers(ui_lang);
     let related = dossier.related.iter().filter_map(|r| index.iter().find(|d| &d.id == r)).map(clone_link).collect();
@@ -565,13 +572,20 @@ pub struct Rebuttal {
     pub budget_exhausted: bool,
     /// The full dossier texts are not installed (links only).
     pub dossiers_missing: bool,
+    /// The dossier read throttle paused; further dossiers are links only.
+    pub paused: bool,
 }
 
-/// Cuts dossier text to the rebuttal form and charges it against `budget` (characters left).
-/// Returns `None` (link only) when the text does not fit any more.
+/// Cuts dossier text to the rebuttal form and charges it against `budget` (characters left):
+/// received summary, Socinian summary with at most [`REBUTTAL_ARGUMENTS`] arguments, and the notes
+/// of the key terms (they go out with the text). Returns `None` (link only) when the text does
+/// not fit any more.
 pub fn rebuttal_text(d: &Dossier, budget: &mut usize) -> Option<(String, Reading)> {
     let socinian = Reading { summary: d.socinian.summary.clone(), arguments: d.socinian.arguments.iter().take(REBUTTAL_ARGUMENTS).cloned().collect() };
-    let chars = d.common.summary.chars().count() + socinian.summary.chars().count() + socinian.arguments.iter().map(|a| a.text.chars().count()).sum::<usize>();
+    let chars = d.common.summary.chars().count()
+        + socinian.summary.chars().count()
+        + socinian.arguments.iter().map(|a| a.text.chars().count()).sum::<usize>()
+        + d.key_terms.iter().map(|k| k.note.chars().count()).sum::<usize>();
     if chars > *budget {
         return None;
     }
@@ -626,7 +640,7 @@ pub fn rebuttal_in(store: &ContentStore, ranges: &[RebuttalRange], ui_lang: &str
     let lang = lang_of(ui_code(ui_lang));
     let mut budget = REBUTTAL_DOSSIER_CHARS;
     let mut budget_exhausted = false;
-    let mut read = 0u32;
+    let mut paused = false;
     let mut entries = Vec::new();
     for r in ranges.iter().take(REBUTTAL_MAX_PASSAGES) {
         let (mut from, mut to) = (r.canon_from.min(r.canon_to), r.canon_from.max(r.canon_to));
@@ -648,11 +662,16 @@ pub fn rebuttal_in(store: &ContentStore, ranges: &[RebuttalRange], ui_lang: &str
                     socinian: None,
                     others: found.iter().skip(1).map(|d| d.id.clone()).collect(),
                 };
-                if let Some(mut doc) = doc {
-                    if let Some((common, socinian)) = rebuttal_text(&doc, &mut budget) {
+                if let Some(mut doc) = doc.filter(|_| !paused) {
+                    let before = budget;
+                    let granted = rebuttal_text(&doc, &mut budget);
+                    if granted.is_some() && guard::check_dossier(&link.id, ui_code(ui_lang)).is_err() {
+                        // Read pause: this and the following dossiers stay links.
+                        budget = before;
+                        paused = true;
+                    } else if let Some((common, socinian)) = granted {
                         out.common = Some(common);
                         out.socinian = Some(socinian);
-                        read += 1;
                         enrich_terms(store, &mut doc.key_terms, ui_lang)?;
                         terms = doc
                             .key_terms
@@ -677,15 +696,133 @@ pub fn rebuttal_in(store: &ContentStore, ranges: &[RebuttalRange], ui_lang: &str
         let renderings = if versions.is_empty() { Vec::new() } else { passage_text_in(store, &versions, from, shown_to)? };
         entries.push(RebuttalEntry { canon_from: from, canon_to: to, dossier, terms, renderings });
     }
-    if read > 0 {
-        guard::check_read(ReadKind::WorkSection, read)?;
-    }
-    Ok(Rebuttal { entries, truncated, budget_exhausted, dossiers_missing: !full })
+    Ok(Rebuttal { entries, truncated, budget_exhausted, dossiers_missing: !full, paused })
 }
 
 #[tauri::command]
 pub fn rebuttal_build(state: State<'_, AppState>, ranges: Vec<RebuttalRange>, ui_lang: String, versions: Vec<String>) -> Result<Rebuttal> {
     rebuttal_in(&*state.store()?, &ranges, &ui_lang, &versions)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dossiers embedded in note documents
+
+/// A `dossierEmbed` node of a note document: which dossier in which language. Documents store
+/// only this; the text is resolved through [`dossier_embeds`].
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DossierRef {
+    pub id: String,
+    pub lang: String,
+}
+
+impl DossierRef {
+    fn valid(&self) -> bool {
+        !self.id.is_empty() && self.id.len() <= 64 && self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }
+}
+
+/// What the text of an embed is for: showing it in the note (read throttle) or putting it into a
+/// Markdown/PDF file (export cap and dossier export pot).
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum EmbedPurpose {
+    Display,
+    Export,
+}
+
+/// The rebuttal form of one embedded dossier.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DossierEmbed {
+    pub id: String,
+    /// Language served (`de`, `en` or `pl`).
+    pub lang: String,
+    /// Index data (link text, given for every known dossier).
+    pub label: String,
+    pub title: String,
+    pub question: String,
+    /// Received reading (summary); `None` when the text was not granted.
+    pub common: Option<String>,
+    /// Socinian reading: summary and at most [`REBUTTAL_ARGUMENTS`] arguments.
+    pub socinian: Option<Reading>,
+    /// Key terms with their notes (only with granted text).
+    pub terms: Vec<RebuttalTerm>,
+    /// Why there is no text: `missing` (unknown dossier or package not installed), `budget` (the
+    /// export's character cap is used up) or the guard's pause message.
+    pub error: Option<String>,
+}
+
+/// Embeds resolved per call (= passages of one rebuttal).
+pub const EMBEDS_PER_CALL: usize = REBUTTAL_MAX_PASSAGES;
+
+fn embed_shell(r: &DossierRef, lang: &str, index: &[DossierLink], error: Option<&str>) -> DossierEmbed {
+    let link = index.iter().find(|d| d.id == r.id);
+    DossierEmbed {
+        id: r.id.clone(),
+        lang: lang.to_string(),
+        label: link.map(|l| l.label.clone()).unwrap_or_default(),
+        title: link.map(|l| l.title.clone()).unwrap_or_else(|| r.id.clone()),
+        question: link.map(|l| l.question.clone()).unwrap_or_default(),
+        common: None,
+        socinian: None,
+        terms: Vec::new(),
+        error: error.map(str::to_string),
+    }
+}
+
+/// Resolves the text of embedded dossiers. Display: each distinct dossier through the dossier read
+/// throttle (a pause leaves that embed without text). Export: at most [`REBUTTAL_DOSSIER_CHARS`]
+/// characters per call (further embeds `budget`), all of it charged to the dossier export pot;
+/// a pause there fails the whole export.
+pub fn embeds_in(store: &ContentStore, refs: &[DossierRef], purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
+    if refs.len() > EMBEDS_PER_CALL {
+        return Err(ContentError::Other(format!("at most {EMBEDS_PER_CALL} dossiers per call")));
+    }
+    let full = store.has(Db::Dossiers);
+    let mut budget = REBUTTAL_DOSSIER_CHARS;
+    let mut out = Vec::with_capacity(refs.len());
+    for r in refs {
+        let lang = ui_code(&r.lang);
+        let index = context::all_dossiers(lang);
+        let doc = if full && r.valid() { store.with(Db::Dossiers, |c| doc_in(c, &r.id, lang))? } else { None };
+        let Some(mut doc) = doc else {
+            out.push(embed_shell(r, lang, &index, Some("missing")));
+            continue;
+        };
+        let before = budget;
+        let Some((common, socinian)) = rebuttal_text(&doc, &mut budget) else {
+            out.push(embed_shell(r, lang, &index, Some("budget")));
+            continue;
+        };
+        if purpose == EmbedPurpose::Display {
+            // The character cap is per export; display is throttled per dossier instead.
+            budget = before;
+            if let Err(e) = guard::check_dossier(&r.id, lang) {
+                out.push(embed_shell(r, lang, &index, Some(&e.to_string())));
+                continue;
+            }
+        }
+        enrich_terms(store, &mut doc.key_terms, lang)?;
+        let mut e = embed_shell(r, lang, &index, None);
+        e.common = Some(common);
+        e.socinian = Some(socinian);
+        e.terms = doc
+            .key_terms
+            .into_iter()
+            .map(|k| RebuttalTerm { testament: k.testament, strong: k.strong, lemma: k.lemma, translit: k.translit, gloss: k.gloss, note: Some(k.note) })
+            .collect();
+        out.push(e);
+    }
+    if purpose == EmbedPurpose::Export {
+        guard::check_dossier_export(REBUTTAL_DOSSIER_CHARS - budget)?;
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn dossier_embeds(state: State<'_, AppState>, refs: Vec<DossierRef>, purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
+    embeds_in(&*state.store()?, &refs, purpose)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -782,7 +919,8 @@ mod tests {
         assert_eq!(common, "summary (en)");
         assert_eq!(soc.arguments.len(), REBUTTAL_ARGUMENTS);
         let used = REBUTTAL_DOSSIER_CHARS - budget;
-        assert_eq!(used, "summary (en)".len() * 2 + soc.arguments.iter().map(|a| a.text.len()).sum::<usize>());
+        let notes = "logos (en)".len();
+        assert_eq!(used, "summary (en)".len() * 2 + soc.arguments.iter().map(|a| a.text.len()).sum::<usize>() + notes, "key-term notes count");
         let mut small = used - 1;
         assert!(rebuttal_text(&d, &mut small).is_none(), "beyond the budget only the link remains");
         assert_eq!(small, used - 1, "a refused text costs nothing");
@@ -797,7 +935,10 @@ mod tests {
         let mut given = 0usize;
         for _ in 0..10_000 {
             if let Some((common, soc)) = rebuttal_text(&d, &mut budget) {
-                given += common.chars().count() + soc.summary.chars().count() + soc.arguments.iter().map(|a| a.text.chars().count()).sum::<usize>();
+                given += common.chars().count()
+                    + soc.summary.chars().count()
+                    + soc.arguments.iter().map(|a| a.text.chars().count()).sum::<usize>()
+                    + d.key_terms.iter().map(|k| k.note.chars().count()).sum::<usize>();
             }
         }
         assert!(given <= REBUTTAL_DOSSIER_CHARS);
@@ -836,10 +977,7 @@ mod package_tests {
     use crate::commands::context::EXCERPT_CHARS;
 
     fn store() -> Option<ContentStore> {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
-        if !dir.join("bible.szdb").exists() {
-            return None;
-        }
+        let dir = crate::content::locate_content_dir(Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")))?;
         let s = ContentStore::open(&dir).ok()?;
         s.has(Db::Dossiers).then_some(s)
     }
@@ -864,8 +1002,53 @@ mod package_tests {
         let ids: Vec<String> = context::all_dossiers("en").into_iter().map(|d| d.id).collect();
         let opened = ids.iter().cycle().take(200).take_while(|id| page_in(&s, id, "en").is_ok()).count();
         assert!(opened < 200, "the read throttle must stop a burst");
-        let err = page_in(&s, &ids[0], "en").unwrap_err().to_string();
+        let err = page_in(&s, &ids[opened + 1], "en").unwrap_err().to_string();
         assert!(err.starts_with("[read-pause:"), "{err}");
+        assert!(page_in(&s, &ids[0], "en").is_ok(), "a dossier opened this hour opens again");
+    }
+
+    /// Opening a dossier again is free; distinct dossiers count (L1: 20 per hour).
+    #[test]
+    fn dossier_reads_count_distinct_dossiers() {
+        let Some(s) = store() else { return };
+        let ids: Vec<String> = context::all_dossiers("en").into_iter().map(|d| d.id).collect();
+        for _ in 0..30 {
+            page_in(&s, &ids[0], "en").unwrap();
+        }
+        let distinct = ids.iter().take_while(|id| page_in(&s, id, "en").is_ok()).count();
+        assert_eq!(distinct, 20);
+    }
+
+    /// A saved rebuttal shows its dossiers through the read throttle and exports them within the
+    /// 30,000-character cap and the dossier export pot.
+    #[test]
+    fn embedded_dossiers_resolve_through_the_guard() {
+        let Some(s) = store() else { return };
+        let r = |id: &str, lang: &str| DossierRef { id: id.into(), lang: lang.into() };
+        let shown = embeds_in(&s, &[r("joh-1-1", "de"), r("nope", "de"), r("../x", "en")], EmbedPurpose::Display).unwrap();
+        assert!(shown[0].error.is_none() && shown[0].socinian.as_ref().unwrap().arguments.len() <= REBUTTAL_ARGUMENTS);
+        assert!(shown[0].terms.iter().any(|t| t.note.is_some()), "key-term notes come with the text");
+        assert_eq!(shown[1].error.as_deref(), Some("missing"));
+        assert_eq!(shown[2].error.as_deref(), Some("missing"));
+
+        // Export: every dossier of the index, in all three languages, in one call is capped.
+        let all: Vec<DossierRef> = context::all_dossiers("en").into_iter().take(EMBEDS_PER_CALL).map(|d| r(&d.id, "pl")).collect();
+        let out = embeds_in(&s, &all, EmbedPurpose::Export).unwrap();
+        let chars: usize = out
+            .iter()
+            .filter(|e| e.error.is_none())
+            .map(|e| {
+                e.common.as_deref().unwrap().chars().count()
+                    + e.socinian.as_ref().map_or(0, |r| r.summary.chars().count() + r.arguments.iter().map(|a| a.text.chars().count()).sum::<usize>())
+                    + e.terms.iter().filter_map(|t| t.note.as_deref()).map(|n| n.chars().count()).sum::<usize>()
+            })
+            .sum();
+        assert!(chars <= REBUTTAL_DOSSIER_CHARS, "{chars}");
+        assert!(out.iter().any(|e| e.error.as_deref() == Some("budget")), "the cap cuts a 40-dossier export");
+        // The export pot (60 units = 36,000 characters an hour) stops the next full export.
+        let err = embeds_in(&s, &all, EmbedPurpose::Export).unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+        assert!(embeds_in(&s, &vec![r("joh-1-1", "de"); EMBEDS_PER_CALL + 1], EmbedPurpose::Display).is_err());
     }
 
     #[test]

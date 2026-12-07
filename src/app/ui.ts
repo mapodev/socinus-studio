@@ -13,6 +13,8 @@ export interface PromptRequest {
 export interface Notice {
   text: string;
   error?: boolean;
+  /** A button next to the text (e.g. "Open link" for a link the OS handed over). */
+  action?: { label: string; run: () => void };
 }
 
 interface UiState {

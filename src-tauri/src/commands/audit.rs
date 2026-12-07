@@ -2,8 +2,13 @@
 //!
 //! The manuscript is the user's own file, read locally; nothing protected is returned, so no guard
 //! applies. Results are bounded (`audit::MAX_HITS`, short context excerpts).
+//!
+//! The UI cannot name an arbitrary file: a path is read only if the user chose it in the open
+//! dialog Rust shows ([`audit_pick`]) or dropped it onto a workspace window (Rust sees the drop,
+//! `windows::on_window_event` → [`approve_paths`]). A restored session asks for the file again.
 
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, State};
@@ -36,6 +41,57 @@ fn err(e: String) -> ContentError {
     ContentError::Other(e)
 }
 
+/// Files the user chose or dropped in this run (most recent last).
+static APPROVED: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
+/// Approved files kept.
+const MAX_APPROVED: usize = 32;
+
+fn is_manuscript(path: &Path) -> bool {
+    audit::extract::format_of(path).is_some()
+}
+
+/// Extensions offered in the open dialog (`src/ipc/audit.ts` › `AUDIT_EXTENSIONS`).
+const PICK_EXTENSIONS: [&str; 7] = ["docx", "odt", "md", "markdown", "tex", "txt", "pdf"];
+
+/// Records files the user picked or dropped; only manuscripts (by extension) are kept.
+pub fn approve_paths(paths: &[PathBuf]) {
+    let mut list = APPROVED.lock().unwrap_or_else(|e| e.into_inner());
+    for p in paths.iter().filter(|p| p.is_absolute() && is_manuscript(p)) {
+        list.retain(|q| q != p);
+        if list.len() >= MAX_APPROVED {
+            list.pop_front();
+        }
+        list.push_back(p.clone());
+    }
+}
+
+/// The path, if the user chose or dropped it in this run.
+fn approved(path: &str) -> Result<PathBuf> {
+    let p = PathBuf::from(path);
+    let list = APPROVED.lock().unwrap_or_else(|e| e.into_inner());
+    if list.contains(&p) {
+        Ok(p)
+    } else {
+        Err(err("[audit:pick] choose the manuscript again (open it or drop it onto the window)".into()))
+    }
+}
+
+/// Open dialog for one manuscript (shown by Rust, so the chosen path is known to be the user's
+/// choice). Returns the path, `None` if cancelled.
+#[tauri::command]
+pub async fn audit_pick(app: AppHandle, name: String) -> Result<Option<String>> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    let Some(file) = app.dialog().file().add_filter(name, &PICK_EXTENSIONS).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path: PathBuf = file.into_path().map_err(|e| err(e.to_string()))?;
+    if !is_manuscript(&path) {
+        return Err(err("[audit:format] not a manuscript".into()));
+    }
+    approve_paths(std::slice::from_ref(&path));
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 async fn run(state: &AppState, path: PathBuf, options: Options, ui: String) -> Result<Report> {
     let refs = ref_editions(state);
     tauri::async_runtime::spawn_blocking(move || audit::audit_file(&path, options, &refs, audit::ui_lang(&ui)))
@@ -47,7 +103,7 @@ async fn run(state: &AppState, path: PathBuf, options: Options, ui: String) -> R
 /// Scans a manuscript file (DOCX, ODT, MD, TeX, TXT, PDF).
 #[tauri::command]
 pub async fn audit_scan(state: State<'_, AppState>, path: String, options: Options, ui: String) -> Result<Report> {
-    run(&state, PathBuf::from(path), options, ui).await
+    run(&state, approved(&path)?, options, ui).await
 }
 
 /// Scans pasted text (one line per line).
@@ -75,7 +131,7 @@ pub async fn audit_export(
 ) -> Result<Option<String>> {
     let (report, stem) = match (path, text) {
         (Some(path), _) => {
-            let source = PathBuf::from(&path);
+            let source = approved(&path)?;
             let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "manuscript".into());
             (run(&state, source, options, ui.clone()).await?, stem)
         }
@@ -98,4 +154,26 @@ pub async fn audit_export(
     }
     std::fs::write(&target, content).map_err(|e| err(format!("[audit:io] {e}")))?;
     Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_picked_or_dropped_manuscripts_are_read() {
+        let dir = std::env::temp_dir().join(format!("audit-approve-{}", std::process::id()));
+        let doc = dir.join("Predigt.docx");
+        assert!(approved(doc.to_str().unwrap()).unwrap_err().to_string().contains("[audit:pick]"));
+        approve_paths(&[doc.clone(), dir.join("id_rsa"), PathBuf::from("relative.docx"), dir.join("keys.txt.png")]);
+        assert_eq!(approved(doc.to_str().unwrap()).unwrap(), doc);
+        assert!(approved(dir.join("id_rsa").to_str().unwrap()).is_err(), "not a manuscript type");
+        assert!(approved("relative.docx").is_err());
+        assert!(approved("/etc/passwd").is_err());
+        // The list is bounded; the oldest choice drops out.
+        let many: Vec<PathBuf> = (0..MAX_APPROVED).map(|i| dir.join(format!("m{i}.md"))).collect();
+        approve_paths(&many);
+        assert!(approved(doc.to_str().unwrap()).is_err());
+        assert!(approved(many[MAX_APPROVED - 1].to_str().unwrap()).is_ok());
+    }
 }

@@ -53,4 +53,9 @@
   padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--c-sheet); color: var(--c-text); font-size: 13px;
   box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent), 0 0 0 1px var(--c-separator);
 }
+.menu-notice-action {
+  flex: none; padding: 3px 10px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-surface); color: var(--c-accent); font: inherit; font-weight: 600; cursor: default;
+}
+.menu-notice-action:hover { background: var(--c-grouped-background); }
 .menu-notice.error { box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent), 0 0 0 1px var(--c-danger); }

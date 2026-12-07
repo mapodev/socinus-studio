@@ -30,7 +30,40 @@ pub mod dossier;
 pub mod textcrit;
 pub mod audit;
 
+/// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
+/// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
+/// through the guard (`share_protected`); the presentation window only exchanges events.
+/// Everything else is rejected in [`handler`] before it runs (PLAN §9).
+pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
+    (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"]),
+    (slides::PRESENT_LABEL, &[]),
+];
+
+/// Whether the window `label` may call the app command `command`. Workspace windows may call every
+/// command; other windows only those in [`WINDOW_COMMANDS`]; unknown windows nothing.
+pub fn command_allowed(label: &str, command: &str) -> bool {
+    if crate::windows::is_workspace_label(label) {
+        return true;
+    }
+    WINDOW_COMMANDS.iter().any(|(l, cmds)| *l == label && cmds.contains(&command))
+}
+
+/// The app's command handler. Capabilities (`capabilities/*.json`) only govern core and plugin
+/// commands; app commands are checked here, per window label, before they run.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    let commands = all_commands();
+    move |invoke: tauri::ipc::Invoke| {
+        let label = invoke.message.webview_ref().label().to_string();
+        if !command_allowed(&label, invoke.message.command()) {
+            let msg = format!("command {} is not allowed in window {label}", invoke.message.command());
+            invoke.resolver.reject(msg);
+            return true;
+        }
+        commands(invoke)
+    }
+}
+
+fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         bible::content_status,
         modules::modules_list,
@@ -67,7 +100,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         search::search_all,
         share::share_protected,
         share::share_write_png,
-        share::share_write_svg,
+        share::share_save_svg,
         cite::cite_work_quote,
         cite::errata_context,
         cite::cite_save_file,
@@ -175,8 +208,47 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         pack::user_document_uid,
         pack::user_document_by_uid,
         perf::perf_mark,
-        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build,
+        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
-        audit::audit_scan, audit::audit_scan_text, audit::audit_export,
+        audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command named in the allowlist is one `handler()` registers (a typo would silently
+    /// lock the popup out).
+    #[test]
+    fn allowlisted_commands_are_registered() {
+        let source = include_str!("mod.rs");
+        let registered = &source[source.find("generate_handler![").unwrap()..];
+        for (_, cmds) in WINDOW_COMMANDS {
+            for c in *cmds {
+                assert!(registered.contains(&format!("::{c},")) || registered.contains(&format!("::{c}\n")), "{c}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_workspace_windows_call_everything() {
+        for label in ["main", "win-2", "win-17"] {
+            assert!(command_allowed(label, "get_chapter"));
+            assert!(command_allowed(label, "user_export_backup"));
+        }
+        // The popup: its own bounded commands and the guarded copy, nothing else.
+        for c in ["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"] {
+            assert!(command_allowed("quick", c), "{c}");
+        }
+        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg"] {
+            assert!(!command_allowed("quick", c), "{c}");
+        }
+        // The presentation window and unknown windows: no app commands at all.
+        for label in ["present", "popup", "main2", "win-x", ""] {
+            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected"] {
+                assert!(!command_allowed(label, c), "{label} {c}");
+            }
+        }
+    }
 }

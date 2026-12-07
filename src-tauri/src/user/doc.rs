@@ -4,6 +4,9 @@
 //! work passage or Racovian NT, or a Bible anchor without edition) lose their content and text
 //! attributes. Protected text therefore never reaches `user.db`, whatever the UI sends; it is
 //! displayed via `user_resolve_quotes`. Free verses (Luther 1912, KJV …) stay embedded as text.
+//!
+//! Dispute dossiers (`dossierEmbed` nodes, ADR 0002) keep only their id and language; their text
+//! is resolved through `commands::dossier::dossier_embeds` for display and export.
 
 use serde_json::Value;
 
@@ -15,6 +18,9 @@ const MAX_DEPTH: usize = 64;
 
 /// Attributes that could carry text and are removed for protected anchors.
 const TEXT_ATTRS: [&str; 4] = ["text", "html", "content", "quote"];
+/// Node type of an embedded dispute dossier and the only attributes it keeps.
+pub const DOSSIER_EMBED: &str = "dossierEmbed";
+const DOSSIER_ATTRS: [&str; 2] = ["dossierId", "lang"];
 
 /// Validates and sanitizes a document; returns the clean document and its plain text (search).
 pub fn sanitize(doc: &Value) -> Result<(Value, String)> {
@@ -50,6 +56,15 @@ fn strip(node: &mut Value, depth: usize) -> Result<()> {
     let Some(obj) = node.as_object_mut() else {
         return Err(UserError::Invalid("node must be an object".into()));
     };
+    if obj.get("type").and_then(Value::as_str) == Some(DOSSIER_EMBED) {
+        obj.remove("content");
+        obj.remove("text");
+        obj.remove("marks");
+        if let Some(attrs) = obj.get_mut("attrs").and_then(Value::as_object_mut) {
+            attrs.retain(|k, v| DOSSIER_ATTRS.contains(&k.as_str()) && v.as_str().is_some_and(|s| s.len() <= 64));
+        }
+        return Ok(());
+    }
     if protected_anchor(&Value::Object(obj.clone())) == Some(true) {
         obj.remove("content");
         obj.remove("text");
@@ -116,6 +131,25 @@ mod tests {
         assert!(text.contains("Own thoughts"));
         assert!(text.contains("Also hat Gott"));
         assert!(!text.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn dossier_embeds_keep_only_their_reference() {
+        let doc = json!({"type":"doc","content":[
+            {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"John 1:1"}]},
+            {"type":"dossierEmbed","attrs":{"dossierId":"joh-1-1","lang":"de","text":"DOSSIERTEXT","common":"RECEIVED","html":"<b>X</b>"},
+             "content":[{"type":"paragraph","content":[{"type":"text","text":"SOZINIANISCHE ANTWORT"}]}]}
+        ]});
+        let (clean, text) = sanitize(&doc).unwrap();
+        let s = clean.to_string();
+        for secret in ["DOSSIERTEXT", "RECEIVED", "SOZINIANISCHE", "<b>"] {
+            assert!(!s.contains(secret), "{secret} in {s}");
+            assert!(!text.contains(secret));
+        }
+        assert_eq!(clean["content"][1], json!({"type":"dossierEmbed","attrs":{"dossierId":"joh-1-1","lang":"de"}}));
+        // Study packs (.sstudy) go through the same sanitizer.
+        let (packed, _) = super::super::structured::sanitize("note", &doc).unwrap();
+        assert!(!packed.to_string().contains("SOZINIANISCHE"));
     }
 
     #[test]

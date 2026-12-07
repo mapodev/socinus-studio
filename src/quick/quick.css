@@ -48,6 +48,8 @@ body.quick { background: var(--c-background); overflow: hidden; }
 .qk-cand.on .qk-cand-note { color: inherit; opacity: 0.8; }
 
 .qk-preview { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 20px 16px; user-select: text; }
+/* Racovian NT previews: no selection, copy goes through the guard (↩). */
+.qk-preview.protected, .qk-preview.protected * { user-select: none; -webkit-user-select: none; }
 .qk-empty { color: var(--c-text-secondary); padding-top: 6px; }
 .qk-error { color: var(--c-danger); }
 .qk-title { font-family: var(--font-display); font-weight: 600; font-size: 15px; margin-bottom: 6px; color: var(--c-reference); }

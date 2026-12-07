@@ -281,7 +281,7 @@ export function RefAuditPanel(props: PanelProps) {
           </div>
         )}
         {busy && <p className="ra-status muted">{t('refaudit.busy')}</p>}
-        {error && <p className="ra-status ra-error-text">{error.includes('[audit:format]') ? t('refaudit.unsupported') : error}</p>}
+        {error && <p className="ra-status ra-error-text">{error.includes('[audit:format]') ? t('refaudit.unsupported') : error.includes('[audit:pick]') ? t('refaudit.pickAgain') : error}</p>}
         {note && <p className="ra-status muted">{note}</p>}
         {report && !busy && (
           <>

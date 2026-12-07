@@ -2,6 +2,12 @@
  * `socinusstudio://` links in the app (FEATURES N45): opening a link in the right panel, "Copy
  * link" for panels, and the inbox of links and study packs the OS hands to this window
  * (`src-tauri/src/deeplink.rs`). Parsing and formatting: `src/core/deeplink.ts`.
+ *
+ * Links from the OS (a browser, another app) open at once only when they load nothing protected
+ * (`opensWithoutConfirm`); every other one is offered with an "Open link" button, so a page that
+ * opens links in a loop cannot load works, dossiers or Racovian NT chapters and drain the read
+ * budgets. Rust lets at most one link per second through and coalesces bursts; of what a window
+ * takes at once, only the newest link is offered.
  */
 import { formatDeepLink, isDeepLink, parseDeepLink, type DeepLink } from '../core/deeplink';
 import { fromCanonId, kjvVerseCount } from '../core/bibleref';
@@ -23,6 +29,7 @@ addTexts({
     'link.dossierMissing': 'Diese Streitstelle ist (noch) nicht verfügbar.',
     'link.noteMissing': 'Die verlinkte Notiz gibt es auf diesem Gerät nicht. Notizen reisen in Studienpaketen.',
     'link.open': 'Link öffnen',
+    'link.confirm': 'Link von außen: {link}',
   },
   en: {
     'link.copy': 'Copy link',
@@ -32,6 +39,7 @@ addTexts({
     'link.dossierMissing': 'This dispute dossier is not available (yet).',
     'link.noteMissing': 'The linked note does not exist on this computer. Notes travel in study packs.',
     'link.open': 'Open link',
+    'link.confirm': 'Link from outside: {link}',
   },
   pl: {
     'link.copy': 'Kopiuj link',
@@ -41,6 +49,7 @@ addTexts({
     'link.dossierMissing': 'Ten spór nie jest (jeszcze) dostępny.',
     'link.noteMissing': 'Podlinkowanej notatki nie ma na tym komputerze. Notatki przenosi się w pakietach studyjnych.',
     'link.open': 'Otwórz link',
+    'link.confirm': 'Link z zewnątrz: {link}',
   },
 });
 
@@ -135,12 +144,36 @@ export async function openLinkText(text: string): Promise<boolean> {
   return true;
 }
 
+/** OS links that may open without a click: lexicon entries (free data). Passages may hit the
+ * Racovian NT in a reader, works, dossiers, notes and searches load protected text. */
+export function opensWithoutConfirm(link: DeepLink): boolean {
+  return link.kind === 'word';
+}
+
+const shortLink = (text: string) => (text.length > 120 ? `${text.slice(0, 120)}…` : text);
+
+/** A link the OS handed over: opened at once if harmless, else offered with an "Open" button. */
+export async function offerLink(text: string): Promise<void> {
+  const link = parseDeepLink(text, useSettings.getState().uiLang);
+  if (link && opensWithoutConfirm(link)) {
+    await openLinkText(text);
+    return;
+  }
+  if (!link) {
+    notice(tr('link.invalid', { link: shortLink(text) }), true);
+    return;
+  }
+  useUi.getState().showNotice({ text: tr('link.confirm', { link: shortLink(text) }), action: { label: tr('link.open'), run: () => void openLinkText(text) } });
+}
+
 async function drainInbox(): Promise<void> {
   const items = await linksApi.take();
   for (const item of items) {
-    if (item.kind === 'link') await openLinkText(item.url);
-    else usePack.getState().openImport(item.path);
+    if (item.kind === 'pack') usePack.getState().openImport(item.path);
   }
+  // Only the newest link of a batch is offered (one notice at a time anyway).
+  const last = items.filter((i) => i.kind === 'link').at(-1);
+  if (last?.kind === 'link') await offerLink(last.url);
 }
 
 /** Takes links and packs meant for this window: those waiting now and every later one. */

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Only workspace windows (main, win-<n>) with the local origin may call commands (PLAN §9).",
+  "description": "Core and plugin permissions for workspace windows (main, win-<n>) with the local origin (PLAN §9). App commands are not governed by capabilities (no app manifest); commands::handler() rejects them per window label (commands::command_allowed).",
   "local": true,
   "windows": [
     "main",

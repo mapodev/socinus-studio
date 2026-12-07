@@ -13,7 +13,7 @@ import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, errorText, passageAnchor } from '../../app/userData';
 import { isUntitled } from '../../app/docTitle';
-import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
+import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
 import { versionOption } from '../../ipc/modules';
 import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
@@ -51,6 +51,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       PassageLink,
       PassageAutolink.configure({ lang: () => (useSettings.getState().uiLang === 'en' ? 'en' : 'de') }),
       VerseEmbed,
+      DossierEmbed,
     ],
     editorProps: {
       attributes: { class: 'note-prose', spellcheck: 'true' },
