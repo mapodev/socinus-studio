@@ -12,12 +12,16 @@ import {
   newDeck,
   parseDeck,
   quoteSlide,
+  resplitVerses,
+  safeUrl,
   type Deck,
   type Slide,
   type SlideFormat,
   type SlideStyle,
   type WorkQuoteRef,
 } from './deck';
+import type { HandoutLayout } from './pdf';
+import { slideTheme, type ThemeId } from './themes';
 
 export type SlidesMode = 'edit' | 'present' | 'live';
 
@@ -44,12 +48,20 @@ interface SlidesState {
   /** Slides shown in live mode (separate from the deck). */
   liveSlides: Slide[];
   liveHistory: LiveEntry[];
+  /** Link for the QR code of generated closing slides (remembered). */
+  closingUrl: string;
+  /** Last chosen handout layout for PDF export (0 = slides only). */
+  handout: HandoutLayout;
 
   setDeck: (deck: Deck, dirty?: boolean) => void;
   setSlides: (slides: Slide[], select?: number) => void;
   setTitle: (title: string) => void;
   setStyle: (style: SlideStyle) => void;
   setFormat: (format: SlideFormat) => void;
+  /** Switches the design; verses are re-split for the theme's slide length. */
+  setTheme: (theme: ThemeId) => void;
+  setClosingUrl: (url: string) => void;
+  setHandout: (handout: HandoutLayout) => void;
   select: (index: number) => void;
   markSaved: () => void;
   setMode: (mode: SlidesMode) => void;
@@ -82,6 +94,8 @@ export const useSlides = create<SlidesState>()(
       monitor: null,
       liveSlides: [],
       liveHistory: [],
+      closingUrl: '',
+      handout: 0,
 
       setDeck: (deck, dirty = false) => set({ deck, dirty, selected: 0, current: 0 }),
       setSlides: (slides, select) =>
@@ -94,6 +108,15 @@ export const useSlides = create<SlidesState>()(
       setTitle: (title) => set((s) => ({ deck: { ...s.deck, title, updatedAt: Date.now() }, dirty: true })),
       setStyle: (style) => set((s) => ({ deck: { ...s.deck, style, updatedAt: Date.now() }, dirty: true })),
       setFormat: (format) => set((s) => ({ deck: { ...s.deck, format, updatedAt: Date.now() }, dirty: true })),
+      setTheme: (theme) =>
+        set((s) => {
+          const slides = resplitVerses(s.deck.slides, slideTheme(theme).maxVerseChars);
+          const selectedId = s.deck.slides[s.selected]?.id;
+          const index = Math.max(0, slides.findIndex((x) => x.id === selectedId));
+          return { deck: { ...s.deck, theme, slides, updatedAt: Date.now() }, dirty: true, selected: index, current: Math.min(s.current, Math.max(0, slides.length - 1)) };
+        }),
+      setClosingUrl: (url) => set({ closingUrl: url.trim() }),
+      setHandout: (handout) => set({ handout }),
       select: (index) => set((s) => ({ selected: Math.max(0, Math.min(s.deck.slides.length - 1, index)) })),
       markSaved: () => set({ dirty: false }),
       setMode: (mode) => set({ mode }),
@@ -133,7 +156,7 @@ export const useSlides = create<SlidesState>()(
     {
       name: 'sozzini.slides',
       version: 1,
-      partialize: (s) => ({ deck: deckForStorage(s.deck), monitor: s.monitor, liveHistory: s.liveHistory }),
+      partialize: (s) => ({ deck: deckForStorage(s.deck), monitor: s.monitor, liveHistory: s.liveHistory, closingUrl: s.closingUrl, handout: s.handout }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SlidesState>;
         const deck = parseDeck(p.deck) ?? current.deck;
@@ -142,6 +165,8 @@ export const useSlides = create<SlidesState>()(
           deck,
           monitor: typeof p.monitor === 'number' ? p.monitor : null,
           liveHistory: Array.isArray(p.liveHistory) ? p.liveHistory : [],
+          closingUrl: typeof p.closingUrl === 'string' ? safeUrl(p.closingUrl) : '',
+          handout: p.handout === 2 || p.handout === 4 || p.handout === 6 ? p.handout : 0,
         };
       },
     },

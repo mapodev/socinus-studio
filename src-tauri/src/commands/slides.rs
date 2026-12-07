@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Webview, WebviewUrl, WebviewWind
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::bible::{locate_version, version_id};
+use crate::commands::guide::ref_detail;
 use crate::content::{ContentError, Db, Result};
 use crate::guard::{self, ExportKind, ExportRequest, ExportSource};
 use crate::AppState;
@@ -81,6 +82,14 @@ pub fn sanitize_deck(deck: &mut Value) -> Result<()> {
         let is_protected = obj.get("protected").and_then(Value::as_bool) == Some(true);
         if is_quote || is_protected {
             obj.remove("text");
+        }
+        // Comparison slides: protected editions keep only their reference.
+        if let Some(columns) = obj.get_mut("columns").and_then(Value::as_array_mut) {
+            for column in columns.iter_mut().filter_map(Value::as_object_mut) {
+                if column.get("protected").and_then(Value::as_bool) == Some(true) {
+                    column.remove("text");
+                }
+            }
         }
     }
     Ok(())
@@ -263,6 +272,124 @@ pub fn slides_quote(
     })
 }
 
+/// Längstes Werkzitat, das ein Foliengenerator vorschlägt (Zeichen).
+pub const QUOTE_WINDOW: usize = 420;
+/// Höchstens so viele Fundstellen je Abfrage.
+const MAX_WINDOWS: usize = 20;
+
+fn utf16_to_char(text: &str, unit: usize) -> usize {
+    let mut units = 0;
+    for (i, c) in text.chars().enumerate() {
+        if units >= unit {
+            return i;
+        }
+        units += c.len_utf16();
+    }
+    text.chars().count()
+}
+
+fn sentence_end(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | ';')
+}
+
+/// Zeichenbereich eines Zitats um die Fundstelle [start, end) (Zeichen): vom Satzanfang vor der
+/// Stelle bis zum Satzende danach, höchstens `max` Zeichen, sonst an Wortgrenzen gekürzt.
+pub fn quote_window(text: &str, start: usize, end: usize, max: usize) -> (u32, u32) {
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    let hs = start.min(len);
+    let he = end.clamp(hs, len);
+    // Back to the start of the sentence (but at most `max / 2` before the reference).
+    let floor = hs.saturating_sub(max / 2);
+    let mut s = hs;
+    while s > floor && !(s >= 2 && sentence_end(chars[s - 2]) && chars[s - 1].is_whitespace()) {
+        s -= 1;
+    }
+    if s == floor && s > 0 {
+        // No sentence start nearby: begin at the next word.
+        while s < hs && !chars[s].is_whitespace() {
+            s += 1;
+        }
+    }
+    while s < hs && chars[s].is_whitespace() {
+        s += 1;
+    }
+    // Forward to the end of the sentence, within the budget.
+    let ceiling = (s + max).min(len);
+    let mut e = he;
+    while e < ceiling && !sentence_end(chars[e]) {
+        e += 1;
+    }
+    if e < ceiling {
+        e += 1; // keep the full stop
+    } else if e < len {
+        // Budget reached inside a sentence: cut at the last word boundary after the reference.
+        let mut cut = e;
+        while cut > he && !chars[cut - 1].is_whitespace() {
+            cut -= 1;
+        }
+        if cut > he {
+            e = cut;
+        }
+    }
+    while e > s && chars[e - 1].is_whitespace() {
+        e -= 1;
+    }
+    (s as u32, e as u32)
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteWindow {
+    pub ref_id: i64,
+    pub work_id: i64,
+    pub block_id: i64,
+    pub section_id: i64,
+    pub start: u32,
+    pub end: u32,
+    pub author: Option<String>,
+    pub work_title: String,
+    pub section_title: String,
+}
+
+/// Zitatbereiche für Fundstellen (Verweis-IDs aus dem Stellenführer): nur Kennungen und
+/// Zeichenbereiche, kein Text. Fundstellen in Fußnoten werden übergangen (Folienzitate stammen aus
+/// dem Blocktext). Den Text holt die Oberfläche danach über `slides_quote` (Ausgaberegel).
+pub fn quote_windows_in(c: &rusqlite::Connection, ref_ids: &[i64]) -> Result<Vec<QuoteWindow>> {
+    let mut out = Vec::new();
+    for &ref_id in ref_ids.iter().take(MAX_WINDOWS) {
+        let Some(d) = ref_detail(c, ref_id)? else { continue };
+        if d.host_kind == "footnote" {
+            continue;
+        }
+        let text = guard::block_text(&d.host_json);
+        let start = utf16_to_char(&text, d.char_start.max(0) as usize);
+        let end = utf16_to_char(&text, d.char_end.max(0) as usize);
+        let (s, e) = quote_window(&text, start, end, QUOTE_WINDOW);
+        if e <= s {
+            continue;
+        }
+        out.push(QuoteWindow {
+            ref_id,
+            work_id: d.work_id,
+            block_id: d.block_id,
+            section_id: d.section_id,
+            start: s,
+            end: e,
+            author: d.work_author,
+            work_title: d.work_title,
+            section_title: d.section_title,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn slides_quote_windows(state: State<'_, AppState>, webview: Webview, ref_ids: Vec<i64>) -> Result<Vec<QuoteWindow>> {
+    require_main(&webview)?;
+    state.store()?.with(Db::Library, |c| quote_windows_in(c, &ref_ids))
+}
+
 /// Prüft einen Folienexport (PDF, PNG-Folge) gegen die Ausgaberegel; die Oberfläche exportiert nur,
 /// was zurückkommt.
 #[tauri::command]
@@ -439,15 +566,23 @@ fn export_target() -> &'static Mutex<Option<ExportTarget>> {
     TARGET.get_or_init(|| Mutex::new(None))
 }
 
-/// Dateiname aus dem Titel: Buchstaben, Ziffern, Leer-, Binde- und Unterstrich, höchstens 60 Zeichen.
+/// Dateiname aus dem Titel: Buchstaben, Ziffern, Leerzeichen und `- _ , . – ( )`, höchstens 80
+/// Zeichen; nie mit Punkt oder Bindestrich am Anfang oder Ende (keine versteckte Datei).
 pub fn safe_file_stem(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '-' })
-        .take(60)
+        .map(|c| if c.is_alphanumeric() || " -_,.–()".contains(c) { c } else { '-' })
+        .take(80)
         .collect();
-    let trimmed = cleaned.trim().trim_matches('-').trim();
-    if trimmed.is_empty() { "Folien".to_string() } else { trimmed.to_string() }
+    let mut stem = cleaned.replace("..", ".");
+    loop {
+        let t = stem.trim().trim_matches(|c| c == '-' || c == '.').trim().to_string();
+        if t == stem {
+            break;
+        }
+        stem = t;
+    }
+    if stem.is_empty() { "Folien".to_string() } else { stem }
 }
 
 /// Fragt das Exportziel ab (Sichern-Dialog für PDF, Ordnerwahl für PNG). `false` bei Abbruch.
@@ -520,6 +655,26 @@ pub fn slides_export_write(webview: Webview, request: tauri::ipc::Request<'_>) -
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Setzt einen Foliensatz als Vektor-PDF (Typst, eingebettete Schriften) und schreibt ihn in das
+/// zuvor mit `slides_export_target` gewählte Ziel. Gibt den Pfad zur Anzeige zurück.
+#[tauri::command]
+pub async fn slides_export_pdf(webview: Webview, doc: crate::pdf::slides::SlidesPdf) -> Result<String> {
+    require_main(&webview)?;
+    let target = export_target().lock().clone().ok_or_else(|| other("kein Exportziel gewählt"))?;
+    if target.format != ExportFormat::Pdf {
+        return Err(other("Exportziel ist kein PDF"));
+    }
+    let path = export_file_path(&target, 1);
+    let (bytes, _) = tauri::async_runtime::spawn_blocking(move || crate::pdf::slides::render(&doc))
+        .await
+        .map_err(|e| other(e.to_string()))??;
+    if bytes.len() > MAX_EXPORT_BYTES {
+        return Err(other("Exportdatei zu groß"));
+    }
+    fs::write(&path, bytes).map_err(|e| other(e.to_string()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,9 +731,41 @@ mod tests {
 
     #[test]
     fn file_stems_are_safe() {
-        assert_eq!(safe_file_stem("Röm 8,28–39"), "Röm 8-28-39");
+        assert_eq!(safe_file_stem("Röm 8,28–39"), "Röm 8,28–39");
+        assert_eq!(safe_file_stem("Joh 3,16–21 – Handzettel"), "Joh 3,16–21 – Handzettel");
+        assert_eq!(safe_file_stem("John 3:16"), "John 3-16");
         assert_eq!(safe_file_stem("../../etc"), "etc");
+        assert_eq!(safe_file_stem(".hidden."), "hidden");
         assert_eq!(safe_file_stem("///"), "Folien");
+    }
+
+    #[test]
+    fn sanitize_strips_protected_comparison_columns() {
+        let mut deck = json!({ "slides": [{ "kind": "compare", "columns": [
+            { "version": "LUT1912", "text": "frei", "protected": false },
+            { "version": "RNT1630", "text": "geschützt", "protected": true }
+        ] }] });
+        sanitize_deck(&mut deck).unwrap();
+        assert_eq!(deck["slides"][0]["columns"][0]["text"], "frei");
+        assert!(deck["slides"][0]["columns"][1].get("text").is_none());
+    }
+
+    #[test]
+    fn quote_windows_follow_sentences_and_stay_bounded() {
+        let text = "Erster Satz ohne Bezug. Also hat Gott die Welt geliebt, Joh 3,16, sagt der Text. Dritter Satz folgt hier.";
+        let at = text.chars().position(|c| c == 'J').unwrap();
+        let (s, e) = quote_window(text, at, at + 8, QUOTE_WINDOW);
+        let got: String = text.chars().skip(s as usize).take((e - s) as usize).collect();
+        assert_eq!(got, "Also hat Gott die Welt geliebt, Joh 3,16, sagt der Text.");
+        // A sentence longer than the budget is cut at a word boundary after the reference.
+        let long = format!("{} Joh 3,16 {}", "wort ".repeat(200), "mehr ".repeat(200));
+        let at = long.find("Joh").unwrap();
+        let (s, e) = quote_window(&long, at, at + 8, 120);
+        assert!(e - s <= 120, "{}", e - s);
+        assert!(s as usize <= at && e as usize >= at + 8);
+        let chars: Vec<char> = long.chars().collect();
+        assert!(!chars[e as usize - 1].is_whitespace());
+        assert!(e as usize == chars.len() || chars[e as usize].is_whitespace());
     }
 
     #[test]

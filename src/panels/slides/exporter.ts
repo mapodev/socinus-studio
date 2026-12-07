@@ -1,19 +1,30 @@
 /**
- * Export of a deck as PNG sequence or PDF (one slide per page). Protected slides pass the export
+ * Export of a deck: vector PDF (Typst with embedded fonts, one slide per page or as handout with
+ * 2/4/6 slides per A4 page and note lines) or a PNG per slide. Protected slides pass the export
  * guard first (`slides_check_export`); only granted slides are rendered. Rust picks the target via
  * the system dialog and writes the files, so the WebView never handles a path.
  */
-import { PDFDocument } from 'pdf-lib';
 import { api } from '../../ipc/api';
 import { applyGrant, exportSources, type Deck, type Slide } from './deck';
-import { FORMAT_SIZE, type LayoutLabels } from './layout';
-import { slideFontsReady, slidePng } from './render';
+import type { LayoutLabels } from './layout';
+import { deckPdfDocument, type HandoutLayout } from './pdf';
+import { canvasMeasure, slideFontsReady, slidePng } from './render';
+import { slideTheme } from './themes';
 
 export type ExportKind = 'pdf' | 'png';
 
 export interface ExportResult {
   path: string;
   truncated: boolean;
+}
+
+export interface ExportOptions {
+  /** 0 (default) = one slide per page; 2, 4 or 6 = handout. */
+  handout?: HandoutLayout;
+  /** Language of the PDF metadata (de/en/pl). */
+  lang?: string;
+  /** Appended to the file name of a handout („Handzettel“). */
+  handoutLabel?: string;
 }
 
 /** Slides the export guard allows (all of them if none is protected). */
@@ -25,10 +36,10 @@ export async function grantedSlides(slides: readonly Slide[]): Promise<{ slides:
   return { slides: kept, truncated: grant.truncated || kept.length < slides.length };
 }
 
-/** PDF page size in points: 13.333 × 7.5 in (16:9) or 10 × 7.5 in (4:3), like presentation software. */
-function pageSize(format: Deck['format']): [number, number] {
-  const { width, height } = FORMAT_SIZE[format];
-  return [Math.round((540 * width) / height), 540];
+/** File name of an export: the deck title, for handouts with the label appended. */
+export function exportName(deck: Pick<Deck, 'title'>, fallback: string, handout: HandoutLayout, handoutLabel = ''): string {
+  const base = deck.title.trim() || fallback;
+  return handout > 0 && handoutLabel ? `${base} – ${handoutLabel}` : base;
 }
 
 export async function exportDeck(
@@ -37,31 +48,26 @@ export async function exportDeck(
   labels: LayoutLabels,
   meta: { creator: string },
   onProgress: (done: number, total: number) => void,
+  options: ExportOptions = {},
 ): Promise<ExportResult | null> {
   const { slides, truncated } = await grantedSlides(deck.slides);
   if (slides.length === 0) return null;
-  const picked = await api.slidesExportTarget(kind, deck.title || 'Folien');
+  const handout = kind === 'pdf' ? (options.handout ?? 0) : 0;
+  const picked = await api.slidesExportTarget(kind, exportName(deck, 'Folien', handout, options.handoutLabel));
   if (!picked) return null;
   await slideFontsReady();
-  const opts = { style: deck.style, format: deck.format, labels };
+  const theme = slideTheme(deck.theme, deck.style);
   let path = '';
   if (kind === 'png') {
+    const opts = { style: deck.style, theme: deck.theme, format: deck.format, labels };
     for (let i = 0; i < slides.length; i++) {
       onProgress(i, slides.length);
       path = await api.slidesExportWrite(await slidePng(slides[i] as Slide, opts), i + 1);
     }
   } else {
-    const pdf = await PDFDocument.create();
-    pdf.setTitle(deck.title || meta.creator);
-    pdf.setCreator(meta.creator);
-    pdf.setProducer(meta.creator);
-    const [w, h] = pageSize(deck.format);
-    for (let i = 0; i < slides.length; i++) {
-      onProgress(i, slides.length);
-      const image = await pdf.embedPng(await slidePng(slides[i] as Slide, opts));
-      pdf.addPage([w, h]).drawImage(image, { x: 0, y: 0, width: w, height: h });
-    }
-    path = await api.slidesExportWrite(await pdf.save(), 1);
+    onProgress(0, slides.length);
+    const doc = deckPdfDocument(slides, { title: deck.title || meta.creator, lang: options.lang ?? 'de', format: deck.format, handout, theme, labels }, canvasMeasure);
+    path = await api.slidesExportPdf(doc);
   }
   onProgress(slides.length, slides.length);
   return { path, truncated };

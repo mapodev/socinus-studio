@@ -19,6 +19,8 @@ import { SlideList } from './SlideList';
 import { SourcePane } from './SourcePane';
 import { useSlides } from './store';
 import './texts';
+import './texts.themes';
+import './palette';
 import './slides.css';
 
 /** Fetches text that is never stored (work quotes, protected verses) after loading a deck. */
@@ -176,7 +178,7 @@ export function SlidesPanel(props: PanelProps) {
             {slide ? (
               <>
                 <div className="slides-stage">
-                  <SlideCanvas slide={slide} style={deck.style} format={deck.format} className="large" label={t(`slides.kind.${slide.kind}`)} />
+                  <SlideCanvas slide={slide} style={deck.style} theme={deck.theme} format={deck.format} className="large" label={t(`slides.kind.${slide.kind}`)} />
                 </div>
                 <SlideEditor slide={slide} />
               </>

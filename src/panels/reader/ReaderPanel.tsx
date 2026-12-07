@@ -31,6 +31,7 @@ import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
 import { emptyHistory, goBack, goForward, pushHistory, type History } from './history';
 import { alignParallel } from './parallel';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
+import { openPresentMenu } from '../slides/PresentMenu';
 
 type Mode = 'read' | 'parallel' | 'interlinear';
 
@@ -538,7 +539,10 @@ export function ReaderPanel(props: PanelProps) {
         tabIndex={0}
         onCopy={blockCopy}
         onCut={blockCopy}
-        onContextMenu={blockCopy}
+        onContextMenu={(e) => {
+          if (selection.size > 0) openPresentMenu(e, { kind: 'verses', canonIds: [...selection], version });
+          else blockCopy(e);
+        }}
         onScroll={tooltip ? () => setTooltip(null) : undefined}
         onMouseOver={rail !== 'hidden' ? onPeek : undefined}
       >

@@ -354,6 +354,19 @@ export interface QuoteText {
   truncated: boolean;
 }
 
+/** Quote range around a work reference (offsets only, no text; `slides_quote_windows`). */
+export interface QuoteWindow {
+  refId: number;
+  workId: number;
+  blockId: number;
+  sectionId: number;
+  start: number;
+  end: number;
+  author: string | null;
+  workTitle: string;
+  sectionTitle: string;
+}
+
 export interface HeadingRow {
   chapter: number;
   verse: number;
@@ -589,6 +602,9 @@ export const api = {
   slidesExportTarget: (format: 'pdf' | 'png', name: string) => invoke<boolean>('slides_export_target', { format, name }),
   slidesExportWrite: (bytes: Uint8Array, index: number) =>
     invoke<string>('slides_export_write', bytes, { headers: { 'x-slide-index': String(index) } }),
+  /** Vector PDF of laid-out slides (Typst) into the target chosen with `slidesExportTarget('pdf')`. */
+  slidesExportPdf: (doc: import('../panels/slides/pdf').SlidesPdfDoc) => invoke<string>('slides_export_pdf', { doc }),
+  slidesQuoteWindows: (refIds: number[]) => invoke<QuoteWindow[]>('slides_quote_windows', { refIds }),
   lexiconEntry: (testament: Testament, number: number) => invoke<LexiconEntry | null>('lexicon_entry', { testament, number }),
   wordStudy: (testament: Testament, number: number) => invoke<WordStudy>('word_study', { testament, number }),
   /** `version` is a free Bible version or `SRC` (source text); at most 200 rows per page. */

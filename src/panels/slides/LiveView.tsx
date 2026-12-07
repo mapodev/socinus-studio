@@ -58,7 +58,7 @@ export function LiveView() {
     <div className="slides-live">
       <div className="slides-live-main">
         <div className="slides-stage">
-          <SlideCanvas slide={slide} style={deck.style} format={deck.format} blackout={blackout} className="large" />
+          <SlideCanvas slide={slide} style={deck.style} theme={deck.theme} format={deck.format} blackout={blackout} className="large" />
         </div>
         <div className="slides-presenter-controls">
           <button type="button" className="secondary-btn" disabled={liveSlides.length === 0} onClick={() => runAction('prev')}>

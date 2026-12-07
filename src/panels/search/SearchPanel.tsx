@@ -30,6 +30,7 @@ import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';
 import './texts';
 import './search.css';
+import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 
 const PAGE = 50;
 type Tab = 'bible' | 'works' | 'strong' | 'meaning';
@@ -355,6 +356,16 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             {strongTarget && <span className="strong-no">{`${strongTarget.testament === 'OT' ? 'H' : 'G'}${strongTarget.number}`}</span>}
             <span className="muted">{t('search.ms', { ms: page.ms })}</span>
             {rnt && <span className="muted">{t('search.protected')}</span>}
+            <span className="search-present">
+              <PresentButton
+                disabled={page.hits.length === 0}
+                context={
+                  strongTarget
+                    ? { kind: 'word', testament: strongTarget.testament, number: strongTarget.number }
+                    : { kind: 'search', query: debounced.trim(), canonIds: page.hits.slice(0, 20).map((h) => h.canonId), total: page.total, version }
+                }
+              />
+            </span>
           </>
         ) : null}
       </div>
@@ -382,7 +393,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         render={(i) => {
           const h = page.hits[i]!;
           return (
-            <button type="button" className="search-hit" onClick={() => go(h)}>
+            <button type="button" className="search-hit" onClick={() => go(h)} onContextMenu={(e) => openPresentMenu(e, { kind: 'verses', canonIds: [h.canonId], version })}>
               <span className="ref">
                 {bookName(h.book)} {h.chapter},{h.verse}
               </span>

@@ -5,8 +5,7 @@
  * `sozzini:action` (detail = id).
  */
 import { formatReference, type Ref } from '../core/bibleref';
-import { api, inTauri, listenMenu, menuSetLang, userApi } from '../ipc/api';
-import { DEFAULT_BIBLE } from './firstRun';
+import { inTauri, listenMenu, menuSetLang, userApi } from '../ipc/api';
 import { translate, type UiLang } from './i18n';
 import { PRESETS, applyPreset, resetLayout } from './layouts';
 import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
@@ -14,8 +13,8 @@ import { useUi } from './ui';
 import { getDockApi, openPanel } from './workspaceApi';
 import { openShare } from '../panels/share/openShare';
 import { useSlides } from '../panels/slides/store';
-import { newDeck, parsePassages, slidesFromPassages } from '../panels/slides/deck';
-import { loadPassages } from '../panels/slides/build';
+import { newDeck, parseCanonRanges } from '../panels/slides/deck';
+import { presentFrom, type PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
 import { stepZoom } from './zoom';
 
@@ -55,19 +54,21 @@ export async function newNote(ref?: Ref | null): Promise<void> {
   openPanel('notes', { documentId: doc.id }, { reuse: true });
 }
 
-/** A new slide deck, filled from a passage ("Rom 8") when given. */
+/**
+ * A new slide deck, filled from a passage ("Rom 8", "Joh 3,16-21; Röm 5,8") when given, through
+ * the same generator as every „Präsentation aus …“ entry point. A new deck keeps the chosen design.
+ */
 export async function newSlideDeck(passage?: string): Promise<void> {
   const text = passage?.trim() ?? '';
-  const ranges = text ? parsePassages(text, refLang()) : [];
-  let slides: ReturnType<typeof slidesFromPassages> = [];
-  if (ranges.length > 0 && inTauri()) {
-    const versions = await api.listVersions();
-    const code = useSettings.getState().defaultVersion;
-    const edition = versions.find((v) => v.code === code) ?? versions.find((v) => v.code === DEFAULT_BIBLE[lang()]);
-    if (edition) slides = slidesFromPassages(await loadPassages(ranges, edition), { outline: tr('slides.outline') });
+  const ranges = text ? parseCanonRanges(text, refLang()) : [];
+  const first = ranges[0];
+  if (first && inTauri()) {
+    const source: PresentSource =
+      ranges.length === 1 ? { kind: 'range', from: first.from, to: first.to } : { kind: 'list', title: text, ranges };
+    if ((await presentFrom(source)) === null) return;
   }
-  const title = ranges.length > 0 ? text : '';
-  useSlides.getState().setDeck(newDeck(title, slides, Date.now()), slides.length > 0);
+  const { theme, style, format } = useSlides.getState().deck;
+  useSlides.getState().setDeck({ ...newDeck(ranges.length > 0 ? text : '', [], Date.now()), theme: theme ?? 'socinus', style, format }, false);
   openPanel('slides', {}, { reuse: true });
 }
 

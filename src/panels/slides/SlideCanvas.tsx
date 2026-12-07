@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../app/i18n';
 import type { Slide, SlideFormat, SlideStyle } from './deck';
 import type { LayoutLabels } from './layout';
+import type { ThemeId } from './themes';
 import { paintCanvas, slideFontsReady } from './render';
 
 export function useSlideLabels(): LayoutLabels {
@@ -16,13 +17,15 @@ export function useSlideLabels(): LayoutLabels {
 interface Props {
   slide: Slide | null;
   style: SlideStyle;
+  /** Deck theme; missing = Socinus. */
+  theme?: ThemeId;
   format: SlideFormat;
   blackout?: boolean;
   className?: string;
   label?: string;
 }
 
-export function SlideCanvas({ slide, style, format, blackout = false, className, label }: Props) {
+export function SlideCanvas({ slide, style, theme, format, blackout = false, className, label }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const labels = useSlideLabels();
   const [fontsLoaded, setFontsLoaded] = useState(false);
@@ -38,12 +41,12 @@ export function SlideCanvas({ slide, style, format, blackout = false, className,
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const paint = () => paintCanvas(canvas, slide, { style, format, labels, blackout });
+    const paint = () => paintCanvas(canvas, slide, { style, theme, format, labels, blackout });
     paint();
     const ro = new ResizeObserver(paint);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [slide, style, format, labels, blackout, fontsLoaded]);
+  }, [slide, style, theme, format, labels, blackout, fontsLoaded]);
 
   return (
     <canvas

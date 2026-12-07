@@ -18,7 +18,7 @@ function paint(): void {
     paintCanvas(canvas, null, { style: 'paper', format: '16:9', labels: { wordmark: '', wordStudy: '', quotePending: '' }, blackout: true });
     return;
   }
-  paintCanvas(canvas, frame.slide, { style: frame.style, format: frame.format, labels: frame.labels, blackout: frame.blackout });
+  paintCanvas(canvas, frame.slide, { style: frame.style, theme: frame.theme, format: frame.format, labels: frame.labels, blackout: frame.blackout });
 }
 
 paint();

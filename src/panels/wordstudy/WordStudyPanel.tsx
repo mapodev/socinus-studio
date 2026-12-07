@@ -28,6 +28,7 @@ import { BookChart } from './BookChart';
 import { Concordance } from './Concordance';
 import './texts';
 import './wordstudy.css';
+import { PresentButton } from '../slides/PresentMenu';
 
 /** Free versions offered in the concordance (the protected RNT never is). */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
@@ -98,6 +99,7 @@ export function WordStudyPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.wordstudy')}</span>
         {label && <span className="ws-head-strong">{label}</span>}
+        <PresentButton context={testament && strong ? { kind: 'word', testament, number: strong, canonId: linked?.canonId ?? null } : null} />
       </PanelHeader>
       <div className="ws-body">
         {!word && <p className="muted">{t('wordstudy.empty')}</p>}

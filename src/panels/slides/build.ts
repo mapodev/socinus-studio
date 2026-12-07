@@ -93,7 +93,17 @@ export async function resolveTexts(slides: readonly Slide[]): Promise<Slide[]> {
       if (s.kind === 'verse') {
         const rows = await chapter(s.source.version, s.source.book, s.source.chapter);
         const row = rows.find((r) => r.verse === s.source.verse);
-        return row ? { ...s, text: verseTextForPart(row.text, s.part) } : s;
+        return row ? { ...s, text: verseTextForPart(row.text, s.part, s.splitAt) } : s;
+      }
+      if (s.kind === 'compare') {
+        const columns = await Promise.all(
+          s.columns.map(async (c) => {
+            if (!c.protected || c.text) return c;
+            const rows = await chapter(c.source.version, c.source.book, c.source.chapter);
+            return { ...c, text: rows.find((r) => r.verse === c.source.verse)?.text ?? '' };
+          }),
+        );
+        return { ...s, columns };
       }
       return s;
     }),

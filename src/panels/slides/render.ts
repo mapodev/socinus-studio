@@ -4,7 +4,8 @@
  * slide text out of the DOM of the presentation window.
  */
 import type { Slide, SlideFormat, SlideStyle } from './deck';
-import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, SLIDE_COLORS, type FontSpec, type LayoutLabels, type Measure } from './layout';
+import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, type FontSpec, type LayoutLabels, type Measure } from './layout';
+import { slideTheme, type ThemeId } from './themes';
 
 const FAMILY: Record<FontSpec['family'], string> = {
   display: '"Inter Display", "Inter Text", system-ui, sans-serif',
@@ -44,7 +45,9 @@ const FONTS_TO_LOAD = [
   '700 40px "Inter Display"',
   '400 40px "Inter Text"',
   'italic 400 40px "Inter Text"',
+  '500 40px "Inter Text"',
   '600 40px "Inter Text"',
+  '600 40px "Inter Small"',
   '500 40px "Noto Sans Hebrew"',
 ];
 
@@ -60,6 +63,8 @@ export function slideFontsReady(): Promise<void> {
 
 export interface DrawOptions {
   style: SlideStyle;
+  /** Deck theme; missing = Socinus. */
+  theme?: ThemeId;
   format: SlideFormat;
   labels: LayoutLabels;
   /** Black screen instead of the slide. */
@@ -84,10 +89,11 @@ export function drawSlide(ctx: Ctx, slide: Slide | null, opts: DrawOptions, widt
   const ox = (width - base.width * scale) / 2;
   const oy = (height - base.height * scale) / 2;
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
-  const colors = SLIDE_COLORS[opts.style];
+  const theme = slideTheme(opts.theme, opts.style);
+  const colors = theme.colors;
   const layout = slide
-    ? layoutSlide(slide, opts.format, opts.labels, canvasMeasure)
-    : layoutSlide({ id: '', kind: 'blank', notes: '' }, opts.format, { ...opts.labels, wordmark: '' }, canvasMeasure);
+    ? layoutSlide(slide, opts.format, opts.labels, canvasMeasure, theme)
+    : layoutSlide({ id: '', kind: 'blank', notes: '' }, opts.format, { ...opts.labels, wordmark: '' }, canvasMeasure, theme);
   for (const op of layout.ops) {
     if (op.t === 'rect') {
       ctx.fillStyle = colors[op.color];

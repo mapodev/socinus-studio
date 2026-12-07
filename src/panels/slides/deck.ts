@@ -13,8 +13,10 @@
  */
 import { canonId, formatReference, fromCanonId, parseQuery, parseReferences, type Lang } from '../../core/bibleref';
 import type { ExportGrant, ExportSource } from '../../ipc/api';
+import { isThemeId, type ThemeId } from './themes';
 
-export type SlideKind = 'title' | 'verse' | 'quote' | 'outline' | 'word' | 'blank';
+export type SlideKind = 'title' | 'verse' | 'quote' | 'outline' | 'word' | 'blank' | 'compare' | 'section' | 'closing';
+export const SLIDE_KINDS: readonly SlideKind[] = ['title', 'verse', 'quote', 'outline', 'word', 'blank', 'compare', 'section', 'closing'];
 export type SlideStyle = 'paper' | 'ink' | 'ultramarine' | 'carmine';
 export type SlideFormat = '16:9' | '4:3';
 
@@ -60,6 +62,10 @@ export interface VerseSlide extends SlideBase {
   part: { index: number; count: number } | null;
   /** Protected edition (RNT 1630): text is never saved, only the reference. */
   protected: boolean;
+  /** Quiet reading slide: the reference goes to the footer instead of below the text. */
+  quiet?: boolean;
+  /** Character limit the verse was split with (default `MAX_SLIDE_CHARS`). */
+  splitAt?: number;
 }
 
 export interface WorkQuoteRef {
@@ -84,6 +90,8 @@ export interface OutlineSlide extends SlideBase {
   items: string[];
   /** Highlighted item (current section), null for the overview. */
   active: number | null;
+  /** Numbered list (default) or bullets. */
+  numbered?: boolean;
 }
 
 export interface WordSlide extends SlideBase {
@@ -103,13 +111,61 @@ export interface BlankSlide extends SlideBase {
   kind: 'blank';
 }
 
-export type Slide = TitleSlide | VerseSlide | QuoteSlide | OutlineSlide | WordSlide | BlankSlide;
+/** One edition of a comparison slide. */
+export interface CompareColumn {
+  version: string;
+  /** Display name of the edition. */
+  edition: string;
+  /** Empty for a protected edition until resolved; never saved for those. */
+  text: string;
+  protected: boolean;
+  source: VerseSource;
+}
+
+/** The same verse in two or three editions side by side. */
+export interface CompareSlide extends SlideBase {
+  kind: 'compare';
+  reference: string;
+  columns: CompareColumn[];
+}
+
+/** Section divider without image: number, heading, optional short paragraph. */
+export interface SectionSlide extends SlideBase {
+  kind: 'section';
+  number: string;
+  title: string;
+  subtitle: string;
+}
+
+/** Closing slide: title, a few lines (references to read again) and an optional QR code. */
+export interface ClosingSlide extends SlideBase {
+  kind: 'closing';
+  title: string;
+  /** Lines separated by „\n“. */
+  subtitle: string;
+  /** Link shown as QR code (http/https), empty for none. */
+  url: string;
+}
+
+export type Slide =
+  | TitleSlide
+  | VerseSlide
+  | QuoteSlide
+  | OutlineSlide
+  | WordSlide
+  | BlankSlide
+  | CompareSlide
+  | SectionSlide
+  | ClosingSlide;
 
 export interface Deck {
   version: 1;
   id: string;
   title: string;
+  /** Colourway of the Socinus theme. */
   style: SlideStyle;
+  /** Design of the deck; missing in older decks (= `socinus`). */
+  theme?: ThemeId;
   format: SlideFormat;
   slides: Slide[];
   createdAt: number;
@@ -132,7 +188,7 @@ export function newDeckId(): string {
 }
 
 export function newDeck(title: string, slides: Slide[], now: number, id: string = newDeckId()): Deck {
-  return { version: 1, id, title, style: 'paper', format: '16:9', slides, createdAt: now, updatedAt: now };
+  return { version: 1, id, title, style: 'paper', theme: 'socinus', format: '16:9', slides, createdAt: now, updatedAt: now };
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -238,6 +294,17 @@ export function parsePassages(input: string, lang: Lang): PassageRange[] {
   return single ? [rangeFromCanon(single.canonFrom, single.canonTo)] : [];
 }
 
+/** Like `parsePassages`, as canon ID ranges (whole chapters end in verse 999). */
+export function parseCanonRanges(input: string, lang: Lang): { from: number; to: number }[] {
+  const text = input.trim();
+  if (!text) return [];
+  const fix = (from: number, to: number) => ({ from, to: to % 1000 === 0 ? to + CHAPTER_END : to });
+  const refs = parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5);
+  if (refs.length > 0) return refs.map((r) => fix(r.canonFrom, r.canonTo));
+  const single = parseQuery(text, lang, { checkChapterCount: false });
+  return single ? [fix(single.canonFrom, single.canonTo)] : [];
+}
+
 /** Chapters a range needs to load (at most 30). */
 export function chaptersOf(range: PassageRange): number[] {
   const out: number[] = [];
@@ -287,12 +354,17 @@ export interface PassageInput {
   verses: PassageVerse[];
   /** Section headings of the edition inside the range (level 1 only become outline slides). */
   headings?: PassageHeading[];
+  /** Split verses longer than this (theme dependent, default `MAX_SLIDE_CHARS`). */
+  maxChars?: number;
+  /** Quiet reading slides (reference in the footer). */
+  quiet?: boolean;
 }
 
 /** Slides of one verse (several if it is long). */
 function slidesOfVerse(p: PassageInput, v: PassageVerse, newId: NewId): VerseSlide[] {
   const multiChapter = p.range.chapterFrom !== p.range.chapterTo;
-  const parts = splitLongText(v.text);
+  const max = p.maxChars ?? MAX_SLIDE_CHARS;
+  const parts = splitLongText(v.text, max);
   const reference = formatRange(
     { book: p.range.book, chapterFrom: v.chapter, verseFrom: v.verse, chapterTo: v.chapter, verseTo: v.verse },
     p.lang,
@@ -309,6 +381,8 @@ function slidesOfVerse(p: PassageInput, v: PassageVerse, newId: NewId): VerseSli
     source: { version: p.version, canonIds: [v.canonId], book: p.range.book, chapter: v.chapter, verse: v.verse },
     part: parts.length > 1 ? { index: i + 1, count: parts.length } : null,
     protected: p.protected,
+    ...(p.quiet ? { quiet: true } : {}),
+    ...(max !== MAX_SLIDE_CHARS ? { splitAt: max } : {}),
   }));
 }
 
@@ -538,6 +612,14 @@ export function titleSlide(title: string, subtitle: string, newId: NewId = rando
   return { id: newId(), kind: 'title', notes: '', title, subtitle };
 }
 
+export function sectionSlide(number: string, title: string, subtitle = '', newId: NewId = randomId): SectionSlide {
+  return { id: newId(), kind: 'section', notes: '', number, title, subtitle };
+}
+
+export function closingSlide(title: string, subtitle = '', url = '', newId: NewId = randomId): ClosingSlide {
+  return { id: newId(), kind: 'closing', notes: '', title, subtitle, url: safeUrl(url) };
+}
+
 // -------------------------------------------------------------------------------------------------
 // Editing
 // -------------------------------------------------------------------------------------------------
@@ -573,7 +655,54 @@ export function updateSlide(slides: readonly Slide[], id: string, patch: Partial
 export function textEditable(s: Slide): boolean {
   if (s.kind === 'quote') return false;
   if (s.kind === 'verse') return !s.protected;
+  if (s.kind === 'compare') return s.columns.every((c) => !c.protected);
   return s.kind !== 'blank';
+}
+
+/**
+ * Re-splits verse slides for another character limit (a theme with larger type needs shorter
+ * slides). Consecutive parts of one verse are joined first; slides whose text is not loaded yet
+ * (protected, unresolved) stay as they are. Notes of joined parts are kept, once each.
+ */
+export function resplitVerses(slides: readonly Slide[], max: number, newId: NewId = randomId): Slide[] {
+  const out: Slide[] = [];
+  let i = 0;
+  while (i < slides.length) {
+    const s = slides[i] as Slide;
+    if (s.kind !== 'verse' || !s.text) {
+      out.push(s);
+      i++;
+      continue;
+    }
+    const group: VerseSlide[] = [s];
+    const key = (v: VerseSlide) => `${v.source.version}:${v.source.canonIds.join(',')}`;
+    while (s.part && i + group.length < slides.length) {
+      const next = slides[i + group.length] as Slide;
+      if (next.kind !== 'verse' || !next.part || key(next) !== key(s) || next.part.index !== group.length + 1 || !next.text) break;
+      group.push(next);
+    }
+    const full = group.map((g) => g.text).join(' ');
+    const current = s.splitAt ?? MAX_SLIDE_CHARS;
+    const parts = splitLongText(full, max);
+    if (current === max || (group.length === 1 && !s.part && parts.length <= 1)) {
+      out.push(...group);
+      i += group.length;
+      continue;
+    }
+    const notes = [...new Set(group.map((g) => g.notes).filter(Boolean))].join('\n');
+    parts.forEach((text, k) =>
+      out.push({
+        ...s,
+        id: k === 0 ? s.id : newId(),
+        text,
+        notes: k === 0 ? notes : '',
+        part: parts.length > 1 ? { index: k + 1, count: parts.length } : null,
+        splitAt: max,
+      }),
+    );
+    i += group.length;
+  }
+  return out;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -586,11 +715,16 @@ export type { ExportGrant, ExportSource };
 export function exportSources(slides: readonly Slide[]): ExportSource[] {
   const bible = new Map<string, number[]>();
   const out: ExportSource[] = [];
+  const addBible = (src: VerseSource) => {
+    const ids = bible.get(src.version) ?? [];
+    for (const id of src.canonIds) if (!ids.includes(id)) ids.push(id);
+    bible.set(src.version, ids);
+  };
   for (const s of slides) {
     if (s.kind === 'verse' && s.protected) {
-      const ids = bible.get(s.source.version) ?? [];
-      for (const id of s.source.canonIds) if (!ids.includes(id)) ids.push(id);
-      bible.set(s.source.version, ids);
+      addBible(s.source);
+    } else if (s.kind === 'compare') {
+      for (const c of s.columns) if (c.protected) addBible(c.source);
     } else if (s.kind === 'quote') {
       const range: [number, number] | null = s.quote.start !== null && s.quote.end !== null ? [s.quote.start, s.quote.end] : null;
       out.push({ type: 'work', work_id: s.quote.workId, blocks: [[s.quote.blockId, range]] });
@@ -600,7 +734,10 @@ export function exportSources(slides: readonly Slide[]): ExportSource[] {
   return out;
 }
 
-/** Keeps the slides the guard granted; unprotected slides always stay. */
+/**
+ * Keeps the slides the guard granted; unprotected slides always stay. A comparison loses the
+ * protected columns that were not granted and is dropped only if no column is left.
+ */
 export function applyGrant(slides: readonly Slide[], grant: ExportGrant): Slide[] {
   const verses = new Map<string, Set<number>>();
   const blocks = new Set<string>();
@@ -608,11 +745,21 @@ export function applyGrant(slides: readonly Slide[], grant: ExportGrant): Slide[
     if (src.type === 'bible') verses.set(src.version, new Set(src.canon_ids));
     else for (const [block] of src.blocks) blocks.add(`${src.work_id}:${block}`);
   }
-  return slides.filter((s) => {
-    if (s.kind === 'verse' && s.protected) return s.source.canonIds.every((id) => verses.get(s.source.version)?.has(id));
-    if (s.kind === 'quote') return blocks.has(`${s.quote.workId}:${s.quote.blockId}`);
-    return true;
-  });
+  const granted = (src: VerseSource) => src.canonIds.every((id) => verses.get(src.version)?.has(id));
+  const out: Slide[] = [];
+  for (const s of slides) {
+    if (s.kind === 'verse' && s.protected) {
+      if (granted(s.source)) out.push(s);
+    } else if (s.kind === 'quote') {
+      if (blocks.has(`${s.quote.workId}:${s.quote.blockId}`)) out.push(s);
+    } else if (s.kind === 'compare') {
+      const columns = s.columns.filter((c) => !c.protected || granted(c.source));
+      if (columns.length > 0) out.push(columns.length === s.columns.length ? s : { ...s, columns });
+    } else {
+      out.push(s);
+    }
+  }
+  return out;
 }
 
 /** The deck as stored: protected text removed (Rust strips it again in `slides_save`). */
@@ -624,6 +771,9 @@ export function deckForStorage(deck: Deck): Deck {
         const { text: _text, ...rest } = s;
         return rest as Slide;
       }
+      if (s.kind === 'compare' && s.columns.some((c) => c.protected)) {
+        return { ...s, columns: s.columns.map((c) => (c.protected ? (({ text: _t, ...rest }) => rest as CompareColumn)(c) : c)) };
+      }
       return s;
     }),
   };
@@ -631,12 +781,13 @@ export function deckForStorage(deck: Deck): Deck {
 
 /** Slides whose text must be fetched again after loading. */
 export function needsText(s: Slide): boolean {
+  if (s.kind === 'compare') return s.columns.some((c) => c.protected && !c.text);
   return (s.kind === 'quote' || (s.kind === 'verse' && s.protected)) && !s.text;
 }
 
 /** Restores the text of a stored verse slide from the full verse text (same split as when built). */
-export function verseTextForPart(fullText: string, part: VerseSlide['part']): string {
-  const parts = splitLongText(fullText);
+export function verseTextForPart(fullText: string, part: VerseSlide['part'], max: number = MAX_SLIDE_CHARS): string {
+  const parts = splitLongText(fullText, max);
   return part ? (parts[part.index - 1] ?? '') : parts.join(' ');
 }
 
@@ -645,22 +796,47 @@ export function parseDeck(value: unknown): Deck | null {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
   if (!Array.isArray(v.slides) || typeof v.id !== 'string') return null;
-  const kinds: readonly string[] = ['title', 'verse', 'quote', 'outline', 'word', 'blank'];
+  const kinds: readonly string[] = SLIDE_KINDS;
   const slides = v.slides.filter(
     (s): s is Slide => typeof s === 'object' && s !== null && kinds.includes(String((s as { kind?: unknown }).kind)) && typeof (s as { id?: unknown }).id === 'string',
   );
+  const str = (x: unknown) => (typeof x === 'string' ? x : '');
   for (const s of slides) {
     s.notes = typeof s.notes === 'string' ? s.notes : '';
     if ((s.kind === 'quote' || s.kind === 'verse') && typeof s.text !== 'string') s.text = '';
+    if (s.kind === 'compare') {
+      s.reference = str(s.reference);
+      s.columns = (Array.isArray(s.columns) ? s.columns : [])
+        .filter((c): c is CompareColumn => typeof c === 'object' && c !== null && typeof (c as CompareColumn).version === 'string' && typeof (c as CompareColumn).source === 'object')
+        .slice(0, 3)
+        .map((c) => ({ ...c, text: str(c.text), edition: str(c.edition), protected: c.protected === true }));
+    }
+    if (s.kind === 'section') {
+      s.number = str(s.number);
+      s.title = str(s.title);
+      s.subtitle = str(s.subtitle);
+    }
+    if (s.kind === 'closing') {
+      s.title = str(s.title);
+      s.subtitle = str(s.subtitle);
+      s.url = safeUrl(str(s.url));
+    }
   }
   return {
     version: 1,
     id: v.id,
     title: typeof v.title === 'string' ? v.title : '',
     style: SLIDE_STYLES.includes(v.style as SlideStyle) ? (v.style as SlideStyle) : 'paper',
+    theme: isThemeId(v.theme) ? v.theme : 'socinus',
     format: SLIDE_FORMATS.includes(v.format as SlideFormat) ? (v.format as SlideFormat) : '16:9',
     slides,
     createdAt: typeof v.createdAt === 'number' ? v.createdAt : 0,
     updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : 0,
   };
+}
+
+/** Only http(s) links of reasonable length become QR codes. */
+export function safeUrl(url: string): string {
+  const u = url.trim();
+  return /^https?:\/\/[^\s]{1,200}$/i.test(u) ? u : '';
 }

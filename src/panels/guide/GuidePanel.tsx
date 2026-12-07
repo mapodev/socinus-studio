@@ -24,6 +24,7 @@ import { OriginalWords } from './OriginalWords';
 import { lemmaKey, repetitionSlots, type Selection } from './original';
 import './texts';
 import './guide.css';
+import { PresentButton } from '../slides/PresentMenu';
 
 /** Main free versions shown in the text section. */
 const MAIN_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
@@ -198,6 +199,7 @@ export function GuidePanel(props: PanelProps) {
             </button>
           ))}
         </div>
+        <PresentButton context={from ? { kind: 'guide', from, to } : null} />
       </PanelHeader>
       <div className="gd-body">
         {error && <p className="error">{error}</p>}

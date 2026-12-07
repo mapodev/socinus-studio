@@ -14,6 +14,7 @@ import { anchorLabel, anchorPassage, errorText, passageAnchor, useUserData } fro
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './collections.css';
+import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 
 addTexts({
   de: {
@@ -134,6 +135,7 @@ export function CollectionsPanel(props: PanelProps) {
     <div className="panel collections-panel">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.collections')}</span>
+        <PresentButton context={current ? { kind: 'collection', id: current.id, title: current.name } : null} disabled={!current || current.itemCount === 0} />
       </PanelHeader>
       <div className="collections-layout">
         <aside className="collections-side">
@@ -162,7 +164,12 @@ export function CollectionsPanel(props: PanelProps) {
                   setDragging(null);
                 }}
               >
-                <button type="button" className={`collections-item${c.id === selected ? ' active' : ''}`} onClick={() => setSelected(c.id)}>
+                <button
+                  type="button"
+                  className={`collections-item${c.id === selected ? ' active' : ''}`}
+                  onClick={() => setSelected(c.id)}
+                  onContextMenu={(e) => openPresentMenu(e, { kind: 'collection', id: c.id, title: c.name })}
+                >
                   <span className="collections-item-name">{c.name}</span>
                   <span className="muted col-small">{t('collections.count', { n: c.itemCount })}</span>
                 </button>

@@ -67,6 +67,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         slides::slides_present_close,
         slides::slides_export_target,
         slides::slides_export_write,
+        slides::slides_export_pdf,
+        slides::slides_quote_windows,
         today::today,
         crate::menu::menu_set_lang,
         wordstudy::lexicon_entry,

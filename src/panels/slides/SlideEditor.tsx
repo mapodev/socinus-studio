@@ -1,7 +1,16 @@
 /** Fields of the selected slide below the preview; protected text is shown read-only. */
 import { useT } from '../../app/i18n';
 import { textEditable, updateSlide, type Slide } from './deck';
+import './texts.themes';
 import { useSlides } from './store';
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="slides-check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}
+    </label>
+  );
+}
 
 function Field({ label, value, onChange, multiline = false, rows = 3, disabled = false }: {
   label: string;
@@ -47,6 +56,39 @@ export function SlideEditor({ slide }: { slide: Slide }) {
               <Field label={t('slides.field.reference')} value={slide.reference} onChange={(reference) => patch({ reference })} />
               <Field label={t('slides.field.edition')} value={slide.edition} onChange={(edition) => patch({ edition })} />
             </div>
+            <Toggle label={t('slides.field.quiet')} checked={slide.quiet === true} onChange={(quiet) => patch({ quiet })} />
+          </>
+        )}
+        {slide.kind === 'compare' && (
+          <>
+            <Field label={t('slides.field.reference')} value={slide.reference} onChange={(reference) => patch({ reference })} />
+            {slide.columns.map((c, i) => (
+              <Field
+                key={c.version}
+                label={c.edition}
+                value={c.text}
+                multiline
+                rows={2}
+                disabled={c.protected}
+                onChange={(text) => patch({ columns: slide.columns.map((x, j) => (j === i ? { ...x, text } : x)) })}
+              />
+            ))}
+          </>
+        )}
+        {slide.kind === 'section' && (
+          <>
+            <div className="slides-field-row">
+              <Field label={t('slides.field.number')} value={slide.number} onChange={(number) => patch({ number })} />
+              <Field label={t('slides.field.title')} value={slide.title} onChange={(title) => patch({ title })} />
+            </div>
+            <Field label={t('slides.field.subtitle')} value={slide.subtitle} onChange={(subtitle) => patch({ subtitle })} multiline rows={2} />
+          </>
+        )}
+        {slide.kind === 'closing' && (
+          <>
+            <Field label={t('slides.field.title')} value={slide.title} onChange={(title) => patch({ title })} />
+            <Field label={t('slides.field.lines')} value={slide.subtitle} onChange={(subtitle) => patch({ subtitle })} multiline rows={3} />
+            <Field label={t('slides.field.url')} value={slide.url} onChange={(url) => patch({ url: url.slice(0, 200) })} />
           </>
         )}
         {slide.kind === 'quote' && (
@@ -68,6 +110,7 @@ export function SlideEditor({ slide }: { slide: Slide }) {
               multiline
               rows={4}
             />
+            <Toggle label={t('slides.field.numbered')} checked={slide.numbered !== false} onChange={(numbered) => patch({ numbered })} />
           </>
         )}
         {slide.kind === 'word' && (
@@ -80,7 +123,7 @@ export function SlideEditor({ slide }: { slide: Slide }) {
             <Field label={t('slides.field.meaning')} value={slide.meaning} onChange={(meaning) => patch({ meaning })} multiline rows={2} />
           </>
         )}
-        {!editable && slide.kind !== 'blank' && <p className="slides-hint">{t('slides.protectedText')}</p>}
+        {!editable && slide.kind !== 'blank' && slide.kind !== 'compare' && <p className="slides-hint">{t('slides.protectedText')}</p>}
         <Field label={t('slides.field.notes')} value={slide.notes} onChange={(notes) => patch({ notes })} multiline rows={3} />
       </div>
     </div>

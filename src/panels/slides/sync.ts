@@ -6,6 +6,7 @@
  */
 import type { Slide, SlideFormat, SlideStyle } from './deck';
 import type { LayoutLabels } from './layout';
+import type { ThemeId } from './themes';
 
 export const PRESENT_WINDOW = 'present';
 export const MAIN_WINDOW = 'main';
@@ -18,6 +19,7 @@ export const EV_CLOSED = 'slides:present-closed';
 export interface PresentFrame {
   slide: Slide | null;
   style: SlideStyle;
+  theme?: ThemeId;
   format: SlideFormat;
   labels: LayoutLabels;
   blackout: boolean;

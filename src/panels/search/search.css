@@ -43,6 +43,7 @@
 .search-link { border: none; background: transparent; color: var(--c-accent); cursor: pointer; font: inherit; font-size: 12px; }
 
 .search-status { display: flex; gap: 12px; align-items: baseline; min-height: 20px; font-size: 13px; }
+.search-status .search-present { margin-left: auto; align-self: center; }
 .search-empty { margin: 4px 0; }
 
 .search-entries { display: flex; flex-wrap: wrap; gap: 4px; max-height: 76px; overflow: auto; }

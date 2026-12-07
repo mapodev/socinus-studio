@@ -63,13 +63,13 @@ export function PresenterView() {
             {blackout && <span className="slides-badge">{t('slides.presenter.blackActive')}</span>}
           </div>
           <div className="slides-stage">
-            <SlideCanvas slide={slide} style={deck.style} format={deck.format} blackout={blackout || atEnd} className="large" />
+            <SlideCanvas slide={slide} style={deck.style} theme={deck.theme} format={deck.format} blackout={blackout || atEnd} className="large" />
           </div>
         </div>
         <div className="slides-presenter-side">
           <div className="slides-presenter-caption">{t('slides.presenter.next')}</div>
           {next ? (
-            <SlideCanvas slide={next} style={deck.style} format={deck.format} />
+            <SlideCanvas slide={next} style={deck.style} theme={deck.theme} format={deck.format} />
           ) : (
             <div className="slides-presenter-end" style={{ aspectRatio: deck.format === '16:9' ? '16 / 9' : '4 / 3' }}>
               {t('slides.presenter.end')}

@@ -1,10 +1,11 @@
 /** Left column: slide thumbnails; drag to reorder, duplicate, delete, add title or blank slides. */
 import { useState, type DragEvent } from 'react';
-import { Copy, Plus, Square, Trash2, Type } from 'lucide-react';
+import { Copy, Flag, Heading, Plus, Square, Trash2, Type } from 'lucide-react';
 import { useT } from '../../app/i18n';
-import { blankSlide, duplicateSlide, moveSlide, removeSlide, titleSlide } from './deck';
+import { blankSlide, closingSlide, duplicateSlide, moveSlide, removeSlide, sectionSlide, titleSlide, type Slide } from './deck';
 import { SlideCanvas } from './SlideCanvas';
 import { useSlides } from './store';
+import './texts.themes';
 
 export function SlideList() {
   const t = useT();
@@ -32,8 +33,17 @@ export function SlideList() {
     setDropAt(null);
   };
 
-  const add = (kind: 'title' | 'blank') => {
-    const slide = kind === 'title' ? titleSlide(t('slides.field.title'), '') : blankSlide();
+  const closingUrl = useSlides((s) => s.closingUrl);
+  const add = (kind: 'title' | 'blank' | 'section' | 'closing') => {
+    const sections = deck.slides.filter((s) => s.kind === 'section').length;
+    const slide: Slide =
+      kind === 'title'
+        ? titleSlide(t('slides.field.title'), '')
+        : kind === 'section'
+          ? sectionSlide(String(sections + 1), t('slides.field.title'))
+          : kind === 'closing'
+            ? closingSlide(deck.title || t('slides.field.title'), '', closingUrl)
+            : blankSlide();
     const at = deck.slides.length === 0 ? 0 : selected + 1;
     setSlides([...deck.slides.slice(0, at), slide, ...deck.slides.slice(at)], at);
   };
@@ -61,7 +71,7 @@ export function SlideList() {
           >
             <span className="slides-item-no">{i + 1}</span>
             <div className="slides-item-thumb">
-              <SlideCanvas slide={s} style={deck.style} format={deck.format} label={t(`slides.kind.${s.kind}`)} />
+              <SlideCanvas slide={s} style={deck.style} theme={deck.theme} format={deck.format} label={t(`slides.kind.${s.kind}`)} />
               <div className="slides-item-actions">
                 <button
                   type="button"
@@ -99,6 +109,12 @@ export function SlideList() {
         </button>
         <button type="button" className="text-btn" onClick={() => add('blank')}>
           <Square size={13} aria-hidden /> {t('slides.add.blank')}
+        </button>
+        <button type="button" className="text-btn" onClick={() => add('section')}>
+          <Heading size={13} aria-hidden /> {t('slides.add.section')}
+        </button>
+        <button type="button" className="text-btn" onClick={() => add('closing')}>
+          <Flag size={13} aria-hidden /> {t('slides.add.closing')}
         </button>
       </div>
     </div>

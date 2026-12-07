@@ -30,6 +30,7 @@ export function currentFrame(): PresentFrame {
   return {
     slide: end ? null : (slides[s.current] ?? null),
     style: s.deck.style,
+    theme: s.deck.theme,
     format: s.deck.format,
     labels: slideLabels(),
     blackout: s.blackout || end,

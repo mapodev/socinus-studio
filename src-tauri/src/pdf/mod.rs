@@ -7,6 +7,7 @@
 
 pub mod data;
 pub mod labels;
+pub mod slides;
 pub mod translit;
 pub mod world;
 
