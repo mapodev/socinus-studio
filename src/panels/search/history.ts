@@ -1,4 +1,6 @@
-/** Suchverlauf, nur lokal (localStorage). */
+/** Suchverlauf, nur lokal (localStorage). A search also names the window's session. */
+import { noteSessionSearch } from '../../app/sessions/sessions';
+
 const KEY = 'sozzini.search.history';
 const MAX = 30;
 
@@ -14,6 +16,7 @@ export function loadHistory(): string[] {
 export function pushHistory(entry: string): string[] {
   const q = entry.trim();
   if (q.length < 2) return loadHistory();
+  noteSessionSearch(q);
   const next = [q, ...loadHistory().filter((h) => h !== q)].slice(0, MAX);
   localStorage.setItem(KEY, JSON.stringify(next));
   return next;

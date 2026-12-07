@@ -12,6 +12,7 @@ import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
 import { mergeAllWindows, movePanelToNewWindow, newWindow } from '../windows/workspace';
+import { duplicateSession, promptRename } from '../sessions/sessions';
 import { passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
@@ -265,7 +266,9 @@ export function installMenuActions(): void {
   // Window
   menuAction('window-minimize', () => (inTauri() ? void getCurrentWindow().minimize() : undefined), { item: 'minimize', hidden: true });
   menuAction('window-maximize', () => (inTauri() ? void getCurrentWindow().toggleMaximize() : undefined), { item: 'zoom', hidden: true });
-  menuAction('new-window', newWindow, { keywords: 'new window neues fenster nowe okno browser' });
+  menuAction('new-window', newWindow, { keywords: 'new window session neues fenster sitzung nowe okno sesja browser' });
+  menuAction('duplicate-session', duplicateSession, { keywords: 'duplicate session copy sitzung duplizieren kopie duplikuj sesja' });
+  menuAction('rename-session', () => promptRename(), { keywords: 'rename session name sitzung umbenennen zmień nazwę sesja' });
   menuAction('move-panel-new-window', () => movePanelToNewWindow(), { keywords: 'detach panel window fenster abdocken okno odłącz' });
   menuAction('merge-windows', mergeAllWindows, { keywords: 'merge windows fenster zusammenführen scal okna' });
   menuAction('next-panel', () => cyclePanel(1));

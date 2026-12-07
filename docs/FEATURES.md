@@ -273,7 +273,7 @@ Not scheduled because n/a without equivalent: L08, L10, L18, L42, L59, L71, L77,
 
 Rule: every milestone ships as a signed macOS build at minimum and is usable on its own. Protected text leaves Rust only through `guard` from the first milestone that exports anything. IDs refer to §1 (L) and §2 (B).
 
-Already on `develop` (0.1.0 line): workspace with panels, link groups, command palette, reader and lexicon (first version), plain-language morphology (B25), search with query builder, book chart and work facets (L11, L26), share cards (B33), guard (export rule, read/quantity brake).
+Already on `develop` (0.1.0 line): workspace with panels, link groups, command palette, reader and lexicon (first version), plain-language morphology (B25), search with query builder, book chart and work facets (L11, L26), share cards (B33), guard (export rule, read/quantity brake). Sessions per window (shipped 0.x): every window hosts its own session (link groups A/B/C, layout, reader back/forward, name auto-titled from the first passage/search, renameable); ⇧⌘N / Ctrl+Shift+N opens a clean session on the start page, “Duplicate Session”, “Open passage/search/word in new session” from the verse, search-hit and lexicon context menus; optional “Link groups with” another session; closed windows archive their session (“Open Recent Session”, start page), all open sessions reopen on start (`sessions.json` next to `windows.json`). Deep links, the quick-lookup popup and the native menu act on the focused window and therefore on its session.
 
 ### 0.2 — Core study: "reads better than Logos"
 - Reader complete: all editions incl. RNT 1630 and LXX, parallel view, verse-by-verse compare, interlinear/reverse interlinear, TSK cross refs (§5.2) · L28, L29, L34, L57

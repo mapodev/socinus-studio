@@ -12,6 +12,7 @@ pub mod menu;
 pub mod modules;
 pub mod user;
 pub mod pdf;
+pub mod sessions;
 pub mod quick;
 pub mod windows;
 

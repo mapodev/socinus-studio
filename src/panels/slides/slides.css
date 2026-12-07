@@ -208,3 +208,5 @@
 .slides-live-history li button:hover { background: var(--c-accent-surface); border-left-color: var(--c-reference); }
 .slides-live-ref { font-weight: 600; color: var(--c-reference); }
 .slides-live-meta { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+/* Entries other modules add (e.g. "Open in new session"). */
+.slides-popmenu button.extra.first { border-top: 1px solid var(--c-separator); border-radius: 0 0 6px 6px; margin-top: 3px; padding-top: 8px; }

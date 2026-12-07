@@ -152,14 +152,16 @@ interface LinkState {
 
 const START: Passage = { ...FIRST_PASSAGE };
 
-export const useLinks = create<LinkState>()(
-  persist(
-    (set) => ({
-      passage: { A: START, B: START, C: START },
-      word: { A: null, B: null, C: null },
-      setPassage: (g, p) => set((s) => ({ passage: { ...s.passage, [g]: p } })),
-      setWord: (g, w) => set((s) => ({ word: { ...s.word, [g]: w } })),
-    }),
-    { name: 'sozzini.links' },
-  ),
-);
+/** Where link groups were kept before sessions (read once by the main window, then removed). */
+export const LEGACY_LINKS_KEY = 'sozzini.links';
+
+/**
+ * Link groups of this window's session. Not in the local storage (shared by all windows): they
+ * are saved with the session (`src/app/sessions/`) and shared only with windows linked to it.
+ */
+export const useLinks = create<LinkState>()((set) => ({
+  passage: { A: START, B: START, C: START },
+  word: { A: null, B: null, C: null },
+  setPassage: (g, p) => set((s) => ({ passage: { ...s.passage, [g]: p } })),
+  setWord: (g, w) => set((s) => ({ word: { ...s.word, [g]: w } })),
+}));

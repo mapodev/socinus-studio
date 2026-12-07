@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStore } from 'zustand/vanilla';
-import { changedKeys, initialSync, localChange, newer, remoteChange, startStateSync, type SyncMessage, type SyncedStore } from './sync';
+import { changedKeys, initialSync, joinChannel, localChange, newer, remoteChange, startStateSync, type SyncMessage, type SyncedStore } from './sync';
 
 describe('cross-window sync reducer', () => {
   it('orders stamps by clock, then by window label', () => {
@@ -97,5 +97,89 @@ describe('startStateSync', () => {
     stops.forEach((s) => s());
     main.getState().setZoom(2);
     expect(second.getState().zoom).toBe(1.25);
+  });
+});
+
+type P = { book: number; chapter: number };
+function links() {
+  return createStore<{ passage: Record<'A' | 'B' | 'C', P>; setPassage: (g: 'A' | 'B' | 'C', p: P) => void }>()((set) => ({
+    passage: { A: { book: 43, chapter: 1 }, B: { book: 43, chapter: 1 }, C: { book: 43, chapter: 1 } },
+    setPassage: (g, p) => set((s) => ({ passage: { ...s.passage, [g]: p } })),
+  }));
+}
+
+describe('link channels (sessions)', () => {
+  it('ignores patches of other channels but keeps the clock moving', () => {
+    const s = initialSync('main', 's-a');
+    const other = remoteChange(s, { store: 'links', origin: 'win-2', clock: 9, channel: 's-b', patch: { passage: 1 } });
+    expect(other.apply).toEqual({});
+    expect(other.state.clock).toBe(9);
+    const same = remoteChange(s, { store: 'links', origin: 'win-2', clock: 2, channel: 's-a', patch: { passage: 1 } });
+    expect(same.apply).toEqual({ passage: 1 });
+    // A message without channel (settings) never reaches a store that has one, and vice versa.
+    expect(remoteChange(s, { store: 'links', origin: 'win-2', clock: 3, patch: { passage: 2 } }).apply).toEqual({});
+    expect(remoteChange(initialSync('main'), { store: 'settings', origin: 'win-2', clock: 3, channel: 's-a', patch: { zoom: 2 } }).apply).toEqual({});
+    // Joining a channel forgets old stamps.
+    expect(joinChannel(localChange(s, ['passage']), 's-b').stamps).toEqual({});
+  });
+
+  /** Three windows, each with settings and links; links start on the session's own channel. */
+  async function three() {
+    const b = bus();
+    const win = (label: string, session: string) => {
+      const st = settings();
+      const lk = links();
+      const sync = startStateSync(label, { settings: st as unknown as SyncedStore, links: lk as unknown as SyncedStore }, b.send, b.receive, { links: session });
+      return { st, lk, sync };
+    };
+    const w = { main: win('main', 's-1'), second: win('win-2', 's-2'), third: win('win-3', 's-3') };
+    await Promise.resolve();
+    return { b, ...w };
+  }
+
+  it('keeps link groups apart per session while settings stay shared', async () => {
+    const { main, second, third } = await three();
+    second.lk.getState().setPassage('A', { book: 45, chapter: 8 });
+    expect(main.lk.getState().passage.A).toEqual({ book: 43, chapter: 1 });
+    expect(third.lk.getState().passage.A).toEqual({ book: 43, chapter: 1 });
+    main.lk.getState().setPassage('B', { book: 1, chapter: 1 });
+    expect(second.lk.getState().passage.B).toEqual({ book: 43, chapter: 1 });
+    // Settings still reach every window.
+    second.st.getState().setZoom(1.5);
+    expect(main.st.getState().zoom).toBe(1.5);
+    expect(third.st.getState().zoom).toBe(1.5);
+  });
+
+  it('links a window to another session on request, and unlinks it again', async () => {
+    const { main, second, third } = await three();
+    main.lk.getState().setPassage('A', { book: 40, chapter: 5 });
+    // win-2 joins main's session: it takes main's groups at once…
+    second.sync.setChannel('links', 's-1', true);
+    expect(second.lk.getState().passage.A).toEqual({ book: 40, chapter: 5 });
+    // …and from now on they move together, both ways; win-3 stays independent.
+    second.lk.getState().setPassage('A', { book: 40, chapter: 6 });
+    expect(main.lk.getState().passage.A).toEqual({ book: 40, chapter: 6 });
+    main.lk.getState().setPassage('A', { book: 40, chapter: 7 });
+    expect(second.lk.getState().passage.A).toEqual({ book: 40, chapter: 7 });
+    expect(third.lk.getState().passage.A).toEqual({ book: 43, chapter: 1 });
+
+    // Back to its own session: it keeps where it is, and is independent again.
+    second.sync.setChannel('links', 's-2');
+    main.lk.getState().setPassage('A', { book: 41, chapter: 1 });
+    expect(second.lk.getState().passage.A).toEqual({ book: 40, chapter: 7 });
+    second.lk.getState().setPassage('C', { book: 2, chapter: 2 });
+    expect(main.lk.getState().passage.C).toEqual({ book: 43, chapter: 1 });
+  });
+
+  it('a window joining late still wins over stale stamps (Lamport clock follows the hello)', async () => {
+    const { main, third } = await three();
+    // win-3 has a busy clock of its own before linking.
+    for (let i = 1; i <= 20; i += 1) third.lk.getState().setPassage('A', { book: 1, chapter: i });
+    third.sync.setChannel('links', 's-1', true);
+    expect(third.lk.getState().passage.A).toEqual({ book: 43, chapter: 1 });
+    // main's next change (its clock is low) must still reach win-3.
+    main.lk.getState().setPassage('A', { book: 66, chapter: 22 });
+    expect(third.lk.getState().passage.A).toEqual({ book: 66, chapter: 22 });
+    expect(third.sync.channel('links')).toBe('s-1');
   });
 });

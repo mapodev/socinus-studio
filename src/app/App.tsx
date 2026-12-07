@@ -30,6 +30,8 @@ import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { SessionChip } from './sessions/SessionChip';
+import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
 import { startDeepLinks } from './deeplinks';
 import './texts';
@@ -162,6 +164,7 @@ export function App() {
             <span className="brand-name">{t('app.name')}</span>
           </button>
           <AppMenuBar />
+          <SessionChip />
         </div>
         <button type="button" className="search-trigger" onClick={() => openPalette()}>
           <Search size={15} />

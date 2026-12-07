@@ -1,5 +1,6 @@
 /**
  * Start page: greeting, the one box (same engine as ⌘K), "Continue" (passages, works, notes),
+ * recent sessions (reopen a closed window's session),
  * the "Today" card (verse of the day + a short Socinian excerpt, chosen in Rust by date), quick
  * tiles for the tools and a quiet content-status footer.
  */
@@ -24,6 +25,7 @@ import { TodayReading } from '../plans/TodayReading';
 import './texts';
 import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
+import { RecentSessions } from '../../app/sessions/RecentSessions';
 
 const refLang = (l: UiLang) => (l === 'en' ? 'en' : 'de');
 
@@ -360,6 +362,7 @@ export function HomePanel(_props: PanelProps) {
             <Continue />
             <TodayCard />
           </div>
+          <RecentSessions />
           <Tiles />
           <StatusFooter />
         </div>

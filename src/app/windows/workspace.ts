@@ -7,9 +7,11 @@
  * - Moving panels: tab context menu ("Move to new window", "Move to window …"), Window menu, and
  *   dragging a tab out of the window (new window at the drop point) or onto another window (added
  *   where it was dropped). A secondary window closes with its last panel.
- * - Shared state: settings and link groups (`sync.ts`); user data already reaches every window
- *   (`user-data-changed` is sent to all).
- * - Window titles name the panels, so the Window menu, Dock and taskbar tell windows apart.
+ * - Sessions: every window hosts its own session (`../sessions/`): link groups, layout, name.
+ * - Shared state: settings everywhere, link groups only between windows linked on purpose
+ *   (`sync.ts`); user data already reaches every window (`user-data-changed` is sent to all).
+ * - Window titles name the session (or, before it has a name, the panels), so the Window menu,
+ *   Dock and taskbar tell windows apart.
  */
 import type { BuiltInContextMenuItem, DockviewApi, GetTabContextMenuItemsParams, IDockviewPanel } from 'dockview-react';
 import { create } from 'zustand';
@@ -36,6 +38,8 @@ import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi } from '../workspaceApi';
 import { startStateSync, type SyncMessage, type SyncedStore } from './sync';
+import { sessionWindowTitle } from '../sessions/model';
+import { attachLinkSync, beginSession, currentLinks, initialLinkChannel, newSessionWindow, startSession, useSession } from '../sessions/sessions';
 import { addTransfers, allTransfers, panelTransfer, validTransfer } from './transfer';
 
 addTexts({
@@ -83,12 +87,9 @@ export function otherWindows(list: readonly WindowInfo[] = useWindows.getState()
   return list.filter((w) => w.label !== self);
 }
 
-/** "Socinus Studio — Reader, Lexicon +2": the panels name the window. */
-export function windowTitle(appName: string, panelTitles: readonly string[]): string {
-  const titles = panelTitles.filter((t) => t.trim() !== '');
-  if (titles.length === 0) return appName;
-  const shown = titles.slice(0, 3).join(', ');
-  return `${appName} — ${shown}${titles.length > 3 ? ` +${titles.length - 3}` : ''}`;
+/** "Socinus Studio — Reader, Lexicon +2": the panels name a window whose session has no name yet. */
+export function windowTitle(appName: string, panelTitles: readonly string[], sessionName = ''): string {
+  return sessionWindowTitle(appName, sessionName, panelTitles);
 }
 
 /** Label of a window in menus (its title without the app name). */
@@ -99,8 +100,9 @@ export function windowLabel(w: WindowInfo, appName: string): string {
 
 // --- Actions --------------------------------------------------------------------------------
 
+/** New window = new session (clean start page). */
 export function newWindow(): void {
-  if (inTauri()) void windowsApi.open().catch(fail);
+  newSessionWindow();
 }
 
 /** Moves a panel (default: the active one) into a new window, optionally at the cursor. */
@@ -108,7 +110,8 @@ export async function movePanelToNewWindow(panel?: IDockviewPanel | null, atCurs
   const p = panel ?? getDockApi()?.activePanel;
   if (!p || !inTauri()) return;
   try {
-    await windowsApi.open([panelTransfer(p)], atCursor);
+    // The new window's session starts with this window's link groups, so the panel stays where it is.
+    await windowsApi.open([panelTransfer(p)], atCursor, { links: currentLinks() });
     p.api.close();
   } catch (e) {
     fail(e);
@@ -161,6 +164,8 @@ function addHome(api: DockviewApi): void {
 export async function restoreWorkspace(api: DockviewApi, known: ReadonlySet<string>): Promise<void> {
   const label = currentLabel();
   const start = inTauri() ? await windowsApi.start().catch(() => null) : null;
+  // The session first: its link groups must be in place before panels open.
+  if (start?.session) beginSession(start.session, label);
   const moved = start?.panels ?? [];
   let ok = moved.length === 0 && start?.layout != null && restoreLayout(api, start.layout, known);
   if (!ok && label === 'main' && moved.length === 0) ok = restoreCurrent(api, known);
@@ -207,7 +212,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
   const updateTitle = () => {
     window.clearTimeout(titleTimer);
     titleTimer = window.setTimeout(() => {
-      const title = windowTitle(tr('app.name'), api.panels.map((p) => p.title ?? ''));
+      const title = windowTitle(tr('app.name'), api.panels.map((p) => p.title ?? ''), useSession.getState().name);
       if (title === lastTitle || !tauri) return;
       lastTitle = title;
       void windowsApi.setTitle(title).catch(() => undefined);
@@ -228,6 +233,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
       }, 80);
     }),
   ];
+  const unsubName = useSession.subscribe((s, prev) => s.name !== prev.name && updateTitle());
   updateTitle();
   // A new window enters the session right away (not only after its first change).
   scheduleSave();
@@ -312,24 +318,34 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
 
   return () => {
     subs.forEach((s) => s.dispose());
+    unsubName();
     window.clearTimeout(titleTimer);
     unlisten.forEach((p) => void p.then((u) => u()));
   };
 }
 
-/** Shared settings and link groups, and the window list. Returns the cleanup. */
+/**
+ * Shared settings, link groups on the session's channel, the session itself (saving, naming)
+ * and the window list. Returns the cleanup.
+ */
 export function startWindowSync(): () => void {
-  if (!inTauri()) return () => undefined;
+  const stopSession = startSession();
+  if (!inTauri()) return stopSession;
+  const label = currentLabel();
   const stopSync = startStateSync(
-    currentLabel(),
+    label,
     { settings: useSettings as unknown as SyncedStore, links: useLinks as unknown as SyncedStore },
     (msg) => void emitAll(STATE_SYNC, msg).catch(() => undefined),
     (cb) => listenAll<SyncMessage>(STATE_SYNC, (e) => cb(e.payload)),
+    { links: initialLinkChannel(label) },
   );
+  attachLinkSync(stopSync);
   void refreshWindows();
   const stopList = listenAll(WINDOWS_CHANGED, () => void refreshWindows());
   return () => {
+    attachLinkSync(null);
     stopSync();
+    stopSession();
     void stopList.then((u) => u());
   };
 }

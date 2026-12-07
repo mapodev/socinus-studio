@@ -19,7 +19,7 @@ import './slides.css';
 
 /** What the user right-clicked or is looking at. */
 export type PresentContext =
-  | { kind: 'verses'; canonIds: number[]; version?: string }
+  | { kind: 'verses'; canonIds: number[]; version?: string; /** Search the verses came from. */ query?: string }
   | { kind: 'word'; testament: Testament; number: number; canonId?: number | null }
   | { kind: 'search'; query: string; canonIds: number[]; total: number; version?: string }
   | { kind: 'collection'; id: number; title: string }
@@ -29,6 +29,29 @@ export interface MenuEntry {
   label: string;
   source: PresentSource;
   append?: boolean;
+}
+
+/** An entry other modules add to the menu (e.g. "Open in new session"), shown below a line. */
+export interface ExtraEntry {
+  label: string;
+  run: () => void;
+}
+
+const extraSources: ((ctx: PresentContext) => ExtraEntry[])[] = [];
+
+/** Adds entries to the menu for every context (the function returns none where it has nothing). */
+export function registerPresentExtras(fn: (ctx: PresentContext) => ExtraEntry[]): void {
+  extraSources.push(fn);
+}
+
+function extrasFor(ctx: PresentContext): ExtraEntry[] {
+  return extraSources.flatMap((fn) => {
+    try {
+      return fn(ctx);
+    } catch {
+      return [];
+    }
+  });
 }
 
 function refLang(): Lang {
@@ -102,7 +125,7 @@ export function presentEntries(ctx: PresentContext): MenuEntry[] {
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-function Menu({ x, y, entries, onClose }: { x: number; y: number; entries: MenuEntry[]; onClose: () => void }) {
+function Menu({ x, y, entries, extras, onClose }: { x: number; y: number; entries: MenuEntry[]; extras: ExtraEntry[]; onClose: () => void }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
@@ -151,6 +174,11 @@ function Menu({ x, y, entries, onClose }: { x: number; y: number; entries: MenuE
           {e.label}
         </button>
       ))}
+      {extras.map((e, i) => (
+        <button key={`x${i}`} type="button" role="menuitem" disabled={busy} className={i === 0 && entries.length > 0 ? 'extra first' : 'extra'} onClick={() => { onClose(); e.run(); }}>
+          {e.label}
+        </button>
+      ))}
       {busy && <p className="slides-popmenu-note">{t('slides.building')}</p>}
       {error && <p className="slides-popmenu-note error">{error}</p>}
     </div>
@@ -164,14 +192,15 @@ export function closePresentMenu(): void {
 /** Opens the menu at a point (client coordinates). */
 export function openPresentMenuAt(x: number, y: number, ctx: PresentContext): boolean {
   const entries = presentEntries(ctx);
-  if (entries.length === 0) return false;
+  const extras = extrasFor(ctx);
+  if (entries.length === 0 && extras.length === 0) return false;
   if (!host) {
     host = document.createElement('div');
     host.className = 'slides-popmenu-host';
     document.body.appendChild(host);
     root = createRoot(host);
   }
-  root?.render(<Menu key={`${x}:${y}:${Date.now()}`} x={x} y={y} entries={entries} onClose={closePresentMenu} />);
+  root?.render(<Menu key={`${x}:${y}:${Date.now()}`} x={x} y={y} entries={entries} extras={extras} onClose={closePresentMenu} />);
   return true;
 }
 

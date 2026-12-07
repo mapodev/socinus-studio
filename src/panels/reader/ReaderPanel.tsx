@@ -34,7 +34,7 @@ import { InterlinearView } from './InterlinearView';
 import { ParallelView } from './ParallelView';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
-import { emptyHistory, goBack, goForward, pushHistory, type History } from './history';
+import { goBack, goForward, isPassage, pushHistory, restoreHistory, savedHistory, type History } from './history';
 import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
@@ -108,7 +108,8 @@ export function ReaderPanel(props: PanelProps) {
   const [interlinear, setInterlinear] = useState<InterlinearData | null>(null);
   const [columns, setColumns] = useState<VersionColumn[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<History<Passage>>(emptyHistory);
+  // Back/forward travel with the panel: saved in its parameters (session layout, other window).
+  const [history, setHistory] = useState<History<Passage>>(() => restoreHistory(props.params.history, isPassage));
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [tooltip, setTooltip] = useState<{ anchor: Anchor; entries: WordEntry[] } | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
@@ -180,6 +181,14 @@ export function ReaderPanel(props: PanelProps) {
     (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch }),
     [props.api, props.params],
   );
+
+  const historySaved = useRef(history);
+  useEffect(() => {
+    if (historySaved.current === history) return;
+    historySaved.current = history;
+    setParams({ history: savedHistory(history) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
 
   const booksVersion = mode === 'parallel' ? parallelVersions[0] ?? version : version;
   const parallelKey = parallelVersions.join(',');

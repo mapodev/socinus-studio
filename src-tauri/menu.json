@@ -115,11 +115,49 @@
      "kind": "item",
      "id": "new-window",
      "label": [
-      "Neues Fenster",
-      "New Window",
-      "Nowe okno"
+      "Neue Sitzung in neuem Fenster",
+      "New Session Window",
+      "Nowa sesja w nowym oknie"
      ],
      "accel": "CmdOrCtrl+Shift+N"
+    },
+    {
+     "kind": "item",
+     "id": "duplicate-session",
+     "label": [
+      "Sitzung in neuem Fenster duplizieren",
+      "Duplicate Session in New Window",
+      "Duplikuj sesję w nowym oknie"
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "open-recent-session",
+     "label": [
+      "Zuletzt verwendete Sitzung öffnen",
+      "Open Recent Session",
+      "Otwórz ostatnią sesję"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "recent-session-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "rename-session",
+     "label": [
+      "Sitzung umbenennen …",
+      "Rename Session…",
+      "Zmień nazwę sesji…"
+     ]
     },
     {
      "kind": "sep"
@@ -1714,9 +1752,29 @@
      "kind": "item",
      "id": "window-new",
      "label": [
-      "Neues Fenster",
-      "New Window",
-      "Nowe okno"
+      "Neue Sitzung in neuem Fenster",
+      "New Session Window",
+      "Nowa sesja w nowym oknie"
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "link-session",
+     "label": [
+      "Verknüpfungsgruppen teilen mit",
+      "Link Groups With",
+      "Dziel grupy połączeń z"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "link-session-list",
+       "label": [
+        "(keine weiteren Sitzungen)",
+        "(no other sessions)",
+        "(brak innych sesji)"
+       ]
+      }
      ]
     },
     {

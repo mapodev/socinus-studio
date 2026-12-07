@@ -155,6 +155,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         windows::window_focus,
         windows::window_set_title,
         windows::app_quit,
+        windows::session_update,
+        windows::session_list,
+        windows::session_open,
+        windows::session_rename,
+        windows::session_delete,
         quick::quick_lookup, quick::quick_model, quick::quick_hide, quick::quick_open, quick::quick_show,
         quick::quick_take_pending, quick::quick_tray_update, quick::quick_status, quick::quick_set,
         // Deep links and study packs (N45, N53)

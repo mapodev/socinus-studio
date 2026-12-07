@@ -20,6 +20,8 @@ import type { DynamicSource } from './model';
 import { useMenuContext, type DynEntry } from './state';
 import { focusWindow, movePanelToWindow, otherWindows, useWindows, windowLabel } from '../windows/workspace';
 import { currentLabel } from '../../ipc/windows';
+import { linkTargets, recentSessions } from '../sessions/model';
+import { linkWith, openSession, unlink, useSession } from '../sessions/sessions';
 
 const RECENT_DOCS = 12;
 const BOOKMARKS = 25;
@@ -149,6 +151,24 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
       const app = tr(lang, 'app.name');
       return otherWindows().map((w) => ({ id: `move-to:${w.label}`, label: windowLabel(w, app) }));
     }
+    case 'sessions': {
+      const s = useSession.getState();
+      return recentSessions(s.list, s.id).map((x) => {
+        const name = x.name.trim() || tr(lang, 'session.untitled');
+        return { id: `session:${x.id}`, label: x.window ? `${name} · ${tr(lang, 'session.openNow')}` : name };
+      });
+    }
+    case 'linkTargets': {
+      const s = useSession.getState();
+      const mine = s.linkedTo ?? s.id;
+      const seen = new Set<string>();
+      const targets = linkTargets(s.list, s.id).filter((t) => t.channel !== s.id && !seen.has(t.channel) && seen.add(t.channel));
+      if (targets.length === 0) return [];
+      return [
+        { id: 'link:', label: tr(lang, 'session.independent'), checked: mine === s.id, radio: true },
+        ...targets.map((t) => ({ id: `link:${t.channel}`, label: t.session.name.trim() || tr(lang, 'session.untitled'), checked: mine === t.channel, radio: true })),
+      ];
+    }
     case 'allPanels':
       return PANELS.filter((p) => p.id !== 'share')
         .map((p) => ({ id: `open:${p.id}`, label: tr(lang, p.titleKey) }))
@@ -225,6 +245,13 @@ export function runDynamic(id: string): void {
       return;
     case 'move-to':
       void movePanelToWindow(key);
+      return;
+    case 'session':
+      openSession(key);
+      return;
+    case 'link':
+      if (key) linkWith(key);
+      else unlink();
       return;
   }
 }

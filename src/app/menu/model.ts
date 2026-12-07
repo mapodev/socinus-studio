@@ -33,7 +33,8 @@ export type CheckKey = string;
 /** Sources of runtime entries (see `dynamic.ts`). */
 export type DynamicSource =
   | 'editions' | 'recentDocs' | 'savedLayouts' | 'deleteLayouts' | 'bookmarks' | 'history'
-  | 'dossiers' | 'authors' | 'workLangs' | 'recentWorks' | 'openPanels' | 'allPanels' | 'windows' | 'moveTargets';
+  | 'dossiers' | 'authors' | 'workLangs' | 'recentWorks' | 'openPanels' | 'allPanels' | 'windows' | 'moveTargets'
+  | 'sessions' | 'linkTargets';
 
 interface Base {
   readonly id: string;
@@ -133,7 +134,11 @@ export const MENUS: readonly TopMenu[] = [
     id: 'file',
     label: ['&Datei', '&File', '&Plik'],
     items: [
-      item('new-window', ['Neues Fenster', 'New Window', 'Nowe okno'], { keys: 'mod+shift+n' }),
+      // Sessions: a window hosts one session (⇧⌘N; ⌘N stays “New Note”).
+      item('new-window', ['Neue Sitzung in neuem Fenster', 'New Session Window', 'Nowa sesja w nowym oknie'], { keys: 'mod+shift+n' }),
+      item('duplicate-session', ['Sitzung in neuem Fenster duplizieren', 'Duplicate Session in New Window', 'Duplikuj sesję w nowym oknie']),
+      sub('open-recent-session', ['Zuletzt verwendete Sitzung öffnen', 'Open Recent Session', 'Otwórz ostatnią sesję'], [dyn('recent-session-list', 'sessions', NONE)]),
+      item('rename-session', ['Sitzung umbenennen …', 'Rename Session…', 'Zmień nazwę sesji…']),
       SEP,
       item('new-note', ['Neue Notiz', 'New Note', 'Nowa notatka'], { keys: 'mod+n' }),
       item('new-study', ['Neue Bibelarbeit', 'New Bible Study', 'Nowe studium biblijne']),
@@ -360,7 +365,10 @@ export const MENUS: readonly TopMenu[] = [
       role('minimize', 'minimize', ['Minimieren', 'Minimize', 'Minimalizuj'], 'window-minimize', { keys: { mac: 'mod+m' } }),
       role('zoom', 'zoom', ['Zoomen', 'Zoom', 'Powiększ'], 'window-maximize'),
       SEP,
-      item('window-new', ['Neues Fenster', 'New Window', 'Nowe okno'], { action: 'new-window' }),
+      item('window-new', ['Neue Sitzung in neuem Fenster', 'New Session Window', 'Nowa sesja w nowym oknie'], { action: 'new-window' }),
+      sub('link-session', ['Verknüpfungsgruppen teilen mit', 'Link Groups With', 'Dziel grupy połączeń z'], [
+        dyn('link-session-list', 'linkTargets', ['(keine weiteren Sitzungen)', '(no other sessions)', '(brak innych sesji)']),
+      ]),
       item('move-panel-new-window', ['Panel in neues Fenster verschieben', 'Move Panel to New Window', 'Przenieś panel do nowego okna'], { enabled: 'panel' }),
       sub('move-panel-to', ['Panel in Fenster verschieben', 'Move Panel to Window', 'Przenieś panel do okna'], [
         dyn('move-target-list', 'moveTargets', ['(keine weiteren Fenster)', '(no other windows)', '(brak innych okien)']),
