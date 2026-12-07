@@ -1,0 +1,211 @@
+/**
+ * Read mode of the Bible reader: headings, paragraph/poetry layout, red letters, KJV italics,
+ * note marks (Racovian NT: carmine letters with a margin column), cross-reference marks and
+ * Strong hover on every word with an original-language link.
+ */
+import { memo, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { decodeTokens, type VerseToken } from '../../core/tokens';
+import type { ChapterData, ReaderVerse, VerseNote } from '../../ipc/reader';
+import { useT } from '../../app/i18n';
+import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
+import { noteParts } from './noteText';
+
+export interface VerseHandlers {
+  onVerseNumber: (row: ReaderVerse, e: ReactMouseEvent) => void;
+  onWordEnter: (row: ReaderVerse, token: VerseToken, el: HTMLElement) => void;
+  onWordLeave: () => void;
+  onWordClick: (row: ReaderVerse, token: VerseToken) => void;
+  onNote: (note: VerseNote, el: HTMLElement) => void;
+  onXref: (row: ReaderVerse) => void;
+  onRef: (canonFrom: number) => void;
+  /** Does this token carry a Strong number (linked word or own tagging)? */
+  isLinked: (row: ReaderVerse, token: VerseToken) => boolean;
+}
+
+interface Props {
+  panelId: string;
+  data: ChapterData;
+  title: string;
+  selected: ReadonlySet<number>;
+  focused: ReadonlySet<number>;
+  /** Show the Racovian margin column with note texts. */
+  margin: boolean;
+  handlers: VerseHandlers;
+}
+
+export function safeTokens(json: string): VerseToken[] {
+  try {
+    return decodeTokens(json);
+  } catch {
+    return [];
+  }
+}
+
+interface VerseExtras {
+  tokens: VerseToken[];
+  red: Range[];
+  italic: Range[];
+  emph: Range[];
+  labels: { at: number; label: string }[];
+  notes: VerseNote[];
+  xrefs: number;
+}
+
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, handlers }: Props) {
+  const t = useT();
+  const extras = useMemo(() => {
+    const byCanonRed = new Map<number, Range[]>();
+    for (const r of data.redLetters) {
+      const list = byCanonRed.get(r.canonId) ?? [];
+      list.push([r.start, r.end]);
+      byCanonRed.set(r.canonId, list);
+    }
+    const xrefs = new Map(data.xrefs.map((x) => [x.canonId, x.count]));
+    return data.verses.map<VerseExtras>((v) => {
+      const styles = data.styles.filter((s) => s.verse === v.verse);
+      return {
+        tokens: safeTokens(v.tokensJson),
+        red: byCanonRed.get(v.canonId) ?? [],
+        italic: styles.filter((s) => s.kind === 'i').map((s) => [s.start, s.end] as const),
+        emph: styles.filter((s) => s.kind === 'e').map((s) => [s.start, s.end] as const),
+        labels: styles.filter((s) => s.kind === 'v' && s.label).map((s) => ({ at: s.start, label: s.label! })),
+        notes: data.notes.filter((n) => n.verse === v.verse),
+        xrefs: v.canonIds.reduce((sum, id) => sum + (xrefs.get(id) ?? 0), 0),
+      };
+    });
+  }, [data]);
+  const blocks = useMemo(() => buildBlocks(data.verses, data.layout, data.headings), [data]);
+  const verseMode = data.layout.length === 0;
+
+  const renderInlines = (row: ReaderVerse, inl: Inline[]) =>
+    inl.map((item, i) => {
+      if (item.type === 'note') {
+        return (
+          <button
+            key={`n${i}`}
+            type="button"
+            className="rd-notemark"
+            onClick={(e) => handlers.onNote(item.note, e.currentTarget)}
+            aria-label={`${t('reader.note')} ${item.note.letter ?? ''}`}
+          >
+            {item.note.letter}
+          </button>
+        );
+      }
+      if (item.type === 'label') {
+        return (
+          <sup key={`l${i}`} className="rd-vlabel">
+            {item.label}
+          </sup>
+        );
+      }
+      const { run } = item;
+      const text = row.text.slice(run.start, run.end);
+      const cls = [run.red ? 'red' : '', run.italic ? 'it' : '', run.emph ? 'em' : ''].filter(Boolean).join(' ');
+      if (!run.token) return cls ? <span key={i} className={cls}>{text}</span> : text;
+      const token = run.token;
+      const linked = handlers.isLinked(row, token);
+      return (
+        <span
+          key={i}
+          className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}`}
+          onMouseEnter={linked ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
+          onMouseLeave={linked ? handlers.onWordLeave : undefined}
+          onClick={linked ? () => handlers.onWordClick(row, token) : undefined}
+        >
+          {text}
+        </span>
+      );
+    });
+
+  return (
+    <article className={`rd-page${margin ? ' with-margin' : ''}`}>
+      <h1 className="rd-title">{title}</h1>
+      {blocks.map((b) => {
+        if (b.type === 'heading') {
+          return (
+            <div key={b.key} className={`rd-heading rd-h-${b.kind}`}>
+              {noteParts(b.text, b.refsJson).map((p, i) =>
+                p.ref ? (
+                  <button key={i} type="button" className="rd-ref" onClick={() => handlers.onRef(p.ref!.from)}>
+                    {p.text}
+                  </button>
+                ) : (
+                  <span key={i}>{p.text}</span>
+                ),
+              )}
+            </div>
+          );
+        }
+        const verseNotes = verseMode && margin && b.pieces[0] ? extras[b.pieces[0].verseIdx]!.notes : [];
+        return (
+          <div key={b.key} className={`rd-block rd-s-${b.style}${b.stanzaBefore ? ' stanza' : ''}`}>
+            <p className="rd-text">
+              {b.pieces.map((piece) => {
+                const row = data.verses[piece.verseIdx]!;
+                const ex = extras[piece.verseIdx]!;
+                const inl = buildInlines({
+                  text: row.text,
+                  tokens: ex.tokens,
+                  from: piece.from,
+                  to: piece.to,
+                  red: ex.red,
+                  italic: ex.italic,
+                  emph: ex.emph,
+                  notes: ex.notes,
+                  labels: ex.labels,
+                });
+                const sel = selected.has(row.verse);
+                const foc = focused.has(row.verse);
+                const showNumber = piece.first && b.style !== 'd';
+                return (
+                  <span
+                    key={`${row.verse}-${piece.from}`}
+                    id={piece.first ? `${panelId}-v${row.verse}` : undefined}
+                    className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}`}
+                  >
+                    {showNumber && (
+                      <button type="button" className="rd-vnum" onClick={(e) => handlers.onVerseNumber(row, e)}>
+                        {row.verse}
+                      </button>
+                    )}
+                    {showNumber && ex.xrefs > 0 && (
+                      <button
+                        type="button"
+                        className="rd-xref"
+                        title={t('reader.xrefs', { n: ex.xrefs })}
+                        aria-label={t('reader.xrefs', { n: ex.xrefs })}
+                        onClick={() => handlers.onXref(row)}
+                      />
+                    )}
+                    {renderInlines(row, inl)}{' '}
+                  </span>
+                );
+              })}
+            </p>
+            {verseNotes.length > 0 && (
+              <aside className="rd-margin">
+                {verseNotes.map((n) => (
+                  <div key={n.ordinal} className="rd-margin-note">
+                    {n.letter && <span className="rd-margin-letter">{n.letter}</span>}
+                    {noteParts(n.text, n.refsJson, n.spansJson).map((p, i) =>
+                      p.ref ? (
+                        <button key={i} type="button" className="rd-ref" onClick={() => handlers.onRef(p.ref!.from)}>
+                          {p.text}
+                        </button>
+                      ) : (
+                        <span key={i} className={p.italic ? 'it' : undefined}>
+                          {p.text}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ))}
+              </aside>
+            )}
+          </div>
+        );
+      })}
+    </article>
+  );
+});

@@ -7,6 +7,7 @@ pub mod share;
 pub mod guide;
 pub mod library;
 pub mod user;
+pub mod reader;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -44,5 +45,6 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
         user::user_delete_bookmark, user::user_list_history, user::user_add_history, user::user_clear_history,
         user::user_resolve_quotes, user::user_export_backup, user::user_pick_backup, user::user_import_backup,
+        reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
     ]
 }

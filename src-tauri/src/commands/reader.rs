@@ -1,0 +1,937 @@
+//! Bible reader (PLAN §5.2): one bulk command per chapter instead of per-verse queries.
+//!
+//! - `reader_chapter`: verses with headings, paragraph/poetry layout, red letters, notes of the
+//!   version, markup (LXX), cross-reference counts, own Strong numbers (KJV/BSB) and all
+//!   original-language words with a lexicon summary, so the hover tooltip needs no further query.
+//! - `reader_interlinear`: alignments (`word_align`, reliable/candidate with confidence) of a chapter.
+//! - `reader_parallel`: up to 6 versions of a chapter, alignable via `verse_map` (canon IDs).
+//! - `reader_compare`: a few verses in all versions, with alignments for RNT1630/LUT1912 (word diff).
+//! - `reader_crossrefs`: cross references (TSK) of a verse with a text preview.
+//!
+//! The Racovian NT (`library.szdb`) is protected: every delivery of its text first passes
+//! `crate::guard::check_read`.
+
+use std::collections::{BTreeSet, HashMap};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use tauri::State;
+
+use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::content::{ContentError, ContentStore, Db, Result};
+use crate::guard::{self, ReadKind};
+use crate::AppState;
+
+/// Note mark letters as printed in 1630: without j, v and w.
+const NOTE_LETTERS: &[u8] = b"abcdefghiklmnopqrstuxyz";
+/// Maximum number of versions in parallel mode.
+pub const MAX_PARALLEL: usize = 6;
+/// Maximum number of verses in the compare panel.
+pub const MAX_COMPARE_VERSES: i64 = 40;
+/// Maximum number of cross references per verse.
+pub const MAX_CROSSREFS: usize = 200;
+/// Verses per cross-reference preview.
+const PREVIEW_VERSES: i64 = 3;
+
+const BOOK_SPAN: i64 = 1_000_000;
+
+fn has_table(c: &Connection, name: &str) -> bool {
+    c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |_| Ok(()))
+        .optional()
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+fn guard_protected(code: &str, kind: ReadKind) -> Result<()> {
+    if is_protected(code) {
+        guard::check_read(kind, 1)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Token decoding (ADR 0004), only to collect the original-language words of a chapter.
+
+/// Collects the `src_word.id`s of `tokens_json` (`[gap, length, ...deltas, 0?, confidence?]`).
+pub fn token_word_ids(tokens_json: &str, out: &mut BTreeSet<i64>) {
+    let Ok(rows) = serde_json::from_str::<Vec<Vec<i64>>>(tokens_json) else {
+        return;
+    };
+    let mut last = 0i64;
+    for row in rows {
+        for &value in row.iter().skip(2) {
+            if value == 0 {
+                break;
+            }
+            last += if value > 0 { value - 1 } else { value };
+            out.insert(last);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Original-language words and lexicon summary
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WordInfo {
+    pub id: i64,
+    pub testament: String,
+    pub canon_id: i64,
+    pub ordinal: i64,
+    pub surface: String,
+    pub strong: Option<i64>,
+    pub morph: Option<String>,
+    pub morph_de: Option<String>,
+    pub morph_en: Option<String>,
+    pub gloss_en: Option<String>,
+    /// German context gloss (`src_gloss_de`), if any.
+    pub gloss_de: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StrongBrief {
+    pub testament: String,
+    pub number: i64,
+    pub lemma: Option<String>,
+    pub translit: Option<String>,
+    pub gloss_de: Option<String>,
+    pub gloss_en: Option<String>,
+}
+
+fn load_words(c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
+    let gloss_de = if has_table(c, "src_gloss_de") {
+        "(SELECT gd.gloss_de FROM src_gloss_de gd
+           WHERE gd.testament = s.testament AND gd.strong = IFNULL(s.strong, 0)
+             AND gd.gloss_en = s.gloss_en AND gd.morph IN ('', IFNULL(s.morph, ''))
+           ORDER BY gd.morph DESC LIMIT 1)"
+    } else {
+        "NULL"
+    };
+    let morph = |col: &str| {
+        format!(
+            "(SELECT m.{col} FROM morph_code m
+               WHERE m.code = s.morph
+                 AND ((s.testament = 'OT' AND m.scheme = 'tahot') OR (s.testament = 'NT' AND m.scheme IN ('robinson', 'tagnt')))
+               ORDER BY m.scheme = 'robinson' DESC LIMIT 1)"
+        )
+    };
+    let (morph_de, morph_en) = if has_table(c, "morph_code") { (morph("label_de"), morph("label_en")) } else { ("NULL".into(), "NULL".into()) };
+    let sql = format!(
+        "SELECT s.id, s.testament, s.canon_id, s.ordinal, s.surface, s.strong, s.morph, {morph_de}, {morph_en}, s.gloss_en, {gloss_de}
+           FROM src_word s WHERE s.id = ?1"
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let mut out = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if let Some(w) = stmt
+            .query_row([id], |r| {
+                Ok(WordInfo {
+                    id: r.get(0)?,
+                    testament: r.get(1)?,
+                    canon_id: r.get(2)?,
+                    ordinal: r.get(3)?,
+                    surface: r.get(4)?,
+                    strong: r.get(5)?,
+                    morph: r.get(6)?,
+                    morph_de: r.get(7)?,
+                    morph_en: r.get(8)?,
+                    gloss_en: r.get(9)?,
+                    gloss_de: r.get(10)?,
+                })
+            })
+            .optional()?
+        {
+            out.push(w);
+        }
+    }
+    Ok(out)
+}
+
+fn load_strongs(c: &Connection, keys: &BTreeSet<(String, i64)>) -> Result<Vec<StrongBrief>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT testament, number, lemma, translit, gloss_de, gloss_en FROM strong WHERE testament = ?1 AND number = ?2",
+    )?;
+    let mut out = Vec::with_capacity(keys.len());
+    for (t, n) in keys {
+        if let Some(s) = stmt
+            .query_row(params![t, n], |r| {
+                Ok(StrongBrief {
+                    testament: r.get(0)?,
+                    number: r.get(1)?,
+                    lemma: r.get(2)?,
+                    translit: r.get(3)?,
+                    gloss_de: r.get(4)?,
+                    gloss_en: r.get(5)?,
+                })
+            })
+            .optional()?
+        {
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+/// Words and Strong summaries for word IDs plus extra numbers (own numbers of KJV/BSB).
+fn words_and_strongs(store: &ContentStore, ids: &BTreeSet<i64>, extra: &[(String, i64)]) -> Result<(Vec<WordInfo>, Vec<StrongBrief>)> {
+    if ids.is_empty() && extra.is_empty() {
+        return Ok((vec![], vec![]));
+    }
+    store.with(Db::Bible, |c| {
+        let words = load_words(c, ids)?;
+        let mut keys: BTreeSet<(String, i64)> = extra.iter().cloned().collect();
+        for w in &words {
+            if let Some(n) = w.strong {
+                keys.insert((w.testament.clone(), n));
+            }
+        }
+        let strongs = load_strongs(c, &keys)?;
+        Ok((words, strongs))
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chapter
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderVerse {
+    pub book: i64,
+    pub chapter: i64,
+    pub verse: i64,
+    pub canon_id: i64,
+    /// All canon IDs of the local verse (`verse_map`), ascending.
+    pub canon_ids: Vec<i64>,
+    pub text: String,
+    pub tokens_json: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Heading {
+    pub verse: i64,
+    pub ordinal: i64,
+    pub kind: String,
+    pub offset: i64,
+    pub text: String,
+    pub refs_json: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutLine {
+    pub verse: i64,
+    pub offset: i64,
+    pub style: String,
+    pub starts: bool,
+    pub stanza_before: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RedLetter {
+    pub canon_id: i64,
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VerseNote {
+    pub verse: i64,
+    pub ordinal: i64,
+    /// Mark a, b, c … per verse (anchored notes only).
+    pub letter: Option<String>,
+    /// Character index in the verse text; `None` for notes without a mark.
+    pub anchor: Option<i64>,
+    pub kind: String,
+    pub text: String,
+    pub refs_json: Option<String>,
+    pub spans_json: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleSpan {
+    pub verse: i64,
+    /// `i` italic, `e` emphasis, `v` inserted verse label (`label`).
+    pub kind: String,
+    pub start: i64,
+    pub end: i64,
+    pub label: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct XrefCount {
+    pub canon_id: i64,
+    pub count: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenStrong {
+    pub canon_id: i64,
+    pub token_index: i64,
+    pub testament: String,
+    pub strong: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterData {
+    pub version: String,
+    pub protected: bool,
+    pub verses: Vec<ReaderVerse>,
+    pub headings: Vec<Heading>,
+    pub layout: Vec<LayoutLine>,
+    pub red_letters: Vec<RedLetter>,
+    pub notes: Vec<VerseNote>,
+    pub styles: Vec<StyleSpan>,
+    pub xrefs: Vec<XrefCount>,
+    pub token_strongs: Vec<TokenStrong>,
+    pub words: Vec<WordInfo>,
+    pub strongs: Vec<StrongBrief>,
+}
+
+fn parse_ids(list: Option<String>) -> Vec<i64> {
+    let mut ids: Vec<i64> = list.unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+fn chapter_verses(c: &Connection, vid: i64, book: i64, chapter: i64) -> Result<Vec<ReaderVerse>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT v.local_book, v.local_chapter, v.local_verse, v.canon_id, v.text, v.tokens_json,
+                (SELECT group_concat(m.canon_id) FROM verse_map m
+                  WHERE m.version_id = v.version_id AND m.local_book = v.local_book
+                    AND m.local_chapter = v.local_chapter AND m.local_verse = v.local_verse)
+           FROM verse v WHERE v.version_id = ?1 AND v.local_book = ?2 AND v.local_chapter = ?3
+          ORDER BY v.local_verse",
+    )?;
+    let rows = stmt.query_map(params![vid, book, chapter], |r| {
+        let canon_id: i64 = r.get(3)?;
+        let mut canon_ids = parse_ids(r.get(6)?);
+        if canon_ids.is_empty() {
+            canon_ids.push(canon_id);
+        }
+        Ok(ReaderVerse {
+            book: r.get(0)?,
+            chapter: r.get(1)?,
+            verse: r.get(2)?,
+            canon_id,
+            canon_ids,
+            text: r.get(4)?,
+            tokens_json: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// Loads a chapter of a version with everything the reader shows (without the guard check).
+pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64) -> Result<ChapterData> {
+    let db = locate_version(version);
+    let mut data = store.with(db, |c| {
+        let vid = version_id(c, version)?;
+        let verses = chapter_verses(c, vid, book, chapter)?;
+        let p = params![vid, book, chapter];
+
+        let mut headings = Vec::new();
+        if has_table(c, "verse_heading") {
+            let mut stmt = c.prepare_cached(
+                "SELECT local_verse, ordinal, kind, char_offset, text, refs_json FROM verse_heading
+                  WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 ORDER BY local_verse, ordinal",
+            )?;
+            let rows = stmt.query_map(p, |r| {
+                Ok(Heading { verse: r.get(0)?, ordinal: r.get(1)?, kind: r.get(2)?, offset: r.get(3)?, text: r.get(4)?, refs_json: r.get(5)? })
+            })?;
+            for row in rows {
+                headings.push(row?);
+            }
+        }
+
+        let mut layout = Vec::new();
+        if has_table(c, "verse_layout") {
+            let mut stmt = c.prepare_cached(
+                "SELECT local_verse, char_offset, style, starts, stanza_before FROM verse_layout
+                  WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 ORDER BY local_verse, char_offset",
+            )?;
+            let rows = stmt.query_map(p, |r| {
+                Ok(LayoutLine {
+                    verse: r.get(0)?,
+                    offset: r.get(1)?,
+                    style: r.get(2)?,
+                    starts: r.get::<_, i64>(3)? == 1,
+                    stanza_before: r.get::<_, i64>(4)? == 1,
+                })
+            })?;
+            for row in rows {
+                layout.push(row?);
+            }
+        }
+
+        let mut notes = Vec::new();
+        if has_table(c, "verse_note") {
+            let mut stmt = c.prepare_cached(
+                "SELECT local_verse, ordinal, char_offset, kind, text, refs_json, spans_json FROM verse_note
+                  WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 ORDER BY local_verse, ordinal",
+            )?;
+            let rows = stmt.query_map(p, |r| {
+                Ok(VerseNote {
+                    verse: r.get(0)?,
+                    ordinal: r.get(1)?,
+                    letter: None,
+                    anchor: r.get(2)?,
+                    kind: r.get(3)?,
+                    text: r.get(4)?,
+                    refs_json: r.get(5)?,
+                    spans_json: r.get(6)?,
+                })
+            })?;
+            let mut current = (-1i64, 0usize);
+            for row in rows {
+                let mut n = row?;
+                if n.verse != current.0 {
+                    current = (n.verse, 0);
+                }
+                if n.anchor.is_some() {
+                    n.letter = Some((NOTE_LETTERS[current.1 % NOTE_LETTERS.len()] as char).to_string());
+                    current.1 += 1;
+                }
+                notes.push(n);
+            }
+        }
+
+        let mut styles = Vec::new();
+        if has_table(c, "verse_style") {
+            let mut stmt = c.prepare_cached(
+                "SELECT local_verse, kind, char_start, char_end, label FROM verse_style
+                  WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 ORDER BY local_verse, ordinal",
+            )?;
+            let rows = stmt.query_map(p, |r| {
+                Ok(StyleSpan { verse: r.get(0)?, kind: r.get(1)?, start: r.get(2)?, end: r.get(3)?, label: r.get(4)? })
+            })?;
+            for row in rows {
+                styles.push(row?);
+            }
+        }
+
+        let mut red_letters = Vec::new();
+        if has_table(c, "red_letter") && !verses.is_empty() {
+            let from = book * BOOK_SPAN;
+            let mut stmt = c.prepare_cached(
+                "SELECT canon_id, char_start, char_end FROM red_letter
+                  WHERE version_id = ?1 AND canon_id BETWEEN ?2 AND ?3 ORDER BY canon_id, char_start",
+            )?;
+            let (lo, hi) = canon_bounds(&verses).unwrap_or((from, from));
+            let rows = stmt.query_map(params![vid, lo, hi], |r| Ok(RedLetter { canon_id: r.get(0)?, start: r.get(1)?, end: r.get(2)? }))?;
+            for row in rows {
+                red_letters.push(row?);
+            }
+        }
+
+        Ok(ChapterData {
+            version: version.to_string(),
+            protected: is_protected(version),
+            verses,
+            headings,
+            layout,
+            red_letters,
+            notes,
+            styles,
+            xrefs: vec![],
+            token_strongs: vec![],
+            words: vec![],
+            strongs: vec![],
+        })
+    })?;
+
+    // Cross references, own Strong numbers, original-language words: all in bible.szdb.
+    let mut ids = BTreeSet::new();
+    for v in &data.verses {
+        token_word_ids(&v.tokens_json, &mut ids);
+    }
+    if let Some((lo, hi)) = canon_bounds(&data.verses) {
+        if lo < 67 * BOOK_SPAN {
+            let (xrefs, token_strongs) = store.with(Db::Bible, |c| {
+                let mut stmt = c.prepare_cached(
+                    "SELECT canon_id, count(*) FROM xref WHERE canon_id BETWEEN ?1 AND ?2 GROUP BY canon_id ORDER BY canon_id",
+                )?;
+                let xrefs = stmt
+                    .query_map(params![lo, hi], |r| Ok(XrefCount { canon_id: r.get(0)?, count: r.get(1)? }))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let token_strongs = load_token_strongs(c, version, lo, hi)?;
+                Ok((xrefs, token_strongs))
+            })?;
+            data.xrefs = xrefs;
+            data.token_strongs = token_strongs;
+        }
+    }
+    let extra: Vec<(String, i64)> = data.token_strongs.iter().map(|t| (t.testament.clone(), t.strong)).collect();
+    let (words, strongs) = words_and_strongs(store, &ids, &extra)?;
+    data.words = words;
+    data.strongs = strongs;
+    Ok(data)
+}
+
+fn canon_bounds(verses: &[ReaderVerse]) -> Option<(i64, i64)> {
+    let lo = verses.iter().flat_map(|v| v.canon_ids.iter()).min()?;
+    let hi = verses.iter().flat_map(|v| v.canon_ids.iter()).max()?;
+    Some((*lo, *hi))
+}
+
+/// Own Strong numbers of tagged versions: KJV in `kjv_token_strong`, BSB in `token_strong`.
+fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result<Vec<TokenStrong>> {
+    let map = |r: &rusqlite::Row<'_>| Ok(TokenStrong { canon_id: r.get(0)?, token_index: r.get(1)?, testament: r.get(2)?, strong: r.get(3)? });
+    if version == "KJV" {
+        let mut stmt = c.prepare_cached(
+            "SELECT canon_id, token_index, testament, strong FROM kjv_token_strong
+              WHERE canon_id BETWEEN ?1 AND ?2 ORDER BY canon_id, token_index, strong",
+        )?;
+        return Ok(stmt.query_map(params![lo, hi], map)?.collect::<std::result::Result<Vec<_>, _>>()?);
+    }
+    if locate_version(version) != Db::Bible || !has_table(c, "token_strong") {
+        return Ok(vec![]);
+    }
+    let vid = version_id(c, version)?;
+    let mut stmt = c.prepare_cached(
+        "SELECT canon_id, token_index, testament, strong FROM token_strong
+          WHERE version_id = ?1 AND canon_id BETWEEN ?2 AND ?3 ORDER BY canon_id, token_index, strong",
+    )?;
+    let rows = stmt.query_map(params![vid, lo, hi], map)?.collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+#[tauri::command]
+pub fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<ChapterData> {
+    let store = state.store()?;
+    guard_protected(&version, ReadKind::RntChapter)?;
+    load_chapter(&store, &version, book, chapter)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Interlinear
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Alignment {
+    pub verse: i64,
+    pub token_index: i64,
+    pub ordinal: i64,
+    /// `sicher` (reliable), `kandidat` (candidate) or `praefix`.
+    pub kind: String,
+    pub src_word_id: i64,
+    /// Confidence 0..1000.
+    pub confidence: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct InterlinearData {
+    /// The version has mechanical alignments (otherwise the tokens apply; tagged = reliable).
+    pub has_alignments: bool,
+    pub alignments: Vec<Alignment>,
+    pub words: Vec<WordInfo>,
+    pub strongs: Vec<StrongBrief>,
+}
+
+pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter: i64) -> Result<InterlinearData> {
+    let alignments = store.with(locate_version(version), |c| {
+        if !has_table(c, "word_align") {
+            return Ok(vec![]);
+        }
+        let vid = version_id(c, version)?;
+        let mut stmt = c.prepare_cached(
+            "SELECT local_verse, token_index, ordinal, kind, src_word_id, confidence_pm FROM word_align
+              WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 AND src_word_id IS NOT NULL
+              ORDER BY local_verse, token_index, ordinal",
+        )?;
+        let rows = stmt.query_map(params![vid, book, chapter], |r| {
+            Ok(Alignment {
+                verse: r.get(0)?,
+                token_index: r.get(1)?,
+                ordinal: r.get(2)?,
+                kind: r.get(3)?,
+                src_word_id: r.get(4)?,
+                confidence: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })?;
+    let ids: BTreeSet<i64> = alignments.iter().map(|a| a.src_word_id).collect();
+    let (words, strongs) = words_and_strongs(store, &ids, &[])?;
+    Ok(InterlinearData { has_alignments: !alignments.is_empty(), alignments, words, strongs })
+}
+
+#[tauri::command]
+pub fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<InterlinearData> {
+    let store = state.store()?;
+    load_interlinear(&store, &version, book, chapter)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Parallel and compare: verses per version via canon IDs
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedVerse {
+    pub book: i64,
+    pub chapter: i64,
+    pub verse: i64,
+    pub canon_ids: Vec<i64>,
+    pub text: String,
+    pub tokens_json: String,
+    /// Alignments `[token_index, src_word_id]` (compare only, for RNT1630/LUT1912).
+    pub aligns: Vec<[i64; 2]>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionColumn {
+    pub version: String,
+    pub title: String,
+    pub lang: String,
+    pub protected: bool,
+    pub verses: Vec<MappedVerse>,
+}
+
+/// Verses of a version whose canon IDs lie in [lo, hi], in canon order.
+fn mapped_verses(c: &Connection, vid: i64, lo: i64, hi: i64, with_aligns: bool) -> Result<Vec<MappedVerse>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT v.local_book, v.local_chapter, v.local_verse, v.text, v.tokens_json,
+                (SELECT group_concat(x.canon_id) FROM verse_map x
+                  WHERE x.version_id = v.version_id AND x.local_book = v.local_book
+                    AND x.local_chapter = v.local_chapter AND x.local_verse = v.local_verse)
+           FROM verse_map m
+           JOIN verse v ON v.version_id = m.version_id AND v.local_book = m.local_book
+                       AND v.local_chapter = m.local_chapter AND v.local_verse = m.local_verse
+          WHERE m.version_id = ?1 AND m.canon_id BETWEEN ?2 AND ?3
+          GROUP BY v.local_book, v.local_chapter, v.local_verse
+          ORDER BY min(m.canon_id), v.local_verse",
+    )?;
+    let mut out = stmt
+        .query_map(params![vid, lo, hi], |r| {
+            Ok(MappedVerse {
+                book: r.get(0)?,
+                chapter: r.get(1)?,
+                verse: r.get(2)?,
+                text: r.get(3)?,
+                tokens_json: r.get(4)?,
+                canon_ids: parse_ids(r.get(5)?),
+                aligns: vec![],
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if with_aligns && has_table(c, "word_align") {
+        let mut stmt = c.prepare_cached(
+            "SELECT token_index, src_word_id FROM word_align
+              WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 AND local_verse = ?4
+                AND src_word_id IS NOT NULL AND (kind = 'sicher' OR ordinal = 0)
+              ORDER BY token_index, ordinal",
+        )?;
+        for v in &mut out {
+            v.aligns = stmt
+                .query_map(params![vid, v.book, v.chapter, v.verse], |r| Ok([r.get(0)?, r.get(1)?]))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+        }
+    }
+    Ok(out)
+}
+
+fn version_meta(c: &Connection, code: &str) -> Result<(i64, String, String)> {
+    c.query_row("SELECT id, title, lang FROM version WHERE code = ?1", [code], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?
+        .ok_or_else(|| ContentError::Other(format!("Ausgabe {code} unbekannt")))
+}
+
+fn column(store: &ContentStore, code: &str, lo: i64, hi: i64, with_aligns: bool) -> Result<VersionColumn> {
+    store.with(locate_version(code), |c| {
+        let (vid, title, lang) = version_meta(c, code)?;
+        Ok(VersionColumn {
+            version: code.to_string(),
+            title,
+            lang,
+            protected: is_protected(code),
+            verses: mapped_verses(c, vid, lo, hi, with_aligns)?,
+        })
+    })
+}
+
+pub fn load_parallel(store: &ContentStore, versions: &[String], book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
+    if versions.is_empty() || versions.len() > MAX_PARALLEL {
+        return Err(ContentError::Other(format!("1 bis {MAX_PARALLEL} Ausgaben")));
+    }
+    // Canon range from the first version that contains the chapter.
+    let mut bounds = None;
+    for code in versions {
+        let b = store.with(locate_version(code), |c| {
+            let vid = version_id(c, code)?;
+            Ok(c.query_row(
+                "SELECT min(canon_id), max(canon_id) FROM verse_map WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3",
+                params![vid, book, chapter],
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?)),
+            )?)
+        })?;
+        if let (Some(lo), Some(hi)) = b {
+            bounds = Some((lo, hi));
+            break;
+        }
+    }
+    let (lo, hi) = bounds.unwrap_or((book * BOOK_SPAN + chapter * 1000, book * BOOK_SPAN + chapter * 1000 + 999));
+    versions.iter().map(|code| column(store, code, lo, hi, false)).collect()
+}
+
+#[tauri::command]
+pub fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
+    let store = state.store()?;
+    for v in &versions {
+        guard_protected(v, ReadKind::RntChapter)?;
+    }
+    load_parallel(&store, &versions, book, chapter)
+}
+
+/// All versions of the package in a fixed order.
+fn all_versions(store: &ContentStore) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for db in [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn] {
+        if !store.has(db) {
+            continue;
+        }
+        store.with(db, |c| {
+            let mut stmt = c.prepare_cached("SELECT code FROM version ORDER BY id")?;
+            for code in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                out.push(code?);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+pub fn load_compare(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
+    let to = canon_to.max(canon_from).min(canon_from + MAX_COMPARE_VERSES - 1);
+    let mut out = Vec::new();
+    for code in all_versions(store)? {
+        let with_aligns = code == "RNT1630" || code == "LUT1912";
+        let col = column(store, &code, canon_from, to, with_aligns)?;
+        if !col.verses.is_empty() {
+            out.push(col);
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
+    let store = state.store()?;
+    guard::check_read(ReadKind::Excerpt, 1)?;
+    load_compare(&store, canon_from, canon_to)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cross references
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Crossref {
+    pub anchor_ordinal: i64,
+    pub anchor_word: String,
+    pub target_from: i64,
+    pub target_to: i64,
+    /// Text of the first target verses (at most three) in `preview_version`.
+    pub preview: String,
+    pub preview_version: String,
+}
+
+/// Preview text in `version`; `None` if it lacks the verses (the caller falls back to Luther/KJV).
+fn preview_text(store: &ContentStore, cache: &mut HashMap<String, Option<i64>>, version: &str, from: i64, to: i64) -> Result<Option<String>> {
+    let to = to.max(from).min(from + PREVIEW_VERSES - 1);
+    store.with(locate_version(version), |c| {
+        let vid = match cache.get(version) {
+            Some(v) => *v,
+            None => {
+                let v = version_id(c, version).ok();
+                cache.insert(version.to_string(), v);
+                v
+            }
+        };
+        let Some(vid) = vid else { return Ok(None) };
+        let verses = mapped_verses(c, vid, from, to, false)?;
+        if verses.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(verses.iter().map(|v| v.text.as_str()).collect::<Vec<_>>().join(" ")))
+    })
+}
+
+pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str) -> Result<Vec<Crossref>> {
+    let rows: Vec<(i64, String, i64, i64)> = store.with(Db::Bible, |c| {
+        let mut stmt = c.prepare_cached(
+            "SELECT anchor_ordinal, anchor_word, target_from, target_to FROM xref WHERE canon_id = ?1 ORDER BY anchor_ordinal, ordinal",
+        )?;
+        let rows = stmt.query_map([canon_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.take(MAX_CROSSREFS).collect::<std::result::Result<Vec<_>, _>>()?)
+    })?;
+    let fallback = if matches!(version, "M_LXXE" | "KJV" | "BSB") { "KJV" } else { "LUT1912" };
+    let mut cache = HashMap::new();
+    let mut out = Vec::with_capacity(rows.len());
+    for (anchor_ordinal, anchor_word, target_from, target_to) in rows {
+        let (preview, preview_version) = match preview_text(store, &mut cache, version, target_from, target_to)? {
+            Some(t) => (t, version.to_string()),
+            None => (preview_text(store, &mut cache, fallback, target_from, target_to)?.unwrap_or_default(), fallback.to_string()),
+        };
+        out.push(Crossref { anchor_ordinal, anchor_word, target_from, target_to, preview, preview_version });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String) -> Result<Vec<Crossref>> {
+    let store = state.store()?;
+    guard_protected(&version, ReadKind::Excerpt)?;
+    load_crossrefs(&store, canon_id, &version)
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn decodes_word_ids_like_tokens_ts() {
+        // KJV John 1:1 (start): [[0,2,356127],[1,3,2],[1,9,1],[1,3,2]] → 356126, 356127, 356127, 356128
+        let mut ids = BTreeSet::new();
+        token_word_ids("[[0,2,356127],[1,3,2],[1,9,1],[1,3,2]]", &mut ids);
+        assert_eq!(ids.into_iter().collect::<Vec<_>>(), vec![356126, 356127, 356128]);
+        // The confidence separator ends the deltas.
+        let mut ids = BTreeSet::new();
+        token_word_ids("[[0,5],[1,6,356147,0,100],[1,4,4,0,100]]", &mut ids);
+        assert_eq!(ids.into_iter().collect::<Vec<_>>(), vec![356146, 356149]);
+    }
+}
+
+#[cfg(all(test, has_material))]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn store() -> Option<ContentStore> {
+        let dir = crate::content::locate_content_dir(None)
+            .or_else(|| Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content")))
+            .filter(|d| d.join("bible.szdb").exists())?;
+        Some(ContentStore::open(&dir).expect("Paket öffnen"))
+    }
+
+    #[test]
+    fn luther_john_3_with_words_and_xrefs() {
+        let Some(s) = store() else { return };
+        let ch = load_chapter(&s, "LUT1912", 43, 3).unwrap();
+        assert_eq!(ch.verses.len(), 36);
+        assert!(ch.verses[15].text.starts_with("Also hat Gott die Welt geliebt"));
+        // Luther's tokens carry only reliable alignments (about 280 words in John 3).
+        assert!(ch.words.len() > 200, "words: {}", ch.words.len());
+        assert!(ch.strongs.iter().any(|s| s.testament == "NT" && s.number == 25));
+        assert!(ch.xrefs.iter().any(|x| x.canon_id == 43003016 && x.count > 3));
+        assert!(ch.words.iter().any(|w| w.morph_de.is_some()));
+        assert!(!ch.protected);
+    }
+
+    #[test]
+    fn bsb_psalm_3_headings_layout_notes() {
+        let Some(s) = store() else { return };
+        let ch = load_chapter(&s, "BSB", 19, 3).unwrap();
+        assert_eq!(ch.verses[0].verse, 0, "Psalmtitel als Vers 0");
+        assert!(ch.headings.iter().any(|h| h.kind == "s1"));
+        assert!(ch.layout.iter().any(|l| l.style == "q1"));
+        assert!(ch.layout.iter().any(|l| l.style == "d"));
+        let bsb = load_chapter(&s, "BSB", 1, 1).unwrap();
+        let n = bsb.notes.iter().find(|n| n.verse == 26).expect("Fußnote Gen 1,26");
+        assert_eq!(n.letter.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn kjv_red_letters_italics_token_strongs() {
+        let Some(s) = store() else { return };
+        let ch = load_chapter(&s, "KJV", 40, 5).unwrap();
+        assert!(ch.red_letters.len() > 10);
+        let kjv = load_chapter(&s, "KJV", 1, 1).unwrap();
+        assert!(kjv.verses[0].tokens_json.contains(",-"), "Kursivwörter als negative Länge");
+        let any_ts = (1..=50).any(|c| !load_chapter(&s, "KJV", 1, c).unwrap().token_strongs.is_empty());
+        assert!(any_ts, "eigene Nummern der KJV in Genesis");
+    }
+
+    #[test]
+    fn rnt_notes_have_letters() {
+        let Some(s) = store() else { return };
+        let ch = load_chapter(&s, "RNT1630", 43, 1).unwrap();
+        assert!(ch.protected);
+        assert!(ch.verses.len() > 50);
+        let v1: Vec<_> = ch.notes.iter().filter(|n| n.verse == 1).collect();
+        assert_eq!(v1[0].letter.as_deref(), Some("a"));
+        assert_eq!(v1[1].letter.as_deref(), Some("b"));
+        assert!(v1[0].refs_json.as_deref().unwrap_or("").contains("66019013"));
+    }
+
+    #[test]
+    fn lxx_chapter_loads() {
+        let Some(s) = store() else { return };
+        if !s.has(Db::LxxEn) {
+            return;
+        }
+        let ch = load_chapter(&s, "M_LXXE", 1, 2).unwrap();
+        assert!(!ch.verses.is_empty());
+        assert!(ch.styles.iter().any(|st| st.kind == "i"));
+    }
+
+    #[test]
+    fn interlinear_luther_has_candidates() {
+        let Some(s) = store() else { return };
+        let il = load_interlinear(&s, "LUT1912", 43, 1).unwrap();
+        assert!(il.has_alignments);
+        assert!(il.alignments.iter().any(|a| a.kind == "kandidat"));
+        assert!(il.alignments.iter().any(|a| a.kind == "sicher"));
+        assert!(!il.words.is_empty());
+        let kjv = load_interlinear(&s, "KJV", 43, 1).unwrap();
+        assert!(!kjv.has_alignments);
+    }
+
+    #[test]
+    fn parallel_psalm_3_aligns_over_canon() {
+        let Some(s) = store() else { return };
+        let cols = load_parallel(&s, &["KJV".into(), "LUT1912".into(), "RNT1630".into()], 19, 3).unwrap();
+        assert_eq!(cols.len(), 3);
+        // Luther has the psalm title as verse 1 with canon 19003000.
+        let lut_title = cols[1].verses.iter().find(|v| v.canon_ids.contains(&19003000)).unwrap();
+        assert_eq!(lut_title.verse, 1);
+        assert!(cols[2].verses.is_empty(), "kein RNT im AT");
+        assert!(load_parallel(&s, &vec!["KJV".to_string(); 7], 1, 1).is_err());
+    }
+
+    #[test]
+    fn compare_john_1_1_all_versions_with_aligns() {
+        let Some(s) = store() else { return };
+        let cols = load_compare(&s, 43001001, 43001001).unwrap();
+        let codes: Vec<_> = cols.iter().map(|c| c.version.as_str()).collect();
+        assert!(codes.contains(&"RNT1630") && codes.contains(&"LUT1912") && codes.contains(&"KJV"), "{codes:?}");
+        let rnt = cols.iter().find(|c| c.version == "RNT1630").unwrap();
+        assert!(!rnt.verses[0].aligns.is_empty());
+        let lut = cols.iter().find(|c| c.version == "LUT1912").unwrap();
+        assert!(!lut.verses[0].aligns.is_empty());
+        assert!(load_compare(&s, 43001001, 43001999).unwrap()[0].verses.len() as i64 <= MAX_COMPARE_VERSES);
+    }
+
+    #[test]
+    fn crossrefs_john_1_1() {
+        let Some(s) = store() else { return };
+        let refs = load_crossrefs(&s, 43001001, "LUT1912").unwrap();
+        let gen = refs.iter().find(|r| r.target_from == 1001001).expect("Gen 1,1");
+        assert!(gen.preview.starts_with("Am Anfang"));
+        assert_eq!(gen.preview_version, "LUT1912");
+        // The RNT has no OT: the preview falls back to Luther.
+        let rnt = load_crossrefs(&s, 43001001, "RNT1630").unwrap();
+        assert_eq!(rnt.iter().find(|r| r.target_from == 1001001).unwrap().preview_version, "LUT1912");
+    }
+}

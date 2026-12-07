@@ -1,0 +1,129 @@
+/**
+ * Interlinear mode (reverse interlinear): under every word of the translation its original-language
+ * word(s) with transliteration, Strong number, morphology code and gloss. Reliable alignments
+ * (`sicher`, tagged texts) are shown in full, candidates fainter with their confidence.
+ */
+import { memo, useMemo } from 'react';
+import type { ReaderVerse, InterlinearData, ChapterData } from '../../ipc/reader';
+import type { VerseToken } from '../../core/tokens';
+import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { safeTokens, type VerseHandlers } from './ChapterView';
+import { entriesForToken, entryForWord, strongLabel, type WordEntry, type WordLookups } from './words';
+
+interface Props {
+  panelId: string;
+  data: ChapterData;
+  interlinear: InterlinearData | null;
+  lookups: WordLookups;
+  title: string;
+  selected: ReadonlySet<number>;
+  focused: ReadonlySet<number>;
+  handlers: Pick<VerseHandlers, 'onVerseNumber' | 'onWordClick'>;
+}
+
+interface Cell {
+  text: string;
+  /** Punctuation and spaces after the word. */
+  trail: string;
+  token: VerseToken;
+  entries: WordEntry[];
+}
+
+export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers }: Props) {
+  const t = useT();
+  const lang = useSettings((s) => s.uiLang);
+
+  const rows = useMemo(() => {
+    const aligned = new Map<string, { kind: WordEntry['kind']; id: number; conf: number }[]>();
+    for (const a of interlinear?.alignments ?? []) {
+      const k = `${a.verse}:${a.tokenIndex}`;
+      const list = aligned.get(k) ?? [];
+      list.push({ kind: a.kind, id: a.srcWordId, conf: a.confidence / 1000 });
+      aligned.set(k, list);
+    }
+    return data.verses.map((row) => {
+      const tokens = safeTokens(row.tokensJson);
+      const cells: Cell[] = tokens.map((tok, i) => {
+        const next = tokens[i + 1];
+        let entries: WordEntry[];
+        if (interlinear?.hasAlignments) {
+          entries = (aligned.get(`${row.verse}:${tok.index}`) ?? [])
+            .map((a) => entryForWord(lookups, lang, a.id, a.kind === 'sicher' ? null : a.kind, a.kind === 'sicher' ? null : a.conf))
+            .filter((e): e is WordEntry => e !== null);
+        } else {
+          entries = entriesForToken(lookups, lang, tok, row.canonId);
+        }
+        return {
+          text: row.text.slice(tok.start, tok.end),
+          trail: row.text.slice(tok.end, next ? next.start : row.text.length).trim(),
+          token: tok,
+          entries,
+        };
+      });
+      return { row, cells, lead: tokens[0] ? row.text.slice(0, tokens[0].start).trim() : row.text };
+    });
+  }, [data, interlinear, lookups, lang]);
+
+  const anyAlignment = rows.some((r) => r.cells.some((c) => c.entries.length > 0));
+
+  return (
+    <article className="rd-page rd-interlinear">
+      <h1 className="rd-title">{title}</h1>
+      {!anyAlignment && <p className="muted">{t('reader.noInterlinear')}</p>}
+      {rows.map(({ row, cells, lead }) => (
+        <div
+          key={row.verse}
+          id={`${panelId}-v${row.verse}`}
+          className={`rd-il-verse${selected.has(row.verse) ? ' selected' : ''}${focused.has(row.verse) ? ' focused' : ''}`}
+        >
+          <button type="button" className="rd-vnum" onClick={(e) => handlers.onVerseNumber(row, e)}>
+            {row.verse}
+          </button>
+          {lead && <span className="rd-il-lead">{lead}</span>}
+          {cells.map((c) => (
+            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} t={t} />
+          ))}
+        </div>
+      ))}
+    </article>
+  );
+});
+
+function IlCell({
+  cell,
+  row,
+  onClick,
+  t,
+}: {
+  cell: Cell;
+  row: ReaderVerse;
+  onClick: VerseHandlers['onWordClick'];
+  t: (k: string, v?: Record<string, string | number>) => string;
+}) {
+  const { token } = cell;
+  return (
+    <span
+      className={`rd-il-cell${cell.entries.length ? ' linked' : ''}`}
+      onClick={cell.entries.length ? () => onClick(row, token) : undefined}
+    >
+      <span className="rd-il-word">
+        {cell.text}
+        {cell.trail && <span className="rd-il-trail">{cell.trail}</span>}
+      </span>
+      {cell.entries.map((e, i) => (
+        <span
+          key={i}
+          className={`rd-il-src${e.kind && e.kind !== 'sicher' ? ' cand' : ''}`}
+          title={e.confidence != null && e.kind ? t('reader.candidate', { p: Math.round(e.confidence * 100) }) : undefined}
+        >
+          <span className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
+          <span className="rd-il-translit">{e.translit ?? ''}</span>
+          <span className="rd-il-strong">{e.strong != null ? strongLabel(e.testament, e.strong) : ''}</span>
+          <span className="rd-il-morph">{e.morph ?? ''}</span>
+          <span className="rd-il-gloss">{e.gloss ?? ''}</span>
+        </span>
+      ))}
+    </span>
+  );
+}

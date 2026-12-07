@@ -1,0 +1,124 @@
+/**
+ * Compare: the group's verse or section in all versions, one below the other. Word differences
+ * Racovian NT 1630 ↔ Luther 1912 are shown in `--c-difference` (see `rntDiff.ts`).
+ */
+import './compare.css';
+import '../reader/texts';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { readerApi, type MappedVerse, type VersionColumn } from '../../ipc/reader';
+import { decodeTokens } from '../../core/tokens';
+import { useLinks, useSettings } from '../../app/store';
+import { useT } from '../../app/i18n';
+import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import type { PanelProps } from '../registry';
+import { refLabel } from '../crossrefs/CrossrefsPanel';
+import { buildTokens, diffTokens } from './rntDiff';
+
+const ORDER = ['LUT1912', 'RNT1630', 'ELB1905', 'KJV', 'BSB', 'PLBG', 'M_LXXG', 'M_LXXE'];
+
+const verseKey = (code: string, v: MappedVerse) => `${code}:${v.chapter}:${v.verse}`;
+
+function VerseWithDiff({ code, v, diff }: { code: string; v: MappedVerse; diff: Set<string> | null }) {
+  if (!diff) return <>{v.text}</>;
+  let tokens;
+  try {
+    tokens = decodeTokens(v.tokensJson);
+  } catch {
+    return <>{v.text}</>;
+  }
+  const key = verseKey(code, v);
+  const out: ReactNode[] = [];
+  let pos = 0;
+  for (const t of tokens) {
+    if (!diff.has(`${key}:${t.index}`)) continue;
+    out.push(v.text.slice(pos, t.start), <span key={t.index} className="cmp-diff">{v.text.slice(t.start, t.end)}</span>);
+    pos = t.end;
+  }
+  out.push(v.text.slice(pos));
+  return <>{out}</>;
+}
+
+export function ComparePanel(props: PanelProps) {
+  const t = useT();
+  const [group] = usePanelGroup(props);
+  const lang = useSettings((s) => s.uiLang);
+  const passage = useLinks((s) => (group ? s.passage[group] : null));
+  const base = passage ? passage.book * 1_000_000 + passage.chapter * 1000 : 43001000;
+  const from = base + (passage?.verse ?? 1);
+  const to = base + Math.max(passage?.verseTo ?? passage?.verse ?? 1, passage?.verse ?? 1);
+
+  const [columns, setColumns] = useState<VersionColumn[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    readerApi
+      .compare(from, to)
+      .then((c) => {
+        if (!live) return;
+        setColumns([...c].sort((a, b) => rank(a.version) - rank(b.version)));
+        setError(null);
+      })
+      .catch((e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [from, to]);
+
+  const diff = useMemo(() => {
+    const rnt = columns?.find((c) => c.version === 'RNT1630');
+    const lut = columns?.find((c) => c.version === 'LUT1912');
+    if (!rnt || !lut) return null;
+    const side = (c: VersionColumn) =>
+      buildTokens(c.verses.map((v) => ({ key: verseKey(c.version, v), text: v.text, tokensJson: v.tokensJson, aligns: v.aligns })));
+    const d = diffTokens(side(rnt), side(lut));
+    return { RNT1630: d.a, LUT1912: d.b, count: d.a.size + d.b.size };
+  }, [columns]);
+
+  return (
+    <div className="panel compare">
+      <PanelHeader props={props}>
+        <span className="panel-title">{t('panel.compare')}</span>
+      </PanelHeader>
+      <div className="cmp-body">
+        <div className="cmp-head">{refLabel(from, to, lang)}</div>
+        {diff && diff.count > 0 && (
+          <div className="cmp-legend">
+            <span className="cmp-swatch" />
+            {t('compare.diff')}
+          </div>
+        )}
+        {error && <p className="error">{error}</p>}
+        {columns && columns.length === 0 && <p className="muted">{t('compare.empty')}</p>}
+        {columns?.map((c) => {
+          const marks = diff ? (diff[c.version as 'RNT1630' | 'LUT1912'] ?? null) : null;
+          return (
+            <div key={c.version} className="cmp-row">
+              <div className="cmp-code" title={c.title}>
+                {c.version}
+              </div>
+              <div
+                className={`cmp-text${c.protected ? ' protected' : ''}`}
+                lang={c.lang}
+                onCopy={c.protected ? (e) => e.preventDefault() : undefined}
+                onContextMenu={c.protected ? (e) => e.preventDefault() : undefined}
+              >
+                {c.verses.map((v) => (
+                  <span key={`${v.chapter}:${v.verse}`}>
+                    {(c.verses.length > 1 || v.verse !== from % 1000) && <span className="cmp-vnum">{v.verse}</span>}
+                    <VerseWithDiff code={c.version} v={v} diff={marks} />{' '}
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function rank(code: string): number {
+  const i = ORDER.indexOf(code);
+  return i < 0 ? ORDER.length : i;
+}

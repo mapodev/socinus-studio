@@ -592,3 +592,4 @@ export function parseGuardError(error: unknown): GuardError | null {
   if (msg.includes('[guard-blocked]')) return { kind: 'blocked' };
   return null;
 }
+export { readerApi } from './reader';

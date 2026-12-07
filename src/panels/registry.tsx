@@ -7,6 +7,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import type { LinkGroup } from '../app/store';
 import { HomePanel } from './home/HomePanel';
 import { ReaderPanel } from './reader/ReaderPanel';
+import { READER_PANELS } from './reader/panels';
 import { LexiconPanel } from './lexicon/LexiconPanel';
 import { SearchPanel } from './search/SearchPanel';
 import { SharePanel } from './share/SharePanel';
@@ -46,6 +47,7 @@ export const PANELS: PanelDef[] = [
   { id: 'guide', titleKey: 'panel.guide', component: GuidePanel, icon: 'Compass', linkable: true },
   { id: 'notes', titleKey: 'panel.notes', component: NotesPanel, icon: 'NotebookPen', linkable: true },
   { id: 'collections', titleKey: 'panel.collections', component: CollectionsPanel, icon: 'ListOrdered', linkable: true },
+  ...READER_PANELS,
 ];
 
 export function panelDef(id: string): PanelDef | undefined {
