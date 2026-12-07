@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
-use crate::content::{ContentError, Db, Result};
+use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
 #[derive(Serialize)]
@@ -78,7 +78,11 @@ pub fn is_protected(code: &str) -> bool {
 
 #[tauri::command]
 pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
-    let store = state.store()?;
+    versions_in(&*state.store()?)
+}
+
+/// All Bible editions of the opened packages, in file order.
+pub fn versions_in(store: &ContentStore) -> Result<Vec<VersionInfo>> {
     let mut out = Vec::new();
     for db in VERSION_DBS {
         if !store.has(db) {

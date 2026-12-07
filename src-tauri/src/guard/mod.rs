@@ -61,6 +61,8 @@ pub enum ExportKind {
     Pdf,
     Slides,
     NoteExport,
+    /// Text handed to an AI client through the MCP server (`crate::mcp`).
+    Ai,
 }
 
 /// Source of an export.
@@ -132,12 +134,14 @@ impl ExportGrant {
 struct GuardState {
     counters: throttle::Counters,
     store: Option<throttle::Store>,
+    /// The last save succeeded, so the state file holds every stamp of this process.
+    saved: bool,
     /// Debug indicators found (release); non-empty → protected content blocked.
     blocked: Vec<String>,
 }
 
 fn fresh_state() -> Mutex<GuardState> {
-    Mutex::new(GuardState { counters: throttle::Counters::default(), store: None, blocked: Vec::new() })
+    Mutex::new(GuardState { counters: throttle::Counters::default(), store: None, saved: true, blocked: Vec::new() })
 }
 
 #[cfg(not(test))]
@@ -202,11 +206,38 @@ fn blocked_error(found: &[String]) -> ContentError {
     ))
 }
 
-fn persist(st: &GuardState) {
+fn persist(st: &mut GuardState) {
     if let Some(store) = &st.store {
-        if let Err(e) = store.save(&st.counters, Instant::now(), SystemTime::now()) {
-            log::warn!("guard: counters not saved: {e}");
-        }
+        st.saved = match store.save(&st.counters, Instant::now(), SystemTime::now()) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("guard: counters not saved: {e}");
+                false
+            }
+        };
+    }
+}
+
+/// Exclusive lock over the state file while counters are read, checked and written, so the app and
+/// the MCP server (`--mcp`, a second process) share one budget without losing each other's stamps.
+fn lock_file(st: &GuardState) -> Option<std::fs::File> {
+    let path = st.store.as_ref()?.path.with_extension("lock");
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
+/// Takes over the counters other processes wrote since the last check. Our own stamps are already in
+/// the file (saved after every record); if the last save failed, the counters in memory stay.
+fn sync(st: &mut GuardState) {
+    let Some(store) = &st.store else { return };
+    if !st.saved {
+        return;
+    }
+    let mut disk = throttle::Counters::default();
+    match store.load(&mut disk, Instant::now(), SystemTime::now()) {
+        throttle::LoadOutcome::Restored | throttle::LoadOutcome::Tampered => st.counters = disk,
+        throttle::LoadOutcome::Fresh => {}
     }
 }
 
@@ -216,6 +247,8 @@ pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
     if !st.blocked.is_empty() {
         return Err(blocked_error(&st.blocked));
     }
+    let _file = lock_file(&st);
+    sync(&mut st);
     let now = Instant::now();
     let bucket = st.counters.read_bucket(kind);
     if let Err(wait) = bucket.check(now, units) {
@@ -226,7 +259,7 @@ pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
         )));
     }
     bucket.record(now, units);
-    persist(&st);
+    persist(&mut st);
     Ok(())
 }
 
@@ -244,6 +277,8 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
     if !st.blocked.is_empty() {
         return Err(blocked_error(&st.blocked));
     }
+    let _file = lock_file(&st);
+    sync(&mut st);
     let now = Instant::now();
     let units = eval.units();
     if let Err(wait) = st.counters.export.check(now, units) {
@@ -254,7 +289,7 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
         )));
     }
     st.counters.export.record(now, units);
-    persist(&st);
+    persist(&mut st);
     Ok(eval.grant)
 }
 
@@ -461,6 +496,30 @@ mod tests {
         check_read(ReadKind::WorkSection, 40).unwrap();
         let err = check_read(ReadKind::WorkSection, 1).unwrap_err().to_string();
         assert!(err.starts_with("[read-pause:1]"), "{err}");
+    }
+
+    /// The app and the MCP server are two processes with one `guard.state`: stamps written by the
+    /// other process count here, and ours reach the file for the other one.
+    #[test]
+    fn counters_are_shared_with_another_process() {
+        let dir = std::env::temp_dir().join(format!("sozzini-guard-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        init(&dir);
+        let (key, build) = throttle::store_key();
+        let other = throttle::Store::new(throttle::state_path(&dir), key, &build);
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        let mut theirs = throttle::Counters::default();
+        theirs.read_bucket(ReadKind::WorkSection).record(now, 39);
+        other.save(&theirs, now, wall).unwrap();
+
+        check_read(ReadKind::WorkSection, 1).unwrap();
+        let err = check_read(ReadKind::WorkSection, 1).unwrap_err().to_string();
+        assert!(err.starts_with("[read-pause:"), "{err}");
+
+        let mut seen = throttle::Counters::default();
+        assert_eq!(other.load(&mut seen, Instant::now(), SystemTime::now()), throttle::LoadOutcome::Restored);
+        assert!(seen.read_bucket(ReadKind::WorkSection).check(Instant::now(), 1).is_err(), "our stamp is in the file");
+        state().lock().store = None;
     }
 
     #[test]

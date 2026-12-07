@@ -246,6 +246,23 @@ pub fn passages_in(store: &ContentStore, canon_id: i64, lang: &str, offset: usiz
     })
 }
 
+/// Work passages citing any verse of `from..=to` (catechism excluded), in rail order; used by the
+/// MCP server, which answers for ranges as well as single verses.
+pub fn range_passages_in(store: &ContentStore, from: i64, to: i64, lang: &str, offset: usize, limit: usize) -> Result<ContextPassages> {
+    store.with(Db::Library, |c| {
+        let ranked = rank_passages(cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug != CATECHISM_SLUG).collect());
+        passages_page(c, &ranked, offset, limit)
+    })
+}
+
+/// Racovian Catechism questions citing any verse of `from..=to` (at most `MAX_QUESTIONS`).
+pub fn catechism_range_in(store: &ContentStore, from: i64, to: i64, lang: &str) -> Result<CatechismRefs> {
+    store.with(Db::Library, |c| {
+        let cat = cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug == CATECHISM_SLUG).collect();
+        catechism_in(c, cat)
+    })
+}
+
 #[tauri::command]
 pub fn context_passages(state: State<'_, AppState>, canon_id: i64, lang: String, offset: u32, limit: u32) -> Result<ContextPassages> {
     passages_in(&*state.store()?, canon_id, &lang, offset as usize, limit as usize)
@@ -443,10 +460,19 @@ pub struct DossierLink {
 
 /// Dossiers whose passage contains the verse, in the UI language (DE/EN/PL, else EN).
 pub fn dossiers_for(canon_id: i64, ui_lang: &str) -> Vec<DossierLink> {
+    dossiers_where(ui_lang, |d| d.canon_from <= canon_id && canon_id <= d.canon_to)
+}
+
+/// All dossiers in index order, in the UI language (DE/EN/PL, else EN).
+pub fn all_dossiers(ui_lang: &str) -> Vec<DossierLink> {
+    dossiers_where(ui_lang, |_| true)
+}
+
+fn dossiers_where(ui_lang: &str, keep: impl Fn(&DossierEntry) -> bool) -> Vec<DossierLink> {
     DOSSIERS
         .dossiers
         .iter()
-        .filter(|d| d.canon_from <= canon_id && canon_id <= d.canon_to)
+        .filter(|d| keep(d))
         .map(|d| DossierLink {
             id: d.id.clone(),
             group_title: DOSSIERS.groups.iter().find(|g| g.id == d.group).map(|g| g.title.get(ui_lang).to_string()).unwrap_or_default(),

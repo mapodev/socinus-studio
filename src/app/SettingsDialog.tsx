@@ -11,6 +11,7 @@ import licensingDe from '../../LICENSING.de.md?raw';
 import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
+import { McpSettings } from './McpSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
@@ -125,7 +126,7 @@ addTexts({
 });
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
-const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'about'];
+const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'ai', 'about'];
 const FALLBACK_BIBLES = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -447,6 +448,7 @@ export function SettingsDialog() {
             {tab === 'general' && <General versions={versions} />}
             {tab === 'reader' && <Reader />}
             {tab === 'shortcuts' && <Shortcuts />}
+            {tab === 'ai' && <McpSettings />}
             {tab === 'about' && <About versions={versions} />}
           </div>
         </section>

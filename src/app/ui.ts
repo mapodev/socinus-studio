@@ -1,7 +1,7 @@
 /** Transient UI state of the shell: command palette and settings dialog (not persisted). */
 import { create } from 'zustand';
 
-export type SettingsTab = 'general' | 'reader' | 'shortcuts' | 'about';
+export type SettingsTab = 'general' | 'reader' | 'shortcuts' | 'ai' | 'about';
 
 interface UiState {
   palette: { open: boolean; query: string };

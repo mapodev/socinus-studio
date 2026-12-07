@@ -1013,6 +1013,42 @@ export const studyApi = {
   sources: (canonFrom: number, canonTo: number, uiLang: string) => invoke<StudySources>('study_sources', { canonFrom, canonTo, uiLang }),
 };
 
+/** Settings → AI access (MCP); the server runs as `<binary> --mcp` in its own process. */
+export interface McpStatus {
+  enabled: boolean;
+  userData: boolean;
+  /** Absolute path of the program; MCP clients start it with `--mcp`. */
+  binary: string;
+  serverName: string;
+  claudeDesktopConfig: string | null;
+  claudeDesktopInstalled: boolean;
+}
+
+export interface McpLogEntry {
+  ts: number;
+  tool: string;
+  args: string;
+  ok: boolean;
+  chars: number;
+  error?: string;
+  client?: string;
+}
+
+export interface McpInstallResult {
+  path: string;
+  backup: string | null;
+  replaced: boolean;
+}
+
+export const mcpApi = {
+  status: () => invoke<McpStatus>('mcp_status'),
+  set: (enabled: boolean, userData: boolean) => invoke<McpStatus>('mcp_set', { enabled, userData }),
+  log: (limit?: number) => invoke<McpLogEntry[]>('mcp_log', { limit }),
+  clearLog: () => invoke<void>('mcp_clear_log'),
+  /** Adds or replaces the `socinus-studio` entry in Claude Desktop's configuration (backup first). */
+  installClaudeDesktop: () => invoke<McpInstallResult>('mcp_install_claude_desktop'),
+};
+
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
 export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');

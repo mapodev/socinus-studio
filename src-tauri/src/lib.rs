@@ -4,6 +4,7 @@ pub mod commands;
 pub mod content;
 pub mod guard;
 pub mod keys;
+pub mod mcp;
 pub mod menu;
 pub mod modules;
 pub mod user;

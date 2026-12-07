@@ -152,7 +152,7 @@ pub fn load_rnt(conn: &Connection, book: i64, chapter: i64, verses: &[i64]) -> R
     load_rnt_with(conn, book, chapter, verses, &check_export)
 }
 
-fn load_rnt_with(conn: &Connection, book: i64, chapter: i64, verses: &[i64], check: ExportCheck) -> Result<ShareProtected> {
+pub fn load_rnt_with(conn: &Connection, book: i64, chapter: i64, verses: &[i64], check: ExportCheck) -> Result<ShareProtected> {
     if verses.is_empty() {
         return Err(ContentError::Other("keine Verse gewählt".into()));
     }
@@ -197,7 +197,7 @@ pub fn load_work(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef]) -> Re
     load_work_with(conn, work_id, blocks, &check_export)
 }
 
-fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], check: ExportCheck) -> Result<ShareProtected> {
+pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], check: ExportCheck) -> Result<ShareProtected> {
     if blocks.is_empty() {
         return Err(ContentError::Other("keine Stellen gewählt".into()));
     }

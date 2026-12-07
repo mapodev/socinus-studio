@@ -17,6 +17,7 @@ pub mod modules;
 pub mod study;
 pub mod entity;
 pub mod semantic;
+pub mod mcp;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -119,5 +120,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         semantic::similar_verses,
         semantic::spelling_suggest,
         semantic::cited_answer,
+        mcp::mcp_status,
+        mcp::mcp_set,
+        mcp::mcp_log,
+        mcp::mcp_clear_log,
+        mcp::mcp_install_claude_desktop,
     ]
 }
