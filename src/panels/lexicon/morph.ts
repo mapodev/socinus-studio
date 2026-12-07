@@ -1,17 +1,17 @@
 /**
- * Zerlegung der Morphologie-Codes des Grundtexts (`src_word.morph`), eigene Dekodierung ohne
- * Rückgriff auf die Beschriftungen der Quelle.
+ * Decoding of the source-text morphology codes (`src_word.morph`), independent of the labels shipped
+ * with the data.
  *
- * - **Neues Testament** (Robinson, erweitert in TAGNT): `V-2AAI-3S`, `N-GSM-PG`, `S-1PASF`, `A-NUI`,
- *   `PRT-N`, Krasis als `CONJ + G1565=D-APM` (Teile mit eigener Strong-Nummer).
- * - **Altes Testament** (TAHOT, Schema der Open Scriptures Hebrew Bible): Sprachbuchstabe `H`/`A`,
- *   danach Wortteile mit `/` getrennt (Vorsilben, Wortstamm, Endungen: `HR/Ncfsa`, `Hc/Vqw3ms`,
- *   `HNcmsc/Sp3ms`), zwei Wörter einer Stelle mit `//` (`HVqp3ms//Ncmsa`).
+ * - **New Testament** (Robinson, extended by TAGNT): `V-2AAI-3S`, `N-GSM-PG`, `S-1PASF`, `A-NUI`,
+ *   `PRT-N`, crasis as `CONJ + G1565=D-APM` (parts with their own Strong number).
+ * - **Old Testament** (TAHOT, scheme of the Open Scriptures Hebrew Bible): language letter `H`/`A`,
+ *   then word parts separated by `/` (prefixes, stem word, suffixes: `HR/Ncfsa`, `Hc/Vqw3ms`,
+ *   `HNcmsc/Sp3ms`), two words at one position separated by `//` (`HVqp3ms//Ncmsa`).
  *
- * Ergebnis sind sprachneutrale Schlüssel (`aorist`, `genitive`, `qal` …); die Beschriftung in DE/EN/PL
- * steht in `morphLabels.ts`. Dieselben Schlüssel schreibt der Paketbauer in `studio.szdb.morph_parse`
- * (Rust: `commands/wordstudy/morph.rs`); beide prüfen dieselbe Tabelle `morph.fixtures.json`.
- * Unbekannte Teile ergeben `pos: 'unknown'` statt einer geratenen Grammatik.
+ * The result uses language-neutral keys (`aorist`, `genitive`, `qal` …); DE/EN/PL labels live in
+ * `morphLabels.ts`. The content packer writes the same keys into `studio.szdb.morph_parse`
+ * (Rust: `commands/wordstudy/morph.rs`); both check the shared table `morph.fixtures.json`.
+ * Unknown parts yield `pos: 'unknown'` instead of a guessed grammar.
  */
 
 export type MorphLang = 'greek' | 'hebrew' | 'aramaic';
@@ -19,17 +19,17 @@ export type SegmentRole = 'prefix' | 'main' | 'suffix' | 'krasis';
 
 export interface MorphSegment {
   role: SegmentRole;
-  /** Wortart (`noun`, `verb`, `personal-pronoun` …) oder `unknown`. */
+  /** Part of speech (`noun`, `verb`, `personal-pronoun` …) or `unknown`. */
   pos: string;
-  /** Unterart (AT: `common`, `proper`, `article`, `object-marker` …; Konjunktion `consecutive`). */
+  /** Subtype (OT: `common`, `proper`, `article`, `object-marker` …; conjunction `consecutive`). */
   subtype?: string;
-  /** Verbstamm (AT): `qal`, `niphal`, `peal` … */
+  /** Verb stem (OT): `qal`, `niphal`, `peal` … */
   stem?: string;
-  /** Verbform (AT): `perfect`, `wayyiqtol` … */
+  /** Verb form (OT): `perfect`, `wayyiqtol` … */
   form?: string;
-  /** Tempus (NT): `present`, `aorist` … */
+  /** Tense (NT): `present`, `aorist` … */
   tense?: string;
-  /** Zweiter Aorist/Perfekt/Futur (NT, Ziffer 2). */
+  /** Second aorist/perfect/future (NT, digit 2). */
   second?: boolean;
   voice?: string;
   mood?: string;
@@ -38,22 +38,22 @@ export interface MorphSegment {
   number?: string;
   gender?: string;
   state?: string;
-  /** Zahl des Besitzers beim Possessivpronomen (NT `S-1P…`). */
+  /** Number of the possessor for possessive pronouns (NT `S-1P…`). */
   possessor?: string;
-  /** Zusätze: `comparative`, `location`, `person-name`, `hebrew` … */
+  /** Extras: `comparative`, `location`, `person-name`, `hebrew` … */
   extras: string[];
-  /** Strong-Nummer eines Krasis-Teils. */
+  /** Strong number of a crasis part. */
   strong?: number;
 }
 
 export interface MorphParse {
   code: string;
   lang: MorphLang;
-  /** Ein Wort je Eintrag (AT `//`), jedes mit seinen Teilen. */
+  /** One entry per word (OT `//`), each with its parts. */
   words: MorphSegment[][];
 }
 
-// --- Neues Testament ---------------------------------------------------------------------------
+// --- New Testament -----------------------------------------------------------------------------
 
 const NT_POS: Readonly<Record<string, string>> = {
   N: 'noun',
@@ -112,7 +112,7 @@ const NT_MOOD: Readonly<Record<string, string>> = {
   P: 'participle',
   R: 'imperative-participle',
 };
-/** Endungen hinter dem letzten Bindestrich (Robinson und TAGNT). */
+/** Suffixes after the last hyphen (Robinson and TAGNT). */
 const NT_EXTRAS: Readonly<Record<string, readonly string[]>> = {
   C: ['comparative'],
   S: ['superlative'],
@@ -138,7 +138,7 @@ function unknownSegment(role: SegmentRole): MorphSegment {
   return { role, pos: 'unknown', extras: [] };
 }
 
-/** Kasus, Numerus, Genus aus drei Buchstaben (`GSM`); null, wenn es keiner ist. */
+/** Case, number, gender from three letters (`GSM`); false if it is none. */
 function cng(seg: MorphSegment, text: string): boolean {
   if (text.length !== 3) return false;
   const c = NT_CASE[text[0]!];
@@ -190,8 +190,8 @@ function parseNtUnit(code: string, role: SegmentRole): MorphSegment {
   }
 
   if (head === 'P' || head === 'F') {
-    // Personalpronomen 1./2. Person: Person, Kasus, Numerus (`1AS`); 3. Person (αὐτός) wie ein Nomen.
-    // Reflexivpronomen: Person + Kasus, Numerus, Genus (`3GSM`).
+    // Personal pronoun 1st/2nd person: person, case, number (`1AS`); 3rd person (αὐτός) like a noun.
+    // Reflexive pronoun: person + case, number, gender (`3GSM`).
     const first = rest[0] ?? '';
     const pcn = /^([123])([NGDAV])([SP])$/.exec(first);
     if (head === 'P' && pcn) {
@@ -211,7 +211,7 @@ function parseNtUnit(code: string, role: SegmentRole): MorphSegment {
   }
 
   if (head === 'S') {
-    // Possessivpronomen: Person, Zahl des Besitzers, Kasus, Numerus, Genus (`1PASF`).
+    // Possessive pronoun: person, possessor number, case, number, gender (`1PASF`).
     const m = /^([123])([SP])(.{3})$/.exec(rest[0] ?? '');
     if (!m || !cng(seg, m[3]!)) return unknownSegment(role);
     seg.person = Number(m[1]);
@@ -224,7 +224,7 @@ function parseNtUnit(code: string, role: SegmentRole): MorphSegment {
     return ntExtras(seg, rest) ? seg : unknownSegment(role);
   }
 
-  // Unveränderliche Wortarten (ADV, CONJ, PRT …) mit Zusätzen.
+  // Indeclinable parts of speech (ADV, CONJ, PRT …) with extras.
   return ntExtras(seg, rest) ? seg : unknownSegment(role);
 }
 
@@ -244,13 +244,13 @@ function parseNt(code: string): MorphParse {
   return { code, lang: 'greek', words: [word] };
 }
 
-// --- Altes Testament ---------------------------------------------------------------------------
+// --- Old Testament -----------------------------------------------------------------------------
 
 const OT_GENDER: Readonly<Record<string, string>> = { m: 'masculine', f: 'feminine', c: 'common', b: 'both' };
 const OT_NUMBER: Readonly<Record<string, string>> = { s: 'singular', p: 'plural', d: 'dual' };
 const OT_STATE: Readonly<Record<string, string>> = { a: 'absolute', c: 'construct', d: 'determined' };
 
-/** Hebräische Stämme (OSHB); TAHOT nutzt dieselben Buchstaben. */
+/** Hebrew stems (OSHB); TAHOT uses the same letters. */
 const STEMS_HEBREW: Readonly<Record<string, string>> = {
   q: 'qal',
   N: 'niphal',
@@ -281,7 +281,7 @@ const STEMS_HEBREW: Readonly<Record<string, string>> = {
   z: 'hithpoel',
 };
 
-/** Aramäische Stämme; wo TAHOT von OSHB abweicht, gilt TAHOT (u = Hitpael, M = Hitpaal, P = Hitpeel). */
+/** Aramaic stems; where TAHOT differs from OSHB, TAHOT wins (u = Hitpael, M = Hitpaal, P = Hitpeel). */
 const STEMS_ARAMAIC: Readonly<Record<string, string>> = {
   q: 'peal',
   Q: 'peil',
@@ -311,7 +311,7 @@ const STEMS_ARAMAIC: Readonly<Record<string, string>> = {
   G: 'ittaphal',
 };
 
-/** Finite Verbformen mit Person, Genus, Numerus. */
+/** Finite verb forms with person, gender, number. */
 const OT_FINITE: Readonly<Record<string, string>> = {
   p: 'perfect',
   q: 'weqatal',
@@ -350,7 +350,7 @@ const OT_NOUN: Readonly<Record<string, string>> = { c: 'common', g: 'gentilic', 
 const OT_ADJECTIVE: Readonly<Record<string, string>> = { a: 'adjective', c: 'cardinal', g: 'gentilic', o: 'ordinal' };
 const OT_SUFFIX: Readonly<Record<string, string>> = { d: 'directional', h: 'paragogic-he', n: 'paragogic-nun', p: 'pronominal' };
 
-/** Person, Genus, Numerus (`3ms`) ab `text`; true, wenn genau das folgt. */
+/** Person, gender, number (`3ms`); true if `text` is exactly that. */
 function pgn(seg: MorphSegment, text: string): boolean {
   const m = /^([123])([mfcb])([spd])$/.exec(text);
   if (!m) return false;
@@ -360,7 +360,7 @@ function pgn(seg: MorphSegment, text: string): boolean {
   return true;
 }
 
-/** Genus, Numerus, Status (`msa`); der Status darf fehlen. */
+/** Gender, number, state (`msa`); the state is optional. */
 function gns(seg: MorphSegment, text: string): boolean {
   const m = /^([mfcb])([spd])([acd]?)$/.exec(text);
   if (!m) return false;
@@ -393,7 +393,7 @@ function parseOtSegment(text: string, lang: MorphLang, role: SegmentRole): Morph
       return done(text.length === 1 || text === 'Rd');
     case 'T': {
       seg.pos = 'particle';
-      // Im Aramäischen steht `Ta` für den bestimmten Artikel (Status emphaticus).
+      // In Aramaic `Ta` is the definite article (emphatic state).
       seg.subtype = lang === 'aramaic' && sub === 'a' ? 'article' : OT_PARTICLE[sub];
       return done(seg.subtype !== undefined && text.length === 2);
     }
@@ -414,7 +414,7 @@ function parseOtSegment(text: string, lang: MorphLang, role: SegmentRole): Morph
       seg.subtype = OT_NOUN[sub];
       if (!seg.subtype) return unknownSegment(role);
       if (sub === 'p') {
-        // Eigennamen: Person (m/f), Ort (l), Titel (t).
+        // Proper nouns: person (m/f), location (l), title (t).
         if (rest === 'm' || rest === 'f') {
           seg.gender = OT_GENDER[rest];
           seg.extras.push('person-name');
@@ -442,8 +442,8 @@ function parseOtSegment(text: string, lang: MorphLang, role: SegmentRole): Morph
         seg.form = formChar === 'r' ? 'participle' : 'participle-passive';
         return done(gns(seg, after));
       }
-      // Infinitiv: `a` absolutus, `c` constructus, danach wahlweise der Status (`Vqcc`, `Vqaa`);
-      // `c` mit Person ist in TAHOT der Kohortativ (`Vqc1cs`).
+      // Infinitive: `a` absolute, `c` construct, optionally followed by the state (`Vqcc`, `Vqaa`);
+      // `c` followed by a person is the cohortative in TAHOT (`Vqc1cs`).
       if (formChar === 'a' || (formChar === 'c' && !/^[123]/.test(after))) {
         seg.form = formChar === 'a' ? 'infinitive-absolute' : 'infinitive-construct';
         if (after === '') return seg;
@@ -454,7 +454,7 @@ function parseOtSegment(text: string, lang: MorphLang, role: SegmentRole): Morph
       }
       const form = OT_FINITE[formChar];
       if (!form) return unknownSegment(role);
-      // Jussiv der 1. Person ist der Sache nach ein Kohortativ (so beschriftet TAHOT ihn auch).
+      // A 1st-person jussive is in substance a cohortative (TAHOT labels it so as well).
       seg.form = form === 'jussive' && after.startsWith('1') ? 'cohortative' : form;
       return done(pgn(seg, after));
     }
@@ -467,8 +467,8 @@ function parseOtWord(text: string, lang: MorphLang): MorphSegment[] {
   const raw = text.split('/');
   const segs = raw.filter((s) => s !== '');
   if (segs.length === 0) return [unknownSegment('main')];
-  // Hauptteil: letzter Teil, der keine Endung ist; davor Vorsilben, danach Endungen. Endungen sind die
-  // Suffixe (S…) und im Aramäischen der nachgestellte Artikel `Ta` (Status emphaticus, `Ncbsd/Ta`).
+  // Main part: the last part that is not an ending; prefixes before, suffixes after. Endings are the
+  // suffixes (S…) and, in Aramaic, the postpositive article `Ta` (emphatic state, `Ncbsd/Ta`).
   const isEnding = (s: string) => s.startsWith('S') || (lang === 'aramaic' && s === 'Ta');
   let mainIndex = segs.length - 1;
   while (mainIndex > 0 && isEnding(segs[mainIndex]!)) mainIndex -= 1;
@@ -481,9 +481,9 @@ function parseOt(code: string): MorphParse {
   return { code, lang, words: body.split('//').map((w) => parseOtWord(w, lang)) };
 }
 
-// --- Gemeinsam ---------------------------------------------------------------------------------
+// --- Shared ------------------------------------------------------------------------------------
 
-/** Zerlegt einen Code; das Testament entscheidet das Schema. */
+/** Parses a code; the testament selects the scheme. */
 export function parseMorph(code: string, testament: 'OT' | 'NT'): MorphParse {
   const trimmed = code.trim();
   if (testament === 'NT') return parseNt(trimmed);
@@ -493,7 +493,7 @@ export function parseMorph(code: string, testament: 'OT' | 'NT'): MorphParse {
   return parseOt(trimmed);
 }
 
-/** Hauptteil des ersten Wortes (Wortstamm im AT, das Wort selbst im NT). */
+/** Main part of the first word (stem word in the OT, the word itself in the NT). */
 export function mainSegment(parse: MorphParse): MorphSegment {
   const word = parse.words[0] ?? [];
   return word.find((s) => s.role === 'main') ?? word[0] ?? unknownSegment('main');

@@ -9,6 +9,7 @@ pub mod library;
 pub mod user;
 pub mod reader;
 pub mod slides;
+pub mod wordstudy;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -59,5 +60,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         slides::slides_present_close,
         slides::slides_export_target,
         slides::slides_export_write,
+        wordstudy::lexicon_entry,
+        wordstudy::word_study,
+        wordstudy::word_concordance,
+        wordstudy::word_works,
     ]
 }

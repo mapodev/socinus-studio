@@ -1,0 +1,146 @@
+/* Word-study panel. Colors only via --c-*. */
+.ws-body { flex: 1; overflow: auto; padding: 18px 24px 48px; }
+.ws-head-strong { margin-left: 10px; font: 600 12px var(--font-small); color: var(--c-strong); }
+
+.ws-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; }
+.ws-lemma { font-family: var(--font-display); font-size: 30px; font-weight: 600; margin: 0; }
+.ws-lemma.hebrew { font-family: var(--font-hebrew); font-size: 34px; direction: rtl; }
+.ws-title-meta { display: flex; gap: 12px; align-items: baseline; color: var(--c-text-secondary); }
+.ws-translit { font-style: italic; color: var(--c-text); }
+.ws-gloss { font-weight: 600; color: var(--c-text); }
+
+.ws-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 14px 0 4px; }
+.ws-figure dt { font: 500 11px var(--font-small); color: var(--c-text-secondary); letter-spacing: 0.04em; text-transform: uppercase; }
+.ws-figure dd { margin: 2px 0 0; font: 600 22px var(--font-display); letter-spacing: -0.01em; }
+.ws-basis, .ws-hint { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin: 4px 0 8px; }
+
+.ws-section { border-top: 1px solid var(--c-separator); margin-top: 14px; }
+.ws-section-head { margin: 0; }
+.ws-section-head button {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 0 8px; border: none; background: none;
+  font: 600 12px var(--font-small); letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text); cursor: pointer; text-align: left;
+}
+.ws-section-head button:hover { color: var(--c-accent); }
+.ws-section-body { padding-bottom: 6px; }
+
+/* Distribution by book */
+.ws-chart { width: 100%; max-width: 760px; }
+.ws-bar { cursor: pointer; outline: none; }
+.ws-bar-hit { fill: transparent; }
+.ws-bar:hover .ws-bar-hit, .ws-bar:focus-visible .ws-bar-hit { fill: var(--c-surface); }
+.ws-bar:focus-visible .ws-bar-label { text-decoration: underline; }
+.ws-bar-fill { fill: var(--c-accent); }
+.ws-bar.dim .ws-bar-fill { fill: color-mix(in srgb, var(--c-accent) 35%, transparent); }
+.ws-bar.active .ws-bar-fill { fill: var(--c-reference); }
+.ws-bar-label { font: 500 11px var(--font-small); fill: var(--c-text-secondary); }
+.ws-bar.active .ws-bar-label { fill: var(--c-reference); font-weight: 700; }
+.ws-bar-count { font: 500 11px var(--font-small); fill: var(--c-text); }
+
+/* Translations per version */
+.ws-renderings { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 28px; }
+.ws-rend-head { display: flex; flex-direction: column; gap: 1px; margin-bottom: 4px; }
+.ws-rend-title { font-weight: 600; }
+.ws-rend-count { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.ws-rend-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.ws-rend-table col.w { width: 38%; }
+.ws-rend-table col.n { width: 3.2em; }
+.ws-rend-table col.p { width: 3.6em; }
+.ws-rend-table td { padding: 2px 0; }
+.ws-rend-word { padding-right: 8px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-rend-bar span { display: block; height: 6px; border-radius: 3px; background: var(--c-accent); }
+.ws-rend-n, .ws-rend-pct { text-align: right; font-family: var(--font-small); font-variant-numeric: tabular-nums; padding-left: 8px !important; white-space: nowrap; }
+.ws-rend-pct { color: var(--c-text-secondary); font-size: 11px; }
+.ws-more {
+  display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 2px; padding: 0; border: none; background: none;
+  font: 500 12px var(--font-small); color: var(--c-accent); cursor: pointer;
+}
+.ws-align { margin: 2px 0 6px; }
+.ws-align-bar { display: block; border-radius: 3px; overflow: hidden; }
+.ws-align-sicher { fill: var(--c-accent); }
+.ws-align-kandidat { fill: var(--c-strong-mechanical); }
+.ws-align-praefix { fill: var(--c-mark-line-teal); }
+.ws-align-ohne { fill: var(--c-separator); }
+.ws-align-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); margin-top: 3px; }
+.ws-align-key::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+.ws-align-key.sicher::before { background: var(--c-accent); }
+.ws-align-key.kandidat::before { background: var(--c-strong-mechanical); }
+.ws-align-key.praefix::before { background: var(--c-mark-line-teal); }
+.ws-align-key.ohne::before { background: var(--c-separator); }
+
+/* Morphology */
+.ws-always { margin: 0 0 8px; font-size: 13px; }
+.ws-morph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 24px; }
+.ws-morph-dim h4 { margin: 0 0 4px; font: 600 12px var(--font-small); color: var(--c-text-secondary); }
+.ws-morph-row { display: grid; grid-template-columns: minmax(80px, 1.4fr) 1fr auto; align-items: center; gap: 8px; font-size: 13px; padding: 1px 0; }
+.ws-morph-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-morph-bar { height: 6px; background: var(--c-surface); border-radius: 3px; overflow: hidden; }
+.ws-morph-bar span { display: block; height: 100%; background: var(--c-accent); }
+.ws-morph-n { font-family: var(--font-small); font-variant-numeric: tabular-nums; }
+.ws-forms { border-collapse: collapse; font-size: 13px; margin-top: 4px; }
+.ws-forms td { padding: 2px 12px 2px 0; border-bottom: 1px solid var(--c-separator); }
+.ws-forms-code code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--c-text-secondary); }
+
+/* Concordance */
+.ws-kwic-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.ws-kwic-controls select {
+  font: 500 12px var(--font-small); color: var(--c-text); background: var(--c-surface);
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 3px 6px;
+}
+.ws-chip {
+  font: 500 12px var(--font-small); border: none; border-radius: 10px; padding: 2px 9px; cursor: pointer;
+  background: var(--c-reference); color: var(--c-on-selection);
+}
+.ws-kwic-count { margin-left: auto; }
+.ws-kwic-list {
+  position: relative; overflow-y: auto; border: 1px solid var(--c-separator); border-radius: 6px;
+  outline: none; font-size: 13.5px;
+}
+.ws-kwic-list:focus-visible { box-shadow: 0 0 0 2px var(--c-accent); }
+.ws-kwic-space { position: relative; }
+.ws-kwic-row {
+  position: absolute; left: 0; right: 0; height: 30px; display: grid; align-items: center;
+  grid-template-columns: 80px minmax(0, 1fr) auto minmax(0, 1.2fr) auto; gap: 0; padding: 0 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--c-separator) 60%, transparent); cursor: pointer; white-space: nowrap;
+}
+.ws-kwic-row:hover { background: var(--c-surface); }
+.ws-kwic-row.active { background: var(--c-accent-surface); }
+.ws-kwic-row.placeholder { cursor: default; }
+.ws-kwic-ref { padding-inline-end: 6px; font: 600 11px var(--font-small); color: var(--c-reference); overflow: hidden; text-overflow: ellipsis; }
+/* Text before the keyword is clipped at its start: right-to-left box, isolated content. The
+   spaces next to the keyword live in the keyword cell (white-space: pre), see Concordance.tsx. */
+.ws-kwic-before { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: start; color: var(--c-text-secondary); }
+.ws-kwic-row[dir='rtl'] .ws-kwic-before { direction: ltr; }
+.ws-kwic-kw { font-weight: 700; white-space: pre; color: var(--c-text); }
+/* Without a linked keyword the text spans the context columns. */
+.ws-kwic-row.nokw .ws-kwic-before, .ws-kwic-row.nokw .ws-kwic-kw { display: none; }
+.ws-kwic-row.nokw .ws-kwic-after { grid-column: 2 / 5; }
+.ws-kwic-after { overflow: hidden; text-overflow: ellipsis; color: var(--c-text-secondary); }
+.ws-kwic-row[dir='rtl'] { font-family: var(--font-hebrew); }
+.ws-kind { margin-left: 6px; font: 500 10px var(--font-small); padding: 1px 6px; border-radius: 8px; background: var(--c-surface); color: var(--c-text-secondary); }
+.ws-kind.kandidat { color: var(--c-strong-mechanical); }
+
+/* Among the Socinians */
+.ws-works-controls { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ws-seg {
+  font: 600 11px var(--font-small); padding: 3px 9px; border: 1px solid var(--c-separator); background: transparent;
+  color: var(--c-text-secondary); cursor: pointer; border-radius: 6px;
+}
+.ws-seg.active { background: var(--c-selection); color: var(--c-on-selection); border-color: var(--c-selection); }
+.ws-works-summary { margin-left: 8px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.ws-works { list-style: none; margin: 0; padding: 0; }
+.ws-works > li { border-bottom: 1px solid var(--c-separator); }
+.ws-works summary { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; cursor: pointer; }
+.ws-work-title { font-weight: 600; }
+.ws-work-meta { font-size: 12px; color: var(--c-text-secondary); }
+.ws-work-n { margin-left: auto; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); white-space: nowrap; }
+.ws-sections { list-style: none; margin: 0 0 8px; padding: 0 0 0 18px; }
+.ws-sections li { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 13px; }
+.ws-section-open {
+  border: none; background: none; padding: 0; font: inherit; color: var(--c-accent); cursor: pointer; text-align: left;
+  max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-section-open:hover { text-decoration: underline; }
+.ws-section-refs { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.ws-ref { border: none; background: none; padding: 0; font: 500 12px var(--font-small); color: var(--c-reference); cursor: pointer; }
+.ws-ref:hover { text-decoration: underline; }
+.ws-more-verses { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }

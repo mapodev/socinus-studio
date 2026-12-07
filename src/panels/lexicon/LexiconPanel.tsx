@@ -1,57 +1,206 @@
-/** Lexikon (Grundgerüst P0): Strong-Eintrag des in der Gruppe gewählten Wortes. */
-import { useEffect, useState } from 'react';
-import { api, type StrongEntry } from '../../ipc/api';
-import { useLinks, useSettings } from '../../app/store';
+/**
+ * Lexicon: Strong entry of the word chosen in the link group — lemma, transliteration,
+ * pronunciation, gloss and meaning in the interface language (with fallback), source, the
+ * morphology of the clicked word in plain words, clickable references, and the word-study switch.
+ */
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { ChartColumn } from 'lucide-react';
+import { api, type LexiconEntry, type SrcWord } from '../../ipc/api';
+import { useLinks, useSettings, type LinkGroup, type WordFocus } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { openPanel } from '../../app/workspaceApi';
+import { formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
+import { definitionRuns, type RunLink } from './lexiconMarkup';
+import { entryText } from './entryText';
+import { parseMorph } from './morph';
+import { describeMorph } from './morphLabels';
+import './texts';
+import './lexicon.css';
+
+export function strongLabel(testament: 'OT' | 'NT', number: number): string {
+  return `${testament === 'OT' ? 'H' : 'G'}${number}`;
+}
+
+/** Follows a link from a definition: passages go to the group, Strong numbers become the group word. */
+export function followLink(group: LinkGroup | null, link: RunLink): void {
+  if (!group) return;
+  const links = useLinks.getState();
+  if (link.kind === 'passage') {
+    const ref = fromCanonId(link.canonFrom);
+    links.setPassage(group, { book: ref.book, chapter: ref.chapter, verse: ref.verse });
+  } else {
+    links.setWord(group, { testament: link.testament, strong: link.number });
+  }
+}
 
 export function LexiconPanel(props: PanelProps) {
   const t = useT();
   const [group] = usePanelGroup(props);
   const uiLang = useSettings((s) => s.uiLang);
   const word = useLinks((s) => (group ? s.word[group] : null));
-  const [entry, setEntry] = useState<StrongEntry | null>(null);
+  const [entry, setEntry] = useState<LexiconEntry | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [src, setSrc] = useState<SrcWord | null>(null);
 
   useEffect(() => {
     if (!word) return;
-    api.getStrong(word.testament, word.strong).then(setEntry).catch(() => setEntry(null));
+    let live = true;
+    api
+      .lexiconEntry(word.testament, word.strong)
+      .then((e) => {
+        if (!live) return;
+        setEntry(e);
+        setMissing(e === null);
+      })
+      .catch(() => live && (setEntry(null), setMissing(true)));
+    return () => {
+      live = false;
+    };
   }, [word]);
 
-  const def = entry ? (uiLang === 'en' ? entry.defEn : entry.defDe ?? entry.defEn) : null;
-  const gloss = entry ? (uiLang === 'en' ? entry.glossEn : entry.glossDe ?? entry.glossEn) : null;
+  useEffect(() => {
+    setSrc(null);
+    if (!word?.srcWordId) return;
+    let live = true;
+    api
+      .getSrcWords([word.srcWordId])
+      .then((rows) => live && setSrc(rows[0] ?? null))
+      .catch(() => live && setSrc(null));
+    return () => {
+      live = false;
+    };
+  }, [word]);
+
+  const text = entry ? entryText(entry, uiLang) : null;
+  const hebrew = entry?.testament === 'OT';
+  const openStudy = () => openPanel('wordstudy', { group }, { reuse: true });
 
   return (
     <div className="panel lexicon">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.lexicon')}</span>
-      </PanelHeader>
-      <div className="lexicon-body">
-        {!entry && <p className="muted">{t('lexicon.empty')}</p>}
         {entry && (
-          <>
-            <div className={`lemma ${entry.testament === 'OT' ? 'hebrew' : 'greek'}`}>{entry.lemma}</div>
-            <div className="lemma-meta">
-              <span className="strong-no">
-                {entry.testament === 'OT' ? 'H' : 'G'}
-                {entry.number}
-              </span>
-              {entry.translit && <span>{entry.translit}</span>}
-              {gloss && <span className="gloss">{gloss}</span>}
+          <button type="button" className="lx-study-btn" onClick={openStudy} title={t('lexicon.openStudy')}>
+            <ChartColumn size={15} aria-hidden />
+            <span>{t('lexicon.openStudy')}</span>
+          </button>
+        )}
+      </PanelHeader>
+      <div className="lexicon-body lx-body">
+        {!word && <p className="muted">{t('lexicon.empty')}</p>}
+        {word && missing && <p className="muted">{t('lexicon.notFound', { strong: strongLabel(word.testament, word.strong) })}</p>}
+        {entry && text && (
+          <article aria-labelledby={`${props.api.id}-lemma`}>
+            <h2 id={`${props.api.id}-lemma`} className={`lx-lemma ${hebrew ? 'hebrew' : 'greek'}`} lang={hebrew ? 'he' : 'grc'}>
+              {entry.lemma}
+            </h2>
+            <div className="lx-meta">
+              <span className="strong-no">{strongLabel(entry.testament, entry.number)}</span>
+              {entry.translit && <span className="lx-translit">{entry.translit}</span>}
+              {entry.pronunciation && (
+                <span className="lx-pron" title={t('lexicon.pronunciation')}>
+                  /{entry.pronunciation}/
+                </span>
+              )}
+              {entry.headClass && entry.headClass !== 'inhalt' && <span className="lx-tag">{t(`lexicon.class.${entry.headClass}`)}</span>}
             </div>
-            {/* Definitionen stammen aus dem eigenen Lexikon (HTML mit <b>/<i>), nicht aus Nutzereingaben. */}
-            {def && <div className="definition" dangerouslySetInnerHTML={{ __html: sanitizeLexiconHtml(def) }} />}
-          </>
+            {text.gloss && <p className="lx-gloss">{text.gloss}</p>}
+
+            {src && word && <MorphHere src={src} word={word} />}
+
+            {text.def && (
+              <section className="lx-section">
+                <h3 className="lx-heading">{t('lexicon.definition')}</h3>
+                {text.lang !== uiLang && <p className="lx-note">{t('lexicon.fallback', { lang: t(`lexicon.lang.${text.lang}`) })}</p>}
+                <Definition html={text.def} testament={entry.testament} group={group} />
+              </section>
+            )}
+            {text.sourceKey && <p className="lx-source">{t('lexicon.source', { source: t(text.sourceKey) })}</p>}
+            <button type="button" className="lx-study-wide" onClick={openStudy}>
+              <ChartColumn size={16} aria-hidden /> {t('lexicon.openStudy')}
+            </button>
+          </article>
         )}
       </div>
     </div>
   );
 }
 
-/** Lässt nur <b>, <i>, <br>, <p> zu; alles andere wird als Text gezeigt. */
-export function sanitizeLexiconHtml(html: string): string {
-  const escaped = html.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return escaped
-    .replace(/&lt;(\/?)(b|i|p|br)\s*\/?&gt;/gi, '<$1$2>')
-    .replace(/\n/g, '<br>');
+/** Morphology of the clicked source word, explained. */
+function MorphHere({ src, word }: { src: SrcWord; word: WordFocus }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const desc = useMemo(() => (src.morph ? describeMorph(parseMorph(src.morph, src.testament), uiLang) : null), [src, uiLang]);
+  if (src.strong !== word.strong) return null;
+  const hebrew = src.testament === 'OT';
+  return (
+    <section className="lx-section lx-here">
+      <h3 className="lx-heading">{t('lexicon.here')}</h3>
+      <div className="lx-here-word">
+        <span className={hebrew ? 'hebrew' : 'greek'} lang={hebrew ? 'he' : 'grc'} dir={hebrew ? 'rtl' : 'ltr'}>
+          {src.surface.replace(/[/\\]/g, '')}
+        </span>
+        {src.glossEn && <span className="lx-here-gloss">„{src.glossEn}“</span>}
+      </div>
+      {desc && (
+        <>
+          <p className="lx-morph">{desc.summary}</p>
+          {desc.parts.length > 1 && (
+            <dl className="lx-parts" aria-label={t('lexicon.parts')}>
+              {desc.parts.map((p, i) => (
+                <Fragment key={i}>
+                  <dt>{p.strong ? `${p.role} G${p.strong}` : p.role}</dt>
+                  <dd>{p.terms.join(', ')}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+          <p className="lx-code">
+            {t('lexicon.morphCode')}: <code>{src.morph}</code>
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Definition with styles and clickable references (never raw HTML). */
+function Definition({ html, testament, group }: { html: string; testament: 'OT' | 'NT'; group: LinkGroup | null }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const runs = useMemo(() => definitionRuns(html, testament), [html, testament]);
+  const refLang = uiLang === 'en' ? 'en' : 'de';
+  return (
+    <div className="definition lx-def">
+      {runs.map((r, i) => {
+        const cls = `${r.bold ? 'b' : ''}${r.italic ? ' i' : ''}`.trim() || undefined;
+        if (!r.link || !group) {
+          return (
+            <span key={i} className={cls}>
+              {r.text}
+            </span>
+          );
+        }
+        const link = r.link;
+        const label =
+          link.kind === 'passage'
+            ? t('lexicon.goPassage', { ref: formatReference(link.canonFrom, link.canonTo, refLang, 'short'), group })
+            : t('lexicon.goStrong', { strong: strongLabel(link.testament, link.number) });
+        return (
+          <button
+            key={i}
+            type="button"
+            className={`lx-link ${link.kind}${cls ? ` ${cls}` : ''}`}
+            title={label}
+            aria-label={label}
+            onClick={() => followLink(group, link)}
+          >
+            {r.text}
+          </button>
+        );
+      })}
+    </div>
+  );
 }

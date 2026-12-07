@@ -382,6 +382,99 @@ export interface ExportGrant {
 }
 
 
+/** Extended lexicon entry (commands/wordstudy.rs). */
+export interface LexiconEntry {
+  testament: Testament;
+  number: number;
+  lemma: string | null;
+  translit: string | null;
+  pronunciation: string | null;
+  glossEn: string | null;
+  defEn: string | null;
+  glossDe: string | null;
+  defDe: string | null;
+  defDeSource: string | null;
+  glossPl: string | null;
+  defPl: string | null;
+  plSource: string | null;
+  headClass: string | null;
+}
+
+export interface CountRow {
+  key: string;
+  n: number;
+}
+
+export interface VersionRenderings {
+  version: string;
+  protected: boolean;
+  total: number;
+  forms: number;
+  untranslated: number;
+  items: CountRow[];
+  align: { sicher: number; kandidat: number; praefix: number } | null;
+}
+
+export interface WordStudy {
+  testament: Testament;
+  number: number;
+  total: number;
+  verses: number;
+  books: { book: number; n: number }[];
+  renderings: VersionRenderings[];
+  morph: { dim: string; values: CountRow[] }[];
+  forms: CountRow[];
+  formCount: number;
+}
+
+export type AlignKind = 'sicher' | 'kandidat' | 'praefix' | 'ohne';
+
+export interface KwicRow {
+  canonId: number;
+  srcWordId: number;
+  morph: string | null;
+  book: number;
+  chapter: number;
+  verse: number;
+  text: string;
+  tokensJson: string | null;
+  highlight: [number, number] | null;
+  kind: AlignKind | null;
+}
+
+export interface ConcordancePage {
+  total: number;
+  offset: number;
+  rows: KwicRow[];
+}
+
+export interface WorkRefSection {
+  sectionId: number;
+  title: string | null;
+  blockId: number;
+  refs: number;
+  canonIds: number[];
+  verseCount: number;
+}
+
+export interface WorkRefHit {
+  workId: number;
+  title: string;
+  author: string | null;
+  year: number | null;
+  refs: number;
+  sections: WorkRefSection[];
+  moreSections: number;
+}
+
+export interface WorksResult {
+  lang: string;
+  totalRefs: number;
+  works: WorkRefHit[];
+  moreWorks: number;
+}
+
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () => invoke<VersionInfo[]>('list_versions'),
@@ -432,6 +525,25 @@ export const api = {
   slidesExportTarget: (format: 'pdf' | 'png', name: string) => invoke<boolean>('slides_export_target', { format, name }),
   slidesExportWrite: (bytes: Uint8Array, index: number) =>
     invoke<string>('slides_export_write', bytes, { headers: { 'x-slide-index': String(index) } }),
+  lexiconEntry: (testament: Testament, number: number) => invoke<LexiconEntry | null>('lexicon_entry', { testament, number }),
+  wordStudy: (testament: Testament, number: number) => invoke<WordStudy>('word_study', { testament, number }),
+  /** `version` is a free Bible version or `SRC` (source text); at most 200 rows per page. */
+  wordConcordance: (
+    testament: Testament,
+    number: number,
+    version: string,
+    opts: { book?: number | null; kind?: AlignKind | null; offset: number; limit: number },
+  ) =>
+    invoke<ConcordancePage>('word_concordance', {
+      testament,
+      number,
+      version,
+      book: opts.book ?? null,
+      kind: opts.kind ?? null,
+      offset: opts.offset,
+      limit: opts.limit,
+    }),
+  wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
 };
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */

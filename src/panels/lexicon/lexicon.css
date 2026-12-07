@@ -1,0 +1,56 @@
+/* Lexicon panel. Colors only via --c-*. */
+.lx-body { max-width: 44em; }
+.lx-study-btn {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 3px 9px;
+  border: 1px solid var(--c-separator); border-radius: 6px; background: transparent;
+  font: 500 12px var(--font-small); color: var(--c-accent); cursor: pointer;
+}
+.lx-study-btn:hover { background: var(--c-accent-surface); }
+
+.lx-lemma { font-family: var(--font-display); font-size: 36px; font-weight: 600; margin: 0; line-height: 1.25; }
+.lx-lemma.hebrew { font-family: var(--font-hebrew); direction: rtl; text-align: left; font-size: 40px; }
+.lx-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 6px 0 4px; color: var(--c-text-secondary); }
+.lx-translit { font-style: italic; color: var(--c-text); }
+.lx-pron { font-family: var(--font-small); font-size: 13px; }
+.lx-tag {
+  font-family: var(--font-small); font-size: 11px; padding: 1px 7px; border-radius: 9px;
+  background: var(--c-surface); color: var(--c-text-secondary);
+}
+.lx-gloss { font-family: var(--font-display); font-size: 19px; font-weight: 600; margin: 4px 0 18px; }
+
+.lx-section { border-top: 1px solid var(--c-separator); padding: 12px 0 4px; }
+.lx-heading {
+  font: 600 11px var(--font-small); letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--c-text-secondary); margin: 0 0 8px;
+}
+.lx-here-word { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.lx-here-word .greek { font-family: var(--font-display); font-size: 22px; font-weight: 600; }
+.lx-here-word .hebrew { font-family: var(--font-hebrew); font-size: 26px; }
+.lx-here-gloss { color: var(--c-text-secondary); }
+.lx-morph { margin: 6px 0; line-height: 1.5; }
+.lx-parts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0 6px; font-size: 13px; }
+.lx-parts dt { color: var(--c-text-secondary); font-family: var(--font-small); }
+.lx-parts dd { margin: 0; }
+.lx-code { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin: 4px 0 8px; }
+.lx-code code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; color: var(--c-text); }
+
+.lx-def { white-space: pre-line; line-height: 1.65; }
+.lx-def .b { font-weight: 600; }
+.lx-def .i { font-style: italic; }
+.lx-link {
+  font: inherit; color: var(--c-reference); background: none; border: none; padding: 0; margin: 0;
+  cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--c-reference) 35%, transparent);
+  text-underline-offset: 2px;
+}
+.lx-link.strong { color: var(--c-strong); text-decoration-color: color-mix(in srgb, var(--c-strong) 35%, transparent); }
+.lx-link.b { font-weight: 600; }
+.lx-link.i { font-style: italic; }
+.lx-link:hover { text-decoration-color: currentColor; }
+.lx-note { font-size: 12px; color: var(--c-text-secondary); margin: 0 0 6px; }
+.lx-source { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); margin: 14px 0; line-height: 1.45; }
+.lx-study-wide {
+  display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 24px; padding: 7px 14px;
+  border: none; border-radius: 8px; background: var(--c-accent); color: var(--c-on-accent);
+  font: 600 13px var(--font-small); cursor: pointer;
+}
+.lx-study-wide:hover { filter: brightness(1.08); }

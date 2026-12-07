@@ -173,6 +173,8 @@ fn build_studio_index(from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
          INSERT INTO work_fts (work_fts) VALUES ('optimize');",
     )?;
     conn.execute_batch("DETACH DATABASE lib;")?;
+    // Word study: occurrences, book counts, alignment levels, morphology, verse → work index.
+    studio_lib::commands::wordstudy::index::build(&conn, from)?;
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 /**
- * Beschriftung der Morphologie-Schlüssel (`morph.ts`, `studio.szdb.morph_parse`) in DE/EN/PL.
- * Hebräische und aramäische Stämme bleiben Fachbegriffe; ihre Bedeutung steht in Klammern.
+ * DE/EN/PL labels of the morphology keys (`morph.ts`, `studio.szdb.morph_parse`).
+ * Hebrew and Aramaic stems stay technical terms; their meaning follows in parentheses.
  */
 import type { UiLang } from '../../app/i18n';
 import type { MorphParse, MorphSegment } from './morph';
@@ -63,7 +63,7 @@ const SUBTYPE: Table = {
   pronominal: ['Pronominalsuffix', 'pronominal suffix', 'sufiks zaimkowy'],
 };
 
-/** Bedeutung der Stämme: Handlung und Genus verbi. */
+/** Meaning of the stems: action and voice. */
 const STEM_MEANING: Readonly<Record<string, Term>> = {
   qal: ['einfach, aktiv', 'simple, active', 'prosty, czynny'],
   niphal: ['einfach, passiv/reflexiv', 'simple, passive/reflexive', 'prosty, bierny/zwrotny'],
@@ -96,7 +96,7 @@ const STEM_MEANING: Readonly<Record<string, Term>> = {
   ishtaphel: ['kausativ, reflexiv', 'causative, reflexive', 'kauzatywny, zwrotny'],
 };
 
-/** Schreibweise der Stämme (Fachbegriffe, in allen Sprachen gleich). */
+/** Spelling of stems that differs from the key (technical terms, same in all languages). */
 const STEM_NAME: Readonly<Record<string, string>> = {
   'qal-passive': 'Qal passiv',
 };
@@ -204,7 +204,7 @@ const ROLE: Table = {
 
 const LANG_INDEX: Readonly<Record<UiLang, 0 | 1 | 2>> = { de: 0, en: 1, pl: 2 };
 
-/** Dimensionen der Verteilung (Wortstudie) mit ihren Tabellen. */
+/** Dimensions of the morphology distribution (word study). */
 export const MORPH_DIMENSIONS = ['pos', 'stem', 'form', 'tense', 'voice', 'mood', 'case', 'number', 'gender', 'person', 'state'] as const;
 export type MorphDimension = (typeof MORPH_DIMENSIONS)[number];
 
@@ -236,7 +236,7 @@ function stemLabel(stem: string, lang: UiLang, withMeaning: boolean): string {
   return withMeaning && meaning ? `${name} (${meaning})` : name;
 }
 
-/** Beschriftung eines Wertes einer Dimension (für Verteilungen und Filter). */
+/** Label of one value of a dimension (distributions and filters). */
 export function morphValueLabel(dim: MorphDimension, value: string, lang: UiLang): string {
   switch (dim) {
     case 'pos':
@@ -269,8 +269,8 @@ export function morphDimensionTitle(dim: MorphDimension, lang: UiLang): string {
 }
 
 /**
- * Ein Teil im Klartext als Begriffsliste: Wortart zuerst, dann Stamm/Form/Tempus …, dann Zusätze.
- * Reihenfolge wie in den Grammatiken: griechisch Kasus, Numerus, Genus; hebräisch Genus, Numerus.
+ * One part in plain words as a list of terms: part of speech first, then stem/form/tense …, then extras.
+ * Order as in the grammars: Greek case, number, gender; Hebrew gender, number.
  */
 export function describeSegment(seg: MorphSegment, lang: UiLang, semitic = false): string[] {
   const out: string[] = [];
@@ -278,7 +278,7 @@ export function describeSegment(seg: MorphSegment, lang: UiLang, semitic = false
     if (s) out.push(s);
   };
   let pos = pick(POS[seg.pos], lang) ?? seg.pos;
-  // Unterarten, die die Wortart genauer benennen („Eigenname“, „Ordnungszahl“), ersetzen sie nicht, sondern folgen.
+  // Subtypes that name the part of speech more precisely follow it; article and object marker replace it.
   if (seg.pos === 'particle' && seg.subtype === 'article') pos = pick(POS.article, lang)!;
   if (seg.pos === 'particle' && seg.subtype === 'object-marker') pos = pick(SUBTYPE['object-marker'], lang)!;
   add(pos);
@@ -309,13 +309,13 @@ export function describeSegment(seg: MorphSegment, lang: UiLang, semitic = false
 }
 
 export interface MorphDescription {
-  /** Einzeilige Zusammenfassung („Präposition + Substantiv, Femininum, Singular, Status absolutus“). */
+  /** One-line summary ("preposition + noun, feminine, singular, absolute state"). */
   summary: string;
-  /** Teile mit Rolle und Begriffen (für die ausführliche Anzeige). */
+  /** Parts with role and terms (detailed view). */
   parts: { role: string; terms: string[]; strong?: number }[];
 }
 
-/** Ganzer Code im Klartext. */
+/** A whole code in plain words. */
 export function describeMorph(parse: MorphParse, lang: UiLang): MorphDescription {
   const parts: MorphDescription['parts'] = [];
   const words: string[] = [];
@@ -324,7 +324,7 @@ export function describeMorph(parse: MorphParse, lang: UiLang): MorphDescription
     for (const seg of word) {
       const terms = describeSegment(seg, lang, parse.lang !== 'greek');
       parts.push({ role: pick(ROLE[seg.role], lang) ?? seg.role, terms, ...(seg.strong ? { strong: seg.strong } : {}) });
-      // In der Zeile stehen Vorsilben knapp (Wortart und Unterart), Endungen ohne das Wort „Endung“.
+      // In the summary, prefixes are short (part of speech and subtype), suffixes omit the word "suffix".
       if (seg.role === 'prefix') pieces.push(terms.slice(0, 2).join(' '));
       else if (seg.role === 'suffix') pieces.push(terms.slice(1).join(' ') || terms.join(' '));
       else pieces.push(terms.join(', '));
@@ -334,7 +334,7 @@ export function describeMorph(parse: MorphParse, lang: UiLang): MorphDescription
   return { summary: words.join(' // '), parts };
 }
 
-/** Sprache des Grundtexts als Wort. */
+/** Source-text language as a word. */
 export function morphLangLabel(lang: MorphParse['lang'], ui: UiLang): string {
   const table: Table = {
     greek: ['Griechisch', 'Greek', 'grecki'],

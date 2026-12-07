@@ -10,13 +10,13 @@ interface Fixture {
   main: Record<string, unknown>;
 }
 
-/** Felder eines Teils ohne Rolle; leere Zusätze entfallen (wie in der Tabelle). */
+/** Fields of a part without its role; empty extras are dropped (as in the table). */
 function fields(seg: MorphSegment): Record<string, unknown> {
   const { role: _role, extras, ...rest } = seg;
   return extras.length > 0 ? { ...rest, extras } : rest;
 }
 
-describe('parseMorph: gemeinsame Tabelle mit dem Paketbauer (morph.fixtures.json)', () => {
+describe('parseMorph: shared table with the packer (morph.fixtures.json)', () => {
   for (const f of fixtures as Fixture[]) {
     it(`${f.testament} ${f.code}`, () => {
       const parse = parseMorph(f.code, f.testament);
@@ -26,14 +26,14 @@ describe('parseMorph: gemeinsame Tabelle mit dem Paketbauer (morph.fixtures.json
   }
 });
 
-describe('parseMorph: Einzelheiten', () => {
-  it('liest die Sprache des AT-Codes', () => {
+describe('parseMorph: details', () => {
+  it('reads the language of OT codes', () => {
     expect(parseMorph('HNcmsa', 'OT').lang).toBe('hebrew');
     expect(parseMorph('ANcmsa', 'OT').lang).toBe('aramaic');
     expect(parseMorph('N-NSM', 'NT').lang).toBe('greek');
   });
 
-  it('zerlegt Vorsilben und Endungen eines hebräischen Wortes', () => {
+  it('splits prefixes and suffixes of a Hebrew word', () => {
     const [word] = parseMorph('HC/R/Ncmpc/Sp1cs', 'OT').words;
     expect(word?.map((s) => [s.role, s.pos, s.subtype])).toEqual([
       ['prefix', 'conjunction', undefined],
@@ -44,26 +44,26 @@ describe('parseMorph: Einzelheiten', () => {
     expect(word?.[3]).toMatchObject({ person: 1, gender: 'common', number: 'singular' });
   });
 
-  it('kennt Artikel, Präposition mit Artikel und Waw consecutivum als Vorsilben', () => {
+  it('knows article, preposition with article and waw consecutive as prefixes', () => {
     expect(parseMorph('HTd/Ncmsa', 'OT').words[0]?.[0]).toMatchObject({ role: 'prefix', pos: 'particle', subtype: 'article' });
     expect(parseMorph('HRd/Ncmsa', 'OT').words[0]?.[0]).toMatchObject({ role: 'prefix', pos: 'preposition', subtype: 'article' });
     expect(parseMorph('Hc/Vqw3ms', 'OT').words[0]?.[0]).toMatchObject({ role: 'prefix', pos: 'conjunction', subtype: 'consecutive' });
   });
 
-  it('liest `Ta` im Hebräischen als Bekräftigung, im Aramäischen als nachgestellten Artikel', () => {
+  it('reads `Ta` as affirmation in Hebrew and as postpositive article in Aramaic', () => {
     expect(parseMorph('HTa', 'OT').words[0]?.[0]).toMatchObject({ pos: 'particle', subtype: 'affirmation' });
     const aram = parseMorph('AAabsd/Ta', 'OT').words[0];
     expect(aram?.map((s) => s.role)).toEqual(['main', 'suffix']);
     expect(aram?.[1]).toMatchObject({ pos: 'particle', subtype: 'article' });
   });
 
-  it('trennt zwei Wörter einer Stelle (//)', () => {
+  it('separates two words at one position (//)', () => {
     const parse = parseMorph('HR/Ncmsc//Npl', 'OT');
     expect(parse.words).toHaveLength(2);
     expect(parse.words[1]?.[0]).toMatchObject({ pos: 'noun', subtype: 'proper', extras: ['location'] });
   });
 
-  it('gibt Krasis-Teilen ihre Strong-Nummer', () => {
+  it('gives crasis parts their Strong number', () => {
     const [word] = parseMorph('CONJ + G1565=D-APM', 'NT').words;
     expect(word?.[1]).toMatchObject({
       role: 'krasis',
@@ -75,7 +75,7 @@ describe('parseMorph: Einzelheiten', () => {
     });
   });
 
-  it('rät nie: kaputte Teile werden unknown', () => {
+  it('never guesses: broken parts become unknown', () => {
     expect(mainSegment(parseMorph('V-AAI', 'NT')).pos).toBe('unknown');
     expect(mainSegment(parseMorph('N-XSM', 'NT')).pos).toBe('unknown');
     expect(mainSegment(parseMorph('HVq', 'OT')).pos).toBe('unknown');
@@ -85,13 +85,13 @@ describe('parseMorph: Einzelheiten', () => {
     expect(parseMorph('CONJ + X', 'NT').words[0]?.[1]?.pos).toBe('unknown');
   });
 
-  it('verträgt Leerraum am Rand', () => {
+  it('tolerates surrounding whitespace', () => {
     expect(mainSegment(parseMorph('  V-PAN ', 'NT'))).toMatchObject({ pos: 'verb', mood: 'infinitive' });
   });
 });
 
-describe('describeMorph: Klartext', () => {
-  it('beschreibt ein griechisches Verb auf Deutsch, Englisch und Polnisch', () => {
+describe('describeMorph: plain words', () => {
+  it('describes a Greek verb in German, English and Polish', () => {
     const parse = parseMorph('V-2AAI-3S', 'NT');
     expect(describeMorph(parse, 'de').summary).toBe('Verb, 2. Aorist, Aktiv, Indikativ, 3. Person, Singular');
     expect(describeMorph(parse, 'en').summary).toBe('verb, 2nd aorist, active, indicative, 3rd person, singular');
@@ -100,13 +100,13 @@ describe('describeMorph: Klartext', () => {
     );
   });
 
-  it('beschreibt ein Partizip mit Kasus, Numerus, Genus', () => {
+  it('describes a participle with case, number, gender', () => {
     expect(describeMorph(parseMorph('V-PAP-NSM', 'NT'), 'de').summary).toBe(
       'Verb, Präsens, Aktiv, Partizip, Nominativ, Singular, Maskulinum',
     );
   });
 
-  it('verbindet hebräische Vorsilben, Wort und Endung mit +', () => {
+  it('joins Hebrew prefixes, word and suffix with +', () => {
     expect(describeMorph(parseMorph('HR/Ncfsa', 'OT'), 'de').summary).toBe(
       'Präposition + Substantiv, Gattungsname, Femininum, Singular, Status absolutus',
     );
@@ -118,7 +118,7 @@ describe('describeMorph: Klartext', () => {
     );
   });
 
-  it('nennt Stamm und Bedeutung, Form und Person', () => {
+  it('names stem with meaning, form and person', () => {
     expect(describeMorph(parseMorph('Hc/Vqw3ms', 'OT'), 'de').summary).toBe(
       'Konjunktion Waw consecutivum + Verb, Qal (einfach, aktiv), Imperfekt consecutivum (Wajjiqtol), 3. Person, Maskulinum, Singular',
     );
@@ -127,36 +127,36 @@ describe('describeMorph: Klartext', () => {
     );
   });
 
-  it('listet die Teile mit Rolle (ausführliche Anzeige)', () => {
+  it('lists the parts with role (detailed view)', () => {
     const d = describeMorph(parseMorph('HC/R/Ncmpc/Sp1cs', 'OT'), 'de');
     expect(d.parts.map((p) => p.role)).toEqual(['Vorsilbe', 'Vorsilbe', 'Wort', 'Endung']);
     expect(d.parts[3]?.terms).toEqual(['Endung', 'Pronominalsuffix', '1. Person', 'Maskulinum oder Femininum', 'Singular']);
   });
 
-  it('nennt Krasis-Teile mit Strong-Nummer', () => {
+  it('names crasis parts with Strong number', () => {
     const d = describeMorph(parseMorph('CONJ + G1565=D-APM', 'NT'), 'de');
     expect(d.summary).toBe('Konjunktion + Demonstrativpronomen, Akkusativ, Plural, Maskulinum');
     expect(d.parts[1]?.strong).toBe(1565);
   });
 
-  it('nennt Possessivpronomen mit Besitzer', () => {
+  it('names possessive pronouns with possessor', () => {
     expect(describeMorph(parseMorph('S-1PASF', 'NT'), 'de').summary).toBe(
       'Possessivpronomen, 1. Person Plural (Besitzer), Akkusativ, Singular, Femininum',
     );
   });
 
-  it('zeigt Objektzeichen und Eigennamen verständlich', () => {
+  it('shows object marker and proper names clearly', () => {
     expect(describeMorph(parseMorph('HTo', 'OT'), 'de').summary).toBe('Objektzeichen (את)');
     expect(describeMorph(parseMorph('HNpl', 'OT'), 'de').summary).toBe('Substantiv, Eigenname, Ortsname');
   });
 
-  it('sagt ehrlich, wenn ein Code unbekannt ist', () => {
+  it('says honestly when a code is unknown', () => {
     expect(describeMorph(parseMorph('Z-NSM', 'NT'), 'de').summary).toBe('unbekannte Form');
   });
 });
 
 describe('morphValueLabel', () => {
-  it('beschriftet Werte der Verteilung', () => {
+  it('labels distribution values', () => {
     expect(morphValueLabel('tense', 'aorist', 'de')).toBe('Aorist');
     expect(morphValueLabel('case', 'genitive', 'pl')).toBe('dopełniacz');
     expect(morphValueLabel('stem', 'qal-passive', 'de')).toBe('Qal passiv');

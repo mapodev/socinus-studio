@@ -1,0 +1,198 @@
+/**
+ * Concordance (KWIC), virtualized: fixed row height, pages of `PAGE` rows fetched on demand while
+ * scrolling. Mouse: click a row. Keyboard: arrows / Page / Home / End select, Enter shows the passage.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { api, type AlignKind, type KwicRow, type Testament } from '../../ipc/api';
+import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { parseMorph } from '../lexicon/morph';
+import { describeMorph } from '../lexicon/morphLabels';
+import { kwicParts } from './kwic';
+
+const ROW_H = 30;
+const PAGE = 100;
+const OVERSCAN = 8;
+const VIEW_ROWS = 14;
+
+/** Keyword with the spaces that separate it from its context (cells trim their own edges). */
+function kwCell(before: string, keyword: string, after: string): string {
+  return `${/\s$/.test(before) ? ' ' : ''}${keyword}${/^\s/.test(after) ? ' ' : ''}`;
+}
+
+export interface ConcordanceQuery {
+  testament: Testament;
+  strong: number;
+  version: string;
+  book: number | null;
+  kind: AlignKind | null;
+}
+
+export function Concordance({
+  query,
+  refLabel,
+  onOpen,
+  onTotal,
+  rtl,
+}: {
+  query: ConcordanceQuery;
+  refLabel: (row: KwicRow) => string;
+  onOpen: (row: KwicRow) => void;
+  onTotal: (n: number | null) => void;
+  rtl: boolean;
+}) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [pages, setPages] = useState<Map<number, KwicRow[]>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [active, setActive] = useState(0);
+  const loading = useRef(new Set<number>());
+  const generation = useRef(0);
+  const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}`;
+
+  const load = useCallback(
+    (page: number) => {
+      if (loading.current.has(page)) return;
+      loading.current.add(page);
+      const gen = generation.current;
+      api
+        .wordConcordance(query.testament, query.strong, query.version, { book: query.book, kind: query.kind, offset: page * PAGE, limit: PAGE })
+        .then((res) => {
+          if (gen !== generation.current) return;
+          setTotal(res.total);
+          setPages((prev) => new Map(prev).set(page, res.rows));
+          setError(null);
+        })
+        .catch((e) => gen === generation.current && setError(String(e)))
+        .finally(() => gen === generation.current && loading.current.delete(page));
+    },
+    [query.testament, query.strong, query.version, query.book, query.kind],
+  );
+
+  useEffect(() => {
+    generation.current += 1;
+    loading.current = new Set();
+    setPages(new Map());
+    setTotal(null);
+    setActive(0);
+    setScrollTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    load(0);
+  }, [key, load]);
+
+  useEffect(() => onTotal(total), [total, onTotal]);
+
+  const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+  const last = Math.min((total ?? 0) - 1, Math.floor(scrollTop / ROW_H) + VIEW_ROWS + OVERSCAN);
+  useEffect(() => {
+    if (total === null) return;
+    for (let p = Math.floor(first / PAGE); p <= Math.floor(Math.max(first, last) / PAGE); p += 1) {
+      if (!pages.has(p)) load(p);
+    }
+  }, [first, last, total, pages, load]);
+
+  const rowAt = (i: number): KwicRow | undefined => pages.get(Math.floor(i / PAGE))?.[i % PAGE];
+
+  const moveTo = (i: number) => {
+    if (total === null || total === 0) return;
+    const next = Math.max(0, Math.min(total - 1, i));
+    setActive(next);
+    const el = listRef.current;
+    if (!el) return;
+    const top = next * ROW_H;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    const step = Math.max(1, Math.floor((listRef.current?.clientHeight ?? ROW_H * VIEW_ROWS) / ROW_H) - 1);
+    const moves: Record<string, number> = { ArrowDown: active + 1, ArrowUp: active - 1, PageDown: active + step, PageUp: active - step, Home: 0, End: (total ?? 1) - 1 };
+    if (e.key in moves) {
+      e.preventDefault();
+      moveTo(moves[e.key]!);
+    } else if (e.key === 'Enter') {
+      const row = rowAt(active);
+      if (row) {
+        e.preventDefault();
+        onOpen(row);
+      }
+    }
+  };
+
+  const morphCache = useMemo(() => new Map<string, string>(), [uiLang]);
+  const morphTitle = (code: string | null) => {
+    if (!code) return '';
+    let s = morphCache.get(code);
+    if (s === undefined) {
+      s = describeMorph(parseMorph(code, query.testament), uiLang).summary;
+      morphCache.set(code, s);
+    }
+    return s;
+  };
+
+  const rows = [];
+  for (let i = first; i <= last; i += 1) {
+    const row = rowAt(i);
+    const id = `kwic-${query.strong}-${i}`;
+    if (!row) {
+      rows.push(<div key={i} id={id} className="ws-kwic-row placeholder" style={{ top: i * ROW_H }} />);
+      continue;
+    }
+    const parts = kwicParts(row);
+    const missing = row.text === '';
+    rows.push(
+      <div
+        key={i}
+        id={id}
+        role="option"
+        aria-selected={i === active}
+        className={`ws-kwic-row${i === active ? ' active' : ''}${parts.found ? '' : ' nokw'}`}
+        style={{ top: i * ROW_H }}
+        dir={rtl ? 'rtl' : undefined}
+        onClick={() => {
+          setActive(i);
+          onOpen(row);
+        }}
+        title={morphTitle(row.morph)}
+      >
+        <span className="ws-kwic-ref" dir="ltr">
+          {refLabel(row)}
+        </span>
+        <span className="ws-kwic-before">
+          <bdi>{parts.before.trimEnd()}</bdi>
+        </span>
+        <span className="ws-kwic-kw">{kwCell(parts.before, parts.keyword, parts.after)}</span>
+        <span className="ws-kwic-after">{missing ? t('wordstudy.kwic.missing') : parts.found ? parts.after.trimStart() : parts.after}</span>
+        {row.kind && row.kind !== 'sicher' && (
+          <span className={`ws-kind ${row.kind}`} dir="ltr">
+            {t(`wordstudy.align.${row.kind}`)}
+          </span>
+        )}
+      </div>,
+    );
+  }
+
+  return (
+    <div className="ws-kwic">
+      {error && <p className="error">{error}</p>}
+      <div
+        ref={listRef}
+        className="ws-kwic-list"
+        role="listbox"
+        tabIndex={0}
+        aria-label={t('wordstudy.section.concordance')}
+        aria-activedescendant={total ? `kwic-${query.strong}-${active}` : undefined}
+        onKeyDown={onKey}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        style={{ height: Math.min(VIEW_ROWS, Math.max(total ?? 1, 1)) * ROW_H + 2 }}
+      >
+        <div className="ws-kwic-space" style={{ height: (total ?? 0) * ROW_H }}>
+          {rows}
+        </div>
+      </div>
+    </div>
+  );
+}
