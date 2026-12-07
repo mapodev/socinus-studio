@@ -13,7 +13,7 @@ import './texts';
 import './markTexts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, X } from 'lucide-react';
+import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
 import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { ownPassageOf } from './ownPassage';
@@ -46,6 +46,12 @@ import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
 import { openPresentMenu } from '../slides/PresentMenu';
+// Text-witness marks (FEATURES N11).
+import '../textcrit/texts';
+import '../textcrit/marks.css';
+import { textcritApi, type WordMark } from '../../ipc/textcrit';
+import { markedClasses, witnessClassName, type WitnessKind } from '../textcrit/model';
+import { WitnessLegend } from '../textcrit/shared';
 
 type Mode = 'read' | 'parallel' | 'interlinear';
 
@@ -254,8 +260,26 @@ export function ReaderPanel(props: PanelProps) {
     [bookmarks.data],
   );
 
+  // Text-witness marks (N11): on per reader, NT only; read mode also loads the alignments so that
+  // editions without tagged tokens (Luther 1912, Elberfelder …) can be marked.
+  const witnessKind = (props.params.witness as WitnessKind | undefined) ?? null;
+  const witnessOn = witnessKind != null && passage.book >= 40 && mode !== 'parallel';
+  const [witnessMarks, setWitnessMarks] = useState<Map<number, WordMark> | null>(null);
   useEffect(() => {
-    if (mode !== 'interlinear') return;
+    setWitnessMarks(null);
+    if (!witnessOn || !inTauri()) return;
+    let live = true;
+    textcritApi
+      .witnessMarks(passage.book, passage.chapter)
+      .then((m) => live && setWitnessMarks(new Map(m.map((x) => [x.id, x]))))
+      .catch(() => live && setWitnessMarks(null));
+    return () => {
+      live = false;
+    };
+  }, [witnessOn, passage.book, passage.chapter]);
+
+  useEffect(() => {
+    if (mode !== 'interlinear' && !(witnessOn && mode === 'read')) return;
     let live = true;
     setInterlinear(null);
     readerApi
@@ -265,7 +289,33 @@ export function ReaderPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [mode, version, passage.book, passage.chapter, uiLang]);
+  }, [mode, version, passage.book, passage.chapter, uiLang, witnessOn]);
+
+  const witnessSrcClass = useMemo(() => {
+    if (!witnessOn || !witnessMarks) return undefined;
+    const shown = markedClasses(witnessKind ?? 'all');
+    return (id: number | null) => {
+      const m = id == null ? undefined : witnessMarks.get(id);
+      return m && shown.has(m.class) ? witnessClassName(m.class, m.major) : undefined;
+    };
+  }, [witnessOn, witnessMarks, witnessKind]);
+  const witnessWordClass = useMemo(() => {
+    if (!witnessSrcClass) return undefined;
+    const aligned = new Map<string, number[]>();
+    for (const a of interlinear?.alignments ?? []) {
+      if (a.kind !== 'sicher' && a.confidence < 500) continue;
+      const k = `${a.verse}:${a.tokenIndex}`;
+      aligned.set(k, [...(aligned.get(k) ?? []), a.srcWordId]);
+    }
+    return (row: ReaderVerse, token: VerseToken) => {
+      const ids = token.srcWordIds.length > 0 ? token.srcWordIds : (aligned.get(`${row.verse}:${token.index}`) ?? []);
+      for (const id of ids) {
+        const c = witnessSrcClass(id);
+        if (c) return c;
+      }
+      return undefined;
+    };
+  }, [witnessSrcClass, interlinear]);
 
   useEffect(() => {
     if (mode !== 'parallel') return;
@@ -585,6 +635,9 @@ export function ReaderPanel(props: PanelProps) {
       case 'reader-mode-interlinear-toggle':
         setParams({ mode: mode === 'interlinear' ? 'read' : 'interlinear' });
         break;
+      case 'reader-witness-toggle':
+        setParams({ witness: witnessKind ? null : 'all', mode: mode === 'parallel' ? 'read' : mode });
+        break;
       case 'copy-cited':
         copySelection(false);
         break;
@@ -718,6 +771,18 @@ export function ReaderPanel(props: PanelProps) {
         >
           <Highlighter size={16} />
         </button>
+        {passage.book >= 40 && mode !== 'parallel' && (
+          <button
+            type="button"
+            className={`icon-btn rd-hist${witnessKind ? ' active' : ''}`}
+            onClick={() => setParams({ witness: witnessKind ? null : 'all' })}
+            aria-pressed={witnessKind != null}
+            aria-label={t('tc.readerToggle')}
+            title={t('tc.readerToggle')}
+          >
+            <ScrollText size={16} />
+          </button>
+        )}
         <span className="rd-sep" />
         <button
           type="button"
@@ -760,6 +825,26 @@ export function ReaderPanel(props: PanelProps) {
         </div>
       )}
 
+      {witnessOn && (
+        <div className="rd-wit-legend">
+          <label>
+            {t('tc.readerShow')}{' '}
+            <select value={witnessKind ?? 'all'} onChange={(e) => setParams({ witness: e.target.value })}>
+              {(['all', 'tr', 'na', 'diff'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {t(`tc.kind.${k}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <WitnessLegend minor={false} />
+          <button type="button" onClick={() => openPanel('witnesses', { group, book: passage.book }, { reuse: true })}>
+            {t('tc.openPanel')}
+          </button>
+          <span title={t('tc.readerHint')}>ⓘ</span>
+        </div>
+      )}
+
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} />}
 
       <div className="rd-main">
@@ -794,6 +879,7 @@ export function ReaderPanel(props: PanelProps) {
             marks={verseMarks}
             versePerLine={versePerLine}
             handlers={handlers}
+            wordClass={witnessWordClass}
           />
         )}
         {mode === 'interlinear' && data && (
@@ -806,6 +892,7 @@ export function ReaderPanel(props: PanelProps) {
             selected={selectedVerses}
             focused={focusedVerses}
             handlers={handlers}
+            srcClass={witnessSrcClass}
           />
         )}
         {mode === 'parallel' && (

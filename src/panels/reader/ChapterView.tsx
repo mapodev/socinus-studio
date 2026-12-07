@@ -51,6 +51,8 @@ interface Props {
   /** One verse per line even where the edition has paragraphs. */
   versePerLine?: boolean;
   handlers: VerseHandlers;
+  /** Extra class of a word, e.g. its text-witness mark (FEATURES N11). */
+  wordClass?: (row: ReaderVerse, token: VerseToken) => string | undefined;
 }
 
 export function safeTokens(json: string): VerseToken[] {
@@ -78,7 +80,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, handlers }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, handlers, wordClass }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -133,11 +135,12 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
       if (!run.token) return cls ? <span key={i} className={cls}>{text}</span> : text;
       const token = run.token;
       const linked = handlers.isLinked(row, token);
+      const extra = wordClass?.(row, token);
       return (
         // a11y-ignore: words as tab stops would flood the tab order; word study by keyboard via the one box (G/H numbers) and the verse selection
         <span
           key={i}
-          className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}`}
+          className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}`}
           onMouseEnter={linked ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
           onMouseLeave={linked ? handlers.onWordLeave : undefined}
           onClick={linked ? () => handlers.onWordClick(row, token) : undefined}

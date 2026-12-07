@@ -26,6 +26,7 @@ pub mod cite;
 pub mod clipboard;
 pub mod perf;
 pub mod dossier;
+pub mod textcrit;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -124,6 +125,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         context::context_passages,
         context::context_heat,
         locate::locate_works,
+        textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
+        textcrit::construction_run,
         entity::entity_word,
         entity::entity_work,
         entity::entity_author,

@@ -32,6 +32,7 @@ import './wordstudy/texts';
 import './dossier/texts';
 import './drill/texts';
 import './rebuttal/texts';
+import './textcrit/texts';
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -68,6 +69,8 @@ const PersonsPanel = lazyPanel(() => import('./persons/PersonsPanel').then((m) =
 const DossierPanel = lazyPanel(() => import('./dossier/DossierPanel').then((m) => ({ default: m.DossierPanel })));
 const DrillPanel = lazyPanel(() => import('./drill/DrillPanel').then((m) => ({ default: m.DrillPanel })));
 const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m) => ({ default: m.RebuttalPanel })));
+const WitnessPanel = lazyPanel(() => import('./textcrit/WitnessPanel').then((m) => ({ default: m.WitnessPanel })));
+const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel').then((m) => ({ default: m.ConstructionPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -117,6 +120,8 @@ export const PANELS: PanelDef[] = [
   { id: 'dossier', titleKey: 'panel.dossier', component: DossierPanel, icon: 'Scale', linkable: false },
   { id: 'drill', titleKey: 'panel.drill', component: DrillPanel, icon: 'GraduationCap', linkable: false },
   { id: 'rebuttal', titleKey: 'panel.rebuttal', component: RebuttalPanel, icon: 'ScrollText', linkable: false },
+  { id: 'witnesses', titleKey: 'panel.witnesses', component: WitnessPanel, icon: 'ScrollText', linkable: true },
+  { id: 'constructions', titleKey: 'panel.constructions', component: ConstructionPanel, icon: 'Waypoints', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

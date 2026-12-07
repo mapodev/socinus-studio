@@ -1,0 +1,242 @@
+/**
+ * Witness view (FEATURES N11): the verses of an NT book where the Nestle-Aland text and the
+ * Textus Receptus differ (STEPBible TAGNT witness codes), with filters; the Greek text of the chosen
+ * chapter with every word marked by witness; the curated Christological variants with a note.
+ */
+import './texts';
+import './textcrit.css';
+import './marks.css';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, ScrollText } from 'lucide-react';
+import { inTauri } from '../../ipc/api';
+import { textcritApi, type WitnessBook, type WitnessVerse, type WitnessVerseSummary } from '../../ipc/textcrit';
+import { useLinks, useSettings } from '../../app/store';
+import { useT } from '../../app/i18n';
+import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import type { PanelProps } from '../registry';
+import { readingLabel } from '../plans/plans';
+import { filterVerses, witnessClassName, type WitnessKind } from './model';
+import { variantFor, variantsInChapter, type CuratedVariant } from './variants';
+import { Attribution, NT_BOOKS, WitnessLegend, ntBookName, openEdition, openVerse, useSourceEditions } from './shared';
+
+const KINDS: WitnessKind[] = ['all', 'tr', 'na', 'diff'];
+
+function VariantCard({ v, onOpen, group }: { v: CuratedVariant; onOpen: (canon: number) => void; group: ReturnType<typeof usePanelGroup>[0] }) {
+  const t = useT();
+  const lang = useSettings((s) => s.uiLang);
+  const editions = useSourceEditions();
+  return (
+    <section className="tc-variant" data-variant={v.id}>
+      <header>
+        <button type="button" className="tc-ref" onClick={() => onOpen(v.from)}>
+          {readingLabel([v.from, v.to], lang)}
+        </button>
+        <span className="tc-badge">{v.kind === 'punctuation' ? t('tc.punctuation') : t('tc.curated')}</span>
+      </header>
+      {v.kind === 'wording' ? (
+        <dl className="tc-readings">
+          <dt>{t('tc.readingNa')}</dt>
+          <dd lang="grc">{v.na}</dd>
+          <dt>{t('tc.readingTr')}</dt>
+          <dd lang="grc">{v.tr}</dd>
+        </dl>
+      ) : (
+        <p className="tc-greek-line" lang="grc">
+          {v.na}
+        </p>
+      )}
+      <p className="tc-note">{v.note[lang]}</p>
+      <div className="tc-variant-foot">
+        {(['tr', 'na'] as const).map((k) =>
+          editions[k] ? (
+            <button key={k} type="button" className="tc-link" onClick={() => openEdition(editions[k]!.code, v.from, group)}>
+              {t('tc.openEdition', { edition: editions[k]!.title })}
+            </button>
+          ) : null,
+        )}
+        {!v.dossier && <span className="muted small">{t('tc.dossierLater')}</span>}
+      </div>
+    </section>
+  );
+}
+
+function ChapterText({ verses, selected, onVerse }: { verses: WitnessVerse[]; selected: number | null; onVerse: (canon: number) => void }) {
+  const t = useT();
+  return (
+    <div className="tc-chapter" lang="grc">
+      {verses.map((v) => (
+        <p key={v.canonId} id={`tc-v${v.canonId}`} className={`tc-verse${v.canonId === selected ? ' selected' : ''}`}>
+          <button type="button" className="tc-vnum" onClick={() => onVerse(v.canonId)}>
+            {v.canonId % 1000}
+          </button>
+          {v.words.map((w) => {
+            const cls = witnessClassName(w.class, w.major);
+            return (
+              <span key={w.id}>
+                <span className={`tc-word${cls ? ` ${cls}` : ''}`} title={cls ? `${t(`tc.class.${w.class}`)}${w.major ? '' : ` · ${t('tc.minor')}`} · ${t('tc.code', { code: w.code })}` : undefined}>
+                  {w.surface.replace(/¶/g, '')}
+                </span>{' '}
+              </span>
+            );
+          })}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export function WitnessPanel(props: PanelProps) {
+  const t = useT();
+  const lang = useSettings((s) => s.uiLang);
+  const [group] = usePanelGroup(props);
+  const linked = useLinks((s) => (group ? s.passage[group] : null));
+  const p = props.params;
+  const book = typeof p.book === 'number' ? p.book : 43;
+  const kind = (KINDS.includes(p.kind as WitnessKind) ? p.kind : 'all') as WitnessKind;
+  const majorOnly = p.majorOnly === true;
+  const curatedOnly = p.curatedOnly === true;
+  const selected = typeof p.canon === 'number' ? p.canon : null;
+  const setParams = (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch });
+
+  // Follow the link group into NT books.
+  useEffect(() => {
+    if (!linked || linked.book < 40 || linked.book > 66) return;
+    const canon = linked.book * 1_000_000 + linked.chapter * 1000 + (linked.verse ?? 1);
+    if (linked.book !== book || canon !== selected) setParams({ book: linked.book, canon });
+  }, [linked?.book, linked?.chapter, linked?.verse]);
+
+  const [books, setBooks] = useState<WitnessBook[]>([]);
+  const [verses, setVerses] = useState<WitnessVerseSummary[] | null>(null);
+  const [chapter, setChapter] = useState<WitnessVerse[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    textcritApi.witnessBooks().then(setBooks).catch((e) => setError(String(e)));
+  }, []);
+  useEffect(() => {
+    if (!inTauri()) return;
+    let live = true;
+    setVerses(null);
+    textcritApi
+      .witnessVerses(book)
+      .then((v) => live && setVerses(v))
+      .catch((e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [book]);
+
+  const chapterNo = selected != null && Math.floor(selected / 1_000_000) === book ? Math.floor((selected % 1_000_000) / 1000) : null;
+  useEffect(() => {
+    if (chapterNo == null || !inTauri()) {
+      setChapter(null);
+      return;
+    }
+    let live = true;
+    textcritApi
+      .witnessChapter(book, chapterNo)
+      .then((c) => live && setChapter(c))
+      .catch((e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [book, chapterNo]);
+  useEffect(() => {
+    if (selected != null) document.getElementById(`tc-v${selected}`)?.scrollIntoView({ block: 'nearest' });
+  }, [chapter, selected]);
+
+  const shown = useMemo(() => filterVerses(verses ?? [], { kind, majorOnly, curatedOnly }), [verses, kind, majorOnly, curatedOnly]);
+  const pick = (canon: number) => {
+    setParams({ canon });
+    if (group) openVerse(canon, group);
+  };
+  const chapterVariants = chapterNo != null ? variantsInChapter(book, chapterNo) : [];
+
+  return (
+    <div className="panel tc-panel">
+      <PanelHeader props={props}>
+        <ScrollText size={15} aria-hidden />
+        <span className="panel-title">{t('panel.witnesses')}</span>
+        <select className="tc-select" aria-label={t('tc.book')} value={book} onChange={(e) => setParams({ book: Number(e.target.value), canon: null })}>
+          {NT_BOOKS.map((b) => {
+            const s = books.find((x) => x.book === b);
+            return (
+              <option key={b} value={b}>
+                {ntBookName(b, lang)}
+                {s ? ` (${s.verses})` : ''}
+              </option>
+            );
+          })}
+        </select>
+      </PanelHeader>
+      <div className="tc-toolbar">
+        <div className="tc-segmented" role="group">
+          {KINDS.map((k) => (
+            <button key={k} type="button" className={kind === k ? 'active' : ''} aria-pressed={kind === k} onClick={() => setParams({ kind: k })}>
+              {k !== 'all' && <span className={`tc-dot ${witnessClassName(k, true)}`} aria-hidden />}
+              {t(`tc.kind.${k}`)}
+            </button>
+          ))}
+        </div>
+        <label className="tc-check">
+          <input type="checkbox" checked={majorOnly} onChange={(e) => setParams({ majorOnly: e.target.checked })} />
+          {t('tc.majorOnly')}
+        </label>
+        <label className="tc-check">
+          <input type="checkbox" checked={curatedOnly} onChange={(e) => setParams({ curatedOnly: e.target.checked })} />
+          {t('tc.curatedOnly')}
+        </label>
+      </div>
+      {error && <p className="error tc-message">{error}</p>}
+      <div className="tc-split">
+        <nav className="tc-list" aria-label={t('panel.witnesses')}>
+          <p className="muted small tc-list-head">{verses ? t('tc.versesOf', { n: shown.length, total: verses.length }) : t('tc.loading')}</p>
+          {verses && shown.length === 0 && <p className="muted tc-message">{t('tc.none')}</p>}
+          <ul>
+            {shown.map((v) => {
+              const curated = variantFor(v.canonId);
+              return (
+                <li key={v.canonId}>
+                  <button type="button" className={`tc-row${v.canonId === selected ? ' active' : ''}`} onClick={() => pick(v.canonId)}>
+                    <span className="tc-row-ref">{readingLabel([v.canonId, v.canonId], lang)}</span>
+                    <span className="tc-row-counts">
+                      {v.tr > 0 && <span className={`tc-count ${witnessClassName('tr', true)}`} title={t('tc.class.tr')}>{v.tr}</span>}
+                      {v.na > 0 && <span className={`tc-count ${witnessClassName('na', true)}`} title={t('tc.class.na')}>{v.na}</span>}
+                      {v.diff + v.other > 0 && <span className={`tc-count ${witnessClassName('diff', true)}`} title={t('tc.class.diff')}>{v.diff + v.other}</span>}
+                    </span>
+                    {curated && <span className="tc-star" title={t('tc.curated')}>✦</span>}
+                    {!v.major && <span className="tc-minor-tag" title={t('tc.minor')}>~</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <article className="tc-detail">
+          {chapterNo == null ? (
+            <p className="muted tc-message">{t('tc.pickVerse')}</p>
+          ) : (
+            <>
+              <div className="tc-detail-head">
+                <h2 className="tc-title">{t('tc.chapterTitle', { ref: `${ntBookName(book, lang)} ${chapterNo}` })}</h2>
+                {selected != null && (
+                  <button type="button" className="tc-link" onClick={() => openVerse(selected, group)}>
+                    <BookOpen size={14} aria-hidden /> {t('tc.openReader')}
+                  </button>
+                )}
+              </div>
+              <WitnessLegend />
+              {chapterVariants.map((v) => (
+                <VariantCard key={v.id} v={v} group={group} onOpen={pick} />
+              ))}
+              {chapter ? <ChapterText verses={chapter} selected={selected} onVerse={pick} /> : <p className="muted">{t('tc.loading')}</p>}
+            </>
+          )}
+          <p className="muted small tc-summary">{t('tc.summary')}</p>
+          <Attribution />
+        </article>
+      </div>
+    </div>
+  );
+}

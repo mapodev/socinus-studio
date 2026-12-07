@@ -754,6 +754,15 @@
      "check": true
     },
     {
+     "kind": "item",
+     "id": "view-witnesses",
+     "label": [
+      "Textzeugen markieren",
+      "Mark Text Witnesses",
+      "Zaznacz świadków tekstu"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {
@@ -1235,6 +1244,26 @@
       "Wörterbücher",
       "Dictionaries",
       "Słowniki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "witnesses",
+     "label": [
+      "Textzeugen (TR/NA)",
+      "Text Witnesses (TR/NA)",
+      "Świadkowie tekstu (TR/NA)"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "constructions",
+     "label": [
+      "Konstruktionen im Grundtext",
+      "Greek Constructions",
+      "Konstrukcje w tekście greckim"
      ],
      "requires": true
     },

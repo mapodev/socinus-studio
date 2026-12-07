@@ -213,6 +213,7 @@ export function installMenuActions(): void {
   menuAction('layout-save', saveLayout, { keywords: 'save layout speichern zapisz układ workspace' });
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });
   menuAction('reader-mode-interlinear-toggle', () => undefined, { item: 'view-interlinear', hidden: true });
+  menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
 
   // Go
   menuAction('goto-passage', () => {
