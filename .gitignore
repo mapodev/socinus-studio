@@ -7,3 +7,4 @@ src-tauri/src/keys/material.generated.rs
 .DS_Store
 graphify-out/
 .omc/
+.claude/

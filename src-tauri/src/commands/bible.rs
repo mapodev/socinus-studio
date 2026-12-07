@@ -128,7 +128,7 @@ pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<Boo
     store.with(locate_version(&version), |c| {
         let vid = version_id(c, &version)?;
         let local = if has_table(c, "book_name") {
-            "(SELECT n.name FROM book_name n WHERE n.version_id = ?1 AND n.book = b.id)"
+            "(SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))"
         } else {
             "NULL"
         };
