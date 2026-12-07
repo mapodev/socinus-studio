@@ -16,7 +16,7 @@ const FORBIDDEN = [
   /(^|\/)material\.generated\.rs$/,
   /\.szdb$/,
   /\.szbackup$/,
-  /(^|\/)content\//,
+  /^content\//,
   /\.(db|sqlite|sqlite3)$/,
   /\.enc\.json$/,
 ];
