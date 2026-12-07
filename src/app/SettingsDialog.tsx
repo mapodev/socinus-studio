@@ -1,0 +1,389 @@
+/**
+ * Settings (⌘,): language, appearance, text size, default Bible per UI language, reader options,
+ * layout reset, keyboard shortcuts and the About box (version, content build, licences).
+ * Every change applies at once and persists in the settings store; there is no "Save".
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { version as APP_VERSION } from '../../package.json';
+import licensingEn from '../../LICENSING.md?raw';
+import licensingDe from '../../LICENSING.de.md?raw';
+import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
+import { COLOR_SCHEMES } from '../theme/colors';
+import { formatKeys, listActions, runAction } from './actions';
+import { DEFAULT_BIBLE } from './firstRun';
+import { addTexts, UI_LANGS, useT, type UiLang } from './i18n';
+import { FONT_SIZE_DEFAULT, useSettings } from './store';
+import { useUi, type SettingsTab } from './ui';
+import './settings.css';
+
+addTexts({
+  de: {
+    'settings.title': 'Einstellungen',
+    'settings.tab.general': 'Allgemein',
+    'settings.tab.reader': 'Lesen',
+    'settings.tab.shortcuts': 'Tastenkürzel',
+    'settings.tab.about': 'Über',
+    'settings.language': 'Sprache der Oberfläche',
+    'settings.theme': 'Darstellung',
+    'settings.fontSize': 'Schriftgröße',
+    'settings.bible': 'Standardbibel',
+    'settings.bibleHint': 'Je Sprache gemerkt: Beim Sprachwechsel wechselt auch die Bibel.',
+    'settings.layout': 'Arbeitsbereich',
+    'settings.layoutReset': 'Layout zurücksetzen',
+    'settings.layoutHint': 'Öffnet wieder das Studium-Layout mit Startseite, Bibel und Lexikon.',
+    'settings.hints': 'Erste Schritte wieder zeigen',
+    'settings.verseNumbers': 'Versnummern',
+    'settings.redLetters': 'Worte Jesu in Rot',
+    'settings.paragraphs': 'Fließtext statt Vers je Zeile',
+    'settings.paragraphsHint': 'Gilt für Ausgaben ohne eigene Absatzgliederung (Luther 1912, KJV, Elberfelder …).',
+    'settings.preview': 'Im Anfang war das Wort, und das Wort war bei Gott, und Gott war das Wort.',
+    'settings.about.version': 'Version',
+    'settings.about.build': 'Inhaltspaket',
+    'settings.about.noContent': 'nicht geladen',
+    'settings.about.editions': 'Bibelausgaben',
+    'settings.about.licensing': 'Lizenzen und Nachweise',
+    'settings.about.tagline': 'Bibel und sozinianische Werke studieren – ruhig, schnell, ohne Einrichtung.',
+  },
+  en: {
+    'settings.title': 'Settings',
+    'settings.tab.general': 'General',
+    'settings.tab.reader': 'Reading',
+    'settings.tab.shortcuts': 'Shortcuts',
+    'settings.tab.about': 'About',
+    'settings.language': 'Interface language',
+    'settings.theme': 'Appearance',
+    'settings.fontSize': 'Text size',
+    'settings.bible': 'Default Bible',
+    'settings.bibleHint': 'Remembered per language: switching the language switches the Bible too.',
+    'settings.layout': 'Workspace',
+    'settings.layoutReset': 'Reset layout',
+    'settings.layoutHint': 'Reopens the study layout with home, Bible and lexicon.',
+    'settings.hints': 'Show first steps again',
+    'settings.verseNumbers': 'Verse numbers',
+    'settings.redLetters': 'Words of Jesus in red',
+    'settings.paragraphs': 'Running text instead of verse per line',
+    'settings.paragraphsHint': 'Applies to editions without their own paragraphs (Luther 1912, KJV, Elberfelder …).',
+    'settings.preview': 'In the beginning was the Word, and the Word was with God, and the Word was God.',
+    'settings.about.version': 'Version',
+    'settings.about.build': 'Content package',
+    'settings.about.noContent': 'not loaded',
+    'settings.about.editions': 'Bible editions',
+    'settings.about.licensing': 'Licences and attributions',
+    'settings.about.tagline': 'Study the Bible and the Socinian works — calm, fast, nothing to set up.',
+  },
+  pl: {
+    'settings.title': 'Ustawienia',
+    'settings.tab.general': 'Ogólne',
+    'settings.tab.reader': 'Czytanie',
+    'settings.tab.shortcuts': 'Skróty',
+    'settings.tab.about': 'O programie',
+    'settings.language': 'Język interfejsu',
+    'settings.theme': 'Wygląd',
+    'settings.fontSize': 'Rozmiar tekstu',
+    'settings.bible': 'Domyślna Biblia',
+    'settings.bibleHint': 'Zapamiętywana dla każdego języka: zmiana języka zmienia też Biblię.',
+    'settings.layout': 'Obszar roboczy',
+    'settings.layoutReset': 'Resetuj układ',
+    'settings.layoutHint': 'Ponownie otwiera układ Studium ze stroną startową, Biblią i leksykonem.',
+    'settings.hints': 'Pokaż ponownie pierwsze kroki',
+    'settings.verseNumbers': 'Numery wersetów',
+    'settings.redLetters': 'Słowa Jezusa na czerwono',
+    'settings.paragraphs': 'Tekst ciągły zamiast wersetu w wierszu',
+    'settings.paragraphsHint': 'Dotyczy przekładów bez własnego podziału na akapity (Luter 1912, KJV, Elberfelder …).',
+    'settings.preview': 'Na początku było Słowo, a ono Słowo było u Boga, a Bogiem było ono Słowo.',
+    'settings.about.version': 'Wersja',
+    'settings.about.build': 'Pakiet treści',
+    'settings.about.noContent': 'nie wczytano',
+    'settings.about.editions': 'Wydania Biblii',
+    'settings.about.licensing': 'Licencje i podziękowania',
+    'settings.about.tagline': 'Studiuj Biblię i dzieła socyniańskie — spokojnie, szybko, bez konfiguracji.',
+  },
+});
+
+const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
+const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'about'];
+const FALLBACK_BIBLES = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="set-row">
+      <div className="set-row-text">
+        <div className="set-label">{label}</div>
+        {hint && <div className="set-hint">{hint}</div>}
+      </div>
+      <div className="set-control">{children}</div>
+    </div>
+  );
+}
+
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="set-seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`set-switch${checked ? ' on' : ''}`} onClick={() => onChange(!checked)}>
+      <span />
+    </button>
+  );
+}
+
+function useVersions(): VersionInfo[] {
+  const [versions, setVersions] = useState<VersionInfo[]>([]);
+  useEffect(() => {
+    if (inTauri()) api.listVersions().then(setVersions).catch(() => setVersions([]));
+  }, []);
+  return versions;
+}
+
+function General({ versions }: { versions: VersionInfo[] }) {
+  const t = useT();
+  const s = useSettings();
+  const bibles = versions.length > 0 ? versions.filter((v) => !v.protected && !v.code.startsWith('M_')) : FALLBACK_BIBLES.map((code) => ({ code, title: code }) as VersionInfo);
+  return (
+    <>
+      <Row label={t('settings.language')}>
+        <Segmented label={t('settings.language')} value={s.uiLang} options={UI_LANGS.map((l) => ({ value: l, label: LANG_NAMES[l] }))} onChange={s.setUiLang} />
+      </Row>
+      <Row label={t('settings.theme')}>
+        <Segmented label={t('settings.theme')} value={s.scheme} options={COLOR_SCHEMES.map((c) => ({ value: c, label: t(`app.theme.${c}`) }))} onChange={s.setScheme} />
+      </Row>
+      <Row label={t('settings.fontSize')}>
+        <div className="set-font">
+          <button type="button" className="set-step" aria-label={t('action.fontSmaller')} onClick={() => s.setFontSize(s.fontSize - 1)}>A−</button>
+          <input type="range" min={12} max={32} value={s.fontSize} aria-label={t('settings.fontSize')} onChange={(e) => s.setFontSize(Number(e.target.value))} />
+          <button type="button" className="set-step" aria-label={t('action.fontBigger')} onClick={() => s.setFontSize(s.fontSize + 1)}>A+</button>
+          <button type="button" className="set-num" title={t('action.fontReset')} onClick={() => s.setFontSize(FONT_SIZE_DEFAULT)}>{s.fontSize}</button>
+        </div>
+      </Row>
+      <Row label={t('settings.bible')} hint={t('settings.bibleHint')}>
+        <select value={s.defaultVersion} aria-label={t('settings.bible')} onChange={(e) => s.setDefaultVersion(e.target.value)}>
+          {bibles.map((v) => (
+            <option key={v.code} value={v.code}>
+              {v.title}
+              {v.code === DEFAULT_BIBLE[s.uiLang] ? ' ★' : ''}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <div className="set-group-title">{t('settings.layout')}</div>
+      <Row label={t('settings.layoutReset')} hint={t('settings.layoutHint')}>
+        <button type="button" className="set-button" onClick={() => runAction('layout-reset')}>{t('settings.layoutReset')}</button>
+      </Row>
+      <Row label={t('settings.hints')}>
+        <button type="button" className="set-button" onClick={() => s.setHintsDismissed(false)} disabled={!s.hintsDismissed}>{t('action.hints')}</button>
+      </Row>
+    </>
+  );
+}
+
+function Reader() {
+  const t = useT();
+  const s = useSettings();
+  return (
+    <>
+      <Row label={t('settings.verseNumbers')}>
+        <Toggle label={t('settings.verseNumbers')} checked={s.verseNumbers} onChange={(v) => s.setReaderOption('verseNumbers', v)} />
+      </Row>
+      <Row label={t('settings.redLetters')}>
+        <Toggle label={t('settings.redLetters')} checked={s.redLetters} onChange={(v) => s.setReaderOption('redLetters', v)} />
+      </Row>
+      <Row label={t('settings.paragraphs')} hint={t('settings.paragraphsHint')}>
+        <Toggle label={t('settings.paragraphs')} checked={s.paragraphs} onChange={(v) => s.setReaderOption('paragraphs', v)} />
+      </Row>
+      <div className="set-preview" style={{ fontSize: s.fontSize }}>
+        {s.verseNumbers && <sup>1</sup>}
+        {t('settings.preview')}
+      </div>
+    </>
+  );
+}
+
+function Shortcuts() {
+  const t = useT();
+  const rows = listActions().filter(([, d]) => d.keys);
+  return (
+    <div className="set-keys">
+      {rows.map(([id, d]) => (
+        <div key={id} className="set-key-row">
+          <span>{t(d.labelKey)}</span>
+          <kbd>{formatKeys(d.keys!)}</kbd>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Inline markdown: **bold**, `code`, [text](link) → text. */
+function inline(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1]) out.push(<strong key={m.index}>{m[1]}</strong>);
+    else if (m[2]) out.push(<code key={m.index}>{m[2]}</code>);
+    else out.push(m[3]);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Minimal markdown for LICENSING.md: headings, paragraphs, lists, tables, quotes. */
+export function Markdown({ source }: { source: string }) {
+  const blocks: ReactNode[] = [];
+  const lines = source.split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+    const h = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (h) {
+      const level = h[1]!.length;
+      blocks.push(level === 1 ? <h3 key={i}>{inline(h[2]!)}</h3> : <h4 key={i}>{inline(h[2]!)}</h4>);
+      i += 1;
+    } else if (line.startsWith('|')) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i]!.startsWith('|')) {
+        if (!/^\|[\s:|-]+\|$/.test(lines[i]!.trim())) rows.push(lines[i]!.split('|').slice(1, -1).map((c) => c.trim()));
+        i += 1;
+      }
+      blocks.push(
+        <table key={i}>
+          <tbody>
+            {rows.map((r, n) => (
+              <tr key={n}>{r.map((c, k) => (n === 0 ? <th key={k}>{inline(c)}</th> : <td key={k}>{inline(c)}</td>))}</tr>
+            ))}
+          </tbody>
+        </table>,
+      );
+    } else if (/^[-*]\s/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s/.test(lines[i]!)) items.push(lines[i++]!.replace(/^[-*]\s+/, ''));
+      blocks.push(
+        <ul key={i}>
+          {items.map((it, n) => (
+            <li key={n}>{inline(it)}</li>
+          ))}
+        </ul>,
+      );
+    } else {
+      const para: string[] = [];
+      while (i < lines.length && lines[i]!.trim() && !/^(#|\||[-*]\s)/.test(lines[i]!)) para.push(lines[i++]!.replace(/^>\s?/, ''));
+      const text = para.join(' ');
+      // A paragraph that is only a link ("[Deutsch](LICENSING.de.md)") points to the other language.
+      if (!/^\[[^\]]+\]\([^)]*\)$/.test(text.trim())) blocks.push(<p key={i}>{inline(text)}</p>);
+    }
+  }
+  return <div className="set-md">{blocks}</div>;
+}
+
+function About({ versions }: { versions: VersionInfo[] }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [status, setStatus] = useState<ContentStatus | null>(null);
+  useEffect(() => {
+    if (inTauri()) api.contentStatus().then(setStatus).catch(() => setStatus(null));
+  }, []);
+  return (
+    <div className="set-about">
+      <div className="set-about-head">
+        <span className="set-about-band" aria-hidden />
+        <div>
+          <div className="set-about-name">{t('app.name')}</div>
+          <div className="set-hint">{t('settings.about.tagline')}</div>
+        </div>
+      </div>
+      <dl className="set-facts">
+        <dt>{t('settings.about.version')}</dt>
+        <dd>{APP_VERSION}</dd>
+        <dt>{t('settings.about.build')}</dt>
+        <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
+      </dl>
+      {versions.length > 0 && (
+        <>
+          <div className="set-group-title">{t('settings.about.editions')}</div>
+          <table className="set-editions">
+            <tbody>
+              {versions.map((v) => (
+                <tr key={v.code}>
+                  <th>{v.title}</th>
+                  <td>
+                    {v.license}
+                    {v.attribution && v.attribution !== v.license ? <div className="set-hint">{v.attribution}</div> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <div className="set-group-title">{t('settings.about.licensing')}</div>
+      <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
+    </div>
+  );
+}
+
+export function SettingsDialog() {
+  const t = useT();
+  const tab = useUi((s) => s.settings);
+  const open = useUi((s) => s.openSettings);
+  const close = useUi((s) => s.closeSettings);
+  const versions = useVersions();
+
+  useEffect(() => {
+    if (!tab) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, close]);
+
+  if (!tab) return null;
+  return (
+    <div className="set-backdrop" onMouseDown={close}>
+      <div className="set-dialog" role="dialog" aria-modal="true" aria-label={t('settings.title')} onMouseDown={(e) => e.stopPropagation()}>
+        <nav className="set-nav" aria-label={t('settings.title')}>
+          <div className="set-nav-title">{t('settings.title')}</div>
+          {TABS.map((id) => (
+            <button key={id} type="button" className={id === tab ? 'on' : ''} aria-current={id === tab} onClick={() => open(id)}>
+              {t(`settings.tab.${id}`)}
+            </button>
+          ))}
+        </nav>
+        <section className="set-body">
+          <header className="set-head">
+            <h2>{t(`settings.tab.${tab}`)}</h2>
+            <button type="button" className="icon-btn" aria-label="Esc" onClick={close}>
+              <X size={16} />
+            </button>
+          </header>
+          <div className="set-scroll">
+            {tab === 'general' && <General versions={versions} />}
+            {tab === 'reader' && <Reader />}
+            {tab === 'shortcuts' && <Shortcuts />}
+            {tab === 'about' && <About versions={versions} />}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

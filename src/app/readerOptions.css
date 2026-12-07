@@ -1,0 +1,10 @@
+/*
+ * Reader options from Settings, applied app-wide through classes on <html> (set in App.tsx):
+ * ro-no-vnum (hide verse numbers), ro-no-red (words of Jesus in text colour), ro-paragraphs
+ * (editions without source layout flow as running text instead of one verse per line).
+ */
+html.ro-no-vnum .rd-vnum,
+html.ro-no-vnum .rd-xref { display: none; }
+html.ro-no-red .rd-page .red { color: inherit; }
+html.ro-paragraphs .rd-page:not(.with-margin) .rd-s-verse { display: inline; margin: 0; }
+html.ro-paragraphs .rd-page:not(.with-margin) .rd-s-verse > .rd-text { display: inline; }

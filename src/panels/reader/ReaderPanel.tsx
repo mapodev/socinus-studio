@@ -108,6 +108,18 @@ export function ReaderPanel(props: PanelProps) {
     else setRailOpen(!railOpen);
   };
 
+  // Cmd+\ comes from the native menu or the global shortcut as the `context-rail` action;
+  // only the active reader reacts.
+  const toggleRailRef = useRef(toggleRail);
+  toggleRailRef.current = toggleRail;
+  useEffect(() => {
+    const onAction = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === 'context-rail' && props.api.isActive) toggleRailRef.current();
+    };
+    window.addEventListener('sozzini:action', onAction);
+    return () => window.removeEventListener('sozzini:action', onAction);
+  }, [props.api]);
+
   const setParams = useCallback(
     (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch }),
     [props.api, props.params],
@@ -368,7 +380,6 @@ export function ReaderPanel(props: PanelProps) {
     else if (!mod && e.key === 'ArrowRight') step(1);
     else if (!mod && e.key === 'ArrowUp') moveSelection(-1);
     else if (!mod && e.key === 'ArrowDown') moveSelection(1);
-    else if (mod && e.key === '\\') toggleRail();
     else if (e.key === 'Escape') {
       if (rail === 'overlay') setNarrowOpen(false);
       setSelection(new Set());

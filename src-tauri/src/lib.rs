@@ -4,6 +4,7 @@ pub mod commands;
 pub mod content;
 pub mod guard;
 pub mod keys;
+pub mod menu;
 pub mod user;
 pub mod pdf;
 
@@ -32,6 +33,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .menu(|app| menu::build(app, "en"))
+        .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .setup(|app| {
             if cfg!(debug_assertions) {

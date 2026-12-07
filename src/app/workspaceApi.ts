@@ -3,6 +3,7 @@ import type { DockviewApi } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate } from './i18n';
 import { useSettings } from './store';
+import { recordWork } from './recent';
 
 let dock: DockviewApi | null = null;
 
@@ -44,5 +45,6 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
 
 /** Opens a work (panel `work`, an existing one is reused), optionally at a block. */
 export function openWork(workId: number, blockId?: number): void {
+  recordWork(workId, blockId ?? null);
   openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
 }

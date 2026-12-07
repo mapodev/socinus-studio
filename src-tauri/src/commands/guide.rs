@@ -346,7 +346,7 @@ pub struct PassageText {
     pub verses: Vec<PassageVerse>,
 }
 
-fn verses_in(c: &Connection, version: &str, from: i64, to: i64, max: usize) -> Result<Vec<PassageVerse>> {
+pub(crate) fn verses_in(c: &Connection, version: &str, from: i64, to: i64, max: usize) -> Result<Vec<PassageVerse>> {
     let vid = version_id(c, version)?;
     let mut stmt = c.prepare_cached(
         "SELECT canon_id, local_book, local_chapter, local_verse, text FROM verse

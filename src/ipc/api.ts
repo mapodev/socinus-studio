@@ -604,6 +604,53 @@ export const api = {
   },
 };
 
+export interface TodayVerse {
+  canonId: number;
+  book: number;
+  chapter: number;
+  verse: number;
+  version: string;
+  text: string;
+}
+
+export interface TodayExcerpt {
+  workId: number;
+  workTitle: string;
+  workAuthor: string | null;
+  workLang: string;
+  sectionId: number;
+  sectionTitle: string;
+  blockId: number;
+  /** At most 300 characters; `cutStart`/`cutEnd` ask for an ellipsis. */
+  text: string;
+  cutStart: boolean;
+  cutEnd: boolean;
+  /** The excerpt cites the verse of the day (otherwise: paragraph of the day). */
+  citesVerse: boolean;
+}
+
+export interface Today {
+  day: number;
+  verse: TodayVerse | null;
+  excerpt: TodayExcerpt | null;
+}
+
+/** Verse and Socinian excerpt of the day (`date` = local "YYYY-MM-DD"). */
+export const todayApi = {
+  today: (date: string, lang: string, version?: string | null) => invoke<Today>('today', { date, lang, version: version ?? null }),
+};
+
+/** Rebuilds the native menu in the UI language. */
+export function menuSetLang(lang: string): Promise<void> {
+  return invoke<void>('menu_set_lang', { lang });
+}
+
+/** Subscribes to native menu items (payload: action id); resolves to the unsubscribe function. */
+export async function listenMenu(cb: (id: string) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<string>('menu', (e) => cb(e.payload));
+}
+
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */
 export function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

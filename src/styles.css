@@ -39,7 +39,8 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   background: var(--c-background);
   border-bottom: 1px solid var(--c-separator);
 }
-.brand { display: flex; align-items: center; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 10px; border: none; background: transparent; padding: 4px 6px; margin-left: -6px; border-radius: 7px; cursor: pointer; justify-self: start; }
+.brand:hover { background: var(--c-surface); }
 .brand-band { width: 6px; height: 22px; background: var(--c-reference); border-radius: 1px; }
 .brand-name { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
 .search-trigger {
@@ -121,19 +122,62 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .gloss { color: var(--c-text); font-weight: 600; }
 .definition { line-height: 1.6; user-select: text; }
 
-.home-body { padding: 48px; max-width: 900px; }
-.home-title { font-family: var(--font-display); font-size: 40px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 24px; }
-.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.preset {
-  padding: 18px; text-align: left; border-radius: var(--radius); border: 1px solid var(--c-separator);
-  background: var(--c-sheet); cursor: pointer; font-weight: 600;
+/* One box (⌘K). */
+.palette-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; justify-content: center; padding-top: 13vh;
+  background: color-mix(in srgb, var(--c-shadow) 22%, transparent); animation: palette-in 100ms ease-out;
 }
-.preset:hover { border-color: var(--c-accent); }
+@keyframes palette-in { from { opacity: 0; } to { opacity: 1; } }
+.palette {
+  width: min(660px, 92vw); max-height: 64vh; display: flex; flex-direction: column; align-self: flex-start;
+  background: var(--c-sheet); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--c-shadow) 32%, transparent), 0 0 0 1px color-mix(in srgb, var(--c-separator) 80%, transparent);
+}
+.palette > input {
+  border: none; border-bottom: 1px solid var(--c-separator); border-radius: 0; padding: 18px 20px; font-size: 18px;
+  background: transparent; outline: none;
+}
+.palette > input:focus-visible { outline: none; }
+.palette ul, .home-results { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+.palette-row-wrap { list-style: none; }
+.palette-section {
+  padding: 10px 12px 4px; font-family: var(--font-small); font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.palette-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.palette-row.active { background: var(--c-accent-surface); }
+.palette-row.active .palette-label { color: var(--c-accent); }
+.palette-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-row .hint, .palette .hint { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; white-space: nowrap; }
+.palette-empty { padding: 12px; list-style: none; }
+.palette-foot {
+  display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); background: var(--c-grouped-background);
+}
+.palette-foot kbd { margin-right: 3px; padding: 1px 5px; }
+.palette-foot-tip { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.palette-backdrop { position: fixed; inset: 0; background: color-mix(in srgb, var(--c-shadow) 25%, transparent); display: flex; justify-content: center; padding-top: 12vh; z-index: 1000; }
-.palette { width: min(640px, 92vw); max-height: 60vh; display: flex; flex-direction: column; background: var(--c-sheet); border-radius: 12px; box-shadow: 0 20px 60px color-mix(in srgb, var(--c-shadow) 35%, transparent); overflow: hidden; }
-.palette input { border: none; border-bottom: 1px solid var(--c-separator); border-radius: 0; padding: 16px 18px; font-size: 17px; background: transparent; outline: none; }
-.palette ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
-.palette li { display: flex; justify-content: space-between; padding: 9px 12px; border-radius: 8px; cursor: pointer; }
-.palette li.active { background: var(--c-accent-surface); }
-.palette .hint { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; }
+/* First-steps strip. */
+.hint-strip {
+  display: flex; align-items: center; gap: 22px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; padding: 6px 14px;
+  background: var(--c-accent-surface); border-bottom: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 12.5px; color: var(--c-text);
+}
+.hint-strip-title { font-weight: 600; color: var(--c-accent); }
+.hint-strip > .hint-step { min-width: 0; }
+.hint-step > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.hint-step { display: inline-flex; align-items: center; gap: 7px; border: none; background: transparent; padding: 2px 0; font: inherit; color: inherit; }
+button.hint-step { cursor: pointer; }
+button.hint-step:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.hint-num {
+  width: 17px; height: 17px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--c-accent); color: var(--c-on-accent); font-size: 10.5px; font-weight: 600;
+}
+.hint-strip kbd { background: var(--c-sheet); }
+.hint-chips { display: inline-flex; gap: 2px; }
+.hint-chips .link-chip { width: 17px; height: 17px; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+.hint-strip-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.hint-done {
+  border: none; background: var(--c-sheet); color: var(--c-accent); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  font: inherit; font-weight: 600;
+}

@@ -31,6 +31,12 @@ export function NotesPanel(props: PanelProps) {
   const docs = useUserData(() => userApi.listDocuments(tag), ['documents', 'tags'], [tag]);
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
 
+  // Follow a document opened from outside (new note from the menu or the one box).
+  const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
+  useEffect(() => {
+    if (paramDoc !== null) setSelected(paramDoc);
+  }, [paramDoc]);
+
   // Remember the open document in the panel parameters (restored with the layout).
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });

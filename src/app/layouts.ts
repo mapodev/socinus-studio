@@ -6,6 +6,7 @@
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
 import { translate } from './i18n';
 import { useSettings } from './store';
+import { sanitizeLayout } from './session';
 
 export interface LayoutPreset {
   id: string;
@@ -22,7 +23,14 @@ export const PRESETS: LayoutPreset[] = [
     id: 'study',
     titleKey: 'layout.study',
     build: (api) => {
-      api.addPanel({ id: 'reader-main', component: 'reader', title: title('panel.reader'), params: { group: 'A' } });
+      api.addPanel({ id: 'home-main', component: 'home', title: title('panel.home'), params: {} });
+      api.addPanel({
+        id: 'reader-main',
+        component: 'reader',
+        title: title('panel.reader'),
+        params: { group: 'A' },
+        position: { referencePanel: 'home-main', direction: 'within' },
+      });
       api.addPanel({
         id: 'lexicon-main',
         component: 'lexicon',
@@ -50,15 +58,28 @@ export function saveCurrent(api: DockviewApi): void {
   localStorage.setItem(KEY, JSON.stringify(api.toJSON()));
 }
 
-export function restoreCurrent(api: DockviewApi): boolean {
+/**
+ * Restores the saved workspace; panels of unknown kinds (`known` = registered panel ids) are
+ * dropped. Returns false when nothing could be restored (caller applies a preset).
+ */
+export function restoreCurrent(api: DockviewApi, known: ReadonlySet<string>): boolean {
   const raw = localStorage.getItem(KEY);
   if (!raw) return false;
   try {
-    api.fromJSON(JSON.parse(raw) as SerializedDockview);
+    const layout = sanitizeLayout(JSON.parse(raw), known);
+    if (!layout) return false;
+    api.fromJSON(layout);
     return api.panels.length > 0;
   } catch {
+    api.clear();
     return false;
   }
+}
+
+/** Forgets the saved workspace and rebuilds the study layout. */
+export function resetLayout(api: DockviewApi): void {
+  localStorage.removeItem(KEY);
+  applyPreset(api, 'study');
 }
 
 export function applyPreset(api: DockviewApi, id: string): void {

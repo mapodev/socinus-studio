@@ -1,0 +1,271 @@
+/**
+ * App actions: one id per action, shared by the native menu (`menu` event from Rust), keyboard
+ * shortcuts and the one box. Other modules can replace or add actions with `registerAction`
+ * (e.g. the context rail registers `context-rail`). Every run also dispatches the DOM event
+ * `sozzini:action` (detail = id).
+ */
+import { formatReference, type Ref } from '../core/bibleref';
+import { api, inTauri, listenMenu, menuSetLang, userApi } from '../ipc/api';
+import { DEFAULT_BIBLE } from './firstRun';
+import { translate, type UiLang } from './i18n';
+import { PRESETS, applyPreset, resetLayout } from './layouts';
+import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
+import { useUi } from './ui';
+import { getDockApi, openPanel } from './workspaceApi';
+import { openShare } from '../panels/share/openShare';
+import { useSlides } from '../panels/slides/store';
+import { newDeck, parsePassages, slidesFromPassages } from '../panels/slides/deck';
+import { loadPassages } from '../panels/slides/build';
+import type { ColorScheme } from '../theme/theme';
+
+export interface ActionDef {
+  /** i18n key of the label. */
+  labelKey: string;
+  /** Shortcut as "mod+shift+n" (mod = ⌘ on macOS, Ctrl elsewhere). */
+  keys?: string;
+  /** Extra words for the one box. */
+  keywords?: string;
+  /** Not offered in the one box (e.g. until a module registers a real handler). */
+  hidden?: boolean;
+  run: () => void | Promise<void>;
+}
+
+const lang = (): UiLang => useSettings.getState().uiLang;
+const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
+const refLang = () => (lang() === 'en' ? 'en' : 'de');
+
+/** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16"). */
+export function currentPassageText(): string {
+  const p = useLinks.getState().passage.A;
+  const from = p.book * 1_000_000 + p.chapter * 1000 + (p.verse ?? 0);
+  const to = p.verse != null ? p.book * 1_000_000 + p.chapter * 1000 + (p.verseTo ?? p.verse) : from + 999;
+  return formatReference(from, to, refLang(), 'short');
+}
+
+/** Creates a note document (titled after `ref` if given) and opens it in the notes panel. */
+export async function newNote(ref?: Ref | null): Promise<void> {
+  if (ref) useLinks.getState().setPassage('A', { book: ref.book, chapter: ref.chapter, verse: ref.verseFrom, verseTo: ref.verseTo });
+  if (!inTauri()) {
+    openPanel('notes', {}, { reuse: true });
+    return;
+  }
+  const title = ref ? formatReference(ref.canonFrom, ref.canonTo, refLang(), 'short') : tr('notes.untitled');
+  const doc = await userApi.createDocument(title, { type: 'doc', content: [{ type: 'paragraph' }] });
+  openPanel('notes', { documentId: doc.id }, { reuse: true });
+}
+
+/** A new slide deck, filled from a passage ("Rom 8") when given. */
+export async function newSlideDeck(passage?: string): Promise<void> {
+  const text = passage?.trim() ?? '';
+  const ranges = text ? parsePassages(text, refLang()) : [];
+  let slides: ReturnType<typeof slidesFromPassages> = [];
+  if (ranges.length > 0 && inTauri()) {
+    const versions = await api.listVersions();
+    const code = useSettings.getState().defaultVersion;
+    const edition = versions.find((v) => v.code === code) ?? versions.find((v) => v.code === DEFAULT_BIBLE[lang()]);
+    if (edition) slides = slidesFromPassages(await loadPassages(ranges, edition), { outline: tr('slides.outline') });
+  }
+  const title = ranges.length > 0 ? text : '';
+  useSlides.getState().setDeck(newDeck(title, slides, Date.now()), slides.length > 0);
+  openPanel('slides', {}, { reuse: true });
+}
+
+/** Opens the share panel for a passage (verse or range of one chapter). */
+export function sharePassage(ref: Ref): void {
+  const from = ref.verseFrom ?? 1;
+  const to = ref.chapterTo && ref.chapterTo !== ref.chapter ? from : (ref.verseTo ?? from);
+  const verses: number[] = [];
+  for (let v = from; v <= Math.max(from, to) && verses.length < 30; v += 1) verses.push(v);
+  openShare({ kind: 'bible', version: useSettings.getState().defaultVersion, book: ref.book, chapter: ref.chapter, verses });
+}
+
+/** Sets the group-A passage and opens (or reuses) a panel of `kind`. */
+export function openAtPassage(kind: string, ref: Ref): void {
+  useLinks.getState().setPassage('A', { book: ref.book, chapter: ref.chapter, verse: ref.verseFrom, verseTo: ref.verseTo });
+  openPanel(kind, {}, { reuse: true });
+}
+
+const SCHEMES: readonly ColorScheme[] = ['light', 'dark', 'black'];
+
+const actions = new Map<string, ActionDef>();
+
+export function registerAction(id: string, def: ActionDef): void {
+  actions.set(id, def);
+}
+
+export function actionDef(id: string): ActionDef | undefined {
+  return actions.get(id);
+}
+
+export function listActions(): [string, ActionDef][] {
+  return [...actions.entries()];
+}
+
+const lastRun = new Map<string, number>();
+
+/**
+ * Runs an action. The same action arriving twice within 250 ms (keydown in the web view and the
+ * native menu accelerator for one key press) runs once.
+ */
+export function runAction(id: string): void {
+  const def = actions.get(id);
+  const now = performance.now();
+  if (now - (lastRun.get(id) ?? -1e9) < 250) return;
+  lastRun.set(id, now);
+  window.dispatchEvent(new CustomEvent('sozzini:action', { detail: id }));
+  if (!def) return;
+  try {
+    void Promise.resolve(def.run()).catch((e: unknown) => console.error(`action ${id}`, e));
+  } catch (e) {
+    console.error(`action ${id}`, e);
+  }
+}
+
+const fontStep = (d: number) => {
+  const s = useSettings.getState();
+  s.setFontSize(s.fontSize + d);
+};
+
+registerAction('palette', { labelKey: 'action.palette', keys: 'mod+k', hidden: true, run: () => useUi.getState().togglePalette() });
+registerAction('settings', { labelKey: 'action.settings', keys: 'mod+,', keywords: 'settings preferences einstellungen ustawienia options', run: () => useUi.getState().openSettings('general') });
+registerAction('about', { labelKey: 'action.about', keywords: 'about version license lizenz licencja', run: () => useUi.getState().openSettings('about') });
+registerAction('shortcuts', { labelKey: 'action.shortcuts', keys: 'mod+/', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => useUi.getState().openSettings('shortcuts') });
+registerAction('hints', { labelKey: 'action.hints', keywords: 'help hilfe pomoc tips first steps', run: () => useSettings.getState().setHintsDismissed(false) });
+registerAction('new-note', { labelKey: 'action.newNote', keys: 'mod+n', keywords: 'new note neue notiz nowa notatka', run: () => newNote(null) });
+registerAction('new-deck', { labelKey: 'action.newDeck', keys: 'mod+shift+n', keywords: 'new slide deck presentation folien präsentation prezentacja slajdy', run: () => newSlideDeck() });
+registerAction('share', {
+  labelKey: 'action.share',
+  keywords: 'share teilen udostępnij image bild',
+  run: () => useUi.getState().openPalette(`${tr('intent.share.prefix')} ${currentPassageText()}`),
+});
+registerAction('search', { labelKey: 'action.search', keys: 'mod+f', keywords: 'search find suche szukaj', run: () => openPanel('search', {}, { reuse: true }) });
+registerAction('home', { labelKey: 'action.home', keys: 'mod+shift+h', keywords: 'home start startseite', run: () => openPanel('home', {}, { reuse: true }) });
+registerAction('context-rail', { labelKey: 'action.contextRail', keys: 'mod+\\', hidden: true, run: () => undefined });
+registerAction('close-panel', {
+  labelKey: 'action.closePanel',
+  keys: 'mod+w',
+  keywords: 'close schließen zamknij tab',
+  run: () => getDockApi()?.activePanel?.api.close(),
+});
+registerAction('layout-reset', {
+  labelKey: 'action.layoutReset',
+  keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
+  run: () => {
+    const d = getDockApi();
+    if (d) resetLayout(d);
+  },
+});
+PRESETS.forEach((p, i) =>
+  registerAction(`layout-${p.id}`, {
+    labelKey: `action.layout.${p.id}`,
+    keys: i < 9 ? `mod+${i + 1}` : undefined,
+    keywords: `layout ${p.id}`,
+    run: () => {
+      const d = getDockApi();
+      if (d) applyPreset(d, p.id);
+    },
+  }),
+);
+registerAction('font-bigger', { labelKey: 'action.fontBigger', keys: 'mod+=', keywords: 'font size bigger zoom in schrift größer większy', run: () => fontStep(1) });
+registerAction('font-smaller', { labelKey: 'action.fontSmaller', keys: 'mod+-', keywords: 'font size smaller zoom out schrift kleiner mniejszy', run: () => fontStep(-1) });
+registerAction('font-reset', { labelKey: 'action.fontReset', keys: 'mod+0', keywords: 'font size reset actual normal schriftgröße', run: () => useSettings.getState().setFontSize(FONT_SIZE_DEFAULT) });
+registerAction('theme-next', {
+  labelKey: 'action.themeNext',
+  keys: 'mod+shift+l',
+  hidden: true,
+  run: () => {
+    const s = useSettings.getState();
+    s.setScheme(SCHEMES[(SCHEMES.indexOf(s.scheme) + 1) % SCHEMES.length]!);
+  },
+});
+for (const scheme of SCHEMES) {
+  registerAction(`theme-${scheme}`, {
+    labelKey: `action.theme.${scheme}`,
+    keywords: 'theme appearance darstellung farben wygląd motyw dark light hell dunkel',
+    run: () => useSettings.getState().setScheme(scheme),
+  });
+}
+for (const l of ['de', 'en', 'pl'] as const) {
+  registerAction(`lang-${l}`, {
+    labelKey: `action.lang.${l}`,
+    keywords: 'language sprache język ui deutsch english polski',
+    run: () => useSettings.getState().setUiLang(l),
+  });
+}
+for (const [key, labelKey] of [
+  ['verseNumbers', 'action.toggle.verseNumbers'],
+  ['redLetters', 'action.toggle.redLetters'],
+  ['paragraphs', 'action.toggle.paragraphs'],
+] as const) {
+  registerAction(`toggle-${key}`, {
+    labelKey,
+    keywords: 'reader leser czytnik toggle',
+    run: () => {
+      const s = useSettings.getState();
+      s.setReaderOption(key, !s[key]);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Keyboard
+
+export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/** "mod+shift+n" → "⇧⌘N" on macOS, "Ctrl+Shift+N" elsewhere. */
+export function formatKeys(keys: string, mac = IS_MAC): string {
+  const parts = keys.split('+').filter(Boolean);
+  // "mod+=" has an empty last part after split on "+": the key itself is "=".
+  const key = keys.endsWith('+') ? '+' : parts.pop()!;
+  const mods = new Set(parts);
+  const name = key.length === 1 ? key.toUpperCase() : key;
+  if (mac) return `${mods.has('alt') ? '⌥' : ''}${mods.has('shift') ? '⇧' : ''}${mods.has('mod') ? '⌘' : ''}${name}`;
+  return [mods.has('mod') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
+}
+
+/** Whether a key event matches "mod+shift+x". */
+export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac = IS_MAC): boolean {
+  const parts = keys.split('+');
+  const key = keys.endsWith('+') ? '+' : parts[parts.length - 1]!;
+  const mods = new Set(parts.slice(0, -1));
+  const mod = mac ? e.metaKey : e.ctrlKey;
+  if (mods.has('mod') !== mod || mods.has('shift') !== e.shiftKey || mods.has('alt') !== e.altKey) return false;
+  if (mac && e.ctrlKey) return false;
+  const k = e.key.toLowerCase();
+  if (k === key) return true;
+  // Layout-independent fallbacks for punctuation keys.
+  const byCode: Record<string, string> = { '=': 'Equal', '-': 'Minus', ',': 'Comma', '/': 'Slash', '\\': 'Backslash', '0': 'Digit0' };
+  if (byCode[key] && e.code === byCode[key]) return true;
+  return key === '=' && k === '+';
+}
+
+/** Action for a key event, if any. */
+export function actionForKey(e: KeyboardEvent): string | null {
+  for (const [id, def] of actions) if (def.keys && matchesKeys(def.keys, e)) return id;
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Native menu
+
+/** Listens to the native menu and keeps its labels in the UI language. Returns a cleanup. */
+export function connectNativeMenu(): () => void {
+  if (!inTauri()) return () => undefined;
+  let unlisten: (() => void) | null = null;
+  let alive = true;
+  void listenMenu((id) => runAction(id)).then((u) => {
+    if (alive) unlisten = u;
+    else u();
+  });
+  const setLang = (l: UiLang) => void menuSetLang(l).catch(() => undefined);
+  setLang(useSettings.getState().uiLang);
+  const unsub = useSettings.subscribe((s, prev) => {
+    if (s.uiLang !== prev.uiLang) setLang(s.uiLang);
+  });
+  return () => {
+    alive = false;
+    unlisten?.();
+    unsub();
+  };
+}
+

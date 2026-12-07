@@ -9,6 +9,7 @@ pub mod library;
 pub mod user;
 pub mod reader;
 pub mod slides;
+pub mod today;
 pub mod wordstudy;
 pub mod pdf;
 pub mod context;
@@ -62,6 +63,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         slides::slides_present_close,
         slides::slides_export_target,
         slides::slides_export_write,
+        today::today,
+        crate::menu::menu_set_lang,
         wordstudy::lexicon_entry,
         wordstudy::word_study,
         wordstudy::word_concordance,

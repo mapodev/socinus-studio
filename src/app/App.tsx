@@ -1,96 +1,111 @@
-/** Hülle: obere Leiste, Arbeitsbereich mit Panels, Befehlspalette, Tastenkürzel. */
-import { useEffect, useState } from 'react';
+/**
+ * Shell: top bar, first-steps strip, workspace with panels (session restored on start),
+ * one box (⌘K), settings (⌘,), keyboard shortcuts and the native menu.
+ */
+import { useEffect } from 'react';
 import type { FunctionComponent } from 'react';
 import { DockviewReact, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
-import { Search, Sun, Moon, MoonStar } from 'lucide-react';
+import { Search, Settings2 } from 'lucide-react';
 import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
+import { SettingsDialog } from './SettingsDialog';
+import { HintStrip } from './HintStrip';
 import { useSettings } from './store';
-import { useT, UI_LANGS, type UiLang } from './i18n';
+import { useT } from './i18n';
+import { useUi } from './ui';
 import { applyTheme } from '../theme/theme';
-import { getDockApi, setDockApi } from './workspaceApi';
-import { PRESETS, applyPreset, restoreCurrent, saveCurrent } from './layouts';
+import { getDockApi, openPanel, setDockApi } from './workspaceApi';
+import { applyPreset, restoreCurrent, saveCurrent } from './layouts';
+import { actionForKey, connectNativeMenu, formatKeys, runAction } from './actions';
+import { startHistoryRecorder } from './recent';
+import './texts';
+import './readerOptions.css';
 
 const components = Object.fromEntries(PANELS.map((p) => [p.id, p.component])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
+const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
+
+/** Shortcuts that also work while typing in a text field. */
+const GLOBAL_IN_INPUTS = new Set(['palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail']);
 
 export function App() {
   const t = useT();
   const scheme = useSettings((s) => s.scheme);
-  const setScheme = useSettings((s) => s.setScheme);
   const uiLang = useSettings((s) => s.uiLang);
-  const setUiLang = useSettings((s) => s.setUiLang);
-  const [palette, setPalette] = useState(false);
+  const verseNumbers = useSettings((s) => s.verseNumbers);
+  const redLetters = useSettings((s) => s.redLetters);
+  const paragraphs = useSettings((s) => s.paragraphs);
+  const openPalette = useUi((s) => s.openPalette);
 
   useEffect(() => applyTheme(scheme), [scheme]);
   useEffect(() => {
     document.documentElement.lang = uiLang;
   }, [uiLang]);
+  useEffect(() => {
+    const c = document.documentElement.classList;
+    c.toggle('ro-no-vnum', !verseNumbers);
+    c.toggle('ro-no-red', !redLetters);
+    c.toggle('ro-paragraphs', paragraphs);
+  }, [verseNumbers, redLetters, paragraphs]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPalette((p) => !p);
-      }
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const id = actionForKey(e);
+      if (!id) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (typing && !GLOBAL_IN_INPUTS.has(id)) return;
+      e.preventDefault();
+      runAction(id);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const disconnect = connectNativeMenu();
+    const stopHistory = startHistoryRecorder();
+    // Save once more when the window goes away (layout changes are saved as they happen).
+    const save = () => {
+      const d = getDockApi();
+      if (d) saveCurrent(d);
+    };
+    window.addEventListener('beforeunload', save);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeunload', save);
+      disconnect();
+      stopHistory();
+    };
   }, []);
 
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
-    if (!restoreCurrent(event.api)) applyPreset(event.api, 'study');
+    // Zero-config first run (or nothing restorable): the study layout at John 1.
+    if (!restoreCurrent(event.api, KNOWN_PANELS)) applyPreset(event.api, 'study');
     event.api.onDidLayoutChange(() => saveCurrent(event.api));
   };
-
-  const nextScheme = scheme === 'light' ? 'dark' : scheme === 'dark' ? 'black' : 'light';
-  const SchemeIcon = scheme === 'light' ? Sun : scheme === 'dark' ? Moon : MoonStar;
 
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
+        <button type="button" className="brand" onClick={() => openPanel('home', {}, { reuse: true })} title={t('action.home')}>
           <span className="brand-band" aria-hidden />
           <span className="brand-name">{t('app.name')}</span>
-        </div>
-        <button type="button" className="search-trigger" onClick={() => setPalette(true)}>
+        </button>
+        <button type="button" className="search-trigger" onClick={() => openPalette()}>
           <Search size={15} />
           <span>{t('app.search')}</span>
-          <kbd>⌘K</kbd>
+          <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
-          <select
-            aria-label={t('app.layout')}
-            value=""
-            onChange={(e) => {
-              const d = getDockApi();
-              if (d && e.target.value) applyPreset(d, e.target.value);
-            }}
-          >
-            <option value="">{t('app.layout')}</option>
-            {PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t(p.titleKey)}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Sprache" value={uiLang} onChange={(e) => setUiLang(e.target.value as UiLang)}>
-            {UI_LANGS.map((l) => (
-              <option key={l} value={l}>
-                {l.toUpperCase()}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="icon-btn" onClick={() => setScheme(nextScheme)} aria-label={t(`app.theme.${nextScheme}`)} title={t(`app.theme.${nextScheme}`)}>
-            <SchemeIcon size={16} />
+          <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
+            <Settings2 size={16} />
           </button>
         </div>
       </header>
+      <HintStrip />
       <main className="workspace">
         <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} />
       </main>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <CommandPalette />
+      <SettingsDialog />
     </div>
   );
 }
