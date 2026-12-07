@@ -4,14 +4,24 @@
  * panel — Rust fetches all texts and applies the export guard.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpenText, Columns3, FileText, Languages, Mic, NotebookPen, Printer, Save, Sigma } from 'lucide-react';
+import { BookA, BookOpenText, Columns3, FileText, Languages, Mic, NotebookPen, Printer, Save, Sigma } from 'lucide-react';
 import { api, inTauri, type PdfOptions, type PdfPreview, type PdfTemplate, type VersionInfo } from '../../ipc/api';
 import { groupByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { DEFAULT_OPTIONS, TEMPLATES, buildData, formProblem, parsePassages, versionBounds, type PdfForm } from './model';
+import {
+  DEFAULT_OPTIONS,
+  READER_THRESHOLDS,
+  TEMPLATES,
+  buildData,
+  formProblem,
+  parsePassages,
+  testamentOf,
+  versionBounds,
+  type PdfForm,
+} from './model';
 import './texts';
 import './pdf.css';
 import { versionLabel } from '../../ipc/modules';
@@ -24,6 +34,7 @@ const ICONS: Record<PdfTemplate, typeof FileText> = {
   wordStudy: Sigma,
   handout: BookOpenText,
   sermon: Mic,
+  readerEdition: BookA,
 };
 
 const PREVIEW_DELAY_MS = 450;
@@ -164,6 +175,8 @@ export function PdfPanel(props: PanelProps) {
   const bounds = versionBounds(form.template);
   const usesPassages = form.template !== 'wordStudy';
   const usesOutline = form.template === 'handout' || form.template === 'sermon';
+  const reader = form.template === 'readerEdition';
+  const readerThreshold = form.readerThreshold ?? READER_THRESHOLDS[passages[0] ? testamentOf(passages[0].from) : 'NT'];
 
   return (
     <div className="panel pdf">
@@ -211,7 +224,11 @@ export function PdfPanel(props: PanelProps) {
             {usesPassages && (
               <label className="pdf-field">
                 <span>{t('pdf.passages')}</span>
-                <input value={form.passages} placeholder={t('pdf.passagesPlaceholder')} onChange={(e) => update({ passages: e.target.value })} />
+                <input
+                  value={form.passages}
+                  placeholder={t(reader ? 'pdf.readerPassagesPlaceholder' : 'pdf.passagesPlaceholder')}
+                  onChange={(e) => update({ passages: e.target.value })}
+                />
                 {passages.length > 0 && (
                   <span className="pdf-chips">
                     {passages.map((p, i) => (
@@ -231,37 +248,74 @@ export function PdfPanel(props: PanelProps) {
               </label>
             )}
 
-            <fieldset className="pdf-field">
-              <legend>
-                {form.template === 'interlinear' ? t('pdf.translation') : form.template === 'wordStudy' ? t('pdf.concordanceVersion') : t('pdf.versions')}
-              </legend>
-              <div className="pdf-versions">
-                {form.template === 'interlinear' && (
-                  <label className="pdf-check">
-                    <input type="radio" checked={form.versions.length === 0} onChange={() => update({ versions: [] })} />
-                    {t('pdf.none')}
-                  </label>
-                )}
-                {groupByLanguage(versions, uiLang).map((g) => (
-                  <div key={g.lang} className="pdf-version-group" role="group" aria-label={g.name}>
-                    <div className="pdf-version-lang">{g.name}</div>
-                    {g.versions.map((v) => (
-                      <label key={v.code} className="pdf-check" title={v.title}>
-                        <input
-                          type={bounds.max === 1 ? 'radio' : 'checkbox'}
-                          checked={form.versions.includes(v.code)}
-                          onChange={() => toggleVersion(v.code)}
-                        />
-                        <span className="pdf-version-code">{versionLabel(v)}</span>
-                        <span className="pdf-version-title">{v.title}</span>
-                        {v.protected && <span className="pdf-protected">{t('pdf.protected')}</span>}
-                        {v.module && <span className="mm-badge">{t('modules.badge')}</span>}
-                      </label>
+            {reader && (
+              <>
+                <label className="pdf-field pdf-inline">
+                  <span>{t('pdf.readerThreshold')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={readerThreshold}
+                    onChange={(e) => update({ readerThreshold: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}
+                  />
+                </label>
+                <small className="muted">{t('pdf.readerThresholdHint')}</small>
+                <div className="pdf-field pdf-inline">
+                  <span>{t('pdf.readerPlacement')}</span>
+                  <div className="pdf-segments">
+                    {(['footnote', 'margin'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={(form.readerPlacement ?? 'footnote') === p ? 'active' : ''}
+                        onClick={() => update({ readerPlacement: p })}
+                      >
+                        {t(p === 'footnote' ? 'pdf.readerFootnote' : 'pdf.readerMargin')}
+                      </button>
                     ))}
                   </div>
-                ))}
-              </div>
-            </fieldset>
+                </div>
+                <label className="pdf-check">
+                  <input type="checkbox" checked={form.readerNames ?? false} onChange={(e) => update({ readerNames: e.target.checked })} />
+                  {t('pdf.readerNames')}
+                </label>
+              </>
+            )}
+
+            {!reader && (
+              <fieldset className="pdf-field">
+                <legend>
+                  {form.template === 'interlinear' ? t('pdf.translation') : form.template === 'wordStudy' ? t('pdf.concordanceVersion') : t('pdf.versions')}
+                </legend>
+                <div className="pdf-versions">
+                  {form.template === 'interlinear' && (
+                    <label className="pdf-check">
+                      <input type="radio" checked={form.versions.length === 0} onChange={() => update({ versions: [] })} />
+                      {t('pdf.none')}
+                    </label>
+                  )}
+                  {groupByLanguage(versions, uiLang).map((g) => (
+                    <div key={g.lang} className="pdf-version-group" role="group" aria-label={g.name}>
+                      <div className="pdf-version-lang">{g.name}</div>
+                      {g.versions.map((v) => (
+                        <label key={v.code} className="pdf-check" title={v.title}>
+                          <input
+                            type={bounds.max === 1 ? 'radio' : 'checkbox'}
+                            checked={form.versions.includes(v.code)}
+                            onChange={() => toggleVersion(v.code)}
+                          />
+                          <span className="pdf-version-code">{versionLabel(v)}</span>
+                          <span className="pdf-version-title">{v.title}</span>
+                          {v.protected && <span className="pdf-protected">{t('pdf.protected')}</span>}
+                          {v.module && <span className="mm-badge">{t('modules.badge')}</span>}
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             {form.template === 'studyFolder' && (
               <>

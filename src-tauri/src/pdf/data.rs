@@ -19,6 +19,9 @@ use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ExportKind, ExportRequest, ExportSource, ReadKind};
 use crate::user::Anchor;
 
+mod reader;
+pub use reader::{Placement, ReaderOptions};
+
 // ------------------------------------------------------------------ limits
 
 /// Passages per document.
@@ -175,6 +178,8 @@ pub struct PdfData {
     pub note_lines: u32,
     pub study: Option<StudyData>,
     pub blocks: Vec<DocBlock>,
+    /// Reader's edition (N12).
+    pub reader: Option<ReaderOptions>,
 }
 
 // ------------------------------------------------------------------ canon IDs, names
@@ -700,12 +705,21 @@ pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: 
         Template::Handout => handout(&mut cx, data, mode, false)?,
         Template::Sermon => handout(&mut cx, data, mode, true)?,
         Template::Document => document(&mut cx, data, mode)?,
+        Template::ReaderEdition => reader::reader_edition(&mut cx, data, mode)?,
     };
     let labels = labels::labels(lang);
     let kind = labels[template.label_key()].as_str().unwrap_or_default().to_string();
     let default_title = match (&data.title, body.get("defaultTitle").and_then(Value::as_str)) {
         (Some(t), _) if !t.trim().is_empty() => clip(t.trim(), 200),
         (_, Some(t)) => t.to_string(),
+        // Without a title the passages name the document ("Johannes 3,16–21; Römer 3,21–28").
+        _ if !data.passages.is_empty() => {
+            let mut t = data.passages.iter().take(3).map(|p| passage_heading(&cx, *p)).collect::<Vec<_>>().join("; ");
+            if data.passages.len() > 3 {
+                t.push_str("; …");
+            }
+            t
+        }
         _ => kind.clone(),
     };
     Ok(json!({

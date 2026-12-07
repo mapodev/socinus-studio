@@ -76,3 +76,21 @@ describe('request', () => {
     expect(formProblem(form({ passages: 'Joh 1,1' }), 'de')).toBeNull();
   });
 });
+
+describe("reader's edition", () => {
+  it('sends the gloss options with a threshold suited to the testament', () => {
+    const nt = buildData(form({ template: 'readerEdition', passages: 'Joh 3', versions: ['LUT1912'] }), 'de');
+    expect(nt.versions).toEqual([]);
+    expect(nt.reader).toEqual({ threshold: 30, placement: 'footnote', names: false });
+    const ot = buildData(form({ template: 'readerEdition', passages: 'Ps 23', readerPlacement: 'margin' }), 'de');
+    expect(ot.reader).toMatchObject({ threshold: 100, placement: 'margin' });
+    const own = buildData(form({ template: 'readerEdition', passages: 'Joh 1–21', readerThreshold: 5000 }), 'de');
+    expect(own.reader?.threshold).toBe(1000);
+    expect(own.passages).toEqual([{ from: 43001000, to: 43021999 }]);
+  });
+
+  it('needs no version but one testament', () => {
+    expect(formProblem(form({ template: 'readerEdition', passages: 'Joh 3', versions: [] }), 'de')).toBeNull();
+    expect(formProblem(form({ template: 'readerEdition', passages: 'Ps 23; Joh 3', versions: [] }), 'de')).toBe('pdf.problem.testament');
+  });
+});

@@ -6,7 +6,7 @@
 #show: body-columns
 
 #for sec in B.sections {
-  heading(level: 1, sec.heading)
+  passage-heading(sec.heading, B.sections.len())
   for t in sec.texts {
     block(above: 0.9em, below: 0.35em, sticky: true, version-tag(t.code + " · " + t.title))
     if t.verses.len() == 0 { caption(L.noText) } else { text(lang: t.lang, verse-text(t.verses)) }

@@ -15,7 +15,7 @@
 }
 
 #for g in B.groups {
-  heading(level: 1, g.heading)
+  passage-heading(g.heading, B.groups.len())
   {
     set text(size: if n > 3 { 0.86em } else { 0.95em })
     set par(justify: false, leading: 0.55em)

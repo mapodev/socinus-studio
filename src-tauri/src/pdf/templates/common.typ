@@ -61,7 +61,10 @@
     },
   )
   set text(font: fonts-text, size: opt.fontSize * 1pt, lang: doc.lang, hyphenate: true, fill: ink)
-  set par(justify: true, leading: 0.66em, spacing: 0.95em)
+  // Book setting: justified with hyphenation, a little more leading than screen text, and the
+  // optimised (Knuth–Plass) line breaker with costs that prefer fewer hyphens and no widows.
+  set par(justify: true, leading: 0.72em, spacing: 1em, linebreaks: "optimized")
+  set text(costs: (hyphenation: 140%, runt: 160%, widow: 200%, orphan: 200%))
   set list(marker: text(fill: carmine, [–]))
   show heading: set text(font: fonts-display, fill: ink, hyphenate: false)
   show heading: set par(justify: false)
@@ -101,6 +104,9 @@
     v(0.8em)
   }
 }
+
+// Heading of a passage group, left out where it would only repeat the document title.
+#let passage-heading(h, count) = if count > 1 or h != doc.title { heading(level: 1, h) } else { v(0.4em) }
 
 #let body-columns(body) = if opt.columns == 2 { columns(2, gutter: 7mm, body) } else { body }
 
@@ -162,7 +168,8 @@
   let s = doc.sources
   if s.versions.len() == 0 and s.extra.len() == 0 and not s.works { return }
   v(1.6em)
-  block(breakable: true, width: 100%, {
+  // Kept on one page: the rubric never stands alone at the foot of a page.
+  block(breakable: false, width: 100%, {
     line(length: 100%, stroke: 0.5pt + hairline)
     v(0.2em)
     rubric(L.sources)

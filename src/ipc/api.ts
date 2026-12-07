@@ -522,7 +522,7 @@ export interface WorksResult {
 
 
 /** PDF templates (src-tauri/src/pdf/templates). */
-export type PdfTemplate = 'studyFolder' | 'comparison' | 'interlinear' | 'wordStudy' | 'handout' | 'sermon';
+export type PdfTemplate = 'studyFolder' | 'comparison' | 'interlinear' | 'wordStudy' | 'handout' | 'sermon' | 'readerEdition';
 /** All templates incl. `document` (note documents, used by the export, not offered in the PDF panel). */
 export type PdfAnyTemplate = PdfTemplate | 'document';
 
@@ -575,6 +575,15 @@ export interface PdfData {
   noteLines?: number;
   study?: PdfStudy;
   blocks?: PdfDocBlock[];
+  /** Reader's edition (N12): gloss lexemes rarer than `threshold` in their testament. */
+  reader?: PdfReaderOptions;
+}
+
+export interface PdfReaderOptions {
+  threshold: number;
+  placement: 'footnote' | 'margin';
+  names?: boolean;
+  repeat?: boolean;
 }
 
 export interface PdfOptions {

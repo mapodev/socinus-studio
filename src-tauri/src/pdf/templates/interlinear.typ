@@ -43,7 +43,7 @@
 }
 
 #for g in B.groups {
-  heading(level: 1, g.heading)
+  passage-heading(g.heading, B.groups.len())
   for verse in g.verses {
     block(breakable: true, above: 1.1em, below: 0.6em, {
       block(below: 0.25em, sticky: true, ref-label(verse.label))

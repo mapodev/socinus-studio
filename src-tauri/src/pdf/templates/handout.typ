@@ -10,7 +10,7 @@
 }
 
 #for p in B.passages {
-  heading(level: 1, p.heading)
+  passage-heading(p.heading, B.passages.len())
   block(above: 0.6em, below: 0.35em, sticky: true, version-tag(B.version.code + " · " + B.version.title))
   if p.verses.len() == 0 { caption(L.noText) } else { text(lang: B.version.lang, verse-text(p.verses)) }
 }

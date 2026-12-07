@@ -59,11 +59,16 @@ pub struct StudioWorld {
 
 impl StudioWorld {
     pub fn new(template: &'static str, data_json: Vec<u8>) -> Self {
+        Self::from_sources(template.to_string(), COMMON.to_string(), data_json)
+    }
+
+    /// A world from template sources read at run time (template development in tests).
+    pub(crate) fn from_sources(template: String, common: String, data_json: Vec<u8>) -> Self {
         let main_id = project_file("/main.typ");
         let common_id = project_file("/common.typ");
         StudioWorld {
-            main: Source::new(main_id, template.to_string()),
-            common: Source::new(common_id, COMMON.to_string()),
+            main: Source::new(main_id, template),
+            common: Source::new(common_id, common),
             common_id,
             data_id: project_file("/data.json"),
             data: Bytes::new(data_json),

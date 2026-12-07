@@ -35,10 +35,12 @@ pub enum Template {
     Sermon,
     /// A note document (export B35).
     Document,
+    /// Greek/Hebrew reader's edition with glosses of rare words (N12).
+    ReaderEdition,
 }
 
 impl Template {
-    pub const ALL: [Template; 7] = [
+    pub const ALL: [Template; 8] = [
         Template::StudyFolder,
         Template::Comparison,
         Template::Interlinear,
@@ -46,7 +48,22 @@ impl Template {
         Template::Handout,
         Template::Sermon,
         Template::Document,
+        Template::ReaderEdition,
     ];
+
+    /// File name of the template below `templates/`.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Template::StudyFolder => "study-folder.typ",
+            Template::Comparison => "comparison.typ",
+            Template::Interlinear => "interlinear.typ",
+            Template::WordStudy => "word-study.typ",
+            Template::Handout => "handout.typ",
+            Template::Sermon => "sermon.typ",
+            Template::Document => "document.typ",
+            Template::ReaderEdition => "reader-edition.typ",
+        }
+    }
 
     fn source(self) -> &'static str {
         match self {
@@ -57,6 +74,7 @@ impl Template {
             Template::Handout => include_str!("templates/handout.typ"),
             Template::Sermon => include_str!("templates/sermon.typ"),
             Template::Document => include_str!("templates/document.typ"),
+            Template::ReaderEdition => include_str!("templates/reader-edition.typ"),
         }
     }
 
@@ -70,6 +88,7 @@ impl Template {
             Template::Handout => "handout",
             Template::Sermon => "sermon",
             Template::Document => "document",
+            Template::ReaderEdition => "readerEdition",
         }
     }
 }

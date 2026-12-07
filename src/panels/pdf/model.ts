@@ -5,7 +5,7 @@
 import { formatReference, parseReferences, type Lang } from '../../core/bibleref';
 import type { PdfData, PdfOptions, PdfPassage, PdfTemplate, Testament } from '../../ipc/api';
 
-export const TEMPLATES: readonly PdfTemplate[] = ['studyFolder', 'comparison', 'interlinear', 'wordStudy', 'handout', 'sermon'];
+export const TEMPLATES: readonly PdfTemplate[] = ['studyFolder', 'comparison', 'interlinear', 'wordStudy', 'handout', 'sermon', 'readerEdition'];
 
 /** Versions a template needs at least and allows at most. */
 export function versionBounds(template: PdfTemplate): { min: number; max: number } {
@@ -14,6 +14,8 @@ export function versionBounds(template: PdfTemplate): { min: number; max: number
       return { min: 2, max: 6 };
     case 'interlinear':
       return { min: 0, max: 1 };
+    case 'readerEdition':
+      return { min: 0, max: 0 };
     case 'wordStudy':
     case 'handout':
     case 'sermon':
@@ -98,6 +100,18 @@ export interface PdfForm {
   outline: string;
   questions: string;
   noteLines: number;
+  /** Reader's edition: gloss lexemes occurring fewer times than this in their testament. */
+  readerThreshold?: number;
+  readerPlacement?: 'footnote' | 'margin';
+  readerNames?: boolean;
+}
+
+/** Suggested gloss thresholds of a reader's edition (NT like the UBS Reader's GNT, OT like the RHB). */
+export const READER_THRESHOLDS = { NT: 30, OT: 100 } as const;
+
+/** Testament of a canon ID (`BBCCCVVV`, books 1–39 are the OT). */
+export function testamentOf(canonId: number): 'OT' | 'NT' {
+  return Math.floor(canonId / 1_000_000) <= 39 ? 'OT' : 'NT';
 }
 
 export const DEFAULT_OPTIONS: PdfOptions = { paper: 'a4', marginMm: 22, fontSize: 10.5, columns: 1, toc: false, lang: 'de' };
@@ -108,7 +122,11 @@ export function formProblem(form: PdfForm, uiLang: string): string | null {
   if (form.template === 'wordStudy') {
     return parseStrong(form.strong) ? null : 'pdf.problem.strong';
   }
-  if (parsePassages(form.passages, uiLang).length === 0) return 'pdf.problem.passages';
+  const passages = parsePassages(form.passages, uiLang);
+  if (passages.length === 0) return 'pdf.problem.passages';
+  if (form.template === 'readerEdition') {
+    return new Set(passages.map((p) => testamentOf(p.from))).size > 1 ? 'pdf.problem.testament' : null;
+  }
   if (form.versions.length < min) return min === 2 ? 'pdf.problem.versions2' : 'pdf.problem.versions';
   if (form.versions.length > max) return 'pdf.problem.versionsMax';
   return null;
@@ -146,6 +164,16 @@ export function buildData(form: PdfForm, uiLang: string): PdfData {
       data.outline = parseOutline(form.outline, uiLang);
       data.noteLines = form.noteLines;
       break;
+    case 'readerEdition': {
+      const testament = passages[0] ? testamentOf(passages[0].from) : 'NT';
+      data.versions = [];
+      data.reader = {
+        threshold: Math.max(1, Math.min(1000, Math.round(form.readerThreshold ?? READER_THRESHOLDS[testament]))),
+        placement: form.readerPlacement ?? 'footnote',
+        names: form.readerNames ?? false,
+      };
+      break;
+    }
     case 'comparison':
     case 'interlinear':
       break;

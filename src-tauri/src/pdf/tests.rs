@@ -30,6 +30,71 @@ pub(crate) fn document_text(doc: &PagedDocument) -> String {
     out
 }
 
+/// One font of a PDF as its font descriptor declares it.
+#[derive(Debug)]
+pub(crate) struct PdfFont {
+    pub name: String,
+    /// The descriptor points to an embedded font program (`/FontFile`, `/FontFile2`, `/FontFile3`).
+    pub embedded: bool,
+}
+
+fn after(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle).map(|i| i + needle.len())
+}
+
+/// Reads the font descriptors of a PDF (objects are split at `endobj`; Typst writes font
+/// dictionaries uncompressed). Also reports fonts without descriptor (the standard 14, which
+/// would not be embedded) as not embedded.
+pub(crate) fn pdf_fonts(pdf: &[u8]) -> Vec<PdfFont> {
+    let mut out = Vec::new();
+    let squeeze = |b: &[u8]| -> Vec<u8> { b.iter().copied().filter(|c| !c.is_ascii_whitespace()).collect() };
+    let mut rest = pdf;
+    while let Some(end) = after(rest, b"endobj") {
+        let obj = &rest[..end];
+        rest = &rest[end..];
+        // The dictionary is before any stream data.
+        let dict = squeeze(&obj[..after(obj, b"stream").unwrap_or(obj.len())]);
+        let name_of = |key: &[u8]| -> String {
+            after(&dict, key)
+                .map(|i| {
+                    let tail = dict[i..].strip_prefix(b"/").unwrap_or(&dict[i..]);
+                    String::from_utf8_lossy(&tail[..tail.iter().position(|c| b"/<>[]()".contains(c)).unwrap_or(tail.len())]).into_owned()
+                })
+                .unwrap_or_default()
+        };
+        if after(&dict, b"/Type/FontDescriptor").is_some() {
+            // `/FontFile`, `/FontFile2` and `/FontFile3` all start with the same key prefix.
+            let embedded = after(&dict, b"/FontFile").is_some();
+            out.push(PdfFont { name: name_of(b"/FontName"), embedded });
+        } else if after(&dict, b"/Type/Font").is_some() && after(&dict, b"/Subtype/Type1").is_some() && after(&dict, b"/FontDescriptor").is_none() {
+            out.push(PdfFont { name: name_of(b"/BaseFont"), embedded: false });
+        }
+    }
+    out
+}
+
+/// Asserts that a PDF has fonts and every one of them is embedded; returns the font names.
+pub(crate) fn assert_fonts_embedded(name: &str, pdf: &[u8]) -> Vec<String> {
+    let fonts = pdf_fonts(pdf);
+    assert!(!fonts.is_empty(), "{name}: no fonts found");
+    for f in &fonts {
+        assert!(f.embedded, "{name}: font {} is not embedded", f.name);
+    }
+    fonts.into_iter().map(|f| f.name).collect()
+}
+
+#[test]
+fn font_dictionaries_are_read() {
+    let pdf = b"1 0 obj\n<< /Type /FontDescriptor /FontName /ABCDEF+InterText-Regular /FontFile2 7 0 R >>\nendobj\n\
+                2 0 obj\n<</Type/FontDescriptor/FontName/X+Noto/Flags 4>>\nendobj\n\
+                3 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n";
+    let fonts = pdf_fonts(pdf);
+    assert_eq!(fonts.len(), 3);
+    assert!(fonts[0].embedded && fonts[0].name == "ABCDEF+InterText-Regular");
+    assert!(!fonts[1].embedded && fonts[1].name == "X+Noto");
+    assert!(!fonts[2].embedded && fonts[2].name == "Helvetica");
+}
+
 fn compile_raw(template: &'static str) -> std::result::Result<PagedDocument, String> {
     let world = StudioWorld::new(template, b"{}".to_vec());
     typst::compile::<PagedDocument>(&world).output.map_err(|e| e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("; "))
@@ -70,6 +135,18 @@ mod with_content {
     }
 
     fn render(store: &ContentStore, name: &str, template: Template, data: serde_json::Value, options: serde_json::Value) -> PagedDocument {
+        render_with_fonts(store, name, template, data, options).0
+    }
+
+    /// Renders a template, checks that every font is embedded and returns the document with the
+    /// names of its fonts. With `SOZZINI_PDF_SAMPLES` the PDF and its data JSON are written there.
+    fn render_with_fonts(
+        store: &ContentStore,
+        name: &str,
+        template: Template,
+        data: serde_json::Value,
+        options: serde_json::Value,
+    ) -> (PagedDocument, Vec<String>) {
         let data: PdfData = serde_json::from_value(data).expect("Daten");
         let options: PdfOptions = serde_json::from_value(options).expect("Optionen");
         let doc = data::build(store, template, &data, &options, Mode::Export).expect("Daten bauen");
@@ -78,11 +155,204 @@ mod with_content {
         let pdf = to_pdf(&document).expect("PDF");
         assert!(pdf.starts_with(b"%PDF-"), "{name}: kein PDF");
         assert!(!to_svgs(&document, 1)[0].is_empty());
+        let fonts = assert_fonts_embedded(name, &pdf);
         if let Ok(dir) = std::env::var("SOZZINI_PDF_SAMPLES") {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(std::path::Path::new(&dir).join(format!("{name}.pdf")), pdf).unwrap();
+            let dir = std::path::Path::new(&dir);
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("{name}.pdf")), pdf).unwrap();
+            std::fs::write(dir.join(format!("{name}.json")), serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
         }
-        document
+        (document, fonts)
+    }
+
+    const JOHN_3_16: i64 = 43_003_016;
+    const JOHN_3_21: i64 = 43_003_021;
+
+    /// Exit criterion of 0.4: all five PDF templates (study sheet, word study, handout, comparison
+    /// table, interlinear sheet) and the reader's edition render John 3:16–21 in German and
+    /// English, with every font embedded in the PDF.
+    #[test]
+    fn five_templates_render_john_3_16_21_in_de_and_en_with_embedded_fonts() {
+        let Some(store) = store() else {
+            eprintln!("kein Inhaltspaket, übersprungen");
+            return;
+        };
+        let john = json!([{ "from": JOHN_3_16, "to": JOHN_3_21 }]);
+        for (lang, version, second, verse16) in
+            [("de", "LUT1912", "ELB1905", "Also hat Gott die Welt geliebt"), ("en", "KJV", "BSB", "For God so loved the world")]
+        {
+            let options = json!({ "paper": "a4", "lang": lang });
+            let cases = [
+                ("studienblatt", Template::StudyFolder, json!({ "passages": john, "versions": [version], "notes": [{ "passage": 0, "text": "Gott gibt den Sohn." }] })),
+                ("wortstudie", Template::WordStudy, json!({ "strong": { "testament": "NT", "number": 3439 }, "versions": [version] })),
+                (
+                    "bibelarbeit",
+                    Template::Handout,
+                    json!({
+                        "passages": john,
+                        "versions": [version],
+                        "outline": [{ "text": "Gottes Liebe", "level": 0, "refs": [{ "from": JOHN_3_16, "to": JOHN_3_16 }] }],
+                        "questions": ["Was heißt „glauben“ hier?"],
+                        "noteLines": 3
+                    }),
+                ),
+                ("vergleich", Template::Comparison, json!({ "passages": john, "versions": [version, second, "RNT1630"] })),
+                ("interlinear", Template::Interlinear, json!({ "passages": john, "versions": [version] })),
+                ("leseausgabe", Template::ReaderEdition, json!({ "passages": john, "reader": { "threshold": 30 } })),
+            ];
+            for (name, template, data) in cases {
+                let name = format!("joh3-{name}-{lang}");
+                let (doc, fonts) = render_with_fonts(&store, &name, template, data, options.clone());
+                let text = squeeze(&document_text(&doc));
+                assert!(fonts.iter().any(|f| f.ends_with("InterText-Regular")), "{name}: {fonts:?}");
+                match template {
+                    Template::WordStudy => assert!(text.contains("μονογεν"), "{name}"),
+                    Template::Interlinear => {
+                        assert!(text.contains("μονογεν") && text.contains(&squeeze(verse16)), "{name}")
+                    }
+                    Template::ReaderEdition => assert!(text.matches("μονογεν").count() >= 2, "{name}"),
+                    _ => assert!(text.contains(&squeeze(verse16)), "{name}: {}", text.chars().take(600).collect::<String>()),
+                }
+            }
+        }
+    }
+
+    /// Exit criterion of 0.4: an export of more protected characters than the per-action limit is
+    /// not carried out in full — the guard cuts it to the limit and the PDF says so.
+    #[test]
+    fn pdf_export_beyond_the_protected_character_limit_is_refused_by_the_guard() {
+        let Some(store) = store() else { return };
+        // Verses 1–12 of 40 Racovian NT chapters (40 frames, within the per-chapter verse limit):
+        // far beyond 30,000 characters in one action.
+        let rnt = |id: i64| crate::guard::Lookup::verse_len(store.as_ref(), "RNT1630", id);
+        let chapters: Vec<(i64, i64)> = (40..=66)
+            .flat_map(|book| (1..=3).map(move |ch| (book, ch)))
+            .filter(|&(book, ch)| rnt(book * 1_000_000 + ch * 1000 + 12).is_some())
+            .take(40)
+            .collect();
+        assert_eq!(chapters.len(), 40);
+        let passages: Vec<serde_json::Value> =
+            chapters.iter().map(|(b, c)| json!({ "from": b * 1_000_000 + c * 1000 + 1, "to": b * 1_000_000 + c * 1000 + 12 })).collect();
+        let requested: usize =
+            chapters.iter().flat_map(|(b, c)| (1..=12).map(move |v| b * 1_000_000 + c * 1000 + v)).filter_map(rnt).sum();
+        assert!(requested > crate::guard::TOTAL_CHAR_LIMIT, "request of {requested} characters is not beyond the limit");
+        let data: PdfData =
+            serde_json::from_value(json!({ "passages": passages, "versions": ["RNT1630"], "crossRefs": false, "workQuotes": false })).unwrap();
+        let doc = data::build(&store, Template::StudyFolder, &data, &PdfOptions::default(), Mode::Export).unwrap();
+        assert_eq!(doc["limited"], json!(false), "the row limit does not interfere");
+        assert_eq!(doc["truncated"], json!(true), "the cut is announced in the document");
+        let printed: usize = doc["body"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s["texts"].as_array().unwrap().iter())
+            .flat_map(|v| v["verses"].as_array().unwrap().iter())
+            .map(|v| v["text"].as_str().unwrap().chars().count())
+            .sum();
+        assert!(printed > 0, "some protected text is granted");
+        assert!(printed <= crate::guard::TOTAL_CHAR_LIMIT, "{printed} protected characters printed");
+        let document = typeset(Template::StudyFolder, &doc).unwrap();
+        assert!(squeeze(&document_text(&document)).contains(&squeeze(doc["labels"]["truncated"].as_str().unwrap())));
+    }
+
+    /// N12: rare words are glossed in the document language, frequent ones are not; Polish
+    /// falls back to English with a marker; the side-column layout and Hebrew render too.
+    #[test]
+    fn reader_edition_glosses_rare_words() {
+        let Some(store) = store() else { return };
+        let build = |lang: &str, data: serde_json::Value| {
+            let data: PdfData = serde_json::from_value(data).unwrap();
+            let options: PdfOptions = serde_json::from_value(json!({ "lang": lang })).unwrap();
+            data::build(&store, Template::ReaderEdition, &data, &options, Mode::Export).unwrap()
+        };
+        let john = json!([{ "from": JOHN_3_16, "to": JOHN_3_21 }]);
+        let doc = build("de", json!({ "passages": john, "reader": { "threshold": 30 } }));
+        let glosses: Vec<&serde_json::Value> = doc["body"]["chapters"][0]["paragraphs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p.as_array().unwrap().iter())
+            .flat_map(|s| s["glosses"].as_array().unwrap().iter())
+            .collect();
+        let lemmas: Vec<&str> = glosses.iter().map(|g| g["lemma"].as_str().unwrap()).collect();
+        assert!(lemmas.iter().any(|l| l.starts_with("μονογεν")), "{lemmas:?}");
+        assert!(!lemmas.contains(&"θεός") && !lemmas.contains(&"κόσμος"), "frequent words stay unglossed: {lemmas:?}");
+        assert!(glosses.iter().all(|g| g["count"].as_i64().unwrap() < 30));
+        // Higher threshold: more glosses.
+        let more = build("de", json!({ "passages": john, "reader": { "threshold": 300 } }));
+        assert!(more["body"]["glossCount"].as_u64().unwrap() > doc["body"]["glossCount"].as_u64().unwrap());
+        // Polish: every gloss is Polish or marked as English.
+        let pl = build("pl", json!({ "passages": [{ "from": 43_003_001, "to": 43_003_999 }], "reader": { "threshold": 50 } }));
+        let all_pl: Vec<&serde_json::Value> = pl["body"]["chapters"][0]["paragraphs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p.as_array().unwrap().iter())
+            .flat_map(|s| s["glosses"].as_array().unwrap().iter())
+            .collect();
+        assert!(!all_pl.is_empty());
+        assert!(all_pl.iter().all(|g| g["fallback"].is_null() || g["fallback"] == "en"));
+        assert_eq!(pl["body"]["fallbackUsed"], json!(all_pl.iter().any(|g| g["fallback"] == "en")));
+        render(&store, "leseausgabe-joh3-pl", Template::ReaderEdition, json!({ "passages": [{ "from": 43_003_001, "to": 43_003_999 }], "reader": { "threshold": 50 } }), json!({ "lang": "pl" }));
+        render(
+            &store,
+            "leseausgabe-joh1-randglossen-en",
+            Template::ReaderEdition,
+            json!({ "passages": [{ "from": 43_001_001, "to": 43_001_999 }], "reader": { "threshold": 30, "placement": "margin" } }),
+            json!({ "lang": "en" }),
+        );
+        let ps = render(
+            &store,
+            "leseausgabe-ps23-de",
+            Template::ReaderEdition,
+            json!({ "passages": [{ "from": 19_023_001, "to": 19_023_999 }], "reader": { "threshold": 50 } }),
+            json!({ "lang": "de" }),
+        );
+        assert!(document_text(&ps).contains("אֶחְסָ"), "Hebrew text of Ps 23:1");
+    }
+
+    /// Timing of whole-book reader's editions (not part of the normal run):
+    /// `cargo test --lib reader_edition_whole_books -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn reader_edition_whole_books() {
+        let Some(store) = store() else { return };
+        for (name, from, to, lang) in [("mt", 40_001_000, 40_028_999, "de"), ("ps", 19_001_000, 19_150_999, "pl")] {
+            let started = std::time::Instant::now();
+            let doc = render(
+                &store,
+                &format!("leseausgabe-{name}-ganz"),
+                Template::ReaderEdition,
+                json!({ "passages": [{ "from": from, "to": to }], "reader": { "threshold": if name == "ps" { 100 } else { 30 } } }),
+                json!({ "lang": lang }),
+            );
+            eprintln!("{name}: {} pages in {:.1} s", doc.pages().len(), started.elapsed().as_secs_f64());
+        }
+    }
+
+    /// Template development: renders every `*.json` data file in `SOZZINI_PDF_DEV` with the
+    /// templates read from disk (no rebuild needed). `cargo test --lib dev_render -- --ignored`
+    #[test]
+    #[ignore]
+    fn dev_render() {
+        let Ok(dir) = std::env::var("SOZZINI_PDF_DEV") else { return };
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pdf/templates");
+        let common = std::fs::read_to_string(src.join("common.typ")).unwrap();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let Some(template) = Template::ALL.into_iter().find(|t| doc["template"] == t.label_key()) else { continue };
+            let main = std::fs::read_to_string(src.join(template.file_name())).unwrap();
+            let world = StudioWorld::from_sources(main, common.clone(), bytes);
+            match typst::compile::<PagedDocument>(&world).output {
+                Ok(d) => std::fs::write(path.with_extension("pdf"), to_pdf(&d).unwrap()).unwrap(),
+                Err(e) => eprintln!("{}: {}", path.display(), e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("; ")),
+            }
+        }
     }
 
     fn a_work_block(store: &ContentStore) -> (i64, i64) {
@@ -262,7 +532,7 @@ mod with_content {
 
     /// Text without whitespace (Typst splits runs at line breaks).
     fn squeeze(s: &str) -> String {
-        s.chars().filter(|c| !c.is_whitespace()).collect()
+        s.chars().filter(|c| !c.is_whitespace() && *c != '\u{AD}').collect()
     }
 
     /// Export rule v2 on the real package: a Bible study handout with Socinian quotes from at least
