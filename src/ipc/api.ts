@@ -154,6 +154,40 @@ export interface AllSearch {
   lexicon: StrongHit[];
 }
 
+export interface ShareVerse {
+  chapter: number;
+  verse: number;
+  text: string;
+}
+
+export interface SharePart {
+  text: string;
+  adjacent: boolean;
+}
+
+export interface ShareWorkMeta {
+  title: string;
+  author: string | null;
+  lang: string;
+  section: string | null;
+}
+
+/** Protected text for share cards, already limited by the guard and the share limits. */
+export interface ShareProtected {
+  verses: ShareVerse[];
+  parts: SharePart[];
+  work: ShareWorkMeta | null;
+  truncated: boolean;
+}
+
+export type ShareProtectedRequest =
+  | { kind: 'rnt'; book: number; chapter: number; verses: number[] }
+  | { kind: 'work'; workId: number; blocks: { blockId: number; start?: number; end?: number }[] };
+
+function hexOf(text: string): string {
+  return Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () => invoke<VersionInfo[]>('list_versions'),
@@ -172,6 +206,10 @@ export const api = {
   searchWorkFacets: () => invoke<WorkFacet[]>('search_work_facets'),
   searchAll: (version: string, query: SearchQueryDto, text: string, limit: number) =>
     invoke<AllSearch>('search_all', { version, query, text, limit }),
+  shareProtected: (request: ShareProtectedRequest) => invoke<ShareProtected>('share_protected', { request }),
+  /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
+  shareWritePng: (path: string, png: Uint8Array) =>
+    invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
 };
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */

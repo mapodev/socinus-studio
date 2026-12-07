@@ -9,6 +9,7 @@ import { HomePanel } from './home/HomePanel';
 import { ReaderPanel } from './reader/ReaderPanel';
 import { LexiconPanel } from './lexicon/LexiconPanel';
 import { SearchPanel } from './search/SearchPanel';
+import { SharePanel } from './share/SharePanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -34,6 +35,7 @@ export const PANELS: PanelDef[] = [
   { id: 'reader', titleKey: 'panel.reader', component: ReaderPanel, icon: 'BookOpen', linkable: true },
   { id: 'lexicon', titleKey: 'panel.lexicon', component: LexiconPanel, icon: 'Languages', linkable: true },
   { id: 'search', titleKey: 'panel.search', component: SearchPanel, icon: 'Search', linkable: true },
+  { id: 'share', titleKey: 'panel.share', component: SharePanel, icon: 'Share2', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

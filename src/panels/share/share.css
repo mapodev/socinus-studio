@@ -1,0 +1,33 @@
+.share { overflow: auto; }
+.share-empty { padding: 24px; }
+.share-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; padding: 16px; min-height: 0; flex: 1; }
+@media (max-width: 760px) { .share-body { grid-template-columns: 1fr; } }
+.share-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-width: 0; background: var(--c-grouped-background); border-radius: var(--radius); padding: 16px; }
+.share-img { max-width: 100%; max-height: calc(100vh - 160px); width: auto; height: auto; border: 1px solid var(--c-separator); border-radius: 6px; object-fit: contain; }
+.share-note { color: var(--c-text-secondary); font-size: 12px; margin: 0; }
+.share-controls { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.share-controls h4 { margin: 8px 0 0; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-secondary); font-weight: 600; }
+.share-small { font-size: 12px; margin: 0; }
+.share-seg { display: flex; background: var(--c-surface); border-radius: 8px; padding: 2px; }
+.share-seg button { flex: 1; border: none; background: transparent; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.share-seg button.on { background: var(--c-selection); color: var(--c-on-selection); }
+.share-seg button:disabled { opacity: 0.4; cursor: default; }
+.share-swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.swatch { display: flex; flex-direction: column; gap: 4px; align-items: stretch; background: transparent; border: none; padding: 3px; border-radius: 8px; cursor: pointer; font-size: 11px; text-align: center; }
+.swatch.on { outline: 2px solid var(--c-accent); }
+.swatch-face { position: relative; display: flex; flex-direction: column; gap: 4px; justify-content: center; height: 54px; padding: 8px 14px 8px 8px; border: 1px solid var(--c-separator); border-radius: 6px; overflow: hidden; }
+.swatch-face i { width: 14px; height: 3px; border-radius: 2px; }
+.swatch-face b { height: 3px; width: 80%; border-radius: 2px; opacity: 0.85; }
+.swatch-face em { position: absolute; top: 0; right: 0; bottom: 0; width: 8px; }
+.share-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fmt { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--c-separator); border-radius: 8px; background: transparent; cursor: pointer; text-align: left; }
+.fmt.on { background: var(--c-selection); color: var(--c-on-selection); }
+.fmt-shape { width: 26px; max-height: 26px; border: 1.5px solid currentColor; border-radius: 2px; flex: none; }
+.fmt small { display: block; font-size: 10px; opacity: 0.75; }
+.share-switches { display: flex; flex-direction: column; gap: 4px; }
+.share-text { white-space: pre-wrap; user-select: text; margin: 0; padding: 8px; max-height: 180px; overflow: auto; font: 12px/1.4 var(--font-text); background: var(--c-surface); border-radius: 6px; }
+.share-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.share-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border: none; border-radius: 999px; background: var(--c-accent-surface); color: var(--c-accent); cursor: pointer; font-weight: 500; }
+.share-actions button.primary { background: var(--c-accent); color: var(--c-on-accent); }
+.share-actions button:disabled { opacity: 0.45; cursor: default; }
+.share-status { margin: 0; font-size: 12px; color: var(--c-text-secondary); word-break: break-all; }
