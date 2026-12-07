@@ -27,6 +27,7 @@ import { parseMorph } from '../lexicon/morph';
 import { describeMorph, MORPH_DIMENSIONS, morphDimensionTitle, morphValueLabel, type MorphDimension } from '../lexicon/morphLabels';
 import { BookChart } from './BookChart';
 import { Concordance } from './Concordance';
+import { WordCharts, type ChartFilter } from './WordCharts';
 import './texts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
@@ -60,6 +61,7 @@ export function WordStudyPanel(props: PanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [book, setBook] = useState<number | null>(null);
+  const [chartFilter, setChartFilter] = useState<ChartFilter | null>(null);
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(() => setVersions([]));
@@ -143,6 +145,12 @@ export function WordStudyPanel(props: PanelProps) {
             </dl>
             <p className="ws-basis">{t(`wordstudy.basis.${testament}`)}</p>
 
+            <Section id="charts" title={t('wordstudy.section.charts')}>
+              <WordCharts testament={testament} strong={strong} study={study} entry={entry} filter={chartFilter} onFilter={setChartFilter}
+                initial={{ dim: props.params.devDim as string | undefined, compare: props.params.devCompare as string | undefined }}
+              />
+            </Section>
+
             <Section id="books" title={t('wordstudy.section.books')}>
               <p className="ws-hint">{t('wordstudy.books.hint')}</p>
               <BookChart
@@ -171,6 +179,8 @@ export function WordStudyPanel(props: PanelProps) {
                 strong={strong}
                 book={book}
                 onClearBook={() => setBook(null)}
+                chartFilter={chartFilter}
+                onClearChart={() => setChartFilter(null)}
                 study={study}
                 group={group}
                 versionTitle={title}
@@ -360,6 +370,8 @@ function KwicSection(props: {
   strong: number;
   book: number | null;
   onClearBook: () => void;
+  chartFilter: ChartFilter | null;
+  onClearChart: () => void;
   study: WordStudy;
   group: LinkGroup | null;
   versionTitle: (code: string) => string;
@@ -381,8 +393,15 @@ function KwicSection(props: {
     [lang, sep],
   );
   const query = useMemo(
-    () => ({ testament: props.testament, strong: props.strong, version, book: props.book, kind: aligned ? kind : null }),
-    [props.testament, props.strong, version, props.book, kind, aligned],
+    () => ({
+      testament: props.testament,
+      strong: props.strong,
+      version,
+      book: props.book,
+      kind: aligned ? kind : null,
+      filter: props.chartFilter?.filter ?? null,
+    }),
+    [props.testament, props.strong, version, props.book, kind, aligned, props.chartFilter],
   );
   return (
     <>
@@ -414,6 +433,11 @@ function KwicSection(props: {
         {props.book !== null && (
           <button type="button" className="ws-chip" onClick={props.onClearBook} title={t('wordstudy.kwic.clearBook')}>
             {t('wordstudy.kwic.book', { book: bookAbbr(props.book, lang) ?? props.book })} ×
+          </button>
+        )}
+        {props.chartFilter && (
+          <button type="button" className="ws-chip" onClick={props.onClearChart} title={t('wordstudy.chart.filter.clear')}>
+            {props.chartFilter.label} ×
           </button>
         )}
         {count !== null && <span className="ws-kwic-count">{t('wordstudy.kwic.count', { n: count.toLocaleString(uiLang) })}</span>}

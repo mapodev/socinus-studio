@@ -1,7 +1,7 @@
 //! Performance budget suite (FEATURES D5/B03, milestone 0.7).
 //!
 //! Measures the backend part of every budgeted interaction against the real content package:
-//! cold open of the content files, first chapter, chapter switch, word study (G26, H430) and
+//! cold open of the content files, first chapter, chapter switch, word study (G26, H430), word charts (G2316, H430) and
 //! search. Each case runs a warm-up, then [`RUNS`] timed repetitions; the **median** is compared
 //! with the limit. Limits derive from the D5 budgets for the whole interaction (the frontend has to
 //! fit IPC and rendering into the same number), so the backend share is held well below them.
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use crate::commands::context::heat_in;
 use crate::commands::reader::load_chapter;
 use crate::commands::search::{bible_search, strong_search, work_search, Alt, AltKind, Scope, SearchQuery, WorkFilter};
+use crate::commands::wordstudy::chart::{word_chart_in, ChartDim};
 use crate::commands::wordstudy::text::Lang;
 use crate::commands::wordstudy::{lexicon_entry_in, word_concordance_in, word_study_in, word_works_in};
 use crate::content::{locate_content_dir, ContentStore};
@@ -181,7 +182,7 @@ mod tests {
     fn word_study_click(store: &ContentStore, testament: &str, number: i64) {
         lexicon_entry_in(store, testament, number, Lang::De).unwrap();
         word_study_in(store, testament, number).unwrap();
-        word_concordance_in(store, testament, number, "LUT1912", None, None, 0, 100).unwrap();
+        word_concordance_in(store, testament, number, "LUT1912", None, None, None, 0, 100).unwrap();
         word_works_in(store, testament, number, "de").unwrap();
     }
 
@@ -204,6 +205,30 @@ mod tests {
                 )
             });
             check(&format!("word study {label}"), limits::WORD_STUDY, || measure(RUNS, || word_study_click(&store, t, n)));
+        }
+    }
+
+    /// Meaning chart of the most frequent words (θεός, אֱלֹהִים) in every dimension; the rendering
+    /// chart reads every verse of the edition and is the slowest. Each switch of the segmented
+    /// control is one request, so each counts against the word-study budget on its own.
+    #[test]
+    fn budget_word_charts() {
+        let Some(dir) = content_dir() else { return };
+        let store = ContentStore::open(&dir).unwrap();
+        for (t, n, label) in [("NT", 2316, "G2316"), ("OT", 430, "H430")] {
+            let cases: [(&str, ChartDim, Option<&str>, Option<&str>); 4] = [
+                ("meaning", ChartDim::Sense, None, None),
+                ("translation LUT1912", ChartDim::Rendering, Some("LUT1912"), None),
+                ("form", ChartDim::Form, None, Some("case")),
+                ("corpus", ChartDim::Corpus, None, None),
+            ];
+            for (name, dim, version, sub) in cases {
+                check(&format!("word chart {label} {name}"), limits::WORD_STUDY, || {
+                    measure(RUNS, || {
+                        word_chart_in(&store, t, n, dim, Lang::De, version, sub).unwrap();
+                    })
+                });
+            }
         }
     }
 

@@ -300,6 +300,32 @@ pub fn share_write_png(request: tauri::ipc::Request<'_>) -> Result<u64> {
     write_png(Path::new(&path), data)
 }
 
+/// Writes a chart SVG (word-study charts: counts and short labels only).
+#[tauri::command]
+pub fn share_write_svg(path: String, svg: String) -> Result<u64> {
+    write_svg(Path::new(&path), &svg)
+}
+
+pub fn write_svg(path: &Path, svg: &str) -> Result<u64> {
+    const MAX_SVG_BYTES: usize = 2 * 1024 * 1024;
+    let head = svg.trim_start();
+    if !(head.starts_with("<svg") || head.starts_with("<?xml")) || !svg.trim_end().ends_with("</svg>") {
+        return Err(ContentError::Other("kein SVG-Bild".into()));
+    }
+    if svg.len() > MAX_SVG_BYTES {
+        return Err(ContentError::Other("Bild zu groß".into()));
+    }
+    let is_svg = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !is_svg || !path.is_absolute() || path.is_dir() {
+        return Err(ContentError::Other("Zielpfad muss eine .svg-Datei sein".into()));
+    }
+    if !path.parent().is_some_and(Path::is_dir) {
+        return Err(ContentError::Other("Zielordner fehlt".into()));
+    }
+    std::fs::write(path, svg).map_err(|e| ContentError::Other(e.to_string()))?;
+    Ok(svg.len() as u64)
+}
+
 pub fn write_png(path: &Path, data: &[u8]) -> Result<u64> {
     const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     if data.len() < SIGNATURE.len() || data[..8] != SIGNATURE {
@@ -322,6 +348,18 @@ pub fn write_png(path: &Path, data: &[u8]) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn svg_export_checks_path_and_content() {
+        let dir = std::env::temp_dir().join(format!("svg-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
+        assert_eq!(write_svg(&dir.join("chart.svg"), svg).unwrap(), svg.len() as u64);
+        assert!(write_svg(&dir.join("chart.png"), svg).is_err());
+        assert!(write_svg(&dir.join("x.svg"), "<html></html>").is_err());
+        assert!(write_svg(Path::new("relative.svg"), svg).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn db() -> Connection {
         let c = Connection::open_in_memory().unwrap();

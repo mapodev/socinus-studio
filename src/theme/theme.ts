@@ -62,12 +62,31 @@ function kebab(name: string): string {
   return name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 }
 
+/**
+ * Categorical chart colours (`--c-chart-1` … `--c-chart-8`, `--c-chart-other`), Studio-only, so
+ * `colors.ts` stays the unchanged copy of the app. Slot 1 is the accent; the order passes the
+ * adjacent-pair colour-vision and normal-vision checks of the dataviz palette validator on the
+ * panel ground of each scheme (light 11.8 / 20.5, dark and black 10.1 / 21.1 ΔE). Light slots 2–5
+ * sit under 3:1, so every chart carries a legend table with names and numbers.
+ */
+export const CHART_COLORS: Readonly<Record<ColorScheme, readonly string[]>> = {
+  light: ['#2A46C0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17', '#6A4CE2', '#EC4647', '#8C94A3'],
+  // Cream (evening): the light order passes unchanged on its sheet #F9F2E4 (11.8 / 20.5 ΔE); its own
+  // accent #2440B0 falls just below the validator's lightness band, so slot 1 keeps #2A46C0.
+  cream: ['#2A46C0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17', '#6A4CE2', '#EC4647', '#8F8878'],
+  dark: ['#6F86F0', '#E76624', '#00A888', '#D28E05', '#E24D8B', '#0AAC23', '#9887EF', '#EB6263', '#6E7687'],
+  black: ['#6F86F0', '#E76624', '#00A888', '#D28E05', '#E24D8B', '#0AAC23', '#9887EF', '#EB6263', '#676E7D'],
+};
+
 export function themeVariables(scheme: ColorScheme): Record<string, string> {
   const colors: ThemeColors = palettes[scheme];
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(colors)) {
     out[`--c-${kebab(key)}`] = value;
   }
+  CHART_COLORS[scheme].forEach((value, i) => {
+    out[i < 8 ? `--c-chart-${i + 1}` : '--c-chart-other'] = value;
+  });
   return out;
 }
 

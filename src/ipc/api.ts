@@ -476,6 +476,38 @@ export interface WordStudy {
 
 export type AlignKind = 'sicher' | 'kandidat' | 'praefix' | 'ohne';
 
+/** Word-study charts (commands/wordstudy/chart.rs): one dimension of a word's occurrences. */
+export type ChartDim = 'sense' | 'rendering' | 'form' | 'corpus';
+
+export interface ChartSlice {
+  key: string;
+  /** Label: sense in the interface language, rendering in the edition language; form and corpus keys are labelled by the UI. */
+  label: LText | null;
+  n: number;
+  /** Most frequent raw English glosses of a sense. */
+  variants: CountRow[];
+}
+
+export interface WordChart {
+  dim: ChartDim;
+  total: number;
+  slices: ChartSlice[];
+  /** Slices beyond the list and their occurrences. */
+  more: number;
+  moreN: number;
+  selectable: boolean;
+  protected: boolean;
+}
+
+/** Restricts the concordance to the occurrences behind chart slices (or cited canon ranges). */
+export interface OccFilter {
+  dim: ChartDim | 'verses';
+  keys?: string[];
+  version?: string | null;
+  sub?: string | null;
+  ranges?: [number, number][];
+}
+
 export interface KwicRow {
   canonId: number;
   srcWordId: number;
@@ -667,6 +699,8 @@ export const api = {
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
   shareWritePng: (path: string, png: Uint8Array) =>
     invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
+  /** Writes a chart SVG (aggregates only) to `path` (an absolute .svg path chosen in the save dialog). */
+  shareWriteSvg: (path: string, svg: string) => invoke<number>('share_write_svg', { path, svg }),
   listWorks: () => invoke<WorkInfo[]>('list_works'),
   getWorkToc: (workId: number) => invoke<WorkToc>('get_work_toc', { workId }),
   getWorkSection: (workId: number, sectionId?: number | null, blockId?: number | null) =>
@@ -707,7 +741,7 @@ export const api = {
     testament: Testament,
     number: number,
     version: string,
-    opts: { book?: number | null; kind?: AlignKind | null; offset: number; limit: number },
+    opts: { book?: number | null; kind?: AlignKind | null; filter?: OccFilter | null; offset: number; limit: number },
   ) =>
     invoke<ConcordancePage>('word_concordance', {
       testament,
@@ -715,10 +749,13 @@ export const api = {
       version,
       book: opts.book ?? null,
       kind: opts.kind ?? null,
+      filter: opts.filter ?? null,
       offset: opts.offset,
       limit: opts.limit,
     }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
+  wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null }) =>
+    invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null }),
   pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
   pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>

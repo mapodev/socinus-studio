@@ -5,7 +5,8 @@
  */
 import { MARK_COLORS, userApi, type Anchor, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { newNote } from '../../app/actions';
-import { contribute, resolveMenu } from '../../app/contextmenu/registry';
+import { contribute, provide, resolveMenu } from '../../app/contextmenu/registry';
+import { SLOT } from '../../app/contextmenu/hooks';
 import {
   asChildren,
   copyPlain,
@@ -627,3 +628,10 @@ contribute(bookItems);
 
 /** For the "Open in new window" fallback of other panels. */
 export { openReaderPanel };
+
+// Meaning chart (wordstudy-charts): word study opens with the "meaning" donut first.
+provide<'word' | 'lexiconEntry'>(SLOT.wordMeaningChart, (t) => {
+  const w = t.kind === 'word' ? mainWord(t) : { testament: t.testament, strong: t.strong };
+  if (!w || w.strong == null) return;
+  openPanel('wordstudy', { group: null, testament: w.testament, strong: w.strong, devDim: 'sense' });
+});

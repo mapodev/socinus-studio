@@ -19,6 +19,9 @@ const saved = useSettings.getState();
 applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches, saved.evening));
 if (saved.zoom !== 1) applyZoom(saved.zoom);
 setEditionOrder(saved.editionOrder);
+if (import.meta.env.DEV && window.location.search) {
+  void import('./app/devStart').then((m) => m.applyDevStart(window.location.search));
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

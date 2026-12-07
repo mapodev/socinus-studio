@@ -5,6 +5,7 @@
 //! Limits: concordance pages hold at most `MAX_PAGE` rows and only free Bible versions (never the
 //! protected Racovian NT); the work index returns titles, passages and counts, never work text.
 
+pub mod chart;
 pub mod index;
 pub mod morph;
 pub mod morph_labels;
@@ -370,6 +371,7 @@ pub fn word_concordance_in(
     version: &str,
     book: Option<i64>,
     kind: Option<&str>,
+    filter: Option<&chart::OccFilter>,
     offset: i64,
     limit: i64,
 ) -> Result<ConcordancePage> {
@@ -391,12 +393,30 @@ pub fn word_concordance_in(
         None => (0, i64::MAX),
     };
     let kind = if source { None } else { kind };
+    let only = filter.map(|f| chart::filter_ids(store, testament, number, f)).transpose()?;
 
     let (total, occ) = store.with(Db::Studio, |s| {
         let filter = "FROM ws_occurrence o
               LEFT JOIN ws_align a ON a.version_id = ?3 AND a.src_word_id = o.src_word_id
              WHERE o.testament = ?1 AND o.strong = ?2 AND o.canon_id BETWEEN ?4 AND ?5
                AND (?6 IS NULL OR coalesce(a.kind, 'ohne') = ?6)";
+        if let Some(only) = &only {
+            // Slice filter: the matching ids are known; page through them in order.
+            let mut stmt = s.prepare_cached(&format!("SELECT o.canon_id, o.src_word_id, o.morph, a.kind {filter} ORDER BY o.canon_id, o.src_word_id"))?;
+            let rows = stmt.query_map(params![testament, number, vid, from, to, kind], |r| {
+                Ok(Occ { canon_id: r.get(0)?, src_word_id: r.get(1)?, morph: r.get(2)?, kind: r.get(3)? })
+            })?;
+            let mut all = Vec::new();
+            for row in rows {
+                let o = row?;
+                if only.contains(&o.src_word_id) {
+                    all.push(o);
+                }
+            }
+            let total = all.len() as i64;
+            let page: Vec<Occ> = all.into_iter().skip(offset as usize).take(limit as usize).collect();
+            return Ok((total, page));
+        }
         let total: i64 = s.query_row(&format!("SELECT count(*) {filter}"), params![testament, number, vid, from, to, kind], |r| r.get(0))?;
         let mut stmt = s.prepare_cached(&format!(
             "SELECT o.canon_id, o.src_word_id, o.morph, a.kind {filter} ORDER BY o.canon_id, o.src_word_id LIMIT ?7 OFFSET ?8"
@@ -488,11 +508,12 @@ pub fn word_concordance(
     version: String,
     book: Option<i64>,
     kind: Option<String>,
+    filter: Option<chart::OccFilter>,
     offset: i64,
     limit: i64,
 ) -> Result<ConcordancePage> {
     let store = state.store()?;
-    word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), offset, limit)
+    word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), filter.as_ref(), offset, limit)
 }
 
 // --- Among the Socinians: work passages on verses with this word -------------------------------
@@ -651,23 +672,23 @@ mod tests {
     #[test]
     fn concordance_pages() {
         let Some(store) = store() else { return };
-        let page = word_concordance_in(&store, "NT", 26, "LUT1912", None, None, 0, 50).unwrap();
+        let page = word_concordance_in(&store, "NT", 26, "LUT1912", None, None, None, 0, 50).unwrap();
         assert!(page.total > 100);
         assert_eq!(page.rows.len(), 50);
         assert!(page.rows.windows(2).all(|w| w[0].canon_id <= w[1].canon_id));
         assert!(page.rows.iter().filter(|r| !r.text.is_empty()).count() > 40);
-        let john = word_concordance_in(&store, "NT", 26, "LUT1912", Some(43), None, 0, 200).unwrap();
+        let john = word_concordance_in(&store, "NT", 26, "LUT1912", Some(43), None, None, 0, 200).unwrap();
         assert!(john.total > 0 && john.rows.iter().all(|r| r.canon_id / 1_000_000 == 43));
-        let sure = word_concordance_in(&store, "NT", 26, "LUT1912", None, Some("sicher"), 0, 200).unwrap();
+        let sure = word_concordance_in(&store, "NT", 26, "LUT1912", None, Some("sicher"), None, 0, 200).unwrap();
         assert!(sure.total > 0 && sure.total < page.total && sure.rows.iter().all(|r| r.kind.as_deref() == Some("sicher")));
-        let src = word_concordance_in(&store, "NT", 26, SOURCE_TEXT, None, None, 0, 5).unwrap();
+        let src = word_concordance_in(&store, "NT", 26, SOURCE_TEXT, None, None, None, 0, 5).unwrap();
         let r = &src.rows[0];
         let (a, b) = r.highlight.expect("highlight");
         let word: String = String::from_utf16(&r.text.encode_utf16().collect::<Vec<_>>()[a..b]).unwrap();
         assert!(tonos(&word).starts_with("ἀγάπ"), "{word}");
-        assert_eq!(word_concordance_in(&store, "NT", 2316, "LUT1912", None, None, 0, 10_000).unwrap().rows.len() as i64, MAX_PAGE); // theos: > 1000
-        assert!(word_concordance_in(&store, "NT", 26, "RNT1630", None, None, 0, 10).is_err());
-        assert!(word_concordance_in(&store, "NT", 26, "LUT1912", None, Some("x"), 0, 10).is_err());
+        assert_eq!(word_concordance_in(&store, "NT", 2316, "LUT1912", None, None, None, 0, 10_000).unwrap().rows.len() as i64, MAX_PAGE); // theos: > 1000
+        assert!(word_concordance_in(&store, "NT", 26, "RNT1630", None, None, None, 0, 10).is_err());
+        assert!(word_concordance_in(&store, "NT", 26, "LUT1912", None, Some("x"), None, 0, 10).is_err());
     }
 
     /// The sources write the acute as oxia (U+1F71); the literals here use tonos (U+03AC).

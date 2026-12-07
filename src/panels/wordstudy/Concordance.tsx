@@ -3,7 +3,7 @@
  * scrolling. Mouse: click a row. Keyboard: arrows / Page / Home / End select, Enter shows the passage.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type AlignKind, type KwicRow, type Testament } from '../../ipc/api';
+import { api, type AlignKind, type KwicRow, type OccFilter, type Testament } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { parseMorph } from '../lexicon/morph';
@@ -26,6 +26,8 @@ export interface ConcordanceQuery {
   version: string;
   book: number | null;
   kind: AlignKind | null;
+  /** Occurrences behind a chart slice. */
+  filter?: OccFilter | null;
 }
 
 export function Concordance({
@@ -51,7 +53,8 @@ export function Concordance({
   const [active, setActive] = useState(0);
   const loading = useRef(new Set<number>());
   const generation = useRef(0);
-  const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}`;
+  const filterKey = query.filter ? JSON.stringify(query.filter) : '';
+  const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}|${filterKey}`;
 
   const load = useCallback(
     (page: number) => {
@@ -59,7 +62,7 @@ export function Concordance({
       loading.current.add(page);
       const gen = generation.current;
       api
-        .wordConcordance(query.testament, query.strong, query.version, { book: query.book, kind: query.kind, offset: page * PAGE, limit: PAGE })
+        .wordConcordance(query.testament, query.strong, query.version, { book: query.book, kind: query.kind, filter: query.filter, offset: page * PAGE, limit: PAGE })
         .then((res) => {
           if (gen !== generation.current) return;
           setTotal(res.total);
@@ -69,7 +72,7 @@ export function Concordance({
         .catch((e) => gen === generation.current && setError(String(e)))
         .finally(() => gen === generation.current && loading.current.delete(page));
     },
-    [query.testament, query.strong, query.version, query.book, query.kind],
+    [query.testament, query.strong, query.version, query.book, query.kind, filterKey],
   );
 
   useEffect(() => {
