@@ -62,3 +62,8 @@ export type EntityKind = 'word' | 'author' | 'work' | 'book';
 export function openEntity(kind: EntityKind, id: string | number): void {
   openPanel('entity', { kind, id: String(id), nav: Date.now() }, { reuse: true });
 }
+
+/** Opens a dispute dossier page (panel `dossier`, reused); `socinusstudio://dossier/<id>` lands here. */
+export function openDossier(id: string): void {
+  openPanel('dossier', { id, nav: Date.now() }, { reuse: true });
+}

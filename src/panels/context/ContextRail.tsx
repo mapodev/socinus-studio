@@ -11,7 +11,7 @@ import { contextApi, type ContextHit, type VerseContext } from '../../ipc/contex
 import { useT } from '../../app/i18n';
 import { useSettings, type LinkGroup, type Passage } from '../../app/store';
 import { errorText } from '../../app/userData';
-import { openPanel, openWork } from '../../app/workspaceApi';
+import { openDossier, openPanel, openWork } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
 import { excerptSegments } from '../guide/excerpt';
 import { noteParts } from '../reader/noteText';
@@ -49,7 +49,7 @@ function Skeleton() {
   );
 }
 
-function Hit({ hit }: { hit: ContextHit }) {
+export function Hit({ hit }: { hit: ContextHit }) {
   const t = useT();
   return (
     <button type="button" className="cx-hit" onClick={() => openWork(hit.workId, hit.blockId)} title={hitMeta(hit)}>
@@ -234,10 +234,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                     type="button"
                     className="cx-dossier"
                     title={t('context.dossier.open')}
-                    onClick={() => {
-                      onPassage(passageOf(d.canonFrom, d.canonTo));
-                      openPanel('guide', { group: group ?? 'A' }, { reuse: true });
-                    }}
+                    onClick={() => openDossier(d.id)}
                   >
                     <Scale size={15} className="cx-dossier-icon" aria-hidden="true" />
                     <span className="cx-dossier-body">

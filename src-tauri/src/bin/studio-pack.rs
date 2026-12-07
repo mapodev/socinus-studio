@@ -6,6 +6,12 @@
 //! - `--website` (or `SOZZINI_WEBSITE`): checkout of the website repository (mapodev/sozinianismus); its Bible
 //!   reader data becomes `bibles.szdb` (further public-domain editions, `content::editions`). Without it the
 //!   optional package is skipped.
+//! - `--dossiers <checkout>` (or `SOZZINI_DOSSIERS`): Socinus Bible checkout whose dispute dossiers
+//!   (`apps/mobile/src/dossiers`) become `dossiers.szdb` (full texts, `commands::dossier`, ADR 0002);
+//!   read through `node scripts/import-dossiers.mjs --full` on stdout, never written as plaintext.
+//!   Without it the optional package is skipped.
+//! - `--only dossiers` (with `--reuse`): builds just `dossiers.szdb` and leaves the other packages
+//!   and the material untouched (development; releases need a full run).
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
 //! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
@@ -400,6 +406,38 @@ fn build_bibles(website: &Path, from: &Path, dst: &Path, key: &[u8; 32], build_i
     Ok(())
 }
 
+/// Builds `dossiers.szdb` from a Socinus Bible checkout (see `studio_lib::commands::dossier`).
+fn build_dossiers(checkout: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
+    use studio_lib::commands::dossier::{build, Source};
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/import-dossiers.mjs");
+    let out = std::process::Command::new("node")
+        .arg(&script)
+        .arg("--full")
+        .arg(checkout)
+        .output()
+        .map_err(|e| format!("node {}: {e}", script.display()))?;
+    if !out.status.success() {
+        return Err(format!("import-dossiers.mjs failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let src: Source = serde_json::from_slice(&out.stdout).map_err(|e| format!("dossier JSON: {e}"))?;
+    let _ = fs::remove_file(dst);
+    let conn = Connection::open(dst).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN; CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+        .map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO meta (key, value) VALUES ('studio_build_id', ?1), ('format_version', '1')", [build_id]).map_err(|e| e.to_string())?;
+    let report = build(&conn, &src)?;
+    conn.execute_batch("COMMIT; VACUUM;").map_err(|e| e.to_string())?;
+    println!(
+        "    {} ({} dossiers, {} groups; characters {})",
+        src.source,
+        report.dossiers,
+        report.groups,
+        report.chars_per_lang.iter().map(|(l, n)| format!("{l} {n}")).collect::<Vec<_>>().join(", ")
+    );
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut from: Option<PathBuf> = None;
@@ -407,6 +445,8 @@ fn main() {
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
     let mut reuse = false;
     let mut website: Option<PathBuf> = std::env::var("SOZZINI_WEBSITE").ok().map(PathBuf::from);
+    let mut dossiers: Option<PathBuf> = std::env::var("SOZZINI_DOSSIERS").ok().map(PathBuf::from);
+    let mut only: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -427,9 +467,29 @@ fn main() {
                 website = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
+            "--dossiers" => {
+                dossiers = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--only" => {
+                only = Some(args[i + 1].clone());
+                i += 1;
+            }
             other => panic!("unbekannter Schalter {other}"),
         }
         i += 1;
+    }
+    if let Some(what) = only {
+        assert_eq!(what, "dossiers", "--only supports: dossiers");
+        assert!(reuse, "--only needs --reuse (the other packages keep their key)");
+        let checkout = dossiers.expect("--only dossiers needs --dossiers <socinus-bible checkout>");
+        let (m, _) = reuse_material();
+        fs::create_dir_all(&out).unwrap();
+        let dst = out.join("dossiers.szdb");
+        let key = derive_file_key(&m, "dossiers.szdb").unwrap();
+        build_dossiers(&checkout, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("dossiers.szdb: {e}"));
+        println!("  ✓ dossiers.szdb (material and manifest unchanged)");
+        return;
     }
     let from = from.or_else(|| std::env::var("SOZZINI_PIPELINE_OUT").ok().map(PathBuf::from)).expect("--from <pipeline/out> fehlt");
     fs::create_dir_all(&out).unwrap();
@@ -479,6 +539,18 @@ fn main() {
             println!("  ✓ bibles.szdb ({:.1} s, {:.1} MB)", t.elapsed().as_secs_f32(), fs::metadata(&dst).unwrap().len() as f64 / 1e6);
         }
         None => println!("  – bibles.szdb übersprungen (--website <checkout> fehlt)"),
+    }
+
+    match &dossiers {
+        Some(d) => {
+            let t = Instant::now();
+            let dst = out.join("dossiers.szdb");
+            let key = derive_file_key(&m, "dossiers.szdb").unwrap();
+            build_dossiers(d, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("dossiers.szdb: {e}"));
+            hashes.push(("dossiers.szdb".into(), sha256_file(&dst)));
+            println!("  ✓ dossiers.szdb ({:.1} s)", t.elapsed().as_secs_f32());
+        }
+        None => println!("  – dossiers.szdb übersprungen (--dossiers <socinus-bible checkout> fehlt)"),
     }
 
     write_material(&m, &salt, &hashes);

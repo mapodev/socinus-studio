@@ -7,11 +7,11 @@ import { formatDeepLink, isDeepLink, parseDeepLink, type DeepLink } from '../cor
 import { fromCanonId, kjvVerseCount } from '../core/bibleref';
 import { api, DEEPLINK_OPEN, inTauri, linksApi, listenHere } from '../ipc/api';
 import { dossierById } from '../panels/slides/dossiers';
-import { useRail } from '../panels/context/railStore';
+
 import { addTexts, translate } from './i18n';
 import { useLinks, useSettings, type Passage } from './store';
 import { useUi } from './ui';
-import { openDocument, openPanel, openWork } from './workspaceApi';
+import { openDocument, openDossier, openPanel, openWork } from './workspaceApi';
 import { usePack } from './studypack/store';
 
 addTexts({
@@ -101,9 +101,8 @@ export async function openLink(link: DeepLink): Promise<void> {
         notice(tr('link.dossierMissing'), true);
         return;
       }
-      useRail.getState().setOpen(true);
       useLinks.getState().setPassage('A', passageOf(d.canonFrom, d.canonTo));
-      openPanel('reader', {}, { reuse: true });
+      openDossier(d.id);
       return;
     }
     case 'note': {

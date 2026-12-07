@@ -10,13 +10,12 @@ import { groupByLanguage, languageName } from '../../core/editions';
 import { api, inTauri, listenUserDataChanged, userApi, type Bookmark, type HistoryEntry, type NoteDocumentSummary, type VersionInfo, type WorkInfo } from '../../ipc/api';
 import { PANELS, panelDef } from '../../panels/registry';
 import { dossierById, dossierGroups } from '../../panels/slides/dossiers';
-import { useRail } from '../../panels/context/railStore';
 import { translate, type UiLang } from '../i18n';
 import { listSaved } from '../layouts';
 import { loadRecentWorks } from '../recent';
 import { useLinks, useSettings } from '../store';
 import { anchorLabel, anchorPassage } from '../userData';
-import { getDockApi, openDocument, openPanel, openWork } from '../workspaceApi';
+import { getDockApi, openDocument, openDossier, openPanel, openWork } from '../workspaceApi';
 import type { DynamicSource } from './model';
 import { useMenuContext, type DynEntry } from './state';
 import { focusWindow, movePanelToWindow, otherWindows, useWindows, windowLabel } from '../windows/workspace';
@@ -157,16 +156,6 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
   }
 }
 
-function goToCanon(canonFrom: number, canonTo = canonFrom): void {
-  const book = Math.floor(canonFrom / 1_000_000);
-  const chapter = Math.floor((canonFrom % 1_000_000) / 1000);
-  const verse = canonFrom % 1000 || undefined;
-  const sameChapter = Math.floor(canonTo / 1000) === Math.floor(canonFrom / 1000);
-  const verseTo = sameChapter && canonTo % 1000 > (verse ?? 0) ? canonTo % 1000 : undefined;
-  useLinks.getState().setPassage('A', { book, chapter, verse, verseTo });
-  openPanel('reader', {}, { reuse: true });
-}
-
 /** Runs a runtime entry ("edition:KJV", "doc:study:12", "focus:reader-main" …). */
 export function runDynamic(id: string): void {
   const i = id.indexOf(':');
@@ -211,10 +200,7 @@ export function runDynamic(id: string): void {
       return;
     }
     case 'dossier': {
-      const d = dossierById(key, useSettings.getState().uiLang);
-      if (!d) return;
-      useRail.getState().setOpen(true);
-      goToCanon(d.canonFrom, d.canonTo);
+      if (dossierById(key, useSettings.getState().uiLang)) openDossier(key);
       return;
     }
     case 'author':

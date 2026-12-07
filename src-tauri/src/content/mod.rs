@@ -28,10 +28,12 @@ pub enum Db {
     Module(u32),
     /// Further public-domain editions (optional, `editions::EDITIONS`).
     Bibles,
+    /// Full texts of the dispute dossiers (optional, `commands::dossier`, ADR 0002).
+    Dossiers,
 }
 
 impl Db {
-    pub const ALL: [Db; 7] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Semantic, Db::Studio, Db::Bibles];
+    pub const ALL: [Db; 8] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Semantic, Db::Studio, Db::Bibles, Db::Dossiers];
 
     pub fn file_name(self) -> &'static str {
         match self {
@@ -43,6 +45,7 @@ impl Db {
             Db::Studio => "studio.szdb",
             Db::Module(_) => "module",
             Db::Bibles => "bibles.szdb",
+            Db::Dossiers => "dossiers.szdb",
         }
     }
 

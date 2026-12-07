@@ -84,8 +84,8 @@ describe('reader for screen readers', () => {
     const v2 = words.indexOf(`${word} 2`);
     expect(v2).toBeGreaterThan(1);
     expect(words[v2 + 1]).toBe('The same was in the beginning with God.');
-    // Heat and cross-reference marks come after the number, never before it.
-    expect(words.slice(2, words.indexOf('In the beginning was the Word,')).length).toBe(2);
+    // Heat, dispute-dossier (John 1:1) and cross-reference marks come after the number, never before it.
+    expect(words.slice(2, words.indexOf('In the beginning was the Word,')).length).toBe(3);
   });
 
   it('announces number and text when the keyboard moves', () => {

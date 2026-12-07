@@ -165,9 +165,21 @@ const V4: &[&str] = &[
     "CREATE TRIGGER item_uid_collection AFTER DELETE ON collection
      BEGIN DELETE FROM item_uid WHERE owner = 'collection' AND owner_id = OLD.id; END",
 ];
+/// Step 5: objection trainer (FEATURES N01): SM-2 state per card (`<dossier id>:f|r`), days since
+/// 1970-01-01 as in reading plans (`user::drill`).
+const V5: &[&str] = &["CREATE TABLE drill_card (
+       card_id       TEXT PRIMARY KEY CHECK (length(card_id) BETWEEN 3 AND 80),
+       ease          REAL NOT NULL CHECK (ease BETWEEN 1.3 AND 5.0),
+       interval_days INTEGER NOT NULL CHECK (interval_days >= 0),
+       reps          INTEGER NOT NULL CHECK (reps >= 0),
+       lapses        INTEGER NOT NULL CHECK (lapses >= 0),
+       due_day       INTEGER NOT NULL,
+       last_day      INTEGER NOT NULL,
+       last_grade    INTEGER NOT NULL CHECK (last_grade BETWEEN 0 AND 3),
+       updated_at    INTEGER NOT NULL)"];
 
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4];
+pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4, V5];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

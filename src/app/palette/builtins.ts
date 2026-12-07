@@ -38,6 +38,9 @@ const PANEL_KEYWORDS: Record<string, string> = {
   plans: 'reading plans lesepläne leseplan plany czytania bible in a year bibel in einem jahr',
   topics: 'topic paths themenpfade ścieżki tematyczne themen topics trinity trinität',
   persons: 'persons personen osoby history geschichte historia timeline zeitleiste map karte mapa socinians sozinianer',
+  dossier: 'dispute dossiers streitstellen streitfragen miejsca sporne spory trinity trinität trójca apologetics apologetik',
+  drill: 'objection trainer einwand trainer trening zarzutów drill practise üben ćwicz flashcards karteikarten apologetics',
+  rebuttal: 'rebuttal builder antwort baukasten kreator odpowiedzi response proof texts belegstellen verse list stellenliste',
 };
 
 function refLabel(ref: Ref, lang: UiLang): string {

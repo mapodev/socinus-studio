@@ -29,6 +29,9 @@ import './share/texts';
 import './slides/texts';
 import './study/texts';
 import './wordstudy/texts';
+import './dossier/texts';
+import './drill/texts';
+import './rebuttal/texts';
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -62,6 +65,9 @@ const AnswerPanel = lazyPanel(() => import('./answer/AnswerPanel').then((m) => (
 const ShortcutsPanel = lazyPanel(() => import('./shortcuts/ShortcutsPanel').then((m) => ({ default: m.ShortcutsPanel })));
 const PlansPanel = lazyPanel(() => import('./plans/PlansPanel').then((m) => ({ default: m.PlansPanel })));
 const PersonsPanel = lazyPanel(() => import('./persons/PersonsPanel').then((m) => ({ default: m.PersonsPanel })));
+const DossierPanel = lazyPanel(() => import('./dossier/DossierPanel').then((m) => ({ default: m.DossierPanel })));
+const DrillPanel = lazyPanel(() => import('./drill/DrillPanel').then((m) => ({ default: m.DrillPanel })));
+const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m) => ({ default: m.RebuttalPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -108,6 +114,9 @@ export const PANELS: PanelDef[] = [
   { id: 'plans', titleKey: 'panel.plans', component: PlansPanel, icon: 'CalendarCheck', linkable: false },
   { id: 'topics', titleKey: 'panel.topics', component: TopicsPanel, icon: 'Signpost', linkable: false },
   { id: 'persons', titleKey: 'panel.persons', component: PersonsPanel, icon: 'Users', linkable: false },
+  { id: 'dossier', titleKey: 'panel.dossier', component: DossierPanel, icon: 'Scale', linkable: false },
+  { id: 'drill', titleKey: 'panel.drill', component: DrillPanel, icon: 'GraduationCap', linkable: false },
+  { id: 'rebuttal', titleKey: 'panel.rebuttal', component: RebuttalPanel, icon: 'ScrollText', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

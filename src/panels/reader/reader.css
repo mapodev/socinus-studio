@@ -121,6 +121,13 @@
   vertical-align: 0.75em; background: var(--c-reference); opacity: 0.4; cursor: pointer;
 }
 .rd-xref:hover { opacity: 1; }
+/* Dispute dossier badge (D6): a small carmine scale after the number of a dossier's first verse. */
+.rd-dossier {
+  display: inline-flex; padding: 0; margin: 0 0.28em 0 -0.05em; border: none; background: transparent; cursor: pointer;
+  vertical-align: 0.42em; color: var(--c-reference); opacity: 0.75;
+}
+.rd-dossier svg { width: 0.72em; height: 0.72em; stroke-width: 2.4; }
+.rd-dossier:hover { opacity: 1; color: var(--c-accent); }
 .rd-page .w.linked { cursor: pointer; border-radius: 3px; }
 .rd-page .w.linked:hover { background: var(--c-accent-surface); }
 .red { color: var(--c-red-letter); }

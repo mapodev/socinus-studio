@@ -25,6 +25,7 @@ pub mod pack;
 pub mod cite;
 pub mod clipboard;
 pub mod perf;
+pub mod dossier;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -160,5 +161,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         pack::user_document_uid,
         pack::user_document_by_uid,
         perf::perf_mark,
+        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build,
+        user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
     ]
 }

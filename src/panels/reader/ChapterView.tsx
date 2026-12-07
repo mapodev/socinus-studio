@@ -5,11 +5,17 @@
  * a highlighted verse removes its newest mark) and one verse per line (L35).
  */
 import { memo, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { Scale } from 'lucide-react';
 import { decodeTokens, type VerseToken } from '../../core/tokens';
 import type { ChapterData, ReaderVerse, VerseNote } from '../../ipc/reader';
 import type { HeatVerse } from '../../ipc/context';
 import { heatLevel } from '../context/rail';
 import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { openDossier } from '../../app/workspaceApi';
+import { dossiersStartingAt } from '../dossier/terms';
+import { dossierById } from '../slides/dossiers';
+import '../dossier/texts';
 import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
 import { noteParts } from './noteText';
 import { markClass, type VerseMark } from './marks';
@@ -74,6 +80,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
 
 export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, handlers }: Props) {
   const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
     const byCanonRed = new Map<number, Range[]>();
     for (const r of data.redLetters) {
@@ -182,6 +189,8 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                 const showNumber = piece.first && b.style !== 'd';
                 const h = showNumber ? heat?.get(row.verse) : undefined;
                 const mark = marks?.get(row.verse);
+                const dossier = showNumber ? dossiersStartingAt(row.canonIds)[0] : undefined;
+                const dossierTitle = dossier ? (dossierById(dossier, uiLang)?.title ?? dossier) : '';
                 return (
                   <span
                     key={`${row.verse}-${piece.from}`}
@@ -212,6 +221,17 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                         aria-label={t('context.heat', { n: h.works })}
                         onClick={() => handlers.onHeat(row)}
                       />
+                    )}
+{dossier && (
+                      <button
+                        type="button"
+                        className="rd-dossier"
+                        title={t('dossier.badge', { t: dossierTitle })}
+                        aria-label={t('dossier.badge', { t: dossierTitle })}
+                        onClick={() => openDossier(dossier)}
+                      >
+                        <Scale aria-hidden />
+                      </button>
                     )}
                     {showNumber && ex.xrefs > 0 && (
                       <button

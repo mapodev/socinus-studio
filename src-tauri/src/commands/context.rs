@@ -13,10 +13,10 @@
 //! - The catechism has no question/answer markup (`block.role`, `qa_no` are a pipeline task);
 //!   questions and answers alternate as plain paragraphs, the question ending in "?". A citation
 //!   is attributed to the nearest preceding question paragraph of its section.
-//! - The 63 dispute dossiers ("Streitstellen", Socinus Bible ADR 0085/0100) are not part of the
-//!   content packages; their index (canon range, title, question in DE/EN/PL — the app's own
-//!   short texts, not work text) is imported into `data/dossiers.json` by
-//!   `scripts/import-dossiers.mjs`.
+//! - The 63 dispute dossiers ("Streitstellen", Socinus Bible ADR 0085/0100): their index (canon
+//!   range, title, question in DE/EN/PL — the app's own short texts, not work text) is bundled
+//!   as `data/dossiers.json` (`scripts/import-dossiers.mjs`); the full texts live in the optional
+//!   `dossiers.szdb` and are served one at a time by `commands/dossier.rs` (ADR 0002).
 //!
 //! Content protection: work text and RNT notes leave only as short, bounded pieces after
 //! `guard::check_read(ReadKind::Excerpt, n)`; no call returns more than `MAX_PAGE` excerpts.

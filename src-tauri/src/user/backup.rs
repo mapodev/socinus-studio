@@ -58,6 +58,9 @@ pub struct BackupData {
     /// the plans untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plans: Option<Vec<PlanProgress>>,
+    /// Objection trainer cards; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drill: Option<Vec<super::drill::DrillCard>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -72,6 +75,7 @@ pub struct Counts {
     pub bookmarks: usize,
     pub history: usize,
     pub plans: usize,
+    pub drill: usize,
 }
 
 impl BackupData {
@@ -85,6 +89,7 @@ impl BackupData {
             bookmarks: self.bookmarks.len(),
             history: self.history.len(),
             plans: self.plans.as_ref().map_or(0, Vec::len),
+            drill: self.drill.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -125,6 +130,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         bookmarks: model::list_bookmarks(c)?,
         history: model::list_history(c, model::HISTORY_KEEP)?,
         plans: Some(super::plans::list(c)?),
+        drill: Some(super::drill::list(c)?),
     })
 }
 
@@ -230,6 +236,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.plans.is_some() {
             tx.execute_batch("DELETE FROM plan_state; DELETE FROM plan_day;")?;
         }
+        if data.drill.is_some() {
+            tx.execute_batch("DELETE FROM drill_card;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -299,6 +308,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for p in data.plans.iter().flatten() {
         if super::plans::merge(&tx, p)? {
             n.plans += 1;
+        }
+    }
+    for card in data.drill.iter().flatten() {
+        if super::drill::merge(&tx, card)? {
+            n.drill += 1;
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();

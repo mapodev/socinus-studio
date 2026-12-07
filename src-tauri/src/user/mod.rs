@@ -8,6 +8,7 @@
 
 pub mod backup;
 pub mod doc;
+pub mod drill;
 pub mod mobile;
 pub mod model;
 pub mod pack;

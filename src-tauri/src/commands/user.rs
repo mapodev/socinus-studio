@@ -18,6 +18,7 @@ use crate::user::model::{
     self, Bookmark, Collection, CollectionItem, DocumentFilter, Folder, Highlight, HistoryEntry, Note, NoteDocument, NoteDocumentSummary, SearchHit,
     Tag,
 };
+use crate::user::drill::{self, DrillCard};
 use crate::user::plans::{self, PlanProgress};
 use crate::user::{mobile, Anchor, Result, UserError, UserStore};
 use crate::AppState;
@@ -773,6 +774,29 @@ pub fn user_plan_remove(app: AppHandle, store: State<'_, UserStore>, plan_id: St
     store.with(|c| plans::remove(c, &plan_id))?;
     changed(&app, "plans");
     Ok(())
+}
+
+// ---- objection trainer (N01) -----------------------------------------------------------------
+
+#[tauri::command]
+pub fn user_drill_cards(store: State<'_, UserStore>) -> Result<Vec<DrillCard>> {
+    store.with(|c| drill::list(c))
+}
+
+/// Stores a card state computed by the trainer (SM-2 in `src/panels/drill/sm2.ts`).
+#[tauri::command]
+pub fn user_drill_save(app: AppHandle, store: State<'_, UserStore>, card: DrillCard) -> Result<DrillCard> {
+    let saved = store.with(|c| drill::save(c, &card))?;
+    changed(&app, "drill");
+    Ok(saved)
+}
+
+/// Forgets the cards of one dossier, or all cards.
+#[tauri::command]
+pub fn user_drill_reset(app: AppHandle, store: State<'_, UserStore>, dossier: Option<String>) -> Result<usize> {
+    let n = store.with(|c| drill::reset(c, dossier.as_deref()))?;
+    changed(&app, "drill");
+    Ok(n)
 }
 
 #[cfg(test)]
