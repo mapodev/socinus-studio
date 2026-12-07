@@ -8,3 +8,4 @@ src-tauri/src/keys/material.generated.rs
 graphify-out/
 .omc/
 .claude/
+dist-release/

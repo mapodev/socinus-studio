@@ -1,25 +1,27 @@
-# Lizenzen von Sozzini Studio
+# Licensing of Sozzini Studio
 
-> **Stand: Entwurf zur Freigabe.** Das Repository bleibt privat, bis der Rechteinhaber die Veröffentlichung freigibt.
+[Deutsch](LICENSING.de.md)
 
-Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
+> **Status: draft pending release.** The repository stays private until the rights holder approves publication.
 
-| Teil | Was | Lizenz |
+Sozzini Studio consists of three parts with different rights:
+
+| Part | What | License |
 |---|---|---|
-| **Programmcode** | alles in diesem Repository, sofern nicht anders vermerkt (`src/`, `src-tauri/`, `scripts/`, `docs/`) | **GNU Affero General Public License v3.0 oder später** (`LICENSE`), © mapodev |
-| **Inhalte** | Übersetzungen der Werke von Fausto Sozzini und anderer sozinianischer Autoren, das Rakower NT 1630 samt Anmerkungen, Wortzuordnungen, Lexikon-Übersetzungen, alle Inhaltsdatenbanken und Inhaltspakete (`*.szdb`) | **Alle Rechte vorbehalten** (`CONTENT-LICENSE.md`). Nicht Teil der Open-Source-Lizenz. |
-| **Name und Zeichen** | „Sozzini Studio“, „Socinus Bible“, Logos und App-Symbole | vorbehalten (`TRADEMARKS.md`) |
+| **Program code** | everything in this repository unless stated otherwise (`src/`, `src-tauri/`, `scripts/`, `docs/`) | **GNU Affero General Public License v3.0 or later** ([`LICENSE`](LICENSE)), © mapodev |
+| **Content** | the translations of the works of Fausto Sozzini and other Socinian authors, the Racovian New Testament (1630) with its notes, word alignments, lexicon translations, all content databases and content packages (`*.szdb`) | **All rights reserved** ([`CONTENT-LICENSE.md`](CONTENT-LICENSE.md)). Not covered by the open-source license. |
+| **Names and marks** | “Sozzini Studio”, “Socinus Bible”, logos and app icons | reserved ([`TRADEMARKS.md`](TRADEMARKS.md)) |
 
-## Warum AGPL
+## Why the AGPL
 
-- Der Code ist **Open Source** (OSI-anerkannt): Jeder darf ihn lesen, prüfen, verändern und weitergeben.
-- Wer ihn verändert weitergibt **oder als Dienst im Netz betreibt**, muss seine Änderungen unter derselben Lizenz offenlegen. Niemand kann daraus ein geschlossenes Konkurrenzprodukt machen.
-- Der Rechteinhaber behält das **Urheberrecht** am Code und kann ihn zusätzlich unter anderen Bedingungen lizenzieren (Doppellizenz, z. B. für Store-Fassungen). Dafür unterschreiben Beitragende die Beitragsvereinbarung (`CLA.md`).
+- The code is **open source** (OSI-approved): anyone may read, audit, modify and share it.
+- Whoever distributes a modified version **or runs it as a network service** must publish their changes under the same license. Nobody can turn it into a closed competing product.
+- The rights holder keeps the **copyright** and may additionally license the code under other terms (dual licensing, e.g. for app-store builds). Contributors therefore agree to the [Contributor License Agreement](CLA.md).
 
-## Gemeinfreie und fremde Bestandteile
+## Public-domain and third-party parts
 
-- Bibeltexte Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuaginta (Brenton): gemeinfrei; Angaben in den Inhaltspaketen (`version.license_text`).
-- Strong-Lexikon, Morphologie, Grundtext: STEPBible (CC BY 4.0), OpenScriptures; Namensnennung in der Programminfo.
-- Schriften Inter und Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
-- `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.
-- Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen; Liste erzeugt `scripts/licenses.mjs` vor jeder Veröffentlichung.
+- Bible texts Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint (Brenton): public domain; details inside the content packages (`version.license_text`).
+- Strong's lexicon, morphology, original-language text: STEPBible (CC BY 4.0), OpenScriptures; attribution in the About dialog.
+- Fonts Inter and Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
+- `src/core/bibleref/` and `src/theme/colors.ts`: taken from the Socinus Bible project of the same rights holder.
+- Dependencies (npm, Cargo): their own licenses.
