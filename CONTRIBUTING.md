@@ -24,5 +24,10 @@ Without a content package the app starts but shows no texts. Content packages ar
 - Run `npx tsc -p tsconfig.json --noEmit`, `npx vitest run` and `cargo test --lib` (in `src-tauri/`) before submitting.
 - Keep the app simple: every feature should be usable without reading a manual.
 
+## Branching model
+- `develop` is the default branch and always builds. Maintainer work lands there directly (one squashed commit per feature).
+- `main` only contains released versions. A release is a single pull request `develop → main`, approved by the maintainer and tagged `vX.Y.Z`.
+- External contributors: fork, branch from `develop`, open a pull request against `develop`. Keep pull requests small and focused.
+
 ## Reporting bugs and ideas
 Use the issue templates. For security issues see [SECURITY.md](SECURITY.md).
