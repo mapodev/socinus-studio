@@ -252,3 +252,30 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 2. **Windows-Bau:** Windows-VM (Parallels/UTM) anschaffen oder Querbau vom Mac?
 3. **Bildschirmaufnahme sperren** für das Werke-Panel (macOS/Windows können das, Nebenwirkung: auch erlaubte Screenshots schwarz)? Voreinstellung: nein (wie mobil).
 4. **Wortmarke auf Teilen-Karten:** „Sozzini Studio“ (Voreinstellung) oder „Socinus Bible“ (eine Marke für beide)?
+
+---
+
+## 8. Open Source und mitgelieferte Inhalte (Entscheidung Marcin 2026-12-07)
+
+- **Code** wird Open Source (AGPL-3.0-or-later, © mapodev, Beitragsvereinbarung `CLA.md`, Namen vorbehalten `TRADEMARKS.md`) — Veröffentlichung erst nach ausdrücklichem „Go“. Bis dahin bleibt `mapodev/socinus-studio` privat.
+- **Inhalte** (Übersetzungen, RNT, Zuordnungen, Indizes) werden **mit dem Programm ausgeliefert**, damit sie sich verbreiten, aber **nur verschlüsselt** (`*.szdb`). Sie stehen unter `CONTENT-LICENSE.md` (alle Rechte vorbehalten) und sind nicht Teil der Open-Source-Lizenz.
+- **Schlüsselmaterial und Klartext-DBs nie im Repo** (`.gitignore`, Prüfung vor jedem Commit über `scripts/check-repo.mjs`). Wer den öffentlichen Code selbst baut, bekommt ein Programm ohne Inhalte; Inhalte gibt es nur in den signierten Fassungen von mapodev.
+- Das Verfahren selbst ist öffentlich (Kerckhoffs): Die Sicherheit hängt am Material im signierten Binary und an den Schutzschichten §4.3, nicht am Geheimhalten des Codes.
+
+## 9. Befunde der Planprüfung (Kritiker, 2026-12-07) und Folgen
+
+| Befund | Folge |
+|---|---|
+| LLVM faltet konstante XOR-Ketten zu einem zusammenhängenden Geheimwert | **umgesetzt:** Material wird nur über `black_box` gelesen; Prüfskript sucht `y`/`K_f` im Binary (P4) |
+| Anzeige-Befehle ungebremst (Skript über `invoke` oder Bedienungshilfen zieht alle Abschnitte) | **Lesebremse in Rust** je Minute oberhalb menschlichen Lesetempos für geschützte Werke; Abschnitte nur über sitzungsgebundene Kennungen; nur sichtbare Absätze im DOM; Tauri-Capabilities: IPC nur für das Hauptfenster/den lokalen Ursprung; Start prüft Debug-Umgebungsvariablen (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, `--remote-debugging`) |
+| Werkzitate in Notizen/Predigten als Klartext in `user.db` umgehen die Mengenbremse | Werkzitate nur als **Verweis** (Werk, Block, Zeichenbereich) speichern und beim Anzeigen/Exportieren über die Ausgaberegel auflösen |
+| Mengenbremse lässt sich zurücksetzen | Zähler per HMAC gesichert, Ablage zusätzlich im Schlüsselbund/Anmeldeverwaltung, monotone Uhr |
+| Ausgaberegel erst in P4 | **`guard`-Schnittstelle als einziger Exportweg ab P1**, vor PDF/Folien/Karten |
+| Stellen-Index (`ref`) nur DE und EN; keine Abschnittsentsprechung zwischen Sprachen | „Werke zur Stelle“ 1.0.0 für DE/EN; übrige Sprachen und **zweisprachig parallel** ab 1.1 nach neuer Pipeline-Tabelle `block_align` (Aufgabe in socinus-bible) |
+| Katechismusfragen nicht ausgezeichnet | Pipeline-Aufgabe: Fragen/Antworten im TeX auszeichnen (`block.role`, `qa_no`); bis dahin Katechismus über den Stellen-Index wie andere Werke |
+| Übersetzungen je Ausgabe liegen schon vor (`strong.stats_json`, `library.strong_rendering`) | Wortstudium nutzt sie direkt; Zuordnungsstufe (sicher/Kandidat) anzeigen und filterbar |
+| Morphologie nur als Code-String | `studio-pack` zerlegt Codes (Wortart, Tempus, Genus verbi, Modus, Kasus, Numerus, Genus, Person, Stamm) in `studio.szdb` |
+| Kein Inhalts-Update ohne Programm-Update (Material im Binary) | Programm und Inhalte werden gemeinsam über den signierten Tauri-Updater ausgeliefert; Inhaltsdateien als getrennte, verschlüsselte Downloads je Release (kleinere Updates) |
+| SQLCipher + vendored OpenSSL braucht unter Windows Perl + MSVC | Windows-Bau in VM (Plan §7 Nr. 2); Alternative SQLite3 Multiple Ciphers (kein OpenSSL) als Rückfall, falls der Windows-Spike scheitert |
+| Typst: API bricht zwischen Versionen, Injektion | Version fest; eigene `World` ohne Netz/Dateien; Inhalte nur als Daten (`sys.inputs`/JSON), nie als Markup |
+| 1.0.0 überladen | Reihenfolge strikt nach Kern (Leser, Wortstudium, Stellenführer, Suche, Bibliothek, Notizen), danach PDF/Folien/Karten; Rest wandert ehrlich in 1.1 |
