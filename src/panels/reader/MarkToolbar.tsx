@@ -11,7 +11,8 @@ import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { errorText, useUserData } from '../../app/userData';
 import { newSlideDeck } from '../../app/actions';
-import { copyWithCitation, formatCitedText } from '../../app/copy';
+import { copyWithCitation, formatCitedText, type CitationStyle } from '../../app/copy';
+import type { UiLang } from '../../app/i18n';
 import { openShare } from '../share/openShare';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
 import './markTexts';
@@ -38,6 +39,31 @@ interface Props {
 }
 
 const LAST_COLOR_KEY = 'sozzini.markColor';
+
+/**
+ * Copies selected verses with their reference: `after` (“text” (Joh 3,16 (LUT1912))) for the
+ * toolbar and Edit › Copy with Citation, `before` (reference first) for Edit › Copy as Footnote.
+ * Protected text (RNT 1630) is granted by the export guard first.
+ */
+export async function copySelectedVerses(o: {
+  verses: readonly SelectedVerse[];
+  book: number;
+  chapter: number;
+  version: string;
+  protectedEdition: boolean;
+  ref: string;
+  lang: UiLang;
+  style?: CitationStyle;
+}): Promise<void> {
+  const citation = `${o.ref} (${o.version})`;
+  if (o.protectedEdition) {
+    // Granted by the export guard (one chapter frame), then formatted like free text.
+    const shared = await api.shareProtected({ kind: 'rnt', book: o.book, chapter: o.chapter, verses: o.verses.map((v) => v.verse) });
+    await navigator.clipboard.writeText(formatCitedText({ text: shared.verses.map((v) => v.text).join(' '), citation, lang: o.lang, style: o.style }));
+  } else {
+    await copyWithCitation({ text: o.verses.map((v) => v.text).join(' '), citation, lang: o.lang, style: o.style });
+  }
+}
 
 export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage }: Props) {
   const t = useT();
@@ -74,14 +100,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
 
   const copy = () =>
     run(async () => {
-      const citation = `${ref} (${version})`;
-      if (protectedEdition) {
-        // Granted by the export guard (one chapter frame), then formatted like free text.
-        const shared = await api.shareProtected({ kind: 'rnt', book, chapter, verses: verses.map((v) => v.verse) });
-        await navigator.clipboard.writeText(formatCitedText({ text: shared.verses.map((v) => v.text).join(' '), citation, lang: uiLang }));
-      } else {
-        await copyWithCitation({ text: verses.map((v) => v.text).join(' '), citation, lang: uiLang });
-      }
+      await copySelectedVerses({ verses, book, chapter, version, protectedEdition, ref, lang: uiLang });
       return t('mark.copied');
     });
 

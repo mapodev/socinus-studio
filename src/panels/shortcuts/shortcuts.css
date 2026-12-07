@@ -1,0 +1,19 @@
+/* Keyboard shortcuts overview (panel and Settings › Shortcuts). */
+.sc-panel { height: 100%; overflow-y: auto; padding: 22px 28px 40px; color: var(--c-text); }
+.sc-head { max-width: 980px; margin: 0 auto 18px; }
+.sc-head h2 { margin: 0 0 4px; font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.sc-head p { margin: 0 0 14px; color: var(--c-text-secondary); font-size: 14px; }
+.sc-head input {
+  width: min(420px, 100%); padding: 8px 12px; border-radius: var(--radius); border: none;
+  background: var(--c-surface); color: var(--c-text); font: 14px var(--font-text);
+}
+.sc-groups { max-width: 980px; margin: 0 auto; columns: 2 380px; column-gap: 40px; }
+.sc-group { break-inside: avoid; margin: 0 0 22px; }
+.sc-group h3 { margin: 0 0 4px; font: 600 12px/1.4 var(--font-small); text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-text-secondary); }
+.sc-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; padding: 7px 0; border-bottom: 1px solid var(--c-separator); font-size: 14px; }
+.sc-row kbd {
+  flex: none; font: 12px/1 var(--font-small); padding: 4px 7px; border-radius: 5px;
+  background: var(--c-surface); color: var(--c-text-secondary); letter-spacing: 0.02em;
+}
+.sc-none { color: var(--c-text-secondary); text-align: center; }
+.set-scroll .sc-groups { columns: 1; }

@@ -26,6 +26,7 @@ import { SermonPanel } from './sermon/SermonPanel';
 import { EntityPanel } from './entity/EntityPanel';
 import { ExplorePanel } from './explore/ExplorePanel';
 import { AnswerPanel } from './answer/AnswerPanel';
+import { ShortcutsPanel } from './shortcuts/ShortcutsPanel';
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -68,6 +69,7 @@ export const PANELS: PanelDef[] = [
   { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
   { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
   { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },
+  { id: 'shortcuts', titleKey: 'panel.shortcuts', component: ShortcutsPanel, icon: 'Keyboard', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

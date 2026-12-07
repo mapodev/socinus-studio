@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { detectPlatform } from './platform';
+import { detectPlatform, platformOverride } from './platform';
+
+describe('platformOverride', () => {
+  it('reads ?platform= from the page address', () => {
+    expect(platformOverride('?platform=windows')).toBe('windows');
+    expect(platformOverride('?a=1&platform=linux')).toBe('linux');
+    expect(platformOverride('?platform=macos')).toBe('macos');
+  });
+  it('ignores missing or unknown values', () => {
+    expect(platformOverride('')).toBeNull();
+    expect(platformOverride('?platform=amiga')).toBeNull();
+  });
+});
 
 describe('detectPlatform', () => {
   it('recognises WKWebView on macOS', () => {

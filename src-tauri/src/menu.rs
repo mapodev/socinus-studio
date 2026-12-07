@@ -1,220 +1,453 @@
-//! Native menu (App/File/Edit/View/Window/Help). Custom items only emit their id as the `menu`
-//! event to the main window; the frontend maps ids to actions (`src/app/actions.ts`). Standard
-//! items (copy, paste, minimize, …) are the platform's own. Labels follow the UI language: the
-//! frontend calls `menu_set_lang` at start and whenever the language changes.
+//! Native macOS menu bar, built from the shared menu model.
+//!
+//! The model lives in `src/app/menu/model.ts` and is exported to `src-tauri/menu.json`
+//! (`npm run menu:json`; a vitest check fails when the file is stale). It carries every label in
+//! DE/EN/PL and the macOS accelerators. The frontend sends the live state with `menu_update`:
+//! UI language, hidden/disabled/checked entries and the runtime entries of dynamic submenus
+//! (editions, recent documents, layouts …); Rust resolves model + state ([`resolve`]) and builds
+//! the menu ([`build`]). Custom items emit their id as the `menu` event to the main window, where
+//! it is mapped to an action. Windows and Linux have no native menu: their undecorated windows
+//! show the in-app menu bar of the same model.
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Runtime};
 
-/// Custom items: (id, accelerator). The id is also the action id in the frontend.
-pub const ITEMS: &[(&str, Option<&str>)] = &[
-    ("settings", Some("CmdOrCtrl+,")),
-    ("about", None),
-    ("new-note", Some("CmdOrCtrl+N")),
-    ("new-deck", Some("CmdOrCtrl+Shift+N")),
-    ("share", None),
-    ("close-panel", Some("CmdOrCtrl+W")),
-    ("palette", Some("CmdOrCtrl+K")),
-    ("search", Some("CmdOrCtrl+F")),
-    ("context-rail", Some("CmdOrCtrl+\\")),
-    ("home", Some("CmdOrCtrl+Shift+H")),
-    ("layout-study", Some("CmdOrCtrl+1")),
-    ("layout-parallel", Some("CmdOrCtrl+2")),
-    ("layout-reset", None),
-    ("close-all", Some("CmdOrCtrl+Shift+W")),
-    ("zoom-in", Some("CmdOrCtrl+=")),
-    ("zoom-out", Some("CmdOrCtrl+-")),
-    ("zoom-reset", Some("CmdOrCtrl+0")),
-    ("font-bigger", Some("CmdOrCtrl+Alt+=")),
-    ("font-smaller", Some("CmdOrCtrl+Alt+-")),
-    ("font-reset", Some("CmdOrCtrl+Alt+0")),
-    ("theme-next", Some("CmdOrCtrl+Shift+L")),
-    ("shortcuts", Some("CmdOrCtrl+/")),
-    ("hints", None),
-];
+/// The model as exported by `nativeMenuJson()` in `model.ts`.
+#[derive(Debug, Deserialize)]
+pub struct Model {
+    pub menus: Vec<JMenu>,
+}
 
-/// Menu label for an id or a submenu key in `lang` (de, en, pl; English otherwise).
-pub fn label(lang: &str, key: &str) -> &'static str {
-    let (de, en, pl) = match key {
-        "m.file" => ("Ablage", "File", "Plik"),
-        "m.edit" => ("Bearbeiten", "Edit", "Edycja"),
-        "m.view" => ("Darstellung", "View", "Widok"),
-        "m.window" => ("Fenster", "Window", "Okno"),
-        "m.help" => ("Hilfe", "Help", "Pomoc"),
-        "settings" => ("Einstellungen …", "Settings…", "Ustawienia…"),
-        "about" => ("Über Sozzini Studio", "About Socinus Studio", "O Socinus Studio"),
-        "new-note" => ("Neue Notiz", "New Note", "Nowa notatka"),
-        "new-deck" => ("Neue Präsentation", "New Slide Deck", "Nowa prezentacja"),
-        "share" => ("Stelle teilen …", "Share Passage…", "Udostępnij fragment…"),
-        "close-panel" => ("Panel schließen", "Close Panel", "Zamknij panel"),
-        "palette" => ("Befehlsfeld …", "Command Box…", "Pole poleceń…"),
-        "search" => ("Suchen", "Search", "Szukaj"),
-        "context-rail" => ("Kontextleiste", "Context Rail", "Panel kontekstu"),
-        "home" => ("Startseite", "Home", "Strona startowa"),
-        "layout-study" => ("Layout: Studium", "Layout: Study", "Układ: Studium"),
-        "layout-parallel" => ("Layout: Parallel", "Layout: Parallel", "Układ: Równolegle"),
-        "layout-reset" => ("Layout zurücksetzen", "Reset Layout", "Resetuj układ"),
-        "close-all" => ("Alle Panels schließen", "Close All Panels", "Zamknij wszystkie panele"),
-        "zoom-in" => ("Oberfläche vergrößern", "Zoom In", "Powiększ interfejs"),
-        "zoom-out" => ("Oberfläche verkleinern", "Zoom Out", "Pomniejsz interfejs"),
-        "zoom-reset" => ("Tatsächliche Größe", "Actual Zoom", "Rzeczywisty rozmiar"),
-        "font-bigger" => ("Schrift größer", "Bigger Text", "Większy tekst"),
-        "font-smaller" => ("Schrift kleiner", "Smaller Text", "Mniejszy tekst"),
-        "font-reset" => ("Normale Schriftgröße", "Actual Size", "Normalny rozmiar"),
-        "theme-next" => ("Darstellung wechseln", "Switch Appearance", "Zmień wygląd"),
-        "shortcuts" => ("Tastenkürzel", "Keyboard Shortcuts", "Skróty klawiszowe"),
-        "hints" => ("Erste Schritte zeigen", "Show First Steps", "Pokaż pierwsze kroki"),
-        _ => ("?", "?", "?"),
+#[derive(Debug, Deserialize)]
+pub struct JMenu {
+    pub id: String,
+    pub label: [String; 3],
+    pub items: Vec<JNode>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum JNode {
+    Item {
+        id: String,
+        label: [String; 3],
+        accel: Option<String>,
+        #[serde(default)]
+        check: bool,
+        #[serde(default)]
+        requires: bool,
+    },
+    Role {
+        id: String,
+        label: [String; 3],
+        role: String,
+        accel: Option<String>,
+    },
+    Submenu {
+        id: String,
+        label: [String; 3],
+        items: Vec<JNode>,
+    },
+    Dynamic {
+        id: String,
+        /// Shown (disabled) when the source has no entries.
+        label: [String; 3],
+    },
+    Sep,
+}
+
+/// Live state from the frontend (`NativeMenuState` in `src/app/menu/state.ts`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuState {
+    pub lang: String,
+    #[serde(default)]
+    pub hidden: Vec<String>,
+    #[serde(default)]
+    pub disabled: Vec<String>,
+    #[serde(default)]
+    pub checked: Vec<String>,
+    #[serde(default)]
+    pub dynamic: HashMap<String, Vec<DynEntry>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DynEntry {
+    pub id: String,
+    pub label: String,
+    pub checked: Option<bool>,
+    pub items: Option<Vec<DynEntry>>,
+}
+
+/// A resolved entry, ready to become a Tauri menu item.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RNode {
+    Item { id: String, label: String, accel: Option<String>, enabled: bool, checked: Option<bool> },
+    Role { role: String, label: String },
+    Submenu { id: String, label: String, enabled: bool, items: Vec<RNode> },
+    Sep,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RMenu {
+    pub id: String,
+    pub label: String,
+    pub items: Vec<RNode>,
+}
+
+pub fn model() -> &'static Model {
+    static MODEL: OnceLock<Model> = OnceLock::new();
+    MODEL.get_or_init(|| serde_json::from_str(include_str!("../menu.json")).expect("menu.json is valid"))
+}
+
+impl MenuState {
+    /// State before the frontend has spoken: entries of optional features hidden, nothing checked.
+    pub fn initial(lang: &str) -> Self {
+        fn requires(nodes: &[JNode], out: &mut Vec<String>) {
+            for n in nodes {
+                match n {
+                    JNode::Item { id, requires: true, .. } => out.push(id.clone()),
+                    JNode::Submenu { items, .. } => requires(items, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut hidden = Vec::new();
+        for m in &model().menus {
+            requires(&m.items, &mut hidden);
+        }
+        MenuState { lang: lang.to_string(), hidden, ..Default::default() }
+    }
+}
+
+fn text(label: &[String; 3], lang: &str) -> String {
+    let i = match lang {
+        "de" => 0,
+        "pl" => 2,
+        _ => 1,
     };
-    match lang {
-        "de" => de,
-        "pl" => pl,
-        _ => en,
+    label[i].replacen('&', "", 1)
+}
+
+fn tidy(nodes: Vec<RNode>) -> Vec<RNode> {
+    let mut out: Vec<RNode> = Vec::with_capacity(nodes.len());
+    for n in nodes {
+        if n == RNode::Sep && matches!(out.last(), None | Some(RNode::Sep)) {
+            continue;
+        }
+        out.push(n);
     }
-}
-
-fn item<R: Runtime>(app: &AppHandle<R>, lang: &str, id: &str) -> tauri::Result<MenuItem<R>> {
-    let accel = ITEMS.iter().find(|(i, _)| *i == id).and_then(|(_, a)| *a);
-    MenuItem::with_id(app, id, label(lang, id), true, accel)
-}
-
-/// Builds the whole menu bar in `lang`.
-pub fn build<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<Menu<R>> {
-    let sep = || PredefinedMenuItem::separator(app);
-    let it = |id: &str| item(app, lang, id);
-
-    #[cfg(target_os = "macos")]
-    let app_menu = Submenu::with_items(
-        app,
-        "Socinus Studio",
-        true,
-        &[
-            &it("about")?,
-            &sep()?,
-            &it("settings")?,
-            &sep()?,
-            &PredefinedMenuItem::services(app, None)?,
-            &sep()?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
-            &sep()?,
-            &PredefinedMenuItem::quit(app, None)?,
-        ],
-    )?;
-
-    let file = Submenu::with_items(
-        app,
-        label(lang, "m.file"),
-        true,
-        &[&it("new-note")?, &it("new-deck")?, &sep()?, &it("share")?, &sep()?, &it("close-panel")?, &it("close-all")?],
-    )?;
-    #[cfg(not(target_os = "macos"))]
-    {
-        file.append(&sep()?)?;
-        file.append(&it("settings")?)?;
-        file.append(&PredefinedMenuItem::quit(app, None)?)?;
+    while out.last() == Some(&RNode::Sep) {
+        out.pop();
     }
-
-    let edit = Submenu::with_items(
-        app,
-        label(lang, "m.edit"),
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
-            &sep()?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
-            &sep()?,
-            &it("search")?,
-        ],
-    )?;
-
-    let view = Submenu::with_items(
-        app,
-        label(lang, "m.view"),
-        true,
-        &[
-            &it("palette")?,
-            &it("home")?,
-            &it("context-rail")?,
-            &sep()?,
-            &it("layout-study")?,
-            &it("layout-parallel")?,
-            &it("layout-reset")?,
-            &sep()?,
-            &it("zoom-in")?,
-            &it("zoom-out")?,
-            &it("zoom-reset")?,
-            &sep()?,
-            &it("font-bigger")?,
-            &it("font-smaller")?,
-            &it("font-reset")?,
-            &it("theme-next")?,
-            &sep()?,
-            &PredefinedMenuItem::fullscreen(app, None)?,
-        ],
-    )?;
-
-    let window = Submenu::with_items(
-        app,
-        label(lang, "m.window"),
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
-        ],
-    )?;
-
-    let help = Submenu::with_items(app, label(lang, "m.help"), true, &[&it("shortcuts")?, &it("hints")?])?;
-    #[cfg(not(target_os = "macos"))]
-    help.append(&it("about")?)?;
-
-    #[cfg(target_os = "macos")]
-    return Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help]);
-    #[cfg(not(target_os = "macos"))]
-    Menu::with_items(app, &[&file, &edit, &view, &window, &help])
+    out
 }
 
-/// Forwards a custom menu item to the main window as `menu` event (payload: the item id).
+fn dyn_nodes(entries: &[DynEntry]) -> Vec<RNode> {
+    entries
+        .iter()
+        .map(|e| match &e.items {
+            Some(items) => RNode::Submenu { id: e.id.clone(), label: e.label.clone(), enabled: !items.is_empty(), items: dyn_nodes(items) },
+            None => RNode::Item { id: e.id.clone(), label: e.label.clone(), accel: None, enabled: true, checked: e.checked },
+        })
+        .collect()
+}
+
+struct Sets<'a> {
+    hidden: HashSet<&'a str>,
+    disabled: HashSet<&'a str>,
+    checked: HashSet<&'a str>,
+}
+
+fn resolve_nodes(nodes: &[JNode], state: &MenuState, sets: &Sets) -> Vec<RNode> {
+    let lang = state.lang.as_str();
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            JNode::Sep => out.push(RNode::Sep),
+            JNode::Item { id, label, accel, check, .. } => {
+                if sets.hidden.contains(id.as_str()) {
+                    continue;
+                }
+                out.push(RNode::Item {
+                    id: id.clone(),
+                    label: text(label, lang),
+                    accel: accel.clone(),
+                    enabled: !sets.disabled.contains(id.as_str()),
+                    checked: check.then(|| sets.checked.contains(id.as_str())),
+                });
+            }
+            JNode::Role { label, role, .. } => out.push(RNode::Role { role: role.clone(), label: text(label, lang) }),
+            JNode::Submenu { id, label, items } => {
+                let items = tidy(resolve_nodes(items, state, sets));
+                if !items.is_empty() {
+                    out.push(RNode::Submenu { id: id.clone(), label: text(label, lang), enabled: !sets.disabled.contains(id.as_str()), items });
+                }
+            }
+            JNode::Dynamic { id, label } => match state.dynamic.get(id) {
+                Some(entries) if !entries.is_empty() => out.extend(dyn_nodes(entries)),
+                _ => out.push(RNode::Item { id: id.clone(), label: text(label, lang), accel: None, enabled: false, checked: None }),
+            },
+        }
+    }
+    out
+}
+
+/// The menu bar for a state: labels in its language, hidden entries dropped, separators tidied.
+pub fn resolve(model: &Model, state: &MenuState) -> Vec<RMenu> {
+    fn set(v: &[String]) -> HashSet<&str> {
+        v.iter().map(String::as_str).collect()
+    }
+    let sets = Sets { hidden: set(&state.hidden), disabled: set(&state.disabled), checked: set(&state.checked) };
+    model
+        .menus
+        .iter()
+        .map(|m| RMenu { id: m.id.clone(), label: text(&m.label, &state.lang), items: tidy(resolve_nodes(&m.items, state, &sets)) })
+        .filter(|m| !m.items.is_empty())
+        .collect()
+}
+
+fn predefined<R: Runtime>(app: &AppHandle<R>, role: &str, label: &str) -> tauri::Result<Option<PredefinedMenuItem<R>>> {
+    let l = Some(label);
+    Ok(Some(match role {
+        "undo" => PredefinedMenuItem::undo(app, l)?,
+        "redo" => PredefinedMenuItem::redo(app, l)?,
+        "cut" => PredefinedMenuItem::cut(app, l)?,
+        "copy" => PredefinedMenuItem::copy(app, l)?,
+        "paste" => PredefinedMenuItem::paste(app, l)?,
+        "selectAll" => PredefinedMenuItem::select_all(app, l)?,
+        "services" => PredefinedMenuItem::services(app, l)?,
+        "hide" => PredefinedMenuItem::hide(app, l)?,
+        "hideOthers" => PredefinedMenuItem::hide_others(app, l)?,
+        "showAll" => PredefinedMenuItem::show_all(app, l)?,
+        "quit" => PredefinedMenuItem::quit(app, l)?,
+        "minimize" => PredefinedMenuItem::minimize(app, l)?,
+        "zoom" => PredefinedMenuItem::maximize(app, l)?,
+        "fullscreen" => PredefinedMenuItem::fullscreen(app, l)?,
+        "bringAllToFront" => PredefinedMenuItem::bring_all_to_front(app, l)?,
+        _ => return Ok(None),
+    }))
+}
+
+fn fill<R: Runtime>(app: &AppHandle<R>, parent: &Submenu<R>, nodes: &[RNode]) -> tauri::Result<()> {
+    for n in nodes {
+        match n {
+            RNode::Sep => parent.append(&PredefinedMenuItem::separator(app)?)?,
+            RNode::Item { id, label, accel, enabled, checked: Some(c) } => {
+                parent.append(&CheckMenuItem::with_id(app, id.as_str(), label, *enabled, *c, accel.as_deref())?)?
+            }
+            RNode::Item { id, label, accel, enabled, checked: None } => parent.append(&MenuItem::with_id(app, id.as_str(), label, *enabled, accel.as_deref())?)?,
+            RNode::Role { role, label } => {
+                if let Some(item) = predefined(app, role, label)? {
+                    parent.append(&item)?;
+                }
+            }
+            RNode::Submenu { id, label, enabled, items } => {
+                let sub = Submenu::with_id(app, id.as_str(), label, *enabled)?;
+                fill(app, &sub, items)?;
+                parent.append(&sub)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Builds the menu bar for a state.
+pub fn build<R: Runtime>(app: &AppHandle<R>, state: &MenuState) -> tauri::Result<Menu<R>> {
+    let menu = Menu::new(app)?;
+    for m in resolve(model(), state) {
+        let sub = Submenu::with_id(app, format!("menu-{}", m.id), &m.label, true)?;
+        fill(app, &sub, &m.items)?;
+        menu.append(&sub)?;
+        #[cfg(target_os = "macos")]
+        match m.id.as_str() {
+            "window" => sub.set_as_windows_menu_for_nsapp()?,
+            "help" => sub.set_as_help_menu_for_nsapp()?,
+            _ => {}
+        }
+    }
+    Ok(menu)
+}
+
+/// Forwards a menu item to the main window as `menu` event (payload: the item id).
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    if ITEMS.iter().any(|(i, _)| *i == id) {
-        let _ = app.emit_to("main", "menu", id.to_string());
+    let _ = app.emit_to("main", "menu", id.to_string());
+}
+
+/// Rebuilds the native menu for the frontend's state (no-op without a native menu bar).
+#[tauri::command]
+pub fn menu_update(app: AppHandle, state: MenuState) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let menu = build(&app, &state).map_err(|e| e.to_string())?;
+    app.set_menu(menu).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The fixed links of the Help menu; the frontend can only name one of them.
+pub fn link_url(link: &str) -> Option<&'static str> {
+    match link {
+        "website-de" => Some("https://sozinianismus.de/"),
+        "website-en" => Some("https://socinianism.com/"),
+        "website-pl" => Some("https://socynianizm.pl/"),
+        "report" => Some("https://github.com/mapodev/socinus-studio/issues/new"),
+        _ => None,
     }
 }
 
-/// Rebuilds the menu in the UI language.
+/// Opens one of the fixed links in the system browser.
 #[tauri::command]
-pub fn menu_set_lang(app: AppHandle, lang: String) -> Result<(), String> {
-    let menu = build(&app, &lang).map_err(|e| e.to_string())?;
-    app.set_menu(menu).map(|_| ()).map_err(|e| e.to_string())
+pub fn menu_open_link(app: AppHandle, link: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = link_url(&link).ok_or_else(|| format!("unknown link {link}"))?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_item_has_labels_in_all_languages() {
-        for (id, _) in ITEMS {
-            for lang in ["de", "en", "pl"] {
-                assert_ne!(label(lang, id), "?", "{id} {lang}");
+    fn walk<'a>(nodes: &'a [JNode], out: &mut Vec<&'a JNode>) {
+        for n in nodes {
+            out.push(n);
+            if let JNode::Submenu { items, .. } = n {
+                walk(items, out);
             }
         }
-        for key in ["m.file", "m.edit", "m.view", "m.window", "m.help"] {
-            assert_ne!(label("pl", key), "?");
+    }
+
+    fn all() -> Vec<&'static JNode> {
+        let mut out = Vec::new();
+        for m in &model().menus {
+            walk(&m.items, &mut out);
+        }
+        out
+    }
+
+    fn rwalk<'a>(nodes: &'a [RNode], out: &mut Vec<&'a RNode>) {
+        for n in nodes {
+            out.push(n);
+            if let RNode::Submenu { items, .. } = n {
+                rwalk(items, out);
+            }
+        }
+    }
+
+    #[test]
+    fn model_parses_with_the_expected_menus() {
+        let ids: Vec<&str> = model().menus.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["app", "file", "edit", "view", "go", "bible", "study", "tools", "library", "window", "help"]);
+        assert!(all().len() > 120, "a rich menu: {}", all().len());
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        let mut seen = HashSet::new();
+        for n in all() {
+            let id = match n {
+                JNode::Item { id, .. } | JNode::Role { id, .. } | JNode::Submenu { id, .. } | JNode::Dynamic { id, .. } => id,
+                JNode::Sep => continue,
+            };
+            assert!(seen.insert(id.as_str()), "duplicate id {id}");
         }
     }
 
     #[test]
     fn accelerators_are_unique() {
-        let mut keys: Vec<&str> = ITEMS.iter().filter_map(|(_, a)| *a).collect();
-        let n = keys.len();
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), n);
+        let mut seen = HashSet::new();
+        for n in all() {
+            if let JNode::Item { accel: Some(a), .. } | JNode::Role { accel: Some(a), .. } = n {
+                assert!(seen.insert(a.as_str()), "duplicate accelerator {a}");
+            }
+        }
+        assert!(seen.len() > 40);
+    }
+
+    #[test]
+    fn every_label_exists_in_all_languages() {
+        for m in &model().menus {
+            assert!(m.label.iter().all(|l| !l.trim().is_empty()), "{}", m.id);
+        }
+        for n in all() {
+            if let JNode::Item { label, .. } | JNode::Role { label, .. } | JNode::Submenu { label, .. } | JNode::Dynamic { label, .. } = n {
+                assert!(label.iter().all(|l| !l.trim().is_empty()), "{label:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn roles_are_known() {
+        let app = ["undo", "redo", "cut", "copy", "paste", "selectAll", "services", "hide", "hideOthers", "showAll", "quit", "minimize", "zoom", "fullscreen", "bringAllToFront"];
+        for n in all() {
+            if let JNode::Role { role, .. } = n {
+                assert!(app.contains(&role.as_str()), "{role}");
+            }
+        }
+    }
+
+    /// The menu in each UI language: localized titles, initial state hides optional features.
+    #[test]
+    fn resolves_per_language() {
+        for (lang, file, edit, view) in [("de", "Datei", "Bearbeiten", "Ansicht"), ("en", "File", "Edit", "View"), ("pl", "Plik", "Edycja", "Widok")] {
+            let menus = resolve(model(), &MenuState::initial(lang));
+            let titles: Vec<&str> = menus.iter().map(|m| m.label.as_str()).collect();
+            assert_eq!(&titles[1..4], [file, edit, view], "{lang}");
+            let mut nodes = Vec::new();
+            for m in &menus {
+                rwalk(&m.items, &mut nodes);
+            }
+            for n in &nodes {
+                if let RNode::Item { label, .. } | RNode::Role { label, .. } | RNode::Submenu { label, .. } = n {
+                    assert!(!label.is_empty() && !label.contains('&'), "{lang}: {label:?}");
+                }
+            }
+            // `requires` entries (module manager …) stay hidden until the frontend reports their panel.
+            assert!(!nodes.iter().any(|n| matches!(n, RNode::Item { id, .. } if id == "module-manager")));
+            for m in &menus {
+                assert_ne!(m.items.first(), Some(&RNode::Sep));
+                assert_ne!(m.items.last(), Some(&RNode::Sep));
+            }
+        }
+    }
+
+    #[test]
+    fn state_sets_checks_disables_and_fills_dynamic_entries() {
+        let mut state = MenuState::initial("de");
+        state.hidden.retain(|id| id != "module-manager");
+        state.checked.push("theme-dark".into());
+        state.disabled.push("prev-chapter".into());
+        state.dynamic.insert(
+            "edition-list".into(),
+            vec![DynEntry {
+                id: "edition-group:de".into(),
+                label: "Deutsch".into(),
+                checked: None,
+                items: Some(vec![DynEntry { id: "edition:LUT1912".into(), label: "Luther 1912".into(), checked: Some(true), items: None }]),
+            }],
+        );
+        let menus = resolve(model(), &state);
+        let mut nodes = Vec::new();
+        for m in &menus {
+            rwalk(&m.items, &mut nodes);
+        }
+        let find = |want: &str| nodes.iter().find(|n| matches!(n, RNode::Item { id, .. } | RNode::Submenu { id, .. } if id == want)).copied();
+        assert!(matches!(find("theme-dark"), Some(RNode::Item { checked: Some(true), .. })));
+        assert!(matches!(find("theme-light"), Some(RNode::Item { checked: Some(false), .. })));
+        assert!(matches!(find("prev-chapter"), Some(RNode::Item { enabled: false, .. })));
+        assert!(matches!(find("module-manager"), Some(RNode::Item { label, .. }) if label == "Module verwalten"));
+        assert!(matches!(find("edition:LUT1912"), Some(RNode::Item { checked: Some(true), .. })));
+        // An empty dynamic source shows its disabled placeholder.
+        assert!(matches!(find("recent-docs"), Some(RNode::Item { enabled: false, .. })));
+    }
+
+    #[test]
+    fn links_are_a_fixed_list() {
+        assert_eq!(link_url("website-en"), Some("https://socinianism.com/"));
+        assert!(link_url("report").unwrap().starts_with("https://"));
+        assert_eq!(link_url("file:///etc/passwd"), None);
     }
 }

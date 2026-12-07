@@ -1,11 +1,12 @@
 /**
- * App actions: one id per action, shared by the native menu (`menu` event from Rust), keyboard
- * shortcuts and the one box. Other modules can replace or add actions with `registerAction`
+ * App actions: one id per action, shared by the menus (`src/app/menu/`), keyboard shortcuts and
+ * the one box. Other modules can replace or add actions with `registerAction`
  * (e.g. the context rail registers `context-rail`). Every run also dispatches the DOM event
  * `sozzini:action` (detail = id).
  */
 import { formatReference, type Ref } from '../core/bibleref';
-import { inTauri, listenMenu, menuSetLang, userApi } from '../ipc/api';
+import { inTauri, userApi } from '../ipc/api';
+import { PLATFORM } from './platform';
 import { translate, type UiLang } from './i18n';
 import { PRESETS, applyPreset, resetLayout } from './layouts';
 import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
@@ -141,6 +142,7 @@ const fontStep = (d: number) => {
 
 registerAction('palette', { labelKey: 'action.palette', keys: 'mod+k', hidden: true, run: () => useUi.getState().togglePalette() });
 registerAction('settings', { labelKey: 'action.settings', keys: 'mod+,', keywords: 'settings preferences einstellungen ustawienia options', run: () => useUi.getState().openSettings('general') });
+registerAction('ai-settings', { labelKey: 'action.aiSettings', keywords: 'mcp ai ki claude cursor access zugang dostęp', run: () => useUi.getState().openSettings('ai') });
 registerAction('about', { labelKey: 'action.about', keywords: 'about version license lizenz licencja', run: () => useUi.getState().openSettings('about') });
 registerAction('shortcuts', { labelKey: 'action.shortcuts', keys: 'mod+/', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => useUi.getState().openSettings('shortcuts') });
 registerAction('hints', { labelKey: 'action.hints', keywords: 'help hilfe pomoc tips first steps', run: () => useSettings.getState().setHintsDismissed(false) });
@@ -230,6 +232,8 @@ for (const [key, labelKey] of [
   ['paragraphs', 'action.toggle.paragraphs'],
   ['versePerLine', 'action.toggle.versePerLine'],
   ['showHighlights', 'action.toggle.highlights'],
+  ['headings', 'action.toggle.headings'],
+  ['notes', 'action.toggle.notes'],
 ] as const) {
   registerAction(`toggle-${key}`, {
     labelKey,
@@ -244,17 +248,30 @@ for (const [key, labelKey] of [
 // ---------------------------------------------------------------------------------------------
 // Keyboard
 
-export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** macOS conventions (⌘ shortcuts, symbols); follows `PLATFORM`, so `?platform=windows` switches too. */
+export const IS_MAC = PLATFORM === 'macos';
 
-/** "mod+shift+n" → "⇧⌘N" on macOS, "Ctrl+Shift+N" elsewhere. */
+const KEY_NAMES: Record<string, [mac: string, other: string]> = {
+  arrowleft: ['←', 'Left'],
+  arrowright: ['→', 'Right'],
+  arrowup: ['↑', 'Up'],
+  arrowdown: ['↓', 'Down'],
+  tab: ['⇥', 'Tab'],
+};
+
+/**
+ * "mod+shift+n" → "⇧⌘N" on macOS, "Ctrl+Shift+N" elsewhere. `ctrl` is the Control key on macOS
+ * (⌃); named keys ("arrowleft", "f11") get their usual names.
+ */
 export function formatKeys(keys: string, mac = IS_MAC): string {
   const parts = keys.split('+').filter(Boolean);
   // "mod+=" has an empty last part after split on "+": the key itself is "=".
   const key = keys.endsWith('+') ? '+' : parts.pop()!;
   const mods = new Set(parts);
-  const name = key.length === 1 ? key.toUpperCase() : key;
-  if (mac) return `${mods.has('alt') ? '⌥' : ''}${mods.has('shift') ? '⇧' : ''}${mods.has('mod') ? '⌘' : ''}${name}`;
-  return [mods.has('mod') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
+  const named = KEY_NAMES[key];
+  const name = named ? named[mac ? 0 : 1] : key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key;
+  if (mac) return `${mods.has('ctrl') ? '⌃' : ''}${mods.has('alt') ? '⌥' : ''}${mods.has('shift') ? '⇧' : ''}${mods.has('mod') ? '⌘' : ''}${name}`;
+  return [mods.has('mod') || mods.has('ctrl') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
 }
 
 /** Whether a key event matches "mod+shift+x". */
@@ -264,12 +281,14 @@ export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' 
   const mods = new Set(parts.slice(0, -1));
   const mod = mac ? e.metaKey : e.ctrlKey;
   if (mods.has('mod') !== mod || mods.has('shift') !== e.shiftKey || mods.has('alt') !== e.altKey) return false;
-  if (mac && e.ctrlKey) return false;
+  if (mac && e.ctrlKey !== mods.has('ctrl')) return false;
   const k = e.key.toLowerCase();
   if (k === key) return true;
   // Layout-independent fallbacks for punctuation keys.
-  const byCode: Record<string, string> = { '=': 'Equal', '-': 'Minus', ',': 'Comma', '/': 'Slash', '\\': 'Backslash', '0': 'Digit0' };
+  const byCode: Record<string, string> = { '=': 'Equal', '-': 'Minus', ',': 'Comma', '/': 'Slash', '\\': 'Backslash', '0': 'Digit0', '[': 'BracketLeft', ']': 'BracketRight' };
   if (byCode[key] && e.code === byCode[key]) return true;
+  // ⌥ on macOS turns letters into other characters (⌥⌘P gives "π"): match the physical key.
+  if (mac && e.altKey && /^[a-z]$/.test(key) && e.code === `Key${key.toUpperCase()}`) return true;
   return key === '=' && k === '+';
 }
 
@@ -278,28 +297,3 @@ export function actionForKey(e: KeyboardEvent): string | null {
   for (const [id, def] of actions) if (def.keys && matchesKeys(def.keys, e)) return id;
   return null;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Native menu
-
-/** Listens to the native menu and keeps its labels in the UI language. Returns a cleanup. */
-export function connectNativeMenu(): () => void {
-  if (!inTauri()) return () => undefined;
-  let unlisten: (() => void) | null = null;
-  let alive = true;
-  void listenMenu((id) => runAction(id)).then((u) => {
-    if (alive) unlisten = u;
-    else u();
-  });
-  const setLang = (l: UiLang) => void menuSetLang(l).catch(() => undefined);
-  setLang(useSettings.getState().uiLang);
-  const unsub = useSettings.subscribe((s, prev) => {
-    if (s.uiLang !== prev.uiLang) setLang(s.uiLang);
-  });
-  return () => {
-    alive = false;
-    unlisten?.();
-    unsub();
-  };
-}
-

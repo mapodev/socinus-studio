@@ -41,11 +41,14 @@ fn show_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .menu(|app| menu::build(app, "en"))
-        .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init());
+    // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
+    // Linux show the in-app menu bar of the same model in their undecorated windows.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|app| menu::build(app, &menu::MenuState::initial("en")))
+        .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()));
+    builder
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
         .setup(|app| {

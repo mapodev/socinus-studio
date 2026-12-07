@@ -1,0 +1,1756 @@
+{
+ "menus": [
+  {
+   "id": "app",
+   "label": [
+    "Sozzini Studio",
+    "Socinus Studio",
+    "Socinus Studio"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "about",
+     "label": [
+      "Über Sozzini Studio",
+      "About Socinus Studio",
+      "O Socinus Studio"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "settings",
+     "label": [
+      "Einstellungen …",
+      "Settings…",
+      "Ustawienia…"
+     ],
+     "accel": "CmdOrCtrl+,"
+    },
+    {
+     "kind": "item",
+     "id": "content-check",
+     "label": [
+      "Inhalte prüfen …",
+      "Check Content…",
+      "Sprawdź treści…"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "role",
+     "id": "services",
+     "label": [
+      "Dienste",
+      "Services",
+      "Usługi"
+     ],
+     "role": "services"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "role",
+     "id": "hide",
+     "label": [
+      "Sozzini Studio ausblenden",
+      "Hide Socinus Studio",
+      "Ukryj Socinus Studio"
+     ],
+     "role": "hide",
+     "accel": "CmdOrCtrl+H"
+    },
+    {
+     "kind": "role",
+     "id": "hide-others",
+     "label": [
+      "Andere ausblenden",
+      "Hide Others",
+      "Ukryj pozostałe"
+     ],
+     "role": "hideOthers",
+     "accel": "CmdOrCtrl+Alt+H"
+    },
+    {
+     "kind": "role",
+     "id": "show-all",
+     "label": [
+      "Alle einblenden",
+      "Show All",
+      "Pokaż wszystkie"
+     ],
+     "role": "showAll"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "role",
+     "id": "quit",
+     "label": [
+      "Sozzini Studio beenden",
+      "Quit Socinus Studio",
+      "Zakończ Socinus Studio"
+     ],
+     "role": "quit",
+     "accel": "CmdOrCtrl+Q"
+    }
+   ]
+  },
+  {
+   "id": "file",
+   "label": [
+    "&Datei",
+    "&File",
+    "&Plik"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "new-note",
+     "label": [
+      "Neue Notiz",
+      "New Note",
+      "Nowa notatka"
+     ],
+     "accel": "CmdOrCtrl+N"
+    },
+    {
+     "kind": "item",
+     "id": "new-study",
+     "label": [
+      "Neue Bibelarbeit",
+      "New Bible Study",
+      "Nowe studium biblijne"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "new-sermon",
+     "label": [
+      "Neue Predigt",
+      "New Sermon",
+      "Nowe kazanie"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "new-collection",
+     "label": [
+      "Neue Versliste",
+      "New Verse List",
+      "Nowa lista wersetów"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "new-deck",
+     "label": [
+      "Neue Präsentation",
+      "New Slide Deck",
+      "Nowa prezentacja"
+     ],
+     "accel": "CmdOrCtrl+Shift+N"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "open-recent",
+     "label": [
+      "Zuletzt geöffnet",
+      "Open Recent",
+      "Ostatnio otwierane"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "recent-docs",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "import",
+     "label": [
+      "Importieren",
+      "Import",
+      "Importuj"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "import-module",
+       "label": [
+        "Modul importieren …",
+        "Import Module…",
+        "Importuj moduł…"
+       ],
+       "requires": true
+      },
+      {
+       "kind": "item",
+       "id": "import-sb-backup",
+       "label": [
+        "Socinus-Bible-Sicherung importieren …",
+        "Import Socinus Bible Backup…",
+        "Importuj kopię Socinus Bible…"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "export",
+     "label": [
+      "Exportieren",
+      "Export",
+      "Eksportuj"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "export-pdf",
+       "label": [
+        "Dokument als PDF …",
+        "Document as PDF…",
+        "Dokument jako PDF…"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "export-markdown",
+       "label": [
+        "Dokument als Markdown …",
+        "Document as Markdown…",
+        "Dokument jako Markdown…"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "export-slides",
+       "label": [
+        "Präsentation als PDF …",
+        "Slides as PDF…",
+        "Prezentacja jako PDF…"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "export-handout",
+       "label": [
+        "Handzettel als PDF …",
+        "Handout as PDF…",
+        "Materiały jako PDF…"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "print",
+     "label": [
+      "Drucken …",
+      "Print…",
+      "Drukuj…"
+     ],
+     "accel": "CmdOrCtrl+P"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "backup-export",
+     "label": [
+      "Datensicherung erstellen …",
+      "Back Up My Data…",
+      "Utwórz kopię zapasową…"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "backup-import",
+     "label": [
+      "Datensicherung wiederherstellen …",
+      "Restore Backup…",
+      "Przywróć kopię zapasową…"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "close-panel",
+     "label": [
+      "Panel schließen",
+      "Close Panel",
+      "Zamknij panel"
+     ],
+     "accel": "CmdOrCtrl+W"
+    },
+    {
+     "kind": "item",
+     "id": "close-all",
+     "label": [
+      "Alle Panels schließen",
+      "Close All Panels",
+      "Zamknij wszystkie panele"
+     ],
+     "accel": "CmdOrCtrl+Shift+W"
+    }
+   ]
+  },
+  {
+   "id": "edit",
+   "label": [
+    "&Bearbeiten",
+    "&Edit",
+    "&Edycja"
+   ],
+   "items": [
+    {
+     "kind": "role",
+     "id": "undo",
+     "label": [
+      "Widerrufen",
+      "Undo",
+      "Cofnij"
+     ],
+     "role": "undo",
+     "accel": "CmdOrCtrl+Z"
+    },
+    {
+     "kind": "role",
+     "id": "redo",
+     "label": [
+      "Wiederholen",
+      "Redo",
+      "Ponów"
+     ],
+     "role": "redo",
+     "accel": "CmdOrCtrl+Shift+Z"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "role",
+     "id": "cut",
+     "label": [
+      "Ausschneiden",
+      "Cut",
+      "Wytnij"
+     ],
+     "role": "cut",
+     "accel": "CmdOrCtrl+X"
+    },
+    {
+     "kind": "role",
+     "id": "copy",
+     "label": [
+      "Kopieren",
+      "Copy",
+      "Kopiuj"
+     ],
+     "role": "copy",
+     "accel": "CmdOrCtrl+C"
+    },
+    {
+     "kind": "role",
+     "id": "paste",
+     "label": [
+      "Einsetzen",
+      "Paste",
+      "Wklej"
+     ],
+     "role": "paste",
+     "accel": "CmdOrCtrl+V"
+    },
+    {
+     "kind": "item",
+     "id": "copy-cited",
+     "label": [
+      "Mit Quellenangabe kopieren",
+      "Copy with Citation",
+      "Kopiuj z odnośnikiem"
+     ],
+     "accel": "CmdOrCtrl+Shift+C"
+    },
+    {
+     "kind": "item",
+     "id": "copy-footnote",
+     "label": [
+      "Als Fußnote kopieren",
+      "Copy as Footnote",
+      "Kopiuj jako przypis"
+     ]
+    },
+    {
+     "kind": "role",
+     "id": "select-all",
+     "label": [
+      "Alles auswählen",
+      "Select All",
+      "Zaznacz wszystko"
+     ],
+     "role": "selectAll",
+     "accel": "CmdOrCtrl+A"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "find-in-panel",
+     "label": [
+      "Im Panel suchen …",
+      "Find in Panel…",
+      "Znajdź w panelu…"
+     ],
+     "accel": "CmdOrCtrl+F"
+    },
+    {
+     "kind": "item",
+     "id": "find-everywhere",
+     "label": [
+      "Überall suchen …",
+      "Find Everywhere…",
+      "Szukaj wszędzie…"
+     ],
+     "accel": "CmdOrCtrl+Shift+F"
+    }
+   ]
+  },
+  {
+   "id": "view",
+   "label": [
+    "&Ansicht",
+    "&View",
+    "&Widok"
+   ],
+   "items": [
+    {
+     "kind": "submenu",
+     "id": "appearance",
+     "label": [
+      "Darstellung",
+      "Appearance",
+      "Wygląd"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "theme-light",
+       "label": [
+        "Hell",
+        "Light",
+        "Jasny"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "theme-dark",
+       "label": [
+        "Dunkel",
+        "Dark",
+        "Ciemny"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "theme-black",
+       "label": [
+        "Schwarz",
+        "Black",
+        "Czarny"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "theme-system",
+       "label": [
+        "Automatisch (System)",
+        "Automatic (System)",
+        "Automatyczny (system)"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "theme-next",
+       "label": [
+        "Nächste Darstellung",
+        "Next Appearance",
+        "Następny wygląd"
+       ],
+       "accel": "CmdOrCtrl+Shift+L"
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "ui-language",
+     "label": [
+      "Sprache der Oberfläche",
+      "Interface Language",
+      "Język interfejsu"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "lang-de",
+       "label": [
+        "Deutsch",
+        "Deutsch",
+        "Deutsch"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "lang-en",
+       "label": [
+        "English",
+        "English",
+        "English"
+       ],
+       "check": true,
+       "radio": true
+      },
+      {
+       "kind": "item",
+       "id": "lang-pl",
+       "label": [
+        "Polski",
+        "Polski",
+        "Polski"
+       ],
+       "check": true,
+       "radio": true
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "zoom-in",
+     "label": [
+      "Oberfläche vergrößern",
+      "Zoom In",
+      "Powiększ interfejs"
+     ],
+     "accel": "CmdOrCtrl+="
+    },
+    {
+     "kind": "item",
+     "id": "zoom-out",
+     "label": [
+      "Oberfläche verkleinern",
+      "Zoom Out",
+      "Pomniejsz interfejs"
+     ],
+     "accel": "CmdOrCtrl+-"
+    },
+    {
+     "kind": "item",
+     "id": "zoom-reset",
+     "label": [
+      "Originalgröße",
+      "Actual Size",
+      "Rzeczywisty rozmiar"
+     ],
+     "accel": "CmdOrCtrl+0"
+    },
+    {
+     "kind": "submenu",
+     "id": "text-size",
+     "label": [
+      "Textgröße",
+      "Text Size",
+      "Rozmiar tekstu"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "font-bigger",
+       "label": [
+        "Größer",
+        "Bigger",
+        "Większy"
+       ],
+       "accel": "CmdOrCtrl+Alt+="
+      },
+      {
+       "kind": "item",
+       "id": "font-smaller",
+       "label": [
+        "Kleiner",
+        "Smaller",
+        "Mniejszy"
+       ],
+       "accel": "CmdOrCtrl+Alt+-"
+      },
+      {
+       "kind": "item",
+       "id": "font-reset",
+       "label": [
+        "Normalgröße",
+        "Normal Size",
+        "Normalny rozmiar"
+       ],
+       "accel": "CmdOrCtrl+Alt+0"
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "toggle-versePerLine",
+     "label": [
+      "Ein Vers je Zeile",
+      "One Verse per Line",
+      "Jeden werset w wierszu"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-paragraphs",
+     "label": [
+      "Fließtext statt Verszeilen",
+      "Running Text",
+      "Tekst ciągły"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-verseNumbers",
+     "label": [
+      "Versnummern",
+      "Verse Numbers",
+      "Numery wersetów"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-headings",
+     "label": [
+      "Überschriften",
+      "Headings",
+      "Nagłówki"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-notes",
+     "label": [
+      "Anmerkungen",
+      "Notes",
+      "Przypisy"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-redLetters",
+     "label": [
+      "Worte Jesu rot",
+      "Words of Jesus in Red",
+      "Słowa Jezusa na czerwono"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-showHighlights",
+     "label": [
+      "Markierungen",
+      "Highlights",
+      "Zakreślenia"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "view-interlinear",
+     "label": [
+      "Interlinear",
+      "Interlinear",
+      "Interlinearny"
+     ],
+     "accel": "CmdOrCtrl+Shift+I",
+     "check": true
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "context-rail",
+     "label": [
+      "Kontextleiste",
+      "Context Rail",
+      "Panel kontekstu"
+     ],
+     "accel": "CmdOrCtrl+\\",
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "hint-strip",
+     "label": [
+      "Hinweisleiste",
+      "Hint Strip",
+      "Pasek wskazówek"
+     ],
+     "check": true
+    },
+    {
+     "kind": "role",
+     "id": "fullscreen",
+     "label": [
+      "Vollbild",
+      "Full Screen",
+      "Pełny ekran"
+     ],
+     "role": "fullscreen",
+     "accel": "Ctrl+CmdOrCtrl+F"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "layouts",
+     "label": [
+      "Layouts",
+      "Layouts",
+      "Układy"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "layout-study",
+       "label": [
+        "Studium",
+        "Study",
+        "Studium"
+       ],
+       "accel": "CmdOrCtrl+1"
+      },
+      {
+       "kind": "item",
+       "id": "layout-parallel",
+       "label": [
+        "Parallel",
+        "Parallel",
+        "Równolegle"
+       ],
+       "accel": "CmdOrCtrl+2"
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "dynamic",
+       "id": "saved-layouts",
+       "label": [
+        "(keine gespeicherten Layouts)",
+        "(no saved layouts)",
+        "(brak zapisanych układów)"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "layout-save",
+       "label": [
+        "Layout speichern unter …",
+        "Save Layout As…",
+        "Zapisz układ jako…"
+       ]
+      },
+      {
+       "kind": "submenu",
+       "id": "layout-delete",
+       "label": [
+        "Gespeichertes Layout löschen",
+        "Delete Saved Layout",
+        "Usuń zapisany układ"
+       ],
+       "items": [
+        {
+         "kind": "dynamic",
+         "id": "delete-layouts",
+         "label": [
+          "(keine)",
+          "(none)",
+          "(brak)"
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "layout-reset",
+       "label": [
+        "Layout zurücksetzen",
+        "Reset Layout",
+        "Resetuj układ"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "go",
+   "label": [
+    "&Gehe zu",
+    "&Go",
+    "P&rzejdź"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "goto-passage",
+     "label": [
+      "Bibelstelle …",
+      "Passage…",
+      "Fragment…"
+     ],
+     "accel": "CmdOrCtrl+L"
+    },
+    {
+     "kind": "item",
+     "id": "palette",
+     "label": [
+      "Befehlsfeld …",
+      "Command Box…",
+      "Pole poleceń…"
+     ],
+     "accel": "CmdOrCtrl+K"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "go-back",
+     "label": [
+      "Zurück",
+      "Back",
+      "Wstecz"
+     ],
+     "accel": "CmdOrCtrl+["
+    },
+    {
+     "kind": "item",
+     "id": "go-forward",
+     "label": [
+      "Vorwärts",
+      "Forward",
+      "Dalej"
+     ],
+     "accel": "CmdOrCtrl+]"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "prev-chapter",
+     "label": [
+      "Vorheriges Kapitel",
+      "Previous Chapter",
+      "Poprzedni rozdział"
+     ],
+     "accel": "CmdOrCtrl+Shift+Left"
+    },
+    {
+     "kind": "item",
+     "id": "next-chapter",
+     "label": [
+      "Nächstes Kapitel",
+      "Next Chapter",
+      "Następny rozdział"
+     ],
+     "accel": "CmdOrCtrl+Shift+Right"
+    },
+    {
+     "kind": "item",
+     "id": "prev-book",
+     "label": [
+      "Vorheriges Buch",
+      "Previous Book",
+      "Poprzednia księga"
+     ],
+     "accel": "CmdOrCtrl+Shift+Up"
+    },
+    {
+     "kind": "item",
+     "id": "next-book",
+     "label": [
+      "Nächstes Buch",
+      "Next Book",
+      "Następna księga"
+     ],
+     "accel": "CmdOrCtrl+Shift+Down"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "add-bookmark",
+     "label": [
+      "Lesezeichen setzen",
+      "Add Bookmark",
+      "Dodaj zakładkę"
+     ],
+     "accel": "CmdOrCtrl+D"
+    },
+    {
+     "kind": "submenu",
+     "id": "bookmarks",
+     "label": [
+      "Lesezeichen",
+      "Bookmarks",
+      "Zakładki"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "bookmark-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "history",
+     "label": [
+      "Verlauf",
+      "History",
+      "Historia"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "history-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "home",
+     "label": [
+      "Startseite",
+      "Home",
+      "Strona startowa"
+     ],
+     "accel": "CmdOrCtrl+Shift+H"
+    }
+   ]
+  },
+  {
+   "id": "bible",
+   "label": [
+    "B&ibel",
+    "&Bible",
+    "&Biblia"
+   ],
+   "items": [
+    {
+     "kind": "submenu",
+     "id": "edition",
+     "label": [
+      "Ausgabe",
+      "Edition",
+      "Wydanie"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "edition-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "reader-mode-read",
+     "label": [
+      "Lesen",
+      "Read",
+      "Czytanie"
+     ],
+     "check": true,
+     "radio": true
+    },
+    {
+     "kind": "item",
+     "id": "reader-mode-parallel",
+     "label": [
+      "Parallel",
+      "Parallel",
+      "Równolegle"
+     ],
+     "check": true,
+     "radio": true
+    },
+    {
+     "kind": "item",
+     "id": "reader-mode-interlinear",
+     "label": [
+      "Grundtext (interlinear)",
+      "Original Text (Interlinear)",
+      "Tekst oryginalny (interlinearny)"
+     ],
+     "check": true,
+     "radio": true
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "open-reader",
+     "label": [
+      "Neues Bibelfenster",
+      "New Bible Panel",
+      "Nowy panel Biblii"
+     ],
+     "accel": "CmdOrCtrl+Shift+B"
+    },
+    {
+     "kind": "item",
+     "id": "compare",
+     "label": [
+      "Ausgaben vergleichen",
+      "Compare Editions",
+      "Porównaj wydania"
+     ],
+     "accel": "CmdOrCtrl+Shift+E"
+    },
+    {
+     "kind": "item",
+     "id": "crossrefs",
+     "label": [
+      "Querverweise",
+      "Cross References",
+      "Odsyłacze"
+     ],
+     "accel": "CmdOrCtrl+Shift+X"
+    },
+    {
+     "kind": "item",
+     "id": "guide",
+     "label": [
+      "Stellenführer",
+      "Passage Guide",
+      "Przewodnik po fragmencie"
+     ],
+     "accel": "CmdOrCtrl+Shift+G"
+    },
+    {
+     "kind": "item",
+     "id": "book-page",
+     "label": [
+      "Buchseite",
+      "Book Page",
+      "Strona księgi"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "reading-plan",
+     "label": [
+      "Bibelleseplan",
+      "Reading Plan",
+      "Plan czytania"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "share",
+     "label": [
+      "Stelle teilen …",
+      "Share Passage…",
+      "Udostępnij fragment…"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "study",
+   "label": [
+    "&Studium",
+    "&Study",
+    "&Studium"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "word-study",
+     "label": [
+      "Wortstudie",
+      "Word Study",
+      "Studium słowa"
+     ],
+     "accel": "CmdOrCtrl+Shift+U"
+    },
+    {
+     "kind": "item",
+     "id": "lexicon",
+     "label": [
+      "Lexikon",
+      "Lexicon",
+      "Leksykon"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "word-page",
+     "label": [
+      "Nachschlageseite des Wortes",
+      "Word Entry Page",
+      "Strona hasła słowa"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "commentaries",
+     "label": [
+      "Kommentare",
+      "Commentaries",
+      "Komentarze"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "dictionaries",
+     "label": [
+      "Wörterbücher",
+      "Dictionaries",
+      "Słowniki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "search-panel",
+     "label": [
+      "Suche",
+      "Search",
+      "Wyszukiwanie"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "meaning-search",
+     "label": [
+      "Bedeutungssuche",
+      "Meaning Search",
+      "Wyszukiwanie znaczeniowe"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "ask",
+     "label": [
+      "Frage stellen (mit Belegen) …",
+      "Ask a Question (Cited)…",
+      "Zadaj pytanie (z odnośnikami)…"
+     ],
+     "accel": "CmdOrCtrl+Shift+K"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "explore",
+     "label": [
+      "Visuell erkunden",
+      "Explore Visually",
+      "Eksploruj wizualnie"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "explore-books",
+       "label": [
+        "Bücher",
+        "Books",
+        "Księgi"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "explore-intertext",
+       "label": [
+        "Bezüge zwischen Büchern",
+        "Intertextual Links",
+        "Powiązania między księgami"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "explore-arcs",
+       "label": [
+        "Verweisbögen",
+        "Reference Arcs",
+        "Łuki odsyłaczy"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "dossiers",
+     "label": [
+      "Streitfragen (Dossiers)",
+      "Dispute Dossiers",
+      "Spory (dossier)"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "dossier-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "topic-paths",
+     "label": [
+      "Themenpfade",
+      "Topic Paths",
+      "Ścieżki tematyczne"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "persons",
+     "label": [
+      "Personen & Geschichte",
+      "Persons & History",
+      "Osoby i historia"
+     ],
+     "requires": true
+    }
+   ]
+  },
+  {
+   "id": "tools",
+   "label": [
+    "&Werkzeuge",
+    "&Tools",
+    "&Narzędzia"
+   ],
+   "items": [
+    {
+     "kind": "submenu",
+     "id": "present-from",
+     "label": [
+      "Präsentation erstellen",
+      "Create Presentation",
+      "Utwórz prezentację"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "present-passage",
+       "label": [
+        "Aus der aktuellen Stelle",
+        "From the Current Passage",
+        "Z bieżącego fragmentu"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "present-compare",
+       "label": [
+        "Aus dem Ausgabenvergleich",
+        "From an Edition Comparison",
+        "Z porównania wydań"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "present-guide",
+       "label": [
+        "Aus dem Stellenführer",
+        "From the Passage Guide",
+        "Z przewodnika po fragmencie"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "present-word",
+       "label": [
+        "Aus der Wortstudie",
+        "From the Word Study",
+        "Ze studium słowa"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "present-empty",
+       "label": [
+        "Leere Präsentation",
+        "Empty Deck",
+        "Pusta prezentacja"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "present-start",
+     "label": [
+      "Präsentation auf zweitem Bildschirm",
+      "Present on Second Screen",
+      "Prezentuj na drugim ekranie"
+     ],
+     "accel": "CmdOrCtrl+Alt+P"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "study-builder",
+     "label": [
+      "Bibelarbeit-Baukasten",
+      "Bible Study Builder",
+      "Kreator studium biblijnego"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "sermon-editor",
+     "label": [
+      "Predigt-Editor",
+      "Sermon Editor",
+      "Edytor kazań"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "pdf-templates",
+     "label": [
+      "PDF-Vorlagen",
+      "PDF Templates",
+      "Szablony PDF"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "share-card",
+     "label": [
+      "Teilen-Karte",
+      "Share Card",
+      "Karta do udostępnienia"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "verse-lists",
+     "label": [
+      "Verslisten",
+      "Verse Lists",
+      "Listy wersetów"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "notes",
+     "label": [
+      "Notizen und Dokumente",
+      "Notes and Documents",
+      "Notatki i dokumenty"
+     ],
+     "accel": "CmdOrCtrl+Shift+O"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "module-manager",
+     "label": [
+      "Module verwalten",
+      "Manage Modules",
+      "Zarządzaj modułami"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "mcp-settings",
+     "label": [
+      "KI-Zugang (MCP)",
+      "AI Access (MCP)",
+      "Dostęp AI (MCP)"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "library",
+   "label": [
+    "Bib&liothek",
+    "&Library",
+    "Bibl&ioteka"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "catalogue",
+     "label": [
+      "Katalog",
+      "Catalogue",
+      "Katalog"
+     ],
+     "accel": "CmdOrCtrl+Shift+Y"
+    },
+    {
+     "kind": "submenu",
+     "id": "works-by-author",
+     "label": [
+      "Werke nach Autor",
+      "Works by Author",
+      "Dzieła według autora"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "author-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "works-by-lang",
+     "label": [
+      "Werke nach Sprache",
+      "Works by Language",
+      "Dzieła według języka"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "work-lang-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "recently-read",
+     "label": [
+      "Zuletzt gelesen",
+      "Recently Read",
+      "Ostatnio czytane"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "recent-work-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "my-modules",
+     "label": [
+      "Meine Bücher und Module",
+      "My Books and Modules",
+      "Moje książki i moduły"
+     ],
+     "requires": true
+    }
+   ]
+  },
+  {
+   "id": "window",
+   "label": [
+    "&Fenster",
+    "&Window",
+    "&Okno"
+   ],
+   "items": [
+    {
+     "kind": "role",
+     "id": "minimize",
+     "label": [
+      "Minimieren",
+      "Minimize",
+      "Minimalizuj"
+     ],
+     "role": "minimize",
+     "accel": "CmdOrCtrl+M"
+    },
+    {
+     "kind": "role",
+     "id": "zoom",
+     "label": [
+      "Zoomen",
+      "Zoom",
+      "Powiększ"
+     ],
+     "role": "zoom"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "next-panel",
+     "label": [
+      "Nächstes Panel",
+      "Next Panel",
+      "Następny panel"
+     ],
+     "accel": "Ctrl+Tab"
+    },
+    {
+     "kind": "item",
+     "id": "prev-panel",
+     "label": [
+      "Vorheriges Panel",
+      "Previous Panel",
+      "Poprzedni panel"
+     ],
+     "accel": "Ctrl+Shift+Tab"
+    },
+    {
+     "kind": "submenu",
+     "id": "open-panel",
+     "label": [
+      "Panel öffnen",
+      "Open Panel",
+      "Otwórz panel"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "all-panel-list",
+       "label": [
+        "(keine)",
+        "(none)",
+        "(brak)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "dynamic",
+     "id": "open-panel-list",
+     "label": [
+      "(keine Panels offen)",
+      "(no open panels)",
+      "(brak otwartych paneli)"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "role",
+     "id": "front",
+     "label": [
+      "Alle nach vorne bringen",
+      "Bring All to Front",
+      "Przenieś wszystko na wierzch"
+     ],
+     "role": "bringAllToFront"
+    }
+   ]
+  },
+  {
+   "id": "help",
+   "label": [
+    "&Hilfe",
+    "&Help",
+    "Po&moc"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "hints",
+     "label": [
+      "Erste Schritte",
+      "First Steps",
+      "Pierwsze kroki"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "shortcuts",
+     "label": [
+      "Tastenkürzel",
+      "Keyboard Shortcuts",
+      "Skróty klawiszowe"
+     ],
+     "accel": "CmdOrCtrl+/"
+    },
+    {
+     "kind": "item",
+     "id": "whats-new",
+     "label": [
+      "Neuigkeiten",
+      "What’s New",
+      "Co nowego"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "report-problem",
+     "label": [
+      "Problem melden …",
+      "Report a Problem…",
+      "Zgłoś problem…"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "website",
+     "label": [
+      "Website socinianism.com",
+      "Website socinianism.com",
+      "Strona socinianism.com"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "website-pl",
+     "label": [
+      "Polnische Website socynianizm.pl",
+      "Polish Website socynianizm.pl",
+      "Strona socynianizm.pl"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "licences",
+     "label": [
+      "Lizenzen",
+      "Licences",
+      "Licencje"
+     ]
+    }
+   ]
+  }
+ ]
+}

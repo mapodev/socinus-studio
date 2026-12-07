@@ -84,7 +84,7 @@ export function StudyPanel(props: PanelProps) {
           {selected == null ? (
             <NewStudy group={group} onCreated={setSelected} />
           ) : (
-            <StudyEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} />
+            <StudyEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
           )}
         </section>
       </div>
@@ -205,7 +205,7 @@ function QuoteText({ q }: { q: ResolvedQuote | undefined }) {
   );
 }
 
-function StudyEditor({ id, group, onDeleted }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void }) {
+function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const setPassage = useLinks((s) => s.setPassage);
   const { title, doc, folderId, status, error, setTitle, setDoc, flush } = useTypedDocument(id, parseStudy);
@@ -233,7 +233,7 @@ function StudyEditor({ id, group, onDeleted }: { id: number; group: ReturnType<t
       <div className="study-meta">
         <input className="study-title" value={title} aria-label={t('study.title')} placeholder={t('study.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">
-          <ExportButtons documentId={id} beforeExport={flush} leader label={t('study.leader')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <ExportButtons documentId={id} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <ExportButtons documentId={id} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect documentId={id} folderId={folderId} />

@@ -8,6 +8,8 @@ import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
+import changelog from '../../CHANGELOG.md?raw';
+import { ShortcutList } from '../panels/shortcuts/ShortcutsPanel';
 import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
@@ -15,7 +17,7 @@ import { McpSettings } from './McpSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
-import { formatKeys, listActions, runAction } from './actions';
+import { runAction } from './actions';
 import { DEFAULT_BIBLE } from './firstRun';
 import { addTexts, UI_LANGS, useT, type UiLang } from './i18n';
 import { FONT_SIZE_DEFAULT, useSettings } from './store';
@@ -126,7 +128,7 @@ addTexts({
 });
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
-const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'ai', 'about'];
+const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'ai', 'news', 'about'];
 const FALLBACK_BIBLES = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -268,18 +270,7 @@ function Reader() {
 }
 
 function Shortcuts() {
-  const t = useT();
-  const rows = listActions().filter(([, d]) => d.keys);
-  return (
-    <div className="set-keys">
-      {rows.map(([id, d]) => (
-        <div key={id} className="set-key-row">
-          <span>{t(d.labelKey)}</span>
-          <kbd>{formatKeys(d.keys!)}</kbd>
-        </div>
-      ))}
-    </div>
-  );
+  return <ShortcutList />;
 }
 
 /** Inline markdown: **bold**, `code`, [text](link) → text. */
@@ -449,6 +440,7 @@ export function SettingsDialog() {
             {tab === 'reader' && <Reader />}
             {tab === 'shortcuts' && <Shortcuts />}
             {tab === 'ai' && <McpSettings />}
+            {tab === 'news' && <Markdown source={changelog} />}
             {tab === 'about' && <About versions={versions} />}
           </div>
         </section>

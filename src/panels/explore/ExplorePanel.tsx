@@ -56,6 +56,10 @@ export function ExplorePanel(props: PanelProps) {
   const t = useT();
   const initial = props.params.tab;
   const [tab, setTab] = useState<Tab>(initial === 'intertext' || initial === 'arcs' ? initial : 'books');
+  // A reused panel follows a new tab request (Study › Explore Visually in the menus).
+  useEffect(() => {
+    if (initial === 'books' || initial === 'intertext' || initial === 'arcs') setTab(initial);
+  }, [initial]);
   const choose = (k: Tab) => {
     setTab(k);
     props.api.updateParameters({ ...props.params, tab: k });

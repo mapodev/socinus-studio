@@ -2,7 +2,8 @@
  * Shared tools of the document editors (notes, Bible study, sermon): the folder a document lives
  * in (notebooks, L69) and its export as Markdown or PDF (B35).
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { DockviewPanelApi } from 'dockview-react';
 import { FileDown, FileText, Printer } from 'lucide-react';
 import { userApi } from '../../ipc/api';
 import { useSettings } from '../../app/store';
@@ -47,10 +48,12 @@ interface ExportProps {
   /** Shown before the buttons ("Leader", "Participants"). */
   label?: string;
   onStatus: (message: string | null, error?: boolean) => void;
+  /** The panel's API: File › Export and Print in the menus act on the active panel's document. */
+  panelApi?: DockviewPanelApi;
 }
 
 /** Markdown, PDF and print of one document (one variant). */
-export function ExportButtons({ documentId, beforeExport, leader = true, label, onStatus }: ExportProps) {
+export function ExportButtons({ documentId, beforeExport, leader = true, label, onStatus, panelApi }: ExportProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const defaultVersion = useSettings((s) => s.defaultVersion);
@@ -84,6 +87,20 @@ export function ExportButtons({ documentId, beforeExport, leader = true, label, 
       setBusy(false);
     }
   };
+
+  // Menu entries reach the buttons of the active panel.
+  const runRef = useRef(run);
+  runRef.current = run;
+  useEffect(() => {
+    if (!panelApi) return;
+    const kinds: Record<string, 'md' | 'pdf' | 'print'> = { 'export-pdf': 'pdf', 'export-markdown': 'md', print: 'print' };
+    const onAction = (e: Event) => {
+      const kind = kinds[(e as CustomEvent<string>).detail];
+      if (kind && panelApi.isActive) void runRef.current(kind);
+    };
+    window.addEventListener('sozzini:action', onAction);
+    return () => window.removeEventListener('sozzini:action', onAction);
+  }, [panelApi]);
 
   return (
     <span className="doc-export" role="group" aria-label={label ?? t('doc.export')}>

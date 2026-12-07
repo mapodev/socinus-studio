@@ -38,7 +38,9 @@ import { alignParallel } from './parallel';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
 import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, removedMark, topMark, type VerseMark } from './marks';
-import { MarkToolbar, type SelectedVerse } from './MarkToolbar';
+import { MarkToolbar, copySelectedVerses, type SelectedVerse } from './MarkToolbar';
+import { formatReference } from '../../core/bibleref';
+import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
 import { openPresentMenu } from '../slides/PresentMenu';
@@ -123,16 +125,20 @@ export function ReaderPanel(props: PanelProps) {
     else setRailOpen(!railOpen);
   };
 
-  // Cmd+\ comes from the native menu or the global shortcut as the `context-rail` action;
-  // only the active reader reacts.
-  const toggleRailRef = useRef(toggleRail);
-  toggleRailRef.current = toggleRail;
+  // Menu entries and global shortcuts arrive as actions (`sozzini:action`); only the active reader
+  // reacts. The handler is set further down, once everything it calls exists.
+  const menuActionRef = useRef<(id: string) => void>(() => undefined);
   useEffect(() => {
     const onAction = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === 'context-rail' && props.api.isActive) toggleRailRef.current();
+      if (props.api.isActive) menuActionRef.current((e as CustomEvent<string>).detail);
     };
     window.addEventListener('sozzini:action', onAction);
     return () => window.removeEventListener('sozzini:action', onAction);
+  }, [props.api]);
+  const [isActive, setIsActive] = useState(props.api.isActive);
+  useEffect(() => {
+    const d = props.api.onDidActiveChange((e) => setIsActive(e.isActive));
+    return () => d.dispose();
   }, [props.api]);
 
   const setParams = useCallback(
@@ -510,6 +516,85 @@ export function ReaderPanel(props: PanelProps) {
     const rows = mode === 'parallel' ? (toolEdition?.verses ?? []) : (data?.verses ?? []);
     return rows.filter((v) => v.canonIds.some((id) => selection.has(id))).map((v) => ({ verse: v.verse, canonIds: v.canonIds, text: v.text }));
   }, [selection, mode, toolEdition, data]);
+
+  const copySelection = (style: 'after' | 'before') => {
+    if (toolVerses.length === 0) return;
+    const sorted = [...selection].sort((a, b) => a - b);
+    const ref = formatReference(sorted[0]!, sorted.at(-1)!, uiLang === 'en' ? 'en' : 'de', 'short');
+    const edition = toolEdition?.version ?? version;
+    const prot = toolEdition ? toolEdition.protected : (data?.protected ?? false);
+    copySelectedVerses({ verses: toolVerses, book: passage.book, chapter: passage.chapter, version: edition, protectedEdition: prot, ref, lang: uiLang, style })
+      .then(() => setToast({ text: t('mark.copied') }))
+      .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+  };
+  const stepBook = (delta: 1 | -1) => {
+    const idx = book ? books.indexOf(book) : -1;
+    const next = books[idx + delta];
+    if (next) go({ book: next.book, chapter: 1 });
+  };
+  menuActionRef.current = (id) => {
+    if (id.startsWith('edition:')) {
+      const code = id.slice('edition:'.length);
+      if (mode === 'parallel') setParams({ parallel: [code, ...parallelVersions.filter((c) => c !== code)].slice(0, MAX_PARALLEL) });
+      else setParams({ version: code });
+      return;
+    }
+    switch (id) {
+      case 'context-rail':
+        toggleRail();
+        break;
+      case 'prev-chapter':
+        step(-1);
+        break;
+      case 'next-chapter':
+        step(1);
+        break;
+      case 'prev-book':
+        stepBook(-1);
+        break;
+      case 'next-book':
+        stepBook(1);
+        break;
+      case 'go-back':
+        back();
+        break;
+      case 'go-forward':
+        forward();
+        break;
+      case 'goto-passage':
+        setPicker(true);
+        break;
+      case 'reader-mode-read':
+      case 'reader-mode-parallel':
+      case 'reader-mode-interlinear': {
+        const m = id.slice('reader-mode-'.length) as Mode;
+        setParams({ mode: m, parallel: m === 'parallel' && !props.params.parallel ? defaultParallel(version) : props.params.parallel });
+        break;
+      }
+      case 'reader-mode-interlinear-toggle':
+        setParams({ mode: mode === 'interlinear' ? 'read' : 'interlinear' });
+        break;
+      case 'copy-cited':
+        copySelection('after');
+        break;
+      case 'copy-footnote':
+        copySelection('before');
+        break;
+    }
+  };
+
+  // The menus show this reader's state while it is the active panel.
+  const patchMenu = useMenuContext((s) => s.patch);
+  useEffect(() => {
+    if (!isActive) return;
+    patchMenu({
+      readerMode: mode,
+      readerVersion: mode === 'parallel' ? (parallelVersions[0] ?? version) : version,
+      readerSelection: toolVerses.length > 0,
+      canBack: history.past.length > 0,
+      canForward: history.future.length > 0,
+    });
+  }, [isActive, patchMenu, mode, version, parallelVersions, toolVerses.length, history]);
 
   // Last-read place: the topmost visible verse, recorded once scrolling settles.
   const recordTimer = useRef<number | undefined>(undefined);

@@ -8,4 +8,14 @@ export function detectPlatform(userAgent: string): Platform {
   return 'linux';
 }
 
-export const PLATFORM: Platform = detectPlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent);
+/**
+ * `?platform=windows|linux|macos` in the page address overrides the detection, so the Windows/Linux
+ * chrome (in-app menu bar, window controls, Ctrl shortcuts) can be checked in any browser.
+ */
+export function platformOverride(search: string): Platform | null {
+  const p = new URLSearchParams(search).get('platform');
+  return p === 'macos' || p === 'windows' || p === 'linux' ? p : null;
+}
+
+export const PLATFORM: Platform =
+  (typeof location === 'undefined' ? null : platformOverride(location.search)) ?? detectPlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent);

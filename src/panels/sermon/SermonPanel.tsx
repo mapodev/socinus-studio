@@ -85,7 +85,7 @@ export function SermonPanel(props: PanelProps) {
           {selected == null ? (
             <NewSermon group={group} onCreated={setSelected} />
           ) : (
-            <SermonEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} />
+            <SermonEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
           )}
         </section>
       </div>
@@ -202,7 +202,7 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
   );
 }
 
-function SermonEditor({ id, group, onDeleted }: { id: number; group: LinkGroup | null; onDeleted: () => void }) {
+function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
@@ -283,7 +283,7 @@ function SermonEditor({ id, group, onDeleted }: { id: number; group: LinkGroup |
           <button type="button" className="sermon-action" disabled={busy} onClick={() => void toSlides()}>
             <Presentation size={15} /> {t('sermon.toSlides')}
           </button>
-          <ExportButtons documentId={id} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} />
+          <ExportButtons documentId={id} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} panelApi={panelApi} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect documentId={id} folderId={folderId} />
           {confirmDelete ? (

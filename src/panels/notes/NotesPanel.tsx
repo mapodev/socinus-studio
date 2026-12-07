@@ -243,7 +243,7 @@ export function NotesPanel(props: PanelProps) {
         </aside>
         <section className="notes-main">
           {selected != null ? (
-            <NoteEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} />
+            <NoteEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
           ) : (
             <p className="muted notes-placeholder">{t('notes.select')}</p>
           )}

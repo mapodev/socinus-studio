@@ -1,0 +1,56 @@
+/* In-app menu bar (Windows/Linux) in the top bar, its dropdowns and submenus. */
+.topbar-left { display: flex; align-items: center; gap: 6px; min-width: 0; justify-self: stretch; }
+.topbar-left .brand.compact .brand-name { display: none; }
+
+.menubar { display: flex; align-items: center; gap: 1px; min-width: 0; flex: 1 1 auto; outline: none; white-space: nowrap; }
+.mb-top-wrap { position: relative; flex: none; }
+.mb-top {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 8px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-text); font: 13px/1 var(--font-small); cursor: default;
+}
+.menubar.folded .mb-top { width: 30px; padding: 0; justify-content: center; color: var(--c-text-secondary); }
+.mb-top:hover, .mb-top.hot { background: var(--c-surface); }
+.mb-top.open { background: var(--c-accent-surface); color: var(--c-text); }
+.mb-top u { text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+.mb-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000;
+  min-width: 240px; max-height: calc(100vh - var(--bar-h) - 16px); overflow-y: auto;
+  padding: 5px; border-radius: 9px; background: var(--c-sheet); color: var(--c-text);
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent), 0 0 0 1px color-mix(in srgb, var(--c-separator) 85%, transparent);
+  font: 13px/1.2 var(--font-small); animation: mb-in 90ms ease-out;
+}
+.mb-menu.mb-sub { position: fixed; max-height: calc(100vh - 16px); }
+/* Opacity only: a transform would make the menu the containing block of its fixed submenus. */
+@keyframes mb-in { from { opacity: 0; } to { opacity: 1; } }
+.mb-sub-wrap { position: relative; }
+
+.mb-item {
+  display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px 0 6px; border-radius: 6px;
+  cursor: default; user-select: none;
+}
+.mb-item.hot { background: var(--c-accent); color: var(--c-on-accent); }
+.mb-item.disabled { color: var(--c-text-secondary); opacity: 0.55; }
+.mb-item.disabled.hot { background: var(--c-surface); color: var(--c-text-secondary); }
+.mb-check { width: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.mb-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mb-keys { margin-left: 24px; font: 12px/1 var(--font-small); color: var(--c-text-secondary); letter-spacing: 0.01em; }
+.mb-item.hot .mb-keys { color: inherit; opacity: 0.85; }
+.mb-arrow { margin-left: 16px; color: var(--c-text-secondary); }
+.mb-item.hot .mb-arrow { color: inherit; }
+.mb-sep { height: 1px; margin: 5px 8px; background: var(--c-separator); }
+
+/* Dialogs and notices opened from menu entries (layout name, problem report). */
+.menu-prompt input { font: inherit; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--c-separator); background: var(--c-background); color: var(--c-text); }
+.menu-facts { margin: 4px 0 0; display: grid; gap: 6px; font-size: 13px; }
+.menu-facts div { display: grid; grid-template-columns: 9em 1fr; gap: 10px; }
+.menu-facts dt { color: var(--c-text-secondary); }
+.menu-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.menu-notice {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1200;
+  display: flex; align-items: center; gap: 10px; max-width: min(620px, calc(100vw - 40px));
+  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--c-sheet); color: var(--c-text); font-size: 13px;
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent), 0 0 0 1px var(--c-separator);
+}
+.menu-notice.error { box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent), 0 0 0 1px var(--c-danger); }

@@ -17,6 +17,7 @@ import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
 import { versionOption } from '../../ipc/modules';
 import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
+import type { DockviewPanelApi } from 'dockview-react';
 
 const SAVE_DELAY_MS = 700;
 
@@ -27,7 +28,7 @@ function splitTags(s: string): string[] {
     .filter(Boolean);
 }
 
-export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGroup | null; onDeleted: () => void }) {
+export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; panelApi?: DockviewPanelApi }) {
   const t = useT();
   const [title, setTitle] = useState('');
   const [tags, setTags] = useState('');
@@ -212,7 +213,7 @@ export function NoteEditor({ id, group, onDeleted }: { id: number; group: LinkGr
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
         {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
-        <ExportButtons documentId={id} beforeExport={flush} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
+        <ExportButtons documentId={id} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
             {t('notes.deleteConfirm')}

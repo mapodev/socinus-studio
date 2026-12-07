@@ -44,7 +44,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
    (trafficLightPosition in tauri.conf.json), except in fullscreen where they are hidden. */
 .topbar.platform-macos { padding-left: 96px; }
 .topbar.platform-macos.is-fullscreen { padding-left: 14px; }
-.topbar.platform-windows, .topbar.platform-linux { padding-right: 0; }
+.topbar.platform-windows, .topbar.platform-linux { padding-right: 0; grid-template-columns: minmax(0, 1fr) minmax(180px, 340px) max-content; gap: 12px; }
 .brand { display: flex; align-items: center; gap: 10px; border: none; background: transparent; padding: 4px 6px; margin-left: -6px; border-radius: 7px; cursor: pointer; justify-self: start; }
 .brand:hover { background: var(--c-surface); }
 .brand-band { width: 6px; height: 22px; background: var(--c-reference); border-radius: 1px; }
@@ -54,7 +54,9 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   background: var(--c-surface); border: none; border-radius: var(--radius);
   color: var(--c-text-secondary); cursor: text;
 }
-.search-trigger span { flex: 1; text-align: left; }
+.search-trigger { min-width: 0; }
+.search-trigger span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-trigger kbd { white-space: nowrap; }
 .search-trigger kbd { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
 .topbar-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .icon-btn {

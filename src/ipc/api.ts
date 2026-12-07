@@ -714,12 +714,20 @@ export const todayApi = {
   today: (date: string, lang: string, version?: string | null) => invoke<Today>('today', { date, lang, version: version ?? null }),
 };
 
-/** Rebuilds the native menu in the UI language. */
-export function menuSetLang(lang: string): Promise<void> {
-  return invoke<void>('menu_set_lang', { lang });
+/**
+ * Rebuilds the native macOS menu (`src-tauri/menu.json`) in a language with the current state:
+ * hidden, disabled and checked entries and the runtime entries of dynamic submenus.
+ */
+export function menuUpdate(state: import('../app/menu/state').NativeMenuState): Promise<void> {
+  return invoke<void>('menu_update', { state });
 }
 
-/** Subscribes to native menu items (payload: action id); resolves to the unsubscribe function. */
+/** Opens one of the app's fixed links (website, problem report) in the system browser. */
+export function openAppLink(link: 'website-de' | 'website-en' | 'website-pl' | 'report'): Promise<void> {
+  return invoke<void>('menu_open_link', { link });
+}
+
+/** Subscribes to native menu items (payload: item id); resolves to the unsubscribe function. */
 export async function listenMenu(cb: (id: string) => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   return listen<string>('menu', (e) => cb(e.payload));

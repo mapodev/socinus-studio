@@ -1,6 +1,7 @@
 /**
- * Shell: top bar, first-steps strip, workspace with panels (session restored on start),
- * one box (⌘K), settings (⌘,), keyboard shortcuts and the native menu.
+ * Shell: top bar (with the in-app menu bar on Windows/Linux), first-steps strip, workspace with
+ * panels (session restored on start), one box (⌘K), settings (⌘,), keyboard shortcuts and the
+ * native macOS menu.
  */
 import { useEffect } from 'react';
 import type { FunctionComponent } from 'react';
@@ -23,7 +24,10 @@ import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { getDockApi, openPanel, setDockApi } from './workspaceApi';
 import { applyPreset, restoreCurrent, saveCurrent } from './layouts';
-import { actionForKey, connectNativeMenu, formatKeys, runAction } from './actions';
+import { actionForKey, formatKeys, runAction } from './actions';
+import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
+import { installMenuActions } from './menu/menuActions';
+import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
 import './texts';
 import './readerOptions.css';
@@ -31,8 +35,13 @@ import './readerOptions.css';
 const components = Object.fromEntries(PANELS.map((p) => [p.id, p.component])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
+installMenuActions();
+
 /** Shortcuts that also work while typing in a text field. */
-const GLOBAL_IN_INPUTS = new Set(['zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail']);
+const GLOBAL_IN_INPUTS = new Set([
+  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
+  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes',
+]);
 
 export function App() {
   const t = useT();
@@ -45,6 +54,8 @@ export function App() {
   const redLetters = useSettings((s) => s.redLetters);
   const paragraphs = useSettings((s) => s.paragraphs);
   const showHighlights = useSettings((s) => s.showHighlights);
+  const headings = useSettings((s) => s.headings);
+  const notes = useSettings((s) => s.notes);
   const openPalette = useUi((s) => s.openPalette);
   const { maximized, fullscreen } = useWindowState();
 
@@ -69,11 +80,14 @@ export function App() {
     c.toggle('ro-no-red', !redLetters);
     c.toggle('ro-paragraphs', paragraphs);
     c.toggle('ro-no-hl', !showHighlights);
-  }, [verseNumbers, redLetters, paragraphs, showHighlights]);
+    c.toggle('ro-no-head', !headings);
+    c.toggle('ro-no-notes', !notes);
+  }, [verseNumbers, redLetters, paragraphs, showHighlights, headings, notes]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
+      // Shortcuts need a modifier (or are function keys); keys a panel already used are left alone.
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey || e.altKey || /^F\d+$/.test(e.key))) return;
       const id = actionForKey(e);
       if (!id) return;
       const target = e.target as HTMLElement | null;
@@ -101,6 +115,7 @@ export function App() {
 
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
+    connectDockContext(event.api);
     // Zero-config first run (or nothing restorable): the study layout at John 1.
     if (!restoreCurrent(event.api, KNOWN_PANELS)) applyPreset(event.api, 'study');
     event.api.onDidLayoutChange(() => saveCurrent(event.api));
@@ -110,10 +125,13 @@ export function App() {
     <div className="app">
       {/* The whole bar drags the window ("deep"); its buttons stay clickable. Double-click zooms. */}
       <header className={`topbar platform-${PLATFORM}${fullscreen ? ' is-fullscreen' : ''}`} data-tauri-drag-region="deep">
-        <button type="button" className="brand" onClick={() => openPanel('home', {}, { reuse: true })} title={t('action.home')}>
-          <span className="brand-band" aria-hidden />
-          <span className="brand-name">{t('app.name')}</span>
-        </button>
+        <div className="topbar-left">
+          <button type="button" className={`brand${PLATFORM === 'macos' ? '' : ' compact'}`} onClick={() => openPanel('home', {}, { reuse: true })} title={t('action.home')} aria-label={t('app.name')}>
+            <span className="brand-band" aria-hidden />
+            <span className="brand-name">{t('app.name')}</span>
+          </button>
+          <AppMenuBar />
+        </div>
         <button type="button" className="search-trigger" onClick={() => openPalette()}>
           <Search size={15} />
           <span>{t('app.search')}</span>
@@ -132,6 +150,7 @@ export function App() {
         <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} />
       </main>
       <CommandPalette />
+      <MenuDialogs />
       <SettingsDialog />
       <ModuleDrop />
       <RefHoverHost />

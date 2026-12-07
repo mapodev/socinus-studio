@@ -56,7 +56,17 @@ export function LibraryPanel(props: PanelProps) {
   const uiLang = useSettings((s) => s.uiLang);
   const [works, setWorks] = useState<WorkInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<CatalogFilter>({ query: '', lang: uiLang, author: '', year: '' });
+  const [filter, setFilter] = useState<CatalogFilter>(() => ({
+    query: '',
+    lang: typeof props.params.lang === 'string' ? props.params.lang : uiLang,
+    author: typeof props.params.author === 'string' ? props.params.author : '',
+    year: '',
+  }));
+  // Library › Works by Author / by Language in the menus open the catalogue filtered (`nav` = new request).
+  useEffect(() => {
+    if (props.params.nav == null) return;
+    setFilter({ query: '', lang: typeof props.params.lang === 'string' ? props.params.lang : '', author: typeof props.params.author === 'string' ? props.params.author : '', year: '' });
+  }, [props.params.nav, props.params.lang, props.params.author]);
 
   useEffect(() => {
     api.listWorks().then(setWorks).catch((e) => setError(String(e)));

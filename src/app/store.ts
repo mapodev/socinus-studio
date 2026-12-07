@@ -44,6 +44,10 @@ export interface ReaderOptions {
   versePerLine: boolean;
   /** Show the user's highlights (FEATURES L69). */
   showHighlights: boolean;
+  /** Section headings of the editions. */
+  headings: boolean;
+  /** Note marks and the margin notes (Racovian NT). */
+  notes: boolean;
 }
 
 export const FONT_SIZE_DEFAULT = 18;
@@ -96,6 +100,8 @@ export const useSettings = create<Settings>()(
       paragraphs: false,
       versePerLine: false,
       showHighlights: true,
+      headings: true,
+      notes: true,
       hintsDismissed: false,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' ? { themeMode } : { themeMode, scheme: themeMode }),

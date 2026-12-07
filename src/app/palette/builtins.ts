@@ -18,6 +18,7 @@ import '../texts';
 /** Words that find a panel in any UI language. */
 const PANEL_KEYWORDS: Record<string, string> = {
   home: 'home start startseite strona',
+  shortcuts: 'keyboard shortcuts tastenkürzel skróty klawiszowe keys menu',
   reader: 'bible bibel biblia read lesen czytaj text',
   lexicon: 'lexicon lexikon leksykon strong dictionary wörterbuch',
   search: 'search suche szukaj find concordance konkordanz',
