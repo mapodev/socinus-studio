@@ -1,0 +1,25 @@
+# Lizenzen von Sozzini Studio
+
+> **Stand: Entwurf zur Freigabe.** Das Repository bleibt privat, bis der Rechteinhaber die Veröffentlichung freigibt.
+
+Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
+
+| Teil | Was | Lizenz |
+|---|---|---|
+| **Programmcode** | alles in diesem Repository, sofern nicht anders vermerkt (`src/`, `src-tauri/`, `scripts/`, `docs/`) | **GNU Affero General Public License v3.0 oder später** (`LICENSE`), © mapodev |
+| **Inhalte** | Übersetzungen der Werke von Fausto Sozzini und anderer sozinianischer Autoren, das Rakower NT 1630 samt Anmerkungen, Wortzuordnungen, Lexikon-Übersetzungen, alle Inhaltsdatenbanken und Inhaltspakete (`*.szdb`) | **Alle Rechte vorbehalten** (`CONTENT-LICENSE.md`). Nicht Teil der Open-Source-Lizenz. |
+| **Name und Zeichen** | „Sozzini Studio“, „Socinus Bible“, Logos und App-Symbole | vorbehalten (`TRADEMARKS.md`) |
+
+## Warum AGPL
+
+- Der Code ist **Open Source** (OSI-anerkannt): Jeder darf ihn lesen, prüfen, verändern und weitergeben.
+- Wer ihn verändert weitergibt **oder als Dienst im Netz betreibt**, muss seine Änderungen unter derselben Lizenz offenlegen. Niemand kann daraus ein geschlossenes Konkurrenzprodukt machen.
+- Der Rechteinhaber behält das **Urheberrecht** am Code und kann ihn zusätzlich unter anderen Bedingungen lizenzieren (Doppellizenz, z. B. für Store-Fassungen). Dafür unterschreiben Beitragende die Beitragsvereinbarung (`CLA.md`).
+
+## Gemeinfreie und fremde Bestandteile
+
+- Bibeltexte Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuaginta (Brenton): gemeinfrei; Angaben in den Inhaltspaketen (`version.license_text`).
+- Strong-Lexikon, Morphologie, Grundtext: STEPBible (CC BY 4.0), OpenScriptures; Namensnennung in der Programminfo.
+- Schriften Inter und Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
+- `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.
+- Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen; Liste erzeugt `scripts/licenses.mjs` vor jeder Veröffentlichung.

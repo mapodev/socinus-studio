@@ -1,0 +1,284 @@
+//! Bibeltexte: Ausgaben, Bücher, Kapitel, Strong-Einträge.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use tauri::State;
+
+use crate::content::{ContentError, Db, Result};
+use crate::AppState;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentStatus {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub build_id: Option<String>,
+    pub files: Vec<Db>,
+}
+
+#[tauri::command]
+pub fn content_status(state: State<'_, AppState>) -> ContentStatus {
+    match state.content.read().as_ref() {
+        Some(store) => ContentStatus {
+            ok: true,
+            error: None,
+            build_id: crate::keys::build_id().map(str::to_string),
+            files: store.loaded(),
+        },
+        None => ContentStatus { ok: false, error: state.content_error.read().clone(), build_id: None, files: vec![] },
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionInfo {
+    pub code: String,
+    pub lang: String,
+    pub title: String,
+    pub license: String,
+    pub attribution: String,
+    /// Geschützter Text (Ausgaberegel mit Grenzen), z. B. das Rakower NT.
+    pub protected: bool,
+    pub testaments: Vec<String>,
+}
+
+/// Wo eine Ausgabe liegt: Datei und `version.id`.
+pub fn locate_version(code: &str) -> Db {
+    match code {
+        "RNT1630" => Db::Library,
+        "M_LXXG" => Db::LxxGrc,
+        "M_LXXE" => Db::LxxEn,
+        _ => Db::Bible,
+    }
+}
+
+pub fn version_id(conn: &Connection, code: &str) -> Result<i64> {
+    conn.query_row("SELECT id FROM version WHERE code = ?1", [code], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| ContentError::Other(format!("Ausgabe {code} unbekannt")))
+}
+
+pub fn is_protected(code: &str) -> bool {
+    code == "RNT1630"
+}
+
+#[tauri::command]
+pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
+    let store = state.store()?;
+    let mut out = Vec::new();
+    for db in [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn] {
+        if !store.has(db) {
+            continue;
+        }
+        store.with(db, |c| {
+            let mut stmt = c.prepare(
+                "SELECT v.code, v.lang, v.title, v.license_text, v.attribution,
+                        (SELECT group_concat(DISTINCT b.testament) FROM verse x JOIN book b ON b.id = x.local_book
+                          WHERE x.version_id = v.id AND x.local_chapter = 1 AND x.local_verse = 1)
+                   FROM version v ORDER BY v.id",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                let code: String = r.get(0)?;
+                let t: Option<String> = r.get(5)?;
+                Ok(VersionInfo {
+                    protected: is_protected(&code),
+                    code,
+                    lang: r.get(1)?,
+                    title: r.get(2)?,
+                    license: r.get(3)?,
+                    attribution: r.get(4)?,
+                    testaments: t.unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookInfo {
+    pub book: i64,
+    pub osis: String,
+    pub testament: String,
+    pub name_de: String,
+    pub name_en: String,
+    pub abbr_de: String,
+    pub abbr_en: String,
+    /// Name in der Sprache der Ausgabe, falls die Datei eigene Buchnamen führt (Biblia Gdańska).
+    pub name_local: Option<String>,
+    pub chapter_count: i64,
+}
+
+fn has_table(c: &Connection, name: &str) -> bool {
+    c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |_| Ok(()))
+        .optional()
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+#[tauri::command]
+pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<BookInfo>> {
+    let store = state.store()?;
+    store.with(locate_version(&version), |c| {
+        let vid = version_id(c, &version)?;
+        let local = if has_table(c, "book_name") {
+            "(SELECT n.name FROM book_name n WHERE n.version_id = ?1 AND n.book = b.id)"
+        } else {
+            "NULL"
+        };
+        let sql = format!(
+            "SELECT b.id, b.osis, b.testament, b.name_de, b.name_en, b.abbr_de, b.abbr_en, {local},
+                    (SELECT max(v.local_chapter) FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
+               FROM book b
+              WHERE EXISTS (SELECT 1 FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
+              ORDER BY b.id"
+        );
+        let mut stmt = c.prepare(&sql)?;
+        let rows = stmt.query_map([vid], |r| {
+            Ok(BookInfo {
+                book: r.get(0)?,
+                osis: r.get(1)?,
+                testament: r.get(2)?,
+                name_de: r.get(3)?,
+                name_en: r.get(4)?,
+                abbr_de: r.get(5)?,
+                abbr_en: r.get(6)?,
+                name_local: r.get(7).ok().flatten(),
+                chapter_count: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerseRow {
+    pub book: i64,
+    pub chapter: i64,
+    pub verse: i64,
+    pub canon_id: i64,
+    pub text: String,
+    /// Kompakte Token-Kodierung (ADR 0004 der App), dekodiert in `src/core/tokens.ts`.
+    pub tokens_json: String,
+}
+
+#[tauri::command]
+pub fn get_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<VerseRow>> {
+    let store = state.store()?;
+    store.with(locate_version(&version), |c| {
+        let vid = version_id(c, &version)?;
+        let mut stmt = c.prepare_cached(
+            "SELECT local_book, local_chapter, local_verse, canon_id, text, tokens_json
+               FROM verse WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3
+              ORDER BY local_verse",
+        )?;
+        let rows = stmt.query_map(params![vid, book, chapter], |r| {
+            Ok(VerseRow {
+                book: r.get(0)?,
+                chapter: r.get(1)?,
+                verse: r.get(2)?,
+                canon_id: r.get(3)?,
+                text: r.get(4)?,
+                tokens_json: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrongEntry {
+    pub testament: String,
+    pub number: i64,
+    pub lemma: Option<String>,
+    pub translit: Option<String>,
+    pub pronunciation: Option<String>,
+    pub gloss_en: Option<String>,
+    pub def_en: Option<String>,
+    pub gloss_de: Option<String>,
+    pub def_de: Option<String>,
+    pub stats_json: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_strong(state: State<'_, AppState>, testament: String, number: i64) -> Result<Option<StrongEntry>> {
+    let store = state.store()?;
+    store.with(Db::Bible, |c| {
+        Ok(c.query_row(
+            "SELECT testament, number, lemma, translit, pronunciation, gloss_en, def_en, gloss_de, def_de, stats_json
+               FROM strong WHERE testament = ?1 AND number = ?2",
+            params![testament, number],
+            |r| {
+                Ok(StrongEntry {
+                    testament: r.get(0)?,
+                    number: r.get(1)?,
+                    lemma: r.get(2)?,
+                    translit: r.get(3)?,
+                    pronunciation: r.get(4)?,
+                    gloss_en: r.get(5)?,
+                    def_en: r.get(6)?,
+                    gloss_de: r.get(7)?,
+                    def_de: r.get(8)?,
+                    stats_json: r.get(9)?,
+                })
+            },
+        )
+        .optional()?)
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SrcWord {
+    pub id: i64,
+    pub testament: String,
+    pub canon_id: i64,
+    pub ordinal: i64,
+    pub surface: String,
+    pub strong: Option<i64>,
+    pub morph: Option<String>,
+    pub gloss_en: Option<String>,
+}
+
+/// Grundtextwörter zu `src_word.id` (aus den Tokens eines Verses). Höchstens 2000 je Aufruf.
+#[tauri::command]
+pub fn get_src_words(state: State<'_, AppState>, ids: Vec<i64>) -> Result<Vec<SrcWord>> {
+    if ids.len() > 2000 {
+        return Err(ContentError::Other("zu viele Wörter je Aufruf".into()));
+    }
+    let store = state.store()?;
+    store.with(Db::Bible, |c| {
+        let mut stmt = c.prepare_cached(
+            "SELECT id, testament, canon_id, ordinal, surface, strong, morph, gloss_en FROM src_word WHERE id = ?1",
+        )?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(w) = stmt
+                .query_row([id], |r| {
+                    Ok(SrcWord {
+                        id: r.get(0)?,
+                        testament: r.get(1)?,
+                        canon_id: r.get(2)?,
+                        ordinal: r.get(3)?,
+                        surface: r.get(4)?,
+                        strong: r.get(5)?,
+                        morph: r.get(6)?,
+                        gloss_en: r.get(7)?,
+                    })
+                })
+                .optional()?
+            {
+                out.push(w);
+            }
+        }
+        Ok(out)
+    })
+}

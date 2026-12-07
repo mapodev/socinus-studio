@@ -1,0 +1,39 @@
+/**
+ * Panel-Register: jedes Werkzeug ist ein Panel mit Kennung, Titel und Komponente.
+ * Neue Panels hier eintragen (eine Zeile) und ihre Komponente unter src/panels/<name>/ ablegen.
+ */
+import type { FunctionComponent } from 'react';
+import type { IDockviewPanelProps } from 'dockview-react';
+import type { LinkGroup } from '../app/store';
+import { HomePanel } from './home/HomePanel';
+import { ReaderPanel } from './reader/ReaderPanel';
+import { LexiconPanel } from './lexicon/LexiconPanel';
+
+/** Gemeinsame Parameter aller Panels. */
+export interface PanelParams {
+  group?: LinkGroup | null;
+  [key: string]: unknown;
+}
+
+export type PanelProps = IDockviewPanelProps<PanelParams>;
+
+export interface PanelDef {
+  id: string;
+  /** i18n-Schlüssel des Titels. */
+  titleKey: string;
+  component: FunctionComponent<PanelProps>;
+  /** Symbolname (lucide) für Seitenleiste und Befehlspalette. */
+  icon: string;
+  /** Kann einer Verknüpfungsgruppe folgen. */
+  linkable: boolean;
+}
+
+export const PANELS: PanelDef[] = [
+  { id: 'home', titleKey: 'panel.home', component: HomePanel, icon: 'House', linkable: false },
+  { id: 'reader', titleKey: 'panel.reader', component: ReaderPanel, icon: 'BookOpen', linkable: true },
+  { id: 'lexicon', titleKey: 'panel.lexicon', component: LexiconPanel, icon: 'Languages', linkable: true },
+];
+
+export function panelDef(id: string): PanelDef | undefined {
+  return PANELS.find((p) => p.id === id);
+}

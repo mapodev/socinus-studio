@@ -1,0 +1,49 @@
+//! Sozzini Studio – Rust-Kern.
+
+pub mod commands;
+pub mod content;
+pub mod keys;
+
+use std::sync::Arc;
+
+use parking_lot::RwLock;
+use tauri::Manager;
+
+/// Zustand des Programms: geöffnete Inhaltspakete oder der Grund, warum sie fehlen.
+pub struct AppState {
+    pub content: RwLock<Option<Arc<content::ContentStore>>>,
+    pub content_error: RwLock<Option<String>>,
+}
+
+impl AppState {
+    pub fn store(&self) -> Result<Arc<content::ContentStore>, content::ContentError> {
+        self.content
+            .read()
+            .clone()
+            .ok_or_else(|| content::ContentError::Other(self.content_error.read().clone().unwrap_or_else(|| "Inhalte nicht geladen".into())))
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
+        .setup(|app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
+            }
+            let state = app.state::<AppState>();
+            let resource_dir = app.path().resource_dir().ok();
+            match content::locate_content_dir(resource_dir) {
+                Some(dir) => match content::ContentStore::open(&dir) {
+                    Ok(store) => *state.content.write() = Some(Arc::new(store)),
+                    Err(e) => *state.content_error.write() = Some(e.to_string()),
+                },
+                None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
+            }
+            Ok(())
+        })
+        .invoke_handler(commands::handler())
+        .run(tauri::generate_context!())
+        .expect("Sozzini Studio konnte nicht starten");
+}

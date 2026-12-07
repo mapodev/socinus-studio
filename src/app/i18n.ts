@@ -1,0 +1,95 @@
+/**
+ * Oberflächensprachen DE (Grundsprache), EN, PL. Schlüssel nach Bereich gruppiert; fehlt eine
+ * Übersetzung, gilt Deutsch. Neue Texte immer in allen drei Sprachen eintragen.
+ */
+import { useSettings } from './store';
+
+export type UiLang = 'de' | 'en' | 'pl';
+export const UI_LANGS: readonly UiLang[] = ['de', 'en', 'pl'];
+
+type Dict = Record<string, string>;
+
+const de: Dict = {
+  'app.name': 'Sozzini Studio',
+  'app.search': 'Stelle, Wort, Werk oder Befehl …',
+  'app.layout': 'Layout',
+  'app.theme.light': 'Hell',
+  'app.theme.dark': 'Dunkel',
+  'app.theme.black': 'Schwarz',
+  'content.missing': 'Inhaltspaket nicht geladen',
+  'panel.home': 'Start',
+  'panel.reader': 'Bibel',
+  'panel.lexicon': 'Lexikon',
+  'reader.chapter': 'Kapitel',
+  'reader.version': 'Ausgabe',
+  'reader.prev': 'Vorheriges Kapitel',
+  'reader.next': 'Nächstes Kapitel',
+  'lexicon.empty': 'Ein Wort im Bibeltext anklicken, um es hier zu studieren.',
+  'palette.go': 'Gehe zu',
+  'palette.open': 'Öffnen',
+  'palette.none': 'Nichts gefunden',
+  'link.group': 'Verknüpfung',
+  'link.none': 'nicht verknüpft',
+};
+
+const en: Dict = {
+  'app.search': 'Passage, word, work or command …',
+  'app.layout': 'Layout',
+  'app.theme.light': 'Light',
+  'app.theme.dark': 'Dark',
+  'app.theme.black': 'Black',
+  'content.missing': 'Content package not loaded',
+  'panel.home': 'Home',
+  'panel.reader': 'Bible',
+  'panel.lexicon': 'Lexicon',
+  'reader.chapter': 'Chapter',
+  'reader.version': 'Version',
+  'reader.prev': 'Previous chapter',
+  'reader.next': 'Next chapter',
+  'lexicon.empty': 'Click a word in the Bible text to study it here.',
+  'palette.go': 'Go to',
+  'palette.open': 'Open',
+  'palette.none': 'Nothing found',
+  'link.group': 'Link',
+  'link.none': 'not linked',
+};
+
+const pl: Dict = {
+  'app.search': 'Fragment, słowo, dzieło lub polecenie …',
+  'app.layout': 'Układ',
+  'app.theme.light': 'Jasny',
+  'app.theme.dark': 'Ciemny',
+  'app.theme.black': 'Czarny',
+  'content.missing': 'Pakiet treści nie został wczytany',
+  'panel.home': 'Start',
+  'panel.reader': 'Biblia',
+  'panel.lexicon': 'Leksykon',
+  'reader.chapter': 'Rozdział',
+  'reader.version': 'Przekład',
+  'reader.prev': 'Poprzedni rozdział',
+  'reader.next': 'Następny rozdział',
+  'lexicon.empty': 'Kliknij słowo w tekście Biblii, aby je tu zbadać.',
+  'palette.go': 'Przejdź do',
+  'palette.open': 'Otwórz',
+  'palette.none': 'Nic nie znaleziono',
+  'link.group': 'Powiązanie',
+  'link.none': 'bez powiązania',
+};
+
+const DICTS: Record<UiLang, Dict> = { de, en, pl };
+
+/** Fügt Texte eines Bereichs hinzu (Panels registrieren ihre Texte selbst). */
+export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
+  for (const lang of UI_LANGS) Object.assign(DICTS[lang], texts[lang] ?? {});
+}
+
+export function translate(lang: UiLang, key: string, vars?: Record<string, string | number>): string {
+  let s = DICTS[lang][key] ?? de[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+  return s;
+}
+
+export function useT(): (key: string, vars?: Record<string, string | number>) => string {
+  const lang = useSettings((s) => s.uiLang);
+  return (key, vars) => translate(lang, key, vars);
+}

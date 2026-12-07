@@ -1,0 +1,13 @@
+/* Gebündelte Schriften (SIL OFL 1.1): Inter in drei optischen Größen, Noto Sans Hebrew. */
+@font-face { font-family: 'Inter Text'; src: url('/fonts/InterText-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Inter Text'; src: url('/fonts/InterText-Italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Inter Text'; src: url('/fonts/InterText-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; font-display: block; }
+@font-face { font-family: 'Inter Text'; src: url('/fonts/InterText-SemiBold.ttf') format('truetype'); font-weight: 600; font-style: normal; font-display: block; }
+@font-face { font-family: 'Inter Text'; src: url('/fonts/InterText-SemiBoldItalic.ttf') format('truetype'); font-weight: 600; font-style: italic; font-display: block; }
+@font-face { font-family: 'Inter Small'; src: url('/fonts/InterSmall-Regular.ttf') format('truetype'); font-weight: 400; font-display: block; }
+@font-face { font-family: 'Inter Small'; src: url('/fonts/InterSmall-Medium.ttf') format('truetype'); font-weight: 500; font-display: block; }
+@font-face { font-family: 'Inter Small'; src: url('/fonts/InterSmall-SemiBold.ttf') format('truetype'); font-weight: 600; font-display: block; }
+@font-face { font-family: 'Inter Display'; src: url('/fonts/InterDisplay-SemiBold.ttf') format('truetype'); font-weight: 600; font-display: block; }
+@font-face { font-family: 'Inter Display'; src: url('/fonts/InterDisplay-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'Noto Sans Hebrew'; src: url('/fonts/NotoSansHebrew-Regular.ttf') format('truetype'); font-weight: 400; font-display: block; }
+@font-face { font-family: 'Noto Sans Hebrew'; src: url('/fonts/NotoSansHebrew-Medium.ttf') format('truetype'); font-weight: 500; font-display: block; }
