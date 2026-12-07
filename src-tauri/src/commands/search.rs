@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::wordstudy::text::{localized, LText, Lang};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{check_read, ReadKind};
 use crate::AppState;
@@ -724,10 +725,12 @@ pub struct StrongHit {
     pub number: i64,
     pub lemma: Option<String>,
     pub translit: Option<String>,
-    pub gloss: Option<String>,
+    /// Lexicon gloss in the requested language (fallback flagged).
+    pub gloss: Option<LText>,
 }
 
-pub fn strong_entries(store: &ContentStore, text: &str, limit: i64) -> Result<Vec<StrongHit>> {
+/// Lexicon entries whose lemma, transliteration or gloss (DE, EN, PL) contains `text`.
+pub fn strong_entries(store: &ContentStore, text: &str, limit: i64, lang: Lang) -> Result<Vec<StrongHit>> {
     let word: String = text.trim().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
     if word.is_empty() {
         return Ok(Vec::new());
@@ -737,16 +740,26 @@ pub fn strong_entries(store: &ContentStore, text: &str, limit: i64) -> Result<Ve
     let limit = limit.clamp(1, 50);
     store.with(Db::Bible, |c| {
         let mut stmt = c.prepare(
-            "SELECT testament, number, lemma, translit, coalesce(gloss_de, gloss_en) FROM strong
-              WHERE lower(lemma) LIKE ?1 OR lower(translit) LIKE ?1 OR lower(gloss_de) LIKE ?1 OR lower(gloss_en) LIKE ?1
-              ORDER BY (lower(gloss_de) = ?3 OR lower(gloss_en) = ?3 OR lower(translit) = ?3 OR lower(lemma) = ?3) DESC,
-                       (lower(gloss_de) LIKE ?2 OR lower(gloss_en) LIKE ?2 OR lower(translit) LIKE ?2 OR lower(lemma) LIKE ?2) DESC,
-                       length(coalesce(gloss_de, gloss_en, '')), number
+            "SELECT s.testament, s.number, s.lemma, s.translit, s.gloss_de, s.gloss_en, p.gloss_pl
+               FROM strong s LEFT JOIN strong_pl p ON p.testament = s.testament AND p.number = s.number
+              WHERE lower(s.lemma) LIKE ?1 OR lower(s.translit) LIKE ?1 OR lower(s.gloss_de) LIKE ?1 OR lower(s.gloss_en) LIKE ?1
+                 OR lower(p.gloss_pl) LIKE ?1
+              ORDER BY (lower(s.gloss_de) = ?3 OR lower(s.gloss_en) = ?3 OR lower(p.gloss_pl) = ?3 OR lower(s.translit) = ?3
+                        OR lower(s.lemma) = ?3) DESC,
+                       (lower(s.gloss_de) LIKE ?2 OR lower(s.gloss_en) LIKE ?2 OR lower(p.gloss_pl) LIKE ?2 OR lower(s.translit) LIKE ?2
+                        OR lower(s.lemma) LIKE ?2) DESC,
+                       length(coalesce(s.gloss_de, s.gloss_en, '')), s.number
               LIMIT ?4",
         )?;
         let rows = stmt
             .query_map(rusqlite::params![like, starts, word.to_lowercase(), limit], |r| {
-                Ok(StrongHit { testament: r.get(0)?, number: r.get(1)?, lemma: r.get(2)?, translit: r.get(3)?, gloss: r.get(4)? })
+                Ok(StrongHit {
+                    testament: r.get(0)?,
+                    number: r.get(1)?,
+                    lemma: r.get(2)?,
+                    translit: r.get(3)?,
+                    gloss: localized(lang, r.get(4)?, r.get(5)?, r.get(6)?),
+                })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(rows)
@@ -967,9 +980,9 @@ pub async fn search_strong(
 }
 
 #[tauri::command]
-pub async fn search_strong_entries(state: State<'_, AppState>, text: String, limit: Option<i64>) -> Result<Vec<StrongHit>> {
+pub async fn search_strong_entries(state: State<'_, AppState>, text: String, limit: Option<i64>, lang: Option<Lang>) -> Result<Vec<StrongHit>> {
     let store = state.store()?;
-    strong_entries(&store, &text, limit.unwrap_or(20))
+    strong_entries(&store, &text, limit.unwrap_or(20), lang.unwrap_or(Lang::En))
 }
 
 #[tauri::command]
@@ -986,12 +999,19 @@ pub async fn search_work_facets(state: State<'_, AppState>) -> Result<Vec<WorkFa
 
 /// Ein Feld für alles: Bibel (Ausgabe der Gruppe), Werke, Lexikon (`text` = erstes Suchwort).
 #[tauri::command]
-pub async fn search_all(state: State<'_, AppState>, version: String, query: SearchQuery, text: String, limit: Option<i64>) -> Result<AllSearch> {
+pub async fn search_all(
+    state: State<'_, AppState>,
+    version: String,
+    query: SearchQuery,
+    text: String,
+    limit: Option<i64>,
+    lang: Option<Lang>,
+) -> Result<AllSearch> {
     let store = state.store()?;
     let n = limit.unwrap_or(5).clamp(1, 10);
     let bible = bible_search(&store, &version, &query, &Scope::default(), 0, n, true)?;
     let works = work_search(&store, &query, &WorkFilter::default(), 0, n)?;
-    let lexicon = strong_entries(&store, &text, n)?;
+    let lexicon = strong_entries(&store, &text, n, lang.unwrap_or(Lang::En))?;
     Ok(AllSearch { bible, works, lexicon })
 }
 
@@ -1194,7 +1214,7 @@ mod real {
         }
         let h = strong_search(&s, "KJV", "OT", 430, &Scope::default(), 0, 50, true).unwrap();
         assert!(h.total > 1000, "{}", h.total);
-        let e = strong_entries(&s, "Liebe", 10).unwrap();
+        let e = strong_entries(&s, "Liebe", 10, Lang::De).unwrap();
         assert!(e.iter().any(|x| x.testament == "NT" && x.number == 26), "{:?}", e.iter().map(|x| x.number).collect::<Vec<_>>());
     }
 }

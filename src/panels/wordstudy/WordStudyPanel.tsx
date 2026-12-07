@@ -22,6 +22,7 @@ import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { entryText } from '../lexicon/entryText';
+import { LangBadge } from '../lexicon/LangBadge';
 import { parseMorph } from '../lexicon/morph';
 import { describeMorph, MORPH_DIMENSIONS, morphDimensionTitle, morphValueLabel, type MorphDimension } from '../lexicon/morphLabels';
 import { BookChart } from './BookChart';
@@ -71,7 +72,6 @@ export function WordStudyPanel(props: PanelProps) {
     setError(null);
     if (!testament || !strong) return;
     let live = true;
-    api.lexiconEntry(testament, strong).then((e) => live && setEntry(e)).catch(() => undefined);
     api
       .wordStudy(testament, strong)
       .then((s) => live && setStudy(s))
@@ -80,6 +80,18 @@ export function WordStudyPanel(props: PanelProps) {
       live = false;
     };
   }, [testament, strong]);
+
+  useEffect(() => {
+    if (!testament || !strong) return;
+    let live = true;
+    api
+      .lexiconEntry(testament, strong, uiLang)
+      .then((e) => live && setEntry(e))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [testament, strong, uiLang]);
 
   const goPassage = useCallback(
     (canonId: number) => {
@@ -92,7 +104,7 @@ export function WordStudyPanel(props: PanelProps) {
 
   const title = (code: string) => versions.find((v) => v.code === code)?.title ?? code;
   const label = testament && strong ? `${testament === 'OT' ? 'H' : 'G'}${strong}` : '';
-  const gloss = entry ? entryText(entry, uiLang).gloss : null;
+  const gloss = entry ? entryText(entry).gloss : null;
   const hebrew = testament === 'OT';
 
   return (
@@ -115,7 +127,12 @@ export function WordStudyPanel(props: PanelProps) {
               <div className="ws-title-meta">
                 <span className="strong-no">{label}</span>
                 {entry?.translit && <span className="ws-translit">{entry.translit}</span>}
-                {gloss && <span className="ws-gloss">{gloss}</span>}
+                {gloss && (
+                  <span className="ws-gloss">
+                    {gloss.text}
+                    <LangBadge text={gloss} />
+                  </span>
+                )}
               </div>
             </header>
             <dl className="ws-figures">

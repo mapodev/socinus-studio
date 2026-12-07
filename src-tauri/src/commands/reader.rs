@@ -19,6 +19,7 @@ use tauri::State;
 
 use crate::commands::xref_anchor::{localize_anchors, AnchorKind};
 use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::wordstudy::text::{LText, Lang, WordText};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -84,11 +85,11 @@ pub struct WordInfo {
     pub surface: String,
     pub strong: Option<i64>,
     pub morph: Option<String>,
-    pub morph_de: Option<String>,
-    pub morph_en: Option<String>,
     pub gloss_en: Option<String>,
-    /// German context gloss (`src_gloss_de`), if any.
-    pub gloss_de: Option<String>,
+    /// Context gloss in the interface language (`src_gloss_*`, else lexicon gloss; English fallback flagged).
+    pub gloss: Option<LText>,
+    /// Compact morphology label in the interface language.
+    pub morph_label: Option<LText>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -98,36 +99,16 @@ pub struct StrongBrief {
     pub number: i64,
     pub lemma: Option<String>,
     pub translit: Option<String>,
-    pub gloss_de: Option<String>,
-    pub gloss_en: Option<String>,
+    /// Lexicon gloss in the interface language (fallback flagged).
+    pub gloss: Option<LText>,
 }
 
-fn load_words(c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
-    let gloss_de = if has_table(c, "src_gloss_de") {
-        "(SELECT gd.gloss_de FROM src_gloss_de gd
-           WHERE gd.testament = s.testament AND gd.strong = IFNULL(s.strong, 0)
-             AND gd.gloss_en = s.gloss_en AND gd.morph IN ('', IFNULL(s.morph, ''))
-           ORDER BY gd.morph DESC LIMIT 1)"
-    } else {
-        "NULL"
-    };
-    let morph = |col: &str| {
-        format!(
-            "(SELECT m.{col} FROM morph_code m
-               WHERE m.code = s.morph
-                 AND ((s.testament = 'OT' AND m.scheme = 'tahot') OR (s.testament = 'NT' AND m.scheme IN ('robinson', 'tagnt')))
-               ORDER BY m.scheme = 'robinson' DESC LIMIT 1)"
-        )
-    };
-    let (morph_de, morph_en) = if has_table(c, "morph_code") { (morph("label_de"), morph("label_en")) } else { ("NULL".into(), "NULL".into()) };
-    let sql = format!(
-        "SELECT s.id, s.testament, s.canon_id, s.ordinal, s.surface, s.strong, s.morph, {morph_de}, {morph_en}, s.gloss_en, {gloss_de}
-           FROM src_word s WHERE s.id = ?1"
-    );
-    let mut stmt = c.prepare_cached(&sql)?;
+fn load_words(words: &mut WordText, c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
+    let mut stmt =
+        c.prepare_cached("SELECT id, testament, canon_id, ordinal, surface, strong, morph, gloss_en FROM src_word WHERE id = ?1")?;
     let mut out = Vec::with_capacity(ids.len());
     for &id in ids {
-        if let Some(w) = stmt
+        if let Some(mut w) = stmt
             .query_row([id], |r| {
                 Ok(WordInfo {
                     id: r.get(0)?,
@@ -137,39 +118,35 @@ fn load_words(c: &Connection, ids: &BTreeSet<i64>) -> Result<Vec<WordInfo>> {
                     surface: r.get(4)?,
                     strong: r.get(5)?,
                     morph: r.get(6)?,
-                    morph_de: r.get(7)?,
-                    morph_en: r.get(8)?,
-                    gloss_en: r.get(9)?,
-                    gloss_de: r.get(10)?,
+                    gloss_en: r.get(7)?,
+                    gloss: None,
+                    morph_label: None,
                 })
             })
             .optional()?
         {
+            w.gloss = words.word_gloss(&w.testament, w.strong, w.gloss_en.as_deref(), w.morph.as_deref())?;
+            w.morph_label = match &w.morph {
+                Some(m) => words.morph(&w.testament, m)?,
+                None => None,
+            };
             out.push(w);
         }
     }
     Ok(out)
 }
 
-fn load_strongs(c: &Connection, keys: &BTreeSet<(String, i64)>) -> Result<Vec<StrongBrief>> {
-    let mut stmt = c.prepare_cached(
-        "SELECT testament, number, lemma, translit, gloss_de, gloss_en FROM strong WHERE testament = ?1 AND number = ?2",
-    )?;
+fn load_strongs(words: &mut WordText, c: &Connection, keys: &BTreeSet<(String, i64)>) -> Result<Vec<StrongBrief>> {
+    let mut stmt = c.prepare_cached("SELECT testament, number, lemma, translit FROM strong WHERE testament = ?1 AND number = ?2")?;
     let mut out = Vec::with_capacity(keys.len());
     for (t, n) in keys {
-        if let Some(s) = stmt
+        if let Some(mut s) = stmt
             .query_row(params![t, n], |r| {
-                Ok(StrongBrief {
-                    testament: r.get(0)?,
-                    number: r.get(1)?,
-                    lemma: r.get(2)?,
-                    translit: r.get(3)?,
-                    gloss_de: r.get(4)?,
-                    gloss_en: r.get(5)?,
-                })
+                Ok(StrongBrief { testament: r.get(0)?, number: r.get(1)?, lemma: r.get(2)?, translit: r.get(3)?, gloss: None })
             })
             .optional()?
         {
+            s.gloss = words.strong_gloss(t, *n)?;
             out.push(s);
         }
     }
@@ -177,23 +154,28 @@ fn load_strongs(c: &Connection, keys: &BTreeSet<(String, i64)>) -> Result<Vec<St
 }
 
 /// Words and Strong summaries for word IDs plus extra numbers (own numbers of KJV/BSB).
-pub(crate) fn words_and_strongs(store: &ContentStore, ids: &BTreeSet<i64>, extra: &[(String, i64)]) -> Result<(Vec<WordInfo>, Vec<StrongBrief>)> {
+pub(crate) fn words_and_strongs(
+    store: &ContentStore,
+    ids: &BTreeSet<i64>,
+    extra: &[(String, i64)],
+    lang: Lang,
+) -> Result<(Vec<WordInfo>, Vec<StrongBrief>)> {
     if ids.is_empty() && extra.is_empty() {
         return Ok((vec![], vec![]));
     }
     store.with(Db::Bible, |c| {
-        let words = load_words(c, ids)?;
+        let mut text = WordText::new(c, lang);
+        let words = load_words(&mut text, c, ids)?;
         let mut keys: BTreeSet<(String, i64)> = extra.iter().cloned().collect();
         for w in &words {
             if let Some(n) = w.strong {
                 keys.insert((w.testament.clone(), n));
             }
         }
-        let strongs = load_strongs(c, &keys)?;
+        let strongs = load_strongs(&mut text, c, &keys)?;
         Ok((words, strongs))
     })
 }
-
 // ---------------------------------------------------------------------------------------------
 // Chapter
 
@@ -334,7 +316,7 @@ fn chapter_verses(c: &Connection, vid: i64, book: i64, chapter: i64) -> Result<V
 }
 
 /// Loads a chapter of a version with everything the reader shows (without the guard check).
-pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64) -> Result<ChapterData> {
+pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<ChapterData> {
     let db = locate_version(version);
     let mut data = store.with(db, |c| {
         let vid = version_id(c, version)?;
@@ -477,7 +459,7 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
         }
     }
     let extra: Vec<(String, i64)> = data.token_strongs.iter().map(|t| (t.testament.clone(), t.strong)).collect();
-    let (words, strongs) = words_and_strongs(store, &ids, &extra)?;
+    let (words, strongs) = words_and_strongs(store, &ids, &extra, lang)?;
     data.words = words;
     data.strongs = strongs;
     Ok(data)
@@ -512,10 +494,10 @@ fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result
 }
 
 #[tauri::command]
-pub fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<ChapterData> {
+pub fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
     let store = state.store()?;
     guard_protected(&version, ReadKind::RntChapter)?;
-    load_chapter(&store, &version, book, chapter)
+    load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -544,7 +526,7 @@ pub struct InterlinearData {
     pub strongs: Vec<StrongBrief>,
 }
 
-pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter: i64) -> Result<InterlinearData> {
+pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<InterlinearData> {
     let alignments = store.with(locate_version(version), |c| {
         if !has_table(c, "word_align") {
             return Ok(vec![]);
@@ -568,14 +550,14 @@ pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter:
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     })?;
     let ids: BTreeSet<i64> = alignments.iter().map(|a| a.src_word_id).collect();
-    let (words, strongs) = words_and_strongs(store, &ids, &[])?;
+    let (words, strongs) = words_and_strongs(store, &ids, &[], lang)?;
     Ok(InterlinearData { has_alignments: !alignments.is_empty(), alignments, words, strongs })
 }
 
 #[tauri::command]
-pub fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<InterlinearData> {
+pub fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<InterlinearData> {
     let store = state.store()?;
-    load_interlinear(&store, &version, book, chapter)
+    load_interlinear(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -871,26 +853,48 @@ mod tests {
     #[test]
     fn luther_john_3_with_words_and_xrefs() {
         let Some(s) = store() else { return };
-        let ch = load_chapter(&s, "LUT1912", 43, 3).unwrap();
+        let ch = load_chapter(&s, "LUT1912", 43, 3, Lang::De).unwrap();
         assert_eq!(ch.verses.len(), 36);
         assert!(ch.verses[15].text.starts_with("Also hat Gott die Welt geliebt"));
         // Luther's tokens carry only reliable alignments (about 280 words in John 3).
         assert!(ch.words.len() > 200, "words: {}", ch.words.len());
         assert!(ch.strongs.iter().any(|s| s.testament == "NT" && s.number == 25));
         assert!(ch.xrefs.iter().any(|x| x.canon_id == 43003016 && x.count > 3));
-        assert!(ch.words.iter().any(|w| w.morph_de.is_some()));
+        assert!(ch.words.iter().any(|w| w.morph_label.as_ref().is_some_and(|m| m.lang == "de" && !m.fallback)));
         assert!(!ch.protected);
+    }
+
+    /// Polish interface: John 1:1 has Polish glosses for every word with a Polish source, Polish
+    /// morphology for every code, and the English fallback only where Polish data is missing.
+    #[test]
+    fn interlinear_john_1_1_in_polish() {
+        let Some(s) = store() else { return };
+        let il = load_interlinear(&s, "LUT1912", 43, 1, Lang::Pl).unwrap();
+        let v1: Vec<&WordInfo> = il.words.iter().filter(|w| w.canon_id == 43001001).collect();
+        assert!(v1.len() >= 10, "{}", v1.len());
+        let logos = v1.iter().find(|w| w.strong == Some(3056)).expect("λόγος");
+        assert_eq!(logos.gloss.as_ref().map(|g| (g.text.trim_end_matches('.'), g.lang, g.fallback)), Some(("Słowo", "pl", false)));
+        assert!(v1.iter().all(|w| w.gloss.as_ref().is_some_and(|g| !g.text.is_empty())));
+        let pl = v1.iter().filter(|w| w.gloss.as_ref().is_some_and(|g| !g.fallback)).count();
+        assert!(pl * 10 >= v1.len() * 8, "{pl} of {} Polish", v1.len());
+        assert!(v1.iter().all(|w| w.morph_label.as_ref().is_some_and(|m| m.lang == "pl" && !m.fallback)));
+        assert_eq!(logos.morph_label.as_ref().unwrap().text, "rzeczownik · mianownik · liczba pojedyncza · rodzaj męski");
+        let theos = il.strongs.iter().find(|s| s.testament == "NT" && s.number == 2316).expect("θεός");
+        assert_eq!(theos.gloss.as_ref().map(|g| (g.text.as_str(), g.fallback)), Some(("Bóg", false)));
+        let de = load_interlinear(&s, "LUT1912", 43, 1, Lang::De).unwrap();
+        let logos_de = de.words.iter().find(|w| w.canon_id == 43001001 && w.strong == Some(3056)).unwrap();
+        assert_eq!(logos_de.gloss.as_ref().map(|g| (g.lang, g.fallback)), Some(("de", false)));
     }
 
     #[test]
     fn bsb_psalm_3_headings_layout_notes() {
         let Some(s) = store() else { return };
-        let ch = load_chapter(&s, "BSB", 19, 3).unwrap();
+        let ch = load_chapter(&s, "BSB", 19, 3, Lang::De).unwrap();
         assert_eq!(ch.verses[0].verse, 0, "Psalmtitel als Vers 0");
         assert!(ch.headings.iter().any(|h| h.kind == "s1"));
         assert!(ch.layout.iter().any(|l| l.style == "q1"));
         assert!(ch.layout.iter().any(|l| l.style == "d"));
-        let bsb = load_chapter(&s, "BSB", 1, 1).unwrap();
+        let bsb = load_chapter(&s, "BSB", 1, 1, Lang::De).unwrap();
         let n = bsb.notes.iter().find(|n| n.verse == 26).expect("Fußnote Gen 1,26");
         assert_eq!(n.letter.as_deref(), Some("a"));
     }
@@ -898,18 +902,18 @@ mod tests {
     #[test]
     fn kjv_red_letters_italics_token_strongs() {
         let Some(s) = store() else { return };
-        let ch = load_chapter(&s, "KJV", 40, 5).unwrap();
+        let ch = load_chapter(&s, "KJV", 40, 5, Lang::De).unwrap();
         assert!(ch.red_letters.len() > 10);
-        let kjv = load_chapter(&s, "KJV", 1, 1).unwrap();
+        let kjv = load_chapter(&s, "KJV", 1, 1, Lang::De).unwrap();
         assert!(kjv.verses[0].tokens_json.contains(",-"), "Kursivwörter als negative Länge");
-        let any_ts = (1..=50).any(|c| !load_chapter(&s, "KJV", 1, c).unwrap().token_strongs.is_empty());
+        let any_ts = (1..=50).any(|c| !load_chapter(&s, "KJV", 1, c, Lang::De).unwrap().token_strongs.is_empty());
         assert!(any_ts, "eigene Nummern der KJV in Genesis");
     }
 
     #[test]
     fn rnt_notes_have_letters() {
         let Some(s) = store() else { return };
-        let ch = load_chapter(&s, "RNT1630", 43, 1).unwrap();
+        let ch = load_chapter(&s, "RNT1630", 43, 1, Lang::De).unwrap();
         assert!(ch.protected);
         assert!(ch.verses.len() > 50);
         let v1: Vec<_> = ch.notes.iter().filter(|n| n.verse == 1).collect();
@@ -924,7 +928,7 @@ mod tests {
         if !s.has(Db::LxxEn) {
             return;
         }
-        let ch = load_chapter(&s, "M_LXXE", 1, 2).unwrap();
+        let ch = load_chapter(&s, "M_LXXE", 1, 2, Lang::De).unwrap();
         assert!(!ch.verses.is_empty());
         assert!(ch.styles.iter().any(|st| st.kind == "i"));
     }
@@ -932,12 +936,12 @@ mod tests {
     #[test]
     fn interlinear_luther_has_candidates() {
         let Some(s) = store() else { return };
-        let il = load_interlinear(&s, "LUT1912", 43, 1).unwrap();
+        let il = load_interlinear(&s, "LUT1912", 43, 1, Lang::De).unwrap();
         assert!(il.has_alignments);
         assert!(il.alignments.iter().any(|a| a.kind == "kandidat"));
         assert!(il.alignments.iter().any(|a| a.kind == "sicher"));
         assert!(!il.words.is_empty());
-        let kjv = load_interlinear(&s, "KJV", 43, 1).unwrap();
+        let kjv = load_interlinear(&s, "KJV", 43, 1, Lang::De).unwrap();
         assert!(!kjv.has_alignments);
     }
 

@@ -1,21 +1,16 @@
-/** Gloss, definition and source of a lexicon entry in the interface language, with fallback. */
-import type { UiLang } from '../../app/i18n';
-import type { LexiconEntry } from '../../ipc/api';
+/**
+ * Gloss, definition and source line of a lexicon entry. The core already picked the interface
+ * language field by field (`LexiconEntry.gloss`/`def`, fallback flagged); here only the source of
+ * the definition actually shown is named.
+ */
+import type { LexiconEntry, LText } from '../../ipc/api';
 
 export interface EntryText {
-  gloss: string | null;
-  def: string | null;
-  /** Language actually shown. */
-  lang: UiLang;
-  /** i18n key of the source line. */
+  gloss: LText | null;
+  def: LText | null;
+  /** i18n key of the source line (for the language of the definition shown). */
   sourceKey: string | null;
 }
-
-const FALLBACK: Readonly<Record<UiLang, readonly UiLang[]>> = {
-  de: ['de', 'en'],
-  en: ['en', 'de'],
-  pl: ['pl', 'en', 'de'],
-};
 
 const DE_SOURCES: Readonly<Record<string, string>> = {
   'strong-mt-opus': 'lexicon.source.machine',
@@ -23,29 +18,19 @@ const DE_SOURCES: Readonly<Record<string, string>> = {
   'strong-de-regeln': 'lexicon.source.rules',
 };
 
-function textIn(entry: LexiconEntry, lang: UiLang): EntryText | null {
-  const [gloss, def] =
-    lang === 'de' ? [entry.glossDe, entry.defDe] : lang === 'pl' ? [entry.glossPl, entry.defPl] : [entry.glossEn, entry.defEn];
-  if (!gloss && !def) return null;
-  const sourceKey =
-    lang === 'de'
-      ? (DE_SOURCES[entry.defDeSource ?? ''] ?? null)
-      : lang === 'pl'
-        ? entry.plSource
-          ? 'lexicon.source.polish'
-          : null
-        : 'lexicon.source.english';
-  return { gloss: gloss ?? null, def: def ?? null, lang, sourceKey };
+function sourceKey(entry: LexiconEntry, shown: LText | null): string | null {
+  switch (shown?.lang) {
+    case 'de':
+      return DE_SOURCES[entry.defDeSource ?? ''] ?? null;
+    case 'pl':
+      return entry.plSource ? 'lexicon.source.polish' : null;
+    case 'en':
+      return 'lexicon.source.english';
+    default:
+      return null;
+  }
 }
 
-export function entryText(entry: LexiconEntry, ui: UiLang): EntryText {
-  for (const lang of FALLBACK[ui]) {
-    const text = textIn(entry, lang);
-    if (text) {
-      // A missing gloss falls back on its own (the Polish table has some definitions without gloss).
-      if (!text.gloss) text.gloss = entry.glossEn ?? entry.glossDe ?? null;
-      return text;
-    }
-  }
-  return { gloss: null, def: null, lang: ui, sourceKey: null };
+export function entryText(entry: LexiconEntry): EntryText {
+  return { gloss: entry.gloss, def: entry.def, sourceKey: sourceKey(entry, entry.def ?? entry.gloss) };
 }

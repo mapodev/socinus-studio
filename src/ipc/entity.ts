@@ -4,7 +4,8 @@
  * re-exports `entityApi`, panels never call `invoke` directly.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { Testament, TocEntry, WorkInfo } from './api';
+import type { UiLang } from '../app/i18n';
+import type { LText, Testament, TocEntry, WorkInfo } from './api';
 import type { StrongBrief, WordInfo } from './reader';
 
 export interface Repetition {
@@ -97,8 +98,8 @@ export interface BookKeyword {
   strong: number;
   lemma: string | null;
   translit: string | null;
-  glossDe: string | null;
-  glossEn: string | null;
+  /** Lexicon gloss in the interface language (fallback flagged). */
+  gloss: LText | null;
   inBook: number;
   total: number;
 }
@@ -147,7 +148,7 @@ export interface PairVerses {
 }
 
 export const entityApi = {
-  original: (canonFrom: number, canonTo: number) => invoke<OriginalText>('guide_original', { canonFrom, canonTo }),
+  original: (canonFrom: number, canonTo: number, lang: UiLang) => invoke<OriginalText>('guide_original', { canonFrom, canonTo, lang }),
   outline: (canonFrom: number, canonTo: number, version: string) => invoke<Outline>('guide_outline', { canonFrom, canonTo, version }),
   word: (testament: Testament, number: number, lang: string, version: string) => invoke<WordPage>('entity_word', { testament, number, lang, version }),
   work: (workId: number, version: string) => invoke<WorkPage>('entity_work', { workId, version }),

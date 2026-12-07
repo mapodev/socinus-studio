@@ -3,7 +3,8 @@
  * `api.ts` reicht `readerApi` weiter, Panels rufen nie `invoke` direkt auf.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { Testament } from './api';
+import type { UiLang } from '../app/i18n';
+import type { LText, Testament } from './api';
 
 export interface ReaderVerse {
   book: number;
@@ -81,10 +82,11 @@ export interface WordInfo {
   surface: string;
   strong: number | null;
   morph: string | null;
-  morphDe: string | null;
-  morphEn: string | null;
   glossEn: string | null;
-  glossDe: string | null;
+  /** Context gloss in the interface language (fallback flagged). */
+  gloss: LText | null;
+  /** Compact morphology label in the interface language. */
+  morphLabel: LText | null;
 }
 
 export interface StrongBrief {
@@ -92,8 +94,8 @@ export interface StrongBrief {
   number: number;
   lemma: string | null;
   translit: string | null;
-  glossDe: string | null;
-  glossEn: string | null;
+  /** Lexicon gloss in the interface language (fallback flagged). */
+  gloss: LText | null;
 }
 
 export interface ChapterData {
@@ -166,10 +168,10 @@ export interface Crossref {
 }
 
 export const readerApi = {
-  chapter: (version: string, book: number, chapter: number) =>
-    invoke<ChapterData>('reader_chapter', { version, book, chapter }),
-  interlinear: (version: string, book: number, chapter: number) =>
-    invoke<InterlinearData>('reader_interlinear', { version, book, chapter }),
+  chapter: (version: string, book: number, chapter: number, lang: UiLang) =>
+    invoke<ChapterData>('reader_chapter', { version, book, chapter, lang }),
+  interlinear: (version: string, book: number, chapter: number, lang: UiLang) =>
+    invoke<InterlinearData>('reader_interlinear', { version, book, chapter, lang }),
   parallel: (versions: string[], book: number, chapter: number) =>
     invoke<VersionColumn[]>('reader_parallel', { versions, book, chapter }),
   compare: (canonFrom: number, canonTo: number) => invoke<VersionColumn[]>('reader_compare', { canonFrom, canonTo }),

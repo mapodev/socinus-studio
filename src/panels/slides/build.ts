@@ -5,6 +5,7 @@
 import { formatReference, type Lang } from '../../core/bibleref';
 import { api, type VersionInfo, type VerseRow } from '../../ipc/api';
 import type { WordFocus } from '../../app/store';
+import type { UiLang } from '../../app/i18n';
 import {
   chaptersOf,
   needsText,
@@ -47,18 +48,17 @@ export async function loadPassages(ranges: PassageRange[], edition: VersionInfo)
 }
 
 /** A word slide for the word focused in a link group. */
-export async function loadWordSlide(word: WordFocus, uiLang: string): Promise<WordSlide | null> {
-  const entry = await api.getStrong(word.testament, word.strong);
+export async function loadWordSlide(word: WordFocus, uiLang: UiLang): Promise<WordSlide | null> {
+  const entry = await api.getStrong(word.testament, word.strong, uiLang);
   if (!entry) return null;
-  const en = uiLang === 'en';
-  const lang: Lang = en ? 'en' : 'de';
+  const lang: Lang = uiLang === 'en' ? 'en' : 'de';
   return wordSlide({
     testament: word.testament,
     number: word.strong,
     lemma: entry.lemma ?? '',
     translit: entry.translit ?? '',
-    gloss: (en ? entry.glossEn : (entry.glossDe ?? entry.glossEn)) ?? '',
-    definition: (en ? entry.defEn : (entry.defDe ?? entry.defEn)) ?? '',
+    gloss: entry.gloss?.text ?? '',
+    definition: entry.def?.text ?? '',
     reference: word.canonId ? formatReference(word.canonId, word.canonId, lang, 'short') : '',
   });
 }

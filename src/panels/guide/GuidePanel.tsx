@@ -19,6 +19,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { WORK_LANGS } from '../library/texts';
 import { bibleVersionForLang, passageOf, passageRange, refLabel } from '../work/refs';
+import { LangBadge } from '../lexicon/LangBadge';
 import { excerptSegments, groupByWork } from './excerpt';
 import { OriginalWords } from './OriginalWords';
 import { lemmaKey, repetitionSlots, type Selection } from './original';
@@ -113,8 +114,8 @@ export function GuidePanel(props: PanelProps) {
     const versions = effScope === 'verse' ? MAIN_VERSIONS : [bibleVersionForLang(uiLang)];
     api.passageText(versions, from, to).then((r) => alive && setTexts(r)).catch((e) => alive && setError(String(e)));
     api.guideCrossRefs(from, to, xrefVersion).then((r) => alive && setXrefs(r)).catch(() => alive && setXrefs([]));
-    api.guideKeywords(from, to).then((r) => alive && setKeywords(r)).catch(() => alive && setKeywords([]));
-    entityApi.original(from, to).then((r) => alive && setOriginal(r)).catch(() => alive && setOriginal(null));
+    api.guideKeywords(from, to, uiLang).then((r) => alive && setKeywords(r)).catch(() => alive && setKeywords([]));
+    entityApi.original(from, to, uiLang).then((r) => alive && setOriginal(r)).catch(() => alive && setOriginal(null));
     entityApi.outline(from, to, xrefVersion).then((r) => alive && setOutline(r)).catch(() => alive && setOutline(null));
     return () => {
       alive = false;
@@ -164,7 +165,6 @@ export function GuidePanel(props: PanelProps) {
     setWord(group, { testament: w.testament, strong: w.strong, srcWordId: w.id, canonId: w.canonId });
     openPanel('wordstudy', { group }, { reuse: true });
   };
-  const gloss = (de: string | null | undefined, en: string | null | undefined) => (uiLang === 'de' ? de : null) ?? en ?? '';
   const pick = (s: Selection) => setSelection((cur) => (JSON.stringify(cur) === JSON.stringify(s) ? null : s));
 
   if (!group || !passage) {
@@ -257,7 +257,10 @@ export function GuidePanel(props: PanelProps) {
                       onClick={() => pick({ kind: 'lemma', key })}
                     >
                       <span className={`gd-rep-lemma${r.testament === 'OT' ? ' hebrew' : ''}`}>{s?.lemma ?? key}</span>
-                      <span className="gd-rep-gloss">{gloss(s?.glossDe, s?.glossEn)}</span>
+                      <span className="gd-rep-gloss">
+                        {s?.gloss?.text ?? ''}
+                        <LangBadge text={s?.gloss} />
+                      </span>
                       <span className="gd-rep-count">{t('guide.repetitions.count', { n: r.count })}</span>
                     </button>
                   );
@@ -278,7 +281,7 @@ export function GuidePanel(props: PanelProps) {
                       </span>
                       <span className="gd-rep-gloss">
                         {p.strongs
-                          .map((n) => gloss(strongs.get(lemmaKey(p.testament, n))?.glossDe, strongs.get(lemmaKey(p.testament, n))?.glossEn))
+                          .map((n) => strongs.get(lemmaKey(p.testament, n))?.gloss?.text ?? '')
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
@@ -416,7 +419,10 @@ export function GuidePanel(props: PanelProps) {
                 <div key={id} className="gd-kw">
                   <button type="button" className="gd-kw-main" onClick={() => setWord(group, { testament: k.testament, strong: k.strong, canonId: from })}>
                     <span className={`gd-lemma ${k.testament === 'OT' ? 'hebrew' : ''}`}>{k.lemma ?? id}</span>
-                    <span className="gd-gloss">{gloss(k.glossDe, k.glossEn)}</span>
+                    <span className="gd-gloss">
+                      {k.gloss?.text ?? ''}
+                      <LangBadge text={k.gloss} />
+                    </span>
                     <span className="gd-kw-meta">
                       {id} · {t('guide.occurrences', { n: k.total })}
                     </span>

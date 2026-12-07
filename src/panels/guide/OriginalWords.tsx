@@ -11,6 +11,7 @@ import type { OriginalText } from '../../ipc/entity';
 import { refAttrs } from '../../app/RefHoverCard';
 import { parseMorph } from '../lexicon/morph';
 import { describeMorph } from '../lexicon/morphLabels';
+import { LangBadge } from '../lexicon/LangBadge';
 import { lemmaKey, markedWords, repetitionSlots, wordsByVerse, type Selection } from './original';
 
 /** Words rendered before "show all" (a long chapter has thousands). */
@@ -21,7 +22,7 @@ function morphText(w: WordInfo, ui: UiLang): string {
   try {
     return describeMorph(parseMorph(w.morph, w.testament), ui).summary;
   } catch {
-    return (ui === 'de' ? w.morphDe : w.morphEn) ?? w.morph;
+    return w.morphLabel?.text ?? w.morph;
   }
 }
 
@@ -62,7 +63,8 @@ export function OriginalWords({
                 const key = w.strong != null ? lemmaKey(w.testament, w.strong) : '';
                 const s = strongs.get(key);
                 const slot = slots.get(key);
-                const gloss = (uiLang === 'de' ? (w.glossDe ?? s?.glossDe) : null) ?? w.glossEn ?? s?.glossEn ?? '';
+                const glossText = w.gloss ?? s?.gloss ?? null;
+                const gloss = glossText?.text ?? '';
                 const morph = morphText(w, uiLang);
                 return (
                   <button
@@ -81,7 +83,10 @@ export function OriginalWords({
                       {s?.translit ?? ''}
                       {w.strong != null && <span className="gd-ow-strong"> {(w.testament === 'OT' ? 'H' : 'G') + w.strong}</span>}
                     </span>
-                    <span className="gd-ow-gloss">{gloss}</span>
+                    <span className="gd-ow-gloss">
+                      {gloss}
+                      <LangBadge text={glossText} />
+                    </span>
                     <span className="gd-ow-morph">{morph}</span>
                   </button>
                 );

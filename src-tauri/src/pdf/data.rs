@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 use super::labels::{self, Lang};
 use super::{translit, Mode, PdfOptions, Template};
 use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::wordstudy::text::WordText;
+use crate::commands::wordstudy::{morph, morph_labels};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ExportKind, ExportRequest, ExportSource, ReadKind};
 use crate::user::Anchor;
@@ -943,6 +945,15 @@ impl Grammar<'_> {
         if let Some(s) = self.cache.get(code) {
             return Ok(s.clone());
         }
+        // `morph_code` has no Polish labels: Polish comes from the rule-based labels of the core.
+        if self.lang == Lang::Pl {
+            let parse = morph::parse(code, if ot { "OT" } else { "NT" });
+            if morph_labels::fully_known(&parse) {
+                let s = morph_labels::summary(&parse, Lang::Pl, " · ");
+                self.cache.insert(code.to_string(), s.clone());
+                return Ok(s);
+            }
+        }
         let column = if self.lang == Lang::De { "label_de" } else { "label_en" };
         let sql = format!("SELECT {column} FROM morph_code WHERE scheme = ?1 AND code = ?2");
         let lookup = |scheme: &str, c: &str| -> Result<Option<String>> {
@@ -967,17 +978,6 @@ impl Grammar<'_> {
     }
 }
 
-fn gloss(c: &Connection, lang: Lang, testament: &str, strong: Option<i64>, gloss_en: Option<&str>, morph: Option<&str>) -> Result<Option<String>> {
-    let (Some(strong), Some(en)) = (strong, gloss_en) else { return Ok(gloss_en.map(str::to_string)) };
-    let table = match lang {
-        Lang::De => "SELECT gloss_de FROM src_gloss_de",
-        Lang::Pl => "SELECT gloss_pl FROM src_gloss_pl",
-        Lang::En => return Ok(Some(en.to_string())),
-    };
-    let sql = format!("{table} WHERE testament = ?1 AND strong = ?2 AND gloss_en = ?3 AND morph IN (?4, '') ORDER BY morph DESC LIMIT 1");
-    let local: Option<String> = c.query_row(&sql, params![testament, strong, en, morph.unwrap_or("")], |r| r.get(0)).optional()?;
-    Ok(Some(local.unwrap_or_else(|| en.to_string())))
-}
 
 fn interlinear(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     let translation = data.versions.first().cloned();
@@ -1035,6 +1035,7 @@ fn interlinear(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         }
         let out: Vec<Value> = cx.store.with(Db::Bible, |c| {
             let mut grammar = Grammar { conn: c, lang, cache: HashMap::new() };
+            let mut glosses = WordText::new(c, lang);
             let mut out = Vec::new();
             for (id, words) in &verses {
                 let ot = words.first().map(|w| w.1 == "OT").unwrap_or(false);
@@ -1050,7 +1051,7 @@ fn interlinear(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
                         "strong": strong.map(|n| format!("{}{n}", if ot { "H" } else { "G" })),
                         "morph": morph,
                         "morphLabel": morph_label,
-                        "gloss": gloss(c, lang, testament, *strong, gloss_en.as_deref(), morph.as_deref())?,
+                        "gloss": glosses.word_gloss(testament, *strong, gloss_en.as_deref(), morph.as_deref())?.map(|g| g.text),
                     }));
                 }
                 let (_, ch, v) = split(*id);

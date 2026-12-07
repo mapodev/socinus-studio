@@ -677,9 +677,9 @@ mod package_tests {
     #[test]
     fn headings_and_notes_reach_the_reader() {
         let Some(store) = store() else { return };
-        let lsg = reader::load_chapter(&store, "LSG", 43, 3).unwrap();
+        let lsg = reader::load_chapter(&store, "LSG", 43, 3, crate::pdf::labels::Lang::En).unwrap();
         assert!(lsg.headings.iter().any(|h| h.verse == 1 && h.text.contains("Nicodème")));
-        let darby = reader::load_chapter(&store, "DARBY", 1, 1).unwrap();
+        let darby = reader::load_chapter(&store, "DARBY", 1, 1, crate::pdf::labels::Lang::En).unwrap();
         assert!(darby.notes.iter().any(|n| n.text == "Elohim"));
         assert!(darby.verses[0].tokens_json == "[]");
         let licence: String = store.with(Db::Bibles, |c| Ok(c.query_row("SELECT license_text FROM version WHERE code = 'WEB'", [], |r| r.get(0))?)).unwrap();

@@ -338,7 +338,7 @@ mod tests {
     fn fixture_matches_package() {
         let Some(dir) = crate::content::locate_content_dir(None).filter(|d| d.join("bible.szdb").exists()) else { return };
         let store = crate::content::ContentStore::open(&dir).expect("open package");
-        let chapter = crate::commands::reader::load_chapter(&store, "LUT1912", 43, 3).unwrap();
+        let chapter = crate::commands::reader::load_chapter(&store, "LUT1912", 43, 3, crate::pdf::labels::Lang::De).unwrap();
         let passages: serde_json::Value = serde_json::from_str(include_str!("../../../src/panels/slides/testing/passages.json")).unwrap();
         for row in passages["LUT1912"]["john3"].as_array().unwrap() {
             let verse = row["verse"].as_i64().unwrap();

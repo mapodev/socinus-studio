@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react';
 import type { VerseNote } from '../../ipc/reader';
 import { useT } from '../../app/i18n';
 import { noteParts } from './noteText';
-import { morphShort, strongLabel, type WordEntry } from './words';
+import { strongLabel, type WordEntry } from './words';
+import { LangBadge } from '../lexicon/LangBadge';
 
 export interface Anchor {
   left: number;
@@ -43,12 +44,22 @@ export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: Wo
             {e.strong != null && <span className="rd-tip-strong">{strongLabel(e.testament, e.strong)}</span>}
           </div>
           {e.translit && <div className="rd-tip-translit">{e.translit}</div>}
-          {e.gloss && <div className="rd-tip-gloss">{e.gloss}</div>}
+          {e.gloss && (
+            <div className="rd-tip-gloss">
+              {e.gloss.text}
+              <LangBadge text={e.gloss} />
+            </div>
+          )}
           {(e.morph || e.surface) && (
             <div className="rd-tip-morph">
               {e.surface && e.surface !== e.lemma && <span className={e.testament === 'OT' ? 'hebrew' : ''}>{e.surface} </span>}
               {e.morph && <span className="rd-tip-code">{e.morph}</span>}
-              {e.morphLabel && <div className="rd-tip-label">{morphShort(e.morphLabel)}</div>}
+              {e.morphLabel && (
+                <div className="rd-tip-label">
+                  {e.morphLabel.text}
+                  <LangBadge text={e.morphLabel} />
+                </div>
+              )}
             </div>
           )}
         </div>

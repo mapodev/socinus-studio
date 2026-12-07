@@ -7,6 +7,8 @@
 
 pub mod index;
 pub mod morph;
+pub mod morph_labels;
+pub mod text;
 
 use std::collections::BTreeMap;
 
@@ -17,6 +19,7 @@ use tauri::State;
 use crate::commands::bible::{is_protected, version_id};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
+use text::{LText, Lang};
 
 /// Rows per concordance page.
 pub const MAX_PAGE: i64 = 200;
@@ -58,12 +61,15 @@ pub struct LexiconEntry {
     pub pl_source: Option<String>,
     /// Kind of headword (`name`, `funktion`, `inhalt`, `ersatz`), from `strong_head_source`.
     pub head_class: Option<String>,
+    /// Gloss and definition in the requested language, field by field with fallback flag.
+    pub gloss: Option<LText>,
+    pub def: Option<LText>,
 }
 
-pub fn lexicon_entry_in(store: &ContentStore, testament: &str, number: i64) -> Result<Option<LexiconEntry>> {
+pub fn lexicon_entry_in(store: &ContentStore, testament: &str, number: i64, lang: Lang) -> Result<Option<LexiconEntry>> {
     check_testament(testament)?;
     store.with(Db::Bible, |c| {
-        Ok(c.query_row(
+        let entry = c.query_row(
             "SELECT s.testament, s.number, s.lemma, s.translit, s.pronunciation, s.gloss_en, s.def_en,
                     s.gloss_de, s.def_de, s.def_de_source, p.gloss_pl, p.def_pl, p.source, h.klasse
                FROM strong s
@@ -87,17 +93,24 @@ pub fn lexicon_entry_in(store: &ContentStore, testament: &str, number: i64) -> R
                     def_pl: r.get(11)?,
                     pl_source: r.get(12)?,
                     head_class: r.get(13)?,
+                    gloss: None,
+                    def: None,
                 })
             },
         )
-        .optional()?)
+        .optional()?;
+        Ok(entry.map(|mut e| {
+            e.gloss = text::localized(lang, e.gloss_de.clone(), e.gloss_en.clone(), e.gloss_pl.clone());
+            e.def = text::localized(lang, e.def_de.clone(), e.def_en.clone(), e.def_pl.clone());
+            e
+        }))
     })
 }
 
 #[tauri::command]
-pub fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64) -> Result<Option<LexiconEntry>> {
+pub fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<LexiconEntry>> {
     let store = state.store()?;
-    lexicon_entry_in(&store, &testament, number)
+    lexicon_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))
 }
 
 // --- Word-study report -------------------------------------------------------------------------
@@ -676,9 +689,78 @@ mod tests {
     #[test]
     fn lexicon_entry_has_polish() {
         let Some(store) = store() else { return };
-        let e = lexicon_entry_in(&store, "NT", 26).unwrap().unwrap();
+        let e = lexicon_entry_in(&store, "NT", 26, Lang::Pl).unwrap().unwrap();
         assert_eq!(e.lemma.as_deref().map(tonos).as_deref(), Some("ἀγάπη"));
         assert!(e.gloss_pl.is_some() && e.gloss_de.is_some());
-        assert!(lexicon_entry_in(&store, "XX", 26).is_err());
+        assert_eq!(e.gloss.as_ref().map(|g| (g.text.as_str(), g.lang, g.fallback)), Some(("miłość", "pl", false)));
+        assert!(lexicon_entry_in(&store, "XX", 26, Lang::De).is_err());
+    }
+
+    /// G3056 (λόγος) and H430 (אֱלֹהִים) are fully localised in German and Polish.
+    #[test]
+    fn logos_and_elohim_in_every_language() {
+        let Some(store) = store() else { return };
+        for (t, n, de, pl) in [("NT", 3056, "Wort", "słowo"), ("OT", 430, "Gott", "Bóg")] {
+            for (lang, want) in [(Lang::De, de), (Lang::Pl, pl)] {
+                let e = lexicon_entry_in(&store, t, n, lang).unwrap().unwrap();
+                let g = e.gloss.expect("gloss");
+                assert_eq!((g.text.as_str(), g.lang, g.fallback), (want, lang.code(), false), "{t}{n} {lang:?}");
+                let d = e.def.expect("definition");
+                assert_eq!((d.lang, d.fallback), (lang.code(), false), "{t}{n} {lang:?} definition");
+            }
+            let en = lexicon_entry_in(&store, t, n, Lang::En).unwrap().unwrap();
+            assert!(!en.gloss.unwrap().fallback && !en.def.unwrap().fallback);
+        }
+    }
+
+    /// Where the interface language has no text, the field falls back to English and says so;
+    /// the other field of the same entry stays in the interface language.
+    #[test]
+    fn missing_fields_fall_back_flagged() {
+        let Some(store) = store() else { return };
+        // G2 (Aaron): Polish definition, no Polish gloss in the current data.
+        let e = lexicon_entry_in(&store, "NT", 2, Lang::Pl).unwrap().unwrap();
+        if e.gloss_pl.is_none() {
+            let g = e.gloss.unwrap();
+            assert_eq!((g.lang, g.fallback), ("en", true));
+        }
+        if e.def_pl.is_some() {
+            assert_eq!(e.def.unwrap().lang, "pl");
+        }
+        // G4: no German gloss.
+        let e = lexicon_entry_in(&store, "NT", 4, Lang::De).unwrap().unwrap();
+        if e.gloss_de.is_none() {
+            let g = e.gloss.unwrap();
+            assert_eq!((g.text.as_str(), g.lang, g.fallback), ("not burdensome", "en", true));
+        }
+    }
+
+    /// Polish morphology labels exist for every code used in the source text (rule-based).
+    #[test]
+    fn every_source_morph_code_has_a_polish_label() {
+        let Some(store) = store() else { return };
+        let codes: Vec<(String, String)> = store
+            .with(Db::Bible, |c| {
+                let mut stmt = c.prepare("SELECT DISTINCT testament, morph FROM src_word WHERE morph IS NOT NULL AND morph <> ''")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+            })
+            .unwrap();
+        assert!(codes.len() > 3000);
+        let (labelled, fallback) = store
+            .with(Db::Bible, |c| {
+                let mut words = text::WordText::new(c, Lang::Pl);
+                let (mut ok, mut fb) = (0, Vec::new());
+                for (t, code) in &codes {
+                    match words.morph(t, code)? {
+                        Some(l) if !l.fallback && l.lang == "pl" => ok += 1,
+                        _ => fb.push(code.clone()),
+                    }
+                }
+                Ok((ok, fb))
+            })
+            .unwrap();
+        assert!(fallback.len() * 1000 <= codes.len(), "{} of {} codes without Polish label: {:?}", fallback.len(), codes.len(), &fallback[..fallback.len().min(20)]);
+        assert!(labelled > 3000);
     }
 }

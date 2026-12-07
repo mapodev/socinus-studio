@@ -168,6 +168,13 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
 .strong-no { font-family: var(--font-small); font-weight: 600; color: var(--c-strong); }
 .gloss { color: var(--c-text); font-weight: 600; }
 .definition { line-height: 1.6; user-select: text; }
+/* Language mark of a word-information field that fell back to another language (LangBadge). */
+.lang-badge {
+  display: inline-block; margin-left: 0.4em; padding: 0 0.32em; border: 1px solid var(--c-separator);
+  border-radius: 3px; font-family: var(--font-small); font-size: 0.62em; font-weight: 600; font-style: normal;
+  line-height: 1.45; letter-spacing: 0.04em; vertical-align: 0.18em; color: var(--c-text-secondary); opacity: 0.8;
+  cursor: help;
+}
 
 /* One box (⌘K). */
 .palette-backdrop {

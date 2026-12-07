@@ -1,6 +1,6 @@
 /**
  * Lexicon: Strong entry of the word chosen in the link group — lemma, transliteration,
- * pronunciation, gloss and meaning in the interface language (with fallback), source, the
+ * pronunciation, gloss and meaning in the interface language (field-level fallback marked), source, the
  * morphology of the clicked word in plain words, clickable references, and the word-study switch.
  */
 import { Fragment, useEffect, useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { definitionRuns, type RunLink } from './lexiconMarkup';
 import { entryText } from './entryText';
+import { LangBadge } from './LangBadge';
 import { parseMorph } from './morph';
 import { describeMorph } from './morphLabels';
 import './texts';
@@ -49,7 +50,7 @@ export function LexiconPanel(props: PanelProps) {
     if (!word) return;
     let live = true;
     api
-      .lexiconEntry(word.testament, word.strong)
+      .lexiconEntry(word.testament, word.strong, uiLang)
       .then((e) => {
         if (!live) return;
         setEntry(e);
@@ -59,22 +60,22 @@ export function LexiconPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [word]);
+  }, [word, uiLang]);
 
   useEffect(() => {
     setSrc(null);
     if (!word?.srcWordId) return;
     let live = true;
     api
-      .getSrcWords([word.srcWordId])
+      .getSrcWords([word.srcWordId], uiLang)
       .then((rows) => live && setSrc(rows[0] ?? null))
       .catch(() => live && setSrc(null));
     return () => {
       live = false;
     };
-  }, [word]);
+  }, [word, uiLang]);
 
-  const text = entry ? entryText(entry, uiLang) : null;
+  const text = entry ? entryText(entry) : null;
   const hebrew = entry?.testament === 'OT';
   const openStudy = () => openPanel('wordstudy', { group }, { reuse: true });
 
@@ -107,15 +108,20 @@ export function LexiconPanel(props: PanelProps) {
               )}
               {entry.headClass && entry.headClass !== 'inhalt' && <span className="lx-tag">{t(`lexicon.class.${entry.headClass}`)}</span>}
             </div>
-            {text.gloss && <p className="lx-gloss">{text.gloss}</p>}
+            {text.gloss && (
+              <p className="lx-gloss">
+                {text.gloss.text}
+                <LangBadge text={text.gloss} />
+              </p>
+            )}
 
             {src && word && <MorphHere src={src} word={word} />}
 
             {text.def && (
               <section className="lx-section">
                 <h3 className="lx-heading">{t('lexicon.definition')}</h3>
-                {text.lang !== uiLang && <p className="lx-note">{t('lexicon.fallback', { lang: t(`lexicon.lang.${text.lang}`) })}</p>}
-                <Definition html={text.def} testament={entry.testament} group={group} />
+                {text.def.fallback && <p className="lx-note">{t('lexicon.fallback', { lang: t(`lexicon.lang.${text.def.lang}`) })}</p>}
+                <Definition html={text.def.text} testament={entry.testament} group={group} />
               </section>
             )}
             {text.sourceKey && <p className="lx-source">{t('lexicon.source', { source: t(text.sourceKey) })}</p>}
@@ -144,7 +150,12 @@ function MorphHere({ src, word }: { src: SrcWord; word: WordFocus }) {
         <span className={hebrew ? 'hebrew' : 'greek'} lang={hebrew ? 'he' : 'grc'} dir={hebrew ? 'rtl' : 'ltr'}>
           {src.surface.replace(/[/\\]/g, '')}
         </span>
-        {src.glossEn && <span className="lx-here-gloss">„{src.glossEn}“</span>}
+        {src.gloss && (
+          <span className="lx-here-gloss">
+            „{src.gloss.text}“
+            <LangBadge text={src.gloss} />
+          </span>
+        )}
       </div>
       {desc && (
         <>

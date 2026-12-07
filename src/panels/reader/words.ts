@@ -1,11 +1,11 @@
 /**
  * Original-language words of a chapter for tooltip, interlinear and word choice: lookup tables from
- * the bulk commands (`reader_chapter`/`reader_interlinear`), no per-word queries on hover.
+ * the bulk commands (`reader_chapter`/`reader_interlinear`), no per-word queries on hover. Glosses and
+ * morphology labels arrive in the interface language (fallback flagged per field).
  */
-import type { Testament } from '../../ipc/api';
+import type { LText, Testament } from '../../ipc/api';
 import type { AlignKind, StrongBrief, TokenStrong, WordInfo } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
-import type { UiLang } from '../../app/i18n';
 
 export interface WordLookups {
   words: Map<number, WordInfo>;
@@ -49,29 +49,13 @@ export interface WordEntry {
   surface: string | null;
   lemma: string | null;
   translit: string | null;
-  gloss: string | null;
+  gloss: LText | null;
   morph: string | null;
-  morphLabel: string | null;
+  morphLabel: LText | null;
   /** Alignment kind; `null` = tagged/reliable from the tokens. */
   kind: AlignKind | null;
   /** Confidence 0..1 of a mechanical alignment. */
   confidence: number | null;
-}
-
-/** Glosses without displayable text ("–", "¿") count as missing. */
-export function shownGloss(raw: string | null | undefined): string | null {
-  const s = raw?.trim() ?? '';
-  if (s === '' || s === '–' || s === '-' || s === '¿' || s === '?') return null;
-  return s;
-}
-
-/** Compact morphology label: "Wortart=Substantiv; Kasus=Nominativ" → "Substantiv · Nominativ". */
-export function morphShort(label: string): string {
-  return label
-    .split(/\s*[;/]\s*/)
-    .map((p) => (p.split('=').pop() ?? '').trim())
-    .filter(Boolean)
-    .join(' · ');
 }
 
 /** Original-language form without punctuation and morpheme separators. */
@@ -79,16 +63,8 @@ export function cleanSurface(surface: string): string {
   return surface.replace(/\//g, '').replace(/^[\s.,;:·;'’"“”()[\]⸂⸃]+|[\s.,;:·;'’"“”()[\]⸂⸃]+$/gu, '');
 }
 
-function glossFor(lang: UiLang, word: WordInfo | undefined, strong: StrongBrief | undefined): string | null {
-  const de = lang === 'de';
-  const fromWord = word ? (de ? shownGloss(word.glossDe) : shownGloss(word.glossEn)) : null;
-  const fromStrong = strong ? (de ? shownGloss(strong.glossDe) ?? shownGloss(strong.glossEn) : shownGloss(strong.glossEn)) : null;
-  return fromWord ?? fromStrong ?? (word ? shownGloss(word.glossEn) : null);
-}
-
 export function entryForWord(
   lk: WordLookups,
-  lang: UiLang,
   id: number,
   kind: AlignKind | null = null,
   confidence: number | null = null,
@@ -104,19 +80,19 @@ export function entryForWord(
     surface: cleanSurface(w.surface),
     lemma: s?.lemma ?? null,
     translit: s?.translit ?? null,
-    gloss: glossFor(lang, w, s),
+    gloss: w.gloss ?? s?.gloss ?? null,
     morph: w.morph,
-    morphLabel: lang === 'de' ? w.morphDe ?? w.morphEn : w.morphEn ?? w.morphDe,
+    morphLabel: w.morphLabel,
     kind,
     confidence,
   };
 }
 
 /** Entries of a token: linked original-language words, else the version's own numbers (KJV/BSB). */
-export function entriesForToken(lk: WordLookups, lang: UiLang, token: VerseToken, canonId: number): WordEntry[] {
+export function entriesForToken(lk: WordLookups, token: VerseToken, canonId: number): WordEntry[] {
   const out: WordEntry[] = [];
   for (const id of new Set(token.srcWordIds)) {
-    const e = entryForWord(lk, lang, id, null, token.confidence);
+    const e = entryForWord(lk, id, null, token.confidence);
     if (e) out.push(e);
   }
   if (out.length > 0) return out;
@@ -130,7 +106,7 @@ export function entriesForToken(lk: WordLookups, lang: UiLang, token: VerseToken
       surface: null,
       lemma: s?.lemma ?? null,
       translit: s?.translit ?? null,
-      gloss: s ? glossFor(lang, undefined, s) : null,
+      gloss: s?.gloss ?? null,
       morph: null,
       morphLabel: null,
       kind: null,

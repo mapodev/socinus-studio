@@ -200,16 +200,15 @@ async function quotes(from: number, to: number): Promise<QuoteInput[]> {
 }
 
 async function lexiconWord(testament: Testament, number: number, canonId: number | null, refLang: Lang): Promise<WordInput | null> {
-  const entry = await api.getStrong(testament, number).catch(() => null);
+  const entry = await api.getStrong(testament, number, lang()).catch(() => null);
   if (!entry) return null;
-  const en = lang() === 'en';
   return {
     testament,
     number,
     lemma: entry.lemma ?? '',
     translit: entry.translit ?? '',
-    gloss: (en ? entry.glossEn : (entry.glossDe ?? entry.glossEn)) ?? '',
-    definition: (en ? entry.defEn : (entry.defDe ?? entry.defEn)) ?? '',
+    gloss: entry.gloss?.text ?? '',
+    definition: entry.def?.text ?? '',
     reference: canonId ? formatReference(canonId, canonId, refLang, 'short') : '',
   };
 }
@@ -369,7 +368,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
       const passage = await loadCanon(e, source.from, source.to);
       if (!passage) return { error: tr('slides.noVerses') };
       const ctx = context(passage.lang);
-      const kws = await api.guideKeywords(source.from, source.to).catch(() => []);
+      const kws = await api.guideKeywords(source.from, source.to, lang()).catch(() => []);
       const keywords = (await Promise.all(kws.slice(0, 3).map((k) => lexiconWord(k.testament, k.strong, null, ctx.lang)))).filter((w): w is WordInput => w !== null);
       const slides = deckFromGuide({ passage, keywords, xrefs: await xrefs(source.from, source.to), quotes: await quotes(source.from, source.to) }, ctx);
       return { title: refText(source.from, source.to, passage.lang), slides: fitToGuard(slides, sectionOf) };

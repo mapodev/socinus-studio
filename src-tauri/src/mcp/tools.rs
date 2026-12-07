@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 
 use super::refs::{self, Lang, Passage};
 use super::Context;
+use crate::commands::wordstudy::text::{lang_of, LText, WordText};
 use crate::commands::{bible, context, guide, library, search, semantic, share, wordstudy};
 use crate::content::{ContentError, ContentStore, Db};
 use crate::guard::{self, ExportGrant, ExportKind, ExportRequest};
@@ -257,6 +258,11 @@ fn limit_arg(args: &Args, default: i64, max: i64) -> i64 {
 
 fn lang_arg(args: &Args) -> Lang {
     str_arg(args, "lang").map(|l| Lang::parse(&l)).unwrap_or(Lang::En)
+}
+
+/// The language of lexicon and original-word texts (glosses, definitions, morphology labels).
+fn text_lang(lang: Lang) -> wordstudy::text::Lang {
+    lang_of(lang.code())
 }
 
 fn passages(args: &Args, lang: Lang) -> Result<Vec<Passage>, ToolError> {
@@ -576,12 +582,9 @@ fn list_editions(ctx: &Context, store: &ContentStore) -> Out {
 // ---------------------------------------------------------------------------------------------
 // Words
 
-fn gloss_def(e: &wordstudy::LexiconEntry, lang: Lang) -> (Option<String>, Option<String>) {
-    match lang {
-        Lang::De => (e.gloss_de.clone().or(e.gloss_en.clone()), e.def_de.clone().or(e.def_en.clone())),
-        Lang::Pl => (e.gloss_pl.clone().or(e.gloss_en.clone()), e.def_pl.clone().or(e.def_en.clone())),
-        Lang::En => (e.gloss_en.clone(), e.def_en.clone()),
-    }
+/// Gloss and definition in the entry's language (own language, else English).
+fn gloss_def(e: &wordstudy::LexiconEntry) -> (Option<String>, Option<String>) {
+    (e.gloss.as_ref().map(|g| g.text.clone()), e.def.as_ref().map(|d| d.text.clone()))
 }
 
 fn resolve_strong(store: &ContentStore, args: &Args) -> Result<((String, i64), Vec<Value>), ToolError> {
@@ -592,29 +595,30 @@ fn resolve_strong(store: &ContentStore, args: &Args) -> Result<((String, i64), V
     if let Some(k) = parse_strong(&lemma) {
         return Ok((k, Vec::new()));
     }
-    let mut hits = search::strong_entries(store, &lemma, 6)?;
+    let ui = text_lang(lang_arg(args));
+    let mut hits = search::strong_entries(store, &lemma, 6, ui)?;
     if hits.is_empty() {
-        hits = translit_matches(store, &lemma)?;
+        hits = translit_matches(store, &lemma, ui)?;
     }
     let first = hits.first().ok_or_else(|| ToolError::new(format!("no lexicon entry matches \"{lemma}\"")))?;
     let others = hits
         .iter()
         .skip(1)
-        .map(|h| json!({ "strong": strong_label(&h.testament, h.number), "lemma": h.lemma, "translit": h.translit, "gloss": h.gloss }))
+        .map(|h| json!({ "strong": strong_label(&h.testament, h.number), "lemma": h.lemma, "translit": h.translit, "gloss": h.gloss.as_ref().map(|g| &g.text) }))
         .collect();
     Ok(((first.testament.clone(), first.number), others))
 }
 
 /// Lemmas whose transliteration or lemma matches without diacritics ("agape" → agapē, G26).
-fn translit_matches(store: &ContentStore, word: &str) -> Result<Vec<search::StrongHit>, ToolError> {
+fn translit_matches(store: &ContentStore, word: &str, ui: wordstudy::text::Lang) -> Result<Vec<search::StrongHit>, ToolError> {
     let key = refs::fold(word);
     if key.is_empty() {
         return Ok(Vec::new());
     }
     let mut hits: Vec<(bool, search::StrongHit)> = store.with(Db::Bible, |c| {
-        let mut stmt = c.prepare("SELECT testament, number, lemma, translit, coalesce(gloss_en, gloss_de) FROM strong")?;
+        let mut stmt = c.prepare("SELECT testament, number, lemma, translit FROM strong")?;
         let rows = stmt.query_map([], |r| {
-            Ok(search::StrongHit { testament: r.get(0)?, number: r.get(1)?, lemma: r.get(2)?, translit: r.get(3)?, gloss: r.get(4)? })
+            Ok(search::StrongHit { testament: r.get(0)?, number: r.get(1)?, lemma: r.get(2)?, translit: r.get(3)?, gloss: None::<LText> })
         })?;
         let mut out = Vec::new();
         for row in rows {
@@ -629,15 +633,23 @@ fn translit_matches(store: &ContentStore, word: &str) -> Result<Vec<search::Stro
         Ok(out)
     })?;
     hits.sort_by_key(|(exact, h)| (!*exact, h.number));
-    Ok(hits.into_iter().take(6).map(|(_, h)| h).collect())
+    hits.truncate(6);
+    store.with(Db::Bible, |c| {
+        let mut text = WordText::new(c, ui);
+        for (_, h) in hits.iter_mut() {
+            h.gloss = text.strong_gloss(&h.testament, h.number)?;
+        }
+        Ok(())
+    })?;
+    Ok(hits.into_iter().map(|(_, h)| h).collect())
 }
 
 fn lexicon_entry(store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let s = need_str(args, "strong")?;
     let (t, n) = parse_strong(&s).ok_or_else(|| ToolError::new(format!("\"{s}\" is not a Strong number (G26, H430)")))?;
-    let e = wordstudy::lexicon_entry_in(store, &t, n)?.ok_or_else(|| ToolError::new(format!("no lexicon entry {s}")))?;
-    let (gloss, def) = gloss_def(&e, lang);
+    let e = wordstudy::lexicon_entry_in(store, &t, n, text_lang(lang))?.ok_or_else(|| ToolError::new(format!("no lexicon entry {s}")))?;
+    let (gloss, def) = gloss_def(&e);
     Ok(json!({
         "strong": strong_label(&t, n), "lemma": e.lemma, "translit": e.translit, "pronunciation": e.pronunciation,
         "gloss": gloss, "definition": def.map(|d| cap(&d, 8000)),
@@ -650,11 +662,11 @@ fn word_study(store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let ((t, n), alternatives) = resolve_strong(store, args)?;
     let label = strong_label(&t, n);
-    let entry = wordstudy::lexicon_entry_in(store, &t, n)?;
+    let entry = wordstudy::lexicon_entry_in(store, &t, n, text_lang(lang))?;
     let study = wordstudy::word_study_in(store, &t, n)?;
     let wlang = context::resolve_lang(context::indexed_langs(store)?, lang.code());
     let works = wordstudy::word_works_in(store, &t, n, &wlang)?;
-    let (gloss, def) = entry.as_ref().map(|e| gloss_def(e, lang)).unwrap_or((None, None));
+    let (gloss, def) = entry.as_ref().map(gloss_def).unwrap_or((None, None));
     let books: Vec<Value> = study
         .books
         .iter()
@@ -702,27 +714,13 @@ fn original_text(store: &ContentStore, args: &Args) -> Out {
         return Err(ToolError::new("original_text takes at most one chapter"));
     }
     let (from, to) = span(&list)?;
-    let orig = guide::original_text_in(store, from, to)?;
+    let orig = guide::original_text_in(store, from, to, text_lang(lang))?;
     let briefs: HashMap<(String, i64), &crate::commands::reader::StrongBrief> = orig.strongs.iter().map(|s| ((s.testament.clone(), s.number), s)).collect();
-    let mut pl_glosses: HashMap<(String, i64), Option<String>> = HashMap::new();
     let mut words = Vec::new();
     for w in orig.words.iter().take(700) {
         let key = w.strong.map(|n| (w.testament.clone(), n));
         let brief = key.as_ref().and_then(|k| briefs.get(k));
-        let gloss = match lang {
-            Lang::De => w.gloss_de.clone().or_else(|| brief.and_then(|b| b.gloss_de.clone())),
-            Lang::En => w.gloss_en.clone().or_else(|| brief.and_then(|b| b.gloss_en.clone())),
-            Lang::Pl => match &key {
-                Some(k) => {
-                    if !pl_glosses.contains_key(k) {
-                        let g = wordstudy::lexicon_entry_in(store, &k.0, k.1)?.and_then(|e| e.gloss_pl);
-                        pl_glosses.insert(k.clone(), g);
-                    }
-                    pl_glosses[k].clone().or_else(|| w.gloss_en.clone())
-                }
-                None => w.gloss_en.clone(),
-            },
-        };
+        let gloss = w.gloss.as_ref().or_else(|| brief.and_then(|b| b.gloss.as_ref())).map(|g| g.text.clone());
         let p = refs::from_canon(w.canon_id);
         words.push(json!({
             "verse": verse_label(lang, p.chapter_from, p.verse_from.unwrap_or(0)),
@@ -732,7 +730,7 @@ fn original_text(store: &ContentStore, args: &Args) -> Out {
             "translit": brief.and_then(|b| b.translit.clone()),
             "gloss": gloss,
             "morph": w.morph,
-            "morphText": if lang == Lang::De { w.morph_de.clone() } else { w.morph_en.clone() },
+            "morphText": w.morph_label.as_ref().map(|m| m.text.clone()),
         }));
     }
     let text = if list[0].book >= 40 { "Greek New Testament (Textus Receptus)" } else { "Hebrew Old Testament" };
@@ -881,19 +879,19 @@ fn passage_guide(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         .filter_map(|&i| outline.items.get(i))
         .map(|h| json!({ "heading": h.text, "at": refs::from_canon(h.canon_id).label(lang), "level": h.level }))
         .collect();
-    let keywords: Vec<Value> = guide::keywords_in(store, from, to)?
+    let keywords: Vec<Value> = guide::keywords_in(store, from, to, text_lang(lang))?
         .iter()
         .take(10)
         .map(|k| {
             json!({
                 "strong": strong_label(&k.testament, k.strong), "lemma": k.lemma, "translit": k.translit,
-                "gloss": if lang == Lang::De { k.gloss_de.clone() } else { k.gloss_en.clone() },
+                "gloss": k.gloss.as_ref().map(|g| &g.text),
                 "inPassage": k.in_passage, "inBible": k.total,
             })
         })
         .collect();
     let (repetitions, phrases) = if (to / 1000) == (from / 1000) {
-        let orig = guide::original_text_in(store, from, to)?;
+        let orig = guide::original_text_in(store, from, to, text_lang(lang))?;
         let lemmas: HashMap<(String, i64), Option<String>> = orig.strongs.iter().map(|s| ((s.testament.clone(), s.number), s.lemma.clone())).collect();
         (
             orig.repetitions

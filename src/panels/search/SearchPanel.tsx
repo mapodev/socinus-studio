@@ -27,6 +27,7 @@ import { parseQuery, parseStrong } from './query';
 import { clearHistory, loadHistory, pushHistory } from './history';
 import { BookChart } from './BookChart';
 import { VirtualList } from './VirtualList';
+import { LangBadge } from '../lexicon/LangBadge';
 import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';
 import './texts';
@@ -221,13 +222,13 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     }
     let alive = true;
     api
-      .searchStrongEntries(parsed.firstWord, 20)
+      .searchStrongEntries(parsed.firstWord, 20, uiLang)
       .then((e) => alive && setEntries(e))
       .catch(() => alive && setEntries([]));
     return () => {
       alive = false;
     };
-  }, [mode, typedStrong, parsed]);
+  }, [mode, typedStrong, parsed, uiLang]);
 
   const loadMore = useCallback(() => {
     if (!page.more || loadingMore.current) return;
@@ -338,7 +339,11 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             const on = picked?.number === e.number && picked.testament === e.testament;
             return (
               <button key={id} type="button" className={on ? 'on' : ''} onClick={() => setPicked({ testament: e.testament, number: e.number })}>
-                <span className="strong-no">{id}</span> <span className="lemma">{e.lemma}</span> <span className="muted">{e.gloss}</span>
+                <span className="strong-no">{id}</span> <span className="lemma">{e.lemma}</span>{' '}
+                <span className="muted">
+                  {e.gloss?.text}
+                  <LangBadge text={e.gloss} />
+                </span>
               </button>
             );
           })}

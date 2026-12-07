@@ -5,7 +5,7 @@ import { buildBlocks, buildInlines, isTitleVerse } from './layout';
 import { alignParallel } from './parallel';
 import { emptyHistory, goBack, goForward, pushHistory } from './history';
 import { noteParts } from './noteText';
-import { buildLookups, cleanSurface, entriesForToken, shownGloss } from './words';
+import { buildLookups, cleanSurface, entriesForToken } from './words';
 
 const note = (anchor: number | null, letter: string | null, ordinal = 1): VerseNote => ({
   verse: 1,
@@ -138,24 +138,39 @@ describe('noteParts', () => {
 describe('words', () => {
   const lk = buildLookups(
     [
-      { id: 10, testament: 'NT', canonId: 43001001, ordinal: 2, surface: 'λόγος,', strong: 3056, morph: 'N-NSM', morphDe: 'Substantiv', morphEn: 'Noun', glossEn: 'Word,', glossDe: '–' },
+      {
+        id: 10,
+        testament: 'NT',
+        canonId: 43001001,
+        ordinal: 2,
+        surface: 'λόγος,',
+        strong: 3056,
+        morph: 'N-NSM',
+        glossEn: 'Word,',
+        gloss: { text: 'Wort', lang: 'de', fallback: false },
+        morphLabel: { text: 'Substantiv', lang: 'de', fallback: false },
+      },
     ],
-    [{ testament: 'NT', number: 3056, lemma: 'λόγος', translit: 'lógos', glossDe: 'Wort', glossEn: 'word' }],
+    [
+      { testament: 'NT', number: 3056, lemma: 'λόγος', translit: 'lógos', gloss: { text: 'Wort', lang: 'de', fallback: false } },
+      { testament: 'OT', number: 853, lemma: 'אֵת', translit: 'ʾēt', gloss: { text: 'object marker', lang: 'en', fallback: true } },
+    ],
     [{ canonId: 1001001, tokenIndex: 3, testament: 'OT', strong: 853 }],
   );
 
   it('tooltip entries from the source word, else the own number', () => {
-    const [e] = entriesForToken(lk, 'de', { index: 0, start: 0, end: 4, srcWordIds: [10, 10], confidence: null, italic: false }, 43001001);
-    expect(e).toMatchObject({ surface: 'λόγος', strong: 3056, gloss: 'Wort', morphLabel: 'Substantiv', translit: 'lógos' });
-    const own = entriesForToken(lk, 'en', { index: 3, start: 0, end: 4, srcWordIds: [], confidence: null, italic: false }, 1001001);
+    const [e] = entriesForToken(lk, { index: 0, start: 0, end: 4, srcWordIds: [10, 10], confidence: null, italic: false }, 43001001);
+    expect(e).toMatchObject({ surface: 'λόγος', strong: 3056, translit: 'lógos' });
+    expect(e?.gloss?.text).toBe('Wort');
+    expect(e?.morphLabel?.text).toBe('Substantiv');
+    const own = entriesForToken(lk, { index: 3, start: 0, end: 4, srcWordIds: [], confidence: null, italic: false }, 1001001);
     expect(own).toHaveLength(1);
     expect(own[0]).toMatchObject({ testament: 'OT', strong: 853, srcWordId: null });
+    expect(own[0]?.gloss).toEqual({ text: 'object marker', lang: 'en', fallback: true });
   });
 
-  it('cleans forms and glosses', () => {
+  it('cleans forms', () => {
     expect(cleanSurface('בְּ/רֵאשִׁ֖ית')).toBe('בְּרֵאשִׁ֖ית');
     expect(cleanSurface('θεόν,')).toBe('θεόν');
-    expect(shownGloss('¿')).toBeNull();
-    expect(shownGloss(' Wort ')).toBe('Wort');
   });
 });

@@ -14,6 +14,7 @@ use tauri::State;
 use crate::commands::bible::{is_protected, locate_version, version_id};
 use crate::commands::guide::{is_content_word, outline_in, Outline};
 use crate::commands::library::{find_work, list_works_in, work_toc_in, TocEntry, WorkInfo, REF_MIN_CONFIDENCE};
+use crate::commands::wordstudy::text::{lang_of, LText, Lang, WordText};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -279,8 +280,8 @@ pub struct BookKeyword {
     pub strong: i64,
     pub lemma: Option<String>,
     pub translit: Option<String>,
-    pub gloss_de: Option<String>,
-    pub gloss_en: Option<String>,
+    /// Lexicon gloss in the interface language (fallback flagged).
+    pub gloss: Option<LText>,
     pub in_book: i64,
     pub total: i64,
 }
@@ -305,7 +306,7 @@ pub struct BookPage {
 /// Characteristic content words of a book: words at least `MIN_KEY_RATIO` times as frequent in the
 /// book as in the whole testament, ranked by `ln(ratio) · √n` (so neither rare nor very common words
 /// dominate), with at least `min` occurrences in the book.
-fn book_keywords(store: &ContentStore, book: i64) -> Result<(i64, Vec<BookKeyword>)> {
+fn book_keywords(store: &ContentStore, book: i64, ui: Lang) -> Result<(i64, Vec<BookKeyword>)> {
     let testament = if book >= 40 { "NT" } else { "OT" };
     let (book_words, all_words, cands) = store.with(Db::Studio, |c| {
         let book_words: i64 = c.query_row("SELECT IFNULL(sum(n), 0) FROM ws_book_count WHERE book = ?1", [book], |r| r.get(0))?;
@@ -345,15 +346,15 @@ fn book_keywords(store: &ContentStore, book: i64) -> Result<(i64, Vec<BookKeywor
         Ok(out)
     })?;
     let words = store.with(Db::Bible, |c| {
-        let mut entry = c.prepare_cached("SELECT lemma, translit, gloss_de, gloss_en FROM strong WHERE testament = ?1 AND number = ?2")?;
-        Ok(keywords
-            .into_iter()
-            .map(|(s, n, total)| {
-                let (lemma, translit, gloss_de, gloss_en) =
-                    entry.query_row(params![testament, s], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap_or((None, None, None, None));
-                BookKeyword { testament: testament.to_string(), strong: s, lemma, translit, gloss_de, gloss_en, in_book: n, total }
-            })
-            .collect())
+        let mut entry = c.prepare_cached("SELECT lemma, translit FROM strong WHERE testament = ?1 AND number = ?2")?;
+        let mut glosses = WordText::new(c, ui);
+        let mut out = Vec::with_capacity(keywords.len());
+        for (s, n, total) in keywords {
+            let (lemma, translit) = entry.query_row(params![testament, s], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or((None, None));
+            let gloss = glosses.strong_gloss(testament, s)?;
+            out.push(BookKeyword { testament: testament.to_string(), strong: s, lemma, translit, gloss, in_book: n, total });
+        }
+        Ok(out)
     })?;
     Ok((book_words, words))
 }
@@ -361,6 +362,7 @@ fn book_keywords(store: &ContentStore, book: i64) -> Result<(i64, Vec<BookKeywor
 pub fn book_page_in(store: &ContentStore, book: i64, lang: &str, version: &str) -> Result<BookPage> {
     check_book(book)?;
     check_version(store, version)?;
+    let ui = lang_of(lang);
     let lang = work_lang(lang);
     let (from, to) = (book * 1_000_000, book * 1_000_000 + 999_999);
     let (chapters, verses) = store.with(Db::Bible, |c| {
@@ -371,7 +373,7 @@ pub fn book_page_in(store: &ContentStore, book: i64, lang: &str, version: &str) 
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )?)
     })?;
-    let (words, keywords) = book_keywords(store, book)?;
+    let (words, keywords) = book_keywords(store, book, ui)?;
     let outline = outline_in(store, from + 1001, from + 1001, version)?;
     let outline = Outline { current: Vec::new(), ..outline };
     let top_verses = top_cited(store, lang, from, to, None, version)?;

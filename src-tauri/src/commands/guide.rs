@@ -15,6 +15,7 @@ use tauri::State;
 use crate::commands::bible::{is_free_bible, is_protected, locate_version, version_id};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
+use crate::commands::wordstudy::text::{LText, Lang, WordText};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -458,8 +459,8 @@ pub struct Keyword {
     pub strong: i64,
     pub lemma: Option<String>,
     pub translit: Option<String>,
-    pub gloss_de: Option<String>,
-    pub gloss_en: Option<String>,
+    /// Lexicon gloss in the requested language (fallback flagged).
+    pub gloss: Option<LText>,
     /// Occurrences in the original text of the whole Bible.
     pub total: i64,
     /// Occurrences in the requested passage.
@@ -468,7 +469,7 @@ pub struct Keyword {
 
 /// Rare original-language words of the passage: Strong numbers with at most `RARE_LIMIT`
 /// occurrences, rarest first.
-pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<Keyword>> {
+pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: Lang) -> Result<Vec<Keyword>> {
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     store.with(Db::Bible, |c| {
         let mut stmt = c.prepare_cached(
@@ -479,17 +480,18 @@ pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Resu
             .query_map(params![from, to], |r| Ok(((r.get::<_, String>(0)?, r.get::<_, i64>(1)?), r.get::<_, i64>(2)?)))?
             .collect::<std::result::Result<_, _>>()?;
         let mut count = c.prepare_cached("SELECT count(*) FROM src_word WHERE testament = ?1 AND strong = ?2")?;
-        let mut entry = c.prepare_cached("SELECT lemma, translit, gloss_de, gloss_en FROM strong WHERE testament = ?1 AND number = ?2")?;
+        let mut entry = c.prepare_cached("SELECT lemma, translit FROM strong WHERE testament = ?1 AND number = ?2")?;
+        let mut words = WordText::new(c, lang);
         let mut out = Vec::new();
         for ((testament, strong), n) in in_passage {
             let total: i64 = count.query_row(params![testament, strong], |r| r.get(0))?;
             if total > RARE_LIMIT {
                 continue;
             }
-            let (lemma, translit, gloss_de, gloss_en) = entry
-                .query_row(params![testament, strong], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-                .unwrap_or((None, None, None, None));
-            out.push(Keyword { testament, strong, lemma, translit, gloss_de, gloss_en, total, in_passage: n });
+            let (lemma, translit) =
+                entry.query_row(params![testament, strong], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or((None, None));
+            let gloss = words.strong_gloss(&testament, strong)?;
+            out.push(Keyword { testament, strong, lemma, translit, gloss, total, in_passage: n });
         }
         out.sort_by(|a, b| (a.total, &a.testament, a.strong).cmp(&(b.total, &b.testament, b.strong)));
         out.truncate(MAX_KEYWORDS);
@@ -498,8 +500,8 @@ pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Resu
 }
 
 #[tauri::command]
-pub fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<Keyword>> {
-    keywords_in(&*state.store()?, canon_from, canon_to)
+pub fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<Vec<Keyword>> {
+    keywords_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -651,7 +653,7 @@ pub struct OriginalText {
 
 /// Original-language words of a passage with lexicon summary, plain-language morphology and the
 /// repetitions within the passage.
-pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<OriginalText> {
+pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: Lang) -> Result<OriginalText> {
     let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
     let ids: Vec<i64> = store.with(Db::Bible, |c| {
         let mut stmt = c.prepare_cached(
@@ -663,7 +665,7 @@ pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64) ->
     })?;
     let truncated = ids.len() > MAX_ORIG_WORDS;
     let set: BTreeSet<i64> = ids.into_iter().take(MAX_ORIG_WORDS).collect();
-    let (mut words, strongs) = words_and_strongs(store, &set, &[])?;
+    let (mut words, strongs) = words_and_strongs(store, &set, &[], lang)?;
     words.sort_by_key(|w| (w.canon_id, w.ordinal));
 
     let keys: BTreeSet<(String, i64)> = strongs.iter().map(|s| (s.testament.clone(), s.number)).collect();
@@ -694,8 +696,8 @@ pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64) ->
 }
 
 #[tauri::command]
-pub fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<OriginalText> {
-    original_text_in(&*state.store()?, canon_from, canon_to)
+pub fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<OriginalText> {
+    original_text_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -922,8 +924,11 @@ mod tests {
         let x = cross_refs_in(&store, 43001001, 43001001, "LUT1912").unwrap();
         assert!(x.len() > 3);
         assert!(x.iter().all(|r| !r.preview.is_empty()));
-        let k = keywords_in(&store, 43001001, 43001001).unwrap();
+        let k = keywords_in(&store, 43001001, 43001001, Lang::Pl).unwrap();
         assert!(k.iter().any(|w| w.testament == "NT" && w.strong == 746), "{k:?}");
+        // Polish glosses for the rare words (ἀρχή = "początek").
+        let arche = k.iter().find(|w| w.strong == 746).unwrap().gloss.as_ref().unwrap();
+        assert_eq!((arche.lang, arche.fallback), ("pl", false), "{arche:?}");
         assert!(k.iter().all(|w| w.total <= RARE_LIMIT));
         assert!(k.windows(2).all(|w| w[0].total <= w[1].total));
     }
@@ -1000,14 +1005,15 @@ mod passage_page_tests {
     #[test]
     fn john_1_1_to_5_has_original_words_outline_and_repetitions() {
         let Some(store) = store() else { return };
-        let o = original_text_in(&store, 43001001, 43001005).unwrap();
+        let o = original_text_in(&store, 43001001, 43001005, Lang::Pl).unwrap();
         assert!(!o.truncated);
         assert!(o.words.len() > 60, "{}", o.words.len());
         assert_eq!((o.words[1].strong, o.words[1].morph.as_deref()), (Some(746), Some("N-DSF")));
         assert!(o.words.windows(2).all(|w| (w[0].canon_id, w[0].ordinal) < (w[1].canon_id, w[1].ordinal)));
-        assert!(o.words.iter().any(|w| w.morph_en.is_some() || w.morph_de.is_some()));
+        assert!(o.words.iter().all(|w| w.morph_label.as_ref().is_some_and(|m| m.lang == "pl" && !m.fallback)));
         let logos = o.strongs.iter().find(|s| s.number == 3056).expect("λόγος");
-        assert!(logos.lemma.is_some() && logos.gloss_en.is_some());
+        assert!(logos.lemma.is_some());
+        assert_eq!(logos.gloss.as_ref().map(|g| (g.text.as_str(), g.lang)), Some(("słowo", "pl")));
         assert!(o.totals.iter().any(|(t, n, total)| t == "NT" && *n == 3056 && *total > 300));
         // λόγος (×3 in 1:1), φῶς, ζωή, σκοτία and ἦν repeat; the article never counts.
         for s in [3056, 5457, 2222, 4653, 1510] {
@@ -1032,11 +1038,11 @@ mod passage_page_tests {
     #[test]
     fn hebrew_original_and_chapter_bounds() {
         let Some(store) = store() else { return };
-        let gen = original_text_in(&store, 1001001, 1001999).unwrap();
+        let gen = original_text_in(&store, 1001001, 1001999, Lang::De).unwrap();
         assert_eq!((gen.words[0].strong, gen.words[0].morph.as_deref()), (Some(7225), Some("HR/Ncfsa")));
         // אֱלֹהִים is repeated throughout Genesis 1.
         assert!(gen.repetitions.iter().any(|r| r.testament == "OT" && r.strong == 430 && r.count > 20));
-        let ps = original_text_in(&store, 19119000, 19119999).unwrap();
+        let ps = original_text_in(&store, 19119000, 19119999, Lang::De).unwrap();
         assert!(ps.words.len() <= MAX_ORIG_WORDS);
     }
 }

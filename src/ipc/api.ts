@@ -3,8 +3,19 @@
  * Neue Befehle hier ergänzen; Panels rufen nie `invoke` direkt auf.
  */
 import { invoke } from '@tauri-apps/api/core';
+import type { UiLang } from '../app/i18n';
 
 export type Testament = 'OT' | 'NT';
+
+/**
+ * Word information in a known language (`commands/wordstudy/text.rs`): `fallback` is set when the
+ * interface language has no text for this field and another language (usually English) stands in.
+ */
+export interface LText {
+  text: string;
+  lang: UiLang;
+  fallback: boolean;
+}
 
 export interface ContentStatus {
   ok: boolean;
@@ -58,6 +69,9 @@ export interface StrongEntry {
   glossDe: string | null;
   defDe: string | null;
   statsJson: string | null;
+  /** Gloss and definition in the requested language. */
+  gloss: LText | null;
+  def: LText | null;
 }
 
 export interface SrcWord {
@@ -69,6 +83,9 @@ export interface SrcWord {
   strong: number | null;
   morph: string | null;
   glossEn: string | null;
+  /** Context gloss and morphology label in the requested language. */
+  gloss: LText | null;
+  morphLabel: LText | null;
 }
 
 export interface SearchAlt {
@@ -149,7 +166,7 @@ export interface StrongHit {
   number: number;
   lemma: string | null;
   translit: string | null;
-  gloss: string | null;
+  gloss: LText | null;
 }
 export interface AllSearch {
   bible: BibleSearchPage;
@@ -336,8 +353,7 @@ export interface Keyword {
   strong: number;
   lemma: string | null;
   translit: string | null;
-  glossDe: string | null;
-  glossEn: string | null;
+  gloss: LText | null;
   total: number;
   inPassage: number;
 }
@@ -425,6 +441,9 @@ export interface LexiconEntry {
   defPl: string | null;
   plSource: string | null;
   headClass: string | null;
+  /** Gloss and definition in the requested language, field by field. */
+  gloss: LText | null;
+  def: LText | null;
 }
 
 export interface CountRow {
@@ -600,18 +619,20 @@ export const api = {
   listBooks: (version: string) => invoke<BookInfo[]>('list_books', { version }),
   getChapter: (version: string, book: number, chapter: number) =>
     invoke<VerseRow[]>('get_chapter', { version, book, chapter }),
-  getStrong: (testament: Testament, number: number) => invoke<StrongEntry | null>('get_strong', { testament, number }),
-  getSrcWords: (ids: number[]) => invoke<SrcWord[]>('get_src_words', { ids }),
+  getStrong: (testament: Testament, number: number, lang: UiLang) =>
+    invoke<StrongEntry | null>('get_strong', { testament, number, lang }),
+  getSrcWords: (ids: number[], lang: UiLang) => invoke<SrcWord[]>('get_src_words', { ids, lang }),
   searchBible: (version: string, query: SearchQueryDto, scope: SearchScope, offset: number, limit: number, withStats: boolean) =>
     invoke<BibleSearchPage>('search_bible', { version, query, scope, offset, limit, withStats }),
   searchStrong: (version: string, testament: Testament, number: number, scope: SearchScope, offset: number, limit: number, withStats: boolean) =>
     invoke<BibleSearchPage>('search_strong', { version, testament, number, scope, offset, limit, withStats }),
-  searchStrongEntries: (text: string, limit: number) => invoke<StrongHit[]>('search_strong_entries', { text, limit }),
+  searchStrongEntries: (text: string, limit: number, lang: UiLang) =>
+    invoke<StrongHit[]>('search_strong_entries', { text, limit, lang }),
   searchWorks: (query: SearchQueryDto, filter: WorkFilter, offset: number, limit: number) =>
     invoke<WorkSearchPage>('search_works', { query, filter, offset, limit }),
   searchWorkFacets: () => invoke<WorkFacet[]>('search_work_facets'),
-  searchAll: (version: string, query: SearchQueryDto, text: string, limit: number) =>
-    invoke<AllSearch>('search_all', { version, query, text, limit }),
+  searchAll: (version: string, query: SearchQueryDto, text: string, limit: number, lang: UiLang) =>
+    invoke<AllSearch>('search_all', { version, query, text, limit, lang }),
   shareProtected: (request: ShareProtectedRequest) => invoke<ShareProtected>('share_protected', { request }),
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
   shareWritePng: (path: string, png: Uint8Array) =>
@@ -628,7 +649,8 @@ export const api = {
     invoke<PassageText[]>('passage_text', { versions, canonFrom, canonTo }),
   guideCrossRefs: (canonFrom: number, canonTo: number, version: string) =>
     invoke<CrossRef[]>('guide_cross_refs', { canonFrom, canonTo, version }),
-  guideKeywords: (canonFrom: number, canonTo: number) => invoke<Keyword[]>('guide_keywords', { canonFrom, canonTo }),
+  guideKeywords: (canonFrom: number, canonTo: number, lang: UiLang) =>
+    invoke<Keyword[]>('guide_keywords', { canonFrom, canonTo, lang }),
   slidesList: () => invoke<DeckMeta[]>('slides_list'),
   slidesLoad: (id: string) => invoke<unknown>('slides_load', { id }),
   slidesSave: (id: string, deck: unknown) => invoke<void>('slides_save', { id, deck }),
@@ -647,7 +669,8 @@ export const api = {
   /** Vector PDF of laid-out slides (Typst) into the target chosen with `slidesExportTarget('pdf')`. */
   slidesExportPdf: (doc: import('../panels/slides/pdf').SlidesPdfDoc) => invoke<string>('slides_export_pdf', { doc }),
   slidesQuoteWindows: (refIds: number[]) => invoke<QuoteWindow[]>('slides_quote_windows', { refIds }),
-  lexiconEntry: (testament: Testament, number: number) => invoke<LexiconEntry | null>('lexicon_entry', { testament, number }),
+  lexiconEntry: (testament: Testament, number: number, lang: UiLang) =>
+    invoke<LexiconEntry | null>('lexicon_entry', { testament, number, lang }),
   wordStudy: (testament: Testament, number: number) => invoke<WordStudy>('word_study', { testament, number }),
   /** `version` is a free Bible version or `SRC` (source text); at most 200 rows per page. */
   wordConcordance: (

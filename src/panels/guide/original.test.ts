@@ -10,10 +10,9 @@ const w = (id: number, canonId: number, strong: number | null): WordInfo => ({
   surface: `w${id}`,
   strong,
   morph: null,
-  morphDe: null,
-  morphEn: null,
   glossEn: null,
-  glossDe: null,
+  gloss: null,
+  morphLabel: null,
 });
 
 // "ἦν ὁ λόγος … ἦν ὁ λόγος" in two verses

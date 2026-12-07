@@ -33,7 +33,7 @@ registerPaletteSource(async (raw) => {
   if (id !== latest) return [];
   const { uiLang, defaultVersion } = useSettings.getState();
   const tr = (k: string, v?: Record<string, string | number>) => translate(uiLang, k, v);
-  const res = await api.searchAll(defaultVersion, parsed.query, parsed.firstWord, 3);
+  const res = await api.searchAll(defaultVersion, parsed.query, parsed.firstWord, 3, uiLang);
   if (id !== latest) return [];
   const bn = await names(defaultVersion);
   const items: PaletteItem[] = [];
@@ -60,7 +60,7 @@ registerPaletteSource(async (raw) => {
     const sid = `${e.testament === 'OT' ? 'H' : 'G'}${e.number}`;
     items.push({
       id: `sl-${sid}`,
-      label: `${sid} ${e.lemma ?? ''} ${e.gloss ?? ''}`.trim(),
+      label: `${sid} ${e.lemma ?? ''} ${e.gloss?.text ?? ''}`.trim(),
       hint: tr('palette.search.lexicon'),
       run: () => {
         useLinks.getState().setWord('A', { testament: e.testament, strong: e.number });

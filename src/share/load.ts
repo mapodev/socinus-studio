@@ -83,11 +83,17 @@ async function loadWork(params: Extract<ShareParams, { kind: 'work' }>): Promise
   return { quote, image: { denied: 'notVerses' }, fileStem: got.work.author ?? got.work.title };
 }
 
+/** Source note for a definition that was machine-translated from the English lexicon. */
+const TRANSLATED_DEF: Partial<Record<ShareLang, string[]>> = {
+  de: ['deutsche Erklärung maschinell übersetzt'],
+  pl: ['objaśnienie polskie przetłumaczone maszynowo'],
+};
+
 async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: ShareLang): Promise<LoadedShare> {
-  const entry = await api.getStrong(params.testament, params.strong);
+  const entry = await api.getStrong(params.testament, params.strong, uiLang);
   if (entry === null) throw new Error('Strong-Eintrag unbekannt');
   const german = uiLang === 'de';
-  const word = params.srcWordId === undefined ? undefined : (await api.getSrcWords([params.srcWordId]))[0];
+  const word = params.srcWordId === undefined ? undefined : (await api.getSrcWords([params.srcWordId], uiLang))[0];
   const reference = params.canonId === undefined ? null : formatReference(params.canonId, undefined, german ? 'de' : 'en', 'long');
   const quote = wordQuote({
     lang: uiLang,
@@ -95,12 +101,12 @@ async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: 
     strong: params.strong,
     lemma: entry.lemma ?? '',
     translit: entry.translit,
-    gloss: german ? (entry.glossDe ?? entry.glossEn) : entry.glossEn,
-    definition: german ? (entry.defDe ?? entry.defEn) : entry.defEn,
+    gloss: entry.gloss?.text ?? null,
+    definition: entry.def?.text ?? null,
     surface: word?.surface ?? null,
     morph: word?.morph ?? null,
     reference,
-    sources: german && entry.defDe !== null ? ["Strong's Dictionary", 'deutsche Erklärung maschinell übersetzt'] : ["Strong's Dictionary"],
+    sources: ["Strong's Dictionary", ...(entry.def ? (TRANSLATED_DEF[entry.def.lang] ?? []) : [])],
   });
   return { quote, image: { denied: 'notVerses' }, fileStem: quote.reference };
 }

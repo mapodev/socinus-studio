@@ -8,6 +8,8 @@ interface Fixture {
   testament: 'OT' | 'NT';
   roles: string[];
   main: Record<string, unknown>;
+  /** Summary per interface language; the core (`morph_labels.rs`) checks the same strings. */
+  summary?: { de: string; en: string; pl: string };
 }
 
 /** Fields of a part without its role; empty extras are dropped (as in the table). */
@@ -22,6 +24,19 @@ describe('parseMorph: shared table with the packer (morph.fixtures.json)', () =>
       const parse = parseMorph(f.code, f.testament);
       expect(parse.words.flat().map((s) => s.role)).toEqual(f.roles);
       expect(fields(mainSegment(parse))).toEqual(f.main);
+    });
+  }
+});
+
+describe('describeMorph: summaries shared with the core (morph_labels.rs)', () => {
+  for (const f of fixtures as Fixture[]) {
+    const summary = f.summary;
+    if (!summary) continue;
+    it(`${f.testament} ${f.code}`, () => {
+      const parse = parseMorph(f.code, f.testament);
+      expect(describeMorph(parse, 'de').summary).toBe(summary.de);
+      expect(describeMorph(parse, 'en').summary).toBe(summary.en);
+      expect(describeMorph(parse, 'pl').summary).toBe(summary.pl);
     });
   }
 });

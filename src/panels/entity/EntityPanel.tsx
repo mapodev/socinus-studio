@@ -15,6 +15,7 @@ import { bookGroupOf, bookName } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { entryText } from '../lexicon/entryText';
+import { LangBadge } from '../lexicon/LangBadge';
 import { BREAK, definitionRuns } from '../lexicon/lexiconMarkup';
 import { bibleVersionForLang, passageOf, refLabel } from '../work/refs';
 import { BookStrip } from './BookStrip';
@@ -155,12 +156,18 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
   const lang = uiLang === 'en' ? 'en' : 'de';
   const version = bibleVersionForLang(uiLang);
   const page = useLoad<[LexiconEntry | null, WordStudy, WordPage, WorksResult]>(
-    () => Promise.all([api.lexiconEntry(testament, number), api.wordStudy(testament, number), entityApi.word(testament, number, lang, version), api.wordWorks(testament, number, lang)]),
-    [testament, number, lang, version],
+    () =>
+      Promise.all([
+        api.lexiconEntry(testament, number, uiLang),
+        api.wordStudy(testament, number),
+        entityApi.word(testament, number, lang, version),
+        api.wordWorks(testament, number, lang),
+      ]),
+    [testament, number, lang, uiLang, version],
   );
   if (!page.data) return <Status error={page.error} />;
   const [entry, study, word, works] = page.data;
-  const text = entry ? entryText(entry, uiLang) : null;
+  const text = entry ? entryText(entry) : null;
   const id = `${testament === 'OT' ? 'H' : 'G'}${number}`;
   const topBooks = [...study.books].sort((a, b) => b.n - a.n).slice(0, 8);
   const study_ = () => {
@@ -175,7 +182,12 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
         <p className="en-sub">
           {entry?.translit && <em>{entry.translit}</em>} <span className="en-code">{id}</span>
         </p>
-        {text?.gloss && <p className="en-lead">{text.gloss}</p>}
+        {text?.gloss && (
+          <p className="en-lead">
+            {text.gloss.text}
+            <LangBadge text={text.gloss} />
+          </p>
+        )}
       </header>
       <div className="en-stats">
         <Stat label={t('entity.occurrences')} value={fmt(study.total, uiLang)} />
@@ -190,7 +202,8 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
       </div>
       {text?.def && (
         <Block title={t('entity.word.meaning')}>
-          <Definition html={text.def} testament={testament} group={group} />
+          {text.def.fallback && <p className="muted">{t('lexicon.fallback', { lang: t(`lexicon.lang.${text.def.lang}`) })}</p>}
+          <Definition html={text.def.text} testament={testament} group={group} />
         </Block>
       )}
       <Block title={t('entity.word.books')}>
@@ -432,7 +445,10 @@ function BookView({ book, props }: { book: number; props: PanelProps }) {
           {b.keywords.map((k) => (
             <button key={`${k.testament}${k.strong}`} type="button" className="en-kw" onClick={() => openEntity('word', `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`)}>
               <span className={`en-kw-lemma${k.testament === 'OT' ? ' hebrew' : ''}`}>{k.lemma ?? k.strong}</span>
-              <span className="en-kw-gloss">{(uiLang === 'de' ? k.glossDe : null) ?? k.glossEn ?? ''}</span>
+              <span className="en-kw-gloss">
+                {k.gloss?.text ?? ''}
+                <LangBadge text={k.gloss} />
+              </span>
               <span className="en-kw-meta">{t('entity.book.inBook', { n: k.inBook, total: k.total })}</span>
             </button>
           ))}

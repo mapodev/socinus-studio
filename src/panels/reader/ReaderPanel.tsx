@@ -160,7 +160,7 @@ export function ReaderPanel(props: PanelProps) {
     if (mode === 'parallel') return;
     let live = true;
     readerApi
-      .chapter(version, passage.book, passage.chapter)
+      .chapter(version, passage.book, passage.chapter, uiLang)
       .then((d) => {
         if (!live) return;
         setData(d);
@@ -170,7 +170,7 @@ export function ReaderPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [mode, version, passage.book, passage.chapter]);
+  }, [mode, version, passage.book, passage.chapter, uiLang]);
 
   useEffect(() => {
     setHeat([]);
@@ -252,13 +252,13 @@ export function ReaderPanel(props: PanelProps) {
     let live = true;
     setInterlinear(null);
     readerApi
-      .interlinear(version, passage.book, passage.chapter)
+      .interlinear(version, passage.book, passage.chapter, uiLang)
       .then((d) => live && setInterlinear(d))
       .catch((e) => live && setError(String(e)));
     return () => {
       live = false;
     };
-  }, [mode, version, passage.book, passage.chapter]);
+  }, [mode, version, passage.book, passage.chapter, uiLang]);
 
   useEffect(() => {
     if (mode !== 'parallel') return;
@@ -395,11 +395,11 @@ export function ReaderPanel(props: PanelProps) {
 
   const handlers = useMemo<VerseHandlers>(() => {
     const entriesOf = (row: ReaderVerse, token: VerseToken): WordEntry[] => {
-      const { lookups: lk, uiLang: lang, interlinear: il } = latest.current;
-      const own = entriesForToken(lk, lang, token, row.canonId);
+      const { lookups: lk, interlinear: il } = latest.current;
+      const own = entriesForToken(lk, token, row.canonId);
       if (own.length > 0 || !il) return own;
       const a = il.alignments.find((x) => x.verse === row.verse && x.tokenIndex === token.index);
-      const e = a ? entryForWord(lk, lang, a.srcWordId, a.kind, a.confidence / 1000) : null;
+      const e = a ? entryForWord(lk, a.srcWordId, a.kind, a.confidence / 1000) : null;
       return e ? [e] : [];
     };
     return {

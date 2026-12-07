@@ -7,9 +7,9 @@ import { memo, useMemo } from 'react';
 import type { ReaderVerse, InterlinearData, ChapterData } from '../../ipc/reader';
 import type { VerseToken } from '../../core/tokens';
 import { useT } from '../../app/i18n';
-import { useSettings } from '../../app/store';
 import { safeTokens, type VerseHandlers } from './ChapterView';
 import { entriesForToken, entryForWord, strongLabel, type WordEntry, type WordLookups } from './words';
+import { LangBadge } from '../lexicon/LangBadge';
 
 interface Props {
   panelId: string;
@@ -32,7 +32,6 @@ interface Cell {
 
 export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers }: Props) {
   const t = useT();
-  const lang = useSettings((s) => s.uiLang);
 
   const rows = useMemo(() => {
     const aligned = new Map<string, { kind: WordEntry['kind']; id: number; conf: number }[]>();
@@ -49,10 +48,10 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
         let entries: WordEntry[];
         if (interlinear?.hasAlignments) {
           entries = (aligned.get(`${row.verse}:${tok.index}`) ?? [])
-            .map((a) => entryForWord(lookups, lang, a.id, a.kind === 'sicher' ? null : a.kind, a.kind === 'sicher' ? null : a.conf))
+            .map((a) => entryForWord(lookups, a.id, a.kind === 'sicher' ? null : a.kind, a.kind === 'sicher' ? null : a.conf))
             .filter((e): e is WordEntry => e !== null);
         } else {
-          entries = entriesForToken(lookups, lang, tok, row.canonId);
+          entries = entriesForToken(lookups, tok, row.canonId);
         }
         return {
           text: row.text.slice(tok.start, tok.end),
@@ -63,7 +62,7 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
       });
       return { row, cells, lead: tokens[0] ? row.text.slice(0, tokens[0].start).trim() : row.text };
     });
-  }, [data, interlinear, lookups, lang]);
+  }, [data, interlinear, lookups]);
 
   const anyAlignment = rows.some((r) => r.cells.some((c) => c.entries.length > 0));
 
@@ -120,8 +119,13 @@ function IlCell({
           <span className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
           <span className="rd-il-translit">{e.translit ?? ''}</span>
           <span className="rd-il-strong">{e.strong != null ? strongLabel(e.testament, e.strong) : ''}</span>
-          <span className="rd-il-morph">{e.morph ?? ''}</span>
-          <span className="rd-il-gloss">{e.gloss ?? ''}</span>
+          <span className="rd-il-morph" title={e.morphLabel?.text}>
+            {e.morph ?? ''}
+          </span>
+          <span className="rd-il-gloss">
+            {e.gloss?.text ?? ''}
+            <LangBadge text={e.gloss} />
+          </span>
         </span>
       ))}
     </span>
