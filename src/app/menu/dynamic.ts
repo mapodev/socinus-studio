@@ -19,6 +19,8 @@ import { anchorLabel, anchorPassage } from '../userData';
 import { getDockApi, openDocument, openPanel, openWork } from '../workspaceApi';
 import type { DynamicSource } from './model';
 import { useMenuContext, type DynEntry } from './state';
+import { focusWindow, movePanelToWindow, otherWindows, useWindows, windowLabel } from '../windows/workspace';
+import { currentLabel } from '../../ipc/windows';
 
 const RECENT_DOCS = 12;
 const BOOKMARKS = 25;
@@ -139,6 +141,15 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
       const active = d.activePanel?.id;
       return d.panels.map((p) => ({ id: `focus:${p.id}`, label: p.title ?? p.api.component, checked: p.id === active, radio: true }));
     }
+    case 'windows': {
+      const self = currentLabel();
+      const app = tr(lang, 'app.name');
+      return useWindows.getState().list.map((w) => ({ id: `window:${w.label}`, label: windowLabel(w, app), checked: w.label === self, radio: true }));
+    }
+    case 'moveTargets': {
+      const app = tr(lang, 'app.name');
+      return otherWindows().map((w) => ({ id: `move-to:${w.label}`, label: windowLabel(w, app) }));
+    }
     case 'allPanels':
       return PANELS.filter((p) => p.id !== 'share')
         .map((p) => ({ id: `open:${p.id}`, label: tr(lang, p.titleKey) }))
@@ -222,6 +233,12 @@ export function runDynamic(id: string): void {
       return;
     case 'open':
       if (panelDef(key)) openPanel(key, {}, { reuse: true });
+      return;
+    case 'window':
+      focusWindow(key);
+      return;
+    case 'move-to':
+      void movePanelToWindow(key);
       return;
   }
 }

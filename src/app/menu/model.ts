@@ -26,14 +26,14 @@ export type Role =
   | 'minimize' | 'zoom' | 'fullscreen' | 'bringAllToFront';
 
 /** Context keys for `enabled` (see `state.ts`). */
-export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels';
+export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels' | 'windows';
 /** State keys for `check`. */
 export type CheckKey = string;
 
 /** Sources of runtime entries (see `dynamic.ts`). */
 export type DynamicSource =
   | 'editions' | 'recentDocs' | 'savedLayouts' | 'deleteLayouts' | 'bookmarks' | 'history'
-  | 'dossiers' | 'authors' | 'workLangs' | 'recentWorks' | 'openPanels' | 'allPanels';
+  | 'dossiers' | 'authors' | 'workLangs' | 'recentWorks' | 'openPanels' | 'allPanels' | 'windows' | 'moveTargets';
 
 interface Base {
   readonly id: string;
@@ -133,11 +133,13 @@ export const MENUS: readonly TopMenu[] = [
     id: 'file',
     label: ['&Datei', '&File', '&Plik'],
     items: [
+      item('new-window', ['Neues Fenster', 'New Window', 'Nowe okno'], { keys: 'mod+shift+n' }),
+      SEP,
       item('new-note', ['Neue Notiz', 'New Note', 'Nowa notatka'], { keys: 'mod+n' }),
       item('new-study', ['Neue Bibelarbeit', 'New Bible Study', 'Nowe studium biblijne']),
       item('new-sermon', ['Neue Predigt', 'New Sermon', 'Nowe kazanie']),
       item('new-collection', ['Neue Versliste', 'New Verse List', 'Nowa lista wersetów']),
-      item('new-deck', ['Neue Präsentation', 'New Slide Deck', 'Nowa prezentacja'], { keys: 'mod+shift+n' }),
+      item('new-deck', ['Neue Präsentation', 'New Slide Deck', 'Nowa prezentacja'], { keys: 'mod+alt+n' }),
       SEP,
       sub('open-recent', ['Zuletzt geöffnet', 'Open Recent', 'Ostatnio otwierane'], [dyn('recent-docs', 'recentDocs', NONE)]),
       SEP,
@@ -348,11 +350,21 @@ export const MENUS: readonly TopMenu[] = [
       role('minimize', 'minimize', ['Minimieren', 'Minimize', 'Minimalizuj'], 'window-minimize', { keys: { mac: 'mod+m' } }),
       role('zoom', 'zoom', ['Zoomen', 'Zoom', 'Powiększ'], 'window-maximize'),
       SEP,
+      item('window-new', ['Neues Fenster', 'New Window', 'Nowe okno'], { action: 'new-window' }),
+      item('move-panel-new-window', ['Panel in neues Fenster verschieben', 'Move Panel to New Window', 'Przenieś panel do nowego okna'], { enabled: 'panel' }),
+      sub('move-panel-to', ['Panel in Fenster verschieben', 'Move Panel to Window', 'Przenieś panel do okna'], [
+        dyn('move-target-list', 'moveTargets', ['(keine weiteren Fenster)', '(no other windows)', '(brak innych okien)']),
+      ], { enabled: 'panel' }),
+      item('merge-windows', ['Alle Fenster zusammenführen', 'Merge All Windows', 'Scal wszystkie okna'], { enabled: 'windows' }),
+      SEP,
       item('next-panel', ['Nächstes Panel', 'Next Panel', 'Następny panel'], { keys: { mac: 'ctrl+tab', other: 'mod+tab' }, enabled: 'panels' }),
       item('prev-panel', ['Vorheriges Panel', 'Previous Panel', 'Poprzedni panel'], { keys: { mac: 'ctrl+shift+tab', other: 'mod+shift+tab' }, enabled: 'panels' }),
       sub('open-panel', ['Panel öffnen', 'Open Panel', 'Otwórz panel'], [dyn('all-panel-list', 'allPanels', NONE)]),
       SEP,
       dyn('open-panel-list', 'openPanels', ['(keine Panels offen)', '(no open panels)', '(brak otwartych paneli)']),
+      SEP,
+      // The open windows (the macOS menu is rebuilt with the state, so AppKit's own list would not last).
+      dyn('window-list', 'windows', ['(keine Fenster)', '(no windows)', '(brak okien)']),
       SEP,
       role('front', 'bringAllToFront', ['Alle nach vorne bringen', 'Bring All to Front', 'Przenieś wszystko na wierzch'], 'window-minimize', { only: 'mac' }),
     ],

@@ -1,0 +1,335 @@
+/**
+ * Browser-like windows in the shell: one app, several windows, each a full workspace.
+ *
+ * - Start: a window restores its own layout from the session (Rust, `window_start`), takes panels
+ *   moved into it, or starts with the home page; the main window falls back to the layout in the
+ *   local storage (older versions) and the study preset.
+ * - Moving panels: tab context menu ("Move to new window", "Move to window …"), Window menu, and
+ *   dragging a tab out of the window (new window at the drop point) or onto another window (added
+ *   where it was dropped). A secondary window closes with its last panel.
+ * - Shared state: settings and link groups (`sync.ts`); user data already reaches every window
+ *   (`user-data-changed` is sent to all).
+ * - Window titles name the panels, so the Window menu, Dock and taskbar tell windows apart.
+ */
+import type { BuiltInContextMenuItem, DockviewApi, GetTabContextMenuItemsParams, IDockviewPanel } from 'dockview-react';
+import { create } from 'zustand';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { inTauri } from '../../ipc/api';
+import {
+  MERGE_INTO,
+  PANEL_ADOPTED,
+  RECEIVE_PANELS,
+  STATE_SYNC,
+  WINDOWS_CHANGED,
+  currentLabel,
+  emitAll,
+  emitToWindow,
+  listenAll,
+  listenHere,
+  windowsApi,
+  type PanelTransfer,
+  type WindowInfo,
+} from '../../ipc/windows';
+import { addTexts, translate } from '../i18n';
+import { applyPreset, restoreCurrent, restoreLayout, saveCurrent } from '../layouts';
+import { useLinks, useSettings } from '../store';
+import { useUi } from '../ui';
+import { getDockApi } from '../workspaceApi';
+import { startStateSync, type SyncMessage, type SyncedStore } from './sync';
+import { addTransfers, allTransfers, panelTransfer, validTransfer } from './transfer';
+
+addTexts({
+  de: {
+    'window.moveToNew': 'In neues Fenster verschieben',
+    'window.moveTo': 'In Fenster verschieben: {title}',
+    'window.closePanel': 'Panel schließen',
+    'window.moveFailed': 'Das Panel konnte nicht verschoben werden: {error}',
+  },
+  en: {
+    'window.moveToNew': 'Move to New Window',
+    'window.moveTo': 'Move to Window: {title}',
+    'window.closePanel': 'Close Panel',
+    'window.moveFailed': 'The panel could not be moved: {error}',
+  },
+  pl: {
+    'window.moveToNew': 'Przenieś do nowego okna',
+    'window.moveTo': 'Przenieś do okna: {title}',
+    'window.closePanel': 'Zamknij panel',
+    'window.moveFailed': 'Nie udało się przenieść panelu: {error}',
+  },
+});
+
+/** MIME type of a tab dragged to another window (same origin, so WebKit passes it along). */
+export const PANEL_MIME = 'application/x-socinus-panel';
+
+const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
+const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('window.moveFailed', { error: String(e) }), error: true });
+
+// --- Window list ----------------------------------------------------------------------------
+
+export const useWindows = create<{ list: WindowInfo[] }>()(() => ({ list: [] }));
+
+export async function refreshWindows(): Promise<void> {
+  if (!inTauri()) return;
+  try {
+    useWindows.setState({ list: await windowsApi.list() });
+  } catch {
+    // Keep the last list.
+  }
+}
+
+/** The other workspace windows (move targets). */
+export function otherWindows(list: readonly WindowInfo[] = useWindows.getState().list, self = currentLabel()): WindowInfo[] {
+  return list.filter((w) => w.label !== self);
+}
+
+/** "Socinus Studio — Reader, Lexicon +2": the panels name the window. */
+export function windowTitle(appName: string, panelTitles: readonly string[]): string {
+  const titles = panelTitles.filter((t) => t.trim() !== '');
+  if (titles.length === 0) return appName;
+  const shown = titles.slice(0, 3).join(', ');
+  return `${appName} — ${shown}${titles.length > 3 ? ` +${titles.length - 3}` : ''}`;
+}
+
+/** Label of a window in menus (its title without the app name). */
+export function windowLabel(w: WindowInfo, appName: string): string {
+  const prefix = `${appName} — `;
+  return w.title.startsWith(prefix) ? w.title.slice(prefix.length) : w.title || appName;
+}
+
+// --- Actions --------------------------------------------------------------------------------
+
+export function newWindow(): void {
+  if (inTauri()) void windowsApi.open().catch(fail);
+}
+
+/** Moves a panel (default: the active one) into a new window, optionally at the cursor. */
+export async function movePanelToNewWindow(panel?: IDockviewPanel | null, atCursor = false): Promise<void> {
+  const p = panel ?? getDockApi()?.activePanel;
+  if (!p || !inTauri()) return;
+  try {
+    await windowsApi.open([panelTransfer(p)], atCursor);
+    p.api.close();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Moves a panel (default: the active one) into another window. */
+export async function movePanelToWindow(label: string, panel?: IDockviewPanel | null): Promise<void> {
+  const p = panel ?? getDockApi()?.activePanel;
+  if (!p || !inTauri()) return;
+  try {
+    await windowsApi.sendPanels(label, [panelTransfer(p)]);
+    p.api.close();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Gathers the panels of every other window into this one. */
+export function mergeAllWindows(): void {
+  if (inTauri()) void windowsApi.mergeAll().catch(fail);
+}
+
+export function focusWindow(label: string): void {
+  if (inTauri()) void windowsApi.focus(label).catch(() => undefined);
+}
+
+/** Entries of the tab context menu (built-in ones or labelled actions). */
+type TabMenuItem = BuiltInContextMenuItem | { label: string; action: () => void; disabled?: boolean };
+
+/** Tab context menu: move the panel to a new or another window, close it. */
+export function tabContextMenu({ panel }: GetTabContextMenuItemsParams): TabMenuItem[] {
+  if (!inTauri()) return [];
+  const app = tr('app.name');
+  return [
+    { label: tr('window.moveToNew'), action: () => void movePanelToNewWindow(panel) },
+    ...otherWindows().map((w) => ({ label: tr('window.moveTo', { title: windowLabel(w, app) }), action: () => void movePanelToWindow(w.label, panel) })),
+    'separator',
+    { label: tr('window.closePanel'), action: () => panel.api.close() },
+  ];
+}
+
+// --- Start and wiring -----------------------------------------------------------------------
+
+function addHome(api: DockviewApi): void {
+  api.addPanel({ id: `home-${Date.now()}`, component: 'home', title: tr('panel.home'), params: {} });
+}
+
+/** Builds this window's workspace: saved layout, moved-in panels, or a fresh start. */
+export async function restoreWorkspace(api: DockviewApi, known: ReadonlySet<string>): Promise<void> {
+  const label = currentLabel();
+  const start = inTauri() ? await windowsApi.start().catch(() => null) : null;
+  const moved = start?.panels ?? [];
+  let ok = moved.length === 0 && start?.layout != null && restoreLayout(api, start.layout, known);
+  if (!ok && label === 'main' && moved.length === 0) ok = restoreCurrent(api, known);
+  if (moved.length > 0) ok = addTransfers(api, moved, known).length > 0;
+  if (ok) return;
+  if (label === 'main') applyPreset(api, 'study');
+  else addHome(api);
+}
+
+let saveTimer: number | undefined;
+let pendingSave: (() => void) | null = null;
+
+/** Saves the layout now (also on unload). */
+export function flushLayout(): void {
+  window.clearTimeout(saveTimer);
+  pendingSave?.();
+  pendingSave = null;
+}
+
+/**
+ * Wires a restored dock to the window system: layout saving, title, receiving and merging
+ * panels, tab drags across windows, closing an emptied secondary window. Returns the cleanup.
+ */
+export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () => void {
+  const label = currentLabel();
+  const tauri = inTauri();
+  let merging = false;
+  const adopted = new Set<string>();
+
+  const save = () => {
+    saveCurrent(api);
+    if (tauri) void windowsApi.saveLayout(api.toJSON()).catch(() => undefined);
+  };
+  // Only the main window keeps the legacy local-storage copy (all windows share that storage).
+  const saveNow = label === 'main' ? save : () => tauri && void windowsApi.saveLayout(api.toJSON()).catch(() => undefined);
+  const scheduleSave = () => {
+    pendingSave = saveNow;
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(flushLayout, 400);
+  };
+
+  let titleTimer: number | undefined;
+  let lastTitle = '';
+  const updateTitle = () => {
+    window.clearTimeout(titleTimer);
+    titleTimer = window.setTimeout(() => {
+      const title = windowTitle(tr('app.name'), api.panels.map((p) => p.title ?? ''));
+      if (title === lastTitle || !tauri) return;
+      lastTitle = title;
+      void windowsApi.setTitle(title).catch(() => undefined);
+    }, 150);
+  };
+
+  const subs = [
+    api.onDidLayoutChange(() => {
+      scheduleSave();
+      updateTitle();
+    }),
+    api.onDidActivePanelChange(updateTitle),
+    // A secondary window closes with its last panel (not while a preset rebuilds the dock).
+    api.onDidRemovePanel(() => {
+      if (label === 'main' || merging || !tauri) return;
+      window.setTimeout(() => {
+        if (api.panels.length === 0 && !merging) void getCurrentWindow().close();
+      }, 80);
+    }),
+  ];
+  updateTitle();
+  // A new window enters the session right away (not only after its first change).
+  scheduleSave();
+
+  // Tab dragged out of the window: dockview did not take it (drop effect "none"); Rust tells
+  // where the cursor is. Another window that accepted the drop reports the adoption instead.
+  subs.push(
+    api.onWillDragPanel((e) => {
+      const ev = e.nativeEvent;
+      if (!tauri || !(ev instanceof DragEvent) || !ev.dataTransfer) return;
+      const panel = e.panel;
+      try {
+        ev.dataTransfer.setData(PANEL_MIME, JSON.stringify({ from: label, panel: panelTransfer(panel) }));
+      } catch {
+        // Without the payload only the drop-outside path works.
+      }
+      const onEnd = (end: DragEvent) => {
+        document.removeEventListener('dragend', onEnd, true);
+        if (end.dataTransfer && end.dataTransfer.dropEffect !== 'none') return;
+        window.setTimeout(() => void detach(panel.id), 250);
+      };
+      document.addEventListener('dragend', onEnd, true);
+    }),
+    api.onUnhandledDragOver((e) => {
+      const ev = e.nativeEvent;
+      if (ev instanceof DragEvent && ev.dataTransfer?.types.includes(PANEL_MIME) && !e.getData()) e.accept();
+    }),
+    api.onDidDrop((e) => {
+      const ev = e.nativeEvent;
+      if (e.getData() || !(ev instanceof DragEvent)) return;
+      const raw = ev.dataTransfer?.getData(PANEL_MIME);
+      if (!raw) return;
+      try {
+        const { from, panel } = JSON.parse(raw) as { from?: unknown; panel?: unknown };
+        if (typeof from !== 'string' || from === label || !validTransfer(panel, known)) return;
+        addTransfers(api, [panel], known, { group: e.group, position: e.position, index: e.index });
+        void emitToWindow(from, PANEL_ADOPTED, panel.id);
+      } catch {
+        // Not ours.
+      }
+    }),
+  );
+
+  const detach = async (id: string) => {
+    if (adopted.delete(id)) return;
+    const panel = api.getPanel(id);
+    if (!panel) return;
+    try {
+      const target = await windowsApi.dropTarget();
+      if (target.kind === 'inside' || adopted.delete(id)) return;
+      if (target.kind === 'window') await movePanelToWindow(target.label, panel);
+      else await movePanelToNewWindow(panel, true);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const unlisten: Promise<() => void>[] = [];
+  if (tauri) {
+    unlisten.push(
+      listenHere<{ panels: PanelTransfer[]; from: string }>(RECEIVE_PANELS, (e) => {
+        addTransfers(api, e.payload.panels ?? [], known);
+      }),
+      listenHere<string>(PANEL_ADOPTED, (e) => {
+        adopted.add(e.payload);
+        api.getPanel(e.payload)?.api.close();
+      }),
+      listenHere<string>(MERGE_INTO, async (e) => {
+        if (e.payload === label) return;
+        merging = true;
+        try {
+          const transfers = allTransfers(api);
+          if (transfers.length > 0) await windowsApi.sendPanels(e.payload, transfers);
+          await getCurrentWindow().close();
+        } catch (err) {
+          merging = false;
+          fail(err);
+        }
+      }),
+    );
+  }
+
+  return () => {
+    subs.forEach((s) => s.dispose());
+    window.clearTimeout(titleTimer);
+    unlisten.forEach((p) => void p.then((u) => u()));
+  };
+}
+
+/** Shared settings and link groups, and the window list. Returns the cleanup. */
+export function startWindowSync(): () => void {
+  if (!inTauri()) return () => undefined;
+  const stopSync = startStateSync(
+    currentLabel(),
+    { settings: useSettings as unknown as SyncedStore, links: useLinks as unknown as SyncedStore },
+    (msg) => void emitAll(STATE_SYNC, msg).catch(() => undefined),
+    (cb) => listenAll<SyncMessage>(STATE_SYNC, (e) => cb(e.payload)),
+  );
+  void refreshWindows();
+  const stopList = listenAll(WINDOWS_CHANGED, () => void refreshWindows());
+  return () => {
+    stopSync();
+    void stopList.then((u) => u());
+  };
+}

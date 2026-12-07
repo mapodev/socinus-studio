@@ -1,6 +1,6 @@
 /**
  * Shell: top bar (with the in-app menu bar on Windows/Linux), first-steps strip, workspace with
- * panels (session restored on start), one box (⌘K), settings (⌘,), keyboard shortcuts and the
+ * panels (session restored on start, one window of several — see `windows/workspace.ts`), one box (⌘K), settings (⌘,), keyboard shortcuts and the
  * native macOS menu.
  */
 import { useEffect } from 'react';
@@ -22,8 +22,8 @@ import { applyTheme, resolveScheme } from '../theme/theme';
 import { setEditionOrder } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
-import { getDockApi, openPanel, setDockApi } from './workspaceApi';
-import { applyPreset, restoreCurrent, saveCurrent } from './layouts';
+import { openPanel, setDockApi } from './workspaceApi';
+import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
 import { actionForKey, formatKeys, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
@@ -40,7 +40,7 @@ installMenuActions();
 /** Shortcuts that also work while typing in a text field. */
 const GLOBAL_IN_INPUTS = new Set([
   'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
-  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes',
+  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
 ]);
 
 export function App() {
@@ -99,26 +99,24 @@ export function App() {
     window.addEventListener('keydown', onKey);
     const disconnect = connectNativeMenu();
     const stopHistory = startHistoryRecorder();
-    // Save once more when the window goes away (layout changes are saved as they happen).
-    const save = () => {
-      const d = getDockApi();
-      if (d) saveCurrent(d);
-    };
-    window.addEventListener('beforeunload', save);
+    // Settings and link groups shared with the other windows; the window list for the menus.
+    const stopWindows = startWindowSync();
+    // Save once more when the window goes away (layout changes are saved shortly after they happen).
+    window.addEventListener('beforeunload', flushLayout);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('beforeunload', save);
+      window.removeEventListener('beforeunload', flushLayout);
       disconnect();
       stopHistory();
+      stopWindows();
     };
   }, []);
 
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
     connectDockContext(event.api);
-    // Zero-config first run (or nothing restorable): the study layout at John 1.
-    if (!restoreCurrent(event.api, KNOWN_PANELS)) applyPreset(event.api, 'study');
-    event.api.onDidLayoutChange(() => saveCurrent(event.api));
+    // This window's layout from the session; zero-config first run: the study layout at John 1.
+    void restoreWorkspace(event.api, KNOWN_PANELS).then(() => connectWindow(event.api, KNOWN_PANELS));
   };
 
   return (
@@ -147,7 +145,7 @@ export function App() {
       </header>
       <HintStrip />
       <main className="workspace">
-        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} />
+        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} getTabContextMenuItems={tabContextMenu} />
       </main>
       <CommandPalette />
       <MenuDialogs />

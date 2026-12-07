@@ -66,7 +66,16 @@ export function restoreCurrent(api: DockviewApi, known: ReadonlySet<string>): bo
   const raw = localStorage.getItem(KEY);
   if (!raw) return false;
   try {
-    const layout = sanitizeLayout(JSON.parse(raw), known);
+    return restoreLayout(api, JSON.parse(raw), known);
+  } catch {
+    return false;
+  }
+}
+
+/** Restores a dockview layout (e.g. a window's layout from the session); false if nothing usable. */
+export function restoreLayout(api: DockviewApi, raw: unknown, known: ReadonlySet<string>): boolean {
+  try {
+    const layout = sanitizeLayout(raw, known);
     if (!layout) return false;
     api.fromJSON(layout);
     return api.panels.length > 0;

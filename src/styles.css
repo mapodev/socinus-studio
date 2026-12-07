@@ -118,6 +118,16 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
   font-family: var(--font-small);
 }
 .sozzini-dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--c-accent); }
+/* Tab context menu (move to another window, close): a calm popover in the palette. */
+/* dockview mounts the popover outside the dock element, so no `.sozzini-dock` prefix here. */
+.dv-context-menu {
+  background: var(--c-background); color: var(--c-text);
+  border: 1px solid var(--c-separator); border-radius: 8px; padding: 5px; min-width: 220px; font-family: var(--font-small);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+.dv-context-menu .dv-context-menu-item { height: 28px; padding: 0 10px; border-radius: 5px; font-size: 13px; }
+.dv-context-menu .dv-context-menu-item:hover { background: var(--c-surface); }
+.dv-context-menu .dv-context-menu-separator { background: var(--c-separator); margin: 4px 2px; }
 .sozzini-dock .dv-tabs-and-actions-container { box-shadow: inset 0 -1px 0 var(--c-separator); }
 
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }

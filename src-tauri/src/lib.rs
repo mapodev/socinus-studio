@@ -9,6 +9,7 @@ pub mod menu;
 pub mod modules;
 pub mod user;
 pub mod pdf;
+pub mod windows;
 
 use std::sync::Arc;
 
@@ -30,24 +31,24 @@ impl AppState {
     }
 }
 
-fn show_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        if !window.is_visible().unwrap_or(false) {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-    }
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init());
+    // One instance (registered first): a second launch opens a window here and exits. `--mcp`
+    // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
     // Linux show the in-app menu bar of the same model in their undecorated windows.
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(|app| menu::build(app, &menu::MenuState::initial("en")))
-        .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()));
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            // Works without any window, too.
+            "new-window" | "window-new" if windows::menu_target(app).is_none() => windows::reopen(app),
+            id => menu::forward(app, id),
+        });
     builder
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
@@ -55,6 +56,7 @@ pub fn run() {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
+            app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             match app.path().app_data_dir() {
                 Ok(dir) => {
                     guard::init(&dir);
@@ -81,26 +83,41 @@ pub fn run() {
                 },
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
             }
+            // The windows of the last session (bounds of the main window, the other windows).
+            windows::restore(app.handle());
             // Fallback: never leave the window hidden, even if the page load event is missed.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(3));
-                show_main(&handle);
+                windows::show(&handle, windows::MAIN_LABEL);
             });
             Ok(())
         })
-        // The main window starts hidden and is shown once the page has loaded. A window that is
+        // Workspace windows start hidden and are shown once the page has loaded. A window that is
         // created visible but not yet frontmost can be treated as occluded by macOS, and WebKit
         // then suspends painting until the user interacts with it. Showing it explicitly also
         // avoids a blank flash on start.
         .on_page_load(|webview, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Finished && webview.label() == "main" {
-                show_main(webview.app_handle());
+            if payload.event() == tauri::webview::PageLoadEvent::Finished && windows::is_workspace_label(webview.label()) {
+                windows::show(webview.app_handle(), webview.label());
             }
         })
+        .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
-        .run(tauri::generate_context!())
-        .expect("Sozzini Studio konnte nicht starten");
+        .build(tauri::generate_context!())
+        .expect("Sozzini Studio konnte nicht starten")
+        .run(|app, event| match event {
+            // macOS: closing the last window keeps the app running, like a browser.
+            tauri::RunEvent::ExitRequested { code, api, .. } => {
+                if !windows::on_exit_requested(app, code) {
+                    api.prevent_exit();
+                }
+            }
+            tauri::RunEvent::Exit => windows::save_all(app),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
+            _ => {}
+        });
 }
 
 #[cfg(test)]

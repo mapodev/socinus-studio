@@ -12,6 +12,7 @@ import type { UiLang } from '../i18n';
 import type { Plat } from './model';
 import { dynamicEntries, useMenuData } from './dynamic';
 import { useMenuContext, type MenuEnv } from './state';
+import { useWindows } from '../windows/workspace';
 
 /** `check` keys that are on right now. */
 export function checkedKeys(): Set<string> {
@@ -41,7 +42,7 @@ export function menuEnv(): { plat: Plat; lang: UiLang; env: MenuEnv } {
   };
 }
 
-const STORES = [useSettings, useMenuContext, useRail, useLinks, useMenuData] as const;
+const STORES = [useSettings, useMenuContext, useRail, useLinks, useMenuData, useWindows] as const;
 let version = 0;
 
 /** Subscribes to every store the menus read; the callback runs on any change. */

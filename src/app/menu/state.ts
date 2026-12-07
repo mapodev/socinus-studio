@@ -143,6 +143,8 @@ export function isEnabled(key: EnableKey | undefined, env: MenuEnv): boolean {
       return c.activeKind != null;
     case 'panels':
       return c.panelCount > 0;
+    case 'windows':
+      return env.dynamic('windows').length > 1;
   }
 }
 

@@ -727,10 +727,13 @@ export function openAppLink(link: 'website-de' | 'website-en' | 'website-pl' | '
   return invoke<void>('menu_open_link', { link });
 }
 
-/** Subscribes to native menu items (payload: item id); resolves to the unsubscribe function. */
+/**
+ * Subscribes to native menu items (payload: item id) sent to this window (the focused one);
+ * resolves to the unsubscribe function.
+ */
 export async function listenMenu(cb: (id: string) => void): Promise<() => void> {
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<string>('menu', (e) => cb(e.payload));
+  const { listenHere } = await import('./windows');
+  return listenHere<string>('menu', (e) => cb(e.payload));
 }
 
 /** Läuft die Oberfläche im Tauri-Fenster (und nicht in einem gewöhnlichen Browser)? */
@@ -1077,3 +1080,5 @@ export { readerApi } from './reader';
 export { contextApi } from './context';
 export { entityApi } from './entity';
 export { semanticApi } from './semantic';
+export { windowsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel } from './windows';
+export type { PanelTransfer, WindowInfo, WindowStart, DropTarget } from './windows';

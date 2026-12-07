@@ -1,12 +1,12 @@
 /**
- * Presentation control in the main window: opens/closes the presentation window, pushes the
+ * Presentation control in a workspace window: opens/closes the presentation window, pushes the
  * current frame whenever the state changes, and handles keys from both windows.
  *
- * Runs once per main window (not per panel instance), so a presentation keeps going when the
+ * Runs once per workspace window (not per panel instance), so a presentation keeps going when the
  * slides panel is hidden behind another tab.
  */
-import { emitTo, listen } from '@tauri-apps/api/event';
-import { api, inTauri } from '../../ipc/api';
+import { emitTo } from '@tauri-apps/api/event';
+import { api, inTauri, listenHere } from '../../ipc/api';
 import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import type { LayoutLabels } from './layout';
@@ -89,12 +89,13 @@ let started = false;
 export function initPresentation(): void {
   if (started || !inTauri()) return;
   started = true;
-  listen(EV_READY, () => sendFrame()).catch(() => undefined);
-  listen<string>(EV_KEY, (e) => {
+  // Only events meant for this window: another window may run its own presentation.
+  listenHere(EV_READY, () => sendFrame()).catch(() => undefined);
+  listenHere<string>(EV_KEY, (e) => {
     const action = keyAction(e.payload);
     if (action) runAction(action);
   }).catch(() => undefined);
-  listen(EV_CLOSED, () => useSlides.getState().setPresenting(false)).catch(() => undefined);
+  listenHere(EV_CLOSED, () => useSlides.getState().setPresenting(false)).catch(() => undefined);
   useSlides.subscribe((s, prev) => {
     if (!s.presenting) return;
     if (

@@ -147,7 +147,7 @@ registerAction('about', { labelKey: 'action.about', keywords: 'about version lic
 registerAction('shortcuts', { labelKey: 'action.shortcuts', keys: 'mod+/', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => useUi.getState().openSettings('shortcuts') });
 registerAction('hints', { labelKey: 'action.hints', keywords: 'help hilfe pomoc tips first steps', run: () => useSettings.getState().setHintsDismissed(false) });
 registerAction('new-note', { labelKey: 'action.newNote', keys: 'mod+n', keywords: 'new note neue notiz nowa notatka', run: () => newNote(null) });
-registerAction('new-deck', { labelKey: 'action.newDeck', keys: 'mod+shift+n', keywords: 'new slide deck presentation folien präsentation prezentacja slajdy', run: () => newSlideDeck() });
+registerAction('new-deck', { labelKey: 'action.newDeck', keys: 'mod+alt+n', keywords: 'new slide deck presentation folien präsentation prezentacja slajdy', run: () => newSlideDeck() });
 registerAction('new-study', {
   labelKey: 'action.newStudy',
   keywords: 'bible study bibelarbeit studium biblijne hauskreis group gruppe handout',

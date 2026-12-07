@@ -2,8 +2,9 @@
 //! Werkzitate und Exporte über die Ausgaberegel (`crate::guard`), Überschriften für Gliederungsfolien.
 //!
 //! Regeln:
-//! - Alle Befehle nehmen nur Aufrufe aus dem Hauptfenster an; das Präsentationsfenster empfängt nur
-//!   Ereignisse (Capability `present`).
+//! - Alle Befehle nehmen nur Aufrufe aus Arbeitsfenstern (`main`, `win-<n>`) an; das
+//!   Präsentationsfenster empfängt nur Ereignisse (Capability `present`) und spricht mit dem
+//!   Fenster, das es geöffnet hat (`?owner=` in seiner Adresse).
 //! - Werkzitate und geschützter Bibeltext werden nie als Text gespeichert: `slides_save` entfernt sie,
 //!   die Oberfläche holt sie beim Laden über `slides_quote` bzw. die Leseabfragen neu.
 //! - Exportziele wählt Rust über den Systemdialog; die Oberfläche nennt nie einen Pfad.
@@ -28,7 +29,12 @@ use crate::AppState;
 
 /// Kennung des Präsentationsfensters (Capability `capabilities/present.json`).
 pub const PRESENT_LABEL: &str = "present";
-const MAIN_LABEL: &str = "main";
+
+/// The workspace window that opened the presentation window (gets its keys and the close event).
+fn present_owner() -> &'static Mutex<String> {
+    static OWNER: OnceLock<Mutex<String>> = OnceLock::new();
+    OWNER.get_or_init(|| Mutex::new(crate::windows::MAIN_LABEL.to_string()))
+}
 
 /// Höchstens so viele Folien je Satz und so groß darf eine gespeicherte Datei werden.
 const MAX_SLIDES: usize = 500;
@@ -48,12 +54,12 @@ fn tauri_err(e: tauri::Error) -> ContentError {
     other(e.to_string())
 }
 
-/// Nur das Hauptfenster darf Folienbefehle aufrufen.
+/// Only workspace windows may call slide commands (not the presentation window).
 fn require_main(webview: &Webview) -> Result<()> {
-    if webview.label() == MAIN_LABEL {
+    if crate::windows::is_workspace_label(webview.label()) {
         Ok(())
     } else {
-        Err(other("Befehl nur im Hauptfenster erlaubt"))
+        Err(other("Befehl nur in einem Arbeitsfenster erlaubt"))
     }
 }
 
@@ -506,7 +512,19 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
     let pos = target.position().to_logical::<f64>(scale);
     let size = target.size().to_logical::<f64>(scale);
 
+    let owner = webview.label().to_string();
+    *present_owner().lock() = owner.clone();
     if let Some(existing) = app.get_webview_window(PRESENT_LABEL) {
+        // Taken over by another window: the old one stops presenting, keys go to the new one.
+        let mut url = existing.url().map_err(tauri_err)?;
+        let previous = url.query_pairs().find(|(k, _)| k == "owner").map(|(_, v)| v.into_owned());
+        if previous.as_deref() != Some(owner.as_str()) {
+            if let Some(previous) = previous {
+                let _ = app.emit_to(previous.as_str(), "slides:present-closed", ());
+            }
+            url.set_query(Some(&format!("owner={owner}")));
+            existing.navigate(url).map_err(tauri_err)?;
+        }
         existing.set_simple_fullscreen(false).map_err(tauri_err)?;
         existing.set_position(*target.position()).map_err(tauri_err)?;
         existing.set_size(*target.size()).map_err(tauri_err)?;
@@ -515,7 +533,7 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
         return Ok(index);
     }
 
-    let window = WebviewWindowBuilder::new(&app, PRESENT_LABEL, WebviewUrl::App("present.html".into()))
+    let window = WebviewWindowBuilder::new(&app, PRESENT_LABEL, WebviewUrl::App(format!("present.html?owner={owner}").into()))
         .title("Sozzini Studio – Vortrag")
         .decorations(false)
         .position(pos.x, pos.y)
@@ -528,7 +546,8 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
     let handle = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
-            let _ = handle.emit_to(MAIN_LABEL, "slides:present-closed", ());
+            let owner = present_owner().lock().clone();
+            let _ = handle.emit_to(owner.as_str(), "slides:present-closed", ());
         }
     });
     Ok(index)

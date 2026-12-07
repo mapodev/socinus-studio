@@ -535,12 +535,40 @@ mod tests {
         assert!(!tauri_line.contains("devtools"), "Cargo feature devtools must not be enabled: {tauri_line}");
     }
 
+    /// Window patterns of a capability as Tauri matches them (glob; only a trailing `*` is used).
+    fn pattern_matches(pattern: &str, label: &str) -> bool {
+        match pattern.strip_suffix('*') {
+            Some(prefix) => label.starts_with(prefix),
+            None => pattern == label,
+        }
+    }
+
+    /// Content commands only for the workspace windows (`main`, `win-<n>`) with the local origin;
+    /// the presentation window keeps its own event-only capability.
     #[test]
     fn capabilities_limit_ipc_to_main_window_and_local_origin() {
         let caps: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
-        assert_eq!(caps["windows"], serde_json::json!(["main"]));
+        assert_eq!(caps["windows"], serde_json::json!(["main", "win-*"]));
         assert_eq!(caps["local"], true);
         assert!(caps.get("remote").is_none(), "no remote origins");
+        assert!(caps.get("webviews").is_none(), "no extra webviews");
+        let patterns: Vec<&str> = caps["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        let allowed = |label: &str| patterns.iter().any(|p| pattern_matches(p, label));
+        for label in ["main", "win-2", "win-17"] {
+            assert!(allowed(label), "{label}");
+            assert!(crate::windows::is_workspace_label(label), "{label} is a window the app creates");
+        }
+        for label in ["present", "popup", "main2", "settings", ""] {
+            assert!(!allowed(label), "{label} must not get the workspace capability");
+        }
+        // Every label the pattern admits is one the app creates only for workspace windows.
+        assert!(crate::windows::is_workspace_label("win-3") && !crate::windows::is_workspace_label("win-x"));
+
+        let present: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/present.json")).unwrap();
+        assert_eq!(present["windows"], serde_json::json!(["present"]));
+        assert!(present.get("remote").is_none(), "no remote origins");
+        let perms: Vec<&str> = present["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(perms, ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to"]);
     }
 }
 

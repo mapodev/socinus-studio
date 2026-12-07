@@ -18,6 +18,7 @@ pub mod study;
 pub mod entity;
 pub mod semantic;
 pub mod mcp;
+pub mod windows;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -126,5 +127,15 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         mcp::mcp_log,
         mcp::mcp_clear_log,
         mcp::mcp_install_claude_desktop,
+        windows::window_start,
+        windows::window_save_layout,
+        windows::window_new,
+        windows::window_send_panels,
+        windows::window_drop_target,
+        windows::window_merge_all,
+        windows::window_list,
+        windows::window_focus,
+        windows::window_set_title,
+        windows::app_quit,
     ]
 }

@@ -339,7 +339,7 @@ Already on `develop` (0.1.0 line): workspace with panels, link groups, command p
 - **Exit criteria:** zero open P1 bugs; all milestone exit criteria re-run green on the release build.
 
 ### Post-1.0 (not scheduled)
-Generative features under D2: optional local model, section summaries (L16). From the trimmed parity (D1): devotionals, audiobooks (M4B, chapters) and audiobook sync (B38), read aloud, memorisation, MyBible/Zefania import. Full doctrinal dispute maps (B09) and the proof-text inspector (B15) follow in 1.1; a light version ships in 0.3 (decision D6). Also: OS pronunciation (B28), guided courses from topic paths (L09 equivalent), file-based sync between computers (L02), Psalms by author (L76), LXX ↔ Hebrew correspondences, text-structure editor, citation network between works, multi-window, PPTX/DOCX export.
+Generative features under D2: optional local model, section summaries (L16). From the trimmed parity (D1): devotionals, audiobooks (M4B, chapters) and audiobook sync (B38), read aloud, memorisation, MyBible/Zefania import. Full doctrinal dispute maps (B09) and the proof-text inspector (B15) follow in 1.1; a light version ships in 0.3 (decision D6). Also: OS pronunciation (B28), guided courses from topic paths (L09 equivalent), file-based sync between computers (L02), Psalms by author (L76), LXX ↔ Hebrew correspondences, text-structure editor, citation network between works, PPTX/DOCX export. (Multi-window landed early, in 0.x.)
 
 ---
 
@@ -470,7 +470,7 @@ Data facts checked for this round (2026-12-07):
 | N46 | **System text services** | Select "Joh 3,16" in any app → look up, or insert the verse text (macOS Services, Windows context menu, Linux portal) | Native OS integration none of the competitors offers across all three OSs | exists | M | Free editions only | 1.1 |
 | N47 | **Launchers & CLI** | Raycast/Alfred/PowerToys Run/KRunner plugins and macOS Shortcuts actions, all backed by a small CLI (`socinus ref "Joh 3,16" --edition KJV`) | Power users and Marcin's own publishing scripts | exists | M | **Free texts only**; the CLI must not become an extraction path (PLAN §9) | 1.1 |
 | N48 | **Drag and drop in and out** | Drag verses or a verse list out as formatted text with citation or as an `.sstudy` file; drop a manuscript in (→ N29) or a pack/backup (→ import) | Direct manipulation (principle 4) across apps | exists | S–M | Protected text via `guard` | 0.5 |
-| N49 | **Per-display layouts** | Remember the window/panel arrangement per monitor configuration (laptop alone vs. three monitors) and restore it automatically; move a panel to another screen | Multi-monitor work without rearranging every time | needs multi-window (PLAN §5.1, 1.1) | M | — | 1.1 |
+| N49 | **Per-display layouts** | Remember the window/panel arrangement per monitor configuration (laptop alone vs. three monitors) and restore it automatically; move a panel to another screen | Multi-monitor work without rearranging every time | builds on the multi-window workspace (`src/app/windows/`) | M | — | 1.1 |
 
 ### 6.7 Audio
 

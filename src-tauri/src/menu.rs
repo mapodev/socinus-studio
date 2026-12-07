@@ -5,7 +5,7 @@
 //! DE/EN/PL and the macOS accelerators. The frontend sends the live state with `menu_update`:
 //! UI language, hidden/disabled/checked entries and the runtime entries of dynamic submenus
 //! (editions, recent documents, layouts …); Rust resolves model + state ([`resolve`]) and builds
-//! the menu ([`build`]). Custom items emit their id as the `menu` event to the main window, where
+//! the menu ([`build`]). Custom items emit their id as the `menu` event to the focused workspace window, where
 //! it is mapped to an action. Windows and Linux have no native menu: their undecorated windows
 //! show the in-app menu bar of the same model.
 
@@ -61,7 +61,7 @@ pub enum JNode {
 }
 
 /// Live state from the frontend (`NativeMenuState` in `src/app/menu/state.ts`).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuState {
     pub lang: String,
@@ -273,19 +273,27 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, state: &MenuState) -> tauri::Result
     Ok(menu)
 }
 
-/// Forwards a menu item to the main window as `menu` event (payload: the item id).
+/// Forwards a menu item as `menu` event (payload: the item id) to the focused workspace window.
+/// "New Window" also works without any window (macOS keeps running without one).
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let _ = app.emit_to("main", "menu", id.to_string());
+    match crate::windows::menu_target(app) {
+        Some(label) => {
+            let _ = app.emit_to(label.as_str(), "menu", id.to_string());
+        }
+        None if id == "new-window" => crate::windows::reopen(app),
+        None => {}
+    }
 }
 
-/// Rebuilds the native menu for the frontend's state (no-op without a native menu bar).
+/// Stores the calling window's menu state; the native menu shows the state of the focused window
+/// (no-op without a native menu bar).
 #[tauri::command]
-pub fn menu_update(app: AppHandle, state: MenuState) -> Result<(), String> {
-    if !cfg!(target_os = "macos") {
+pub fn menu_update(app: AppHandle, webview: tauri::Webview, state: MenuState) -> Result<(), String> {
+    if !cfg!(target_os = "macos") || !crate::windows::is_workspace_label(webview.label()) {
         return Ok(());
     }
-    let menu = build(&app, &state).map_err(|e| e.to_string())?;
-    app.set_menu(menu).map(|_| ()).map_err(|e| e.to_string())
+    crate::windows::update_menu(&app, webview.label(), state);
+    Ok(())
 }
 
 /// The fixed links of the Help menu; the frontend can only name one of them.

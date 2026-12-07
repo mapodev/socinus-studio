@@ -113,6 +113,19 @@
    "items": [
     {
      "kind": "item",
+     "id": "new-window",
+     "label": [
+      "Neues Fenster",
+      "New Window",
+      "Nowe okno"
+     ],
+     "accel": "CmdOrCtrl+Shift+N"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
      "id": "new-note",
      "label": [
       "Neue Notiz",
@@ -156,7 +169,7 @@
       "New Slide Deck",
       "Nowa prezentacja"
      ],
-     "accel": "CmdOrCtrl+Shift+N"
+     "accel": "CmdOrCtrl+Alt+N"
     },
     {
      "kind": "sep"
@@ -1607,6 +1620,56 @@
     },
     {
      "kind": "item",
+     "id": "window-new",
+     "label": [
+      "Neues Fenster",
+      "New Window",
+      "Nowe okno"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "move-panel-new-window",
+     "label": [
+      "Panel in neues Fenster verschieben",
+      "Move Panel to New Window",
+      "Przenieś panel do nowego okna"
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "move-panel-to",
+     "label": [
+      "Panel in Fenster verschieben",
+      "Move Panel to Window",
+      "Przenieś panel do okna"
+     ],
+     "items": [
+      {
+       "kind": "dynamic",
+       "id": "move-target-list",
+       "label": [
+        "(keine weiteren Fenster)",
+        "(no other windows)",
+        "(brak innych okien)"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "merge-windows",
+     "label": [
+      "Alle Fenster zusammenführen",
+      "Merge All Windows",
+      "Scal wszystkie okna"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
      "id": "next-panel",
      "label": [
       "Nächstes Panel",
@@ -1655,6 +1718,18 @@
       "(keine Panels offen)",
       "(no open panels)",
       "(brak otwartych paneli)"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "dynamic",
+     "id": "window-list",
+     "label": [
+      "(keine Fenster)",
+      "(no windows)",
+      "(brak okien)"
      ]
     },
     {

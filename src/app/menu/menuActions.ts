@@ -11,8 +11,9 @@ import { saveNamed, listSaved } from '../layouts';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
+import { mergeAllWindows, movePanelToNewWindow, newWindow } from '../windows/workspace';
 import { passageAnchor, anchorLabel } from '../userData';
-import { api, inTauri, openAppLink, userApi } from '../../ipc/api';
+import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
@@ -178,7 +179,8 @@ export function installMenuActions(): void {
   menuAction('report-problem', () => useUi.getState().openReport(true), { keywords: 'bug problem fehler błąd report melden zgłoś' });
   menuAction('website', website, { keywords: 'website internet socinianism' });
   menuAction('website-pl', () => void openAppLink('website-pl'), { keywords: 'website socynianizm polski' });
-  menuAction('quit', () => (inTauri() ? void getCurrentWindow().close() : undefined), { item: 'exit', hidden: true });
+  // Quits the app with all its windows (they reopen on the next start).
+  menuAction('quit', () => (inTauri() ? void windowsApi.quit() : undefined), { item: 'exit', hidden: true });
   registerAction('shortcuts', { labelKey: 'action.shortcuts', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => openPanel('shortcuts', {}, { reuse: true }) });
 
   // File
@@ -259,6 +261,9 @@ export function installMenuActions(): void {
   // Window
   menuAction('window-minimize', () => (inTauri() ? void getCurrentWindow().minimize() : undefined), { item: 'minimize', hidden: true });
   menuAction('window-maximize', () => (inTauri() ? void getCurrentWindow().toggleMaximize() : undefined), { item: 'zoom', hidden: true });
+  menuAction('new-window', newWindow, { keywords: 'new window neues fenster nowe okno browser' });
+  menuAction('move-panel-new-window', () => movePanelToNewWindow(), { keywords: 'detach panel window fenster abdocken okno odłącz' });
+  menuAction('merge-windows', mergeAllWindows, { keywords: 'merge windows fenster zusammenführen scal okna' });
   menuAction('next-panel', () => cyclePanel(1));
   menuAction('prev-panel', () => cyclePanel(-1));
 
