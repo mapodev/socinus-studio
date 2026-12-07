@@ -101,7 +101,7 @@ pub fn sanitize_deck(deck: &mut Value) -> Result<()> {
     Ok(())
 }
 
-fn decks_dir(app: &AppHandle) -> Result<PathBuf> {
+pub(crate) fn decks_dir(app: &AppHandle) -> Result<PathBuf> {
     let dir = app.path().app_data_dir().map_err(tauri_err)?.join("slides");
     fs::create_dir_all(&dir).map_err(|e| other(e.to_string()))?;
     Ok(dir)

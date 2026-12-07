@@ -14,6 +14,8 @@ import { newSlideDeck } from '../../app/actions';
 import { copyWithCitation, formatCitedText, type CitationStyle } from '../../app/copy';
 import type { UiLang } from '../../app/i18n';
 import { openShare } from '../share/openShare';
+import { CopyLinkButton } from '../../app/CopyLinkButton';
+import { refLink } from '../../core/deeplink';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
 import './markTexts';
 import './marks.css';
@@ -125,6 +127,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
       <button type="button" className="rd-mt" title={t('mark.copy')} aria-label={t('mark.copy')} onClick={() => void copy()}>
         <Copy size={15} />
       </button>
+      <CopyLinkButton className="rd-mt" link={refLink(first, last, version)} />
       <button
         type="button"
         className="rd-mt"

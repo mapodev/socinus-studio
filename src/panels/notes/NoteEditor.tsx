@@ -17,6 +17,7 @@ import { PassageAutolink, PassageLink, VerseEmbed } from './extensions';
 import { versionOption } from '../../ipc/modules';
 import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
+import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 
 const SAVE_DELAY_MS = 700;
@@ -214,6 +215,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
         {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
         <ExportButtons documentId={id} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
+        <CopyDocLinkButton documentId={id} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
             {t('notes.deleteConfirm')}

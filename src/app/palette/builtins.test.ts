@@ -6,6 +6,13 @@ import { formatKeys, matchesKeys } from '../actions';
 const ids = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.id);
 const labels = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.label);
 
+describe('deep links in the one box', () => {
+  it('offers to open a pasted socinusstudio:// link and nothing else', () => {
+    expect(ids('socinusstudio://ref/John.3.16')).toEqual(['deeplink']);
+    expect(labels('socinusstudio://word/G26', 'en')).toEqual(['Open link']);
+  });
+});
+
 describe('one box: built-in items', () => {
   it('turns references into "go to" and passage-guide items', () => {
     expect(ids('Joh 3,16')).toEqual(['ref', 'ref-guide']);

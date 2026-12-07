@@ -128,8 +128,8 @@ pub fn drop_target(cursor: (f64, f64), source: &str, frames: &[(String, Rect)]) 
 pub enum LaunchRoute {
     /// Plain launch (Dock, Start menu, double-click): a new window, like a browser.
     NewWindow,
-    /// A `socinusstudio://` link: bring the app to the front (no link handler is registered yet).
-    Focus,
+    /// `socinusstudio://` links or study packs (`.sstudy`): handed to a window (`deeplink`).
+    Open(Vec<crate::deeplink::Incoming>),
     /// Never handled here: `--mcp` runs as its own headless process.
     Ignore,
 }
@@ -139,10 +139,13 @@ pub fn route_launch(args: &[String]) -> LaunchRoute {
     let rest = args.get(1..).unwrap_or(&[]);
     if rest.iter().any(|a| a == "--mcp") {
         LaunchRoute::Ignore
-    } else if rest.iter().any(|a| a.to_ascii_lowercase().starts_with("socinusstudio://")) {
-        LaunchRoute::Focus
     } else {
-        LaunchRoute::NewWindow
+        let items = crate::deeplink::from_args(args);
+        if items.is_empty() {
+            LaunchRoute::NewWindow
+        } else {
+            LaunchRoute::Open(items)
+        }
     }
 }
 
@@ -441,7 +444,7 @@ pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
                 log::warn!("new window failed: {e}");
             }
         }
-        LaunchRoute::Focus => focus_any(app),
+        LaunchRoute::Open(items) => crate::deeplink::deliver(app, items),
         LaunchRoute::Ignore => {}
     }
 }
@@ -635,7 +638,10 @@ mod tests {
         assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"])), LaunchRoute::NewWindow);
         assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"])), LaunchRoute::NewWindow);
         assert_eq!(route_launch(&args(&["studio", "--mcp"])), LaunchRoute::Ignore);
-        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"])), LaunchRoute::Focus);
+        let link = crate::deeplink::Incoming::Link { url: "SocinusStudio://ref/John.3.16".into() };
+        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"])), LaunchRoute::Open(vec![link]));
+        let pack = crate::deeplink::Incoming::Pack { path: "/tmp/Kurs.sstudy".into() };
+        assert_eq!(route_launch(&args(&["studio", "/tmp/Kurs.sstudy"])), LaunchRoute::Open(vec![pack]));
         assert_eq!(route_launch(&[]), LaunchRoute::NewWindow);
         // The executable's own path never counts as an argument.
         assert_eq!(route_launch(&args(&["--mcp"])), LaunchRoute::NewWindow);

@@ -10,6 +10,7 @@ pub mod backup;
 pub mod doc;
 pub mod mobile;
 pub mod model;
+pub mod pack;
 pub mod plans;
 pub mod schema;
 pub mod structured;

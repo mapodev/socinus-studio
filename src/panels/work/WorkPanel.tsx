@@ -19,6 +19,7 @@ import '../reader/markTexts';
 import '../reader/marks.css';
 import { pinRefCard } from '../../app/RefHoverCard';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { CopyLinkButton } from '../../app/CopyLinkButton';
 import type { PanelProps } from '../registry';
 import { SectionView, InlineText, type InlineHandlers } from './WorkText';
 import { TocTree, ancestorsOf } from './TocTree';
@@ -373,6 +374,7 @@ export function WorkPanel(props: PanelProps) {
             </button>
           </>
         )}
+        {slug && <CopyLinkButton link={() => ({ kind: 'work', slug, lang: workLang, section: current ?? undefined })} />}
       </PanelHeader>
       <div className={`work-body${tocOpen ? ' with-toc' : ''}`}>
         {tocOpen && toc && (
@@ -448,6 +450,7 @@ export function WorkPanel(props: PanelProps) {
               <button type="button" className="rd-mt" title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
                 <Underline size={15} />
               </button>
+              {slug && <CopyLinkButton className="rd-mt" link={{ kind: 'work', slug, lang: workLang, block: pop.block.id }} />}
             </div>
           )}
           {pop.kind === 'glossary' && (

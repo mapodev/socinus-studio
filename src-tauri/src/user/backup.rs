@@ -322,17 +322,17 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
 }
 
 /// Inserts a highlight with its original times (the model function stamps the current time).
-fn add_highlight_tx(tx: &rusqlite::Transaction<'_>, h: &Highlight) -> Result<()> {
+pub(super) fn add_highlight_tx(tx: &rusqlite::Transaction<'_>, h: &Highlight) -> Result<i64> {
     let added = model::add_highlight(tx, &h.anchor, &h.color, &h.style)?;
     tx.execute("UPDATE highlight SET created_at = ?2, updated_at = ?3 WHERE id = ?1", rusqlite::params![added.id, h.created_at, h.updated_at])?;
-    Ok(())
+    Ok(added.id)
 }
 
 // The model functions for notes and documents open their own transactions; within the import
 // transaction these helpers use a savepoint instead.
-fn add_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<()> {
+pub(super) fn add_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<i64> {
     tx.execute_batch("SAVEPOINT import_note")?;
-    let r = (|| -> Result<()> {
+    let r = (|| -> Result<i64> {
         let mut values: Vec<rusqlite::types::Value> = note.anchor.values().to_vec();
         note.anchor.validate()?;
         values.extend([note.body.clone().into(), note.created_at.into(), note.updated_at.into()]);
@@ -342,14 +342,14 @@ fn add_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<()> {
         )?;
         let id = tx.last_insert_rowid();
         model::set_tags(tx, "note", id, &note.tags)?;
-        Ok(())
+        Ok(id)
     })();
     finish_savepoint(tx, "import_note", r)
 }
 
-fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument, folder_id: Option<i64>) -> Result<()> {
+pub(super) fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument, folder_id: Option<i64>) -> Result<i64> {
     tx.execute_batch("SAVEPOINT import_doc")?;
-    let r = (|| -> Result<()> {
+    let r = (|| -> Result<i64> {
         let (clean, text) = super::structured::sanitize(&d.kind, &d.doc)?;
         tx.execute(
             "INSERT INTO note_document (title, kind, folder_id, doc_json, plain_text, created_at, updated_at)
@@ -358,16 +358,16 @@ fn add_document_tx(tx: &rusqlite::Transaction<'_>, d: &NoteDocument, folder_id: 
         )?;
         let id = tx.last_insert_rowid();
         model::set_tags(tx, "document", id, &d.tags)?;
-        Ok(())
+        Ok(id)
     })();
     finish_savepoint(tx, "import_doc", r)
 }
 
-fn finish_savepoint(tx: &rusqlite::Transaction<'_>, name: &str, r: Result<()>) -> Result<()> {
+fn finish_savepoint<T>(tx: &rusqlite::Transaction<'_>, name: &str, r: Result<T>) -> Result<T> {
     match r {
-        Ok(()) => {
+        Ok(v) => {
             tx.execute_batch(&format!("RELEASE {name}"))?;
-            Ok(())
+            Ok(v)
         }
         Err(e) => {
             tx.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;

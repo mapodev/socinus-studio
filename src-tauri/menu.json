@@ -313,6 +313,27 @@
     },
     {
      "kind": "item",
+     "id": "pack-export",
+     "label": [
+      "Studienpaket exportieren …",
+      "Export Study Pack…",
+      "Eksportuj pakiet studyjny…"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "pack-import",
+     "label": [
+      "Studienpaket importieren …",
+      "Import Study Pack…",
+      "Importuj pakiet studyjny…"
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
      "id": "close-panel",
      "label": [
       "Panel schließen",

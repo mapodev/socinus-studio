@@ -1153,3 +1153,5 @@ export { entityApi } from './entity';
 export { semanticApi } from './semantic';
 export { windowsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel } from './windows';
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget } from './windows';
+export { linksApi, packApi, DEEPLINK_OPEN } from './links';
+export type { Incoming, PackApplied, PackCatalog, PackChoice, PackEntry, PackPreview, PackSection, PackSelection, PackStatus } from './links';

@@ -19,6 +19,7 @@ import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
 import { slideLabels, startPresentation } from '../../panels/slides/presentation';
 import { useSlides } from '../../panels/slides/store';
+import { usePack } from '../studypack/store';
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
 import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
@@ -187,6 +188,8 @@ export function installMenuActions(): void {
   menuAction('new-collection', newCollection, { keywords: 'verse list versliste lista wersetów collection' });
   menuAction('backup-export', () => useUi.getState().openBackup('export'), { keywords: 'backup sicherung kopia export' });
   menuAction('backup-import', () => useUi.getState().openBackup('import'), { keywords: 'restore import wiederherstellen przywróć socinus bible backup' });
+  menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
+  menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
   for (const id of ['export-pdf', 'export-markdown', 'print'] as const) menuAction(id, () => undefined, { hidden: true }); // handled by the active document panel
   menuAction('export-slides', () => exportSlides(false), { hidden: true });
   menuAction('export-handout', () => exportSlides(true), { hidden: true });

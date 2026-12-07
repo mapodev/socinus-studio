@@ -146,8 +146,28 @@ const V3: &[&str] = &[
      BEGIN DELETE FROM plan_day WHERE plan_id = OLD.plan_id; END",
 ];
 
+/// Step 4: stable item ids for study packs (FEATURES N53, `user::pack`) and `socinusstudio://note/…`
+/// links. Local row ids differ between installations; a `uid` (random, hex) travels with an item.
+/// An item may carry several uids (its own and those of packs it was matched with on import).
+const V4: &[&str] = &[
+    "CREATE TABLE item_uid (
+       owner    TEXT NOT NULL CHECK (owner IN ('document', 'note', 'highlight', 'collection')),
+       uid      TEXT NOT NULL CHECK (length(uid) BETWEEN 8 AND 64),
+       owner_id INTEGER NOT NULL,
+       PRIMARY KEY (owner, uid))",
+    "CREATE INDEX item_uid_owner_idx ON item_uid (owner, owner_id)",
+    "CREATE TRIGGER item_uid_document AFTER DELETE ON note_document
+     BEGIN DELETE FROM item_uid WHERE owner = 'document' AND owner_id = OLD.id; END",
+    "CREATE TRIGGER item_uid_note AFTER DELETE ON note
+     BEGIN DELETE FROM item_uid WHERE owner = 'note' AND owner_id = OLD.id; END",
+    "CREATE TRIGGER item_uid_highlight AFTER DELETE ON highlight
+     BEGIN DELETE FROM item_uid WHERE owner = 'highlight' AND owner_id = OLD.id; END",
+    "CREATE TRIGGER item_uid_collection AFTER DELETE ON collection
+     BEGIN DELETE FROM item_uid WHERE owner = 'collection' AND owner_id = OLD.id; END",
+];
+
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

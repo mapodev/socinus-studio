@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../../package.json';
 import { api, inTauri, openAppLink, type ContentStatus } from '../../ipc/api';
 import { BackupDialog } from '../../panels/notes/BackupDialog';
+import { PackDialog } from '../studypack/PackDialog';
 import { useT } from '../i18n';
 import { PLATFORM } from '../platform';
 import { useSettings } from '../store';
@@ -158,6 +159,7 @@ export function MenuDialogs() {
       <Report />
       <NoticeToast />
       {backup && <BackupDialog mode={backup} onClose={() => openBackup(null)} />}
+      <PackDialog />
     </>
   );
 }

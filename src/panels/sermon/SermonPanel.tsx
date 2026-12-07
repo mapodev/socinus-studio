@@ -21,6 +21,7 @@ import { useSlides } from '../slides/store';
 import { newDeck, outlineQueries, parsePassages, slidesFromOutline, type PassageInput } from '../slides/deck';
 import { loadPassages, refLang as editionRefLang } from '../slides/build';
 import { ExportButtons, FolderSelect } from '../notes/DocTools';
+import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import {
   ITEM_KINDS,
   addChips,
@@ -284,6 +285,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
             <Presentation size={15} /> {t('sermon.toSlides')}
           </button>
           <ExportButtons documentId={id} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} panelApi={panelApi} />
+          <CopyDocLinkButton documentId={id} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect documentId={id} folderId={folderId} />
           {confirmDelete ? (

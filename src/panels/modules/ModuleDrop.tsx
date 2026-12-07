@@ -12,6 +12,7 @@ import { useUi } from '../../app/ui';
 import { inTauri } from '../../ipc/api';
 import { modulesApi } from '../../ipc/modules';
 import { useModuleImport } from './importStore';
+import { usePack } from '../../app/studypack/store';
 
 registerAction('modules', {
   labelKey: 'action.modules',
@@ -31,7 +32,12 @@ export function ModuleDrop() {
     let cancelled = false;
     modulesApi
       .onDrop(
-        (paths) => {
+        (dropped) => {
+          // Study packs (N53) open the pack import; everything else is a module.
+          const pack = dropped.find((p) => /\.sstudy$/i.test(p));
+          if (pack) usePack.getState().openImport(pack);
+          const paths = dropped.filter((p) => !/\.sstudy$/i.test(p));
+          if (paths.length === 0) return;
           useModuleImport.getState().enqueue(paths);
           openPanel('modules', {}, { reuse: true });
         },

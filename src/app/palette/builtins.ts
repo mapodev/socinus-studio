@@ -12,6 +12,7 @@ import { translate, type UiLang } from '../i18n';
 import { useLinks, useSettings } from '../store';
 import { openPanel } from '../workspaceApi';
 import { parseIntent } from './intents';
+import { isDeepLink, openLinkText } from '../deeplinks';
 import type { PaletteItem } from './sources';
 import '../texts';
 
@@ -84,6 +85,11 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
   const q = query.trim();
   const items: PaletteItem[] = [];
   if (!q) return items;
+  // A pasted socinusstudio:// link (N45).
+  if (isDeepLink(q)) {
+    items.push({ id: 'deeplink', label: tr('link.open'), hint: q.length > 60 ? `${q.slice(0, 60)}…` : q, section: 'go', fixedScore: 2100, run: () => void openLinkText(q) });
+    return items;
+  }
 
   const intent = parseIntent(q);
   if (intent) {

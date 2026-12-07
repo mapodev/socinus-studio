@@ -11,6 +11,7 @@ import { useT } from '../../app/i18n';
 import { openPanel } from '../../app/workspaceApi';
 import { formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { CopyLinkButton } from '../../app/CopyLinkButton';
 import type { PanelProps } from '../registry';
 import { definitionRuns, type RunLink } from './lexiconMarkup';
 import { entryText } from './entryText';
@@ -89,6 +90,7 @@ export function LexiconPanel(props: PanelProps) {
             <span>{t('lexicon.openStudy')}</span>
           </button>
         )}
+        {entry && <CopyLinkButton link={{ kind: 'word', testament: entry.testament, number: entry.number }} />}
       </PanelHeader>
       <div className="lexicon-body lx-body">
         {!word && <p className="muted">{t('lexicon.empty')}</p>}

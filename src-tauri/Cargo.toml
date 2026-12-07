@@ -51,6 +51,8 @@ tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7.3"
 # One app instance: a second launch opens a window in the running one (`--mcp` never reaches it).
 tauri-plugin-single-instance = "2"
+# `socinusstudio://` links (N45): registers the scheme; links reach the running instance.
+tauri-plugin-deep-link = "2"
 # MCP server (`--mcp`, stdio): official Rust SDK, Apache-2.0.
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "io-std", "io-util", "macros", "sync"] }

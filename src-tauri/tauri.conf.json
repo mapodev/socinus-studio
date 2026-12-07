@@ -30,6 +30,13 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420"
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["socinusstudio"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
@@ -44,6 +51,19 @@
       "../content/": "content/"
     },
     "category": "Education",
+    "fileAssociations": [
+      {
+        "ext": ["sstudy"],
+        "name": "Socinus Study Pack",
+        "description": "Socinus Studio study pack",
+        "role": "Editor",
+        "mimeType": "application/x-socinus-study",
+        "exportedType": {
+          "identifier": "de.mapodev.socinusstudio.sstudy",
+          "conformsTo": ["public.json"]
+        }
+      }
+    ],
     "shortDescription": "Bible and Socinian works study",
     "macOS": {
       "files": {

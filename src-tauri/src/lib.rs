@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod content;
+pub mod deeplink;
 pub mod guard;
 pub mod keys;
 pub mod mcp;
@@ -37,6 +38,7 @@ pub fn run() {
     // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
@@ -57,6 +59,7 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
+            deeplink::install(app);
             match app.path().app_data_dir() {
                 Ok(dir) => {
                     guard::init(&dir);

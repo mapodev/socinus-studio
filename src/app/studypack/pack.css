@@ -1,0 +1,57 @@
+/* Study pack dialogs (export / import). Base frame: `.backup-dialog` (notes.css). */
+.pk-dialog { width: min(640px, 94vw); max-height: 78vh; color: var(--c-text); }
+.pk-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.pk-dialog h2 svg { color: var(--c-accent); }
+.pk-dialog .small { font-size: 12.5px; }
+.pk-title input {
+  font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text);
+}
+.pk-title input:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
+
+.pk-sections {
+  flex: 1 1 auto; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column;
+  border-top: 1px solid var(--c-separator); border-bottom: 1px solid var(--c-separator);
+}
+.pk-section { padding: 6px 0; }
+.pk-section + .pk-section { border-top: 1px solid var(--c-separator); }
+.pk-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pk-section-title { font-weight: 600; }
+.pk-dialog label.pk-check { flex-direction: row; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+.pk-check { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.pk-check svg { color: var(--c-text-secondary); flex: none; }
+.pk-link {
+  border: none; background: none; padding: 2px 4px; color: var(--c-accent); font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.pk-list { list-style: none; margin: 4px 0 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 1px; }
+.pk-list li { min-width: 0; }
+.pk-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pk-detail { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.pk-swatch.rd-swatch { width: 12px; height: 12px; flex: none; cursor: default; }
+.pk-swatch.rd-swatch:hover { transform: none; }
+.pk-kind { flex: none; }
+
+.pk-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.pk-entry { padding: 3px 0; }
+.pk-entry-main { display: flex; align-items: center; gap: 7px; font-size: 13px; min-width: 0; }
+.pk-spacer { width: 13px; flex: none; }
+.pk-entry.st-same .pk-label, .pk-entry.st-duplicate .pk-label { color: var(--c-text-secondary); }
+.pk-status {
+  flex: none; font-family: var(--font-small); font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  border: 1px solid var(--c-separator); color: var(--c-text-secondary);
+}
+.pk-status.st-new { color: var(--c-accent); border-color: var(--c-accent); }
+.pk-status.st-conflict { color: var(--c-reference); border-color: var(--c-reference); }
+.pk-conflict {
+  margin: 4px 0 4px 20px; padding: 6px 10px; border-left: 2px solid var(--c-reference);
+  background: var(--c-grouped-background); border-radius: 0 6px 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px;
+}
+.pk-sides { display: flex; flex-direction: column; gap: 2px; }
+.pk-choices { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pk-dialog .pk-choices label { flex-direction: row; align-items: center; gap: 5px; font-size: 12.5px; }
+
+.pk-success { color: var(--c-success, var(--c-accent)); }
+.pk-primary {
+  border: none; border-radius: 6px; padding: 5px 12px; background: var(--c-accent); color: var(--c-on-accent); cursor: pointer; font-weight: 600;
+}
+.pk-primary:disabled { opacity: 0.5; cursor: default; }

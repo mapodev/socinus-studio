@@ -18,6 +18,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useVersions, VersionSelect } from '../slides/SourcePane';
 import { ExportButtons, FolderSelect } from '../notes/DocTools';
+import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import {
   STUDY_LABELS,
   addQuestion,
@@ -235,6 +236,7 @@ function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: Re
         <div className="study-toolbar" role="toolbar">
           <ExportButtons documentId={id} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <ExportButtons documentId={id} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <CopyDocLinkButton documentId={id} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect documentId={id} folderId={folderId} />
           {confirmDelete ? (

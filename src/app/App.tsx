@@ -29,6 +29,7 @@ import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { startDeepLinks } from './deeplinks';
 import './texts';
 import './readerOptions.css';
 
@@ -101,6 +102,8 @@ export function App() {
     const stopHistory = startHistoryRecorder();
     // Settings and link groups shared with the other windows; the window list for the menus.
     const stopWindows = startWindowSync();
+    // socinusstudio:// links and opened study packs (N45, N53).
+    const stopLinks = startDeepLinks();
     // Save once more when the window goes away (layout changes are saved shortly after they happen).
     window.addEventListener('beforeunload', flushLayout);
     return () => {
@@ -109,6 +112,7 @@ export function App() {
       disconnect();
       stopHistory();
       stopWindows();
+      stopLinks();
     };
   }, []);
 

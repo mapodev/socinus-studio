@@ -21,6 +21,7 @@ pub mod semantic;
 pub mod mcp;
 pub mod windows;
 pub mod locate;
+pub mod pack;
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -141,5 +142,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         windows::window_focus,
         windows::window_set_title,
         windows::app_quit,
+        // Deep links and study packs (N45, N53)
+        crate::deeplink::deeplink_take,
+        pack::pack_catalog,
+        pack::pack_export,
+        pack::pack_preview,
+        pack::pack_import,
+        pack::pack_cancel,
+        pack::user_document_uid,
+        pack::user_document_by_uid,
     ]
 }
