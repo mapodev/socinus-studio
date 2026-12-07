@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod content;
+pub mod guard;
 pub mod keys;
 
 use std::sync::Arc;
