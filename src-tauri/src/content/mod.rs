@@ -1,0 +1,248 @@
+//! Verschlüsselte Inhaltspakete (`*.szdb`, SQLCipher 4, Rohschlüssel je Datei).
+//!
+//! Die Oberfläche bekommt nie SQL und nie einen Schlüssel: Sie ruft benannte Befehle auf
+//! (`crate::commands`), die hier über einen kleinen Verbindungsvorrat lesen.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use parking_lot::Mutex;
+use rusqlite::{Connection, OpenFlags};
+use serde::Serialize;
+
+use crate::keys;
+
+/// Die Dateien eines Inhaltspakets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Db {
+    Bible,
+    Library,
+    LxxGrc,
+    LxxEn,
+    Semantic,
+    Studio,
+}
+
+impl Db {
+    pub const ALL: [Db; 6] = [Db::Bible, Db::Library, Db::LxxGrc, Db::LxxEn, Db::Semantic, Db::Studio];
+
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Db::Bible => "bible.szdb",
+            Db::Library => "library.szdb",
+            Db::LxxGrc => "lxx_grc.szdb",
+            Db::LxxEn => "lxx_en.szdb",
+            Db::Semantic => "semantic.szdb",
+            Db::Studio => "studio.szdb",
+        }
+    }
+
+    /// Pflichtdateien: ohne sie startet das Programm nicht in den Lesemodus.
+    pub fn required(self) -> bool {
+        matches!(self, Db::Bible | Db::Library | Db::Studio)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ContentError {
+    #[error("Programm ohne Schlüsselmaterial gebaut (zuerst `npm run pack`)")]
+    NoMaterial,
+    #[error("Inhaltsdatei fehlt: {0}")]
+    Missing(String),
+    #[error("Inhaltsdatei {0} passt nicht zu diesem Programm (falscher Schlüssel oder beschädigt)")]
+    WrongKey(String),
+    #[error("Inhaltsdatei {file} gehört zu Paket {found}, erwartet {expected}")]
+    WrongBuild { file: String, found: String, expected: String },
+    #[error("Inhaltsdatei {0} nicht geladen")]
+    NotLoaded(&'static str),
+    #[error("Datenbankfehler: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl Serialize for ContentError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, ContentError>;
+
+/// Kleiner Vorrat lesender Verbindungen einer Datei.
+pub struct Pool {
+    conns: Vec<Mutex<Connection>>,
+}
+
+impl Pool {
+    /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, wartet es auf die erste.
+    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        for c in &self.conns {
+            if let Some(guard) = c.try_lock() {
+                return f(&guard);
+            }
+        }
+        let guard = self.conns[0].lock();
+        f(&guard)
+    }
+}
+
+pub struct ContentStore {
+    pub dir: PathBuf,
+    pools: HashMap<Db, Pool>,
+}
+
+const POOL_SIZE: usize = 3;
+
+/// Öffnet eine verschlüsselte Datei lesend mit ihrem abgeleiteten Schlüssel und prüft die build_id.
+pub fn open_encrypted(path: &Path, key: &[u8; 32], expected_build: &str, readonly: bool) -> Result<Connection> {
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+    let flags = if readonly {
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX
+    };
+    let conn = Connection::open_with_flags(path, flags)?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", keys::sqlcipher_key_literal(key)))?;
+    let found: String = conn
+        .query_row("SELECT value FROM meta WHERE key = 'studio_build_id'", [], |r| r.get(0))
+        .map_err(|_| ContentError::WrongKey(file.clone()))?;
+    if found != expected_build {
+        return Err(ContentError::WrongBuild { file, found, expected: expected_build.to_string() });
+    }
+    if readonly {
+        conn.execute_batch("PRAGMA query_only = 1; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000;")?;
+    }
+    Ok(conn)
+}
+
+impl ContentStore {
+    pub fn open(dir: &Path) -> Result<ContentStore> {
+        let material = keys::material().ok_or(ContentError::NoMaterial)?;
+        let mut pools = HashMap::new();
+        for db in Db::ALL {
+            let path = dir.join(db.file_name());
+            if !path.exists() {
+                if db.required() {
+                    return Err(ContentError::Missing(db.file_name().into()));
+                }
+                continue;
+            }
+            let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
+            let mut conns = Vec::with_capacity(POOL_SIZE);
+            for _ in 0..POOL_SIZE {
+                conns.push(Mutex::new(open_encrypted(&path, &key, &material.build_id, true)?));
+            }
+            pools.insert(db, Pool { conns });
+        }
+        Ok(ContentStore { dir: dir.to_path_buf(), pools })
+    }
+
+    pub fn has(&self, db: Db) -> bool {
+        self.pools.contains_key(&db)
+    }
+
+    pub fn with<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?.with(f)
+    }
+
+    pub fn loaded(&self) -> Vec<Db> {
+        Db::ALL.into_iter().filter(|d| self.pools.contains_key(d)).collect()
+    }
+}
+
+/// Sucht das Inhaltsverzeichnis: Umgebungsvariable, Ressourcen des Pakets, Entwicklungsordner.
+pub fn locate_content_dir(resource_dir: Option<PathBuf>) -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("SOZZINI_CONTENT_DIR") {
+        let p = PathBuf::from(p);
+        if p.join("bible.szdb").exists() {
+            return Some(p);
+        }
+    }
+    if let Some(r) = resource_dir {
+        let p = r.join("content");
+        if p.join("bible.szdb").exists() {
+            return Some(p);
+        }
+    }
+    #[cfg(debug_assertions)]
+    {
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
+        if p.join("bible.szdb").exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+#[cfg(all(test, has_material))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_real_package_and_reads_john_3_16() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
+        if !dir.join("bible.szdb").exists() {
+            eprintln!("kein Inhaltspaket, übersprungen");
+            return;
+        }
+        let store = ContentStore::open(&dir).expect("Paket öffnen");
+        let text: String = store
+            .with(Db::Bible, |c| {
+                Ok(c.query_row(
+                    "SELECT v.text FROM verse v JOIN version x ON x.id = v.version_id
+                      WHERE x.code = 'LUT1912' AND v.local_book = 43 AND v.local_chapter = 3 AND v.local_verse = 16",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert!(text.starts_with("Also hat Gott die Welt geliebt"));
+        let works: i64 = store.with(Db::Library, |c| Ok(c.query_row("SELECT count(*) FROM work", [], |r| r.get(0))?)).unwrap();
+        assert!(works > 200);
+        let hits: i64 = store
+            .with(Db::Studio, |c| Ok(c.query_row("SELECT count(*) FROM work_fts WHERE work_fts MATCH 'Rechtfertigung'", [], |r| r.get(0))?))
+            .unwrap();
+        assert!(hits > 10);
+    }
+
+    #[test]
+    fn wrong_key_is_rejected() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
+        if !dir.join("bible.szdb").exists() {
+            return;
+        }
+        let err = open_encrypted(&dir.join("bible.szdb"), &[7u8; 32], "x", true).err().expect("muss scheitern");
+        assert!(matches!(err, ContentError::WrongKey(_)));
+    }
+}
+
+#[cfg(all(test, has_material))]
+mod command_tests {
+    use super::*;
+
+    /// Gleiche Abfrage wie `commands::bible::list_books`, gegen alle Ausgaben des echten Pakets.
+    #[test]
+    fn books_query_runs_for_every_version() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
+        if !dir.join("bible.szdb").exists() {
+            return;
+        }
+        let store = ContentStore::open(&dir).unwrap();
+        for code in ["LUT1912", "KJV", "BSB", "ELB1905", "PLBG"] {
+            let n: i64 = store
+                .with(Db::Bible, |c| {
+                    let vid = crate::commands::bible::version_id(c, code)?;
+                    Ok(c.query_row(
+                        "SELECT count(*) FROM book b WHERE EXISTS (SELECT 1 FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
+                           AND (SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1)) IS NOT NULL OR ?1 <> 6",
+                        [vid],
+                        |r| r.get(0),
+                    )?)
+                })
+                .unwrap();
+            assert!(n >= 27, "{code}: {n}");
+        }
+    }
+}
