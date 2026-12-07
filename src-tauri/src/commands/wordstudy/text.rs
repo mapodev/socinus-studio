@@ -186,6 +186,11 @@ impl<'c> WordText<'c> {
                     found
                 }
             };
+            // A deliberately empty context gloss (Polish article G3588, decision P-E1): no gloss
+            // at all rather than the English one.
+            if local.as_deref().is_some_and(|l| l.trim().is_empty()) {
+                return Ok(None);
+            }
             if let Some(text) = shown(local) {
                 return Ok(Some(LText { text, lang: self.lang.code(), fallback: false }));
             }
@@ -264,6 +269,25 @@ mod tests {
         assert_eq!(localized(Lang::De, None, s("word"), s("–")).unwrap().lang, "en");
         assert_eq!(localized(Lang::En, s("Wort"), Some(" ".into()), None).unwrap(), LText { text: "Wort".into(), lang: "de", fallback: true });
         assert!(localized(Lang::De, s("¿"), None, None).is_none());
+    }
+
+    /// An empty context gloss means "no gloss" (P-E1), a missing one falls back to English.
+    #[test]
+    fn deliberately_empty_context_gloss() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE strong (testament TEXT, number INTEGER, gloss_de TEXT, gloss_en TEXT, def_de TEXT, def_en TEXT);
+             CREATE TABLE strong_pl (testament TEXT, number INTEGER, gloss_pl TEXT, def_pl TEXT);
+             CREATE TABLE src_gloss_pl (testament TEXT, strong INTEGER, gloss_en TEXT, morph TEXT, gloss_pl TEXT);
+             INSERT INTO strong VALUES ('NT', 3588, 'der, die, das', 'the', NULL, NULL), ('NT', 2, NULL, 'Aaron', NULL, NULL);
+             INSERT INTO src_gloss_pl VALUES ('NT', 3588, 'the', '', ''), ('NT', 2, 'of Aaron', '', 'Aarona');",
+        )
+        .unwrap();
+        let mut words = WordText::new(&c, Lang::Pl);
+        assert_eq!(words.word_gloss("NT", Some(3588), Some("the"), Some("T-NSM")).unwrap(), None);
+        assert_eq!(words.word_gloss("NT", Some(2), Some("of Aaron"), Some("N-GSM-P")).unwrap().unwrap().text, "Aarona");
+        let g = words.word_gloss("NT", Some(2), Some("to Aaron"), None).unwrap().unwrap();
+        assert_eq!((g.text.as_str(), g.lang, g.fallback), ("to Aaron", "en", true));
     }
 
     #[test]

@@ -19,7 +19,8 @@
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
 //! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
 //!   Morphologie-Labels) in das Paket mit der Tabelle `strong` ein (`apply_lexicon_overlay`);
-//!   fehlt das Verzeichnis, wird es übersprungen.
+//!   statt dieser Dateien liest es auch die Ausgabe des Lexikonlaufs C5-studio (`tabellen/strong-de.tsv`
+//!   usw., `EXPORT_TABLES`); fehlt das Verzeichnis, wird es übersprungen.
 
 use std::fs;
 use std::io::Read;
@@ -212,13 +213,116 @@ const OVERLAY_TABLES: &[OverlayTable] = &[
     OverlayTable { name: "morph_code", keys: &["scheme", "code"], values: &["label_de", "label_en", "label_pl"], insert: false },
 ];
 
+/// A table as exported by the lexicon run C5-studio (`<run>/tabellen/<file>`, format in the run's
+/// README): complete tables (packaged text plus the run's results) with their own column names.
+/// `columns` maps export columns to package columns; other export columns (quality tags,
+/// counters) are ignored, `#` lines are comments.
+///
+/// `morph-code-pl.tsv` is deliberately not read: its labels compact to bare values ("pojedyncza",
+/// "męski"), while the rule labels of `wordstudy::morph_labels` name the category ("liczba
+/// pojedyncza") and already cover every code of the source text.
+struct ExportTable {
+    file: &'static str,
+    table: &'static str,
+    columns: &'static [(&'static str, &'static str)],
+}
+
+const EXPORT_TABLES: &[ExportTable] = &[
+    ExportTable {
+        file: "strong-de.tsv",
+        table: "strong",
+        columns: &[("testament", "testament"), ("number", "number"), ("gloss", "gloss_de"), ("def", "def_de"), ("def_quelle", "def_de_source")],
+    },
+    ExportTable {
+        file: "strong-pl.tsv",
+        table: "strong_pl",
+        columns: &[("testament", "testament"), ("number", "number"), ("gloss", "gloss_pl"), ("def", "def_pl")],
+    },
+    ExportTable {
+        file: "src-gloss-de.tsv",
+        table: "src_gloss_de",
+        columns: &[("testament", "testament"), ("strong", "strong"), ("gloss_en", "gloss_en"), ("morph", "morph"), ("gloss", "gloss_de")],
+    },
+    ExportTable {
+        file: "src-gloss-pl.tsv",
+        table: "src_gloss_pl",
+        columns: &[("testament", "testament"), ("strong", "strong"), ("gloss_en", "gloss_en"), ("morph", "morph"), ("gloss", "gloss_pl")],
+    },
+];
+
+/// `def_de_source` of German definitions with text from the run (Mistral Small 3.2, cross-checked
+/// by Qwen3-32B) and of those derived by rule only; the UI names the source from these tags.
+const DE_RUN_SOURCE: &str = "strong-llm";
+const DE_RULE_SOURCE: &str = "strong-de-regeln";
+
+/// Package value of an export cell. The run's `def_quelle` lists the quality tags of the parts of a
+/// definition (`bestand+geprueft+regel`); unchanged definitions (`bestand`) keep their packaged source.
+fn export_cell(table: &str, column: &str, raw: &str) -> String {
+    match column {
+        "def_de_source" => {
+            let tags: Vec<&str> = raw.split('+').filter(|t| !t.is_empty() && *t != "bestand").collect();
+            if tags.is_empty() {
+                String::new()
+            } else if tags.iter().all(|t| *t == "regel") {
+                DE_RULE_SOURCE.into()
+            } else {
+                DE_RUN_SOURCE.into()
+            }
+        }
+        // In the gloss tables an empty field is a deliberately empty gloss (decision P-E1: no Polish
+        // gloss under the pure article G3588); the reader then shows no gloss instead of "the".
+        "gloss_de" | "gloss_pl" if raw.is_empty() && table.starts_with("src_gloss") => EMPTY_CELL.into(),
+        _ => raw.to_string(),
+    }
+}
+
+/// Converts a C5-studio export to the overlay format (package column names, comments dropped).
+fn from_export(e: &ExportTable, text: &str) -> String {
+    let mut lines = text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty());
+    let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').map(str::trim).collect();
+    let picks: Vec<(usize, &str)> = e
+        .columns
+        .iter()
+        .map(|(src, dst)| (header.iter().position(|h| h == src).unwrap_or_else(|| panic!("{}: column {src} missing", e.file)), *dst))
+        .collect();
+    let mut out = picks.iter().map(|(_, dst)| *dst).collect::<Vec<_>>().join("\t");
+    out.push('\n');
+    for line in lines {
+        let cells: Vec<&str> = line.split('\t').collect();
+        let row: Vec<String> = picks.iter().map(|(i, dst)| export_cell(e.table, dst, cells.get(*i).copied().unwrap_or(""))).collect();
+        out.push_str(&row.join("\t"));
+        out.push('\n');
+    }
+    out
+}
+
+/// Overlay text of a table: `<dir>/<table>.tsv`, else the C5-studio export in `<dir>/tabellen/`
+/// or `<dir>`, converted. `None` when the directory has neither.
+fn overlay_text(dir: &Path, t: &OverlayTable) -> Option<(PathBuf, String)> {
+    let read = |p: &Path| fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let native = dir.join(format!("{}.tsv", t.name));
+    if native.exists() {
+        return Some((native.clone(), read(&native)));
+    }
+    let e = EXPORT_TABLES.iter().find(|e| e.table == t.name)?;
+    let path = [dir.join("tabellen").join(e.file), dir.join(e.file)].into_iter().find(|p| p.exists())?;
+    let text = from_export(e, &read(&path));
+    Some((path, text))
+}
+
 /// Source tag of overlay rows in `strong_pl` without their own `source` column.
 const OVERLAY_SOURCE: &str = "overlay";
 
-/// TSV cell: `\n`, `\t`, `\\` escaped; empty means "keep the packaged value".
+/// Cell of a deliberately empty text (the export writes such glosses as empty fields).
+const EMPTY_CELL: &str = "\\e";
+
+/// TSV cell: `\n`, `\t`, `\\` escaped; empty means "keep the packaged value", `\e` an empty text.
 fn tsv_cell(raw: &str) -> Option<String> {
     if raw.is_empty() {
         return None;
+    }
+    if raw == EMPTY_CELL {
+        return Some(String::new());
     }
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars();
@@ -272,12 +376,8 @@ fn apply_lexicon_overlay(db: &Path, key: &[u8; 32], dir: &Path) -> rusqlite::Res
     let mut report = Vec::new();
     conn.execute_batch("BEGIN")?;
     for t in OVERLAY_TABLES {
-        let path = dir.join(format!("{}.tsv", t.name));
-        if !path.exists() {
-            continue;
-        }
-        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+        let Some((path, text)) = overlay_text(dir, t) else { continue };
+        let mut lines = text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
         let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').map(str::trim).collect();
         for col in &header {
             assert!(t.keys.contains(col) || t.values.contains(col), "{}: unknown column {col}", path.display());
@@ -347,7 +447,7 @@ fn apply_lexicon_overlay(db: &Path, key: &[u8; 32], dir: &Path) -> rusqlite::Res
                 skipped += 1;
             }
         }
-        report.push((format!("{}.tsv", t.name), applied, skipped));
+        report.push((path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), applied, skipped));
     }
     let summary = serde_json::json!(report.iter().map(|(f, a, s)| serde_json::json!({"file": f, "applied": a, "skipped": s})).collect::<Vec<_>>());
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('lexicon_overlay', ?1)", [summary.to_string()])?;
@@ -630,6 +730,75 @@ mod tests {
         assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 1 AND morph = ''").as_deref(), Some("alfa"));
         assert_eq!(s("SELECT label_pl FROM morph_code WHERE code = 'N-NSM'").as_deref(), Some("rzeczownik"));
         assert!(s("SELECT value FROM meta WHERE key = 'lexicon_overlay'").unwrap().contains("strong_pl.tsv"));
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The C5-studio export (`tabellen/*.tsv`, own column names, `#` comments) maps onto the package.
+    #[test]
+    fn export_tables_of_the_lexicon_run() {
+        let dir = std::env::temp_dir().join(format!("studio-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("tabellen")).unwrap();
+        let db = dir.join("bible.szdb");
+        let key = [7u8; 32];
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE strong (testament TEXT, number INTEGER, gloss_en TEXT, gloss_de TEXT, def_de TEXT, def_de_source TEXT,
+                                      PRIMARY KEY (testament, number));
+                 CREATE TABLE strong_pl (testament TEXT NOT NULL, number INTEGER NOT NULL, gloss_pl TEXT, def_pl TEXT,
+                                         source TEXT NOT NULL CHECK (source IN ('c5pl')), PRIMARY KEY (testament, number),
+                                         CHECK (gloss_pl IS NOT NULL OR def_pl IS NOT NULL)) WITHOUT ROWID;
+                 CREATE TABLE src_gloss_pl (testament TEXT NOT NULL, strong INTEGER NOT NULL, gloss_en TEXT NOT NULL,
+                                            morph TEXT NOT NULL DEFAULT '', gloss_pl TEXT NOT NULL,
+                                            PRIMARY KEY (testament, strong, gloss_en, morph)) WITHOUT ROWID;
+                 INSERT INTO strong VALUES ('NT', 1, 'Alpha', 'Alpha', 'alt', 'strong-mt-opus'), ('NT', 2, 'Aaron', NULL, NULL, NULL),
+                                           ('NT', 3, 'Abaddon', NULL, NULL, NULL);",
+            )
+            .unwrap();
+        }
+        let comment = "# format: strong-studio/1 lang=de\n";
+        fs::write(
+            dir.join("tabellen/strong-de.tsv"),
+            format!(
+                "{comment}testament\tnumber\tgloss\tdef\tgloss_quelle\tdef_quelle\tdef_en_zeilen\n\
+                 NT\t1\tAlpha\talt\tbestand\tbestand\t0\n\
+                 NT\t2\tAaron\tZeile\\n<i>rest</i>\tgeprueft\tbestand+geprueft+regel\t1\n\
+                 NT\t3\tAbaddon\tName\tregel\tregel\t0\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("tabellen/strong-pl.tsv"),
+            "# c\ntestament\tnumber\tgloss\tdef\tgloss_quelle\tdef_quelle\tdef_en_zeilen\nNT\t2\tAaron\tkapłan\tregel\tgeprueft\t0\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("tabellen/src-gloss-pl.tsv"),
+            "# c\ntestament\tstrong\tgloss_en\tmorph\tgloss\tquelle\nNT\t2\tof Aaron\t\tAarona\tbestand\nNT\t3588\tthe\t\t\tregel-artikel\n",
+        )
+        .unwrap();
+
+        let report = apply_lexicon_overlay(&db, &key, &dir).unwrap();
+        let get = |file: &str| report.iter().find(|r| r.0 == file).map(|r| (r.1, r.2)).unwrap();
+        assert_eq!(get("strong-de.tsv"), (3, 0));
+        assert_eq!(get("strong-pl.tsv"), (1, 0));
+        assert_eq!(get("src-gloss-pl.tsv"), (2, 0), "the deliberately empty article gloss is kept");
+
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+        let s = |sql: &str| c.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).unwrap();
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 1").as_deref(), Some("strong-mt-opus"), "unchanged text keeps its source");
+        assert_eq!(s("SELECT def_de FROM strong WHERE number = 2").as_deref(), Some("Zeile\n<i>rest</i>"));
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 2").as_deref(), Some(DE_RUN_SOURCE));
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 3").as_deref(), Some(DE_RULE_SOURCE));
+        assert_eq!(s("SELECT def_pl FROM strong_pl WHERE number = 2").as_deref(), Some("kapłan"));
+        assert_eq!(s("SELECT source FROM strong_pl WHERE number = 2").as_deref(), Some(OVERLAY_SOURCE));
+        assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 2").as_deref(), Some("Aarona"));
+        assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 3588").as_deref(), Some(""));
         drop(c);
         let _ = fs::remove_dir_all(&dir);
     }

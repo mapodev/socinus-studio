@@ -756,6 +756,49 @@ mod tests {
         }
     }
 
+    /// Share of lexicon entries whose gloss and definition are in the interface language (not a
+    /// fallback). Printed for every package; enforced once the C5-studio overlay is packed
+    /// (`meta.lexicon_overlay`), which completes German and Polish.
+    #[test]
+    fn lexicon_coverage_in_german_and_polish() {
+        let Some(store) = store() else { return };
+        let (overlay, keys) = store
+            .with(Db::Bible, |c| {
+                let overlay = text::has_table(c, "meta")
+                    && c.query_row("SELECT count(*) FROM meta WHERE key = 'lexicon_overlay'", [], |r| r.get::<_, i64>(0))? > 0;
+                let mut stmt = c.prepare("SELECT testament, number FROM strong WHERE coalesce(gloss_en, '') <> '' OR coalesce(def_en, '') <> ''")?;
+                let keys = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok((overlay, keys))
+            })
+            .unwrap();
+        for lang in [Lang::De, Lang::Pl] {
+            let (mut gloss, mut def, mut with_def) = (0usize, 0usize, 0usize);
+            store
+                .with(Db::Bible, |c| {
+                    for (t, n) in &keys {
+                        let (g, d) = text::strong_text(c, lang, t, *n)?;
+                        gloss += g.is_some_and(|g| !g.fallback) as usize;
+                        if let Some(d) = d {
+                            with_def += 1;
+                            def += !d.fallback as usize;
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let pct = |a: usize, b: usize| 100.0 * a as f64 / b.max(1) as f64;
+            eprintln!(
+                "lexicon {lang:?}: gloss {gloss}/{} ({:.1} %), definition {def}/{with_def} ({:.1} %), overlay {overlay}",
+                keys.len(),
+                pct(gloss, keys.len()),
+                pct(def, with_def)
+            );
+            if overlay {
+                assert!(pct(gloss, keys.len()) >= 99.0 && pct(def, with_def) >= 99.0, "{lang:?} coverage below 99 %");
+            }
+        }
+    }
+
     /// Polish morphology labels exist for every code used in the source text (rule-based).
     #[test]
     fn every_source_morph_code_has_a_polish_label() {

@@ -904,9 +904,12 @@ mod tests {
         assert!(v1.len() >= 10, "{}", v1.len());
         let logos = v1.iter().find(|w| w.strong == Some(3056)).expect("λόγος");
         assert_eq!(logos.gloss.as_ref().map(|g| (g.text.trim_end_matches('.'), g.lang, g.fallback)), Some(("Słowo", "pl", false)));
-        assert!(v1.iter().all(|w| w.gloss.as_ref().is_some_and(|g| !g.text.is_empty())));
-        let pl = v1.iter().filter(|w| w.gloss.as_ref().is_some_and(|g| !g.fallback)).count();
-        assert!(pl * 10 >= v1.len() * 8, "{pl} of {} Polish", v1.len());
+        // The pure article G3588 may carry no Polish gloss at all (decision P-E1); every other word has one.
+        let (articles, words): (Vec<&&WordInfo>, Vec<&&WordInfo>) = v1.iter().partition(|w| w.strong == Some(3588));
+        assert!(words.iter().all(|w| w.gloss.as_ref().is_some_and(|g| !g.text.is_empty())));
+        assert!(articles.iter().all(|w| w.gloss.as_ref().is_none_or(|g| g.lang == "pl" || g.fallback)));
+        let pl = words.iter().filter(|w| w.gloss.as_ref().is_some_and(|g| !g.fallback)).count();
+        assert!(pl * 10 >= words.len() * 8, "{pl} of {} Polish", words.len());
         assert!(v1.iter().all(|w| w.morph_label.as_ref().is_some_and(|m| m.lang == "pl" && !m.fallback)));
         assert_eq!(logos.morph_label.as_ref().unwrap().text, "rzeczownik · mianownik · liczba pojedyncza · rodzaj męski");
         let theos = il.strongs.iter().find(|s| s.testament == "NT" && s.number == 2316).expect("θεός");
