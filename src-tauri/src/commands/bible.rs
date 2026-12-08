@@ -175,14 +175,19 @@ pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<Boo
         );
         let mut stmt = c.prepare(&sql)?;
         let rows = stmt.query_map([vid], |r| {
+            let book: i64 = r.get(0)?;
+            let (abbr_de, abbr_en) = match crate::modules::canon::display_abbr(book) {
+                Some((de, en)) => (de.to_string(), en.to_string()),
+                None => (r.get(5)?, r.get(6)?),
+            };
             Ok(BookInfo {
-                book: r.get(0)?,
+                book,
                 osis: r.get(1)?,
                 testament: r.get(2)?,
                 name_de: r.get(3)?,
                 name_en: r.get(4)?,
-                abbr_de: r.get(5)?,
-                abbr_en: r.get(6)?,
+                abbr_de,
+                abbr_en,
                 name_local: r.get(7).ok().flatten(),
                 chapter_count: r.get(8)?,
             })

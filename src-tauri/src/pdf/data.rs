@@ -216,6 +216,7 @@ impl Books {
         })?;
         for row in rows {
             let (id, t, [nd, ad, ne, ae], np, ap) = row?;
+            let (ad, ae) = crate::modules::canon::display_abbr(id).map_or((ad, ae), |(d, e)| (d.to_string(), e.to_string()));
             let pair = match lang {
                 Lang::De => (nd, ad),
                 Lang::En => (ne, ae),

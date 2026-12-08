@@ -43,7 +43,7 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 10 | `drill-dark.png` | Objection trainer: a card with the objection and the Socinian answer | Release page |
 | 11 | `rebuttal-light.png` | Rebuttal builder with a pasted verse list and the generated response | Release page |
 | 12 | `witnesses-light.png` | Witness view at 1 Tim 3:16 with the explained variant | README gallery |
-| 13 | `constructions-dark.png` | Construction finder, Granville Sharp (strict), Tit 2:13 in view | Release page |
+| 13 | `constructions-dark.png` | Construction finder, Granville Sharp (strict), Titus 2:13 in view | Release page |
 | 14 | `study-light.png` | Bible study builder on James 1:19–27 | README gallery |
 | 15 | `sermon-light.png` | Sermon editor with outline and passages | Release page |
 | 16 | `slides-presenter-dark.png` | Presenter view: current and next slide, notes, timer | README gallery |

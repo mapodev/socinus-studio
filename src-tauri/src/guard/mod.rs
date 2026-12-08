@@ -481,7 +481,10 @@ impl Lookup for ContentStore {
         let abbr: Option<String> = self
             .with(Db::Bible, |c| {
                 Ok(c.query_row("SELECT abbr_de, abbr_en FROM book WHERE id = ?1", [book], |r| {
-                    let (de, en): (String, String) = (r.get(0)?, r.get(1)?);
+                    let (de, en): (String, String) = match crate::modules::canon::display_abbr(book) {
+                        Some((de, en)) => (de.to_string(), en.to_string()),
+                        None => (r.get(0)?, r.get(1)?),
+                    };
                     Ok(if lang == "de" { de } else { en })
                 })
                 .optional()?)

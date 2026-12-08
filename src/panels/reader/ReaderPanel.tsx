@@ -985,18 +985,22 @@ export function ReaderPanel(props: PanelProps) {
             </span>
           ))}
           {parallelVersions.length < MAX_PARALLEL && (
-            <select
-              className="rd-add"
-              value=""
-              aria-label={t('reader.addVersion')}
-              onChange={(e) => e.target.value && setParams({ parallel: [...parallelVersions, e.target.value] })}
-            >
-              <option value="">{t('reader.addVersion')}</option>
-              <VersionOptions
-                versions={versions.filter((v) => !parallelVersions.includes(v.code))}
-                label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`}
-              />
-            </select>
+            // The native select sits invisibly over the label: its own width (longest option) and
+            // arrow would stretch the row.
+            <span className="rd-add">
+              {t('reader.addVersion')}
+              <select
+                value=""
+                aria-label={t('reader.addVersion')}
+                onChange={(e) => e.target.value && setParams({ parallel: [...parallelVersions, e.target.value] })}
+              >
+                <option value="">{t('reader.addVersion')}</option>
+                <VersionOptions
+                  versions={versions.filter((v) => !parallelVersions.includes(v.code))}
+                  label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`}
+                />
+              </select>
+            </span>
           )}
         </div>
       )}

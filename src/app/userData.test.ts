@@ -13,13 +13,13 @@ describe('anchors', () => {
   it('uses verse 0 … 999 for a whole chapter', () => {
     const a = passageAnchor({ book: 45, chapter: 8 });
     expect(a).toMatchObject({ canonFrom: 45_008_000, canonTo: 45_008_999 });
-    expect(anchorLabel(a, 'de')).toBe('Rö 8');
+    expect(anchorLabel(a, 'de')).toBe('Röm 8');
     if (a.type !== 'bible') throw new Error('bible');
     expect(anchorPassage(a)).toEqual({ book: 45, chapter: 8, verse: undefined, verseTo: undefined });
   });
 
   it('labels anchors per language', () => {
-    expect(anchorLabel({ type: 'bible', canonFrom: 43_003_016, canonTo: 43_003_016 }, 'en')).toBe('Jhn 3:16');
+    expect(anchorLabel({ type: 'bible', canonFrom: 43_003_016, canonTo: 43_003_016 }, 'en')).toBe('John 3:16');
     expect(anchorLabel({ type: 'work', workSlug: 'katechismus', lang: 'de', blockId: 4, charStart: 0, charEnd: 9 }, 'de')).toBe('katechismus (de)');
   });
 });

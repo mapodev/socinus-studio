@@ -80,9 +80,10 @@ const PL_NUMBERED: Readonly<Record<string, readonly number[]>> = {
 const BOOK_WORD = /^(?:([1-3]|i{1,3})\s*\.?\s*)?([\p{L}][\p{L}.]*?)\.?(?:\s+(.*))?$/iu;
 const BOOK_GLUED = /^(?:([1-3])\s*)?([\p{L}]{2,}?)\.?(\d.*)$/u;
 
-function probeBooks(num: string | undefined, word: string): number[] {
+/** Books the strict parser reads, the query language's table first. */
+function probeBooks(num: string | undefined, word: string, first: QueryLang): number[] {
   const out = new Set<number>();
-  for (const lang of ['de', 'en'] as const) {
+  for (const lang of first === 'en' ? (['en', 'de'] as const) : (['de', 'en'] as const)) {
     const r = parseQuery(`${num ? `${num} ` : ''}${word} 1`, lang, { allowTrailingText: false });
     if (r) out.add(r.book);
   }
@@ -96,7 +97,7 @@ export function resolveBooks(num: string | undefined, word: string, lang: QueryL
   const pl = n > 0 ? (PL_NUMBERED[key]?.[n - 1] != null ? [PL_NUMBERED[key]![n - 1]!] : []) : PL_BOOKS[key] != null ? [PL_BOOKS[key]!] : [];
   if (n === 0 && AMBIGUOUS[key]) return [...AMBIGUOUS[key]!];
   if (lang === 'pl' && pl.length > 0) return pl;
-  const probed = probeBooks(n > 0 ? String(n) : undefined, word);
+  const probed = probeBooks(n > 0 ? String(n) : undefined, word, lang);
   if (probed.length > 0) return probed;
   return pl;
 }
@@ -218,9 +219,12 @@ export function parseReferenceHits(input: string, lang: QueryLang): QueryHit[] {
   const m = BOOK_WORD.exec(text);
   const candidates: { num?: string; word: string; tail: string }[] = [];
   if (m && m[3] != null) {
-    candidates.push({ num: m[1], word: m[2]!, tail: m[3] });
-    // "Is 5": the leading letters may belong to the name, not be a Roman numeral.
-    if (m[1] && /^i/i.test(m[1])) candidates.push({ word: m[1] + m[2]!, tail: m[3] });
+    const numbered = { num: m[1], word: m[2]!, tail: m[3] };
+    // "Is 5", "Isa 1:1": the leading letters may belong to the name, not be a Roman numeral.
+    // Written without a gap ("Isa", not "I Sa"), the whole word is the likelier reading.
+    const whole = m[1] && /^i/i.test(m[1]) ? { word: m[1] + m[2]!, tail: m[3] } : null;
+    if (whole && text.startsWith(whole.word)) candidates.push(whole, numbered);
+    else candidates.push(numbered, ...(whole ? [whole] : []));
   }
   if (glued) candidates.push({ num: glued[1], word: glued[2]!, tail: glued[3]! });
   const hits: QueryHit[] = [];

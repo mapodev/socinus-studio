@@ -26,7 +26,7 @@ addTexts({
     'session.failed': 'Die Sitzung konnte nicht geöffnet werden: {error}',
   },
   en: {
-    'session.untitled': 'New Session',
+    'session.untitled': 'New session',
     'session.copy': 'copy',
     'session.menu': 'Session',
     'session.rename': 'Rename Session…',
@@ -37,7 +37,7 @@ addTexts({
     'session.linkSection': 'Link groups A/B/C',
     'session.independent': 'Independent (own groups)',
     'session.linkTo': 'Link with “{name}”',
-    'session.recent': 'Recent Sessions',
+    'session.recent': 'Recent sessions',
     'session.recent.empty': 'No other sessions yet.',
     'session.open': 'Open',
     'session.openNow': 'open',

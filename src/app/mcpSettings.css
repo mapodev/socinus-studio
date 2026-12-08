@@ -26,7 +26,7 @@
 .mcp-snippet pre {
   margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--c-surface); color: var(--c-text);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px; line-height: 1.5;
-  white-space: pre-wrap; word-break: break-all; user-select: text;
+  white-space: pre-wrap; overflow-x: auto; user-select: text;
 }
 .mcp-copy {
   display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; cursor: pointer; border-radius: 6px;

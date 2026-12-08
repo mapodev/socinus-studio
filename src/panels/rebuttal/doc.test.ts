@@ -93,7 +93,7 @@ describe('rebuttal document', () => {
   });
 
   it('carries the dossier as a reference, and renderings per passage', () => {
-    expect(json).toContain('Jhn 1:1 — Was the Word the one God?');
+    expect(json).toContain('John 1:1 — Was the Word the one God?');
     expect(json).toContain('The question.');
     expect(doc.content).toContainEqual({ type: 'dossierEmbed', attrs: { dossierId: 'joh-1-1', lang: 'en' } });
     expect(json).toContain('BSB: In the beginning was the Word,');
@@ -109,7 +109,7 @@ describe('rebuttal document', () => {
     expect(json).toContain('Q2.');
     expect(json).not.toContain('Received summary.Q2');
     expect(json).toContain('No dossier');
-    expect(rebuttalTitle(REBUTTAL, 'Response', 'en')).toBe('Response: Jhn 1:1, Jhn 20:28, Jhn 3:16');
+    expect(rebuttalTitle(REBUTTAL, 'Response', 'en')).toBe('Response: John 1:1, John 20:28, John 3:16');
   });
 });
 

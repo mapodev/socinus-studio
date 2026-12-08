@@ -4,12 +4,12 @@
  * reading the user's notes and highlights. Shows setup snippets, a one-click Claude Desktop entry
  * (after confirmation, with backup) and the last tool calls (local log, no returned text).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { inTauri, mcpApi, type McpInstallResult, type McpLogEntry, type McpStatus } from '../ipc/api';
 import { addTexts, useT } from './i18n';
 import { useSettings } from './store';
-import { mcpSnippets, type SnippetId } from './mcpSnippets';
+import { mcpSnippets, splitAfterSeparators, type SnippetId } from './mcpSnippets';
 import './mcpSettings.css';
 import { useDialogFocus } from './focusTrap';
 
@@ -176,9 +176,14 @@ function CopyBlock({ title, text }: { title: string; text: string }) {
           {copied ? t('mcp.copied') : t('mcp.copy')}
         </button>
       </div>
-      <pre>{text}</pre>
+      <pre>{breakAtSeparators(text)}</pre>
     </div>
   );
+}
+
+/** Line-break chances after path separators, so long paths wrap at "/" instead of mid-word. */
+function breakAtSeparators(text: string): ReactNode[] {
+  return splitAfterSeparators(text).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
 }
 
 function LogList({ entries, lang }: { entries: McpLogEntry[]; lang: string }) {

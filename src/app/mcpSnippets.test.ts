@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mcpSnippets, shellQuote } from './mcpSnippets';
+import { mcpSnippets, shellQuote, splitAfterSeparators } from './mcpSnippets';
 
 const MAC = '/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio';
 const WIN = 'C:\\Program Files\\Socinus Studio\\sozzini-studio.exe';
@@ -20,5 +20,15 @@ describe('mcpSnippets', () => {
     expect(shellQuote('/a b/c')).toBe('"/a b/c"');
     expect(shellQuote('/a"b$c')).toBe('"/a\\"b\\$c"');
     expect(shellQuote(WIN)).toBe(`"${WIN}"`);
+  });
+});
+
+describe('splitAfterSeparators', () => {
+  it('cuts after each path separator and keeps the text', () => {
+    const cmd = 'claude mcp add x -- "/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio" --mcp';
+    const parts = splitAfterSeparators(cmd);
+    expect(parts.join('')).toBe(cmd);
+    expect(parts).toContain('Contents/');
+    expect(splitAfterSeparators('C:\\Program Files\\Socinus')).toEqual(['C:\\', 'Program Files\\', 'Socinus']);
   });
 });

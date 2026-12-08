@@ -28,3 +28,8 @@ export function mcpSnippets(binary: string, name = MCP_SERVER_NAME): Snippet[] {
     { id: 'command', text: `${shellQuote(binary)} --mcp` },
   ];
 }
+
+/** Pieces of a snippet that end at a path separator ("/" or "\\"); joined, they give the text back. */
+export function splitAfterSeparators(text: string): string[] {
+  return text.split(/(?<=[/\\])/);
+}

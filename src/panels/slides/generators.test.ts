@@ -55,10 +55,10 @@ describe('deckFromRange (John 3:16–21, Luther 1912)', () => {
     const v16 = verseSlidesOf(slides)[0]!;
     expect(v16.notes).toContain('Joh 3,16');
     expect(v16.notes).toContain('Lutherbibel 1912');
-    expect(v16.notes).toMatch(/Querverweise: Rö 5,8; 1Jo 4,9–10/);
+    expect(v16.notes).toMatch(/Querverweise: Röm 5,8; 1Joh 4,9–10/);
     expect(verseSlidesOf(slides)[3]!.notes).toContain('Joh 1,5');
     const x = slides.find((s) => s.kind === 'outline');
-    expect(x?.kind === 'outline' && x.items).toEqual(['Rö 5,8', '1Jo 4,9–10', 'Joh 1,5']);
+    expect(x?.kind === 'outline' && x.items).toEqual(['Röm 5,8', '1Joh 4,9–10', 'Joh 1,5']);
   });
 
   it('uses verse+reference slides for one or two verses', () => {

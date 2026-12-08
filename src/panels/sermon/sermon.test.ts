@@ -87,7 +87,7 @@ describe('sermon outputs', () => {
     ]);
     // Illustrations and notes stay off the slides.
     expect(JSON.stringify(outline)).not.toContain('Weber');
-    expect(outlineQueries(outline)).toEqual(['Rö 8,28-39', 'Joh 3,16']);
+    expect(outlineQueries(outline)).toEqual(['Röm 8,28-39', 'Joh 3,16']);
 
     const john: PassageInput = {
       range: { book: 43, chapterFrom: 3, verseFrom: 16, chapterTo: 3, verseTo: 16 },
@@ -104,7 +104,7 @@ describe('sermon outputs', () => {
   });
 
   it('writes passage queries in the reference language of the edition', () => {
-    expect(outlineQueries(sermonOutline(sample(), 'x', 'en'))).toEqual(['Rom 8:28-39', 'Jhn 3:16']);
+    expect(outlineQueries(sermonOutline(sample(), 'x', 'en'))).toEqual(['Rom 8:28-39', 'John 3:16']);
   });
 
   it('gives the sermon PDF template every kind of item', () => {
@@ -126,7 +126,7 @@ describe('sermon outputs', () => {
         '',
         '*Predigt*',
         '',
-        '## Predigttext: Rö 8,28-39 (LUT1912)',
+        '## Predigttext: Röm 8,28-39 (LUT1912)',
         '',
         '> Wir wissen aber, dass denen, die Gott lieben …',
         '> — Röm 8,28–39 (LUT1912)',

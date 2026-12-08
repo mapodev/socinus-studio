@@ -5,6 +5,7 @@ import { useLinks, useSettings } from '../../app/store';
 import { translate } from '../../app/i18n';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { parseQuery } from './query';
+import { lexiconSuggestions } from './paletteLexicon';
 import './texts';
 
 let latest = 0;
@@ -56,7 +57,8 @@ registerPaletteSource(async (raw) => {
       run: () => openWork(h.workId, h.blockId),
     });
   }
-  for (const e of res.lexicon) {
+  // A typed passage keeps the lead: name matches only with a real headword prefix.
+  for (const e of lexiconSuggestions(res.lexicon, q, uiLang)) {
     const sid = `${e.testament === 'OT' ? 'H' : 'G'}${e.number}`;
     items.push({
       id: `sl-${sid}`,

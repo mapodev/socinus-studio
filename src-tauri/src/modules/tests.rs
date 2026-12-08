@@ -106,6 +106,30 @@ fn canon_ids_and_book_tables() {
 }
 
 #[test]
+fn display_abbreviations_follow_books_ts_and_old_forms_still_resolve() {
+    // books.rs mirrors the TypeScript tables; a drift would show different abbreviations per side.
+    let ts = [include_str!("../../../src/core/bibleref/books.ts"), include_str!("../../../src/core/bibleref/books.extended.ts")].concat();
+    let field = |line: &str, key: &str| -> Option<String> {
+        let at = line.find(&format!("{key}: '"))? + key.len() + 3;
+        line[at..].find('\'').map(|end| line[at..at + end].to_string())
+    };
+    let mut seen = 0;
+    for line in ts.lines().filter(|l| l.trim_start().starts_with("{ id:")) {
+        let id: i64 = line.trim_start()["{ id: ".len()..].split(',').next().unwrap().parse().unwrap();
+        let (de, en) = canon::display_abbr(id).expect("book in books.rs");
+        assert_eq!(field(line, "abbrDe").as_deref(), Some(de), "abbrDe of {id}");
+        assert_eq!(field(line, "abbrEn").as_deref(), Some(en), "abbrEn of {id}");
+        seen += 1;
+    }
+    assert_eq!(seen, 86);
+    assert_eq!(canon::display_abbr(43), Some(("Joh", "John")));
+    assert_eq!(canon::display_abbr(46), Some(("1Kor", "1 Cor")));
+    for (name, book) in [("Jhn", 43), ("Mrk", 41), ("Exo", 2), ("Rö", 45), ("Mr", 41), ("Off", 66), ("1Ma", 77), ("1 Cor", 46), ("Phlm", 57)] {
+        assert_eq!(canon::book_by_name(name), Some(book), "{name}");
+    }
+}
+
+#[test]
 fn versification_identity_and_lxx_psalter() {
     use std::collections::HashMap;
     // A KJV-shaped Genesis 1 maps one to one.

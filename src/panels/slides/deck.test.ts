@@ -119,7 +119,7 @@ describe('passages', () => {
     expect(slides[0]).toMatchObject({ kind: 'title', title: 'Römer 8,28–30', subtitle: 'Lutherbibel 1912' });
     const verses = slides.filter((s): s is VerseSlide => s.kind === 'verse');
     expect(verses.map((v) => v.verseLabel)).toEqual(['28', '29', '29', '30']);
-    expect(verses[0]).toMatchObject({ reference: 'Rö 8,28', part: null, source: { version: 'LUT1912', canonIds: [45008028], book: 45, chapter: 8, verse: 28 } });
+    expect(verses[0]).toMatchObject({ reference: 'Röm 8,28', part: null, source: { version: 'LUT1912', canonIds: [45008028], book: 45, chapter: 8, verse: 28 } });
     expect(verses[1]?.part).toEqual({ index: 1, count: 2 });
     expect(verses[2]?.part).toEqual({ index: 2, count: 2 });
     expect(new Set(slides.map((s) => s.id)).size).toBe(slides.length);
@@ -159,7 +159,7 @@ describe('passages', () => {
       verses: [{ chapter: 3, verse: 16, canonId: 43003016, text: 'Also hat Gott die Welt geliebt.' }],
     });
     const slides = slidesFromPassages([a, b], LABELS, ids());
-    expect(slides[0]).toMatchObject({ kind: 'title', title: 'Rö 8,28–30 · Joh 3,16', subtitle: 'Lutherbibel 1912' });
+    expect(slides[0]).toMatchObject({ kind: 'title', title: 'Röm 8,28–30 · Joh 3,16', subtitle: 'Lutherbibel 1912' });
     expect(slides.filter((s) => s.kind === 'title')).toHaveLength(1);
     expect(slides.at(-1)).toMatchObject({ kind: 'verse', reference: 'Joh 3,16' });
   });

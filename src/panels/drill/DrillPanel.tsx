@@ -126,8 +126,9 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
     <div className="dr-card" ref={card} tabIndex={-1} onKeyDown={onKey}>
       <div className="dr-progress">
         <span>{t('drill.progress', { i: pos + 1, n: list.length })}</span>
-        <span className="dr-bar">
-          <span style={{ width: `${(pos / Math.max(1, list.length)) * 100}%` }} />
+        <span className="dr-bar" role="progressbar" aria-valuemin={1} aria-valuemax={list.length} aria-valuenow={pos + 1}>
+          {/* Filled up to and including the current card, like the "3 / 10" next to it. */}
+          <span style={{ width: `${((pos + 1) / Math.max(1, list.length)) * 100}%` }} />
         </span>
       </div>
       <p className="ds-list-label">{index?.label}</p>

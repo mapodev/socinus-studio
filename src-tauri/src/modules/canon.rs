@@ -43,6 +43,25 @@ pub fn book_row(book: i64) -> Option<&'static super::books::BookRow> {
     BOOKS.iter().find(|b| b.id == book)
 }
 
+/// Display abbreviations `(German, English)` of a book from the app's table. Content packs and
+/// imported modules made before 0.2.0 store older forms ("Jhn", "Rö"); readers of their `book`
+/// table show these instead.
+pub fn display_abbr(book: i64) -> Option<(&'static str, &'static str)> {
+    book_row(book).map(|b| (b.abbr_de, b.abbr_en))
+}
+
+/// Abbreviations shown before 0.2.0 (theWord/Zefania headers written by this app may carry them).
+const LEGACY_ABBR: &[(&str, i64)] = &[
+    ("Exo", 2), ("Deu", 5), ("Jdg", 7), ("Ru", 8), ("1Sa", 9), ("2Sa", 10), ("1Ki", 11), ("2Ki", 12), ("1Ch", 13), ("2Ch", 14),
+    ("Esr", 15), ("Ezr", 15), ("Ne", 16), ("Es", 17), ("Hio", 18), ("Psa", 19), ("Pro", 20), ("Pre", 21), ("Ecc", 21), ("Hoh", 22),
+    ("Sng", 22), ("Kla", 25), ("Ezk", 26), ("Da", 27), ("Joe", 29), ("Jol", 29), ("Amo", 30), ("Ob", 31), ("Oba", 31), ("Jon", 32),
+    ("Na", 34), ("Nam", 34), ("Zep", 36), ("Sac", 38), ("Zec", 38), ("Mat", 40), ("Mr", 41), ("Mrk", 41), ("Lu", 42), ("Luk", 42),
+    ("Jhn", 43), ("Act", 44), ("Rö", 45), ("1Co", 46), ("2Co", 47), ("Ga", 48), ("Php", 50), ("1Th", 52), ("2Th", 53), ("1Ti", 54),
+    ("2Ti", 55), ("Phm", 57), ("1Pe", 60), ("2Pe", 61), ("1Jo", 62), ("1Jn", 62), ("2Jo", 63), ("2Jn", 63), ("3Jo", 64), ("3Jn", 64),
+    ("Juda", 65), ("Off", 66), ("AddEst", 69), ("EpJer", 73), ("PrAzar", 74), ("1Ma", 77), ("2Ma", 78), ("3Ma", 79), ("4Ma", 80),
+    ("1Esd", 81), ("2Esd", 82), ("PrMan", 83), ("PsSol", 86),
+];
+
 // ---------------------------------------------------------------------------------------------
 // MyBible book numbers (spec rev. 2025-06-15, aliases of older modules)
 
@@ -105,6 +124,7 @@ pub fn book_by_name(name: &str) -> Option<i64> {
         .iter()
         .find(|b| [b.osis, b.usfm, b.name_de, b.name_en, b.abbr_de, b.abbr_en].iter().any(|n| fold_name(n) == key))
         .map(|b| b.id)
+        .or_else(|| LEGACY_ABBR.iter().find(|(a, _)| fold_name(a) == key).map(|(_, b)| *b))
         .or_else(|| osis_book(name))
 }
 
