@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryEntry, NoteDocumentSummary, WorkInfo } from '../../ipc/api';
-import { continueItems, greetingKey, localDate } from './home';
+import { continueItems, continueKindKey, greetingKey, localDate } from './home';
+
+describe('continueKindKey', () => {
+  it('names studies and sermons by their editor, other notes as notes', () => {
+    expect(continueKindKey({ kind: 'note', documentKind: 'sermon' })).toBe('panel.sermon');
+    expect(continueKindKey({ kind: 'note', documentKind: 'study' })).toBe('panel.study');
+    expect(continueKindKey({ kind: 'note', documentKind: 'note' })).toBe('home.kind.note');
+    expect(continueKindKey({ kind: 'passage' })).toBe('home.kind.passage');
+  });
+});
 
 describe('greeting', () => {
   it('follows the time of day', () => {

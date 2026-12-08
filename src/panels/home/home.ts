@@ -19,6 +19,13 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** Text key of an item's kind: Bible studies and sermons are named as such, not as notes. */
+export function continueKindKey(it: Pick<ContinueItem, 'kind' | 'documentKind'>): string {
+  if (it.kind === 'note' && it.documentKind === 'study') return 'panel.study';
+  if (it.kind === 'note' && it.documentKind === 'sermon') return 'panel.sermon';
+  return `home.kind.${it.kind}`;
+}
+
 export interface ContinueItem {
   key: string;
   kind: 'passage' | 'work' | 'note';

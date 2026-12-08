@@ -20,7 +20,7 @@ import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteIte
 import { loadRecentWorks } from '../../app/recent';
 import { useUserDataChanged } from '../../app/userData';
 import type { PanelProps } from '../registry';
-import { continueItems, greetingKey, localDate, type ContinueItem } from './home';
+import { continueItems, continueKindKey, greetingKey, localDate, type ContinueItem } from './home';
 import { TodayReading } from '../plans/TodayReading';
 import './texts';
 import './home.css';
@@ -152,7 +152,7 @@ function Continue() {
                 <span className="home-continue-text">
                   <span className="home-continue-title">{it.title}</span>
                   <span className="home-continue-sub">
-                    {it.subtitle ? `${it.subtitle} · ` : `${t(`home.kind.${it.kind}`)} · `}
+                    {it.subtitle ? `${it.subtitle} · ` : `${t(continueKindKey(it))} · `}
                     {relativeTime(it.at, lang)}
                   </span>
                 </span>
