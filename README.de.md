@@ -13,6 +13,7 @@ Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort s
 ## Inhalt
 
 - [Was enthalten ist](#was-enthalten-ist)
+- [Bilder](#bilder)
 - [Funktionen im Überblick](#funktionen-im-überblick)
 - [Herunterladen und installieren](#herunterladen-und-installieren)
 - [Datenschutz](#datenschutz)
@@ -28,6 +29,17 @@ Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort s
 - **Sozinianische Bibliothek:** 217 Werke von Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, György Enyedi, Michael Servet und anderen, auf Deutsch, Englisch, Polnisch, Spanisch, Französisch, Italienisch, Niederländisch und Japanisch.
 - **63 Streitstellen-Dossiers** (Dreieinigkeit, Präexistenz, Genugtuung u. a.).
 - **Oberfläche** auf Deutsch, Englisch und Polnisch.
+
+## Bilder
+
+| | |
+|---|---|
+| ![Startseite mit einem Eingabefeld für alles](docs/screenshots/home-de-light.png) | ![Wortstudium im dunklen Thema](docs/screenshots/wordstudy-dark.png) |
+| Startseite: ein Feld für Stelle, Wort, Werk oder Befehl | Wortstudium (dunkles Thema) |
+| ![Streitstellen-Dossier](docs/screenshots/dossier-light.png) | ![Sozinianisches Werk mit Fußnoten](docs/screenshots/work-reader-light.png) |
+| Streitstellen-Dossier | Sozinianisches Werk mit Fußnoten |
+
+Bis auf die Startseite zeigen die Bilder die englische Oberfläche. Weitere Bilder: [README.md](README.md#screenshots).
 
 ## Funktionen im Überblick
 
