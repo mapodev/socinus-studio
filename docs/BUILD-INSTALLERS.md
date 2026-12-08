@@ -35,6 +35,7 @@ stay there and in `scripts/release.mjs`.
 ```sh
 export CARGO_TARGET_DIR=~/Projekte/sozzini-studio-targets/release CARGO_INCREMENTAL=0
 sh scripts/release/build-macos.sh
+PATH=/opt/homebrew/opt/rustup/bin:$PATH sh scripts/release/build-macos.sh x86_64   # Intel Macs, see below
 sh scripts/release/smoke-macos.sh ~/Projekte/sozzini-studio-release/0.1.0/Socinus-Studio-0.1.0-macOS-aarch64.dmg
 sh scripts/release/build-linux.sh arm64
 BUNDLES=deb sh scripts/release/build-linux.sh amd64   # AppImage needs native x86_64, see below
@@ -58,8 +59,15 @@ header padding, which the binfmt entry of Docker Desktop's x86_64 emulation does
 on a native x86_64 Linux machine or VM with `sh scripts/release/build-linux.sh amd64`; on Apple
 silicon use `BUNDLES=deb sh scripts/release/build-linux.sh amd64`.
 
-Not built: macOS x86_64/universal (Homebrew Rust has no `x86_64-apple-darwin` std; needs
-`rustup`), Windows ARM64, notarised/Authenticode-signed builds (no certificates).
+**macOS Intel (since v0.2.0):** a separate `Socinus-Studio-<version>-macOS-x86_64.dmg`, cross-compiled
+on Apple silicon with `build-macos.sh x86_64`. Homebrew's Rust has no `x86_64-apple-darwin` standard
+library, so install the keg-only rustup once (`brew install rustup`, then with
+`/opt/homebrew/opt/rustup/bin` first in `PATH`: `rustup toolchain install <same version as
+Homebrew rustc> --target x86_64-apple-darwin` and `rustup default <version>`). The smoke test runs
+the Intel build under Rosetta. A separate file instead of a universal app keeps each download
+~950 MB (the content package dominates; the binary is small).
+
+Not built: macOS universal, Windows ARM64, notarised/Authenticode-signed builds (no certificates).
 
 ## Windows cross-build: what works and what does not
 
@@ -143,8 +151,9 @@ followed (the `.dmg` links to `/Applications`).
   `src-tauri/Info.plist`; `build-macos.sh` checks both.
 - `CI=true` is set for the bundler so `bundle_dmg.sh` skips its Finder AppleScript (window layout of
   the `.dmg`); the `.dmg` then opens with the default Finder layout.
-- Only the host architecture is built. A universal binary needs the `x86_64-apple-darwin` standard
-  library (`rustup target add x86_64-apple-darwin`); Homebrew's Rust has none.
+- Without an argument the host architecture is built; `x86_64` cross-builds for Intel Macs and
+  needs the `x86_64-apple-darwin` standard library from rustup (Homebrew's Rust has none). The
+  script checks the binary architecture with `lipo`.
 
 ## Smoke test (macOS)
 

@@ -1,7 +1,11 @@
 #!/bin/sh
-# macOS installer for the host architecture (Apple silicon: aarch64-apple-darwin): .app + .dmg.
+# macOS installer (.app + .dmg) for Apple silicon or Intel Macs.
 #
-#   sh scripts/release/build-macos.sh
+#   sh scripts/release/build-macos.sh [aarch64|x86_64]     (default: host architecture)
+#
+# x86_64 is cross-compiled on Apple silicon and needs the x86_64-apple-darwin standard library,
+# which Homebrew's Rust lacks: `brew install rustup`, put /opt/homebrew/opt/rustup/bin first in
+# PATH, `rustup target add x86_64-apple-darwin`. Rosetta runs the result for the smoke test.
 #
 # Signing: with APPLE_SIGNING_IDENTITY set (a "Developer ID Application" certificate) Tauri signs
 # with it; otherwise the bundle is ad-hoc signed ("-") and NOT notarised – Gatekeeper then blocks a
@@ -11,18 +15,34 @@
 . "$(dirname "$0")/common.sh"
 preflight
 
-arch=$(uname -m)
-[ "$arch" = arm64 ] && arch=aarch64
+host=$(uname -m)
+[ "$host" = arm64 ] && host=aarch64
+arch=${1:-$host}
+case "$arch" in
+  aarch64|x86_64) ;;
+  *) die "arch must be aarch64 or x86_64" ;;
+esac
 identity=${APPLE_SIGNING_IDENTITY:--}
 target_dir=${CARGO_TARGET_DIR:-"$ROOT/src-tauri/target"}
-bundle="$target_dir/release/bundle"
+if [ "$arch" = "$host" ]; then
+  target_args=""
+  bundle="$target_dir/release/bundle"
+else
+  rustc --print target-libdir --target "$arch-apple-darwin" >/dev/null 2>&1 \
+    && [ -d "$(rustc --print target-libdir --target "$arch-apple-darwin")" ] \
+    || die "no Rust standard library for $arch-apple-darwin (rustup target add $arch-apple-darwin)"
+  target_args="--target $arch-apple-darwin"
+  bundle="$target_dir/$arch-apple-darwin/release/bundle"
+fi
 
 log "tauri build (app, dmg) – macOS $arch, signing identity '$identity'"
 rm -rf "$bundle/macos" "$bundle/dmg"
 # Stale tool binaries from `--features tools` runs must not be picked up by the bundler.
-rm -f "$target_dir/release/key-probe" "$target_dir/release/studio-pack"
+rm -f "$target_dir/release/key-probe" "$target_dir/release/studio-pack" \
+  "$target_dir/$arch-apple-darwin/release/key-probe" "$target_dir/$arch-apple-darwin/release/studio-pack"
 # CI=true makes Tauri's bundle_dmg.sh skip the Finder AppleScript that lays out the DMG window.
-CI=true npx tauri build --bundles app,dmg \
+# shellcheck disable=SC2086
+CI=true npx tauri build $target_args --bundles app,dmg \
   --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}"
 
 app="$bundle/macos/Socinus Studio.app"
@@ -37,6 +57,8 @@ codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier)' || t
 [ -f "$app/Contents/Resources/Assets.car" ] || die "Assets.car missing in the bundle"
 [ -f "$app/Contents/Resources/content/bible.szdb" ] || die "content package missing in the bundle"
 hdiutil verify "$dmg" >/dev/null
+exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS/" | head -1)"
+lipo -archs "$exe" | grep -qw "$arch" || die "binary is $(lipo -archs "$exe"), expected $arch"
 
 log "package check (.app and .dmg)"
 sh "$ROOT/scripts/release/check-bundle.sh" "$app"
