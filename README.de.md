@@ -1,4 +1,8 @@
-# Sozzini Studio
+<p align="center">
+  <img src="docs/brand/logo.png" alt="Logo von Sozzini Studio" width="220">
+</p>
+
+<h1 align="center">Sozzini Studio</h1>
 
 [English](README.md)
 

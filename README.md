@@ -1,4 +1,8 @@
-# Socinus Studio
+<p align="center">
+  <img src="docs/brand/logo.png" alt="Socinus Studio logo" width="220">
+</p>
+
+<h1 align="center">Socinus Studio</h1>
 
 [Deutsch](README.de.md)
 
