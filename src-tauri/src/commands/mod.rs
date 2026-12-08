@@ -29,6 +29,7 @@ pub mod perf;
 pub mod dossier;
 pub mod textcrit;
 pub mod audit;
+pub mod undo;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -211,6 +212,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
         audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
+        // Undo/redo timeline (V030-PLAN §4)
+        undo::undo_state, undo::undo_step, undo::redo_step, undo::undo_list, undo::undo_jump,
+        undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,

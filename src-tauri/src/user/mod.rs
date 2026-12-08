@@ -16,6 +16,7 @@ pub mod plans;
 pub mod safety;
 pub mod schema;
 pub mod structured;
+pub mod undo;
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
