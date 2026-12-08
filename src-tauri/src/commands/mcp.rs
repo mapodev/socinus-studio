@@ -14,6 +14,10 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf> {
 }
 
 fn binary() -> Result<PathBuf> {
+    // Screenshot mode shows where the installed app lives, not the build folder (`crate::shots`).
+    if crate::shots::enabled() {
+        return Ok(PathBuf::from(crate::shots::SHOWN_BINARY));
+    }
     std::env::current_exe().map_err(|e| ContentError::Other(e.to_string()))
 }
 

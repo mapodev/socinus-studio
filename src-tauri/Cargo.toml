@@ -83,6 +83,8 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData"] }
 # Also the quick lookup (N44): return the focus to the app the user came from (NSWorkspace, NSRunningApplication).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
+# Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
+block2 = "0.6"
 
 [profile.release]
 codegen-units = 1

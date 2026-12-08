@@ -1,0 +1,262 @@
+/**
+ * Screenshot mode (development builds only, `npm run shots`): runs the script handed over by
+ * `src-tauri/src/shots.rs` in the main window. Each step changes the app's state through its own
+ * APIs (workspace, settings, link groups, IPC) or DOM events inside this page — never through
+ * input of the operating system — then waits until the page has settled and asks Rust to
+ * snapshot the window.
+ */
+import { translate, type UiLang } from '../i18n';
+import { useLinks, useSettings, type LinkGroup } from '../store';
+import { getDockApi } from '../workspaceApi';
+import { panelDef } from '../../panels/registry';
+import { runAction } from '../actions';
+import * as ipc from '../../ipc/api';
+import { currentLabel } from '../../ipc/windows';
+import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
+import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
+import type { ThemeMode } from '../../theme/theme';
+import './shots.css';
+
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+/** IPC calls still running (the page has not settled while any is open). */
+let pending = 0;
+
+/** Counts running IPC calls; false if the Tauri bridge cannot be wrapped (then DOM quiet only). */
+function trackInvokes(): boolean {
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke: (...a: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  if (!internals) return false;
+  const original = internals.invoke.bind(internals);
+  const wrapped = (...args: unknown[]) => {
+    pending += 1;
+    return original(...args).finally(() => {
+      pending -= 1;
+    });
+  };
+  try {
+    Object.defineProperty(internals, 'invoke', { value: wrapped, configurable: true, writable: true });
+    if (internals.invoke === wrapped) return true;
+  } catch {
+    /* frozen bridge: count its requests instead */
+  }
+  // The bridge posts every call as a request to the IPC protocol (`ipc://` / `http://ipc.localhost`).
+  const fetchOriginal = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!/^(ipc:|http:\/\/ipc\.localhost)/.test(url)) return fetchOriginal(input, init);
+    pending += 1;
+    return fetchOriginal(input, init).finally(() => {
+      pending -= 1;
+    });
+  };
+  return false;
+}
+
+/** One frame, or 100 ms if frames do not come (a covered window). */
+const frame = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => r())), sleep(100)]);
+
+/** Waits until no IPC call runs, nothing is busy and the DOM has been quiet for `quietMs`. */
+async function settle(maxMs = 15000, quietMs = 700): Promise<boolean> {
+  await Promise.race([document.fonts.ready, sleep(3000)]);
+  const start = performance.now();
+  let last = performance.now();
+  const observer = new MutationObserver(() => {
+    last = performance.now();
+  });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  try {
+    while (performance.now() - start < maxMs) {
+      await sleep(100);
+      if (pending > 0 || document.querySelector('[aria-busy="true"], .panel-loading')) {
+        last = performance.now();
+        continue;
+      }
+      if (performance.now() - last >= quietMs) return true;
+    }
+    return false;
+  } finally {
+    observer.disconnect();
+    await frame();
+    await frame();
+  }
+}
+
+function find(selector: string, text?: string, nth = 0): HTMLElement {
+  const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((el) => !text || (el.textContent ?? '').includes(text));
+  const el = all[nth];
+  if (!el) throw new Error(`no element ${selector}${text ? ` with "${text}"` : ''}`);
+  return el;
+}
+
+async function waitFor(selector: string, text?: string, timeout = 15000): Promise<HTMLElement> {
+  const start = performance.now();
+  for (;;) {
+    try {
+      return find(selector, text);
+    } catch (e) {
+      if (performance.now() - start > timeout) throw e;
+      await sleep(100);
+    }
+  }
+}
+
+function setValue(el: HTMLElement, value: string): void {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function buildLayout(specs: PanelSpec[], maximize?: number): void {
+  const dock = getDockApi();
+  if (!dock) throw new Error('no workspace');
+  dock.clear();
+  const lang = useSettings.getState().uiLang;
+  const ids = specs.map((_, i) => `shot-${Date.now()}-${i}`);
+  specs.forEach((spec, i) => {
+    const def = panelDef(spec.kind);
+    if (!def) throw new Error(`unknown panel ${spec.kind}`);
+    const ref = spec.ref ?? i - 1;
+    dock.addPanel({
+      id: ids[i]!,
+      component: spec.kind,
+      title: translate(lang, def.titleKey),
+      params: { group: def.linkable ? 'A' : null, ...(spec.params ?? {}) },
+      position: i > 0 ? { referencePanel: ids[ref]!, direction: spec.dir ?? 'right' } : undefined,
+    });
+  });
+  specs.forEach((spec, i) => {
+    const panel = dock.getPanel(ids[i]!);
+    if (!panel) return;
+    if (spec.width != null || spec.height != null) {
+      panel.group.api.setSize({ ...(spec.width != null ? { width: spec.width } : {}), ...(spec.height != null ? { height: spec.height } : {}) });
+    }
+  });
+  specs.forEach((spec, i) => {
+    if (spec.active) dock.getPanel(ids[i]!)?.api.setActive();
+  });
+  if (maximize != null) dock.getPanel(ids[maximize]!)?.api.maximize();
+}
+
+/** Panel stores a script may change (loaded on demand, like their panels). */
+const STORES: Record<string, () => Promise<unknown>> = {
+  slides: () => import('../../panels/slides/store').then((m) => m.useSlides),
+  rail: () => import('../../panels/context/railStore').then((m) => m.useRail),
+  ui: () => import('../ui').then((m) => m.useUi),
+};
+
+function ipcFunction(path: string): (...args: unknown[]) => Promise<unknown> {
+  let target: unknown = ipc;
+  for (const key of path.split('.')) {
+    target = target != null && typeof target === 'object' ? (target as Record<string, unknown>)[key] : undefined;
+  }
+  if (typeof target !== 'function') throw new Error(`no IPC function ${path}`);
+  return target as (...args: unknown[]) => Promise<unknown>;
+}
+
+async function runStep(raw: Step, vars: Record<string, unknown>): Promise<void> {
+  const step = resolveVars(raw, vars) as Step;
+  const settings = useSettings.getState();
+  if ('theme' in step) settings.setThemeMode(step.theme as ThemeMode);
+  else if ('lang' in step) settings.setUiLang(step.lang as UiLang);
+  else if ('settings' in step) useSettings.setState(step.settings);
+  else if ('layout' in step) buildLayout(step.layout, step.maximize);
+  else if ('passage' in step) {
+    const { group = 'A', ...p } = step.passage;
+    useLinks.getState().setPassage(group as LinkGroup, p);
+  } else if ('word' in step) {
+    const { group = 'A', ...w } = step.word;
+    useLinks.getState().setWord(group as LinkGroup, w);
+  } else if ('call' in step) {
+    const result = await ipcFunction(step.call)(...(step.args ?? []));
+    if (step.as) vars[step.as] = step.pick ? pickEntry(result, step.pick) : result;
+  } else if ('store' in step) {
+    const store = (await STORES[step.store]?.()) as { getState: () => Record<string, unknown>; setState: (s: Record<string, unknown>) => void } | undefined;
+    if (!store) throw new Error(`unknown store ${step.store}`);
+    if (step.state) store.setState(step.state);
+    if (step.fn) {
+      const fn = store.getState()[step.fn];
+      if (typeof fn !== 'function') throw new Error(`no ${step.fn} in store ${step.store}`);
+      await (fn as (...a: unknown[]) => unknown)(...(step.args ?? []));
+    }
+  } else if ('action' in step) runAction(step.action);
+  else if ('click' in step) find(step.click, step.text, step.nth).click();
+  else if ('input' in step) setValue(find(step.input, undefined, step.nth), step.value);
+  else if ('key' in step) find(step.on).dispatchEvent(new KeyboardEvent('keydown', { key: step.key, bubbles: true, cancelable: true }));
+  else if ('scroll' in step) find(step.scroll, step.text, step.nth).scrollIntoView({ block: step.block ?? 'start' });
+  else if ('scrollTop' in step) find(step.scrollTop).scrollTop = step.to;
+  else if ('wait' in step) await waitFor(step.wait, step.text, step.timeout);
+  else if ('sleep' in step) await sleep(step.sleep);
+  else if ('quick' in step) await shotsQuick(step.quick);
+  else if ('capture' in step) await capture(step.capture, step.window ?? 'main', step.crop);
+  else throw new Error(`unknown step ${stepKind(step)}`);
+  // Settle after every state change (captures settle before they snap).
+  if (!('capture' in step) && !('sleep' in step) && !('wait' in step)) await settle();
+}
+
+/** Blank or black images (a window WebKit did not paint) are retried after a forced repaint. */
+const MIN_SPREAD = 4;
+
+async function capture(name: string, label: string, crop?: string): Promise<void> {
+  if (label === 'main' && !(await settle())) void shotsLog(`${name}: page did not settle, capturing anyway`);
+  let rect: [number, number, number, number] | null = null;
+  if (crop) {
+    const r = find(crop).getBoundingClientRect();
+    rect = [r.left, r.top, r.width, r.height];
+  }
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const shot = await shotsCapture(label, name, rect, window.innerWidth);
+    if (shot.spread < 0 || shot.spread >= MIN_SPREAD) {
+      await shotsLog(`${name}: ${shot.width}×${shot.height}, spread ${shot.spread.toFixed(1)}`);
+      return;
+    }
+    await shotsLog(`${name}: blank (spread ${shot.spread.toFixed(1)}), repainting (attempt ${attempt})`);
+    document.body.style.transform = 'translateZ(0)';
+    await frame();
+    document.body.style.transform = '';
+    await sleep(800);
+  }
+  throw new Error(`${name}: still blank after 3 attempts`);
+}
+
+async function runShot(shot: Shot, vars: Record<string, unknown>): Promise<void> {
+  for (const step of shot.steps) await runStep(step, vars);
+}
+
+/** Starts the mode if Rust handed over a script; otherwise does nothing. */
+export async function startShots(): Promise<void> {
+  const raw = await shotsScript().catch(() => null);
+  if (raw == null) return;
+  document.documentElement.classList.add('shots');
+  // Other workspace windows only get the window buttons; the main window runs the script.
+  if (currentLabel() !== 'main') return;
+  const failures: string[] = [];
+  try {
+    const tracked = trackInvokes();
+    await shotsLog(tracked ? 'IPC calls tracked' : 'IPC calls tracked through fetch');
+    const script = parseScript(raw);
+    const only = (raw as { only?: string }).only;
+    // The workspace restores itself first (fresh profile: the study layout).
+    await shotsLog(`page ${document.visibilityState}, waiting for the workspace`);
+    for (let i = 0; i < 100 && !getDockApi()?.panels.length; i++) await sleep(100);
+    const settled = await settle();
+    await shotsLog(`workspace ${settled ? 'settled' : 'not settled'} (${getDockApi()?.panels.length ?? 0} panels)`);
+    const vars: Record<string, unknown> = {};
+    for (const step of script.setup ?? []) await runStep(step, vars);
+    const shots = selectShots(script.shots, only);
+    for (const shot of shots) {
+      await shotsLog(`→ ${shot.name}`);
+      try {
+        await runShot(shot, vars);
+      } catch (e) {
+        failures.push(shot.name);
+        await shotsLog(`✗ ${shot.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    await shotsLog(`done: ${shots.length - failures.length}/${shots.length} shots${failures.length ? `, failed: ${failures.join(', ')}` : ''}`);
+  } catch (e) {
+    failures.push('script');
+    await shotsLog(`✗ ${e instanceof Error ? e.message : String(e)}`);
+  }
+  await shotsQuit(failures.length ? 1 : 0);
+}

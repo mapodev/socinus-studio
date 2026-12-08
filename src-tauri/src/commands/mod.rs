@@ -211,6 +211,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
         audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
+        // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
+        crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
+        crate::shots::shots_quick, crate::shots::shots_capture,
     ]
 }
 

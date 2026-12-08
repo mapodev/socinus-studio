@@ -14,6 +14,7 @@ pub mod modules;
 pub mod user;
 pub mod pdf;
 pub mod sessions;
+pub mod shots;
 pub mod quick;
 pub mod windows;
 
@@ -61,7 +62,10 @@ pub fn run() {
             id if quick::tray::is_tray_id(id) => {}
             id => menu::forward(app, id),
         });
-    builder
+    // Screenshot mode (debug builds): never activate the app on launch (shared desktop).
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!shots::enabled());
+    let mut app = builder
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
         .setup(|app| {
@@ -126,19 +130,20 @@ pub fn run() {
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
         .build(tauri::generate_context!())
-        .expect("Sozzini Studio konnte nicht starten")
-        .run(|app, event| match event {
-            // macOS: closing the last window keeps the app running, like a browser.
-            tauri::RunEvent::ExitRequested { code, api, .. } => {
-                if !windows::on_exit_requested(app, code) {
-                    api.prevent_exit();
-                }
+        .expect("Sozzini Studio konnte nicht starten");
+    shots::prepare(&mut app);
+    app.run(|app, event| match event {
+        // macOS: closing the last window keeps the app running, like a browser.
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            if !windows::on_exit_requested(app, code) {
+                api.prevent_exit();
             }
-            tauri::RunEvent::Exit => windows::save_all(app),
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
-            _ => {}
-        });
+        }
+        tauri::RunEvent::Exit => windows::save_all(app),
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
+        _ => {}
+    });
 }
 
 #[cfg(test)]

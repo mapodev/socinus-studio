@@ -465,6 +465,10 @@ impl SessionChoice {
 pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         if !window.is_visible().unwrap_or(false) {
+            if crate::shots::enabled() {
+                crate::shots::present(&window);
+                return;
+            }
             let _ = window.show();
             let _ = window.set_focus();
         }

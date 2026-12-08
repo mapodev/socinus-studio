@@ -343,8 +343,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         Some(q) => q.settings(),
         None => return,
     };
-    apply_hotkey(app, &settings);
-    tray::apply(app, settings.tray_enabled);
+    // Screenshot mode: no system-wide hotkey and no menu-bar item on the shared desktop.
+    if !crate::shots::enabled() {
+        apply_hotkey(app, &settings);
+        tray::apply(app, settings.tray_enabled);
+    }
     // Development only: `SOZZINI_QUICK_DEMO=<query>` opens the popup with a query after start, so the
     // popup can be checked without pressing the global hotkey on a shared desktop.
     #[cfg(debug_assertions)]
@@ -583,8 +586,13 @@ pub fn show_popup_with<R: Runtime>(app: &AppHandle<R>, query: Option<String>) {
         let (x, y) = popup_origin(monitor, POPUP_SIZE);
         let _ = window.set_position(tauri::LogicalPosition::new(x, y));
     }
-    let _ = window.show();
-    let _ = window.set_focus();
+    if crate::shots::enabled() {
+        // Screenshot mode: on screen the quiet way, never focused (shared desktop).
+        crate::shots::present(&window);
+    } else {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
     let _ = app.emit_to(POPUP_LABEL, SHOWN_EVENT, query);
 }
 
