@@ -2,7 +2,7 @@
 
 [Deutsch](LICENSING.de.md)
 
-> **Status: draft pending release.** The repository stays private until the rights holder approves publication.
+> **Status: in force since 2026-12-08** (repository published with version 0.2.0).
 
 Sozzini Studio consists of three parts with different rights:
 

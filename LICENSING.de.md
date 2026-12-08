@@ -2,7 +2,7 @@
 
 [English](LICENSING.md)
 
-> **Stand: Entwurf zur Freigabe.** Das Repository bleibt privat, bis der Rechteinhaber die Veröffentlichung freigibt.
+> **Stand: gültig seit 8.12.2026** (Repository mit Version 0.2.0 veröffentlicht).
 
 Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
 
