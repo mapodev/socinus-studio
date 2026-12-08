@@ -22,7 +22,7 @@ This document turns two Logos training videos into a concrete feature list for S
 | D5 | Performance budgets: cold start ≤ 1.5 s to a readable chapter, chapter switch ≤ 50 ms, word study ≤ 300 ms (Apple M1, median of 5) | B03, exit criteria 0.2/0.3, enforced as tests from 0.7 |
 
 Status values in §1:
-- `in plan (§x)` — already in PLAN.md (`on develop` = already implemented on the `develop` branch as of 0.1.0).
+- `in plan (§x)` — already in PLAN.md (`on develop` = already implemented on the `develop` branch as of 0.2.0).
 - `new — add` — not in PLAN.md; should be added.
 - `n/a — reason` — cannot be built as Logos does it (usually: needs a licensed third-party library, generative AI, or data we do not have); the "Our equivalent" column proposes what to build from **our** data instead.
 
@@ -271,11 +271,11 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 
 Not scheduled because n/a without equivalent: L08, L10, L18, L42, L59, L71, L77, L78 (and L58 → covered by B26).
 
-Milestones are scopes with exit criteria, not version numbers (PLAN §1a): the first public preview is 0.1.0 and already covers large parts of 0.2–0.8.
+Milestones are scopes with exit criteria, not version numbers (PLAN §1a): the first public preview is 0.2.0 (0.1.0 stayed internal) and already covers large parts of 0.2–0.8.
 
 Rule: every milestone ships as a signed macOS build at minimum and is usable on its own. Protected text leaves Rust only through `guard` from the first milestone that exports anything. IDs refer to §1 (L) and §2 (B).
 
-Already on `develop` (0.1.0 line): workspace with panels, link groups, command palette, reader and lexicon (first version), plain-language morphology (B25), search with query builder, book chart and work facets (L11, L26), share cards (B33), guard (export rule, read/quantity brake). Sessions per window (shipped 0.x): every window hosts its own session (link groups A/B/C, layout, reader back/forward, name auto-titled from the first passage/search, renameable); ⇧⌘N / Ctrl+Shift+N opens a clean session on the start page, “Duplicate Session”, “Open passage/search/word in new session” from the verse, search-hit and lexicon context menus; optional “Link groups with” another session; closed windows archive their session (“Open Recent Session”, start page), all open sessions reopen on start (`sessions.json` next to `windows.json`). Deep links, the quick-lookup popup and the native menu act on the focused window and therefore on its session.
+Already on `develop` (0.2.0 line): workspace with panels, link groups, command palette, reader and lexicon (first version), plain-language morphology (B25), search with query builder, book chart and work facets (L11, L26), share cards (B33), guard (export rule, read/quantity brake). Sessions per window (shipped 0.x): every window hosts its own session (link groups A/B/C, layout, reader back/forward, name auto-titled from the first passage/search, renameable); ⇧⌘N / Ctrl+Shift+N opens a clean session on the start page, “Duplicate Session”, “Open passage/search/word in new session” from the verse, search-hit and lexicon context menus; optional “Link groups with” another session; closed windows archive their session (“Open Recent Session”, start page), all open sessions reopen on start (`sessions.json` next to `windows.json`). Deep links, the quick-lookup popup and the native menu act on the focused window and therefore on its session.
 
 Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio run folder>` packs the completed German and Polish lexicon (gloss and definition ≥ 99.6 % in the interface language, interlinear context glosses DE/PL); English stays only where the run left a passage untranslated (`<i>…</i>`), and the `EN` badge marks only fields without any German/Polish text. The Polish article G3588 shows no gloss (decision P-E1).
 

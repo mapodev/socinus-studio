@@ -1,6 +1,6 @@
 # Release checklist
 
-How a version of Socinus Studio is released, written for **v0.1.0**, the first public preview. There is no CI (PLAN §1): every step runs on the maintainer's machines, and nothing is published without Marcin's approval. Version semantics: PLAN §1a.
+How a version of Socinus Studio is released, written for **v0.2.0**, the first public preview. There is no CI (PLAN §1): every step runs on the maintainer's machines, and nothing is published without Marcin's approval. Version semantics: PLAN §1a.
 
 Placeholders used below:
 
@@ -10,17 +10,17 @@ Placeholders used below:
 | `$WEBSITE` | checkout of the website repository with the Bible reader data (`bibles.szdb`) |
 | `$SOURCE_TEXTS` | output folder of `scripts/source-texts/build.py` (Greek and Hebrew editions) |
 | `$SOCINUS_BIBLE` | socinus-bible checkout with `apps/mobile/src/dossiers` (`dossiers.szdb`) |
-| `$VERSION` | `0.1.0` |
+| `$VERSION` | `0.2.0` |
 
 ## 0. Decisions before the first release
 
-These are open for v0.1.0 and block the steps named in brackets.
+These are open for v0.2.0 and block the steps named in brackets.
 
 - [ ] **Repository visibility** [§7]: `mapodev/socinus-studio` is private. Release assets of a private repository cannot be downloaded by the public. Either make the repository public with this release (the "Go" of PLAN §8: then switch `LICENSING.md` from "draft" to final and set `license = "AGPL-3.0-or-later"` in `src-tauri/Cargo.toml`), or publish the installers somewhere else.
 - [ ] **Key material** [§2]: `--reuse` keeps the current key material; `scripts/release.mjs` refuses reused material, and PLAN §4.2 asks for fresh material per release. Decide: fresh material (drop `--reuse`, ~same command) or reuse for this preview.
 - [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs the Apple credentials) and an Authenticode certificate.
-- [ ] **Platforms** [§3]: proposal for 0.1.0: macOS universal, Windows x64, Linux x64 (AppImage + deb). ARM64 for Windows and Linux later.
-- [ ] **`main` branch** [§6]: `origin` has no `main` yet (checked 2026-12-07; the default branch is `develop`). Proposal: create it once at the root commit so that the release PR shows all of 0.1.0: `git push origin f18a081:refs/heads/main`.
+- [ ] **Platforms** [§3]: proposal for 0.2.0: macOS universal, Windows x64, Linux x64 (AppImage + deb). ARM64 for Windows and Linux later.
+- [ ] **`main` branch** [§6]: `origin` has no `main` yet (checked 2026-12-07; the default branch is `develop`). Proposal: create it once at the root commit so that the release PR shows all of 0.2.0: `git push origin f18a081:refs/heads/main`.
 
 ## 1. Freeze and check `develop`
 
@@ -48,7 +48,7 @@ These are open for v0.1.0 and block the steps named in brackets.
 | `src-tauri/Cargo.toml` | `[package] version` |
 | `src-tauri/Cargo.lock` | entry `name = "sozzini-studio"` (updated by the next cargo build) |
 
-For v0.1.0 all five already say `0.1.0`; nothing to bump. For later versions:
+For v0.2.0 all five say `0.2.0` (bumped from the unreleased internal 0.2.0 on 2026-12-08). For later versions:
 
 ```sh
 npm version $VERSION --no-git-tag-version          # package.json + package-lock.json
@@ -56,8 +56,8 @@ npm version $VERSION --no-git-tag-version          # package.json + package-lock
 grep -n '"version"' package.json src-tauri/tauri.conf.json; grep -n '^version' src-tauri/Cargo.toml
 ```
 
-- [ ] `CHANGELOG.md`: rename `## [0.1.0] – unreleased` to `## [0.1.0] – YYYY-MM-DD` (release day) and keep an empty `## [Unreleased]` above it. The app shows this file under Help › What's New.
-- [ ] Commit on `develop`: `chore(release): 0.1.0`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
+- [ ] `CHANGELOG.md`: rename `## [0.2.0] – unreleased` to `## [0.2.0] – YYYY-MM-DD` (release day) and keep an empty `## [Unreleased]` above it. The app shows this file under Help › What's New.
+- [ ] Commit on `develop`: `chore(release): 0.2.0`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
 
 ## 3. Content packages
 
@@ -114,7 +114,7 @@ npx tauri build --bundles nsis
 copy src-tauri\target\release\bundle\nsis\*.exe dist-release\Socinus-Studio-%VERSION%-Windows-Setup.exe
 ```
 
-Alternative from the Mac, tried for 0.1.0 (`docs/BUILD-INSTALLERS.md` has the results): `sh scripts/release/build-windows.sh gnu` cross-builds with mingw-w64 in Docker. The msvc route (`cargo-xwin`) fails at the vendored OpenSSL of SQLCipher: OpenSSL's `VC-WIN64A` configuration needs a Windows Perl and `nmake`.
+Alternative from the Mac, tried for the internal 0.2.0 builds (`docs/BUILD-INSTALLERS.md` has the results): `sh scripts/release/build-windows.sh gnu` cross-builds with mingw-w64 in Docker. The msvc route (`cargo-xwin`) fails at the vendored OpenSSL of SQLCipher: OpenSSL's `VC-WIN64A` configuration needs a Windows Perl and `nmake`.
 
 ## 5. Package check
 
@@ -134,7 +134,7 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
 - [ ] Installs; the first-start confirmation works as the README describes (Gatekeeper "Open Anyway", SmartScreen "Run anyway").
 - [ ] Opens at John 1 in the system language; reader, parallel with RNT 1630 and Nestle 1904, word study G26, passage guide John 1:1, search, a work, a dossier, the witness view.
 - [ ] A study PDF and a slide deck export; quick lookup (⌥Space / Ctrl+Alt+Space) copies a verse with citation.
-- [ ] Settings › About shows version `0.1.0` and the content build id from `content/manifest.json`.
+- [ ] Settings › About shows version `0.2.0` and the content build id from `content/manifest.json`.
 - [ ] Quit and restart: windows and passages come back.
 
 ## 7. Release PR and tag
@@ -143,7 +143,7 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
   ```sh
   git push origin develop
   gh pr create --repo mapodev/socinus-studio --base main --head develop \
-    --title "Release 0.1.0" --body-file <notes>      # body: the CHANGELOG section of 0.1.0
+    --title "Release 0.2.0" --body-file <notes>      # body: the CHANGELOG section of 0.2.0
   ```
 - [ ] **Marcin reviews and approves the PR** and merges it with a merge commit (not squash), so `main` keeps the history of `develop`.
 - [ ] The merged tree equals the built commit, then tag:

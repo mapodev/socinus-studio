@@ -6,7 +6,7 @@ Sozzini Studio (international: **Socinus Studio**) ist ein kostenloses Programm 
 
 Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort stärker, wo es für dieses Gebiet zählt: Beim ersten Start ist alles installiert, jedes Ergebnis lässt sich öffnen. Die Bibliothek der übersetzten sozinianischen Werke (217 Werke in acht Sprachen) und das Rakower Neue Testament von 1630 gehören zum Programm.
 
-> **Stand: Vorabfassung (0.x).** 0.1.0 ist die erste öffentliche Vorabfassung. Sie taugt für echtes Studium, hat aber noch Ecken und Kanten. Bitte Notizen sichern (Datei › Datensicherung erstellen …) und Fehler im [Issue-Tracker](https://github.com/mapodev/socinus-studio/issues) melden.
+> **Stand: Vorabfassung (0.x).** 0.2.0 ist die erste öffentliche Vorabfassung. Sie taugt für echtes Studium, hat aber noch Ecken und Kanten. Bitte Notizen sichern (Datei › Datensicherung erstellen …) und Fehler im [Issue-Tracker](https://github.com/mapodev/socinus-studio/issues) melden.
 
 ![Bibel-Leser mit Parallelansicht und Kontextleiste](docs/screenshots/reader-parallel-de-light.png)
 

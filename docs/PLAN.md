@@ -1,6 +1,6 @@
 # Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.1.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
+**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.2.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.
@@ -11,18 +11,18 @@
 
 | Frage | Entscheidung | Begründung |
 |---|---|---|
-| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (SemVer, Vorabfassungen **0.x** ab 0.1.0, §1a), eigene Bundle-ID `de.mapodev.socinusstudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
+| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (SemVer, Vorabfassungen **0.x**, erste öffentliche 0.2.0, §1a), eigene Bundle-ID `de.mapodev.socinusstudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
 | Plattform | Desktop: macOS (Universal), Windows (x64/ARM64), Linux (x64/arm64) | Logos-Alternative = Arbeitsplatz am großen Bildschirm |
 | Technik | **Tauri 2** (Rust-Kern) + **React 19 + Vite + TypeScript** (Oberfläche) | Schlüssel und Datenbankzugriff in kompiliertem Rust; kleine Hülle (~15 MB); Linux dabei |
 | Oberfläche | Neu für den Desktop gebaut, nicht der Expo-Web-Build der App | Mobil-Layouts passen nicht zu Panels/Docking; reine Logik (Token-Format, Stellenparser, Kanon-IDs) wird übernommen |
 | Inhalte | Aus der Socinus-Pipeline (`pipeline/out` eines Socinus-Checkouts) **eingelesen und neu verschlüsselt** mit Studio-eigenem Material | Inhalte bleiben eine Quelle der Wahrheit; Schlüssel unabhängig von der Mobil-App |
 | Datenbank | SQLite/SQLCipher 4 über `rusqlite` (gebündelt, vendored OpenSSL), FTS5 | gleiches Dateiformat wie die App (ADR 0010 der App) |
-| Versionsverwaltung | `develop` Arbeitszweig, Release-PR `develop` → `main` mit Freigabe durch Marcin, Tags `vX.Y.Z` ab `v0.1.0`; **keine GitHub-CI**; Ablauf `docs/RELEASE.md` | bestehende Vorgaben |
+| Versionsverwaltung | `develop` Arbeitszweig, Release-PR `develop` → `main` mit Freigabe durch Marcin, Tags `vX.Y.Z` ab `v0.2.0`; **keine GitHub-CI**; Ablauf `docs/RELEASE.md` | bestehende Vorgaben |
 
 ### 1a. Versionen und Meilensteine (geklärt 2026-12-07, FEATURES §7)
 
-- **Versionsnummer** = SemVer der veröffentlichten Fassung: `0.MINOR.0` je Vorabfassung, `0.MINOR.PATCH` für reine Fehlerbehebungen. Erste öffentliche Vorabfassung: **0.1.0**.
-- **Umfang und Reihenfolge** bis 1.0.0 legen die **Meilensteine 0.2–0.9 in [`FEATURES.md`](FEATURES.md) §4** mit ihren Abnahmekriterien fest, zusammen mit den Leitentscheidungen D1–D6 (FEATURES §0.1). Ein Meilenstein ist ein Umfang, keine Versionsnummer: Eine Vorabfassung darf Teile mehrerer Meilensteine enthalten (0.1.0 enthält schon große Teile von 0.2–0.8); ihre Release-Notizen nennen die erfüllten Abnahmekriterien.
+- **Versionsnummer** = SemVer der veröffentlichten Fassung: `0.MINOR.0` je Vorabfassung, `0.MINOR.PATCH` für reine Fehlerbehebungen. Erste öffentliche Vorabfassung: **0.2.0** (Entscheidung Marcin 2026-12-08; 0.1.0 blieb ein interner, nie veröffentlichter Stand, weil der Umfang schon weit über den ersten Meilenstein hinausgeht).
+- **Umfang und Reihenfolge** bis 1.0.0 legen die **Meilensteine 0.2–0.9 in [`FEATURES.md`](FEATURES.md) §4** mit ihren Abnahmekriterien fest, zusammen mit den Leitentscheidungen D1–D6 (FEATURES §0.1). Ein Meilenstein ist ein Umfang, keine Versionsnummer: Eine Vorabfassung darf Teile mehrerer Meilensteine enthalten (0.2.0 enthält schon große Teile von 0.2–0.8); ihre Release-Notizen nennen die erfüllten Abnahmekriterien.
 - **1.0.0** erscheint, wenn alle Abnahmekriterien bis 0.9 auf dem Release-Build grün sind (Funktionsstopp ab 0.9, FEATURES §4 „1.0“).
 - Die Prioritätsspalte in §5 bedeutet: **1.0.0** = gehört in einen der Meilensteine 0.2–0.9, **1.1** / **1.2+** = nach 1.0 (FEATURES §4 „Post-1.0“). Wo FEATURES einen Punkt anders einordnet oder vorgezogen hat (z. B. Bedeutungssuche 0.3, mehrere Fenster, Modulimport, Socinus-Bible-Sicherung 0.6, Streitstellen-Dossiers D6), gilt FEATURES.
 

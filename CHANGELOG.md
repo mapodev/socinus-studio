@@ -4,7 +4,7 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
-## [0.1.0] – unreleased
+## [0.2.0] – unreleased
 
 First public preview for macOS, Windows and Linux. Everything below is new in this version; it is grouped by area.
 
