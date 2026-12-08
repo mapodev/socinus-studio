@@ -71,11 +71,24 @@ Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
 
 Die Installationsdateien stehen auf der **[GitHub-Release-Seite](https://github.com/mapodev/socinus-studio/releases)**, zusammen mit `SHA256SUMS` zum Prüfen. Platzbedarf mit allen Inhalten: etwa 1 GB.
 
-- **macOS** (Apple Silicon und Intel): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Vorabfassungen sind nicht von Apple beglaubigt, daher blockiert macOS den ersten Start:
+Aktuelle Fassung **0.2.0** (Vorabfassung), direkte Downloads:
+
+| System | Download |
+|---|---|
+| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.2.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-aarch64.dmg) |
+| macOS mit Intel-Prozessor | [`Socinus-Studio-0.2.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-x86_64.dmg) |
+| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.2.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Windows-x64-setup.exe) |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-amd64.deb) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-arm64.deb) |
+| Linux ARM64 (AppImage) | [`Socinus-Studio-0.2.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-aarch64.AppImage) |
+
+Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M…“ oder „Prozessor: … Intel …“).
+
+- **macOS** (Apple Silicon und Intel, je eigene Datei): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Vorabfassungen sind nicht von Apple beglaubigt, daher blockiert macOS den ersten Start:
   - **ab macOS 15:** Programm einmal öffnen, Meldung mit **Fertig** schließen, dann **Systemeinstellungen › Datenschutz & Sicherheit**, unter **Sicherheit** auf **Trotzdem öffnen** klicken und mit dem Passwort bestätigen;
   - **bis macOS 14:** im Ordner Programme Rechtsklick auf **Socinus Studio › Öffnen**, dann erneut **Öffnen**.
-- **Windows 10/11:** `…-Windows-Setup.exe` starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
-- **Linux:** AppImage ausführbar machen (`chmod +x …AppImage`) und starten (bei Bedarf `libfuse2` installieren) oder das Debian-Paket mit `sudo apt install ./….deb` installieren. Voraussetzung glibc 2.35 (z. B. Ubuntu 22.04, Debian 12).
+- **Windows 10/11:** `…-Windows-x64-setup.exe` starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
+- **Linux:** AppImage (vorerst nur ARM64) ausführbar machen (`chmod +x …AppImage`) und starten (bei Bedarf `libfuse2` installieren) oder das Debian-Paket mit `sudo apt install ./….deb` installieren. Voraussetzung glibc 2.35 (z. B. Ubuntu 22.04, Debian 12).
 
 ## Datenschutz
 

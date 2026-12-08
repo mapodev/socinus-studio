@@ -166,11 +166,18 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-| System | File | Notes |
+Current version: **0.2.0** (preview). Direct downloads:
+
+| System | Download | Notes |
 |---|---|---|
-| macOS (Apple silicon and Intel) | `Socinus-Studio-<version>-macOS.dmg` | Universal app |
-| Windows 10/11 (64-bit) | `Socinus-Studio-<version>-Windows-Setup.exe` | Installer |
-| Linux (x86-64) | `Socinus-Studio-<version>-Linux-amd64.AppImage` or `.deb` | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.2.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.2.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.2.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.2.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+
+Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
 The app with all content needs about 1 GB of disk space.
 
@@ -181,11 +188,11 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
 ```
 
-On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-Setup.exe` in PowerShell, then compare with the line in `SHA256SUMS`.
+On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-x64-setup.exe` in PowerShell, then compare with the line in `SHA256SUMS`.
 
 ### macOS
 
-1. Open the `.dmg` and drag **Socinus Studio** into **Applications**.
+1. Download the `.dmg` that matches your Mac (Apple silicon `aarch64` or Intel `x86_64`), open it and drag **Socinus Studio** into **Applications**.
 2. Preview builds are not notarised by Apple, so macOS blocks the first start ("Socinus Studio" Not Opened / cannot be checked for malicious software). Allow it once:
    - **macOS 15 Sequoia and newer:** open the app once and close the message with **Done**. Open **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to Socinus Studio and confirm with your password.
    - **macOS 14 and older:** in Applications, right-click (or Control-click) **Socinus Studio**, choose **Open**, then **Open** again.
@@ -193,21 +200,22 @@ On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-Setup.exe` in Power
 
 ### Windows
 
-1. Run `Socinus-Studio-<version>-Windows-Setup.exe`.
+1. Run `Socinus-Studio-<version>-Windows-x64-setup.exe`.
 2. Preview installers are not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. The installer needs Microsoft Edge WebView2. Windows 11 has it; on Windows 10 the installer downloads it if it is missing (this needs an internet connection once).
 
 ### Linux
 
-- **AppImage:** make it executable and start it:
+- **AppImage (ARM64 only for now):** make it executable and start it:
   ```sh
-  chmod +x Socinus-Studio-<version>-Linux-amd64.AppImage
-  ./Socinus-Studio-<version>-Linux-amd64.AppImage
+  chmod +x Socinus-Studio-<version>-Linux-aarch64.AppImage
+  ./Socinus-Studio-<version>-Linux-aarch64.AppImage
   ```
   If it does not start, install FUSE 2 (`sudo apt install libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
 - **Debian/Ubuntu package:**
   ```sh
-  sudo apt install ./Socinus-Studio-<version>-Linux-amd64.deb
+  sudo apt install ./Socinus-Studio-<version>-Linux-amd64.deb     # x86-64
+  sudo apt install ./Socinus-Studio-<version>-Linux-arm64.deb     # ARM64
   ```
 
 ### Where your data lives
