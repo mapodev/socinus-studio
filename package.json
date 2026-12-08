@@ -1,7 +1,7 @@
 {
-  "name": "sozzini-studio",
+  "name": "socinus-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,10 +9,18 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "tauri": "tauri",
-    "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --bin studio-pack --"
+    "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --features tools --bin studio-pack --",
+    "budget": "node scripts/budget.mjs",
+    "shots": "node scripts/shots.mjs",
+    "menu:json": "UPDATE_MENU_JSON=1 vitest run src/app/menu/model.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "~2.9.0",
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
     "dockview-react": "8.10.0",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
@@ -21,9 +29,12 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^4.1.12"

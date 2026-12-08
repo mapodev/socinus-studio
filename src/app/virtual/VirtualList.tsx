@@ -1,0 +1,56 @@
+/** Virtualised list with a fixed row height; reports when the end is near (for loading more pages). */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { fixedWindow } from './windowing';
+
+interface Props {
+  count: number;
+  rowHeight: number;
+  render: (index: number) => ReactNode;
+  onNearEnd?: () => void;
+  /** Changing it scrolls back to the top (new query). */
+  resetKey?: unknown;
+  /** Class of the scroll container (default `vlist`, styled by the owning panel). */
+  className?: string;
+}
+
+const OVERSCAN = 6;
+
+export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey, className = 'vlist' }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(400);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setHeight(el.clientHeight);
+    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    box.current?.scrollTo({ top: 0 });
+    setTop(0);
+  }, [resetKey]);
+
+  const { first, last } = fixedWindow(count, rowHeight, top, height, OVERSCAN);
+  const nearEnd = count > 0 && last >= count - 3;
+  useEffect(() => {
+    if (nearEnd) onNearEnd?.();
+  }, [nearEnd, count, onNearEnd]);
+
+  const rows: ReactNode[] = [];
+  for (let i = first; i < last; i++) {
+    rows.push(
+      <div key={i} className="vrow" style={{ position: 'absolute', top: i * rowHeight, height: rowHeight, left: 0, right: 0 }}>
+        {render(i)}
+      </div>,
+    );
+  }
+  return (
+    <div ref={box} className={className} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+      <div style={{ height: count * rowHeight, position: 'relative' }}>{rows}</div>
+    </div>
+  );
+}

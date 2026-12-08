@@ -1,0 +1,5 @@
+/* Settings → quick lookup (FEATURES N44). */
+.qk-hotkey { min-width: 120px; }
+.qk-hotkey kbd { font-family: var(--font-small); font-size: 12px; font-weight: 600; }
+.qk-hotkey.on { color: var(--c-accent); }
+.qk-problem { margin: -4px 0 10px; }

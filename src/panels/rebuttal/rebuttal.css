@@ -1,0 +1,35 @@
+/* Rebuttal builder. Builds on dossier.css; colors via --c-* only. */
+.rb-input {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 96px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text); font: inherit; font-size: 14px; line-height: 1.5;
+}
+.rb-input:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
+.rb-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 12px; }
+.rb-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 999px;
+  background: var(--c-sheet); box-shadow: 0 0 0 1px var(--c-separator); font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference);
+}
+.rb-chip button { display: inline-flex; border: none; background: transparent; padding: 3px; border-radius: 50%; cursor: pointer; color: var(--c-text-secondary); }
+.rb-chip button:hover { background: var(--c-surface); color: var(--c-danger); }
+.rb-export { margin-top: 4px; align-items: center; }
+
+.rb-entry { padding: 18px 0 8px; border-top: 1px solid var(--c-separator); }
+.rb-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.rb-entry-head .ds-ref { font-size: 15px; }
+.rb-dossier {
+  border: none; background: transparent; padding: 0; cursor: pointer; text-align: left;
+  font-family: var(--font-display); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--c-text);
+}
+.rb-dossier:hover { color: var(--c-accent); }
+.rb-question { margin: 4px 0 10px; color: var(--c-text-secondary); line-height: 1.5; }
+.rb-readings { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; margin-bottom: 12px; }
+@container (max-width: 620px) { .rb-readings { grid-template-columns: 1fr; } }
+.rb-block { margin: 6px 0 12px; }
+.rb-h { margin: 0 0 6px; font-family: var(--font-small); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-text-secondary); }
+.rb-terms { margin: 0; padding-left: 18px; line-height: 1.55; font-size: 13.5px; }
+.rb-term { font-weight: 600; }
+.rb-renderings { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.rb-renderings > div { display: grid; grid-template-columns: 74px 1fr; gap: 10px; line-height: 1.55; }
+.rb-renderings dt { font-family: var(--font-small); font-size: 11.5px; font-weight: 600; color: var(--c-text-secondary); padding-top: 2px; }
+.rb-renderings dd { margin: 0; }
+.rb-renderings mark { background: var(--c-mark-yellow); color: var(--c-on-highlight); border-radius: 2px; padding: 0 1px; }

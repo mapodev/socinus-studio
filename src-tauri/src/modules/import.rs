@@ -1,0 +1,489 @@
+//! Import in two steps, so the user sees what a file contains before it is installed:
+//!
+//! 1. [`stage`] detects the format by content, unpacks archives safely, converts every module it
+//!    finds into `modules/staged-<token>-<n>.part` and returns a preview with real counts.
+//! 2. [`commit`] moves one staged file into place and registers it; [`discard`] removes the rest.
+//!
+//! Limits: source files up to 2 GiB, archives up to 5 000 members and 4 GiB unpacked (no member
+//! may expand more than 1:400), at most 20 modules per source. Archive paths are taken only via
+//! `enclosed_name` (no absolute paths, no `..`), symlinks are not created.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use super::canon::RefEdition;
+use super::readers::{Input, Source};
+use super::sniff::{detect, Detected};
+use super::writer::Writer;
+use super::{now_ms, ModuleError, ModuleInfo, ModuleKind, ModuleStats, ModuleStore, Result, CODE_PREFIX, MAX_MODULES};
+
+pub const MAX_SOURCE: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_MEMBERS: usize = 5_000;
+const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_RATIO: u64 = 400;
+const MAX_ITEMS: usize = 20;
+
+/// Progress of a running import (sent to the UI as event `modules://progress`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub token: String,
+    /// `unpacking`, `reading`, `indexing`, `done`
+    pub phase: String,
+    /// 1-based item and item count.
+    pub item: usize,
+    pub items: usize,
+    pub name: String,
+    pub percent: u64,
+}
+
+pub type ProgressFn = Arc<dyn Fn(Progress) + Send + Sync>;
+
+/// Preview of one module found in a source.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Staged {
+    pub index: usize,
+    pub code: String,
+    pub kind: ModuleKind,
+    pub format: String,
+    pub title: String,
+    pub short: String,
+    pub lang: String,
+    pub license: String,
+    pub description: String,
+    pub author: String,
+    pub source_name: String,
+    pub size: i64,
+    pub stats: ModuleStats,
+    /// Set when the same source is already installed (`module` = the installed one).
+    pub duplicate_of: Option<i64>,
+    /// Error code if this item could not be converted (`[module:<code>] detail`).
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageResult {
+    pub token: String,
+    pub items: Vec<Staged>,
+}
+
+struct StagedFile {
+    preview: Staged,
+    path: Option<PathBuf>,
+    sha: String,
+}
+
+/// Staged imports waiting for commit or discard (token → files).
+#[derive(Default)]
+pub struct Pending {
+    map: Mutex<HashMap<String, Vec<StagedFile>>>,
+}
+
+fn sha_file(path: &Path) -> Result<String> {
+    let mut f = File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex::encode(h.finalize()))
+}
+
+fn sha_str(s: &str) -> String {
+    hex::encode(Sha256::digest(s.as_bytes()))
+}
+
+fn token() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 8];
+    rand::thread_rng().fill_bytes(&mut b);
+    hex::encode(b)
+}
+
+/// Unpacks a ZIP archive into `dest` with the limits above. Returns the extracted files.
+pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
+    let mut a = zip::ZipArchive::new(File::open(zip_path)?).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
+    if a.len() > MAX_ARCHIVE_MEMBERS {
+        return Err(ModuleError::new("unsafe-archive", "archive with too many files"));
+    }
+    std::fs::create_dir_all(dest)?;
+    let mut total = 0u64;
+    let mut out = Vec::new();
+    for i in 0..a.len() {
+        let mut f = a.by_index(i).map_err(|_| ModuleError::new("corrupt", "archive member damaged"))?;
+        if f.is_dir() {
+            continue;
+        }
+        if f.is_symlink() {
+            return Err(ModuleError::new("unsafe-archive", "archive contains links"));
+        }
+        if f.encrypted() {
+            return Err(ModuleError::new("encrypted", "the archive is password-protected"));
+        }
+        let Some(rel) = f.enclosed_name() else {
+            return Err(ModuleError::new("unsafe-archive", "archive path outside the archive"));
+        };
+        // macOS resource forks and hidden files are no modules.
+        if rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with("__MACOSX") || c.as_os_str().to_string_lossy().starts_with("._")) {
+            continue;
+        }
+        let declared = f.size();
+        let compressed = f.compressed_size().max(1);
+        if declared / compressed > MAX_RATIO && declared > 1024 * 1024 {
+            return Err(ModuleError::new("unsafe-archive", "archive member expands implausibly (zip bomb?)"));
+        }
+        total += declared;
+        if total > MAX_UNPACKED {
+            return Err(ModuleError::new("too-large", "archive contents too large"));
+        }
+        let target = dest.join(&rel);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut w = File::create(&target)?;
+        // Never trust the declared size: copy at most declared + 1 bytes.
+        let copied = std::io::copy(&mut f.by_ref().take(declared + 1), &mut w)?;
+        if copied > declared {
+            return Err(ModuleError::new("unsafe-archive", "archive member larger than declared"));
+        }
+        w.flush()?;
+        out.push(target);
+    }
+    Ok(out)
+}
+
+/// Is this ZIP an EPUB (mimetype entry or package container)?
+fn zip_is_epub(path: &Path) -> bool {
+    let Ok(f) = File::open(path) else { return false };
+    let Ok(mut a) = zip::ZipArchive::new(f) else { return false };
+    if let Ok(mut m) = a.by_name("mimetype") {
+        let mut s = String::new();
+        if m.by_ref().take(64).read_to_string(&mut s).is_ok() && s.trim() == "application/epub+zip" {
+            return true;
+        }
+    }
+    let container = a.by_name("META-INF/container.xml").is_ok();
+    container
+}
+
+/// Finds module sources in a list of files (unpacked archive or folder).
+fn sources_in(root: &Path, files: &[PathBuf]) -> Result<Vec<(Source, String)>> {
+    let mut out = Vec::new();
+    // SWORD: mods.d/*.conf next to modules/…
+    let confs: Vec<&PathBuf> = files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("conf")) && p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "mods.d"))
+        .collect();
+    if !confs.is_empty() {
+        for conf in confs {
+            let sword_root = conf.parent().and_then(Path::parent).unwrap_or(root).to_path_buf();
+            // An unreadable conf still becomes an item: its error shows in the preview.
+            let kind = if super::readers::sword::is_commentary(conf).unwrap_or(false) { ModuleKind::Commentary } else { ModuleKind::Bible };
+            let name = conf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            out.push((Source { input: Input::Sword { root: sword_root, conf: conf.clone() }, detected: Detected::Sword(kind), name: name.clone() }, format!("sword:{name}")));
+        }
+        return Ok(out);
+    }
+    let mut usfm = Vec::new();
+    let mut sorted: Vec<&PathBuf> = files.iter().collect();
+    sorted.sort();
+    for p in sorted {
+        let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        if name.starts_with('.') {
+            continue;
+        }
+        let d = match detect(p) {
+            Ok(d) => d,
+            Err(_) => continue,
+        };
+        match d {
+            Detected::Usfm => usfm.push(p.clone()),
+            Detected::Zip => {
+                if zip_is_epub(p) {
+                    out.push((Source { input: Input::File(p.clone()), detected: Detected::Epub, name: name.clone() }, name));
+                }
+            }
+            Detected::Text | Detected::Markdown => {
+                // Inside archives, loose text files (readme, licence) are no books.
+                let lower = name.to_ascii_lowercase();
+                if !(lower.contains("readme") || lower.contains("license") || lower.contains("licence") || lower.contains("copying")) {
+                    out.push((Source { input: Input::File(p.clone()), detected: d, name: name.clone() }, name));
+                }
+            }
+            Detected::Unsupported(_) => {}
+            other => out.push((Source { input: Input::File(p.clone()), detected: other, name: name.clone() }, name)),
+        }
+    }
+    if !usfm.is_empty() {
+        let name = root.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "USFM".into());
+        out.insert(0, (Source { input: Input::UsfmSet(usfm), detected: Detected::Usfm, name: name.clone() }, format!("usfm:{name}")));
+    }
+    Ok(out)
+}
+
+fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+    if depth > 6 || out.len() > MAX_ARCHIVE_MEMBERS {
+        return Ok(());
+    }
+    for e in std::fs::read_dir(dir)?.flatten() {
+        let ft = e.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            list_dir(&e.path(), depth + 1, out)?;
+        } else if ft.is_file() {
+            out.push(e.path());
+        }
+    }
+    Ok(())
+}
+
+/// Detects and converts everything in `path` (file, archive or folder).
+pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn) -> Result<StageResult> {
+    let meta = std::fs::metadata(path).map_err(|_| ModuleError::new("not-found", "the file cannot be opened"))?;
+    let tok = token();
+    let display = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let report = |phase: &str, item: usize, items: usize, name: &str, percent: u64| {
+        progress(Progress { token: tok.clone(), phase: phase.into(), item, items, name: name.into(), percent });
+    };
+    let work = store.dir.join(format!("work-{tok}.part"));
+    let result = (|| -> Result<Vec<StagedFile>> {
+        let sources: Vec<(Source, String, String)> = if meta.is_dir() {
+            let mut files = Vec::new();
+            list_dir(path, 0, &mut files)?;
+            let base = sha_str(&path.display().to_string());
+            sources_in(path, &files)?.into_iter().map(|(s, key)| (s, key.clone(), sha_str(&format!("{base}:{key}")))).collect()
+        } else {
+            if meta.len() > MAX_SOURCE {
+                return Err(ModuleError::new("too-large", "the file is larger than 2 GiB"));
+            }
+            if meta.len() == 0 {
+                return Err(ModuleError::new("empty", "the file is empty"));
+            }
+            report("reading", 1, 1, &display, 0);
+            let file_sha = sha_file(path)?;
+            match detect(path)? {
+                Detected::Zip if zip_is_epub(path) => {
+                    vec![(Source { input: Input::File(path.to_path_buf()), detected: Detected::Epub, name: display.clone() }, display.clone(), file_sha)]
+                }
+                Detected::Zip => {
+                    report("unpacking", 1, 1, &display, 0);
+                    let files = unpack(path, &work)?;
+                    sources_in(&work, &files)?
+                        .into_iter()
+                        .map(|(s, key)| {
+                            let sha = sha_str(&format!("{file_sha}:{key}"));
+                            (s, key, sha)
+                        })
+                        .collect()
+                }
+                Detected::Unsupported(what) => return Err(ModuleError::new("unsupported", what)),
+                d => vec![(Source { input: Input::File(path.to_path_buf()), detected: d, name: display.clone() }, display.clone(), file_sha)],
+            }
+        };
+        if sources.is_empty() {
+            return Err(ModuleError::new("unknown-format", "no module found"));
+        }
+        if sources.len() > MAX_ITEMS {
+            return Err(ModuleError::new("several-modules", format!("{} modules in one source (at most {MAX_ITEMS})", sources.len())));
+        }
+        if store.count() + sources.len() > MAX_MODULES {
+            return Err(ModuleError::new("limit", format!("at most {MAX_MODULES} modules")));
+        }
+        let items = sources.len();
+        let mut staged = Vec::new();
+        let mut used_codes: Vec<String> = Vec::new();
+        for (i, (source, _key, sha)) in sources.into_iter().enumerate() {
+            report("reading", i + 1, items, &source.name, 0);
+            staged.push(stage_one(store, &tok, i, &source, &sha, refs, &mut used_codes, &progress, items));
+        }
+        Ok(staged)
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    let staged = result?;
+    report("done", staged.len(), staged.len(), &display, 100);
+    let previews: Vec<Staged> = staged.iter().map(|s| s.preview.clone()).collect();
+    pending.map.lock().insert(tok.clone(), staged);
+    Ok(StageResult { token: tok, items: previews })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_one(
+    store: &ModuleStore,
+    tok: &str,
+    index: usize,
+    source: &Source,
+    sha: &str,
+    refs: &[RefEdition],
+    used_codes: &mut Vec<String>,
+    progress: &ProgressFn,
+    items: usize,
+) -> StagedFile {
+    let mut code = format!("{CODE_PREFIX}{}", sha[..10].to_ascii_uppercase());
+    let mut salt = 0;
+    while store.by_code(&code).is_some_and(|m| store.by_sha(sha, m.kind).is_none()) || used_codes.contains(&code) {
+        salt += 1;
+        code = format!("{CODE_PREFIX}{}", sha_str(&format!("{sha}:{salt}"))[..10].to_ascii_uppercase());
+    }
+    used_codes.push(code.clone());
+    let mut preview = Staged {
+        index,
+        code: code.clone(),
+        kind: ModuleKind::Book,
+        format: source.format().to_string(),
+        title: super::readers::file_stem(&source.name),
+        short: String::new(),
+        lang: String::new(),
+        license: String::new(),
+        description: String::new(),
+        author: String::new(),
+        source_name: source.name.clone(),
+        size: 0,
+        stats: ModuleStats::default(),
+        duplicate_of: None,
+        error: None,
+    };
+    let fail = |mut p: Staged, e: ModuleError| {
+        p.error = Some(e.to_string());
+        StagedFile { preview: p, path: None, sha: sha.to_string() }
+    };
+    let meta = match source.probe() {
+        Ok(m) => m,
+        Err(e) => return fail(preview, e),
+    };
+    let kind = meta.kind.unwrap_or(ModuleKind::Book);
+    let format = meta.format.clone();
+    preview.kind = kind;
+    preview.format = format.clone();
+    preview.title = meta.title.clone();
+    preview.short = meta.short.clone();
+    preview.lang = meta.lang.clone();
+    preview.license = meta.license.clone();
+    preview.description = meta.description.clone();
+    preview.author = meta.author.clone();
+    if let Some(existing) = store.by_sha(sha, kind) {
+        preview.duplicate_of = Some(existing.id);
+        preview.code = existing.code.clone();
+        return fail(preview, ModuleError::new("duplicate", format!("already installed as “{}”", existing.title)));
+    }
+    let path = store.dir.join(format!("staged-{tok}-{index}.part"));
+    let run = || -> Result<ModuleStats> {
+        let p = progress.clone();
+        let (tk, name) = (tok.to_string(), source.name.clone());
+        let mut meta = meta.clone();
+        meta.format = format.clone();
+        let mut w = Writer::create(
+            &path,
+            kind,
+            &code,
+            &meta,
+            Box::new(move |done, total| {
+                let percent = if total == 0 { 0 } else { done * 100 / total };
+                p(Progress { token: tk.clone(), phase: if percent >= 88 { "indexing" } else { "reading" }.into(), item: index + 1, items, name: name.clone(), percent });
+            }),
+        )?;
+        source.read(&meta, &mut w)?;
+        let (_, stats) = w.finish(refs, meta.lxx_hint)?;
+        Ok(stats)
+    };
+    match run() {
+        Ok(stats) => {
+            preview.size = std::fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(0);
+            preview.stats = stats;
+            StagedFile { preview, path: Some(path), sha: sha.to_string() }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            fail(preview, e)
+        }
+    }
+}
+
+/// Installs a staged module; `title`/`short` override the detected labels.
+pub fn commit(store: &ModuleStore, pending: &Pending, tok: &str, index: usize, title: Option<&str>, short: Option<&str>) -> Result<ModuleInfo> {
+    let item = {
+        let mut map = pending.map.lock();
+        let list = map.get_mut(tok).ok_or_else(|| ModuleError::new("not-found", "import expired; please choose the file again"))?;
+        let pos = list.iter().position(|s| s.preview.index == index).ok_or_else(|| ModuleError::new("not-found", "import item not found"))?;
+        let item = list.remove(pos);
+        if list.is_empty() {
+            map.remove(tok);
+        }
+        item
+    };
+    let Some(path) = item.path else {
+        return Err(ModuleError::new("corrupt", item.preview.error.unwrap_or_else(|| "nothing to install".into())));
+    };
+    if store.count() >= MAX_MODULES {
+        let _ = std::fs::remove_file(&path);
+        return Err(ModuleError::new("limit", format!("at most {MAX_MODULES} modules")));
+    }
+    let _w = store.write_lock.lock();
+    let p = item.preview;
+    let file = format!("{}.db", p.code.to_ascii_lowercase());
+    let target = store.dir.join(&file);
+    if target.exists() {
+        let _ = std::fs::remove_file(&path);
+        return Err(ModuleError::new("duplicate", "a module with this code is already installed"));
+    }
+    std::fs::rename(&path, &target)?;
+    let mut info = ModuleInfo {
+        id: 0,
+        code: p.code.clone(),
+        kind: p.kind,
+        format: p.format,
+        title: p.title,
+        short: p.short,
+        lang: p.lang,
+        license: p.license,
+        description: p.description,
+        author: p.author,
+        enabled: true,
+        source_name: p.source_name,
+        size: p.size,
+        imported_at: now_ms(),
+        stats: p.stats,
+    };
+    drop(_w);
+    let id = match store.register(&info, &file, &item.sha) {
+        Ok(id) => id,
+        Err(e) => {
+            let _ = std::fs::remove_file(&target);
+            return Err(e);
+        }
+    };
+    info.id = id;
+    let t = title.map(str::trim).filter(|t| !t.is_empty());
+    let s = short.map(str::trim).filter(|s| !s.is_empty());
+    if t.is_some() || s.is_some() {
+        let title = t.map(str::to_string).unwrap_or(info.title.clone());
+        let short = s.map(str::to_string).unwrap_or(info.short.clone());
+        return store.rename(id, &title, &short);
+    }
+    store.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+}
+
+/// Removes the staged files of an import (all items still waiting).
+pub fn discard(pending: &Pending, tok: &str) {
+    if let Some(list) = pending.map.lock().remove(tok) {
+        for s in list {
+            if let Some(p) = s.path {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}

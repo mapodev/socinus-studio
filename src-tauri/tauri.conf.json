@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Sozzini Studio",
-  "version": "1.0.0",
-  "identifier": "de.mapodev.sozzinistudio",
+  "productName": "Socinus Studio",
+  "version": "0.2.0",
+  "identifier": "de.mapodev.socinusstudio",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -12,16 +12,29 @@
   "app": {
     "windows": [
       {
-        "title": "Sozzini Studio",
+        "label": "main",
+        "visible": false,
+        "title": "Socinus Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 26 }
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: asset:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["socinusstudio"]
+      }
     }
   },
   "bundle": {
@@ -38,6 +51,24 @@
       "../content/": "content/"
     },
     "category": "Education",
-    "shortDescription": "Bibel- und Werkstudium"
+    "fileAssociations": [
+      {
+        "ext": ["sstudy"],
+        "name": "Socinus Study Pack",
+        "description": "Socinus Studio study pack",
+        "role": "Editor",
+        "mimeType": "application/x-socinus-study",
+        "exportedType": {
+          "identifier": "de.mapodev.socinusstudio.sstudy",
+          "conformsTo": ["public.json"]
+        }
+      }
+    ],
+    "shortDescription": "Bible and Socinian works study",
+    "macOS": {
+      "files": {
+        "Resources/Assets.car": "icons/Assets.car"
+      }
+    }
   }
 }

@@ -1,0 +1,1356 @@
+{
+  "setup": [
+    {
+      "lang": "en"
+    },
+    {
+      "theme": "light"
+    },
+    {
+      "settings": {
+        "hintsDismissed": true,
+        "fontSize": 18,
+        "zoom": 1
+      }
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        },
+        "yellow",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001014,
+          "canonTo": 43001014
+        },
+        "green",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001018,
+          "canonTo": 43001018
+        },
+        "blue",
+        "underline"
+      ]
+    },
+    {
+      "call": "userApi.addNote",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        },
+        "\"Logos\": God's word and plan, spoken at creation. Compare Prov 8:22-30 and the margin of the Racovian NT.",
+        [
+          "prologue"
+        ]
+      ]
+    },
+    {
+      "call": "userApi.addNote",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001014,
+          "canonTo": 43001014
+        },
+        "The word \"became flesh\": the promise kept in a human being (1 Tim 2:5).",
+        [
+          "prologue"
+        ]
+      ]
+    },
+    {
+      "call": "userApi.createCollection",
+      "args": [
+        "Christological texts",
+        "Passages for the Sunday study group"
+      ],
+      "as": "list"
+    },
+    {
+      "call": "userApi.addCollectionItem",
+      "args": [
+        "$list.id",
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        },
+        ""
+      ]
+    },
+    {
+      "call": "userApi.addCollectionItem",
+      "args": [
+        "$list.id",
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43010030,
+          "canonTo": 43010030
+        },
+        ""
+      ]
+    },
+    {
+      "call": "userApi.addCollectionItem",
+      "args": [
+        "$list.id",
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 50002006,
+          "canonTo": 50002011
+        },
+        ""
+      ]
+    },
+    {
+      "call": "userApi.addCollectionItem",
+      "args": [
+        "$list.id",
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 51001015,
+          "canonTo": 51001015
+        },
+        ""
+      ]
+    },
+    {
+      "call": "userApi.addCollectionItem",
+      "args": [
+        "$list.id",
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 56002013,
+          "canonTo": 56002013
+        },
+        ""
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": "KJV",
+          "canonFrom": 45008001,
+          "canonTo": 45008001
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": "KJV",
+          "canonFrom": 54002005,
+          "canonTo": 54002005
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": "LUT1912",
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        }
+      ]
+    },
+    {
+      "call": "userApi.createDocument",
+      "args": [
+        "The Word became flesh",
+        {
+          "type": "sermon",
+          "passage": {
+            "canonFrom": 43001001,
+            "canonTo": 43001018
+          },
+          "version": "KJV",
+          "lang": "en",
+          "items": [
+            {
+              "id": "s1",
+              "kind": "point",
+              "level": 0,
+              "text": "In the beginning was the Word",
+              "refs": [
+                {
+                  "canonFrom": 43001001,
+                  "canonTo": 43001002
+                }
+              ]
+            },
+            {
+              "id": "s2",
+              "kind": "passage",
+              "level": 1,
+              "text": "Wisdom beside God at creation",
+              "refs": [
+                {
+                  "canonFrom": 20008022,
+                  "canonTo": 20008030
+                }
+              ]
+            },
+            {
+              "id": "s3",
+              "kind": "point",
+              "level": 0,
+              "text": "The Word became flesh",
+              "refs": [
+                {
+                  "canonFrom": 43001014,
+                  "canonTo": 43001014
+                }
+              ]
+            },
+            {
+              "id": "s4",
+              "kind": "illustration",
+              "level": 1,
+              "text": "A promise written down, then kept in person",
+              "refs": []
+            },
+            {
+              "id": "s5",
+              "kind": "point",
+              "level": 0,
+              "text": "The Son makes the Father known",
+              "refs": [
+                {
+                  "canonFrom": 43001018,
+                  "canonTo": 43001018
+                }
+              ]
+            },
+            {
+              "id": "s6",
+              "kind": "note",
+              "level": 1,
+              "text": "Compare 1 John 1:1-3: what we have seen and heard",
+              "refs": [
+                {
+                  "canonFrom": 62001001,
+                  "canonTo": 62001003
+                }
+              ]
+            }
+          ]
+        },
+        [
+          "sermon"
+        ],
+        "sermon",
+        null
+      ],
+      "as": "sermon"
+    },
+    {
+      "call": "windowsApi.list",
+      "pick": {
+        "label": "main"
+      },
+      "as": "mainWindow"
+    },
+    {
+      "call": "sessionsApi.rename",
+      "args": [
+        "$mainWindow.session",
+        "Study of John 1"
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "name": "reader-parallel-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912",
+                "mode": "parallel",
+                "parallel": [
+                  "LUT1912",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "reader-parallel-light.png"
+        }
+      ]
+    },
+    {
+      "name": "reader-parallel-cream.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "cream"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912",
+                "mode": "parallel",
+                "parallel": [
+                  "LUT1912",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "reader-parallel-cream.png"
+        }
+      ]
+    },
+    {
+      "name": "reader-parallel-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912",
+                "mode": "parallel",
+                "parallel": [
+                  "LUT1912",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "reader-parallel-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "home-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "home"
+            }
+          ]
+        },
+        {
+          "input": ".home-box-wrap input",
+          "value": "John 1:1"
+        },
+        {
+          "capture": "home-light.png"
+        }
+      ]
+    },
+    {
+      "name": "wordstudy-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "26"
+              }
+            }
+          ]
+        },
+        {
+          "capture": "wordstudy-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "wordstudy-charts-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "3056"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure"
+        },
+        {
+          "click": ".ws-legend-btn",
+          "nth": 1
+        },
+        {
+          "scroll": ".ws-section-head",
+          "text": "Meanings",
+          "block": "start"
+        },
+        {
+          "capture": "wordstudy-charts-light.png"
+        }
+      ]
+    },
+    {
+      "name": "guide-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 760
+            },
+            {
+              "kind": "guide"
+            }
+          ]
+        },
+        {
+          "capture": "guide-light.png"
+        }
+      ]
+    },
+    {
+      "name": "search-meaning-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "meaning",
+                "query": "God raised him from the dead",
+                "version": "KJV"
+              },
+              "width": 760
+            },
+            {
+              "kind": "answer",
+              "params": {
+                "question": "Is the Son equal to the Father?"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2000
+        },
+        {
+          "capture": "search-meaning-light.png"
+        }
+      ]
+    },
+    {
+      "name": "dossier-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "dossier"
+            }
+          ]
+        },
+        {
+          "wait": ".ds-list button"
+        },
+        {
+          "input": ".ds-filter",
+          "value": "John 1:1"
+        },
+        {
+          "click": ".ds-list button",
+          "text": "John 1:1"
+        },
+        {
+          "wait": ".ds-link"
+        },
+        {
+          "capture": "dossier-light.png"
+        }
+      ]
+    },
+    {
+      "name": "drill-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "drill"
+            }
+          ]
+        },
+        {
+          "wait": ".drill .ds-actions .ds-btn.primary"
+        },
+        {
+          "click": ".drill .ds-actions .ds-btn.primary"
+        },
+        {
+          "wait": ".dr-reveal button"
+        },
+        {
+          "click": ".dr-reveal button"
+        },
+        {
+          "capture": "drill-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "rebuttal-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "rebuttal",
+              "params": {
+                "text": "John 1:1; John 10:30; 1 John 5:7; Titus 2:13"
+              }
+            }
+          ]
+        },
+        {
+          "click": ".rebuttal .ds-toolbar .ds-btn.primary"
+        },
+        {
+          "wait": ".rb-entry"
+        },
+        {
+          "capture": "rebuttal-light.png"
+        }
+      ]
+    },
+    {
+      "name": "witnesses-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 54,
+            "chapter": 3,
+            "verse": 16
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "witnesses"
+            }
+          ]
+        },
+        {
+          "wait": ".tc-variant"
+        },
+        {
+          "scroll": ".tc-variant",
+          "block": "center"
+        },
+        {
+          "capture": "witnesses-light.png"
+        }
+      ]
+    },
+    {
+      "name": "constructions-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "constructions",
+              "params": {
+                "preset": "sharp"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".tc-hit-greek"
+        },
+        {
+          "scroll": ".tc-ref",
+          "text": "Titus 2:13",
+          "nth": 1,
+          "block": "center"
+        },
+        {
+          "capture": "constructions-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "study-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 59,
+            "chapter": 1,
+            "verse": 19,
+            "verseTo": 27
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "study"
+            }
+          ]
+        },
+        {
+          "wait": ".study-new input"
+        },
+        {
+          "input": ".study-new input",
+          "value": "James 1:19-27"
+        },
+        {
+          "click": ".study-new button[type=submit]"
+        },
+        {
+          "wait": ".study-editor"
+        },
+        {
+          "capture": "study-light.png"
+        }
+      ]
+    },
+    {
+      "name": "sermon-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "capture": "sermon-light.png"
+        }
+      ]
+    },
+    {
+      "name": "slides-presenter-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "layout": [
+            {
+              "kind": "slides"
+            }
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setTheme",
+          "args": [
+            "socinus"
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            true
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "goTo",
+          "args": [
+            2
+          ]
+        },
+        {
+          "wait": ".slides-presenter"
+        },
+        {
+          "capture": "slides-presenter-dark.png"
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pdf-readers-edition-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "pdf",
+              "params": {
+                "template": "readerEdition",
+                "passages": "John 1",
+                "nav": 1
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "pdf-readers-edition-light.png"
+        }
+      ]
+    },
+    {
+      "name": "share-card.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "share",
+              "params": {
+                "share": {
+                  "kind": "bible",
+                  "version": "KJV",
+                  "book": 43,
+                  "chapter": 3,
+                  "verses": [
+                    16
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".share-img"
+        },
+        {
+          "click": ".share-swatches .swatch",
+          "text": "Paper"
+        },
+        {
+          "click": ".share-formats .fmt",
+          "text": "Square"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "share-card.png",
+          "crop": ".share-img"
+        }
+      ]
+    },
+    {
+      "name": "work-reader-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "call": "api.listWorks",
+          "pick": {
+            "title": "Saviour",
+            "lang": "en"
+          },
+          "as": "servatore"
+        },
+        {
+          "layout": [
+            {
+              "kind": "work",
+              "params": {
+                "workId": "$servatore.id",
+                "nav": 1
+              }
+            }
+          ]
+        },
+        {
+          "capture": "work-reader-light.png"
+        }
+      ]
+    },
+    {
+      "name": "persons-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "persons",
+              "params": {
+                "personId": "sozzini"
+              }
+            }
+          ]
+        },
+        {
+          "capture": "persons-light.png"
+        }
+      ]
+    },
+    {
+      "name": "settings-ai-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            },
+            {
+              "kind": "lexicon"
+            }
+          ]
+        },
+        {
+          "store": "ui",
+          "fn": "openSettings",
+          "args": [
+            "ai"
+          ]
+        },
+        {
+          "wait": ".set-dialog"
+        },
+        {
+          "capture": "settings-ai-light.png"
+        },
+        {
+          "store": "ui",
+          "fn": "closeSettings"
+        }
+      ]
+    },
+    {
+      "name": "reader-black.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "black"
+        },
+        {
+          "settings": {
+            "versePerLine": true
+          }
+        },
+        {
+          "passage": {
+            "book": 45,
+            "chapter": 8,
+            "verse": 28
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "capture": "reader-black.png"
+        },
+        {
+          "settings": {
+            "versePerLine": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "refaudit-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "refaudit"
+            }
+          ]
+        },
+        {
+          "click": ".ra-toolbar .ra-btn",
+          "nth": 1
+        },
+        {
+          "wait": ".ra-paste textarea"
+        },
+        {
+          "input": ".ra-paste textarea",
+          "value": "Hanc sententiam confirmat Ioan. 1. v. 1. et Psal. 110. v. 1. Vide etiam Rom. 9. v. 5, Hebr. 1. v. 8, et 1 Ioan. 5. v. 20. Item Matth. 28. v. 19 et Ioan. 10. v. 30. Cf. Coloss. 1. v. 15, Ioan. 17. v. 3, Act. 2. v. 36. Male citatur Ioan. 1. v. 54 et Psal. 151. v. 2."
+        },
+        {
+          "click": ".ra-paste .ra-primary"
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "refaudit-light.png"
+        }
+      ]
+    },
+    {
+      "name": "home-de-light.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "home"
+            }
+          ]
+        },
+        {
+          "input": ".home-box-wrap input",
+          "value": "Joh 1,1"
+        },
+        {
+          "capture": "home-de-light.png"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reader-parallel-de-light.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912",
+                "mode": "parallel",
+                "parallel": [
+                  "LUT1912",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "reader-parallel-de-light.png"
+        },
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quick-lookup.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "quick": "Rom 8:28-30"
+        },
+        {
+          "sleep": 3000
+        },
+        {
+          "capture": "_quick.png",
+          "window": "quick"
+        }
+      ]
+    },
+    {
+      "name": "sessions-two-windows.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 760
+            },
+            {
+              "kind": "guide"
+            }
+          ]
+        },
+        {
+          "call": "windowsApi.list",
+          "pick": {
+            "label": "main"
+          },
+          "as": "mainWindow"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "John 1 · Prologue"
+          ]
+        },
+        {
+          "call": "windowsApi.open",
+          "args": [
+            [
+              {
+                "id": "shot-ws",
+                "component": "wordstudy",
+                "title": "Word study",
+                "params": {
+                  "group": null,
+                  "testament": "NT",
+                  "strong": "3056"
+                }
+              }
+            ],
+            false,
+            {
+              "name": "Logos · word study",
+              "renamed": true
+            }
+          ],
+          "as": "second"
+        },
+        {
+          "sleep": 7000
+        },
+        {
+          "capture": "_session-1.png"
+        },
+        {
+          "capture": "_session-2.png",
+          "window": "$second"
+        }
+      ]
+    }
+  ],
+  "compose": [
+    {
+      "name": "quick-lookup.png",
+      "from": [
+        "_quick.png"
+      ],
+      "scale": 100
+    },
+    {
+      "name": "sessions-two-windows.png",
+      "from": [
+        "_session-1.png",
+        "_session-2.png"
+      ]
+    }
+  ]
+}

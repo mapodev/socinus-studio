@@ -1,3 +1,5 @@
-# Namen und Zeichen
+# Names and marks
 
-„Sozzini Studio“, „Socinus Bible“, die zugehörigen Logos, App-Symbole und Teilen-Karten-Wortmarken sind dem Rechteinhaber (mapodev) vorbehalten. Die AGPL erlaubt das Verändern und Weitergeben des Codes, aber **nicht** die Nutzung dieser Namen und Zeichen für veränderte Fassungen. Wer eine eigene Fassung weitergibt, muss sie umbenennen und eigene Symbole verwenden.
+[Deutsch](TRADEMARKS.de.md)
+
+“Sozzini Studio”, “Socinus Bible”, their logos, app icons and share-card wordmarks are reserved to the rights holder (mapodev). The AGPL allows you to modify and redistribute the code, but **not** to use these names and marks for modified versions. If you distribute your own version, rename it and use your own icons.

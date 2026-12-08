@@ -25,6 +25,18 @@ select, input {
   padding: 4px 8px;
 }
 select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+/* Every other keyboard target gets the same ring (0.8). `:where` keeps the specificity at zero, so
+   components with their own focus style (background, stroke) still win; the accent holds ≥ 3:1 on
+   every ground of every palette (src/theme/contrast.test.ts). */
+:where(a[href], textarea, summary, [tabindex]:not([tabindex='-1']), [contenteditable='true'], [role='option'][tabindex], [role='treeitem'][tabindex], [role='tab'][tabindex], [role='menuitem'][tabindex]):focus-visible {
+  outline: 2px solid var(--c-accent); outline-offset: 1px;
+}
+/* Scroll areas that take focus (reader, work text, lists) show the ring inside their edge. */
+.rd-scroll:focus-visible, .work-scroll:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+/* Screen-reader-only text (announcements, hidden labels). */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
 .muted { color: var(--c-text-secondary); }
 .error { color: var(--c-danger); }
 
@@ -38,8 +50,15 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   padding: 0 14px;
   background: var(--c-background);
   border-bottom: 1px solid var(--c-separator);
+  cursor: default;
 }
-.brand { display: flex; align-items: center; gap: 10px; }
+/* Edge-to-edge window: the bar is the title bar. macOS keeps room for the traffic lights
+   (trafficLightPosition in tauri.conf.json), except in fullscreen where they are hidden. */
+.topbar.platform-macos { padding-left: 96px; }
+.topbar.platform-macos.is-fullscreen { padding-left: 14px; }
+.topbar.platform-windows, .topbar.platform-linux { padding-right: 0; grid-template-columns: minmax(0, 1fr) minmax(180px, 340px) max-content; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; border: none; background: transparent; padding: 4px 6px; margin-left: -6px; border-radius: 7px; cursor: pointer; justify-self: start; }
+.brand:hover { background: var(--c-surface); }
 .brand-band { width: 6px; height: 22px; background: var(--c-reference); border-radius: 1px; }
 .brand-name { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
 .search-trigger {
@@ -47,23 +66,59 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   background: var(--c-surface); border: none; border-radius: var(--radius);
   color: var(--c-text-secondary); cursor: text;
 }
-.search-trigger span { flex: 1; text-align: left; }
+.search-trigger { min-width: 0; }
+.search-trigger span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-trigger kbd { white-space: nowrap; }
 .search-trigger kbd { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
 .topbar-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+/* Narrow window or 200 % zoom (0.8): the one box shrinks instead of covering the brand, whose
+   name gives way (the button keeps its accessible name). */
+@media (max-width: 900px) {
+  .topbar, .topbar.platform-windows, .topbar.platform-linux { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  .brand-name { display: none; }
+}
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
   border: none; border-radius: 6px; background: transparent; cursor: pointer; color: var(--c-text-secondary);
 }
 .icon-btn:hover { background: var(--c-surface); color: var(--c-text); }
+/* Theme switch (light / dark / black): compact segmented control in the top bar. */
+.theme-switch { display: inline-flex; padding: 2px; gap: 1px; border-radius: 8px; background: var(--c-surface); }
+.theme-switch button {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px;
+  border: none; border-radius: 6px; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary);
+}
+.theme-switch button:hover { color: var(--c-text); }
+.theme-switch button[aria-checked='true'] { background: var(--c-background); color: var(--c-text); box-shadow: 0 0 0 1px var(--c-separator); }
+.theme-switch button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+/* Cross-fade of colours while the theme changes (class set for a moment by applyTheme). */
+html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, fill 220ms ease, stroke 220ms ease, box-shadow 220ms ease !important;
+}
+@media (prefers-reduced-motion: reduce) { html.theme-fade, html.theme-fade * { transition: none !important; } }
+/* Window controls (Windows, Linux): full bar height, flush with the right edge. */
+.window-controls { display: flex; align-self: stretch; margin-left: 6px; }
+.topbar-actions:has(.window-controls) { align-self: stretch; }
+.window-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 100%;
+  border: none; border-radius: 0; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary);
+  transition: background-color 80ms ease-out, color 80ms ease-out;
+}
+.window-btn:hover { background: var(--c-surface); color: var(--c-text); }
+.window-btn:active { background: color-mix(in srgb, var(--c-text) 10%, var(--c-surface)); }
+.window-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -3px; }
+.window-btn-close:hover { background: var(--c-danger); color: var(--c-on-accent); }
+.window-btn-close:active { background: color-mix(in srgb, var(--c-danger) 82%, var(--c-text)); color: var(--c-on-accent); }
 
 .workspace { flex: 1; min-height: 0; }
 .sozzini-dock {
   --dv-group-view-background-color: var(--c-background);
-  --dv-tabs-and-actions-container-background-color: var(--c-grouped-background);
+  /* Tab strips continue the top bar: same surface, hairline below, active tab by color and underline. */
+  --dv-tabs-and-actions-container-background-color: var(--c-background);
   --dv-activegroup-visiblepanel-tab-background-color: var(--c-background);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--c-grouped-background);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--c-background);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--c-background);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--c-grouped-background);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--c-background);
   --dv-activegroup-visiblepanel-tab-color: var(--c-text);
   --dv-activegroup-hiddenpanel-tab-color: var(--c-text-secondary);
   --dv-inactivegroup-visiblepanel-tab-color: var(--c-text-secondary);
@@ -81,6 +136,17 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   font-family: var(--font-small);
 }
 .sozzini-dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--c-accent); }
+/* Tab context menu (move to another window, close): a calm popover in the palette. */
+/* dockview mounts the popover outside the dock element, so no `.sozzini-dock` prefix here. */
+.dv-context-menu {
+  background: var(--c-background); color: var(--c-text);
+  border: 1px solid var(--c-separator); border-radius: 8px; padding: 5px; min-width: 220px; font-family: var(--font-small);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+.dv-context-menu .dv-context-menu-item { height: 28px; padding: 0 10px; border-radius: 5px; font-size: 13px; }
+.dv-context-menu .dv-context-menu-item:hover { background: var(--c-surface); }
+.dv-context-menu .dv-context-menu-separator { background: var(--c-separator); margin: 4px 2px; }
+.sozzini-dock .dv-tabs-and-actions-container { box-shadow: inset 0 -1px 0 var(--c-separator); }
 
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }
 .panel-header {
@@ -120,20 +186,73 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .strong-no { font-family: var(--font-small); font-weight: 600; color: var(--c-strong); }
 .gloss { color: var(--c-text); font-weight: 600; }
 .definition { line-height: 1.6; user-select: text; }
-
-.home-body { padding: 48px; max-width: 900px; }
-.home-title { font-family: var(--font-display); font-size: 40px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 24px; }
-.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.preset {
-  padding: 18px; text-align: left; border-radius: var(--radius); border: 1px solid var(--c-separator);
-  background: var(--c-sheet); cursor: pointer; font-weight: 600;
+/* Language mark of a word-information field that fell back to another language (LangBadge). */
+.lang-badge {
+  display: inline-block; margin-left: 0.4em; padding: 0 0.32em; border: 1px solid var(--c-separator);
+  border-radius: 3px; font-family: var(--font-small); font-size: 0.62em; font-weight: 600; font-style: normal;
+  line-height: 1.45; letter-spacing: 0.04em; vertical-align: 0.18em; color: var(--c-text-secondary); opacity: 0.8;
+  cursor: help;
 }
-.preset:hover { border-color: var(--c-accent); }
 
-.palette-backdrop { position: fixed; inset: 0; background: color-mix(in srgb, var(--c-shadow) 25%, transparent); display: flex; justify-content: center; padding-top: 12vh; z-index: 1000; }
-.palette { width: min(640px, 92vw); max-height: 60vh; display: flex; flex-direction: column; background: var(--c-sheet); border-radius: 12px; box-shadow: 0 20px 60px color-mix(in srgb, var(--c-shadow) 35%, transparent); overflow: hidden; }
-.palette input { border: none; border-bottom: 1px solid var(--c-separator); border-radius: 0; padding: 16px 18px; font-size: 17px; background: transparent; outline: none; }
-.palette ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
-.palette li { display: flex; justify-content: space-between; padding: 9px 12px; border-radius: 8px; cursor: pointer; }
-.palette li.active { background: var(--c-accent-surface); }
-.palette .hint { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; }
+/* One box (⌘K). */
+.palette-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; justify-content: center; padding-top: 13vh;
+  background: color-mix(in srgb, var(--c-shadow) 22%, transparent); animation: palette-in 100ms ease-out;
+}
+@keyframes palette-in { from { opacity: 0; } to { opacity: 1; } }
+.palette {
+  width: min(660px, 92vw); max-height: 64vh; display: flex; flex-direction: column; align-self: flex-start;
+  background: var(--c-sheet); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--c-shadow) 32%, transparent), 0 0 0 1px color-mix(in srgb, var(--c-separator) 80%, transparent);
+}
+.palette > input {
+  border: none; border-bottom: 1px solid var(--c-separator); border-radius: 0; padding: 18px 20px; font-size: 18px;
+  background: transparent; outline: none;
+}
+.palette > input:focus-visible { outline: none; }
+.palette ul, .home-results { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+.palette-row-wrap { list-style: none; }
+.palette-section {
+  padding: 10px 12px 4px; font-family: var(--font-small); font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.palette-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.palette-row.active { background: var(--c-accent-surface); }
+.palette-row.active .palette-label { color: var(--c-accent); }
+.palette-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-row .hint, .palette .hint { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; white-space: nowrap; }
+.palette-empty { padding: 12px; list-style: none; }
+.palette-foot {
+  display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); background: var(--c-grouped-background);
+}
+.palette-foot kbd { margin-right: 3px; padding: 1px 5px; }
+.palette-foot-tip { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* First-steps strip. */
+.hint-strip {
+  display: flex; align-items: center; gap: 22px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; padding: 6px 14px;
+  background: var(--c-accent-surface); border-bottom: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 12.5px; color: var(--c-text);
+}
+.hint-strip-title { font-weight: 600; color: var(--c-accent); }
+.recovery-strip { white-space: normal; }
+.recovery-strip .hint-strip-title { color: var(--c-danger); flex: none; }
+.recovery-text { min-width: 0; }
+.hint-strip > .hint-step { min-width: 0; }
+.hint-step > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.hint-step { display: inline-flex; align-items: center; gap: 7px; border: none; background: transparent; padding: 2px 0; font: inherit; color: inherit; }
+button.hint-step { cursor: pointer; }
+button.hint-step:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.hint-num {
+  width: 17px; height: 17px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--c-accent); color: var(--c-on-accent); font-size: 10.5px; font-weight: 600;
+}
+.hint-strip kbd { background: var(--c-sheet); }
+.hint-chips { display: inline-flex; gap: 2px; }
+.hint-chips .link-chip { width: 17px; height: 17px; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+.hint-strip-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.hint-done {
+  border: none; background: var(--c-sheet); color: var(--c-accent); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  font: inherit; font-weight: 600;
+}

@@ -1,6 +1,6 @@
-# Sozzini Studio — Gesamtplan
+# Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 1, 2026-12-07 · **Produktversion:** 1.0.0 · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/sozzini-studio`)
+**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.2.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.
@@ -11,13 +11,20 @@
 
 | Frage | Entscheidung | Begründung |
 |---|---|---|
-| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (beginnt bei **1.0.0**), eigene Bundle-ID `de.mapodev.sozzinistudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
+| Eigenständigkeit | Eigenes Repo, eigene Versionsnummer (SemVer, Vorabfassungen **0.x**, erste öffentliche 0.2.0, §1a), eigene Bundle-ID `de.mapodev.socinusstudio`, eigener Schlüssel, eigener Release-Takt | Wunsch Marcin 2026-12-07; keine Kopplung an Socinus-Bible-Versionen |
 | Plattform | Desktop: macOS (Universal), Windows (x64/ARM64), Linux (x64/arm64) | Logos-Alternative = Arbeitsplatz am großen Bildschirm |
 | Technik | **Tauri 2** (Rust-Kern) + **React 19 + Vite + TypeScript** (Oberfläche) | Schlüssel und Datenbankzugriff in kompiliertem Rust; kleine Hülle (~15 MB); Linux dabei |
 | Oberfläche | Neu für den Desktop gebaut, nicht der Expo-Web-Build der App | Mobil-Layouts passen nicht zu Panels/Docking; reine Logik (Token-Format, Stellenparser, Kanon-IDs) wird übernommen |
 | Inhalte | Aus der Socinus-Pipeline (`pipeline/out` eines Socinus-Checkouts) **eingelesen und neu verschlüsselt** mit Studio-eigenem Material | Inhalte bleiben eine Quelle der Wahrheit; Schlüssel unabhängig von der Mobil-App |
 | Datenbank | SQLite/SQLCipher 4 über `rusqlite` (gebündelt, vendored OpenSSL), FTS5 | gleiches Dateiformat wie die App (ADR 0010 der App) |
-| Versionsverwaltung | Git Flow wie Socinus: `develop` Arbeitszweig, `release/*` → `main`, Tags `v1.0.0`; **keine GitHub-CI** | bestehende Vorgaben |
+| Versionsverwaltung | `develop` Arbeitszweig, Release-PR `develop` → `main` mit Freigabe durch Marcin, Tags `vX.Y.Z` ab `v0.2.0`; **keine GitHub-CI**; Ablauf `docs/RELEASE.md` | bestehende Vorgaben |
+
+### 1a. Versionen und Meilensteine (geklärt 2026-12-07, FEATURES §7)
+
+- **Versionsnummer** = SemVer der veröffentlichten Fassung: `0.MINOR.0` je Vorabfassung, `0.MINOR.PATCH` für reine Fehlerbehebungen. Erste öffentliche Vorabfassung: **0.2.0** (Entscheidung Marcin 2026-12-08; 0.1.0 blieb ein interner, nie veröffentlichter Stand, weil der Umfang schon weit über den ersten Meilenstein hinausgeht).
+- **Umfang und Reihenfolge** bis 1.0.0 legen die **Meilensteine 0.2–0.9 in [`FEATURES.md`](FEATURES.md) §4** mit ihren Abnahmekriterien fest, zusammen mit den Leitentscheidungen D1–D6 (FEATURES §0.1). Ein Meilenstein ist ein Umfang, keine Versionsnummer: Eine Vorabfassung darf Teile mehrerer Meilensteine enthalten (0.2.0 enthält schon große Teile von 0.2–0.8); ihre Release-Notizen nennen die erfüllten Abnahmekriterien.
+- **1.0.0** erscheint, wenn alle Abnahmekriterien bis 0.9 auf dem Release-Build grün sind (Funktionsstopp ab 0.9, FEATURES §4 „1.0“).
+- Die Prioritätsspalte in §5 bedeutet: **1.0.0** = gehört in einen der Meilensteine 0.2–0.9, **1.1** / **1.2+** = nach 1.0 (FEATURES §4 „Post-1.0“). Wo FEATURES einen Punkt anders einordnet oder vorgezogen hat (z. B. Bedeutungssuche 0.3, mehrere Fenster, Modulimport, Socinus-Bible-Sicherung 0.6, Streitstellen-Dossiers D6), gilt FEATURES.
 
 ---
 
@@ -66,6 +73,7 @@ sozzini-studio/
 | `library.szdb` | `library.db` | 217 Werke in 8 Sprachen (DE 56, EN 56, PL 28, ES/FR/IT/NL je 19, JA 1), RNT 1630 mit Anmerkungen, Glossare, Fußnoten, Bibelstellen-Index (`ref`) |
 | `lxx.szdb` | `lxx_grc.db` + `lxx_en.db` | Septuaginta griechisch + Brenton |
 | `semantic.szdb` | `semantic.db` | Bedeutungssuche (Model2Vec, int8) |
+| `bibles.szdb` | **optional**, `studio-pack --website <checkout>` aus den bereinigten Kapitel-JSON des Bibel-Lesers der Websites | 21 weitere gemeinfreie Ausgaben in 12 Sprachen (Katalog, Quellen und Gemeinfreiheit je Ausgabe: `src-tauri/src/content/editions.rs`), Buchnamen je Sprache, Überschriften/Anmerkungen der Vorlagen, Versabbildung auf den Kanon, FTS5 je Ausgabe |
 | `studio.szdb` | **neu**, vom Paketbauer erzeugt | FTS5 über alle Werkabsätze und Fußnoten, Wortstudien-Aggregate je Strong (Vorkommen je Buch, Übersetzungen je Ausgabe), Stellen→Werk-Index, Konkordanz-Hilfstabellen |
 
 Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werden verschlüsselt, weil Zuordnungen, deutsche Glossen und Indizes eigene Arbeit sind.
@@ -80,7 +88,7 @@ Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werde
 ### 4.3 Schutzschichten
 
 1. **Kein SQL aus der Oberfläche** — nur benannte Befehle (§3).
-2. **Ausgaberegel in Rust** (wie `exportPolicy.ts` der App): Teilen/Kopieren mehrerer Verse bzw. Zitate aus *einem* Kapitel/Abschnitt erlaubt; für RNT und Werke Zeichen-/Versgrenze je Aktion und **Mengenbremse** je Zeitfenster. Freie Bibeltexte (Luther 1912, KJV, BSB, ELB, PLBG) ohne Grenze.
+2. **Ausgaberegel in Rust** (Regel v2, `docs/adr/0001-export-rule-v2.md`): je Aktion Verse bzw. Zitate aus bis zu **40** Kapiteln/Abschnitten; je RNT-Kapitel ≤ 12 Verse/1.500 Zeichen, je Werkabschnitt ≤ 1.200 Zeichen, insgesamt ≤ 30.000 geschützte Zeichen und ≤ 25 % eines Werks bzw. RNT-Buchs; jede Stelle mit eigener Quellenangabe. **Mengenbremse** 300 Einheiten (à 600 Zeichen) je Stunde, 1.000 je Tag. Freie Bibeltexte (Luther 1912, KJV, BSB, ELB, PLBG) ohne Grenze.
 3. **Kein freies Markieren** geschützter Werktexte über das System; Kopieren geht über die eigene Auswahl. `copy`-Ereignis, Kontextmenü und Systemdruck (⌘P) abgefangen.
 4. **Release-Build:** Entwicklerwerkzeuge der WebView aus, strenge CSP (kein `eval`, keine fremden Skripte), Netz nur zu einer Freigabeliste (Updates, Livestream, Hörbuch-Shop).
 5. **Integrität:** Hash der Inhaltsdateien im Binary; Start bricht bei veränderten Paketen ab. Code-Signatur (Developer ID / Authenticode / GPG).
@@ -93,7 +101,7 @@ Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werde
 
 ## 5. Funktionsumfang
 
-Legende: **P** = Gleichstand mit Socinus Bible · **S** = neu in Studio · Priorität **1.0.0** / **1.1** / **1.2+**
+Legende: **P** = Gleichstand mit Socinus Bible · **S** = neu in Studio · Priorität **1.0.0** / **1.1** / **1.2+** (Bedeutung und Vorrang von FEATURES §4: §1a)
 
 ### 5.1 Arbeitsbereich (Logos-Prinzip)
 | Funktion | Art | Prio |
@@ -173,7 +181,7 @@ Für jede Stelle oder jeden Abschnitt auf einer Seite:
 | Markierfarben (5) und Unterstreichen an Versen und Werkabsätzen | P | 1.0.0 |
 | **Notizdokumente** (Rich-Text: Überschriften, Listen, Fett/Kursiv, Stellen als Links, eingebettete Verse) | S | 1.0.0 |
 | Notizen an Vers/Abschnitt, Schlagwörter, Notizsuche | P | 1.0.0 |
-| **Sammlungen** (Verslisten) und Studienmappen | P | 1.0.0 |
+| **Verslisten** (früher „Sammlungen“, Entscheidung D4; EN „Verse lists“, PL „Listy wersetów“) und Studienmappen | P | 1.0.0 |
 | Sicherung/Wiederherstellung, optional mit Passwort | P/S | 1.0.0 |
 | Übernahme einer Socinus-Bible-Sicherung (Notizen, Markierungen) | S | 1.1 |
 | Notizen exportieren (Markdown, DOCX, PDF) — eigene Texte frei, Werkzitate nach Ausgaberegel | S | 1.0.0 (MD/PDF), 1.1 (DOCX) |
@@ -233,14 +241,14 @@ Querverweis-Bogendiagramm über die ganze Bibel · Textstruktur-Editor (Satzglie
 
 ## 6. Phasen und Abnahme
 
-| Phase | Inhalt | Abnahme |
-|---|---|---|
-| **P0 Fundament** | Repo, Tauri-Gerüst, Rust-Kern (Schlüssel, SQLCipher, Befehle), Paketbauer, Design-Tokens, Arbeitsbereich mit Panels, Befehlspalette | `studio-pack` erzeugt verschlüsselte Pakete; Programm startet, öffnet alle Pakete, zeigt Joh 3,16; `sqlite3` öffnet kein Paket |
-| **P1 Lesen** | Leser (alle Ausgaben, Parallel, Vergleich, Interlinear), Lexikon, Querverweise, Bibliothek | Leser blättert flüssig; Strong-Tooltip; Werk mit Fußnoten und Stellen-Links |
-| **P2 Studieren** | Suche (Bibel, Werke, Strong, Morph), Wortstudium, Stellenführer | Wortstudie G26 vollständig; Stellenführer Joh 1,1 zeigt Werkstellen |
-| **P3 Erstellen** | Notizen, Markierungen, Sammlungen, Predigt-Editor, PDF-Satz, Präsentationen, Teilen-Karten | PDF der fünf Vorlagen; Folien auf zweitem Bildschirm; Karte im App-Design |
-| **P4 Schutz & Paket** | Ausgaberegel/Mengenbremse, CSP, DevTools aus, Integrität, Prüfskript, signiertes `.dmg` | Prüfskript ohne Treffer; notarisiertes `.dmg` startet auf frischem Konto |
-| **P5 1.1** | Gleichstand-Rest (§5.12), Bedeutungssuche, Module, DOCX/PPTX, Windows/Linux-Pakete | — |
+| Phase | Inhalt | Abnahme | Meilenstein (FEATURES §4) |
+|---|---|---|---|
+| **P0 Fundament** | Repo, Tauri-Gerüst, Rust-Kern (Schlüssel, SQLCipher, Befehle), Paketbauer, Design-Tokens, Arbeitsbereich mit Panels, Befehlspalette | `studio-pack` erzeugt verschlüsselte Pakete; Programm startet, öffnet alle Pakete, zeigt Joh 3,16; `sqlite3` öffnet kein Paket | 0.1.0 |
+| **P1 Lesen** | Leser (alle Ausgaben, Parallel, Vergleich, Interlinear), Lexikon, Querverweise, Bibliothek | Leser blättert flüssig; Strong-Tooltip; Werk mit Fußnoten und Stellen-Links | 0.2 |
+| **P2 Studieren** | Suche (Bibel, Werke, Strong, Morph), Wortstudium, Stellenführer | Wortstudie G26 vollständig; Stellenführer Joh 1,1 zeigt Werkstellen | 0.3 |
+| **P3 Erstellen** | Notizen, Markierungen, Verslisten, Predigt-Editor, PDF-Satz, Präsentationen, Teilen-Karten | PDF der fünf Vorlagen; Folien auf zweitem Bildschirm; Karte im App-Design | 0.4, 0.5 |
+| **P4 Schutz & Paket** | Ausgaberegel/Mengenbremse, CSP, DevTools aus, Integrität, Prüfskript, signiertes `.dmg` | Prüfskript ohne Treffer; notarisiertes `.dmg` startet auf frischem Konto | 0.7, 0.9 |
+| **P5 Gleichstand und Ausbau** | Gleichstand-Rest (§5.12), Bedeutungssuche, Module, DOCX/PPTX, Windows/Linux-Pakete | — | 0.6 (Gleichstand, gekürzt nach D1); Windows-/Linux-Pakete 0.9; Rest nach 1.0 |
 
 Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine Prüfung; Risikobereiche (Verschlüsselung, Ausgaberegel, Paketbau) bekommen eine unabhängige Sicherheitsprüfung.
 
@@ -252,3 +260,31 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 2. **Windows-Bau:** Windows-VM (Parallels/UTM) anschaffen oder Querbau vom Mac?
 3. **Bildschirmaufnahme sperren** für das Werke-Panel (macOS/Windows können das, Nebenwirkung: auch erlaubte Screenshots schwarz)? Voreinstellung: nein (wie mobil).
 4. **Wortmarke auf Teilen-Karten:** „Sozzini Studio“ (Voreinstellung) oder „Socinus Bible“ (eine Marke für beide)?
+
+---
+
+## 8. Open Source und mitgelieferte Inhalte (Entscheidung Marcin 2026-12-07)
+
+- **Code** wird Open Source (AGPL-3.0-or-later, © mapodev, Beitragsvereinbarung `CLA.md`, Namen vorbehalten `TRADEMARKS.md`) — Veröffentlichung erst nach ausdrücklichem „Go“. Bis dahin bleibt `mapodev/socinus-studio` privat.
+- **Inhalte** (Übersetzungen, RNT, Zuordnungen, Indizes) werden **mit dem Programm ausgeliefert**, damit sie sich verbreiten, aber **nur verschlüsselt** (`*.szdb`). Sie stehen unter `CONTENT-LICENSE.md` (alle Rechte vorbehalten) und sind nicht Teil der Open-Source-Lizenz.
+- **Schlüsselmaterial und Klartext-DBs nie im Repo** (`.gitignore`, Prüfung vor jedem Commit über `scripts/check-repo.mjs`). Wer den öffentlichen Code selbst baut, bekommt ein Programm ohne Inhalte; Inhalte gibt es nur in den signierten Fassungen von mapodev.
+- Das Verfahren selbst ist öffentlich (Kerckhoffs): Die Sicherheit hängt am Material im signierten Binary und an den Schutzschichten §4.3, nicht am Geheimhalten des Codes.
+
+## 9. Befunde der Planprüfung (Kritiker, 2026-12-07) und Folgen
+
+| Befund | Folge |
+|---|---|
+| LLVM faltet konstante XOR-Ketten zu einem zusammenhängenden Geheimwert | **umgesetzt:** Material wird nur über `black_box` gelesen; Prüfskript sucht `y`/`K_f` im Binary (P4) |
+| Anzeige-Befehle ungebremst (Skript über `invoke` oder Bedienungshilfen zieht alle Abschnitte) | **Lesebremse in Rust** je Minute oberhalb menschlichen Lesetempos für geschützte Werke; Abschnitte nur über sitzungsgebundene Kennungen; nur sichtbare Absätze im DOM; Tauri-Capabilities: IPC nur für das Hauptfenster/den lokalen Ursprung; Start prüft Debug-Umgebungsvariablen (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, `--remote-debugging`) |
+| Werkzitate in Notizen/Predigten als Klartext in `user.db` umgehen die Mengenbremse | Werkzitate nur als **Verweis** (Werk, Block, Zeichenbereich) speichern und beim Anzeigen/Exportieren über die Ausgaberegel auflösen |
+| Mengenbremse lässt sich zurücksetzen | Zähler per HMAC gesichert, Ablage zusätzlich im Schlüsselbund/Anmeldeverwaltung, monotone Uhr |
+| Ausgaberegel erst in P4 | **`guard`-Schnittstelle als einziger Exportweg ab P1**, vor PDF/Folien/Karten |
+| Ein Kapitel/Abschnitt je Aktion: Bibelarbeiten, Predigten, Notizen und Folien druckten nur ein Zitat, der Rest blieb Verweis (Entscheidung Marcin 2026-12-07: „viele Zitate“) | **Ausgaberegel v2** (ADR 0001): bis zu 40 Kapitel/Abschnitte je Aktion mit den bisherigen Grenzen je Rahmen, ≤ 30.000 Zeichen und ≤ 25 % eines Werks je Aktion, Quellenangabe je Zitat; Mengenbremse 300/Stunde und 1.000/Tag — ganze Werke bleiben ausgeschlossen |
+| Stellen-Index (`ref`) nur DE und EN; keine Abschnittsentsprechung zwischen Sprachen | „Werke zur Stelle“ 1.0.0 für DE/EN; übrige Sprachen und **zweisprachig parallel** ab 1.1 nach neuer Pipeline-Tabelle `block_align` (Aufgabe in socinus-bible) |
+| Katechismusfragen nicht ausgezeichnet | Pipeline-Aufgabe: Fragen/Antworten im TeX auszeichnen (`block.role`, `qa_no`); bis dahin Katechismus über den Stellen-Index wie andere Werke |
+| Übersetzungen je Ausgabe liegen schon vor (`strong.stats_json`, `library.strong_rendering`) | Wortstudium nutzt sie direkt; Zuordnungsstufe (sicher/Kandidat) anzeigen und filterbar |
+| Morphologie nur als Code-String | `studio-pack` zerlegt Codes (Wortart, Tempus, Genus verbi, Modus, Kasus, Numerus, Genus, Person, Stamm) in `studio.szdb` |
+| Kein Inhalts-Update ohne Programm-Update (Material im Binary) | Programm und Inhalte werden gemeinsam über den signierten Tauri-Updater ausgeliefert; Inhaltsdateien als getrennte, verschlüsselte Downloads je Release (kleinere Updates) |
+| SQLCipher + vendored OpenSSL braucht unter Windows Perl + MSVC | Windows-Bau in VM (Plan §7 Nr. 2); Alternative SQLite3 Multiple Ciphers (kein OpenSSL) als Rückfall, falls der Windows-Spike scheitert |
+| Typst: API bricht zwischen Versionen, Injektion | Version fest; eigene `World` ohne Netz/Dateien; Inhalte nur als Daten (`sys.inputs`/JSON), nie als Markup |
+| 1.0.0 überladen | Reihenfolge strikt nach Kern (Leser, Wortstudium, Stellenführer, Suche, Bibliothek, Notizen), danach PDF/Folien/Karten; Rest wandert ehrlich in 1.1 |

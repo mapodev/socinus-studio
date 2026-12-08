@@ -14,8 +14,11 @@ const de: Dict = {
   'app.search': 'Stelle, Wort, Werk oder Befehl …',
   'app.layout': 'Layout',
   'app.theme.light': 'Hell',
+  'app.theme.cream': 'Creme (Abend)',
   'app.theme.dark': 'Dunkel',
   'app.theme.black': 'Schwarz',
+  'app.theme.system': 'Automatisch (System)',
+  'app.theme.evening': 'Automatisch (Tageszeit)',
   'content.missing': 'Inhaltspaket nicht geladen',
   'panel.home': 'Start',
   'panel.reader': 'Bibel',
@@ -33,11 +36,15 @@ const de: Dict = {
 };
 
 const en: Dict = {
+  'app.name': 'Socinus Studio',
   'app.search': 'Passage, word, work or command …',
   'app.layout': 'Layout',
   'app.theme.light': 'Light',
+  'app.theme.cream': 'Cream (evening)',
   'app.theme.dark': 'Dark',
   'app.theme.black': 'Black',
+  'app.theme.system': 'Automatic (System)',
+  'app.theme.evening': 'Automatic (time of day)',
   'content.missing': 'Content package not loaded',
   'panel.home': 'Home',
   'panel.reader': 'Bible',
@@ -55,11 +62,15 @@ const en: Dict = {
 };
 
 const pl: Dict = {
+  'app.name': 'Socinus Studio',
   'app.search': 'Fragment, słowo, dzieło lub polecenie …',
   'app.layout': 'Układ',
   'app.theme.light': 'Jasny',
+  'app.theme.cream': 'Kremowy (wieczór)',
   'app.theme.dark': 'Ciemny',
   'app.theme.black': 'Czarny',
+  'app.theme.system': 'Automatycznie (system)',
+  'app.theme.evening': 'Automatycznie (pora dnia)',
   'content.missing': 'Pakiet treści nie został wczytany',
   'panel.home': 'Start',
   'panel.reader': 'Biblia',
@@ -81,6 +92,11 @@ const DICTS: Record<UiLang, Dict> = { de, en, pl };
 /** Fügt Texte eines Bereichs hinzu (Panels registrieren ihre Texte selbst). */
 export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
   for (const lang of UI_LANGS) Object.assign(DICTS[lang], texts[lang] ?? {});
+}
+
+/** All registered texts per language (read-only view; used by the i18n completeness check). */
+export function dictionaries(): Readonly<Record<UiLang, Readonly<Dict>>> {
+  return DICTS;
 }
 
 export function translate(lang: UiLang, key: string, vars?: Record<string, string | number>): string {

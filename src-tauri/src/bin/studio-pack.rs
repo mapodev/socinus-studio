@@ -1,10 +1,26 @@
 //! Paketbauer: liest die Klartext-Datenbanken der Socinus-Pipeline, baut Studio-Indizes,
 //! verschlüsselt alles mit frischem Material und schreibt das Material für den Programmbau.
 //!
-//! Aufruf: `npm run pack -- --from <pipeline/out> [--out content] [--reuse]`
+//! Aufruf: `npm run pack -- --from <pipeline/out> [--out content] [--reuse] [--website <checkout>]`
 //!
+//! - `--website` (or `SOZZINI_WEBSITE`): checkout of the website repository (mapodev/sozinianismus); its Bible
+//!   reader data becomes `bibles.szdb` (further public-domain editions, `content::editions`). Without it the
+//!   optional package is skipped.
+//! - `--source-texts <dir>` (or `SOZZINI_SOURCE_TEXTS`): output of `scripts/source-texts/build.py`, the Greek
+//!   and Hebrew original-language editions (Textus Receptus, Robinson-Pierpont, Nestle 1904, WLC …) for
+//!   `bibles.szdb`; sources, checksums and licences in its `manifest.json`. Needs `--website`.
+//! - `--dossiers <checkout>` (or `SOZZINI_DOSSIERS`): Socinus Bible checkout whose dispute dossiers
+//!   (`apps/mobile/src/dossiers`) become `dossiers.szdb` (full texts, `commands::dossier`, ADR 0002);
+//!   read through `node scripts/import-dossiers.mjs --full` on stdout, never written as plaintext.
+//!   Without it the optional package is skipped.
+//! - `--only dossiers` (with `--reuse`): builds just `dossiers.szdb` and leaves the other packages
+//!   and the material untouched (development; releases need a full run).
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
-//! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe).
+//! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
+//! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
+//!   Morphologie-Labels) in das Paket mit der Tabelle `strong` ein (`apply_lexicon_overlay`);
+//!   statt dieser Dateien liest es auch die Ausgabe des Lexikonlaufs C5-studio (`tabellen/strong-de.tsv`
+//!   usw., `EXPORT_TABLES`); fehlt das Verzeichnis, wird es übersprungen.
 
 use std::fs;
 use std::io::Read;
@@ -173,14 +189,372 @@ fn build_studio_index(from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
          INSERT INTO work_fts (work_fts) VALUES ('optimize');",
     )?;
     conn.execute_batch("DETACH DATABASE lib;")?;
+    // Word study: occurrences, book counts, alignment levels, morphology, verse → work index.
+    studio_lib::commands::wordstudy::index::build(&conn, from)?;
+    Ok(())
+}
+
+// --- Lexicon overlay -----------------------------------------------------------------------------
+
+/// Lexicon tables in the packaged `bible.szdb`, with key columns and the value columns an overlay
+/// may set. `insert`: rows with new keys are added (else only existing rows are updated).
+struct OverlayTable {
+    name: &'static str,
+    keys: &'static [&'static str],
+    values: &'static [&'static str],
+    insert: bool,
+}
+
+const OVERLAY_TABLES: &[OverlayTable] = &[
+    OverlayTable { name: "strong", keys: &["testament", "number"], values: &["gloss_de", "def_de", "def_de_source"], insert: false },
+    OverlayTable { name: "strong_pl", keys: &["testament", "number"], values: &["gloss_pl", "def_pl", "source"], insert: true },
+    OverlayTable { name: "src_gloss_de", keys: &["testament", "strong", "gloss_en", "morph"], values: &["gloss_de"], insert: true },
+    OverlayTable { name: "src_gloss_pl", keys: &["testament", "strong", "gloss_en", "morph"], values: &["gloss_pl"], insert: true },
+    OverlayTable { name: "morph_code", keys: &["scheme", "code"], values: &["label_de", "label_en", "label_pl"], insert: false },
+];
+
+/// A table as exported by the lexicon run C5-studio (`<run>/tabellen/<file>`, format in the run's
+/// README): complete tables (packaged text plus the run's results) with their own column names.
+/// `columns` maps export columns to package columns; other export columns (quality tags,
+/// counters) are ignored, `#` lines are comments.
+///
+/// `morph-code-pl.tsv` is deliberately not read: its labels compact to bare values ("pojedyncza",
+/// "męski"), while the rule labels of `wordstudy::morph_labels` name the category ("liczba
+/// pojedyncza") and already cover every code of the source text.
+struct ExportTable {
+    file: &'static str,
+    table: &'static str,
+    columns: &'static [(&'static str, &'static str)],
+}
+
+const EXPORT_TABLES: &[ExportTable] = &[
+    ExportTable {
+        file: "strong-de.tsv",
+        table: "strong",
+        columns: &[("testament", "testament"), ("number", "number"), ("gloss", "gloss_de"), ("def", "def_de"), ("def_quelle", "def_de_source")],
+    },
+    ExportTable {
+        file: "strong-pl.tsv",
+        table: "strong_pl",
+        columns: &[("testament", "testament"), ("number", "number"), ("gloss", "gloss_pl"), ("def", "def_pl")],
+    },
+    ExportTable {
+        file: "src-gloss-de.tsv",
+        table: "src_gloss_de",
+        columns: &[("testament", "testament"), ("strong", "strong"), ("gloss_en", "gloss_en"), ("morph", "morph"), ("gloss", "gloss_de")],
+    },
+    ExportTable {
+        file: "src-gloss-pl.tsv",
+        table: "src_gloss_pl",
+        columns: &[("testament", "testament"), ("strong", "strong"), ("gloss_en", "gloss_en"), ("morph", "morph"), ("gloss", "gloss_pl")],
+    },
+];
+
+/// `def_de_source` of German definitions with text from the run (Mistral Small 3.2, cross-checked
+/// by Qwen3-32B) and of those derived by rule only; the UI names the source from these tags.
+const DE_RUN_SOURCE: &str = "strong-llm";
+const DE_RULE_SOURCE: &str = "strong-de-regeln";
+
+/// Package value of an export cell. The run's `def_quelle` lists the quality tags of the parts of a
+/// definition (`bestand+geprueft+regel`); unchanged definitions (`bestand`) keep their packaged source.
+fn export_cell(table: &str, column: &str, raw: &str) -> String {
+    match column {
+        "def_de_source" => {
+            let tags: Vec<&str> = raw.split('+').filter(|t| !t.is_empty() && *t != "bestand").collect();
+            if tags.is_empty() {
+                String::new()
+            } else if tags.iter().all(|t| *t == "regel") {
+                DE_RULE_SOURCE.into()
+            } else {
+                DE_RUN_SOURCE.into()
+            }
+        }
+        // In the gloss tables an empty field is a deliberately empty gloss (decision P-E1: no Polish
+        // gloss under the pure article G3588); the reader then shows no gloss instead of "the".
+        "gloss_de" | "gloss_pl" if raw.is_empty() && table.starts_with("src_gloss") => EMPTY_CELL.into(),
+        _ => raw.to_string(),
+    }
+}
+
+/// Converts a C5-studio export to the overlay format (package column names, comments dropped).
+fn from_export(e: &ExportTable, text: &str) -> String {
+    let mut lines = text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty());
+    let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').map(str::trim).collect();
+    let picks: Vec<(usize, &str)> = e
+        .columns
+        .iter()
+        .map(|(src, dst)| (header.iter().position(|h| h == src).unwrap_or_else(|| panic!("{}: column {src} missing", e.file)), *dst))
+        .collect();
+    let mut out = picks.iter().map(|(_, dst)| *dst).collect::<Vec<_>>().join("\t");
+    out.push('\n');
+    for line in lines {
+        let cells: Vec<&str> = line.split('\t').collect();
+        let row: Vec<String> = picks.iter().map(|(i, dst)| export_cell(e.table, dst, cells.get(*i).copied().unwrap_or(""))).collect();
+        out.push_str(&row.join("\t"));
+        out.push('\n');
+    }
+    out
+}
+
+/// Overlay text of a table: `<dir>/<table>.tsv`, else the C5-studio export in `<dir>/tabellen/`
+/// or `<dir>`, converted. `None` when the directory has neither.
+fn overlay_text(dir: &Path, t: &OverlayTable) -> Option<(PathBuf, String)> {
+    let read = |p: &Path| fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let native = dir.join(format!("{}.tsv", t.name));
+    if native.exists() {
+        return Some((native.clone(), read(&native)));
+    }
+    let e = EXPORT_TABLES.iter().find(|e| e.table == t.name)?;
+    let path = [dir.join("tabellen").join(e.file), dir.join(e.file)].into_iter().find(|p| p.exists())?;
+    let text = from_export(e, &read(&path));
+    Some((path, text))
+}
+
+/// Source tag of overlay rows in `strong_pl` without their own `source` column.
+const OVERLAY_SOURCE: &str = "overlay";
+
+/// Cell of a deliberately empty text (the export writes such glosses as empty fields).
+const EMPTY_CELL: &str = "\\e";
+
+/// TSV cell: `\n`, `\t`, `\\` escaped; empty means "keep the packaged value", `\e` an empty text.
+fn tsv_cell(raw: &str) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    if raw == EMPTY_CELL {
+        return Some(String::new());
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => {}
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    Some(out)
+}
+
+/// `strong_pl` ships with `CHECK (source IN ('c5pl'))`; overlay rows carry their own source tag.
+fn relax_strong_pl(conn: &Connection) -> rusqlite::Result<()> {
+    let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'strong_pl'", [], |r| r.get(0))?;
+    if !sql.contains("IN ('c5pl')") {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE strong_pl RENAME TO strong_pl_packaged;
+         CREATE TABLE strong_pl (
+           testament TEXT NOT NULL CHECK (testament IN ('OT', 'NT')),
+           number    INTEGER NOT NULL,
+           gloss_pl  TEXT,
+           def_pl    TEXT,
+           source    TEXT NOT NULL,
+           PRIMARY KEY (testament, number),
+           CHECK (gloss_pl IS NOT NULL OR def_pl IS NOT NULL)
+         ) WITHOUT ROWID;
+         INSERT INTO strong_pl SELECT testament, number, gloss_pl, def_pl, source FROM strong_pl_packaged;
+         DROP TABLE strong_pl_packaged;",
+    )
+}
+
+/// Applies `<dir>/<table>.tsv` files to the encrypted package `db` (the file with the `strong` table).
+///
+/// Format: UTF-8, first line = column names (tab-separated), all key columns of the table plus any
+/// of its value columns (`OVERLAY_TABLES`); `morph` may be empty (= label for every form). Cells use
+/// `\n`/`\t`/`\\` escapes; an empty cell keeps the packaged value. Overlay values replace packaged
+/// ones. Returns `(file, rows applied, rows skipped)`.
+fn apply_lexicon_overlay(db: &Path, key: &[u8; 32], dir: &Path) -> rusqlite::Result<Vec<(String, usize, usize)>> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key)))?;
+    let mut report = Vec::new();
+    conn.execute_batch("BEGIN")?;
+    for t in OVERLAY_TABLES {
+        let Some((path, text)) = overlay_text(dir, t) else { continue };
+        let mut lines = text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
+        let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').map(str::trim).collect();
+        for col in &header {
+            assert!(t.keys.contains(col) || t.values.contains(col), "{}: unknown column {col}", path.display());
+        }
+        for k in t.keys {
+            assert!(header.contains(k), "{}: key column {k} missing", path.display());
+        }
+        let values: Vec<&str> = header.iter().copied().filter(|c| t.values.contains(c)).collect();
+        assert!(!values.is_empty(), "{}: no value columns", path.display());
+        if t.name == "strong_pl" {
+            relax_strong_pl(&conn)?;
+        }
+        for v in &values {
+            let present: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", [t.name, v], |r| r.get(0))?;
+            if present == 0 {
+                conn.execute_batch(&format!("ALTER TABLE {} ADD COLUMN {v} TEXT", t.name))?;
+            }
+        }
+        // Columns written on insert: keys, values, and the source tag where the table requires one.
+        let mut cols: Vec<&str> = header.clone();
+        let add_source = t.name == "strong_pl" && !header.contains(&"source");
+        if add_source {
+            cols.push("source");
+        }
+        let placeholders: Vec<String> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
+        let update: Vec<String> = values.iter().map(|v| format!("{v} = coalesce(excluded.{v}, {v})")).collect();
+        let upsert = format!(
+            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
+            t.name,
+            cols.join(", "),
+            placeholders.join(", "),
+            t.keys.join(", "),
+            update.join(", ")
+        );
+        let set: Vec<String> = values.iter().enumerate().map(|(i, v)| format!("{v} = coalesce(?{}, {v})", i + 1)).collect();
+        let cond: Vec<String> = t.keys.iter().enumerate().map(|(i, k)| format!("{k} = ?{}", values.len() + i + 1)).collect();
+        let update_only = format!("UPDATE {} SET {} WHERE {}", t.name, set.join(", "), cond.join(" AND "));
+        let (mut applied, mut skipped) = (0usize, 0usize);
+        for line in lines {
+            let cells: Vec<&str> = line.split('\t').collect();
+            let cell = |col: &str| header.iter().position(|h| *h == col).and_then(|i| cells.get(i)).and_then(|c| tsv_cell(c));
+            if values.iter().all(|v| cell(v).is_none()) {
+                skipped += 1;
+                continue;
+            }
+            let n = if t.insert {
+                // A key cell may be empty only for `morph` (the generic gloss of a form).
+                let mut params: Vec<Option<String>> = header.iter().map(|h| cell(h).or_else(|| (*h == "morph").then(String::new))).collect();
+                if add_source {
+                    params.push(Some(OVERLAY_SOURCE.to_string()));
+                }
+                // New rows need the NOT NULL gloss of the src_gloss tables.
+                let missing_gloss = t.name.starts_with("src_gloss") && values.iter().any(|v| cell(v).is_none());
+                if missing_gloss {
+                    skipped += 1;
+                    continue;
+                }
+                conn.prepare_cached(&upsert)?.execute(rusqlite::params_from_iter(params))?
+            } else {
+                let mut params: Vec<Option<String>> = values.iter().map(|v| cell(v)).collect();
+                params.extend(t.keys.iter().map(|k| cell(k)));
+                conn.prepare_cached(&update_only)?.execute(rusqlite::params_from_iter(params))?
+            };
+            if n > 0 {
+                applied += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+        report.push((path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), applied, skipped));
+    }
+    let summary = serde_json::json!(report.iter().map(|(f, a, s)| serde_json::json!({"file": f, "applied": a, "skipped": s})).collect::<Vec<_>>());
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('lexicon_overlay', ?1)", [summary.to_string()])?;
+    conn.execute_batch("COMMIT")?;
+    Ok(report)
+}
+
+/// Rows of the lexicon tables in a package (printed after packing, so a missing table is noticed).
+fn lexicon_counts(db: &Path, key: &[u8; 32]) -> rusqlite::Result<Vec<(&'static str, i64)>> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key)))?;
+    let mut out = Vec::new();
+    for t in OVERLAY_TABLES {
+        let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [t.name], |r| r.get(0))?;
+        if exists > 0 {
+            out.push((t.name, conn.query_row(&format!("SELECT count(*) FROM {}", t.name), [], |r| r.get(0))?));
+        }
+    }
+    Ok(out)
+}
+
+/// Builds `bibles.szdb` from the website's Bible reader data (see `studio_lib::content::editions`).
+fn build_bibles(website: &Path, source_texts: Option<&Path>, from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
+    use studio_lib::content::editions::{build, WebsiteSource};
+    let _ = fs::remove_file(dst);
+    let conn = Connection::open(dst).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN;
+         CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    )
+    .map_err(|e| e.to_string())?;
+    let source = WebsiteSource { root: website.to_path_buf(), source_texts: source_texts.map(Path::to_path_buf) };
+    let (reports, input_hash) = build(&conn, &source, &from.join("bible.db"))?;
+    // Commit of the website checkout, for the record (the input hash is the reproducibility anchor).
+    let commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(website)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".into());
+    for (k, v) in [
+        ("studio_build_id", build_id.to_string()),
+        ("format_version", "1".into()),
+        ("source", "mapodev/sozinianismus com/public/bibel-leser (cleaned per-chapter JSON)".into()),
+        ("source_commit", commit.clone()),
+        ("source_sha256", input_hash.clone()),
+        (
+            "source_texts",
+            source_texts.map_or_else(|| "none".into(), |_| "scripts/source-texts/build.py output (manifest.json: URLs, sha256, licences)".into()),
+        ),
+    ] {
+        conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", [k, &v]).map_err(|e| e.to_string())?;
+    }
+    conn.execute_batch("COMMIT; VACUUM;").map_err(|e| e.to_string())?;
+    println!("    source {} (commit {commit}, inputs sha256 {})", website.display(), &input_hash[..16]);
+    for r in &reports {
+        println!("    {:<8} {:>6} verses {:>5} headings {:>5} notes {:>4} without original", r.code, r.verses, r.headings, r.notes, r.unmapped);
+    }
+    Ok(())
+}
+
+/// Builds `dossiers.szdb` from a Socinus Bible checkout (see `studio_lib::commands::dossier`).
+fn build_dossiers(checkout: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
+    use studio_lib::commands::dossier::{build, Source};
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/import-dossiers.mjs");
+    let out = std::process::Command::new("node")
+        .arg(&script)
+        .arg("--full")
+        .arg(checkout)
+        .output()
+        .map_err(|e| format!("node {}: {e}", script.display()))?;
+    if !out.status.success() {
+        return Err(format!("import-dossiers.mjs failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let src: Source = serde_json::from_slice(&out.stdout).map_err(|e| format!("dossier JSON: {e}"))?;
+    let _ = fs::remove_file(dst);
+    let conn = Connection::open(dst).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN; CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+        .map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO meta (key, value) VALUES ('studio_build_id', ?1), ('format_version', '1')", [build_id]).map_err(|e| e.to_string())?;
+    let report = build(&conn, &src)?;
+    conn.execute_batch("COMMIT; VACUUM;").map_err(|e| e.to_string())?;
+    println!(
+        "    {} ({} dossiers, {} groups; characters {})",
+        src.source,
+        report.dossiers,
+        report.groups,
+        report.chars_per_lang.iter().map(|(l, n)| format!("{l} {n}")).collect::<Vec<_>>().join(", ")
+    );
     Ok(())
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut from: Option<PathBuf> = None;
+    let mut overlay: Option<PathBuf> = None;
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
     let mut reuse = false;
+    let mut website: Option<PathBuf> = std::env::var("SOZZINI_WEBSITE").ok().map(PathBuf::from);
+    let mut source_texts: Option<PathBuf> = std::env::var("SOZZINI_SOURCE_TEXTS").ok().map(PathBuf::from);
+    let mut dossiers: Option<PathBuf> = std::env::var("SOZZINI_DOSSIERS").ok().map(PathBuf::from);
+    let mut only: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -193,9 +567,41 @@ fn main() {
                 i += 1;
             }
             "--reuse" => reuse = true,
+            "--lexicon-overlay" => {
+                overlay = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--website" => {
+                website = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--source-texts" => {
+                source_texts = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--dossiers" => {
+                dossiers = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--only" => {
+                only = Some(args[i + 1].clone());
+                i += 1;
+            }
             other => panic!("unbekannter Schalter {other}"),
         }
         i += 1;
+    }
+    if let Some(what) = only {
+        assert_eq!(what, "dossiers", "--only supports: dossiers");
+        assert!(reuse, "--only needs --reuse (the other packages keep their key)");
+        let checkout = dossiers.expect("--only dossiers needs --dossiers <socinus-bible checkout>");
+        let (m, _) = reuse_material();
+        fs::create_dir_all(&out).unwrap();
+        let dst = out.join("dossiers.szdb");
+        let key = derive_file_key(&m, "dossiers.szdb").unwrap();
+        build_dossiers(&checkout, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("dossiers.szdb: {e}"));
+        println!("  ✓ dossiers.szdb (material and manifest unchanged)");
+        return;
     }
     let from = from.or_else(|| std::env::var("SOZZINI_PIPELINE_OUT").ok().map(PathBuf::from)).expect("--from <pipeline/out> fehlt");
     fs::create_dir_all(&out).unwrap();
@@ -213,6 +619,18 @@ fn main() {
         let dst = out.join(s.dst);
         let key = derive_file_key(&m, s.dst).unwrap();
         encrypt(&src, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("{}: {e}", s.src));
+        let lexicon = lexicon_counts(&dst, &key).expect("Lexikontabellen zählen");
+        if lexicon.iter().any(|(t, _)| *t == "strong") {
+            if let Some(dir) = overlay.as_deref().filter(|d| d.is_dir()) {
+                for (file, applied, skipped) in apply_lexicon_overlay(&dst, &key, dir).expect("Lexikon-Overlay") {
+                    println!("    Overlay {file}: {applied} übernommen, {skipped} übersprungen");
+                }
+            } else if let Some(dir) = &overlay {
+                println!("    Overlay {} fehlt, übersprungen", dir.display());
+            }
+            let counts = lexicon_counts(&dst, &key).expect("Lexikontabellen zählen");
+            println!("    Lexikon: {}", counts.iter().map(|(t, n)| format!("{t} {n}")).collect::<Vec<_>>().join(", "));
+        }
         hashes.push((s.dst.to_string(), sha256_file(&dst)));
         println!("  ✓ {} → {} ({:.1} s)", s.src, s.dst, t.elapsed().as_secs_f32());
     }
@@ -223,6 +641,30 @@ fn main() {
     hashes.push(("studio.szdb".into(), sha256_file(&dst)));
     println!("  ✓ studio.szdb ({:.1} s)", t.elapsed().as_secs_f32());
 
+    match &website {
+        Some(w) => {
+            let t = Instant::now();
+            let dst = out.join("bibles.szdb");
+            let key = derive_file_key(&m, "bibles.szdb").unwrap();
+            build_bibles(w, source_texts.as_deref(), &from, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("bibles.szdb: {e}"));
+            hashes.push(("bibles.szdb".into(), sha256_file(&dst)));
+            println!("  ✓ bibles.szdb ({:.1} s, {:.1} MB)", t.elapsed().as_secs_f32(), fs::metadata(&dst).unwrap().len() as f64 / 1e6);
+        }
+        None => println!("  – bibles.szdb übersprungen (--website <checkout> fehlt)"),
+    }
+
+    match &dossiers {
+        Some(d) => {
+            let t = Instant::now();
+            let dst = out.join("dossiers.szdb");
+            let key = derive_file_key(&m, "dossiers.szdb").unwrap();
+            build_dossiers(d, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("dossiers.szdb: {e}"));
+            hashes.push(("dossiers.szdb".into(), sha256_file(&dst)));
+            println!("  ✓ dossiers.szdb ({:.1} s)", t.elapsed().as_secs_f32());
+        }
+        None => println!("  – dossiers.szdb übersprungen (--dossiers <socinus-bible checkout> fehlt)"),
+    }
+
     write_material(&m, &salt, &hashes);
     let manifest = serde_json::json!({
         "buildId": m.build_id,
@@ -231,4 +673,133 @@ fn main() {
     });
     fs::write(out.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
     println!("Material geschrieben: {}", material_path().display());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_updates_inserts_and_relaxes_source() {
+        let dir = std::env::temp_dir().join(format!("studio-overlay-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("bible.szdb");
+        let key = [9u8; 32];
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE strong (testament TEXT, number INTEGER, gloss_en TEXT, gloss_de TEXT, def_de TEXT, def_de_source TEXT,
+                                      PRIMARY KEY (testament, number));
+                 CREATE TABLE strong_pl (testament TEXT NOT NULL, number INTEGER NOT NULL, gloss_pl TEXT, def_pl TEXT,
+                                         source TEXT NOT NULL CHECK (source IN ('c5pl')), PRIMARY KEY (testament, number),
+                                         CHECK (gloss_pl IS NOT NULL OR def_pl IS NOT NULL)) WITHOUT ROWID;
+                 CREATE TABLE src_gloss_pl (testament TEXT NOT NULL, strong INTEGER NOT NULL, gloss_en TEXT NOT NULL,
+                                            morph TEXT NOT NULL DEFAULT '', gloss_pl TEXT NOT NULL,
+                                            PRIMARY KEY (testament, strong, gloss_en, morph)) WITHOUT ROWID;
+                 CREATE TABLE morph_code (scheme TEXT, code TEXT, label_de TEXT, label_en TEXT, PRIMARY KEY (scheme, code));
+                 INSERT INTO strong VALUES ('NT', 1, 'Alpha', NULL, NULL, NULL), ('NT', 2, 'Aaron', 'Aaron', 'alt', 'x');
+                 INSERT INTO strong_pl VALUES ('NT', 2, 'Aaron', NULL, 'c5pl');
+                 INSERT INTO morph_code VALUES ('robinson', 'N-NSM', 'Substantiv', 'Noun');",
+            )
+            .unwrap();
+        }
+        fs::write(dir.join("strong.tsv"), "testament\tnumber\tgloss_de\tdef_de\nNT\t1\tAlpha\tErster\\nBuchstabe\nNT\t2\t\tneu\nNT\t99\tX\t\n").unwrap();
+        fs::write(dir.join("strong_pl.tsv"), "testament\tnumber\tgloss_pl\nNT\t1\talfa\nNT\t2\tAaron (kapłan)\n").unwrap();
+        fs::write(dir.join("src_gloss_pl.tsv"), "testament\tstrong\tgloss_en\tmorph\tgloss_pl\nNT\t1\tAlpha\t\talfa\nNT\t1\tthe\tT-NSM\t\n").unwrap();
+        fs::write(dir.join("morph_code.tsv"), "scheme\tcode\tlabel_pl\nrobinson\tN-NSM\trzeczownik\n").unwrap();
+
+        let report = apply_lexicon_overlay(&db, &key, &dir).unwrap();
+        let get = |file: &str| report.iter().find(|r| r.0 == file).map(|r| (r.1, r.2)).unwrap();
+        assert_eq!(get("strong.tsv"), (2, 1), "unknown Strong numbers are not added");
+        assert_eq!(get("strong_pl.tsv"), (2, 0));
+        assert_eq!(get("src_gloss_pl.tsv"), (1, 1), "rows without the gloss are skipped");
+        assert_eq!(get("morph_code.tsv"), (1, 0));
+
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+        let s = |sql: &str| c.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).unwrap();
+        assert_eq!(s("SELECT def_de FROM strong WHERE number = 1").as_deref(), Some("Erster\nBuchstabe"));
+        assert_eq!(s("SELECT gloss_de FROM strong WHERE number = 2").as_deref(), Some("Aaron"), "empty cell keeps the value");
+        assert_eq!(s("SELECT def_de FROM strong WHERE number = 2").as_deref(), Some("neu"));
+        assert_eq!(s("SELECT source FROM strong_pl WHERE number = 1").as_deref(), Some(OVERLAY_SOURCE));
+        assert_eq!(s("SELECT source FROM strong_pl WHERE number = 2").as_deref(), Some("c5pl"));
+        assert_eq!(s("SELECT gloss_pl FROM strong_pl WHERE number = 2").as_deref(), Some("Aaron (kapłan)"));
+        assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 1 AND morph = ''").as_deref(), Some("alfa"));
+        assert_eq!(s("SELECT label_pl FROM morph_code WHERE code = 'N-NSM'").as_deref(), Some("rzeczownik"));
+        assert!(s("SELECT value FROM meta WHERE key = 'lexicon_overlay'").unwrap().contains("strong_pl.tsv"));
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The C5-studio export (`tabellen/*.tsv`, own column names, `#` comments) maps onto the package.
+    #[test]
+    fn export_tables_of_the_lexicon_run() {
+        let dir = std::env::temp_dir().join(format!("studio-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("tabellen")).unwrap();
+        let db = dir.join("bible.szdb");
+        let key = [7u8; 32];
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE strong (testament TEXT, number INTEGER, gloss_en TEXT, gloss_de TEXT, def_de TEXT, def_de_source TEXT,
+                                      PRIMARY KEY (testament, number));
+                 CREATE TABLE strong_pl (testament TEXT NOT NULL, number INTEGER NOT NULL, gloss_pl TEXT, def_pl TEXT,
+                                         source TEXT NOT NULL CHECK (source IN ('c5pl')), PRIMARY KEY (testament, number),
+                                         CHECK (gloss_pl IS NOT NULL OR def_pl IS NOT NULL)) WITHOUT ROWID;
+                 CREATE TABLE src_gloss_pl (testament TEXT NOT NULL, strong INTEGER NOT NULL, gloss_en TEXT NOT NULL,
+                                            morph TEXT NOT NULL DEFAULT '', gloss_pl TEXT NOT NULL,
+                                            PRIMARY KEY (testament, strong, gloss_en, morph)) WITHOUT ROWID;
+                 INSERT INTO strong VALUES ('NT', 1, 'Alpha', 'Alpha', 'alt', 'strong-mt-opus'), ('NT', 2, 'Aaron', NULL, NULL, NULL),
+                                           ('NT', 3, 'Abaddon', NULL, NULL, NULL);",
+            )
+            .unwrap();
+        }
+        let comment = "# format: strong-studio/1 lang=de\n";
+        fs::write(
+            dir.join("tabellen/strong-de.tsv"),
+            format!(
+                "{comment}testament\tnumber\tgloss\tdef\tgloss_quelle\tdef_quelle\tdef_en_zeilen\n\
+                 NT\t1\tAlpha\talt\tbestand\tbestand\t0\n\
+                 NT\t2\tAaron\tZeile\\n<i>rest</i>\tgeprueft\tbestand+geprueft+regel\t1\n\
+                 NT\t3\tAbaddon\tName\tregel\tregel\t0\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("tabellen/strong-pl.tsv"),
+            "# c\ntestament\tnumber\tgloss\tdef\tgloss_quelle\tdef_quelle\tdef_en_zeilen\nNT\t2\tAaron\tkapłan\tregel\tgeprueft\t0\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("tabellen/src-gloss-pl.tsv"),
+            "# c\ntestament\tstrong\tgloss_en\tmorph\tgloss\tquelle\nNT\t2\tof Aaron\t\tAarona\tbestand\nNT\t3588\tthe\t\t\tregel-artikel\n",
+        )
+        .unwrap();
+
+        let report = apply_lexicon_overlay(&db, &key, &dir).unwrap();
+        let get = |file: &str| report.iter().find(|r| r.0 == file).map(|r| (r.1, r.2)).unwrap();
+        assert_eq!(get("strong-de.tsv"), (3, 0));
+        assert_eq!(get("strong-pl.tsv"), (1, 0));
+        assert_eq!(get("src-gloss-pl.tsv"), (2, 0), "the deliberately empty article gloss is kept");
+
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+        let s = |sql: &str| c.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).unwrap();
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 1").as_deref(), Some("strong-mt-opus"), "unchanged text keeps its source");
+        assert_eq!(s("SELECT def_de FROM strong WHERE number = 2").as_deref(), Some("Zeile\n<i>rest</i>"));
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 2").as_deref(), Some(DE_RUN_SOURCE));
+        assert_eq!(s("SELECT def_de_source FROM strong WHERE number = 3").as_deref(), Some(DE_RULE_SOURCE));
+        assert_eq!(s("SELECT def_pl FROM strong_pl WHERE number = 2").as_deref(), Some("kapłan"));
+        assert_eq!(s("SELECT source FROM strong_pl WHERE number = 2").as_deref(), Some(OVERLAY_SOURCE));
+        assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 2").as_deref(), Some("Aarona"));
+        assert_eq!(s("SELECT gloss_pl FROM src_gloss_pl WHERE strong = 3588").as_deref(), Some(""));
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

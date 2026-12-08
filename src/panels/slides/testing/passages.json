@@ -1,0 +1,106 @@
+{
+ "_source": "Public-domain editions as shipped in the content package (LUT1912, KJV); checked against the package by the Rust test pdf::slides::tests::fixture_matches_package.",
+ "LUT1912": {
+  "title": "Lutherbibel 1912",
+  "john3": [
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 16,
+    "canonId": 43003016,
+    "text": "Also hat Gott die Welt geliebt, daß er seinen eingeborenen Sohn gab, auf daß alle, die an ihn glauben, nicht verloren werden, sondern das ewige Leben haben."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 17,
+    "canonId": 43003017,
+    "text": "Denn Gott hat seinen Sohn nicht gesandt in die Welt, daß er die Welt richte, sondern daß die Welt durch ihn selig werde."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 18,
+    "canonId": 43003018,
+    "text": "Wer an ihn glaubt, der wird nicht gerichtet; wer aber nicht glaubt, der ist schon gerichtet, denn er glaubt nicht an den Namen des eingeborenen Sohnes Gottes."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 19,
+    "canonId": 43003019,
+    "text": "Das ist aber das Gericht, daß das Licht in die Welt gekommen ist, und die Menschen liebten die Finsternis mehr als das Licht; denn ihre Werke waren böse."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 20,
+    "canonId": 43003020,
+    "text": "Wer arges tut, der haßt das Licht und kommt nicht an das Licht, auf daß seine Werke nicht gestraft werden."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 21,
+    "canonId": 43003021,
+    "text": "Wer aber die Wahrheit tut, der kommt an das Licht, daß seine Werke offenbar werden; denn sie sind in Gott getan."
+   }
+  ],
+  "esther8_9": [
+   {
+    "book": 17,
+    "chapter": 8,
+    "verse": 9,
+    "canonId": 17008009,
+    "text": "Da wurden berufen des Königs Schreiber zu der Zeit im dritten Monat, das ist der Monat Sivan, am dreiundzwanzigsten Tage, und wurde geschrieben, wie Mardochai gebot, an die Juden und an die Fürsten, Landpfleger und Hauptleute in den Landen von Indien bis an das Mohrenland, nämlich hundert und siebenundzwanzig Länder, einem jeglichen Lande nach seiner Schrift, einem jeglichen Volk nach seiner Sprache, und den Juden nach ihrer Schrift und Sprache."
+   }
+  ]
+ },
+ "KJV": {
+  "title": "King James Version (1769)",
+  "john3": [
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 16,
+    "canonId": 43003016,
+    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 17,
+    "canonId": 43003017,
+    "text": "For God sent not his Son into the world to condemn the world; but that the world through him might be saved."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 18,
+    "canonId": 43003018,
+    "text": "He that believeth on him is not condemned: but he that believeth not is condemned already, because he hath not believed in the name of the only begotten Son of God."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 19,
+    "canonId": 43003019,
+    "text": "And this is the condemnation, that light is come into the world, and men loved darkness rather than light, because their deeds were evil."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 20,
+    "canonId": 43003020,
+    "text": "For every one that doeth evil hateth the light, neither cometh to the light, lest his deeds should be reproved."
+   },
+   {
+    "book": 43,
+    "chapter": 3,
+    "verse": 21,
+    "canonId": 43003021,
+    "text": "But he that doeth truth cometh to the light, that his deeds may be made manifest, that they are wrought in God."
+   }
+  ]
+ }
+}

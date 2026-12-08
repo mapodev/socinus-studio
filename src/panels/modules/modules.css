@@ -1,0 +1,198 @@
+/* User modules: manager, commentary, dictionary and book panels, rich module text, drop overlay.
+   Colours only via --c-*: ultramarine (--c-accent) for controls, carmine (--c-reference) for
+   Bible references, --c-strong for Strong links. */
+
+/* Shared buttons and module rich text ------------------------------------------------------ */
+.mm-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 7px;
+  border: 1px solid var(--c-separator); background: var(--c-background); cursor: pointer;
+  font-family: var(--font-small); font-size: 12.5px; color: var(--c-text); white-space: nowrap;
+}
+.mm-btn:hover:not(:disabled) { background: var(--c-surface); }
+.mm-btn:disabled { opacity: 0.45; cursor: default; }
+.mm-btn.primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.mm-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--c-accent) 88%, var(--c-text)); }
+.mm-btn.danger:hover:not(:disabled) { color: var(--c-danger); border-color: var(--c-danger); }
+.mm-badge {
+  display: inline-block; padding: 0 5px; border-radius: 4px; margin-left: 5px; vertical-align: 1px;
+  font-family: var(--font-small); font-size: 9.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--c-accent); background: var(--c-accent-surface);
+}
+
+.mr-rich { font-family: var(--font-text); font-size: 14.5px; line-height: 1.6; color: var(--c-text); user-select: text; }
+.mr-rich .b { font-weight: 650; }
+.mr-rich .i { font-style: italic; }
+.mr-rich .u { text-decoration: underline; text-underline-offset: 2px; }
+.mr-rich .red { color: var(--c-red-letter); }
+.mr-p { margin: 0 0 0.7em; }
+.mr-h1, .mr-h2, .mr-h3 { font-family: var(--font-display); letter-spacing: -0.01em; margin: 1.1em 0 0.45em; line-height: 1.3; }
+.mr-h1 { font-size: 20px; font-weight: 700; }
+.mr-h2 { font-size: 17px; font-weight: 680; }
+.mr-h3 { font-size: 15px; font-weight: 650; }
+.mr-li { margin: 0 0 0.35em; padding-left: 18px; position: relative; }
+.mr-li::before { content: '•'; position: absolute; left: 5px; color: var(--c-text-secondary); }
+.mr-q { margin: 0 0 0.8em; padding: 2px 0 2px 12px; border-left: 2px solid var(--c-separator); color: var(--c-text-secondary); }
+.mr-hr { border: none; border-top: 1px solid var(--c-separator); margin: 1em 0; }
+.mr-link {
+  display: inline; padding: 0; border: none; background: none; cursor: pointer; font: inherit;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+}
+.mr-link.ref { color: var(--c-reference); text-decoration-color: color-mix(in srgb, var(--c-reference) 40%, transparent); }
+.mr-link.strong { color: var(--c-strong); text-decoration-style: dotted; }
+.mr-link.anchor { color: var(--c-accent); }
+.mr-link:hover { text-decoration-thickness: 2px; }
+[data-anchor].flash { animation: mr-flash 1.4s ease; }
+@keyframes mr-flash { from { background: var(--c-highlight); } to { background: transparent; } }
+
+/* Module manager ---------------------------------------------------------------------------- */
+.mm-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 48px; display: flex; flex-direction: column; gap: 12px; }
+.mm-intro { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--c-text-secondary); max-width: 70ch; }
+.mm-drop {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 18px; border-radius: 12px;
+  border: 1.5px dashed var(--c-separator); background: var(--c-grouped-background); color: var(--c-text-secondary);
+}
+.mm-drop > div:nth-child(2) { flex: 1; min-width: 200px; }
+.mm-drop-title { font-weight: 600; color: var(--c-text); font-size: 13.5px; }
+.mm-drop-formats { font-family: var(--font-small); font-size: 11.5px; margin-top: 2px; }
+.mm-drop-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.mm-progress { padding: 10px 12px; border-radius: 10px; background: var(--c-surface); }
+.mm-progress-text { display: flex; gap: 10px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin-bottom: 6px; }
+.mm-progress-text span:first-child { flex: 1; color: var(--c-text); }
+.mm-bar { height: 4px; border-radius: 2px; background: var(--c-separator); overflow: hidden; }
+.mm-bar span { display: block; height: 100%; background: var(--c-accent); transition: width 200ms ease; }
+.mm-section { display: flex; flex-direction: column; gap: 8px; }
+.mm-section h3 {
+  margin: 8px 0 0; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.mm-section-head { display: flex; align-items: center; justify-content: space-between; }
+.mm-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--c-separator); background: var(--c-background);
+}
+.mm-card.staged { border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-separator)); }
+.mm-card.failed { border-color: color-mix(in srgb, var(--c-danger) 45%, var(--c-separator)); }
+.mm-card.off { opacity: 0.6; }
+.mm-card-head { display: flex; align-items: center; gap: 8px; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.mm-kind { font-weight: 650; color: var(--c-accent); text-transform: uppercase; letter-spacing: 0.05em; font-size: 10.5px; }
+.mm-format, .mm-lang { padding: 0 5px; border-radius: 4px; background: var(--c-surface); }
+.mm-source { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.mm-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.mm-title { display: flex; align-items: baseline; gap: 8px; }
+.mm-short { font-family: var(--font-small); font-weight: 700; font-size: 12px; color: var(--c-text-secondary); }
+.mm-name { font-family: var(--font-display); font-weight: 650; font-size: 15px; }
+.mm-author { font-size: 12.5px; color: var(--c-text-secondary); }
+.mm-fields { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.mm-fields label { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 180px; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.mm-fields label.short { flex: 0 0 110px; min-width: 0; }
+.mm-fields input { font-size: 13.5px; color: var(--c-text); border: 1px solid var(--c-separator); background: var(--c-background); }
+.mm-stats { display: flex; flex-direction: column; gap: 1px; font-family: var(--font-small); font-size: 12px; }
+.mm-feats { color: var(--c-text-secondary); }
+.mm-warn { color: var(--c-text-secondary); font-style: italic; }
+.mm-meta { display: flex; gap: 10px; flex-wrap: wrap; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.mm-license { font-size: 12px; color: var(--c-text-secondary); margin: 0; }
+.mm-license summary { cursor: pointer; font-family: var(--font-small); }
+.mm-license p { margin: 4px 0 0; white-space: pre-wrap; max-height: 160px; overflow: auto; user-select: text; }
+.mm-license.none { font-style: italic; }
+.mm-about-license { white-space: pre-wrap; max-height: 120px; overflow: auto; display: block; user-select: text; }
+.mm-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.mm-error { color: var(--c-danger); font-size: 13px; margin: 0; }
+.mm-error p { margin: 0 0 4px; }
+.mm-error details { color: var(--c-text-secondary); font-size: 11.5px; }
+.mm-error code { font-family: ui-monospace, monospace; user-select: text; word-break: break-word; }
+.mm-empty { color: var(--c-text-secondary); font-size: 13.5px; }
+.mm-own { margin: 12px 0 0; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+
+/* Window-wide drop overlay ------------------------------------------------------------------ */
+.mm-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  outline: 3px dashed var(--c-accent); outline-offset: -10px;
+}
+.mm-overlay span {
+  padding: 14px 22px; border-radius: 12px; background: var(--c-background); color: var(--c-accent);
+  font-family: var(--font-display); font-weight: 650; font-size: 17px; box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+
+/* Commentary panel and rail section -------------------------------------------------------- */
+.mc-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 48px; }
+.mc-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.mc-ref { font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--c-reference); }
+.mc-tabs { display: inline-flex; border: 1px solid var(--c-separator); border-radius: 7px; overflow: hidden; }
+.mc-tabs button { border: none; background: transparent; padding: 3px 10px; font-family: var(--font-small); font-size: 12px; cursor: pointer; color: var(--c-text-secondary); }
+.mc-tabs button.on { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.mc-group + .mc-group { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--c-separator); }
+.mc-module { font-family: var(--font-small); font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-secondary); margin-bottom: 6px; }
+.mc-item { padding: 2px 0 4px 11px; border-left: 2px solid var(--c-margin-rule); margin-bottom: 10px; }
+.mc-item.focus { border-left-color: var(--c-reference); }
+.mc-item-ref {
+  display: inline-block; margin-bottom: 2px; padding: 0; border: none; background: none; cursor: pointer;
+  font-family: var(--font-small); font-size: 12px; font-weight: 650; color: var(--c-reference);
+}
+.mc-rail .mr-rich { font-size: 13.5px; line-height: 1.55; }
+.mc-rail-item { max-height: 220px; overflow: hidden; position: relative; }
+.mc-rail-item.open { max-height: none; }
+.mc-rail-item.long:not(.open)::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 36px;
+  background: linear-gradient(transparent, var(--c-background));
+}
+.mc-more { padding: 0; border: none; background: none; cursor: pointer; font-family: var(--font-small); font-size: 12px; color: var(--c-accent); }
+
+/* Dictionary panel ------------------------------------------------------------------------- */
+.md-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 34%) 1fr; }
+.md-list { border-right: 1px solid var(--c-separator); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.md-search { margin: 8px; }
+.md-search input { width: 100%; }
+.md-hit { display: flex; flex-direction: column; gap: 1px; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+.md-hit:hover { background: var(--c-surface); }
+.md-hit.on { background: var(--c-accent-surface); }
+.md-topic { font-weight: 600; font-size: 13.5px; }
+.md-lemma { font-family: var(--font-text); color: var(--c-text-secondary); margin-left: 6px; font-weight: 400; }
+.md-hit-meta { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.md-snippet { font-size: 12px; color: var(--c-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.md-entry { overflow: auto; padding: 16px 22px 48px; }
+.md-entry-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.md-entry-topic { font-family: var(--font-display); font-weight: 700; font-size: 20px; }
+.md-entry-lemma { font-size: 18px; }
+.md-entry-src { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.md-strong-list { display: flex; flex-direction: column; gap: 14px; }
+.md-strong-item .md-entry-src { display: block; margin-bottom: 2px; }
+
+/* Module entries inside other panels (word study). */
+.mm-host-section { padding: 12px 0 4px; }
+.mm-host-heading {
+  margin: 0 0 10px; font-family: var(--font-small); font-size: 11px; font-weight: 650; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+
+/* Book panel -------------------------------------------------------------------------------- */
+.mb-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(170px, 28%) 1fr; }
+.mb-side { border-right: 1px solid var(--c-separator); overflow: auto; padding: 8px 6px 24px; display: flex; flex-direction: column; gap: 6px; }
+.mb-side input { margin: 2px 4px 4px; }
+.mb-toc-item {
+  display: block; width: 100%; text-align: left; border: none; background: transparent; cursor: pointer;
+  padding: 4px 8px; border-radius: 6px; font-size: 13px; line-height: 1.35; color: var(--c-text);
+}
+.mb-toc-item:hover { background: var(--c-surface); }
+.mb-toc-item.on { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.mb-toc-item.l2 { padding-left: 20px; font-size: 12.5px; }
+.mb-toc-item.l3 { padding-left: 32px; font-size: 12.5px; color: var(--c-text-secondary); }
+/* Virtualised TOC (MeasuredList, up to 5,000 entries): the gap of .mb-side as padding; rows must not have margins. */
+.mb-toc { flex: none; }
+.mb-toc > div[data-vi] { padding-bottom: 6px; }
+.mb-main { overflow: auto; padding: 18px 28px 64px; }
+.mb-main .mr-rich { max-width: 72ch; font-size: 15.5px; line-height: 1.68; }
+.mb-section-title { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; margin: 0 0 4px; }
+.mb-section-meta { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); margin-bottom: 14px; }
+.mb-nav { display: flex; justify-content: space-between; max-width: 72ch; margin-top: 24px; }
+.mb-hit { display: flex; flex-direction: column; gap: 2px; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.mb-hit:hover { background: var(--c-surface); }
+.mb-hit-title { font-size: 12.5px; font-weight: 600; }
+.mb-hit-snippet { font-size: 12px; color: var(--c-text-secondary); }
+.mb-empty { padding: 24px; color: var(--c-text-secondary); font-size: 13.5px; }
+
+/* Library "My books" and home devotion ------------------------------------------------------ */
+.lib-card.my-book-add { border-style: dashed; color: var(--c-text-secondary); }
+.lib-card.my-book-add .lib-title { display: inline-flex; align-items: center; gap: 5px; }
+.dev-title { font-family: var(--font-display); font-weight: 650; font-size: 15px; margin: 4px 0 4px; }
+.dev-card .mr-rich { font-size: 13.5px; max-height: 260px; overflow: auto; }

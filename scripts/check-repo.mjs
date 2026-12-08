@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+/**
+ * Verhindert, dass Schlüsselmaterial, Inhaltspakete oder Klartext-Datenbanken ins Repo gelangen.
+ * Läuft als pre-commit-Hook (scripts/install-hooks.sh) und vor jedem Release.
+ * Prüft die vorgemerkten Dateien (Standard) oder mit --all alle versionierten Dateien.
+ */
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+
+const all = process.argv.includes('--all');
+const files = execFileSync('git', all ? ['ls-files'] : ['diff', '--cached', '--name-only', '--diff-filter=ACMR'], { encoding: 'utf8' })
+  .split('\n')
+  .filter(Boolean);
+
+const FORBIDDEN = [
+  /(^|\/)material\.generated\.rs$/,
+  /\.szdb$/,
+  /\.szbackup$/,
+  /^content\//,
+  /\.(db|sqlite|sqlite3)$/,
+  /\.enc\.json$/,
+];
+
+const problems = [];
+for (const f of files) {
+  if (FORBIDDEN.some((re) => re.test(f))) problems.push(`${f}: verbotene Datei (Material/Inhalt)`);
+  if (!existsSync(f)) continue;
+  const buf = readFileSync(f);
+  if (buf.length > 5_000_000 && !/\.(ttf|png|icns|ico)$/.test(f)) problems.push(`${f}: größer als 5 MB`);
+  if (buf.subarray(0, 16).toString('latin1').startsWith('SQLite format 3')) problems.push(`${f}: SQLite-Datei`);
+  const text = buf.length < 2_000_000 ? buf.toString('utf8') : '';
+  if (/SHARE_[ABC]_MASKED|PERM_MASKED/.test(text) && !f.endsWith('studio-pack.rs') && !f.endsWith('keys/mod.rs') && !f.endsWith('check-repo.mjs')) {
+    problems.push(`${f}: enthält Schlüsselmaterial-Bezeichner`);
+  }
+}
+
+if (problems.length) {
+  console.error('check-repo: Commit abgelehnt\n  ' + problems.join('\n  '));
+  process.exit(1);
+}
+console.log(`check-repo: ${files.length} Dateien geprüft, sauber`);

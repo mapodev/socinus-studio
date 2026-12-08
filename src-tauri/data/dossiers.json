@@ -1,0 +1,1394 @@
+{
+ "source": "socinus-bible@42ee9a8b apps/mobile/src/dossiers",
+ "groups": [
+  {
+   "id": "g1",
+   "title": {
+    "de": "Johannes: das Wort und der Sohn",
+    "en": "John: the Word and the Son",
+    "pl": "Jan: Słowo i Syn"
+   }
+  },
+  {
+   "id": "g2",
+   "title": {
+    "de": "Paulus und die Apostelgeschichte",
+    "en": "Paul and the Acts of the Apostles",
+    "pl": "Paweł i Dzieje Apostolskie"
+   }
+  },
+  {
+   "id": "g3",
+   "title": {
+    "de": "Hebräerbrief, Petrus, Johannesbriefe und Offenbarung",
+    "en": "Hebrews, Peter, the Letters of John and Revelation",
+    "pl": "List do Hebrajczyków, Piotr, listy Jana i Apokalipsa"
+   }
+  },
+  {
+   "id": "g4",
+   "title": {
+    "de": "Altes Testament",
+    "en": "Old Testament",
+    "pl": "Stary Testament"
+   }
+  },
+  {
+   "id": "g5",
+   "title": {
+    "de": "Der eine Gott, sein Gesandter und der Geist",
+    "en": "The one God, the one he sent, and the Spirit",
+    "pl": "Jeden Bóg, jego Posłaniec i Duch"
+   }
+  },
+  {
+   "id": "g6",
+   "title": {
+    "de": "Evangelien: Worte und Taten Jesu",
+    "en": "Gospels: the words and deeds of Jesus",
+    "pl": "Ewangelie: słowa i czyny Jezusa"
+   }
+  },
+  {
+   "id": "g7",
+   "title": {
+    "de": "Abschiedsreden, Paulus und Hebräerbrief: weitere Stellen",
+    "en": "Farewell discourse, Paul and Hebrews: further passages",
+    "pl": "Mowa pożegnalna, Paweł i List do Hebrajczyków: dalsze miejsca"
+   }
+  },
+  {
+   "id": "g8",
+   "title": {
+    "de": "Propheten, Psalmen und Offenbarung: weitere Stellen",
+    "en": "Prophets, Psalms and Revelation: further passages",
+    "pl": "Prorocy, Psalmy i Apokalipsa: dalsze miejsca"
+   }
+  }
+ ],
+ "dossiers": [
+  {
+   "id": "joh-1-1",
+   "group": "g1",
+   "canonFrom": 43001001,
+   "canonTo": 43001001,
+   "label": {
+    "de": "Joh 1,1",
+    "en": "John 1:1",
+    "pl": "J 1,1"
+   },
+   "title": {
+    "de": "War das Wort der eine Gott?",
+    "en": "Was the Word the one God?",
+    "pl": "Czy Słowo było jedynym Bogiem?"
+   },
+   "question": {
+    "de": "Im selben Vers heißt es vom Wort, es war bei Gott und es war Gott. Ob das Wort damit der eine Gott ist oder in einem abgeleiteten Sinn Gott heißt, ist eine Kernfrage der ganzen Debatte.",
+    "en": "In the same verse the Word is said to be with God and to be God. Whether this makes the Word the one God, or calls it God in a derived sense, is a core question of the whole debate.",
+    "pl": "W tym samym wierszu o Słowie mówi się, że było u Boga i że było Bogiem. Czy czyni to Słowo jedynym Bogiem, czy nazywa je Bogiem w sensie pochodnym – to jedno z głównych pytań całego sporu."
+   }
+  },
+  {
+   "id": "joh-1-14",
+   "group": "g1",
+   "canonFrom": 43001014,
+   "canonTo": 43001014,
+   "label": {
+    "de": "Joh 1,14",
+    "en": "John 1:14",
+    "pl": "J 1,14"
+   },
+   "title": {
+    "de": "Wurde ein göttliches Wesen Mensch?",
+    "en": "Did a divine being become human?",
+    "pl": "Czy istota boska stała się człowiekiem?"
+   },
+   "question": {
+    "de": "Johannes sagt, das Wort sei Fleisch geworden und habe unter uns gewohnt. Strittig ist, ob damit ein vorher bestehendes göttliches Wesen eine menschliche Natur annahm oder ob der Vers vom Menschen Jesus sagt, er war schwaches, sterbliches Fleisch.",
+    "en": "John says that the Word became flesh and dwelt among us. The dispute is whether a divine being that already existed took on a human nature, or whether the verse says of the man Jesus that he was weak and mortal flesh.",
+    "pl": "Jan mówi, że Słowo stało się ciałem i zamieszkało wśród nas. Spór dotyczy tego, czy istniejąca wcześniej istota boska przyjęła naturę ludzką, czy też wiersz mówi o człowieku Jezusie, że był słabym, śmiertelnym ciałem."
+   }
+  },
+  {
+   "id": "joh-1-18",
+   "group": "g1",
+   "canonFrom": 43001018,
+   "canonTo": 43001018,
+   "label": {
+    "de": "Joh 1,18",
+    "en": "John 1:18",
+    "pl": "J 1,18"
+   },
+   "title": {
+    "de": "Wird der Eingeborene hier Gott genannt?",
+    "en": "Is the only-begotten called God here?",
+    "pl": "Czy Jednorodzony jest tu nazwany Bogiem?"
+   },
+   "question": {
+    "de": "Niemand hat Gott je gesehen; der Eingeborene im Schoß des Vaters hat ihn kundgemacht. Strittig sind die Lesart (Sohn oder Gott) und ob der Vers ein ewiges Sein beim Vater meint oder die Offenbarung durch den Menschen Jesus.",
+    "en": "No one has ever seen God; the only-begotten in the Father’s bosom has made him known. Disputed are the reading (Son or God) and whether the verse means an eternal being with the Father or the revelation through the man Jesus.",
+    "pl": "Nikt nigdy nie widział Boga; Jednorodzony, który jest na łonie Ojca, objawił go. Sporna jest lekcja (Syn czy Bóg) oraz to, czy wiersz mówi o wiecznym byciu u Ojca, czy o objawieniu przez człowieka Jezusa."
+   }
+  },
+  {
+   "id": "joh-8-58",
+   "group": "g1",
+   "canonFrom": 43008058,
+   "canonTo": 43008058,
+   "label": {
+    "de": "Joh 8,58",
+    "en": "John 8:58",
+    "pl": "J 8,58"
+   },
+   "title": {
+    "de": "Sprach Jesus von einem Dasein vor Abraham?",
+    "en": "Did Jesus speak of existing before Abraham?",
+    "pl": "Czy Jezus mówił o swoim istnieniu przed Abrahamem?"
+   },
+   "question": {
+    "de": "Jesus sagt: Ehe Abraham ward, bin ich. Für die einen spricht er von seinem ewigen Sein und nimmt den Gottesnamen auf, für die anderen sagt er, dass er der Christus ist, bevor Abraham der Vater vieler Völker wird.",
+    "en": "Jesus says: before Abraham was, I am. For some he speaks of his eternal being and takes up the divine name; for others he says that he is the Christ before Abraham comes to be the father of many peoples.",
+    "pl": "Jezus mówi: zanim Abraham był, Ja jestem. Dla jednych mówi o swoim wiecznym bycie i przejmuje imię Boże, dla drugich – że jest Chrystusem, zanim Abraham stanie się ojcem wielu narodów."
+   }
+  },
+  {
+   "id": "joh-10-30",
+   "group": "g1",
+   "canonFrom": 43010030,
+   "canonTo": 43010030,
+   "label": {
+    "de": "Joh 10,30",
+    "en": "John 10:30",
+    "pl": "J 10,30"
+   },
+   "title": {
+    "de": "Sind Vater und Sohn eins im Wesen?",
+    "en": "Are the Father and the Son one in being?",
+    "pl": "Czy Ojciec i Syn są jedno w istocie?"
+   },
+   "question": {
+    "de": "Jesus sagt, er und der Vater seien eins. Strittig ist, ob er damit die Einheit des göttlichen Wesens meint oder die Einheit in Willen und Wirken, wie er sie auch für die Jünger erbittet.",
+    "en": "Jesus says that he and the Father are one. The question is whether he means the unity of the divine being or a unity of will and action, such as he also asks for his disciples.",
+    "pl": "Jezus mówi, że on i Ojciec są jedno. Spór dotyczy tego, czy ma na myśli jedność boskiej istoty, czy jedność woli i działania, o jaką prosi także dla uczniów."
+   }
+  },
+  {
+   "id": "joh-14-9",
+   "group": "g1",
+   "canonFrom": 43014009,
+   "canonTo": 43014009,
+   "label": {
+    "de": "Joh 14,9",
+    "en": "John 14:9",
+    "pl": "J 14,9"
+   },
+   "title": {
+    "de": "Wer Jesus sieht, sieht den Vater – in welchem Sinn?",
+    "en": "Whoever sees Jesus sees the Father – in what sense?",
+    "pl": "Kto widzi Jezusa, widzi Ojca – w jakim sensie?"
+   },
+   "question": {
+    "de": "Philippus bittet, Jesus möge ihnen den Vater zeigen; Jesus antwortet, wer ihn gesehen habe, habe den Vater gesehen. Strittig ist, ob das auf die Einheit des Wesens weist oder darauf, dass in Jesu Worten und Werken Gott selbst erkennbar wird.",
+    "en": "Philip asks Jesus to show them the Father; Jesus answers that whoever has seen him has seen the Father. The question is whether this points to a unity of being or to God himself becoming knowable in Jesus’ words and works.",
+    "pl": "Filip prosi Jezusa, by pokazał im Ojca; Jezus odpowiada, że kto go widział, widział Ojca. Spór dotyczy tego, czy wskazuje to na jedność istoty, czy na to, że w słowach i czynach Jezusa daje się poznać sam Bóg."
+   }
+  },
+  {
+   "id": "joh-17-5",
+   "group": "g1",
+   "canonFrom": 43017005,
+   "canonTo": 43017005,
+   "label": {
+    "de": "Joh 17,5",
+    "en": "John 17:5",
+    "pl": "J 17,5"
+   },
+   "title": {
+    "de": "Hatte Jesus Herrlichkeit beim Vater, bevor die Welt war?",
+    "en": "Did Jesus have glory with the Father before the world existed?",
+    "pl": "Czy Jezus miał chwałę u Ojca, zanim powstał świat?"
+   },
+   "question": {
+    "de": "Im Gebet bittet Jesus den Vater, ihn mit der Herrlichkeit zu verherrlichen, die er bei ihm hatte, bevor die Welt war. Strittig ist, ob er sie damals wirklich besaß oder im Ratschluss Gottes, der sie ihm bestimmt hatte.",
+    "en": "In his prayer Jesus asks the Father to glorify him with the glory he had with him before the world existed. The question is whether he really possessed it then or had it in the purpose of God, who had destined it for him.",
+    "pl": "W modlitwie Jezus prosi Ojca, by uwielbił go chwałą, którą miał u niego, zanim był świat. Spór dotyczy tego, czy rzeczywiście ją wtedy posiadał, czy miał ją w zamyśle Boga, który mu ją przeznaczył."
+   }
+  },
+  {
+   "id": "joh-20-28",
+   "group": "g1",
+   "canonFrom": 43020028,
+   "canonTo": 43020028,
+   "label": {
+    "de": "Joh 20,28",
+    "en": "John 20:28",
+    "pl": "J 20,28"
+   },
+   "title": {
+    "de": "Nannte Thomas Jesus seinen Gott?",
+    "en": "Did Thomas call Jesus his God?",
+    "pl": "Czy Tomasz nazwał Jezusa swoim Bogiem?"
+   },
+   "question": {
+    "de": "Nach der Auferstehung ruft Thomas: mein Herr und mein Gott. An keiner Stelle nennt ein Jünger Jesus so unmittelbar Gott. Strittig ist, an wen sich der Ruf richtet und in welchem Sinn Jesus hier Gott heißt.",
+    "en": "After the resurrection Thomas cries: my Lord and my God. Nowhere else does a disciple call Jesus God so directly. The dispute is about whom the cry addresses and in what sense Jesus is called God here.",
+    "pl": "Po zmartwychwstaniu Tomasz woła: Pan mój i Bóg mój. Nigdzie indziej uczeń nie nazywa Jezusa Bogiem tak bezpośrednio. Spór dotyczy tego, do kogo skierowane jest to wołanie i w jakim sensie Jezus jest tu nazwany Bogiem."
+   }
+  },
+  {
+   "id": "apg-20-28",
+   "group": "g2",
+   "canonFrom": 44020028,
+   "canonTo": 44020028,
+   "label": {
+    "de": "Apg 20,28",
+    "en": "Acts 20:28",
+    "pl": "Dz 20,28"
+   },
+   "title": {
+    "de": "Hat Gott die Gemeinde mit seinem eigenen Blut erworben?",
+    "en": "Did God purchase the church with his own blood?",
+    "pl": "Czy Bóg nabył Kościół własną krwią?"
+   },
+   "question": {
+    "de": "Paulus mahnt die Ältesten von Ephesus, die Gemeinde Gottes zu weiden, die er durch das eigene Blut erworben hat. Strittig ist, wer hier erwirbt und wessen Blut gemeint ist; dazu lesen die Handschriften an dieser Stelle verschieden.",
+    "en": "Paul urges the elders of Ephesus to shepherd the church of God, which he obtained through his own blood. The dispute is about who does the obtaining and whose blood is meant; on top of that, the manuscripts differ at this point.",
+    "pl": "Paweł wzywa starszych z Efezu, by paśli Kościół Boży, który On nabył własną krwią. Spór dotyczy tego, kto tu nabywa i o czyją krew chodzi; do tego rękopisy podają w tym miejscu różne brzmienia."
+   }
+  },
+  {
+   "id": "roem-9-5",
+   "group": "g2",
+   "canonFrom": 45009005,
+   "canonTo": 45009005,
+   "label": {
+    "de": "Röm 9,5",
+    "en": "Rom 9:5",
+    "pl": "Rz 9,5"
+   },
+   "title": {
+    "de": "Nennt Paulus Christus Gott über allem?",
+    "en": "Does Paul call Christ God over all?",
+    "pl": "Czy Paweł nazywa Chrystusa Bogiem ponad wszystkim?"
+   },
+   "question": {
+    "de": "Paulus zählt die Vorzüge Israels auf und endet mit Christus, der dem Fleisch nach aus Israel stammt, und mit einem Lobpreis. Ob der Lobpreis Christus Gott nennt oder ein eigener Satz über Gott den Vater ist, hängt an der Zeichensetzung, die die Handschriften nicht haben.",
+    "en": "Paul lists the privileges of Israel and ends with Christ, who comes from Israel according to the flesh, and with a doxology. Whether the doxology calls Christ God or is a separate sentence about God the Father depends on punctuation, which the manuscripts lack.",
+    "pl": "Paweł wylicza przywileje Izraela i kończy na Chrystusie, który według ciała pochodzi z Izraela, oraz na uwielbieniu. Czy uwielbienie nazywa Chrystusa Bogiem, czy jest osobnym zdaniem o Bogu Ojcu, zależy od interpunkcji, której rękopisy nie mają."
+   }
+  },
+  {
+   "id": "1kor-8-6",
+   "group": "g2",
+   "canonFrom": 46008006,
+   "canonTo": 46008006,
+   "label": {
+    "de": "1 Kor 8,6",
+    "en": "1 Cor 8:6",
+    "pl": "1 Kor 8,6"
+   },
+   "title": {
+    "de": "Ist der eine Gott allein der Vater?",
+    "en": "Is the one God the Father alone?",
+    "pl": "Czy jedynym Bogiem jest sam Ojciec?"
+   },
+   "question": {
+    "de": "Den Göttern und Herren der Heiden hält Paulus einen Gott entgegen, den Vater, aus dem alles ist, und einen Herrn, Jesus Christus, durch den alles ist. Strittig ist, ob der Vers den Sohn vom einen Gott unterscheidet oder ihn in das Bekenntnis zum einen Gott hineinnimmt.",
+    "en": "Over against the many gods and lords honoured by the nations Paul sets a single God, the Father, source of all things, and a single Lord, Jesus Christ, mediator of all things. Does the verse set the Son apart from the one God or include him in that confession?",
+    "pl": "Przeciw wielu bogom i panom pogan Paweł stawia jednego Boga, Ojca, źródło wszystkiego, oraz jednego Pana Jezusa Chrystusa jako pośrednika wszystkiego. Sporne jest, czy wiersz odróżnia Syna od jedynego Boga, czy włącza Go do wyznania jedynego Boga."
+   }
+  },
+  {
+   "id": "phil-2-6-11",
+   "group": "g2",
+   "canonFrom": 50002006,
+   "canonTo": 50002011,
+   "label": {
+    "de": "Phil 2,6–11",
+    "en": "Phil 2:6–11",
+    "pl": "Flp 2,6–11"
+   },
+   "title": {
+    "de": "War Christus vor seiner Geburt in der Gestalt Gottes?",
+    "en": "Was Christ in the form of God before his birth?",
+    "pl": "Czy Chrystus był w postaci Bożej przed narodzeniem?"
+   },
+   "question": {
+    "de": "Der Christushymnus sagt, Christus sei in der Gestalt Gottes gewesen, habe sich entäußert und Knechtsgestalt angenommen; darum habe Gott ihn erhöht. Strittig ist, ob das die Menschwerdung eines Vorzeitlichen beschreibt oder den Weg des Menschen Jesus von der Vollmacht zum Kreuz.",
+    "en": "The Christ hymn says that Christ was in the form of God, emptied himself and took the form of a servant, and that God therefore exalted him. The dispute is whether this describes the incarnation of a pre-existent being or the path of the man Jesus from authority to the cross.",
+    "pl": "Hymn o Chrystusie mówi, że Chrystus był w postaci Bożej, ogołocił samego siebie i przyjął postać sługi, dlatego Bóg Go wywyższył. Sporne jest, czy opisuje to wcielenie kogoś istniejącego wcześniej, czy drogę człowieka Jezusa od władzy do krzyża."
+   }
+  },
+  {
+   "id": "kol-1-15-17",
+   "group": "g2",
+   "canonFrom": 51001015,
+   "canonTo": 51001017,
+   "label": {
+    "de": "Kol 1,15–17",
+    "en": "Col 1:15–17",
+    "pl": "Kol 1,15–17"
+   },
+   "title": {
+    "de": "Wurde durch Christus die Welt erschaffen?",
+    "en": "Was the world created through Christ?",
+    "pl": "Czy przez Chrystusa został stworzony świat?"
+   },
+   "question": {
+    "de": "Christus heißt Bild des unsichtbaren Gottes und Erstgeborener aller Schöpfung; in ihm sei alles erschaffen, und er sei vor allem. Strittig ist, ob von der Erschaffung der Welt die Rede ist oder von der neuen Ordnung, die mit dem auferweckten Christus beginnt.",
+    "en": "Christ is called the image of the invisible God and firstborn of all creation; in him all things were created, and he is before all things. The dispute is whether this speaks of the creation of the world or of the new order that begins with the risen Christ.",
+    "pl": "Chrystus jest nazwany obrazem niewidzialnego Boga i pierworodnym wszelkiego stworzenia; w Nim wszystko zostało stworzone, i On jest przed wszystkim. Sporne jest, czy mowa o stworzeniu świata, czy o nowym porządku, który zaczyna się od wskrzeszonego Chrystusa."
+   }
+  },
+  {
+   "id": "kol-2-9",
+   "group": "g2",
+   "canonFrom": 51002009,
+   "canonTo": 51002009,
+   "label": {
+    "de": "Kol 2,9",
+    "en": "Col 2:9",
+    "pl": "Kol 2,9"
+   },
+   "title": {
+    "de": "Ist die Fülle der Gottheit in Christus das göttliche Wesen?",
+    "en": "Is the fullness of deity in Christ the divine nature?",
+    "pl": "Czy pełnia Bóstwa w Chrystusie to boska natura?"
+   },
+   "question": {
+    "de": "Paulus warnt die Kolosser vor Philosophie und menschlicher Überlieferung, denn in Christus wohne die ganze Fülle der Gottheit leibhaftig. Strittig ist, ob θεότης hier das göttliche Wesen meint oder das, was Gott in Christus an Erkenntnis und Kraft gegeben hat.",
+    "en": "Paul warns the Colossians against philosophy and human tradition, for in Christ the whole fullness of deity dwells bodily. The dispute is whether θεότης here means the divine nature or what God has given in Christ in knowledge and power.",
+    "pl": "Paweł przestrzega Kolosan przed filozofią i ludzką tradycją, bo w Chrystusie mieszka cała pełnia Bóstwa na sposób cielesny. Sporne jest, czy θεότης oznacza tu boską naturę, czy to, co Bóg dał w Chrystusie w poznaniu i mocy."
+   }
+  },
+  {
+   "id": "1tim-3-16",
+   "group": "g2",
+   "canonFrom": 54003016,
+   "canonTo": 54003016,
+   "label": {
+    "de": "1 Tim 3,16",
+    "en": "1 Tim 3:16",
+    "pl": "1 Tm 3,16"
+   },
+   "title": {
+    "de": "Ist Gott im Fleisch offenbart?",
+    "en": "Was God manifest in the flesh?",
+    "pl": "Czy Bóg objawił się w ciele?"
+   },
+   "question": {
+    "de": "Paulus nennt das Geheimnis der Frömmigkeit groß und fährt hymnisch fort: offenbart im Fleisch, gerechtfertigt im Geist. Schon das erste Wort ist strittig: Luther 1912 und die KJV lesen Gott, die ältesten Handschriften der; davon hängt ab, ob Gott Mensch wurde.",
+    "en": "Paul calls the mystery of godliness great and goes on in hymnic style: manifested in the flesh, vindicated in the Spirit. Even the first word is disputed: Luther 1912 and the KJV read God, the oldest manuscripts he who. On this depends whether God becoming flesh is meant.",
+    "pl": "Paweł nazywa tajemnicę pobożności wielką i ciągnie dalej w stylu hymnu: objawiony w ciele, usprawiedliwiony w Duchu. Sporne jest już pierwsze słowo: Luter 1912 i KJV czytają Bóg, najstarsze rękopisy który. Od tego zależy, czy chodzi o wcielenie Boga."
+   }
+  },
+  {
+   "id": "tit-2-13",
+   "group": "g2",
+   "canonFrom": 56002013,
+   "canonTo": 56002013,
+   "label": {
+    "de": "Tit 2,13",
+    "en": "Titus 2:13",
+    "pl": "Tt 2,13"
+   },
+   "title": {
+    "de": "Ist der große Gott derselbe wie der Retter?",
+    "en": "Is the great God the same as the Saviour?",
+    "pl": "Czy wielki Bóg to ten sam co Zbawiciel?"
+   },
+   "question": {
+    "de": "Die Christen warten darauf, dass die Herrlichkeit des großen Gottes und unseres Retters Jesus Christus erscheint. Strittig ist, ob Paulus eine Person mit zwei Titeln nennt oder zwei Personen: Gott den Vater und Christus.",
+    "en": "Christians wait for the glory of the great God and of our Saviour Jesus Christ to appear. The dispute is whether Paul names one person with two titles or two persons: God the Father and Christ.",
+    "pl": "Chrześcijanie czekają, aż ukaże się chwała wielkiego Boga oraz naszego Zbawiciela, Jezusa Chrystusa. Sporne jest, czy Paweł wymienia jedną osobę z dwoma tytułami, czy dwie osoby: Boga Ojca i Chrystusa."
+   }
+  },
+  {
+   "id": "hebr-1-2",
+   "group": "g3",
+   "canonFrom": 58001002,
+   "canonTo": 58001002,
+   "label": {
+    "de": "Hebr 1,2",
+    "en": "Heb 1:2",
+    "pl": "Hbr 1,2"
+   },
+   "title": {
+    "de": "Hat Gott durch den Sohn die Welt erschaffen?",
+    "en": "Did God create the world through the Son?",
+    "pl": "Czy Bóg stworzył świat przez Syna?"
+   },
+   "question": {
+    "de": "Gott hat durch den Sohn geredet, ihn zum Erben eingesetzt und durch ihn auch die Zeitalter gemacht, griechisch aiōnes. Strittig ist, ob damit die Erschaffung der Welt am Anfang gemeint ist oder die neue Weltzeit, die mit dem erhöhten Christus beginnt.",
+    "en": "God has spoken through the Son, appointed him heir and through him also made the ages, in Greek aiōnes. The dispute is whether this means the creation of the world at the beginning or the new age that begins with the exalted Christ.",
+    "pl": "Bóg przemówił przez Syna, ustanowił go dziedzicem i przez niego uczynił też wieki, po grecku aiōnes. Spór dotyczy tego, czy chodzi o stworzenie świata na początku, czy o nowy wiek, który zaczyna się wraz z wywyższonym Chrystusem."
+   }
+  },
+  {
+   "id": "hebr-1-8-9",
+   "group": "g3",
+   "canonFrom": 58001008,
+   "canonTo": 58001009,
+   "label": {
+    "de": "Hebr 1,8–9",
+    "en": "Heb 1:8–9",
+    "pl": "Hbr 1,8–9"
+   },
+   "title": {
+    "de": "Wird der Sohn hier als Gott angeredet?",
+    "en": "Is the Son addressed as God here?",
+    "pl": "Czy Syn zostaje tu nazwany Bogiem?"
+   },
+   "question": {
+    "de": "Der Brief führt Ps 45,7–8 als Wort an den Sohn an: Dein Thron, o Gott, währt ewig. Strittig ist, ob das Wort Gott, griechisch ho theos, eine Anrede ist und was es bedeutet, dass derselbe Gesalbte im nächsten Vers selbst einen Gott hat.",
+    "en": "The letter cites Ps 45:6–7 as a word to the Son: your throne, O God, is for ever. The dispute is whether the word God, in Greek ho theos, is an address, and what it means that the same anointed one has a God of his own in the next verse.",
+    "pl": "List przytacza Ps 45,7–8 jako słowo skierowane do Syna: tron twój, Boże, trwa na wieki. Spór dotyczy tego, czy słowo Bóg, po grecku ho theos, jest zwrotem do kogoś i co znaczy, że ten sam pomazaniec w następnym wierszu sam ma Boga."
+   }
+  },
+  {
+   "id": "hebr-1-10-12",
+   "group": "g3",
+   "canonFrom": 58001010,
+   "canonTo": 58001012,
+   "label": {
+    "de": "Hebr 1,10–12",
+    "en": "Heb 1:10–12",
+    "pl": "Hbr 1,10–12"
+   },
+   "title": {
+    "de": "Gilt der Schöpfungspsalm dem Sohn?",
+    "en": "Does the creation psalm refer to the Son?",
+    "pl": "Czy psalm o stworzeniu odnosi się do Syna?"
+   },
+   "question": {
+    "de": "Der Brief führt Ps 102 an: Du, Herr, hast die Erde gegründet; die Himmel vergehen, du aber bleibst. Strittig ist, ob er damit dem Sohn die Erschaffung der Welt zuschreibt oder nur das Ende dieser Welt und seine bleibende Herrschaft.",
+    "en": "The letter cites Ps 102: you, Lord, laid the foundation of the earth; the heavens will perish, but you remain. The dispute is whether this ascribes the creation of the world to the Son, or only the end of this world and his abiding rule.",
+    "pl": "List przytacza Ps 102: Ty, Panie, założyłeś ziemię; niebiosa przeminą, ty zaś trwasz. Spór dotyczy tego, czy przypisuje on Synowi stworzenie świata, czy tylko koniec tego świata i jego trwałe panowanie."
+   }
+  },
+  {
+   "id": "2petr-1-1",
+   "group": "g3",
+   "canonFrom": 61001001,
+   "canonTo": 61001001,
+   "label": {
+    "de": "2 Petr 1,1",
+    "en": "2 Pet 1:1",
+    "pl": "2 P 1,1"
+   },
+   "title": {
+    "de": "Nennt Petrus Jesus unseren Gott und Retter?",
+    "en": "Does Peter call Jesus our God and Saviour?",
+    "pl": "Czy Piotr nazywa Jezusa naszym Bogiem i Zbawicielem?"
+   },
+   "question": {
+    "de": "Der Brief spricht von der Gerechtigkeit unseres Gottes und Retters Jesus Christus, griechisch mit einem Artikel vor beiden Titeln. Strittig ist, ob dieser Artikel beide auf Jesus bezieht oder ob Gott und der Retter Jesus Christus zwei sind, wie Luther und die KJV übersetzen.",
+    "en": "The letter speaks of the righteousness of our God and Saviour Jesus Christ, with a single article before both titles in Greek. The dispute is whether this article applies both titles to Jesus, or whether God and the Saviour Jesus Christ are two, as Luther and the KJV translate.",
+    "pl": "List mówi o sprawiedliwości naszego Boga i Zbawiciela Jezusa Chrystusa, w grece z jednym rodzajnikiem przed oboma tytułami. Spór dotyczy tego, czy ten rodzajnik odnosi oba tytuły do Jezusa, czy też Bóg i Zbawiciel Jezus Chrystus to dwie osoby, jak tłumaczą Luter i KJV."
+   }
+  },
+  {
+   "id": "1joh-5-7-8",
+   "group": "g3",
+   "canonFrom": 62005007,
+   "canonTo": 62005008,
+   "label": {
+    "de": "1 Joh 5,7–8",
+    "en": "1 John 5:7–8",
+    "pl": "1 J 5,7–8"
+   },
+   "title": {
+    "de": "Bezeugt der Brief drei Personen in einem Wesen?",
+    "en": "Does the letter attest three persons in one being?",
+    "pl": "Czy list poświadcza trzy osoby w jednej istocie?"
+   },
+   "question": {
+    "de": "Ältere Ausgaben wie die KJV lesen hier von drei Zeugen im Himmel, dem Vater, dem Wort und dem Heiligen Geist, die eins sind. Strittig ist, ob dieser Satz zum Brief gehört und was das Eins-Sein der Zeugen bedeutet.",
+    "en": "Older editions such as the KJV speak here of three witnesses in heaven: Father, Word and Holy Spirit, said to be one. The dispute is whether this sentence belongs to the letter and what the oneness of the witnesses means.",
+    "pl": "Starsze wydania, jak KJV, mówią tu o trzech świadkach w niebie, Ojcu, Słowie i Duchu Świętym, którzy są jednym. Spór dotyczy tego, czy to zdanie należy do Listu i co oznacza jedność świadków."
+   }
+  },
+  {
+   "id": "1joh-5-20",
+   "group": "g3",
+   "canonFrom": 62005020,
+   "canonTo": 62005020,
+   "label": {
+    "de": "1 Joh 5,20",
+    "en": "1 John 5:20",
+    "pl": "1 J 5,20"
+   },
+   "title": {
+    "de": "Wer ist der wahrhaftige Gott?",
+    "en": "Who is the true God?",
+    "pl": "Kto jest prawdziwym Bogiem?"
+   },
+   "question": {
+    "de": "Am Schluss des Briefes heißt es: Dieser ist der wahrhaftige Gott. Strittig ist, worauf sich dieser (οὗτος) bezieht: auf Jesus Christus, der zuletzt genannt ist, oder auf den Wahrhaftigen, den der Sohn uns erkennen lässt.",
+    "en": "The letter ends by saying that this one is the true God. The dispute is what this (οὗτος) refers to: to Jesus Christ, who is named last, or to the true one whom the Son enables us to know.",
+    "pl": "Na końcu Listu czytamy, że ten jest prawdziwym Bogiem. Spór dotyczy tego, do kogo odnosi się ten (οὗτος): do Jezusa Chrystusa, wymienionego na końcu, czy do Prawdziwego, którego Syn pozwala nam poznać."
+   }
+  },
+  {
+   "id": "offb-1-8",
+   "group": "g3",
+   "canonFrom": 66001008,
+   "canonTo": 66001008,
+   "label": {
+    "de": "Offb 1,8",
+    "en": "Rev 1:8",
+    "pl": "Ap 1,8"
+   },
+   "title": {
+    "de": "Wer spricht: Ich bin das A und das O?",
+    "en": "Who says: I am the Alpha and the Omega?",
+    "pl": "Kto mówi: Ja jestem Alfa i Omega?"
+   },
+   "question": {
+    "de": "Der Sprecher nennt sich das A und das O, der ist, der war und der kommt, der Allmächtige. Strittig ist, ob hier Gott der Vater spricht oder Christus, und ob die Titel Christus als den einen Gott ausweisen.",
+    "en": "The speaker calls himself the Alpha and the Omega, who is, who was and who is to come, the Almighty. The dispute is whether God the Father or Christ is speaking here, and whether the titles show Christ to be the one God.",
+    "pl": "Mówiący nazywa siebie Alfą i Omegą, tym, który jest, który był i który przychodzi, Wszechmogącym. Spór dotyczy tego, czy mówi tu Bóg Ojciec, czy Chrystus, i czy te tytuły ukazują Chrystusa jako jedynego Boga."
+   }
+  },
+  {
+   "id": "offb-22-13",
+   "group": "g3",
+   "canonFrom": 66022013,
+   "canonTo": 66022013,
+   "label": {
+    "de": "Offb 22,13",
+    "en": "Rev 22:13",
+    "pl": "Ap 22,13"
+   },
+   "title": {
+    "de": "Trägt Christus die Titel Gottes?",
+    "en": "Does Christ bear the titles of God?",
+    "pl": "Czy Chrystus nosi tytuły Boga?"
+   },
+   "question": {
+    "de": "Am Ende des Buches sagt der Kommende: Ich bin das A und das O, der Erste und der Letzte, der Anfang und das Ende. Strittig ist, ob Christus damit dieselbe Ewigkeit wie Gott beansprucht oder einen Rang, den Gott ihm im Werk des Heils gegeben hat.",
+    "en": "At the end of the book the one who is coming says: I am the Alpha and the Omega, the first and the last, the beginning and the end. The dispute is whether Christ thereby claims the same eternity as God, or a rank God gave him in the work of salvation.",
+    "pl": "Na końcu księgi przychodzący mówi: Ja jestem Alfa i Omega, pierwszy i ostatni, początek i koniec. Spór dotyczy tego, czy Chrystus rości sobie przez to tę samą wieczność co Bóg, czy rangę, którą Bóg dał mu w dziele zbawienia."
+   }
+  },
+  {
+   "id": "gen-1-26",
+   "group": "g4",
+   "canonFrom": 1001026,
+   "canonTo": 1001026,
+   "label": {
+    "de": "1 Mose 1,26",
+    "en": "Gen 1:26",
+    "pl": "Rdz 1,26"
+   },
+   "title": {
+    "de": "Wer ist das Wir bei der Erschaffung des Menschen?",
+    "en": "Who is the “us” at the creation of humankind?",
+    "pl": "Kim są „my” przy stworzeniu człowieka?"
+   },
+   "question": {
+    "de": "Gott sagt: Lasst uns Menschen machen, nach unserem Bild. Seit den Kirchenvätern gilt die Mehrzahl als Hinweis auf mehrere Personen in Gott; strittig ist, ob der Plural überhaupt etwas über eine Zahl von Personen sagt.",
+    "en": "God says: let us make man in our image. Since the Church Fathers the plural has been read as a sign of several persons in God; the dispute is whether the plural says anything about a number of persons at all.",
+    "pl": "Bóg mówi: uczyńmy człowieka na nasz obraz. Od czasów Ojców Kościoła liczbę mnogą odczytuje się jako wskazówkę na kilka osób w Bogu; spór dotyczy tego, czy liczba mnoga w ogóle mówi coś o liczbie osób."
+   }
+  },
+  {
+   "id": "dtn-6-4",
+   "group": "g4",
+   "canonFrom": 5006004,
+   "canonTo": 5006004,
+   "label": {
+    "de": "5 Mose 6,4",
+    "en": "Deut 6:4",
+    "pl": "Pwt 6,4"
+   },
+   "title": {
+    "de": "Wer ist der eine Gott des Schma Israel?",
+    "en": "Who is the one God of the Shema?",
+    "pl": "Kim jest jedyny Bóg z Szema Izrael?"
+   },
+   "question": {
+    "de": "Das Bekenntnis Israels sagt: Der HERR, unser Gott, ist einer. Beide Seiten bekennen den einen Gott; strittig ist, ob dieses Eins eine einzige Person meint oder eine Einheit, in der mehrere Personen Platz haben.",
+    "en": "Israel’s confession says: the LORD our God is one. Both sides confess the one God; the dispute is whether this oneness means a single person or a unity that has room for several persons.",
+    "pl": "Wyznanie Izraela mówi: Pan, nasz Bóg, jest jeden. Obie strony wyznają jednego Boga; spór dotyczy tego, czy ta jedność oznacza jedną osobę, czy jedność, w której jest miejsce dla kilku osób."
+   }
+  },
+  {
+   "id": "ps-2-7",
+   "group": "g4",
+   "canonFrom": 19002007,
+   "canonTo": 19002007,
+   "label": {
+    "de": "Ps 2,7",
+    "en": "Ps 2:7",
+    "pl": "Ps 2,7"
+   },
+   "title": {
+    "de": "Meint das Heute eine ewige Zeugung?",
+    "en": "Does the “today” mean an eternal begetting?",
+    "pl": "Czy „dziś” oznacza odwieczne zrodzenie?"
+   },
+   "question": {
+    "de": "Gott nennt seinen König seinen Sohn und sagt, er habe ihn heute gezeugt. Wer die ewige Zeugung des Sohnes lehrt, beruft sich auf diesen Vers; strittig ist, welches Heute gemeint ist und was gezeugt hier bedeutet.",
+    "en": "God calls his king his Son and says that he has begotten him today. The doctrine of the Son’s eternal generation appeals to this verse; the dispute is about which today is meant and what begotten signifies here.",
+    "pl": "Bóg nazywa swojego króla swoim synem i mówi, że dziś go zrodził. Nauka o odwiecznym zrodzeniu Syna powołuje się na ten wiersz; spór dotyczy tego, o jakie dziś chodzi i co znaczy tu zrodzić."
+   }
+  },
+  {
+   "id": "ps-45-7-8",
+   "group": "g4",
+   "canonFrom": 19045006,
+   "canonTo": 19045007,
+   "label": {
+    "de": "Ps 45,7–8",
+    "en": "Ps 45:6–7",
+    "pl": "Ps 45,7–8"
+   },
+   "title": {
+    "de": "Wird der König im Psalm als der eine Gott angeredet?",
+    "en": "Is the king of the psalm addressed as the one God?",
+    "pl": "Czy król z psalmu jest nazwany jedynym Bogiem?"
+   },
+   "question": {
+    "de": "Der Psalm redet den König an: Gott, dein Thron bleibt immer und ewig, und sagt dann, Gott, dein Gott, habe ihn gesalbt. Der Hebräerbrief bezieht beides auf den Sohn (Hebr 1,8–9); strittig ist, in welchem Sinn er hier Gott heißt.",
+    "en": "The psalm addresses the king: your throne, O God, is for ever, and then says that God, your God, has anointed him. Hebrews applies both to the Son (Heb 1:8–9); the dispute is in what sense he is called God here.",
+    "pl": "Psalm zwraca się do króla: twój tron, Boże, trwa na wieki, a potem mówi, że Bóg, twój Bóg, go namaścił. List do Hebrajczyków odnosi oba zdania do Syna (Hbr 1,8–9); spór dotyczy tego, w jakim sensie jest on tu nazwany Bogiem."
+   }
+  },
+  {
+   "id": "ps-110-1",
+   "group": "g4",
+   "canonFrom": 19110001,
+   "canonTo": 19110001,
+   "label": {
+    "de": "Ps 110,1",
+    "en": "Ps 110:1",
+    "pl": "Ps 110,1"
+   },
+   "title": {
+    "de": "Wer ist der Herr, zu dem der HERR spricht?",
+    "en": "Who is the lord to whom the LORD speaks?",
+    "pl": "Kim jest pan, do którego mówi PAN?"
+   },
+   "question": {
+    "de": "Der HERR sagt zu Davids Herrn, er solle sich zu seiner Rechten setzen. Kein Vers des Alten Testaments wird im Neuen so oft angeführt oder aufgegriffen; strittig ist, ob der zweite Herr ein göttlicher Mitherrscher ist oder ein Mensch, den Gott über alles erhöht.",
+    "en": "The LORD tells David’s lord to sit at his right hand. No Old Testament verse is cited or echoed more often in the New; the dispute is whether the second lord is a divine co-ruler or a man whom God exalts above all.",
+    "pl": "PAN mówi do pana Dawida, by usiadł po jego prawicy. Żaden wiersz Starego Testamentu nie jest w Nowym tak często przytaczany lub przywoływany; spór dotyczy tego, czy drugi pan jest boskim współwładcą, czy człowiekiem, którego Bóg wywyższa ponad wszystko."
+   }
+  },
+  {
+   "id": "spr-8-22",
+   "group": "g4",
+   "canonFrom": 20008022,
+   "canonTo": 20008022,
+   "label": {
+    "de": "Spr 8,22",
+    "en": "Prov 8:22",
+    "pl": "Prz 8,22"
+   },
+   "title": {
+    "de": "Ist die Weisheit der ewige Sohn?",
+    "en": "Is Wisdom the eternal Son?",
+    "pl": "Czy Mądrość jest odwiecznym Synem?"
+   },
+   "question": {
+    "de": "Die Weisheit sagt, der HERR habe sie am Anfang seiner Wege besessen, vor allen seinen Werken. Die Kirchenväter sahen in ihr den Sohn; strittig ist, ob hier eine Person spricht oder eine Eigenschaft Gottes, die der Dichter reden lässt.",
+    "en": "Wisdom says that the LORD possessed her at the beginning of his way, before all his works. The Church Fathers saw the Son in her; the dispute is whether a person speaks here or an attribute of God that the poet makes speak.",
+    "pl": "Mądrość mówi, że PAN posiadał ją na początku swoich dróg, przed wszystkimi swoimi dziełami. Ojcowie Kościoła widzieli w niej Syna; spór dotyczy tego, czy mówi tu osoba, czy przymiot Boga, któremu poeta użycza głosu."
+   }
+  },
+  {
+   "id": "jes-9-5",
+   "group": "g4",
+   "canonFrom": 23009006,
+   "canonTo": 23009006,
+   "label": {
+    "de": "Jes 9,5",
+    "en": "Isa 9:6",
+    "pl": "Iz 9,6"
+   },
+   "title": {
+    "de": "Ist das verheißene Kind der starke Gott?",
+    "en": "Is the promised child the mighty God?",
+    "pl": "Czy obiecane dziecię jest Bogiem mocnym?"
+   },
+   "question": {
+    "de": "Jesaja kündigt ein Kind an, das die Herrschaft auf der Schulter trägt, und gibt ihm Namen wie El gibbor und Ewig-Vater. Strittig ist, ob die Namen das Wesen des Kindes beschreiben oder die Würde des Königs, den Gott schenkt.",
+    "en": "Isaiah foretells a child who will bear the government on his shoulder and gives him names such as El gibbor and Everlasting Father. The dispute is whether the names describe the child’s nature or the dignity of the king whom God gives.",
+    "pl": "Izajasz zapowiada dziecię, które poniesie władzę na swoim ramieniu, i nadaje mu imiona takie jak El gibbor i Ojciec wieczności. Spór dotyczy tego, czy imiona opisują naturę dziecięcia, czy godność króla, którego daje Bóg."
+   }
+  },
+  {
+   "id": "mi-5-1",
+   "group": "g4",
+   "canonFrom": 33005002,
+   "canonTo": 33005002,
+   "label": {
+    "de": "Mi 5,1",
+    "en": "Mic 5:2",
+    "pl": "Mi 5,2"
+   },
+   "title": {
+    "de": "Ist der Ursprung des Herrschers aus Bethlehem ewig?",
+    "en": "Are the origins of the ruler from Bethlehem eternal?",
+    "pl": "Czy pochodzenie władcy z Betlejem jest wieczne?"
+   },
+   "question": {
+    "de": "Micha kündigt einen Herrscher aus Bethlehem an, dessen Ursprünge von alters her und aus den Tagen der Vorzeit sind. Matthäus bezieht die Stelle auf die Geburt Jesu (Mt 2,6); strittig ist, ob sie ein Dasein vor aller Zeit lehrt oder eine alte Herkunft.",
+    "en": "Micah foretells a ruler from Bethlehem whose origins are from of old, from ancient days. Matthew applies the passage to the birth of Jesus (Matt 2:6); the dispute is whether it teaches an existence before all time or an ancient descent.",
+    "pl": "Micheasz zapowiada władcę z Betlejem, którego pochodzenie jest od dawna, od dni dawnych. Mateusz odnosi to miejsce do narodzin Jezusa (Mt 2,6); spór dotyczy tego, czy uczy ono istnienia przed wszelkim czasem, czy dawnego rodowodu."
+   }
+  },
+  {
+   "id": "mt-28-19",
+   "group": "g5",
+   "canonFrom": 40028019,
+   "canonTo": 40028019,
+   "label": {
+    "de": "Mt 28,19",
+    "en": "Matt 28:19",
+    "pl": "Mt 28,19"
+   },
+   "title": {
+    "de": "Nennt der Taufbefehl drei Personen eines Wesens?",
+    "en": "Does the baptismal command name three persons of one being?",
+    "pl": "Czy nakaz chrztu wymienia trzy osoby jednej istoty?"
+   },
+   "question": {
+    "de": "Der Auferstandene sendet die Jünger aus, alle Völker zu taufen, auf den Namen von Vater, Sohn und Heiligem Geist. Strittig ist, ob die gemeinsame Nennung drei gleichrangige Personen des einen Gottes meint oder drei, die an der Lehre der Taufe je eigenen Anteil haben.",
+    "en": "The risen Jesus sends the disciples to baptise all nations in the name of Father, Son and Holy Spirit. The dispute is whether naming them together means three equal persons of the one God, or three who each have their own part in the teaching of baptism.",
+    "pl": "Zmartwychwstały posyła uczniów, by chrzcili wszystkie narody w imię Ojca, Syna i Ducha Świętego. Spór dotyczy tego, czy wspólne wymienienie oznacza trzy równe osoby jednego Boga, czy trzech, z których każdy ma własny udział w nauce chrztu."
+   }
+  },
+  {
+   "id": "mk-13-32",
+   "group": "g5",
+   "canonFrom": 41013032,
+   "canonTo": 41013032,
+   "label": {
+    "de": "Mk 13,32",
+    "en": "Mark 13:32",
+    "pl": "Mk 13,32"
+   },
+   "title": {
+    "de": "Kann der Sohn den Tag nicht kennen und doch Gott sein?",
+    "en": "Can the Son not know the day and still be God?",
+    "pl": "Czy Syn może nie znać dnia i być Bogiem?"
+   },
+   "question": {
+    "de": "Jesus sagt, Tag und Stunde des Endes kenne niemand, weder die Engel noch der Sohn, nur der Vater. Strittig ist, wie ein Sohn, der etwas nicht weiß, der allwissende Gott sein kann, und ob die Lehre von den zwei Naturen darauf antwortet.",
+    "en": "Jesus says that no one knows the day and the hour of the end, not the angels, not the Son, only the Father. The dispute is how a Son who does not know something can be the all-knowing God, and whether the doctrine of the two natures answers this.",
+    "pl": "Jezus mówi, że dnia i godziny końca nie zna nikt, ani aniołowie, ani Syn, tylko Ojciec. Spór dotyczy tego, jak Syn, który czegoś nie wie, może być wszechwiedzącym Bogiem, i czy nauka o dwóch naturach na to odpowiada."
+   }
+  },
+  {
+   "id": "joh-14-28",
+   "group": "g5",
+   "canonFrom": 43014028,
+   "canonTo": 43014028,
+   "label": {
+    "de": "Joh 14,28",
+    "en": "John 14:28",
+    "pl": "J 14,28"
+   },
+   "title": {
+    "de": "In welchem Sinn ist der Vater größer als Jesus?",
+    "en": "In what sense is the Father greater than Jesus?",
+    "pl": "W jakim sensie Ojciec jest większy od Jezusa?"
+   },
+   "question": {
+    "de": "Im Abschied sagt Jesus, die Jünger sollten sich freuen, dass er zum Vater geht, denn der Vater sei größer als er. Strittig ist, ob das Größersein das Wesen betrifft oder nur seine Menschheit, seinen Auftrag oder die Ordnung von Vater und Sohn.",
+    "en": "In his farewell Jesus tells the disciples to rejoice that he is going to the Father, because the Father is greater than he. The dispute is whether being greater concerns his nature or only his humanity, his mission, or the order between Father and Son.",
+    "pl": "Żegnając się, Jezus mówi uczniom, by się cieszyli, że idzie do Ojca, bo Ojciec jest większy od niego. Spór dotyczy tego, czy bycie większym dotyczy istoty, czy tylko jego człowieczeństwa, posłannictwa lub porządku między Ojcem a Synem."
+   }
+  },
+  {
+   "id": "joh-17-3",
+   "group": "g5",
+   "canonFrom": 43017003,
+   "canonTo": 43017003,
+   "label": {
+    "de": "Joh 17,3",
+    "en": "John 17:3",
+    "pl": "J 17,3"
+   },
+   "title": {
+    "de": "Ist allein der Vater der wahre Gott?",
+    "en": "Is the Father alone the true God?",
+    "pl": "Czy tylko Ojciec jest prawdziwym Bogiem?"
+   },
+   "question": {
+    "de": "Im Gebet nennt Jesus das ewige Leben die Erkenntnis des Vaters als des allein wahren Gottes und des von ihm gesandten Jesus Christus. Strittig ist, ob das Wort allein den Sohn ausschließt oder nur die falschen Götter.",
+    "en": "In prayer Jesus calls eternal life the knowledge of the Father as the only true God and of Jesus Christ whom he has sent. The dispute is whether the word only excludes the Son or merely the false gods.",
+    "pl": "W modlitwie Jezus nazywa życiem wiecznym poznanie Ojca jako jedynego prawdziwego Boga i posłanego przez niego Jezusa Chrystusa. Spór dotyczy tego, czy słowo jedyny wyklucza Syna, czy tylko fałszywych bogów."
+   }
+  },
+  {
+   "id": "apg-5-3-4",
+   "group": "g5",
+   "canonFrom": 44005003,
+   "canonTo": 44005004,
+   "label": {
+    "de": "Apg 5,3–4",
+    "en": "Acts 5:3–4",
+    "pl": "Dz 5,3–4"
+   },
+   "title": {
+    "de": "Ist der Heilige Geist, den Ananias belog, Gott?",
+    "en": "Is the Holy Spirit to whom Ananias lied God himself?",
+    "pl": "Czy Duch Święty, którego okłamał Ananijasz, jest Bogiem?"
+   },
+   "question": {
+    "de": "Petrus wirft Ananias vor, den Heiligen Geist belogen zu haben, und sagt gleich darauf, er habe nicht Menschen, sondern Gott belogen. Strittig ist, ob die beiden Sätze den Geist mit Gott gleichsetzen oder ob Gott durch seinen Geist in den Aposteln belogen wurde.",
+    "en": "Peter accuses Ananias of lying to the Holy Spirit and then says he has lied not to men but to God. The dispute is whether the two sentences identify the Spirit with God, or whether God was lied to through his Spirit at work in the apostles.",
+    "pl": "Piotr zarzuca Ananijaszowi, że okłamał Ducha Świętego, a zaraz potem mówi, że nie okłamał ludzi, lecz Boga. Spór dotyczy tego, czy te dwa zdania utożsamiają Ducha z Bogiem, czy Bóg został okłamany przez swego Ducha działającego w apostołach."
+   }
+  },
+  {
+   "id": "1kor-15-28",
+   "group": "g5",
+   "canonFrom": 46015028,
+   "canonTo": 46015028,
+   "label": {
+    "de": "1 Kor 15,28",
+    "en": "1 Cor 15:28",
+    "pl": "1 Kor 15,28"
+   },
+   "title": {
+    "de": "Bleibt der Sohn am Ende dem Vater untertan?",
+    "en": "Will the Son in the end be subject to the Father?",
+    "pl": "Czy Syn na końcu będzie poddany Ojcu?"
+   },
+   "question": {
+    "de": "Sobald dem Sohn alles unterworfen ist, wird er sich selbst dem unterordnen, der es ihm unterworfen hat, und Gott wird alles in allem sein. Strittig ist, ob diese Unterordnung sein Amt als Mittler betrifft oder ihn selbst als einen, der nicht der höchste Gott ist.",
+    "en": "When all things have been subjected to the Son, he himself will be subject to the one who subjected all things to him, and God will be all in all. The dispute is whether this concerns his office as mediator or the Son himself as one who is not the most high God.",
+    "pl": "Gdy wszystko zostanie poddane Synowi, on sam podda się temu, kto mu to poddał, a Bóg będzie wszystkim we wszystkich. Spór dotyczy tego, czy chodzi o jego urząd pośrednika, czy o samego Syna jako tego, który nie jest najwyższym Bogiem."
+   }
+  },
+  {
+   "id": "1tim-2-5",
+   "group": "g5",
+   "canonFrom": 54002005,
+   "canonTo": 54002005,
+   "label": {
+    "de": "1 Tim 2,5",
+    "en": "1 Tim 2:5",
+    "pl": "1 Tm 2,5"
+   },
+   "title": {
+    "de": "Ist der eine Mittler ein Mensch oder Gott und Mensch?",
+    "en": "Is the one mediator a man, or God and man?",
+    "pl": "Czy jedyny pośrednik jest człowiekiem, czy Bogiem i człowiekiem?"
+   },
+   "question": {
+    "de": "Paulus nennt einen Gott und einen Mittler zwischen Gott und den Menschen, den Menschen Christus Jesus. Strittig ist, ob die Bezeichnung als Mensch alles über den Mittler sagt oder nur die Natur nennt, in der er für alle eintritt.",
+    "en": "Paul speaks of one God and of one mediator between God and humankind, and calls this mediator the man Christ Jesus. The dispute is whether calling him a man says everything about the mediator, or only names the nature in which he stands in for all.",
+    "pl": "Paweł wymienia jednego Boga i jednego pośrednika między Bogiem a ludźmi, człowieka Chrystusa Jezusa. Spór dotyczy tego, czy nazwanie go człowiekiem mówi o pośredniku wszystko, czy tylko wskazuje naturę, w której wstawia się za wszystkimi."
+   }
+  },
+  {
+   "id": "mt-1-23",
+   "group": "g6",
+   "canonFrom": 40001023,
+   "canonTo": 40001023,
+   "label": {
+    "de": "Mt 1,23",
+    "en": "Matt 1:23",
+    "pl": "Mt 1,23"
+   },
+   "title": {
+    "de": "Macht der Name Immanuel Jesus zu Gott?",
+    "en": "Does the name Immanuel make Jesus God?",
+    "pl": "Czy imię Emmanuel czyni Jezusa Bogiem?"
+   },
+   "question": {
+    "de": "Matthäus bezieht Jes 7,14 auf die Geburt Jesu und übersetzt den Namen Immanuel eigens: Gott mit uns. Strittig ist, ob der Name sagt, wer Jesus seinem Wesen nach ist, oder was Gott durch ihn für sein Volk tut.",
+    "en": "Matthew applies Isa 7:14 to the birth of Jesus and translates the name Immanuel for his readers: God with us. The question is whether the name states who Jesus is by nature, or what God does for his people through him.",
+    "pl": "Mateusz odnosi Iz 7,14 do narodzin Jezusa i sam tłumaczy imię Emmanuel: Bóg z nami. Spór dotyczy tego, czy imię mówi, kim Jezus jest w swojej istocie, czy też co Bóg przez niego czyni dla swojego ludu."
+   }
+  },
+  {
+   "id": "lk-1-35",
+   "group": "g6",
+   "canonFrom": 42001035,
+   "canonTo": 42001035,
+   "label": {
+    "de": "Lk 1,35",
+    "en": "Luke 1:35",
+    "pl": "Łk 1,35"
+   },
+   "title": {
+    "de": "Ist Jesus Gottes Sohn wegen seiner Empfängnis?",
+    "en": "Is Jesus God’s Son because of how he was conceived?",
+    "pl": "Czy Jezus jest Synem Bożym z powodu swego poczęcia?"
+   },
+   "question": {
+    "de": "Der Engel kündigt Maria an, Gottes Geist und Kraft würden über sie kommen; darum werde das Kind Sohn Gottes heißen. Strittig ist, ob die Empfängnis der Grund der Gottessohnschaft ist oder nur die Weise, wie ein ewiger Sohn Mensch wird.",
+    "en": "The angel tells Mary that God’s Spirit and power will come upon her, and that for this reason the child will be called the Son of God. The question is whether the conception is the ground of his divine sonship, or merely the way an eternal Son becomes man.",
+    "pl": "Anioł zapowiada Maryi, że zstąpi na nią Duch i moc Boża i że dlatego dziecko będzie nazwane Synem Bożym. Spór dotyczy tego, czy poczęcie jest podstawą Bożego synostwa, czy tylko sposobem, w jaki wieczny Syn staje się człowiekiem."
+   }
+  },
+  {
+   "id": "mk-2-7-10",
+   "group": "g6",
+   "canonFrom": 41002007,
+   "canonTo": 41002010,
+   "label": {
+    "de": "Mk 2,7–10",
+    "en": "Mark 2:7–10",
+    "pl": "Mk 2,7–10"
+   },
+   "title": {
+    "de": "Vergibt Jesus Sünden als Gott oder mit verliehener Vollmacht?",
+    "en": "Does Jesus forgive sins as God or by authority given to him?",
+    "pl": "Czy Jezus odpuszcza grzechy jako Bóg, czy mocą nadanej mu władzy?"
+   },
+   "question": {
+    "de": "Jesus vergibt einem Gelähmten die Sünden; die Schriftgelehrten halten das für Lästerung, weil nur Gott vergeben könne. Jesus nennt es die Vollmacht des Menschensohns auf Erden. Strittig ist, ob er ein göttliches Recht als eigenes beansprucht oder eine verliehene Vollmacht.",
+    "en": "Jesus forgives a paralysed man his sins; the scribes regard this as blasphemy, since only God can forgive. Jesus calls it the authority of the Son of Man on earth. The question is whether he claims a divine right as his own or an authority conferred on him.",
+    "pl": "Jezus odpuszcza grzechy sparaliżowanemu; uczeni w Piśmie uważają to za bluźnierstwo, bo tylko Bóg może odpuszczać. Jezus nazywa to władzą Syna Człowieczego na ziemi. Spór dotyczy tego, czy rości sobie boskie prawo jako własne, czy nadaną mu władzę."
+   }
+  },
+  {
+   "id": "mk-10-18",
+   "group": "g6",
+   "canonFrom": 41010018,
+   "canonTo": 41010018,
+   "label": {
+    "de": "Mk 10,18",
+    "en": "Mark 10:18",
+    "pl": "Mk 10,18"
+   },
+   "title": {
+    "de": "Weist Jesus die Anrede gut von sich?",
+    "en": "Does Jesus refuse to be called good?",
+    "pl": "Czy Jezus nie przyjmuje nazwania go dobrym?"
+   },
+   "question": {
+    "de": "Ein Mann redet Jesus als guten Lehrer an. Jesus fragt zurück, warum er ihn gut nenne, gut sei niemand außer Gott allein. Strittig ist, ob Jesus sich damit von dem einen Gott unterscheidet oder den Mann zur Einsicht führen will, wer vor ihm steht.",
+    "en": "A man addresses Jesus as good teacher. Jesus asks why he calls him good, since no one is good except God alone. The question is whether Jesus thereby distinguishes himself from the one God or wants to lead the man to see who stands before him.",
+    "pl": "Pewien człowiek zwraca się do Jezusa: dobry nauczycielu. Jezus pyta, dlaczego nazywa go dobrym, skoro nikt nie jest dobry oprócz samego Boga. Spór dotyczy tego, czy Jezus odróżnia się tak od jedynego Boga, czy chce doprowadzić tego człowieka do poznania, kto przed nim stoi."
+   }
+  },
+  {
+   "id": "joh-3-13",
+   "group": "g6",
+   "canonFrom": 43003013,
+   "canonTo": 43003013,
+   "label": {
+    "de": "Joh 3,13",
+    "en": "John 3:13",
+    "pl": "J 3,13"
+   },
+   "title": {
+    "de": "War der Menschensohn vor seiner Geburt im Himmel?",
+    "en": "Was the Son of Man in heaven before his birth?",
+    "pl": "Czy Syn Człowieczy był w niebie przed swoim narodzeniem?"
+   },
+   "question": {
+    "de": "Im Gespräch mit Nikodemus sagt Jesus, nur der sei in den Himmel hinaufgestiegen, der vom Himmel herabkam, der Menschensohn. Strittig ist, ob das Herabkommen ein Dasein vor der Geburt voraussetzt und ob der Zusatz, der im Himmel ist, ursprünglich ist.",
+    "en": "Speaking with Nicodemus, Jesus says that only the one who came down from heaven, the Son of Man, has gone up into heaven. The question is whether coming down presupposes existence before birth, and whether the addition who is in heaven is original.",
+    "pl": "W rozmowie z Nikodemem Jezus mówi, że do nieba wstąpił tylko ten, który zstąpił z nieba, Syn Człowieczy. Spór dotyczy tego, czy zstąpienie zakłada istnienie przed narodzeniem i czy dopisek który jest w niebie należy do pierwotnego tekstu."
+   }
+  },
+  {
+   "id": "joh-5-18",
+   "group": "g6",
+   "canonFrom": 43005018,
+   "canonTo": 43005018,
+   "label": {
+    "de": "Joh 5,18",
+    "en": "John 5:18",
+    "pl": "J 5,18"
+   },
+   "title": {
+    "de": "Machte Jesus sich Gott gleich?",
+    "en": "Did Jesus make himself equal with God?",
+    "pl": "Czy Jezus czynił się równym Bogu?"
+   },
+   "question": {
+    "de": "Johannes berichtet, man habe Jesus töten wollen, weil er den Sabbat breche, Gott seinen eigenen Vater nenne und sich so Gott gleich mache. Strittig ist, ob das die Sicht des Evangelisten ist oder das Urteil der Gegner, und welche Gleichheit gemeint ist.",
+    "en": "John reports that people sought to kill Jesus because he was breaking the Sabbath, calling God his own Father and so making himself equal with God. The question is whether this is the evangelist’s view or the verdict of the opponents, and what kind of equality is meant.",
+    "pl": "Jan relacjonuje, że chciano zabić Jezusa, bo łamał szabat, nazywał Boga swoim własnym Ojcem i w ten sposób czynił się równym Bogu. Spór dotyczy tego, czy jest to pogląd ewangelisty, czy osąd przeciwników, i o jaką równość chodzi."
+   }
+  },
+  {
+   "id": "joh-6-62",
+   "group": "g6",
+   "canonFrom": 43006062,
+   "canonTo": 43006062,
+   "label": {
+    "de": "Joh 6,62",
+    "en": "John 6:62",
+    "pl": "J 6,62"
+   },
+   "title": {
+    "de": "Kehrt der Menschensohn dorthin zurück, wo er vor seiner Geburt war?",
+    "en": "Does the Son of Man return to where he was before his birth?",
+    "pl": "Czy Syn Człowieczy wraca tam, gdzie był przed narodzeniem?"
+   },
+   "question": {
+    "de": "Als Jünger an der Rede vom Brot des Lebens Anstoß nehmen, fragt Jesus, was wäre, wenn sie den Menschensohn dorthin hinaufsteigen sähen, wo er vorher war; der Satz bricht ohne Folgerung ab. Strittig ist, ob vorher ein Dasein im Himmel vor der Geburt meint.",
+    "en": "When disciples take offence at the discourse on the bread of life, Jesus asks what if they were to see the Son of Man ascending to where he was before; the sentence breaks off without a conclusion. The question is whether before means existence in heaven prior to his birth.",
+    "pl": "Gdy uczniowie gorszą się mową o chlebie życia, Jezus pyta, co będzie, gdy ujrzą Syna Człowieczego wstępującego tam, gdzie był wcześniej; zdanie urywa się bez wniosku. Spór dotyczy tego, czy wcześniej oznacza istnienie w niebie przed narodzeniem."
+   }
+  },
+  {
+   "id": "joh-10-33-36",
+   "group": "g6",
+   "canonFrom": 43010033,
+   "canonTo": 43010036,
+   "label": {
+    "de": "Joh 10,33–36",
+    "en": "John 10:33–36",
+    "pl": "J 10,33–36"
+   },
+   "title": {
+    "de": "Nennt Jesus sich Gott oder Gottes Sohn?",
+    "en": "Does Jesus call himself God or the Son of God?",
+    "pl": "Czy Jezus nazywa siebie Bogiem, czy Synem Bożym?"
+   },
+   "question": {
+    "de": "Man will Jesus steinigen, weil er sich als Mensch zu Gott mache. Er antwortet mit Ps 82,6, wo Menschen Götter heißen, und nennt sich den Gesandten des Vaters, der Gottes Sohn ist. Strittig ist, ob er den Vorwurf damit abschwächt oder einen höheren Anspruch begründet.",
+    "en": "People want to stone Jesus because, being a man, he makes himself God. He answers with Ps 82:6, where human beings are called gods, and calls himself the Father’s envoy who is God’s Son. The question is whether he thereby weakens the charge or grounds a higher claim.",
+    "pl": "Chcą ukamienować Jezusa, bo będąc człowiekiem, czyni się Bogiem. On odpowiada Ps 82,6, gdzie ludzie nazwani są bogami, i nazywa siebie wysłańcem Ojca, który jest Synem Bożym. Spór dotyczy tego, czy osłabia tak zarzut, czy uzasadnia wyższe roszczenie."
+   }
+  },
+  {
+   "id": "joh-12-41",
+   "group": "g7",
+   "canonFrom": 43012041,
+   "canonTo": 43012041,
+   "label": {
+    "de": "Joh 12,41",
+    "en": "John 12:41",
+    "pl": "J 12,41"
+   },
+   "title": {
+    "de": "Sah Jesaja die Herrlichkeit Christi?",
+    "en": "Did Isaiah see the glory of Christ?",
+    "pl": "Czy Izajasz widział chwałę Chrystusa?"
+   },
+   "question": {
+    "de": "Johannes führt zwei Jesajaworte an und sagt, der Prophet habe seine Herrlichkeit gesehen und von ihm geredet. Strittig ist, ob damit der Herr der Tempelvision aus Jes 6 als Christus erkannt wird oder ob Jesaja die künftige Herrlichkeit des Messias vorausschaute.",
+    "en": "John quotes two sayings of Isaiah and adds that the prophet saw his glory and spoke of him. The question is whether this identifies the Lord of the temple vision in Isa 6 as Christ, or whether Isaiah foresaw the future glory of the Messiah.",
+    "pl": "Jan przytacza dwa słowa Izajasza i dodaje, że prorok widział jego chwałę i mówił o nim. Spór dotyczy tego, czy Pan z widzenia w świątyni (Iz 6) zostaje tu utożsamiony z Chrystusem, czy Izajasz z góry oglądał przyszłą chwałę Mesjasza."
+   }
+  },
+  {
+   "id": "joh-15-26",
+   "group": "g7",
+   "canonFrom": 43015026,
+   "canonTo": 43015026,
+   "label": {
+    "de": "Joh 15,26",
+    "en": "John 15:26",
+    "pl": "J 15,26"
+   },
+   "title": {
+    "de": "Ist der Geist, der vom Vater ausgeht, eine Person?",
+    "en": "Is the Spirit who goes out from the Father a person?",
+    "pl": "Czy Duch, który wychodzi od Ojca, jest osobą?"
+   },
+   "question": {
+    "de": "Jesus kündigt den Beistand an, den er vom Vater senden wird: den Geist der Wahrheit, der vom Vater ausgeht und von ihm zeugen wird. Strittig ist, ob der Vers eine eigene göttliche Person mit ewigem Hervorgang beschreibt oder die Kraft Gottes, die zu den Jüngern kommt.",
+    "en": "Jesus announces the Helper whom he will send from the Father: the Spirit of truth who goes out from the Father and will bear witness to him. The dispute is whether the verse describes a distinct divine person with an eternal procession or God’s power coming to the disciples.",
+    "pl": "Jezus zapowiada Pocieszyciela, którego pośle od Ojca: Ducha prawdy, który od Ojca wychodzi i będzie o nim świadczył. Spór dotyczy tego, czy wiersz opisuje odrębną osobę boską z wiecznym pochodzeniem, czy moc Bożą, która przychodzi do uczniów."
+   }
+  },
+  {
+   "id": "1kor-10-9",
+   "group": "g7",
+   "canonFrom": 46010009,
+   "canonTo": 46010009,
+   "label": {
+    "de": "1 Kor 10,9",
+    "en": "1 Cor 10:9",
+    "pl": "1 Kor 10,9"
+   },
+   "title": {
+    "de": "Versuchte Israel in der Wüste Christus?",
+    "en": "Did Israel put Christ to the test in the wilderness?",
+    "pl": "Czy Izrael kusił Chrystusa na pustyni?"
+   },
+   "question": {
+    "de": "Paulus warnt davor, Christus zu versuchen, wie es einige Israeliten in der Wüste taten, die durch Schlangen umkamen. Strittig ist, ob Christus damit schon damals als der Gott Israels gegenwärtig war und welche Lesart ursprünglich ist: Christus, Herr oder Gott.",
+    "en": "Paul warns against putting Christ to the test, as some Israelites did in the wilderness and were killed by snakes. The dispute is whether Christ was therefore already present then as the God of Israel, and which reading is original: Christ, Lord or God.",
+    "pl": "Paweł przestrzega przed kuszeniem Chrystusa, jak czynili niektórzy Izraelici na pustyni, którzy zginęli od węży. Sporne jest, czy Chrystus był więc już wtedy obecny jako Bóg Izraela, oraz która lekcja jest pierwotna: Chrystus, Pan czy Bóg."
+   }
+  },
+  {
+   "id": "1kor-15-45-47",
+   "group": "g7",
+   "canonFrom": 46015045,
+   "canonTo": 46015047,
+   "label": {
+    "de": "1 Kor 15,45–47",
+    "en": "1 Cor 15:45–47",
+    "pl": "1 Kor 15,45–47"
+   },
+   "title": {
+    "de": "Was heißt: der zweite Mensch vom Himmel?",
+    "en": "What does it mean that the second man is from heaven?",
+    "pl": "Co znaczy, że drugi człowiek jest z nieba?"
+   },
+   "question": {
+    "de": "Paulus stellt Adam, den ersten Menschen von der Erde, Christus gegenüber, dem letzten Adam und zweiten Menschen vom Himmel. Strittig ist, ob vom Himmel einen Ursprung vor der Geburt meint oder die himmlische Art des Auferstandenen, und ob die Worte der Herr ursprünglich sind.",
+    "en": "Paul contrasts Adam, the first man from the earth, with Christ, the last Adam and second man from heaven. The dispute is whether from heaven means an origin before birth or the heavenly, immortal nature of the risen one, and whether the words the Lord are original.",
+    "pl": "Paweł przeciwstawia Adama, pierwszego człowieka z ziemi, Chrystusowi, ostatniemu Adamowi i drugiemu człowiekowi z nieba. Sporne jest, czy z nieba oznacza pochodzenie sprzed narodzin, czy niebiańską, nieśmiertelną naturę Zmartwychwstałego, oraz czy słowo Pan jest pierwotne."
+   }
+  },
+  {
+   "id": "2kor-8-9",
+   "group": "g7",
+   "canonFrom": 47008009,
+   "canonTo": 47008009,
+   "label": {
+    "de": "2 Kor 8,9",
+    "en": "2 Cor 8:9",
+    "pl": "2 Kor 8,9"
+   },
+   "title": {
+    "de": "War Christus reich, bevor er Mensch wurde?",
+    "en": "Was Christ rich before he became man?",
+    "pl": "Czy Chrystus był bogaty, zanim stał się człowiekiem?"
+   },
+   "question": {
+    "de": "Paulus erinnert an die Gnade Christi: Obwohl er reich war, wurde er um der Korinther willen arm, damit sie durch seine Armut reich würden. Strittig ist, ob der Reichtum ein Dasein bei Gott vor der Menschwerdung meint oder die Vollmacht und die Gaben, die Jesus auf Erden besaß.",
+    "en": "Paul reminds the Corinthians of Christ’s grace: though he was rich, he became poor for their sake, so that through his poverty they might become rich. The question is whether the riches mean existence with God before the incarnation or the authority and gifts of Jesus on earth.",
+    "pl": "Paweł przypomina łaskę Chrystusa: choć był bogaty, stał się ubogi dla Koryntian, aby oni przez jego ubóstwo się wzbogacili. Sporne jest, czy bogactwo oznacza istnienie u Boga przed wcieleniem, czy władzę i dary, które Jezus miał na ziemi."
+   }
+  },
+  {
+   "id": "2kor-13-13",
+   "group": "g7",
+   "canonFrom": 47013014,
+   "canonTo": 47013014,
+   "label": {
+    "de": "2 Kor 13,13",
+    "en": "2 Cor 13:14",
+    "pl": "2 Kor 13,13"
+   },
+   "title": {
+    "de": "Ist der Segensgruß eine Trinitätsformel?",
+    "en": "Is the closing blessing a Trinitarian formula?",
+    "pl": "Czy pozdrowienie końcowe jest formułą trynitarną?"
+   },
+   "question": {
+    "de": "Paulus schließt mit dem Wunsch, die Gnade des Herrn Jesus Christus, Gottes Liebe und die Gemeinschaft des Heiligen Geistes seien mit allen. Strittig ist, ob hier drei göttliche Personen nebeneinanderstehen und was Gemeinschaft des Geistes bedeutet. In der KJV ist es Vers 14.",
+    "en": "Paul closes the letter wishing that the grace of the Lord Jesus Christ, God’s love and the fellowship of the Holy Spirit be with them all. The dispute is whether three divine persons stand side by side here and what the fellowship of the Spirit means. In the KJV this is verse 14.",
+    "pl": "Paweł kończy list życzeniem, by łaska Pana Jezusa Chrystusa, Boża miłość i społeczność Ducha Świętego były ze wszystkimi. Sporne jest, czy stoją tu obok siebie trzy osoby boskie i co oznacza społeczność Ducha. W KJV jest to wiersz 14."
+   }
+  },
+  {
+   "id": "eph-4-4-6",
+   "group": "g7",
+   "canonFrom": 49004004,
+   "canonTo": 49004006,
+   "label": {
+    "de": "Eph 4,4–6",
+    "en": "Eph 4:4–6",
+    "pl": "Ef 4,4–6"
+   },
+   "title": {
+    "de": "Wer ist der eine Gott und Vater aller?",
+    "en": "Who is the one God and Father of all?",
+    "pl": "Kim jest jeden Bóg i Ojciec wszystkich?"
+   },
+   "question": {
+    "de": "Paulus begründet die Einheit der Gemeinde mit sieben Einheiten, vom einen Leib bis zum einen Gott und Vater aller. Strittig ist, ob der eine Gott hier der Vater allein ist oder ob die Folge Geist, Herr und Gott die drei Personen der Dreieinigkeit nennt.",
+    "en": "Paul grounds the unity of the church in seven unities, from the one body to the one God and Father of all. The dispute is whether the one God here is the Father alone, or whether the sequence Spirit, Lord and God names the three persons of the Trinity.",
+    "pl": "Paweł uzasadnia jedność Kościoła siedmioma jednościami: od jednego ciała aż do jednego Boga i Ojca wszystkich. Sporne jest, czy jedynym Bogiem jest tu sam Ojciec, czy szereg Duch, Pan i Bóg wymienia trzy osoby Trójcy."
+   }
+  },
+  {
+   "id": "hebr-1-6",
+   "group": "g7",
+   "canonFrom": 58001006,
+   "canonTo": 58001006,
+   "label": {
+    "de": "Hebr 1,6",
+    "en": "Heb 1:6",
+    "pl": "Hbr 1,6"
+   },
+   "title": {
+    "de": "Beten die Engel Christus als Gott an?",
+    "en": "Do the angels worship Christ as God?",
+    "pl": "Czy aniołowie oddają Chrystusowi pokłon jako Bogu?"
+   },
+   "question": {
+    "de": "Wenn Gott den Erstgeborenen in die Welt einführt, sollen ihm alle Engel Gottes huldigen. Strittig ist, ob die Anbetung, die einem Wort über Gott entnommen ist, Christus als Gott ausweist, und ob die Einführung die Geburt oder die Erhöhung in die künftige Welt meint.",
+    "en": "When God brings the firstborn into the world, all God’s angels are to worship him, according to this verse. The dispute is whether worship taken from a saying about God shows Christ to be God, and whether the bringing in means his birth or his exaltation into the world to come.",
+    "pl": "Gdy Bóg wprowadza pierworodnego na świat, wszyscy aniołowie Boży mają według tego wiersza oddać mu pokłon. Sporne jest, czy pokłon wzięty ze słów o Bogu dowodzi, że Chrystus jest Bogiem, oraz czy wprowadzenie oznacza narodzenie, czy wywyższenie w świat przyszły."
+   }
+  },
+  {
+   "id": "gen-19-24",
+   "group": "g8",
+   "canonFrom": 1019024,
+   "canonTo": 1019024,
+   "label": {
+    "de": "1 Mose 19,24",
+    "en": "Gen 19:24",
+    "pl": "Rdz 19,24"
+   },
+   "title": {
+    "de": "Nennt der Vers zwei Träger des Gottesnamens?",
+    "en": "Does the verse name two bearers of the divine name?",
+    "pl": "Czy wiersz wymienia dwóch nosicieli imienia Bożego?"
+   },
+   "question": {
+    "de": "Über Sodom lässt der HERR Schwefel und Feuer regnen, und zwar vom HERRN aus dem Himmel: Der Gottesname steht im selben Satz zweimal. Strittig ist, ob damit zwei Personen gemeint sind, die beide JHWH heißen, oder ob das Hebräische nur den Namen statt eines Fürworts wiederholt.",
+    "en": "Over Sodom the LORD rains brimstone and fire, and does so from the LORD out of heaven: the divine name occurs twice in one sentence. The question is whether two persons who both bear the name YHWH are meant, or whether Hebrew merely repeats the name in place of a pronoun.",
+    "pl": "Nad Sodomą Pan zsyła deszcz siarki i ognia, i to od Pana z nieba: imię Boże pojawia się w jednym zdaniu dwa razy. Spór dotyczy tego, czy chodzi o dwie osoby noszące imię JHWH, czy hebrajszczyzna po prostu powtarza imię tam, gdzie stałby zaimek."
+   }
+  },
+  {
+   "id": "ps-33-6",
+   "group": "g8",
+   "canonFrom": 19033006,
+   "canonTo": 19033006,
+   "label": {
+    "de": "Ps 33,6",
+    "en": "Ps 33:6",
+    "pl": "Ps 33,6"
+   },
+   "title": {
+    "de": "Ist das Wort, durch das die Himmel wurden, eine Person?",
+    "en": "Is the word by which the heavens were made a person?",
+    "pl": "Czy słowo, przez które powstały niebiosa, jest osobą?"
+   },
+   "question": {
+    "de": "Der Psalm sagt, die Himmel seien durch das Wort des HERRN gemacht und ihr Heer durch den Hauch seines Mundes. Strittig ist, ob Wort und Hauch hier zwei göttliche Personen neben dem HERRN bezeichnen oder bildhaft den Befehl, mit dem Gott schafft.",
+    "en": "The psalm says that the heavens were made by the word of the LORD and their host by the breath of his mouth. The question is whether word and breath denote two divine persons alongside the LORD or, figuratively, the command by which God creates.",
+    "pl": "Psalm mówi, że niebiosa powstały przez słowo Pana, a ich zastęp przez tchnienie jego ust. Spór dotyczy tego, czy słowo i tchnienie oznaczają dwie boskie osoby obok Pana, czy obrazowo rozkaz, którym Bóg stwarza."
+   }
+  },
+  {
+   "id": "jes-7-14",
+   "group": "g8",
+   "canonFrom": 23007014,
+   "canonTo": 23007014,
+   "label": {
+    "de": "Jes 7,14",
+    "en": "Isa 7:14",
+    "pl": "Iz 7,14"
+   },
+   "title": {
+    "de": "Junge Frau oder Jungfrau, und was bedeutet Immanuel?",
+    "en": "Young woman or virgin, and what does Immanuel mean?",
+    "pl": "Młoda kobieta czy dziewica, i co znaczy Emmanuel?"
+   },
+   "question": {
+    "de": "Jesaja kündigt Ahas ein Zeichen an: Die alma wird schwanger und gebiert einen Sohn namens Immanuel, Gott mit uns. Strittig ist vor allem, ob der Name das Kind selbst zu Gott erklärt oder sagt, dass Gott durch das Kind bei seinem Volk ist; dazu kommt die Bedeutung von alma.",
+    "en": "Isaiah announces a sign to Ahaz: the almah will conceive and bear a son called Immanuel, God with us. The main dispute is whether the name declares the child to be God or says that God is with his people through the child; the meaning of almah is a further question.",
+    "pl": "Izajasz zapowiada królowi Achazowi znak: alma pocznie i porodzi syna, który ma się nazywać Emmanuel, Bóg z nami. Spór dotyczy głównie tego, czy imię czyni dziecko Bogiem, czy mówi, że Bóg jest przez nie ze swoim ludem; dochodzi do tego znaczenie słowa alma."
+   }
+  },
+  {
+   "id": "jes-44-6",
+   "group": "g8",
+   "canonFrom": 23044006,
+   "canonTo": 23044006,
+   "label": {
+    "de": "Jes 44,6",
+    "en": "Isa 44:6",
+    "pl": "Iz 44,6"
+   },
+   "title": {
+    "de": "Wer ist der Erste und der Letzte?",
+    "en": "Who is the first and the last?",
+    "pl": "Kto jest pierwszy i ostatni?"
+   },
+   "question": {
+    "de": "Der HERR, Israels König und Erlöser, nennt sich den Ersten und den Letzten, neben dem es keinen Gott gibt. In der Offenbarung nennt sich Christus ebenfalls der Erste und der Letzte (Offb 1,17). Strittig ist, ob Christus damit derselbe eine Gott ist.",
+    "en": "The LORD, Israel’s King and Redeemer, calls himself the first and the last, apart from whom there is no God. In Revelation Christ also calls himself the first and the last (Rev 1:17). The question is whether this makes Christ the same one God.",
+    "pl": "Pan, król i odkupiciel Izraela, nazywa siebie pierwszym i ostatnim, poza którym nie ma Boga. W Apokalipsie Chrystus także nazywa siebie pierwszym i ostatnim (Ap 1,17). Spór dotyczy tego, czy czyni to Chrystusa tym samym jedynym Bogiem."
+   }
+  },
+  {
+   "id": "jes-48-16",
+   "group": "g8",
+   "canonFrom": 23048016,
+   "canonTo": 23048016,
+   "label": {
+    "de": "Jes 48,16",
+    "en": "Isa 48:16",
+    "pl": "Iz 48,16"
+   },
+   "title": {
+    "de": "Wer ist gesandt, und sendet der Geist mit?",
+    "en": "Who is sent, and does the Spirit send too?",
+    "pl": "Kto jest posłany i czy Duch także posyła?"
+   },
+   "question": {
+    "de": "Am Ende des Verses sagt ein Sprecher, der Herr HERR habe ihn gesandt und sein Geist. Strittig ist, wer hier spricht, der Prophet oder der Sohn vor seiner Geburt, und ob der Geist mit Gott sendet oder mit dem Redenden gesandt wird.",
+    "en": "At the end of the verse a speaker says that the Lord GOD has sent him, and his Spirit. The dispute is who is speaking, the prophet or the Son before his birth, and whether the Spirit sends together with God or is sent together with the speaker.",
+    "pl": "Na końcu wiersza mówiący oznajmia, że posłał go Pan BÓG i jego Duch. Spór dotyczy tego, kto tu mówi, prorok czy Syn przed swoim narodzeniem, oraz czy Duch posyła razem z Bogiem, czy zostaje posłany razem z mówiącym."
+   }
+  },
+  {
+   "id": "jer-23-6",
+   "group": "g8",
+   "canonFrom": 24023006,
+   "canonTo": 24023006,
+   "label": {
+    "de": "Jer 23,6",
+    "en": "Jer 23:6",
+    "pl": "Jr 23,6"
+   },
+   "title": {
+    "de": "Heißt der Messias der HERR unsere Gerechtigkeit?",
+    "en": "Is the Messiah named the LORD our righteousness?",
+    "pl": "Czy Mesjasz nazywa się Pan sprawiedliwość nasza?"
+   },
+   "question": {
+    "de": "Jeremia verheißt David einen gerechten Spross und nennt einen Namen: JHWH zidkenu, der HERR ist unsere Gerechtigkeit. Strittig ist, ob der Spross selbst den Gottesnamen trägt und damit Gott ist, oder ob der Name als Satz verkündet, was Gott in seinen Tagen für sein Volk tut.",
+    "en": "Jeremiah promises David a righteous Branch and gives a name: YHWH tsidqenu, the LORD is our righteousness. The question is whether the Branch himself bears the divine name and is thus God, or whether the name, as a sentence, proclaims what God does for his people in his days.",
+    "pl": "Jeremiasz obiecuje Dawidowi sprawiedliwą latorośl i podaje imię: JHWH cidkenu, Pan jest naszą sprawiedliwością. Spór dotyczy tego, czy latorośl sama nosi imię Boże i jest przez to Bogiem, czy imię jako całe zdanie głosi, co Bóg czyni dla swojego ludu w jej dniach."
+   }
+  },
+  {
+   "id": "sach-12-10",
+   "group": "g8",
+   "canonFrom": 38012010,
+   "canonTo": 38012010,
+   "label": {
+    "de": "Sach 12,10",
+    "en": "Zech 12:10",
+    "pl": "Za 12,10"
+   },
+   "title": {
+    "de": "Auf wen blicken sie, den sie durchbohrt haben?",
+    "en": "On whom will they look, the one they pierced?",
+    "pl": "Na kogo spojrzą, na tego, którego przebili?"
+   },
+   "question": {
+    "de": "Durch Sacharja sagt Gott, man werde auf mich blicken, den man durchbohrt hat, und um ihn klagen wie um einen einzigen Sohn. Johannes sieht das am Kreuz erfüllt (Joh 19,37). Strittig ist, ob Gott selbst in Christus durchbohrt wurde und ob der Text auf mich oder auf ihn lautet.",
+    "en": "Through Zechariah God says that they will look to me, whom they pierced, and mourn for him as for an only son. John sees this fulfilled at the cross (John 19:37). The question is whether God himself was pierced in Christ and whether the text reads to me or to him.",
+    "pl": "Przez Zachariasza Bóg mówi, że spojrzą na mnie, którego przebili, i będą nad nim płakać jak nad jedynakiem. Jan widzi to wypełnione na krzyżu (J 19,37). Spór dotyczy tego, czy przebity został sam Bóg w Chrystusie i czy tekst brzmi na mnie, czy na niego."
+   }
+  },
+  {
+   "id": "offb-5-13-14",
+   "group": "g8",
+   "canonFrom": 66005013,
+   "canonTo": 66005014,
+   "label": {
+    "de": "Offb 5,13–14",
+    "en": "Rev 5:13–14",
+    "pl": "Ap 5,13–14"
+   },
+   "title": {
+    "de": "Wird das Lamm angebetet wie der auf dem Thron?",
+    "en": "Is the Lamb worshipped like the one on the throne?",
+    "pl": "Czy Baranek odbiera cześć jak Siedzący na tronie?"
+   },
+   "question": {
+    "de": "Alle Geschöpfe geben dem Thronenden und dem Lamm Lob, Ehre, Herrlichkeit und Macht, und die Ältesten fallen nieder und beten an. Strittig ist, ob die gemeinsame Anbetung das Lamm zum selben Gott macht oder ob Gott den Erhöhten neben sich ehren lässt.",
+    "en": "All creatures give praise, honour, glory and might to the one seated on the throne and to the Lamb, and the elders fall down and worship. The question is whether this shared worship makes the Lamb the same God or whether God has the exalted one honoured beside himself.",
+    "pl": "Wszystkie stworzenia oddają Siedzącemu na tronie i Barankowi chwałę, cześć, uwielbienie i moc, a starsi upadają i oddają pokłon. Spór dotyczy tego, czy wspólna cześć czyni Baranka tym samym Bogiem, czy Bóg każe czcić wywyższonego obok siebie."
+   }
+  }
+ ]
+}

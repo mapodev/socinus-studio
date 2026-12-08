@@ -1,0 +1,63 @@
+/* Session chip of the top bar and its menu; "Recent sessions" on the start page. */
+.session-chip-wrap { position: relative; min-width: 72px; display: flex; flex: 0 1 auto; }
+.topbar-left .brand { flex: none; }
+.topbar-left .brand-name { white-space: nowrap; }
+/* Narrow windows: the session name matters more than the product name (the red band stays). */
+@media (max-width: 1280px) {
+  .topbar-left:has(.session-chip-wrap) .brand-name { display: none; }
+  /* The accent link icon (and the tooltip) still say that the groups are shared. */
+  .session-chip-link { display: none; }
+}
+.session-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; height: 28px; padding: 0 8px;
+  border: none; border-radius: 7px; background: transparent; cursor: pointer; color: var(--c-text);
+  font-family: var(--font-small); font-size: 12.5px;
+}
+.session-chip:hover, .session-chip[aria-expanded='true'] { background: var(--c-surface); }
+.session-chip-icon { flex: none; color: var(--c-text-secondary); }
+.session-chip.linked .session-chip-icon { color: var(--c-accent); }
+.session-chip-name { flex: 0 1 auto; min-width: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.session-chip.untitled .session-chip-name { font-weight: 400; color: var(--c-text-secondary); }
+.session-chip-link {
+  flex: 0 3 auto; min-width: 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+  background: var(--c-accent-surface); color: var(--c-accent);
+}
+.session-chip-caret { flex: none; color: var(--c-text-secondary); }
+
+.session-menu {
+  position: absolute; left: 0; top: 34px; z-index: 1000; min-width: 280px; max-width: 380px; max-height: 70vh; overflow: auto; padding: 5px;
+  background: var(--c-sheet); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 10px;
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--c-shadow) 24%, transparent);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.session-menu-head { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px 8px; border-bottom: 1px solid var(--c-separator); margin-bottom: 3px; }
+.session-menu-name { font-family: var(--font-display); font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-menu-sub { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); white-space: nowrap; }
+.session-menu-section {
+  padding: 8px 10px 4px; margin-top: 3px; border-top: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-secondary);
+}
+.session-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-radius: 6px; background: transparent; cursor: pointer;
+  text-align: left; color: var(--c-text); font-family: var(--font-small); font-size: 12.5px; line-height: 1.35;
+}
+.session-menu button svg { flex: none; color: var(--c-text-secondary); }
+.session-menu button kbd { margin-left: auto; font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.session-menu button:hover, .session-menu button:focus-visible { background: var(--c-accent-surface); outline: none; }
+.session-menu-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-radio { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c-text-secondary) 70%, transparent); }
+.session-menu button[aria-checked='true'] .session-radio { border-color: var(--c-accent); background: radial-gradient(circle, var(--c-accent) 0 3px, transparent 3.5px); }
+
+.session-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.session-card { position: relative; display: flex; align-items: stretch; border: 1px solid var(--c-separator); border-radius: var(--radius, 8px); background: var(--c-background); }
+.session-card:hover { border-color: color-mix(in srgb, var(--c-accent) 40%, var(--c-separator)); }
+.session-card.is-open { box-shadow: inset 3px 0 0 var(--c-accent); }
+.session-card-main {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px;
+  padding: 9px 4px 9px 12px; border: none; background: transparent; text-align: left; cursor: pointer; color: var(--c-text);
+}
+.session-card-name { grid-column: 1; font-family: var(--font-display); font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-card-sub { grid-column: 1; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-card-go { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--c-text-secondary); }
+.session-card-tools { display: flex; flex-direction: column; justify-content: center; padding: 2px 4px; opacity: 0; transition: opacity 120ms ease; }
+.session-card:hover .session-card-tools, .session-card:focus-within .session-card-tools { opacity: 1; }

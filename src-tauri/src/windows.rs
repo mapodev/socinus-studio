@@ -1,0 +1,960 @@
+//! Workspace windows, like a browser: one app instance, any number of windows, each a full
+//! workspace with its own dock layout.
+//!
+//! - Labels: `main` and `win-<n>`; only these get the workspace capability
+//!   (`capabilities/default.json`). The presentation window (`present`) is not a workspace.
+//! - Every window is built from the `main` entry of the Tauri configuration, so all of them have
+//!   the same edge-to-edge chrome (overlay title bar on macOS, undecorated on Windows and Linux).
+//! - Window session (`windows.json` in the app data folder): per window its bounds and the id of
+//!   the session it shows (`crate::sessions`, `sessions.json`: link groups, dock layout, name).
+//!   Closing a window removes it from `windows.json` unless it is the last one and archives its
+//!   session; quitting keeps all of them, and the next start reopens them (on the primary monitor
+//!   when the saved one is gone). Older files kept the layout per window; it moves into a session.
+//! - The native menu follows the focused window: each window reports its menu state, the menu
+//!   shows the state of the focused one and menu events go to it.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+
+use crate::menu::MenuState;
+use crate::sessions::{self, SessionPatch, SessionSeed, SessionStore, SessionSummary};
+
+pub const MAIN_LABEL: &str = "main";
+const PREFIX: &str = "win-";
+const SESSION_FILE: &str = "windows.json";
+/// Event to all windows: the list of windows (titles, focus) changed.
+pub const CHANGED_EVENT: &str = "windows:changed";
+/// Event to one window: panels moved into it (`{ panels, from }`).
+pub const RECEIVE_EVENT: &str = "windows:receive-panels";
+/// Event to one window: send all panels to the named window and close.
+pub const MERGE_EVENT: &str = "windows:merge-into";
+/// Event to all windows: a session was renamed, linked, created, closed or deleted.
+pub const SESSIONS_EVENT: &str = "sessions:changed";
+/// Largest layout or panel transfer accepted from a window (bytes of JSON).
+pub const MAX_TRANSFER_BYTES: usize = 2 * 1024 * 1024;
+
+/// `main` or `win-<digits>`: the windows that carry a workspace.
+pub fn is_workspace_label(label: &str) -> bool {
+    label == MAIN_LABEL || label.strip_prefix(PREFIX).is_some_and(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn label_number(label: &str) -> Option<u32> {
+    label.strip_prefix(PREFIX).and_then(|n| n.parse().ok())
+}
+
+/// Window bounds in logical pixels (outer position, inner size).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Bounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
+/// A rectangle on the desktop (monitor work area or window frame).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+}
+
+/// Smallest window size (as in `tauri.conf.json`).
+const MIN_WIDTH: f64 = 960.0;
+const MIN_HEIGHT: f64 = 600.0;
+
+/// Saved bounds if the window's title bar is still on one of `monitors` (logical rects), with
+/// the size capped to that monitor; `None` when the monitor is gone (the caller centers the
+/// window on the primary monitor instead).
+pub fn fit_bounds(b: Bounds, monitors: &[Rect]) -> Option<Bounds> {
+    if !(b.x.is_finite() && b.y.is_finite() && b.width.is_finite() && b.height.is_finite()) {
+        return None;
+    }
+    // A grip point on the title bar: 80 px in from the left, 12 px down.
+    let (gx, gy) = (b.x + (b.width / 2.0).min(80.0), b.y + 12.0);
+    let m = monitors.iter().find(|m| m.contains(gx, gy))?;
+    Some(Bounds {
+        width: b.width.clamp(MIN_WIDTH.min(m.width), m.width.max(MIN_WIDTH)),
+        height: b.height.clamp(MIN_HEIGHT.min(m.height), m.height.max(MIN_HEIGHT)),
+        ..b
+    })
+}
+
+/// The next window of a series: offset like a browser's "New Window".
+pub fn cascade(b: Bounds) -> Bounds {
+    Bounds { x: b.x + 28.0, y: b.y + 28.0, maximized: false, ..b }
+}
+
+/// A window for a tab dropped at `cursor` (logical): the cursor lands on its tab strip.
+pub fn detached_bounds(cursor: (f64, f64), width: f64, height: f64) -> Bounds {
+    Bounds { x: cursor.0 - 140.0, y: cursor.1 - 52.0, width, height, maximized: false }
+}
+
+/// Where a dragged tab was released.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DropTarget {
+    /// Over the window it came from (dockview handled it, or the drag was cancelled there).
+    Inside,
+    /// Over another workspace window.
+    Window { label: String },
+    /// Outside every window: open a new one there.
+    Outside,
+}
+
+/// Decides the drop target from the cursor and the window frames (all physical pixels). The
+/// frames come front to back; the first one under the cursor wins.
+pub fn drop_target(cursor: (f64, f64), source: &str, frames: &[(String, Rect)]) -> DropTarget {
+    match frames.iter().find(|(_, r)| r.contains(cursor.0, cursor.1)) {
+        Some((label, _)) if label == source => DropTarget::Inside,
+        Some((label, _)) => DropTarget::Window { label: label.clone() },
+        None => DropTarget::Outside,
+    }
+}
+
+/// What a second launch of the app asks the running instance to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LaunchRoute {
+    /// Plain launch (Dock, Start menu, double-click): a new window, like a browser.
+    NewWindow,
+    /// `socinusstudio://` links or study packs (`.sstudy`): handed to a window (`deeplink`).
+    Open(Vec<crate::deeplink::Incoming>),
+    /// Never handled here: `--mcp` runs as its own headless process.
+    Ignore,
+}
+
+/// Routes the arguments of a second launch (`args[0]` is the executable).
+pub fn route_launch(args: &[String]) -> LaunchRoute {
+    let rest = args.get(1..).unwrap_or(&[]);
+    if rest.iter().any(|a| a == "--mcp") {
+        LaunchRoute::Ignore
+    } else {
+        let items = crate::deeplink::from_args(args);
+        if items.is_empty() {
+            LaunchRoute::NewWindow
+        } else {
+            LaunchRoute::Open(items)
+        }
+    }
+}
+
+/// One window of the session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WindowRecord {
+    pub label: String,
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
+    /// The session this window shows (`sessions.json`).
+    #[serde(default)]
+    pub session: Option<String>,
+    /// Dock layout of files written before sessions existed (moved into a session on load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    #[serde(default)]
+    pub windows: Vec<WindowRecord>,
+}
+
+impl Session {
+    /// Reads the session; a missing or damaged file is an empty session.
+    pub fn load(path: &Path) -> Session {
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// Writes atomically (temporary file, then rename).
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// The session prepared for a start: invalid and duplicate labels dropped, a session shown in
+    /// two windows only kept in the first; the `main` record (or, if the main window was closed
+    /// earlier, the first one) belongs to the main window, which is listed first.
+    pub fn for_start(self) -> Session {
+        let mut seen = HashSet::new();
+        let mut shown = HashSet::new();
+        let mut windows: Vec<WindowRecord> = self.windows.into_iter().filter(|w| is_workspace_label(&w.label) && seen.insert(w.label.clone())).collect();
+        for w in &mut windows {
+            if w.session.as_ref().is_some_and(|id| !shown.insert(id.clone())) {
+                w.session = None;
+            }
+        }
+        if let Some(i) = windows.iter().position(|w| w.label == MAIN_LABEL) {
+            let main = windows.remove(i);
+            windows.insert(0, main);
+        } else if let Some(first) = windows.first_mut() {
+            first.label = MAIN_LABEL.to_string();
+        }
+        Session { windows }
+    }
+
+    pub fn get(&self, label: &str) -> Option<&WindowRecord> {
+        self.windows.iter().find(|w| w.label == label)
+    }
+
+    pub fn entry(&mut self, label: &str) -> &mut WindowRecord {
+        if let Some(i) = self.windows.iter().position(|w| w.label == label) {
+            return &mut self.windows[i];
+        }
+        self.windows.push(WindowRecord { label: label.to_string(), ..Default::default() });
+        self.windows.last_mut().expect("just pushed")
+    }
+
+    pub fn remove(&mut self, label: &str) {
+        self.windows.retain(|w| w.label != label);
+    }
+
+    /// Moves layouts of an older `windows.json` into sessions and drops references to sessions
+    /// that no longer exist. Returns true when anything changed.
+    pub fn migrate(&mut self, store: &mut SessionStore, now: i64) -> bool {
+        let mut changed = false;
+        for w in &mut self.windows {
+            if w.session.as_ref().is_some_and(|id| store.get(id).is_none()) {
+                w.session = None;
+                changed = true;
+            }
+            if let Some(layout) = w.layout.take() {
+                changed = true;
+                match w.session.as_ref() {
+                    Some(id) => store.save_layout(id, layout, now),
+                    None => w.session = Some(store.create(SessionSeed { layout: Some(layout), ..Default::default() }, now)),
+                }
+            }
+        }
+        changed
+    }
+
+    /// Session id → window label of the windows in this session file.
+    pub fn shown(&self) -> HashMap<String, String> {
+        self.windows.iter().filter_map(|w| w.session.clone().map(|s| (s, w.label.clone()))).collect()
+    }
+
+    /// The first free `win-<n>` number.
+    pub fn next_number(&self) -> u32 {
+        self.windows.iter().filter_map(|w| label_number(&w.label)).max().map_or(2, |n| n + 1)
+    }
+}
+
+/// Runtime state of the windows (managed by Tauri).
+pub struct Windows {
+    path: Option<PathBuf>,
+    session: Mutex<Session>,
+    sessions_path: Option<PathBuf>,
+    /// The sessions (lock after `session` when both are needed).
+    store: Mutex<SessionStore>,
+    /// Panels a new window takes on start (`window_start`).
+    pending: Mutex<HashMap<String, Vec<Value>>>,
+    /// Windows the user closed (close button, ⌘W, `close()`), as opposed to windows torn down on quit.
+    closing: Mutex<HashSet<String>>,
+    quitting: AtomicBool,
+    next: AtomicU32,
+    focused: Mutex<Option<String>>,
+    menus: Mutex<HashMap<String, MenuState>>,
+}
+
+impl Windows {
+    pub fn new(data_dir: Option<&Path>) -> Windows {
+        let path = data_dir.map(|d| d.join(SESSION_FILE));
+        let sessions_path = data_dir.map(|d| d.join(sessions::SESSIONS_FILE));
+        let mut session = path.as_deref().map(Session::load).unwrap_or_default().for_start();
+        let mut store = sessions_path.as_deref().map(SessionStore::load).unwrap_or_default();
+        let migrated = session.migrate(&mut store, crate::user::now_ms());
+        let next = session.next_number();
+        let windows = Windows {
+            path,
+            session: Mutex::new(session),
+            sessions_path,
+            store: Mutex::new(store),
+            pending: Mutex::new(HashMap::new()),
+            closing: Mutex::new(HashSet::new()),
+            quitting: AtomicBool::new(false),
+            next: AtomicU32::new(next),
+            focused: Mutex::new(None),
+            menus: Mutex::new(HashMap::new()),
+        };
+        if migrated {
+            windows.flush();
+        }
+        windows
+    }
+
+    fn flush(&self) {
+        let session = self.session.lock();
+        if let Some(path) = &self.path {
+            if let Err(e) = session.save(path) {
+                log::warn!("window session not saved: {e}");
+            }
+        }
+        let shown = session.shown();
+        let mut store = self.store.lock();
+        store.prune(&|id| shown.contains_key(id));
+        if let Some(path) = &self.sessions_path {
+            if let Err(e) = store.save(path) {
+                log::warn!("sessions not saved: {e}");
+            }
+        }
+    }
+
+    /// The session of a window, created when it has none (first start, damaged file).
+    fn session_of(&self, label: &str) -> String {
+        let mut session = self.session.lock();
+        let mut store = self.store.lock();
+        let rec = session.entry(label);
+        match rec.session.clone().filter(|id| store.get(id).is_some()) {
+            Some(id) => id,
+            None => {
+                let id = store.create(SessionSeed::default(), crate::user::now_ms());
+                rec.session = Some(id.clone());
+                id
+            }
+        }
+    }
+
+    fn new_label(&self) -> String {
+        format!("{PREFIX}{}", self.next.fetch_add(1, Ordering::SeqCst))
+    }
+
+    pub fn focused(&self) -> Option<String> {
+        self.focused.lock().clone()
+    }
+}
+
+/// Workspace windows that exist right now, main first, then by number.
+pub fn workspace_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<WebviewWindow<R>> {
+    let mut list: Vec<WebviewWindow<R>> = app.webview_windows().into_values().filter(|w| is_workspace_label(w.label())).collect();
+    list.sort_by_key(|w| label_number(w.label()).unwrap_or(0));
+    list
+}
+
+/// Current bounds of a window in logical pixels; `None` while minimized. A maximized window
+/// keeps its last normal bounds (from `previous`) and only sets the flag.
+fn capture<R: Runtime>(window: &Window<R>, previous: Option<Bounds>) -> Option<Bounds> {
+    if window.is_minimized().unwrap_or(false) {
+        return previous;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        return previous.map(|b| Bounds { maximized: true, ..b });
+    }
+    let scale = window.scale_factor().ok()?;
+    let pos = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.inner_size().ok()?.to_logical::<f64>(scale);
+    Some(Bounds { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false })
+}
+
+fn record_bounds<R: Runtime>(app: &AppHandle<R>, window: &Window<R>) {
+    let state = app.state::<Windows>();
+    let mut session = state.session.lock();
+    let rec = session.entry(window.label());
+    rec.bounds = capture(window, rec.bounds);
+}
+
+fn monitor_rects<R: Runtime>(app: &AppHandle<R>) -> Vec<Rect> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let s = m.scale_factor();
+            let p = m.position().to_logical::<f64>(s);
+            let z = m.size().to_logical::<f64>(s);
+            Rect { x: p.x, y: p.y, width: z.width, height: z.height }
+        })
+        .collect()
+}
+
+/// Creates a workspace window (hidden until its page has loaded, see `show`). `bounds` that no
+/// longer fit any monitor are dropped and the window is centered.
+pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Option<Bounds>, panels: Vec<Value>, session: SessionChoice) -> tauri::Result<String> {
+    let state = app.state::<Windows>();
+    let label = label.filter(|l| is_workspace_label(l) && app.get_webview_window(l).is_none()).unwrap_or_else(|| state.new_label());
+    crate::quick::on_workspace_opened(app);
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_LABEL)
+        .cloned()
+        .ok_or_else(|| tauri::Error::WindowNotFound)?;
+    config.label = label.clone();
+    config.visible = false;
+    config.create = false;
+    let fitted = bounds.and_then(|b| fit_bounds(b, &monitor_rects(app)));
+    match fitted {
+        Some(b) => {
+            config.x = Some(b.x);
+            config.y = Some(b.y);
+            config.width = b.width;
+            config.height = b.height;
+            config.center = false;
+        }
+        None => config.center = true,
+    }
+    if !panels.is_empty() {
+        state.pending.lock().insert(label.clone(), panels);
+    }
+    {
+        let mut windows = state.session.lock();
+        let mut store = state.store.lock();
+        let now = crate::user::now_ms();
+        let shown = windows.shown();
+        let id = match session {
+            SessionChoice::Existing(id) if store.get(&id).is_some() && shown.get(&id).is_none_or(|l| *l == label) => {
+                store.touch(&id, now);
+                id
+            }
+            SessionChoice::Existing(_) => store.create(SessionSeed::default(), now),
+            SessionChoice::New(seed) => store.create(seed, now),
+        };
+        let rec = windows.entry(&label);
+        rec.bounds = fitted;
+        rec.session = Some(id);
+    }
+    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    if fitted.is_some_and(|b| b.maximized) {
+        let _ = window.maximize();
+    }
+    // Never leave a window hidden, even if its page load event is missed.
+    let handle = app.clone();
+    let shown = label.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        show(&handle, &shown);
+    });
+    let _ = app.emit(CHANGED_EVENT, ());
+    let _ = app.emit(SESSIONS_EVENT, ());
+    Ok(label)
+}
+
+/// Which session a new window shows.
+#[derive(Debug, Clone)]
+pub enum SessionChoice {
+    /// A saved session (reopened from "Recent sessions" or the window session); a new one if it
+    /// is gone or already shown in another window.
+    Existing(String),
+    /// A new session, clean or seeded (duplicate, "open in new session").
+    New(SessionSeed),
+}
+
+impl SessionChoice {
+    fn of(rec: &WindowRecord) -> SessionChoice {
+        rec.session.clone().map_or_else(|| SessionChoice::New(SessionSeed::default()), SessionChoice::Existing)
+    }
+}
+
+/// Shows and focuses a window that is still hidden.
+pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some(window) = app.get_webview_window(label) {
+        if !window.is_visible().unwrap_or(false) {
+            if crate::shots::enabled() {
+                crate::shots::present(&window);
+                return;
+            }
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+/// Opens the windows of the saved session at start: the main window (from the configuration)
+/// takes the first record's bounds, the others are created.
+pub fn restore<R: Runtime>(app: &AppHandle<R>) {
+    let records = app.state::<Windows>().session.lock().windows.clone();
+    let monitors = monitor_rects(app);
+    for rec in records {
+        if rec.label == MAIN_LABEL {
+            let Some(main) = app.get_webview_window(MAIN_LABEL) else { continue };
+            match rec.bounds.and_then(|b| fit_bounds(b, &monitors)) {
+                Some(b) => {
+                    let _ = main.set_position(tauri::LogicalPosition::new(b.x, b.y));
+                    let _ = main.set_size(tauri::LogicalSize::new(b.width, b.height));
+                    if b.maximized {
+                        let _ = main.maximize();
+                    }
+                }
+                None => {
+                    let _ = main.center();
+                }
+            }
+        } else if let Err(e) = open(app, Some(rec.label.clone()), rec.bounds, Vec::new(), SessionChoice::of(&rec)) {
+            log::warn!("window {} not restored: {e}", rec.label);
+        }
+    }
+}
+
+/// A new window next to the focused one (or centered when there is none).
+pub fn open_new<R: Runtime>(app: &AppHandle<R>, session: SessionChoice) -> tauri::Result<String> {
+    let from = app.state::<Windows>().focused().and_then(|l| app.get_webview_window(&l)).or_else(|| workspace_windows(app).into_iter().next());
+    let bounds = from.and_then(|w| capture(&w.as_ref().window(), None)).map(cascade);
+    open(app, None, bounds, Vec::new(), session)
+}
+
+/// Brings the app to the front: the focused (or first) workspace window; a new one if none exists.
+pub fn focus_any<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<Windows>();
+    let target = state.focused().and_then(|l| app.get_webview_window(&l)).or_else(|| workspace_windows(app).into_iter().next());
+    match target {
+        Some(w) => {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        None => reopen(app),
+    }
+}
+
+/// No workspace window left (macOS, Dock click): reopen the last session's windows, or a fresh one.
+pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
+    if !workspace_windows(app).is_empty() {
+        return;
+    }
+    let records = {
+        let state = app.state::<Windows>();
+        let mut session = state.session.lock();
+        *session = std::mem::take(&mut *session).for_start();
+        session.windows.clone()
+    };
+    if records.is_empty() {
+        let _ = open(app, Some(MAIN_LABEL.into()), None, Vec::new(), SessionChoice::New(SessionSeed::default()));
+    }
+    for rec in records {
+        if let Err(e) = open(app, Some(rec.label.clone()), rec.bounds, Vec::new(), SessionChoice::of(&rec)) {
+            log::warn!("window {} not reopened: {e}", rec.label);
+        }
+    }
+}
+
+/// Handles a second launch of the app (single-instance plugin).
+pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
+    match route_launch(args) {
+        LaunchRoute::NewWindow => {
+            if workspace_windows(app).is_empty() {
+                reopen(app);
+            } else if let Err(e) = open_new(app, SessionChoice::New(SessionSeed::default())) {
+                log::warn!("new window failed: {e}");
+            }
+        }
+        LaunchRoute::Open(items) => crate::deeplink::deliver(app, items),
+        LaunchRoute::Ignore => {}
+    }
+}
+
+/// Window events of every window (registered on the builder).
+pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    let label = window.label().to_string();
+    if !is_workspace_label(&label) {
+        return;
+    }
+    let app = window.app_handle();
+    let state = app.state::<Windows>();
+    match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => record_bounds(app, window),
+        // Files dropped here may be read by the reference auditor (`commands::audit`).
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => crate::commands::audit::approve_paths(paths),
+        WindowEvent::Focused(true) => {
+            *state.focused.lock() = Some(label.clone());
+            if let Some(menu) = state.menus.lock().get(&label) {
+                apply_menu(app, menu);
+            }
+            let _ = app.emit(CHANGED_EVENT, ());
+        }
+        WindowEvent::CloseRequested { .. } => {
+            record_bounds(app, window);
+            state.closing.lock().insert(label);
+        }
+        WindowEvent::Destroyed => {
+            state.menus.lock().remove(&label);
+            state.pending.lock().remove(&label);
+            {
+                let mut focused = state.focused.lock();
+                if focused.as_deref() == Some(label.as_str()) {
+                    *focused = None;
+                }
+            }
+            let user_closed = state.closing.lock().remove(&label);
+            let others = workspace_windows(app).into_iter().any(|w| w.label() != label);
+            if user_closed && others && !state.quitting.load(Ordering::SeqCst) {
+                let mut session = state.session.lock();
+                // Its session is archived (or dropped if nothing happened in it).
+                if let Some(id) = session.get(&label).and_then(|r| r.session.clone()) {
+                    state.store.lock().close(&id, crate::user::now_ms());
+                }
+                session.remove(&label);
+            }
+            state.flush();
+            let _ = app.emit(CHANGED_EVENT, ());
+            let _ = app.emit(SESSIONS_EVENT, ());
+            if !others {
+                crate::quick::on_last_workspace_closed(app);
+            }
+            // Windows and Linux quit with their last window, even if a presentation is still open,
+            // unless the user keeps the app running in the tray.
+            if !others && !cfg!(target_os = "macos") && !crate::quick::keeps_running(app) {
+                state.quitting.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Quit requested (⌘Q, last window on Windows/Linux …): keep every open window in the session.
+/// Returns false when the app should keep running (macOS without windows, like a browser).
+pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
+    let state = app.state::<Windows>();
+    if code.is_none() && (cfg!(target_os = "macos") || crate::quick::keeps_running(app)) && !state.quitting.load(Ordering::SeqCst) {
+        return false;
+    }
+    state.quitting.store(true, Ordering::SeqCst);
+    save_all(app);
+    true
+}
+
+/// Records the bounds of every open window and writes the session.
+pub fn save_all<R: Runtime>(app: &AppHandle<R>) {
+    for w in workspace_windows(app) {
+        record_bounds(app, &w.as_ref().window());
+    }
+    app.state::<Windows>().flush();
+}
+
+/// Quits the app on purpose (menu "Exit" on Windows/Linux, `app_quit`).
+pub fn quit<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Windows>().quitting.store(true, Ordering::SeqCst);
+    save_all(app);
+    app.exit(0);
+}
+
+fn apply_menu<R: Runtime>(app: &AppHandle<R>, state: &MenuState) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    match crate::menu::build(app, state) {
+        Ok(menu) => {
+            let _ = app.set_menu(menu);
+        }
+        Err(e) => log::warn!("menu not built: {e}"),
+    }
+}
+
+/// Stores a window's menu state; the native menu shows it while that window has the focus.
+pub fn update_menu<R: Runtime>(app: &AppHandle<R>, label: &str, menu: MenuState) {
+    let state = app.state::<Windows>();
+    let focused = state.focused();
+    let current = focused.as_deref().is_none_or(|f| f == label || app.get_webview_window(f).is_none());
+    if current {
+        apply_menu(app, &menu);
+    }
+    state.menus.lock().insert(label.to_string(), menu);
+}
+
+/// The window menu events go to: the focused workspace window, else the first one.
+pub fn menu_target<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let focused = app.state::<Windows>().focused().filter(|l| app.get_webview_window(l).is_some());
+    focused.or_else(|| workspace_windows(app).first().map(|w| w.label().to_string()))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Used by the commands (`commands/windows.rs`)
+
+/// Layout, panels and session a window starts with.
+#[derive(Debug, Serialize)]
+pub struct WindowStart {
+    pub label: String,
+    pub layout: Option<Value>,
+    pub panels: Vec<Value>,
+    pub session: SessionStart,
+}
+
+/// The session a window shows, as the frontend needs it at start.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStart {
+    pub id: String,
+    pub name: String,
+    pub renamed: bool,
+    pub created: i64,
+    pub last_used: i64,
+    pub links: Option<Value>,
+    pub linked_to: Option<String>,
+    pub meta: Option<Value>,
+}
+
+pub fn start<R: Runtime>(app: &AppHandle<R>, label: &str) -> WindowStart {
+    let state = app.state::<Windows>();
+    let panels = state.pending.lock().remove(label).unwrap_or_default();
+    let id = state.session_of(label);
+    let rec = state.store.lock().get(&id).cloned().unwrap_or_default();
+    // A window opened for moved panels starts with them only.
+    let layout = if panels.is_empty() { rec.layout } else { None };
+    let session = SessionStart {
+        id,
+        name: rec.name,
+        renamed: rec.renamed,
+        created: rec.created,
+        last_used: rec.last_used,
+        links: rec.links,
+        linked_to: rec.linked_to,
+        meta: rec.meta,
+    };
+    WindowStart { label: label.to_string(), layout, panels, session }
+}
+
+pub fn save_layout<R: Runtime>(app: &AppHandle<R>, window: &Window<R>, layout: Value) {
+    let state = app.state::<Windows>();
+    // A last save from a window that is closing must not bring it back into the session.
+    if state.closing.lock().contains(window.label()) || app.get_webview_window(window.label()).is_none() {
+        return;
+    }
+    {
+        let mut session = state.session.lock();
+        let rec = session.entry(window.label());
+        rec.bounds = capture(window, rec.bounds);
+        if let Some(id) = rec.session.clone() {
+            state.store.lock().save_layout(&id, layout, crate::user::now_ms());
+        }
+    }
+    state.flush();
+}
+
+/// The session shown in a window.
+pub fn session_id<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<String> {
+    app.state::<Windows>().session.lock().get(label).and_then(|r| r.session.clone())
+}
+
+/// A change of the calling window's session (link groups, automatic title, link channel).
+pub fn update_session<R: Runtime>(app: &AppHandle<R>, label: &str, patch: SessionPatch) {
+    let state = app.state::<Windows>();
+    if state.closing.lock().contains(label) {
+        return;
+    }
+    let Some(id) = session_id(app, label) else { return };
+    let visible = state.store.lock().apply(&id, patch, crate::user::now_ms());
+    state.flush();
+    if visible {
+        let _ = app.emit(SESSIONS_EVENT, ());
+    }
+}
+
+/// Every session, most recently used first, with the window showing it.
+pub fn list_sessions<R: Runtime>(app: &AppHandle<R>) -> Vec<SessionSummary> {
+    let state = app.state::<Windows>();
+    // Only windows that exist (the record of a closed last window on macOS stays in the file).
+    let shown: HashMap<String, String> = state.session.lock().shown().into_iter().filter(|(_, l)| app.get_webview_window(l).is_some()).collect();
+    let list = state.store.lock().list(&shown);
+    list
+}
+
+/// The user's name for a session (open or archived); empty = automatic title again.
+pub fn rename_session<R: Runtime>(app: &AppHandle<R>, id: &str, name: &str) -> bool {
+    let state = app.state::<Windows>();
+    let ok = state.store.lock().rename(id, name);
+    if ok {
+        state.flush();
+        let _ = app.emit(SESSIONS_EVENT, ());
+    }
+    ok
+}
+
+/// Deletes an archived session (an open one must be closed first). False if it is open or gone.
+pub fn delete_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let state = app.state::<Windows>();
+    let open = list_sessions(app).iter().any(|s| s.id == id && s.window.is_some());
+    if open || !state.store.lock().delete(id) {
+        return false;
+    }
+    state.flush();
+    let _ = app.emit(SESSIONS_EVENT, ());
+    true
+}
+
+/// Opens a saved session: focuses its window if it is open, else a new window shows it.
+pub fn open_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<String> {
+    let open = list_sessions(app).into_iter().find(|s| s.id == id).and_then(|s| s.window);
+    if let Some(window) = open.as_deref().and_then(|l| app.get_webview_window(l)) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(window.label().to_string());
+    }
+    open_new(app, SessionChoice::Existing(id.to_string()))
+}
+
+/// Opens a window for panels moved out of `source`: at the cursor (tab dropped outside every
+/// window) or next to the source window.
+pub fn open_with_panels<R: Runtime>(app: &AppHandle<R>, source: &Window<R>, panels: Vec<Value>, at_cursor: bool, seed: SessionSeed) -> tauri::Result<String> {
+    let scale = source.scale_factor().unwrap_or(1.0);
+    let size = source.inner_size().map(|s| s.to_logical::<f64>(scale)).ok();
+    let (width, height) = size.map_or((1200.0, 800.0), |s| (s.width, s.height));
+    let bounds = if at_cursor {
+        let c = app.cursor_position()?.to_logical::<f64>(scale);
+        detached_bounds((c.x, c.y), width, height)
+    } else {
+        capture(source, None).map(cascade).unwrap_or(Bounds { x: 80.0, y: 80.0, width, height, maximized: false })
+    };
+    open(app, None, Some(bounds), panels, SessionChoice::New(seed))
+}
+
+/// Where the cursor is now, relative to the workspace windows (for a tab drag that ended).
+pub fn current_drop_target<R: Runtime>(app: &AppHandle<R>, source: &str) -> tauri::Result<DropTarget> {
+    let cursor = app.cursor_position()?;
+    let focused = app.state::<Windows>().focused();
+    let mut frames: Vec<(String, Rect)> = Vec::new();
+    for w in workspace_windows(app) {
+        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+            continue;
+        }
+        let (Ok(p), Ok(s)) = (w.outer_position(), w.outer_size()) else { continue };
+        frames.push((w.label().to_string(), Rect { x: p.x as f64, y: p.y as f64, width: s.width as f64, height: s.height as f64 }));
+    }
+    // Front to back as far as we know: the source (it had the drag) and the focused window first.
+    frames.sort_by_key(|(l, _)| if l == source { 0 } else if Some(l) == focused.as_ref() { 1 } else { 2 });
+    Ok(drop_target((cursor.x, cursor.y), source, &frames))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_labels_are_main_and_numbered_windows() {
+        for ok in ["main", "win-2", "win-42"] {
+            assert!(is_workspace_label(ok), "{ok}");
+        }
+        for bad in ["present", "win-", "win-x", "win-2a", "Main", "main2", "win-1234567890", ""] {
+            assert!(!is_workspace_label(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn second_launch_opens_a_window_but_never_touches_mcp() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"])), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"])), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio", "--mcp"])), LaunchRoute::Ignore);
+        let link = crate::deeplink::Incoming::Link { url: "SocinusStudio://ref/John.3.16".into() };
+        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"])), LaunchRoute::Open(vec![link]));
+        let pack = crate::deeplink::Incoming::Pack { path: "/tmp/Kurs.sstudy".into() };
+        assert_eq!(route_launch(&args(&["studio", "/tmp/Kurs.sstudy"])), LaunchRoute::Open(vec![pack]));
+        assert_eq!(route_launch(&[]), LaunchRoute::NewWindow);
+        // The executable's own path never counts as an argument.
+        assert_eq!(route_launch(&args(&["--mcp"])), LaunchRoute::NewWindow);
+    }
+
+    #[test]
+    fn drop_target_by_cursor() {
+        let frames = vec![
+            ("main".to_string(), Rect { x: 0.0, y: 0.0, width: 1000.0, height: 800.0 }),
+            ("win-2".to_string(), Rect { x: 900.0, y: 100.0, width: 800.0, height: 600.0 }),
+        ];
+        assert_eq!(drop_target((500.0, 400.0), "main", &frames), DropTarget::Inside);
+        // Overlap: the source is listed first and wins.
+        assert_eq!(drop_target((950.0, 400.0), "main", &frames), DropTarget::Inside);
+        assert_eq!(drop_target((1200.0, 400.0), "main", &frames), DropTarget::Window { label: "win-2".into() });
+        assert_eq!(drop_target((500.0, 400.0), "win-2", &frames), DropTarget::Window { label: "main".into() });
+        assert_eq!(drop_target((2000.0, 50.0), "main", &frames), DropTarget::Outside);
+        assert_eq!(serde_json::to_value(DropTarget::Window { label: "win-2".into() }).unwrap(), serde_json::json!({ "kind": "window", "label": "win-2" }));
+        assert_eq!(serde_json::to_value(DropTarget::Outside).unwrap(), serde_json::json!({ "kind": "outside" }));
+    }
+
+    #[test]
+    fn saved_bounds_need_their_monitor() {
+        let monitors = [Rect { x: 0.0, y: 0.0, width: 1512.0, height: 982.0 }, Rect { x: 1512.0, y: -200.0, width: 2560.0, height: 1440.0 }];
+        let on_second = Bounds { x: 1800.0, y: 0.0, width: 1400.0, height: 900.0, maximized: false };
+        assert_eq!(fit_bounds(on_second, &monitors), Some(on_second));
+        // The second monitor is gone: no bounds, the window is centered on the primary one.
+        assert_eq!(fit_bounds(on_second, &monitors[..1]), None);
+        // Too large for the monitor: capped.
+        let huge = Bounds { x: 10.0, y: 10.0, width: 3000.0, height: 2000.0, maximized: true };
+        assert_eq!(fit_bounds(huge, &monitors[..1]), Some(Bounds { width: 1512.0, height: 982.0, ..huge }));
+        assert_eq!(fit_bounds(Bounds { x: f64::NAN, ..huge }, &monitors), None);
+        // Cascade and detach.
+        assert_eq!(cascade(on_second).x, 1828.0);
+        assert!(!cascade(huge).maximized);
+        let d = detached_bounds((700.0, 300.0), 1200.0, 800.0);
+        assert!(d.x < 700.0 && d.y < 300.0 && d.width == 1200.0);
+    }
+
+    #[test]
+    fn session_for_start_gives_main_the_first_window() {
+        let rec = |label: &str| WindowRecord { label: label.into(), bounds: None, session: None, layout: Some(serde_json::json!({ "of": label })) };
+        // Main was closed earlier: the first remaining window becomes main.
+        let s = Session { windows: vec![rec("win-3"), rec("win-5"), rec("present"), rec("win-5")] }.for_start();
+        assert_eq!(s.windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["main", "win-5"]);
+        assert_eq!(s.windows[0].layout, Some(serde_json::json!({ "of": "win-3" })));
+        assert_eq!(s.next_number(), 6);
+        // Main exists: it is listed first.
+        let s = Session { windows: vec![rec("win-2"), rec("main")] }.for_start();
+        assert_eq!(s.windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["main", "win-2"]);
+        assert_eq!(Session::default().next_number(), 2);
+    }
+
+    #[test]
+    fn old_window_layouts_move_into_sessions() {
+        use serde_json::json;
+        let layout = json!({ "grid": {}, "panels": { "reader-main": {} } });
+        let mut s = Session {
+            windows: vec![
+                WindowRecord { label: "main".into(), layout: Some(layout.clone()), ..Default::default() },
+                WindowRecord { label: "win-2".into(), session: Some("s-gone".into()), ..Default::default() },
+            ],
+        };
+        let mut store = SessionStore::default();
+        assert!(s.migrate(&mut store, 5));
+        let id = s.windows[0].session.clone().expect("main got a session");
+        assert_eq!(store.get(&id).unwrap().layout, Some(layout));
+        assert!(s.windows[0].layout.is_none());
+        // A reference to a session that no longer exists is dropped (a new one is made at start).
+        assert_eq!(s.windows[1].session, None);
+        assert!(!s.migrate(&mut store, 6));
+        assert!(serde_json::to_value(&s).unwrap()["windows"][0].get("layout").is_none());
+        assert_eq!(s.shown().get(&id).map(String::as_str), Some("main"));
+
+        // One session never shows in two windows.
+        let twice = Session {
+            windows: vec![
+                WindowRecord { label: "main".into(), session: Some(id.clone()), ..Default::default() },
+                WindowRecord { label: "win-2".into(), session: Some(id.clone()), ..Default::default() },
+            ],
+        }
+        .for_start();
+        assert_eq!(twice.windows[0].session.as_deref(), Some(id.as_str()));
+        assert_eq!(twice.windows[1].session, None);
+    }
+
+    #[test]
+    fn session_round_trip_and_damaged_file() {
+        let dir = std::env::temp_dir().join(format!("sozzini-windows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SESSION_FILE);
+        let mut s = Session::default();
+        s.entry("main").bounds = Some(Bounds { x: 1.0, y: 2.0, width: 1300.0, height: 850.0, maximized: false });
+        s.entry("win-2").layout = Some(serde_json::json!({ "grid": {} }));
+        s.save(&path).unwrap();
+        assert_eq!(Session::load(&path), s);
+        s.remove("win-2");
+        assert!(s.get("win-2").is_none());
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert_eq!(Session::load(&path), Session::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

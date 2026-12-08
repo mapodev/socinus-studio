@@ -2,14 +2,256 @@
 //! Regel: kein Befehl nimmt SQL entgegen, keiner gibt eine ganze Datenbank oder ein ganzes Werk heraus.
 
 pub mod bible;
+pub mod search;
+pub mod share;
+pub mod guide;
+pub mod library;
+pub mod user;
+pub mod reader;
+pub mod xref_anchor;
+pub mod slides;
+pub mod today;
+pub mod wordstudy;
+pub mod pdf;
+pub mod context;
+pub mod modules;
+pub mod study;
+pub mod entity;
+pub mod semantic;
+pub mod mcp;
+pub mod windows;
+pub mod locate;
+pub mod quick;
+pub mod pack;
+pub mod cite;
+pub mod clipboard;
+pub mod perf;
+pub mod dossier;
+pub mod textcrit;
+pub mod audit;
 
+/// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
+/// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
+/// through the guard (`share_protected`); the presentation window only exchanges events.
+/// Everything else is rejected in [`handler`] before it runs (PLAN §9).
+pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
+    (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"]),
+    (slides::PRESENT_LABEL, &[]),
+];
+
+/// Whether the window `label` may call the app command `command`. Workspace windows may call every
+/// command; other windows only those in [`WINDOW_COMMANDS`]; unknown windows nothing.
+pub fn command_allowed(label: &str, command: &str) -> bool {
+    if crate::windows::is_workspace_label(label) {
+        return true;
+    }
+    WINDOW_COMMANDS.iter().any(|(l, cmds)| *l == label && cmds.contains(&command))
+}
+
+/// The app's command handler. Capabilities (`capabilities/*.json`) only govern core and plugin
+/// commands; app commands are checked here, per window label, before they run.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    let commands = all_commands();
+    move |invoke: tauri::ipc::Invoke| {
+        let label = invoke.message.webview_ref().label().to_string();
+        if !command_allowed(&label, invoke.message.command()) {
+            let msg = format!("command {} is not allowed in window {label}", invoke.message.command());
+            invoke.resolver.reject(msg);
+            return true;
+        }
+        commands(invoke)
+    }
+}
+
+fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         bible::content_status,
+        modules::modules_list,
+        modules::modules_stage,
+        modules::modules_commit,
+        modules::modules_discard,
+        modules::modules_set_enabled,
+        modules::modules_rename,
+        modules::modules_delete,
+        modules::modules_reorder,
+        modules::modules_reindex,
+        modules::module_commentary_verse,
+        modules::module_commentary_chapter,
+        modules::module_commentary_marks,
+        modules::module_dict_search,
+        modules::module_dict_entry,
+        modules::module_dict_strong,
+        modules::module_dict_lookup,
+        modules::module_xrefs,
+        modules::module_devotions,
+        modules::module_book_toc,
+        modules::module_book_section,
+        modules::module_search,
         bible::list_versions,
         bible::list_books,
         bible::get_chapter,
         bible::get_strong,
         bible::get_src_words,
+        search::search_bible,
+        search::search_strong,
+        search::search_strong_entries,
+        search::search_works,
+        search::search_work_facets,
+        search::search_all,
+        share::share_protected,
+        share::share_write_png,
+        share::share_save_svg,
+        cite::cite_work_quote,
+        cite::errata_context,
+        cite::cite_save_file,
+        cite::errata_open_mail,
+        clipboard::clipboard_write,
+        library::list_works,
+        library::get_work_toc,
+        library::get_work_section,
+        library::get_work_ref_index,
+        guide::guide_ref_langs,
+        guide::guide_work_refs,
+        guide::passage_text,
+        guide::guide_cross_refs,
+        guide::guide_keywords,
+        guide::guide_original,
+        guide::guide_outline,
+        user::user_status, user::user_highlights_bible, user::user_highlights_work, user::user_add_highlight,
+        user::user_update_highlight, user::user_delete_highlight, user::user_notes_bible, user::user_notes_work,
+        user::user_get_note, user::user_add_note, user::user_update_note, user::user_delete_note,
+        user::user_list_documents, user::user_get_document, user::user_create_document, user::user_update_document,
+        user::user_delete_document, user::user_search_notes, user::user_list_tags, user::user_rename_tag,
+        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_update_collection,
+        user::user_delete_collection, user::user_reorder_collections, user::user_collection_items,
+        user::user_add_collection_item, user::user_update_collection_item, user::user_remove_collection_item,
+        user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
+        user::user_delete_bookmark, user::user_list_history, user::user_add_history, user::user_clear_history,
+        user::user_resolve_quotes, user::user_export_backup, user::user_pick_backup, user::user_import_backup,
+        user::user_plans, user::user_plan_start, user::user_plan_set_active, user::user_plan_mark, user::user_plan_remove,
+        user::user_move_document, user::user_list_folders, user::user_create_folder, user::user_rename_folder,
+        user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
+        study::study_sources,
+        reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
+        slides::slides_list,
+        slides::slides_load,
+        slides::slides_save,
+        slides::slides_delete,
+        slides::slides_quote,
+        slides::slides_check_export,
+        slides::slides_headings,
+        slides::slides_monitors,
+        slides::slides_present_open,
+        slides::slides_present_close,
+        slides::slides_export_target,
+        slides::slides_export_write,
+        slides::slides_export_pdf,
+        slides::slides_quote_windows,
+        today::today,
+        crate::menu::menu_update,
+        crate::menu::menu_open_link,
+        wordstudy::lexicon_entry,
+        wordstudy::word_study,
+        wordstudy::word_concordance,
+        wordstudy::word_works,
+        wordstudy::chart::word_chart,
+        pdf::pdf_render,
+        pdf::pdf_save,
+        pdf::pdf_open,
+        context::context_for_verse,
+        context::context_passages,
+        context::context_heat,
+        locate::locate_works,
+        textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
+        textcrit::construction_run,
+        entity::entity_word,
+        entity::entity_work,
+        entity::entity_author,
+        entity::entity_book,
+        entity::explore_books,
+        entity::explore_intertext,
+        entity::explore_ot_nt,
+        entity::explore_pair_verses,
+        semantic::concept_search,
+        semantic::similar_verses,
+        semantic::spelling_suggest,
+        semantic::cited_answer,
+        mcp::mcp_status,
+        mcp::mcp_set,
+        mcp::mcp_log,
+        mcp::mcp_clear_log,
+        mcp::mcp_install_claude_desktop,
+        windows::window_start,
+        windows::window_save_layout,
+        windows::window_new,
+        windows::window_send_panels,
+        windows::window_drop_target,
+        windows::window_merge_all,
+        windows::window_list,
+        windows::window_focus,
+        windows::window_set_title,
+        windows::app_quit,
+        windows::session_update,
+        windows::session_list,
+        windows::session_open,
+        windows::session_rename,
+        windows::session_delete,
+        quick::quick_lookup, quick::quick_model, quick::quick_hide, quick::quick_open, quick::quick_show,
+        quick::quick_take_pending, quick::quick_tray_update, quick::quick_status, quick::quick_set,
+        // Deep links and study packs (N45, N53)
+        crate::deeplink::deeplink_take,
+        pack::pack_catalog,
+        pack::pack_export,
+        pack::pack_preview,
+        pack::pack_import,
+        pack::pack_cancel,
+        pack::user_document_uid,
+        pack::user_document_by_uid,
+        perf::perf_mark,
+        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
+        user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
+        audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
+        // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
+        crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
+        crate::shots::shots_quick, crate::shots::shots_capture,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command named in the allowlist is one `handler()` registers (a typo would silently
+    /// lock the popup out).
+    #[test]
+    fn allowlisted_commands_are_registered() {
+        let source = include_str!("mod.rs");
+        let registered = &source[source.find("generate_handler![").unwrap()..];
+        for (_, cmds) in WINDOW_COMMANDS {
+            for c in *cmds {
+                assert!(registered.contains(&format!("::{c},")) || registered.contains(&format!("::{c}\n")), "{c}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_workspace_windows_call_everything() {
+        for label in ["main", "win-2", "win-17"] {
+            assert!(command_allowed(label, "get_chapter"));
+            assert!(command_allowed(label, "user_export_backup"));
+        }
+        // The popup: its own bounded commands and the guarded copy, nothing else.
+        for c in ["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"] {
+            assert!(command_allowed("quick", c), "{c}");
+        }
+        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg"] {
+            assert!(!command_allowed("quick", c), "{c}");
+        }
+        // The presentation window and unknown windows: no app commands at all.
+        for label in ["present", "popup", "main2", "win-x", ""] {
+            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected"] {
+                assert!(!command_allowed(label, c), "{label} {c}");
+            }
+        }
+    }
 }

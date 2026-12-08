@@ -1,11 +1,21 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "Core and plugin permissions for workspace windows (main, win-<n>) with the local origin (PLAN §9). App commands are not governed by capabilities (no app manifest); commands::handler() rejects them per window label (commands::command_allowed).",
+  "local": true,
   "windows": [
-    "main"
+    "main",
+    "win-*"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-set-theme",
+    "core:webview:allow-set-webview-zoom",
+    "dialog:allow-save",
+    "dialog:allow-open"
   ]
 }

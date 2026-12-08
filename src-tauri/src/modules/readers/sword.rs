@@ -1,0 +1,422 @@
+//! SWORD modules (unpacked zip or folder with `mods.d/*.conf`): Bibles with the drivers RawText,
+//! RawText4, zText, zText4 and commentaries with RawCom, RawCom4, zCom, zCom4; compression ZIP
+//! (zlib) or none; KJV versification only (the index layout of other versifications needs their
+//! tables). LZSS/BZIP2/XZ compression, enciphered modules (`CipherKey`), lexicons and general
+//! books are rejected with a clear message. Verse markup: OSIS, GBF, ThML or plain.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use crate::modules::books::KJV_VERSE_COUNTS;
+use crate::modules::markup::{attr, collapse, decode_entities, lex, parse_strong, plain_of, Style, Tok, VerseBuilder, VerseOut};
+use crate::modules::rich::{cp1252, html_to_rich, Link};
+use crate::modules::writer::{CommentaryEntry, Meta, Sink};
+use crate::modules::{canon, ModuleError, Result};
+
+pub fn parse_conf(text: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut last: Option<String> = None;
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.starts_with('[') {
+            out.insert("_name".to_string(), line.trim_matches(['[', ']']).to_string());
+            continue;
+        }
+        if let Some(k) = &last {
+            // Continuation lines end with a backslash.
+            if let Some(v) = out.get_mut(k) {
+                if v.ends_with('\\') {
+                    v.pop();
+                    v.push('\n');
+                    v.push_str(line);
+                    continue;
+                }
+            }
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let k = k.trim().to_string();
+            // Repeated keys (e.g. GlobalOptionFilter) are joined.
+            out.entry(k.clone()).and_modify(|e: &mut String| {
+                e.push('\n');
+                e.push_str(v.trim());
+            }).or_insert_with(|| v.trim().to_string());
+            last = Some(k);
+        }
+    }
+    out
+}
+
+fn conf(path: &Path) -> Result<HashMap<String, String>> {
+    let bytes = std::fs::read(path)?;
+    Ok(parse_conf(&crate::modules::sniff::decode_text(&bytes)))
+}
+
+fn rtf_like(s: &str) -> String {
+    // About= uses \par and RTF escapes.
+    plain_of(&s.replace("\\par", "\n").replace("\\pard", ""))
+}
+
+pub fn probe(root: &Path, conf_path: &Path) -> Result<Meta> {
+    let c = conf(conf_path)?;
+    // Unsupported drivers, versifications and ciphers fail here, before anything is converted.
+    plan(root, &c)?;
+    let get = |k: &str| c.get(k).cloned().unwrap_or_default();
+    let mut license = get("DistributionLicense");
+    let copyright = get("Copyright");
+    if !copyright.is_empty() {
+        if !license.is_empty() {
+            license.push_str("\n");
+        }
+        license.push_str(&copyright);
+    }
+    Ok(Meta {
+        title: get("Description"),
+        short: get("Abbreviation").chars().chain(if get("Abbreviation").is_empty() { get("_name") } else { String::new() }.chars()).collect(),
+        lang: get("Lang"),
+        license,
+        description: rtf_like(&get("About")),
+        author: get("CopyrightHolder"),
+        ..Meta::default()
+    })
+}
+
+/// Index of a verse in its testament file (KJV versification): module heading, testament
+/// heading, then per book a book heading and per chapter a chapter heading before the verses.
+pub fn kjv_index(book: i64, chapter: i64, verse: i64) -> usize {
+    let first = if book >= 40 { 40 } else { 1 };
+    let mut idx = 2usize;
+    for b in first..book {
+        idx += 1;
+        for &vc in KJV_VERSE_COUNTS[(b - 1) as usize] {
+            idx += 1 + vc as usize;
+        }
+    }
+    idx += 1;
+    for &vc in KJV_VERSE_COUNTS[(book - 1) as usize].iter().take((chapter - 1) as usize) {
+        idx += 1 + vc as usize;
+    }
+    idx + verse as usize
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Driver {
+    Raw { wide: bool },
+    Z { wide: bool },
+}
+
+struct Testament {
+    data: Vec<u8>,
+    index: Vec<u8>,
+    blocks: Vec<u8>,
+    cache: HashMap<u32, Vec<u8>>,
+}
+
+fn read_file(p: &Path, limit: u64) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    std::fs::File::open(p)?.take(limit).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+fn le32(b: &[u8], at: usize) -> Option<u32> {
+    b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn le16(b: &[u8], at: usize) -> Option<u16> {
+    b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
+}
+
+const MAX_FILE: u64 = 512 * 1024 * 1024;
+
+impl Testament {
+    fn open(dir: &Path, prefix: &str, driver: Driver) -> Result<Option<Testament>> {
+        Ok(match driver {
+            Driver::Raw { .. } => {
+                let (d, i) = (dir.join(prefix), dir.join(format!("{prefix}.vss")));
+                if !d.exists() || !i.exists() {
+                    return Ok(None);
+                }
+                Some(Testament { data: read_file(&d, MAX_FILE)?, index: read_file(&i, MAX_FILE)?, blocks: vec![], cache: HashMap::new() })
+            }
+            Driver::Z { .. } => {
+                let (z, v, s) = (dir.join(format!("{prefix}.bzz")), dir.join(format!("{prefix}.bzv")), dir.join(format!("{prefix}.bzs")));
+                if !z.exists() || !v.exists() || !s.exists() {
+                    return Ok(None);
+                }
+                Some(Testament { data: read_file(&z, MAX_FILE)?, index: read_file(&v, MAX_FILE)?, blocks: read_file(&s, MAX_FILE)?, cache: HashMap::new() })
+            }
+        })
+    }
+
+    /// Location key and bytes of entry `idx` (`None` for empty entries).
+    fn entry(&mut self, idx: usize, driver: Driver) -> Result<Option<((u32, u32, u32), Vec<u8>)>> {
+        match driver {
+            Driver::Raw { wide } => {
+                let w = if wide { 8 } else { 6 };
+                let Some(start) = le32(&self.index, idx * w) else { return Ok(None) };
+                let size = if wide { le32(&self.index, idx * w + 4) } else { le16(&self.index, idx * w + 4).map(u32::from) };
+                let Some(size) = size else { return Ok(None) };
+                if size == 0 {
+                    return Ok(None);
+                }
+                let s = start as usize;
+                let bytes = self.data.get(s..s + size as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD index points outside the data file"))?;
+                Ok(Some(((0, start, size), bytes.to_vec())))
+            }
+            Driver::Z { wide } => {
+                let w = if wide { 12 } else { 10 };
+                let (Some(block), Some(off)) = (le32(&self.index, idx * w), le32(&self.index, idx * w + 4)) else { return Ok(None) };
+                let size = if wide { le32(&self.index, idx * w + 8) } else { le16(&self.index, idx * w + 8).map(u32::from) };
+                let Some(size) = size else { return Ok(None) };
+                if size == 0 {
+                    return Ok(None);
+                }
+                if !self.cache.contains_key(&block) {
+                    let b = block as usize * 12;
+                    let (Some(start), Some(len), Some(ulen)) = (le32(&self.blocks, b), le32(&self.blocks, b + 4), le32(&self.blocks, b + 8)) else {
+                        return Err(ModuleError::new("corrupt", "SWORD block index damaged"));
+                    };
+                    let comp = self.data.get(start as usize..(start + len) as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD block outside the data file"))?;
+                    let mut out = Vec::with_capacity(ulen.min(64 * 1024 * 1024) as usize);
+                    flate2::read::ZlibDecoder::new(comp).take(64 * 1024 * 1024).read_to_end(&mut out).map_err(|_| ModuleError::new("corrupt", "SWORD block cannot be decompressed"))?;
+                    if self.cache.len() > 8 {
+                        self.cache.clear();
+                    }
+                    self.cache.insert(block, out);
+                }
+                let data = &self.cache[&block];
+                let bytes = data.get(off as usize..(off + size) as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD verse outside its block"))?;
+                Ok(Some(((block, off, size), bytes.to_vec())))
+            }
+        }
+    }
+}
+
+struct Plan {
+    dir: PathBuf,
+    driver: Driver,
+    commentary: bool,
+    markup: String,
+    utf8: bool,
+}
+
+fn plan(root: &Path, c: &HashMap<String, String>) -> Result<Plan> {
+    if c.get("CipherKey").is_some_and(|k| !k.trim().is_empty()) || c.contains_key("CipherKey") {
+        return Err(ModuleError::new("encrypted", "SWORD module is enciphered (CipherKey)"));
+    }
+    let v11n = c.get("Versification").map(|s| s.trim().to_string()).unwrap_or_default();
+    if !v11n.is_empty() && v11n != "KJV" {
+        return Err(ModuleError::new("versification", format!("SWORD versification {v11n} (only KJV is supported)")));
+    }
+    let drv = c.get("ModDrv").map(|s| s.trim().to_string()).unwrap_or_default();
+    let (driver, commentary) = match drv.as_str() {
+        "RawText" => (Driver::Raw { wide: false }, false),
+        "RawText4" => (Driver::Raw { wide: true }, false),
+        "zText" => (Driver::Z { wide: false }, false),
+        "zText4" => (Driver::Z { wide: true }, false),
+        "RawCom" => (Driver::Raw { wide: false }, true),
+        "RawCom4" => (Driver::Raw { wide: true }, true),
+        "zCom" => (Driver::Z { wide: false }, true),
+        "zCom4" => (Driver::Z { wide: true }, true),
+        other => return Err(ModuleError::new("unsupported", format!("SWORD driver {other} (lexicons and general books are not supported)"))),
+    };
+    if let Driver::Z { .. } = driver {
+        let ct = c.get("CompressType").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_else(|| "ZIP".into());
+        if ct != "ZIP" {
+            return Err(ModuleError::new("compression", format!("SWORD compression {ct} (only ZIP is supported)")));
+        }
+    }
+    let data_path = c.get("DataPath").map(|s| s.trim().trim_start_matches("./").trim_end_matches('/').to_string()).unwrap_or_default();
+    if data_path.is_empty() || data_path.contains("..") || data_path.starts_with('/') {
+        return Err(ModuleError::new("corrupt", "SWORD DataPath missing or unsafe"));
+    }
+    let dir = root.join(&data_path);
+    let dir = if dir.is_dir() { dir } else { dir.parent().map(Path::to_path_buf).unwrap_or(dir) };
+    Ok(Plan {
+        dir,
+        driver,
+        commentary,
+        markup: c.get("SourceType").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_else(|| "PLAIN".into()),
+        utf8: c.get("Encoding").is_some_and(|e| e.trim().eq_ignore_ascii_case("UTF-8")),
+    })
+}
+
+/// Kind of a SWORD module from its conf (Bible or commentary).
+pub fn is_commentary(conf_path: &Path) -> Result<bool> {
+    let c = conf(conf_path)?;
+    let root = conf_path.parent().and_then(Path::parent).unwrap_or(Path::new("."));
+    Ok(plan(root, &c)?.commentary)
+}
+
+/// OSIS verse fragment (SWORD stores verses as OSIS snippets).
+pub fn osis_fragment(raw: &str, testament: &str) -> VerseOut {
+    let mut b = VerseBuilder::new();
+    let toks = lex(raw);
+    let mut stack: Vec<(String, Option<Style>, Option<(usize, Vec<(String, i64)>)>)> = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        match &toks[i] {
+            Tok::Text(s) => b.text(&decode_entities(s)),
+            Tok::Tag { name, close, empty, attrs } => {
+                let n = *name;
+                if *close {
+                    if let Some(p) = stack.iter().rposition(|(x, ..)| x == n) {
+                        let (_, st, strong) = stack.remove(p);
+                        if let Some(s) = st {
+                            b.close(s);
+                        }
+                        if let Some((start, nums)) = strong {
+                            for (t, num) in nums {
+                                b.strong_span(start, &t, num);
+                            }
+                        }
+                    }
+                } else if *empty {
+                    match n {
+                        "lb" | "br" => b.space(),
+                        "milestone" if attr(attrs, "type").is_some_and(|t| t == "x-p") => b.paragraph(),
+                        "q" if attr(attrs, "who").as_deref() == Some("Jesus") && attr(attrs, "sID").is_some() => b.open(Style::Red),
+                        "q" if attr(attrs, "eID").is_some() => b.close(Style::Red),
+                        _ => {}
+                    }
+                } else {
+                    match n {
+                        "note" | "title" => {
+                            let (text, next) = crate::modules::markup::capture(&toks, i, n);
+                            if n == "note" {
+                                if attr(attrs, "type").as_deref() != Some("crossReference") {
+                                    b.note(&text);
+                                }
+                            } else {
+                                b.heading(&text);
+                            }
+                            i = next;
+                            continue;
+                        }
+                        "w" => {
+                            let nums: Vec<(String, i64)> = attr(attrs, "lemma")
+                                .unwrap_or_default()
+                                .split_whitespace()
+                                .filter(|s| s.starts_with("strong:"))
+                                .filter_map(|s| parse_strong(s, testament))
+                                .collect();
+                            stack.push((n.to_string(), None, Some((b.pos(), nums))));
+                        }
+                        _ => {
+                            let st = match n {
+                                "transChange" => Some(Style::Italic),
+                                "hi" => match attr(attrs, "type").as_deref() {
+                                    Some("italic") => Some(Style::Italic),
+                                    Some("bold" | "emphasis") => Some(Style::Emph),
+                                    _ => None,
+                                },
+                                "q" => (attr(attrs, "who").as_deref() == Some("Jesus")).then_some(Style::Red),
+                                "divineName" => Some(Style::Emph),
+                                _ => None,
+                            };
+                            if let Some(s) = st {
+                                b.open(s);
+                            }
+                            stack.push((n.to_string(), st, None));
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    b.finish()
+}
+
+/// ThML verse: `<sync type="Strongs" value="H1234"/>` after the word, HTML styling.
+fn thml_fragment(raw: &str, testament: &str) -> VerseOut {
+    let mut b = VerseBuilder::new();
+    for tok in lex(raw) {
+        match tok {
+            Tok::Text(s) => b.text(&decode_entities(s)),
+            Tok::Tag { name, close, attrs, .. } => match name.to_ascii_lowercase().as_str() {
+                "sync" if attr(attrs, "type").is_some_and(|t| t.eq_ignore_ascii_case("strongs")) => {
+                    if let Some((t, n)) = attr(attrs, "value").and_then(|v| parse_strong(&v, testament)) {
+                        b.strong_prev(&t, n);
+                    }
+                }
+                "i" | "em" => {
+                    if close {
+                        b.close(Style::Italic)
+                    } else {
+                        b.open(Style::Italic)
+                    }
+                }
+                "br" => b.space(),
+                _ => {}
+            },
+        }
+    }
+    b.finish()
+}
+
+fn verse_out(raw: &str, markup: &str, testament: &str) -> VerseOut {
+    match markup {
+        "OSIS" | "TEI" => osis_fragment(raw, testament),
+        "GBF" => super::theword::verse(raw, testament),
+        "THML" => thml_fragment(raw, testament),
+        _ => {
+            let mut b = VerseBuilder::new();
+            b.text(&collapse(raw));
+            b.finish()
+        }
+    }
+}
+
+fn osis_link(href: &str) -> Option<Link> {
+    super::osis::osis_ref(href.trim_start_matches("sword://").rsplit('/').next().unwrap_or(href)).map(|(b, c, v)| {
+        let id = canon::canon_id(b, c, v);
+        Link::Bible(id, id)
+    })
+}
+
+pub fn read(root: &Path, conf_path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    let c = conf(conf_path)?;
+    let p = plan(root, &c)?;
+    let mut count = 0u64;
+    for (prefix, books) in [("ot", 1..=39i64), ("nt", 40..=66i64)] {
+        let Some(mut t) = Testament::open(&p.dir, prefix, p.driver)? else { continue };
+        // Commentary entries shared by several verses ("linked" verses) are merged.
+        let mut open: Option<((u32, u32, u32), CommentaryEntry)> = None;
+        for book in books {
+            for (ci, &vc) in KJV_VERSE_COUNTS[(book - 1) as usize].iter().enumerate() {
+                let chapter = ci as i64 + 1;
+                for verse in 1..=vc as i64 {
+                    let idx = kjv_index(book, chapter, verse);
+                    let Some((loc, bytes)) = t.entry(idx, p.driver)? else { continue };
+                    let raw = if p.utf8 { String::from_utf8_lossy(&bytes).into_owned() } else { bytes.iter().map(|&x| cp1252(x)).collect() };
+                    if p.commentary {
+                        if let Some((l, e)) = open.as_mut() {
+                            if *l == loc {
+                                e.chapter_to = chapter;
+                                e.verse_to = verse;
+                                continue;
+                            }
+                        }
+                        if let Some((_, e)) = open.take() {
+                            sink.commentary(e)?;
+                        }
+                        let (body, _) = html_to_rich(&raw, &|h| osis_link(h));
+                        open = Some((loc, CommentaryEntry { book, chapter_from: chapter, verse_from: verse, chapter_to: chapter, verse_to: verse, marker: None, body }));
+                    } else {
+                        sink.verse(book, chapter, verse, verse_out(&raw, &p.markup, canon::testament_of(book)))?;
+                    }
+                    count += 1;
+                }
+            }
+            sink.progress(book as u64, 66);
+        }
+        if let Some((_, e)) = open.take() {
+            sink.commentary(e)?;
+        }
+    }
+    if count == 0 {
+        return Err(ModuleError::new("empty", "no SWORD entries found (data files missing?)"));
+    }
+    Ok(())
+}

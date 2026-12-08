@@ -1,17 +1,298 @@
-# Sozzini Studio
+# Socinus Studio
 
-Bibel- und Werkstudium für macOS, Windows und Linux: Bibeltexte in vielen Ausgaben, Grundtext mit Strong und Morphologie, die Werke der Sozinianer in acht Sprachen, Wortstudium, Stellenführer, Notizen, PDF-Satz, automatische Präsentationen.
+[Deutsch](README.de.md)
 
-Plan: [`docs/PLAN.md`](docs/PLAN.md) · Lizenzen: [`LICENSING.md`](LICENSING.md)
+Socinus Studio is a free desktop app for studying the Bible together with the writings of the Socinians, the Polish Brethren and the early Unitarian tradition. It runs on macOS, Windows and Linux, works fully offline and needs no account. In the German interface it is called **Sozzini Studio**.
 
-## Entwickeln
+The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-Voraussetzungen: Node 20+, Rust (stable), Klartext-Datenbanken der Socinus-Bible-Pipeline (nicht öffentlich).
+> **Status: preview (0.x).** Version 0.2.0 is the first public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
 
-```bash
-npm install
-npm run pack -- --from <socinus-bible>/pipeline/out   # verschlüsselte Inhaltspakete + Schlüsselmaterial
+![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
+
+## Contents
+
+- [What you get](#what-you-get)
+- [Screenshots](#screenshots)
+- [Feature tour](#feature-tour)
+- [Download and installation](#download-and-installation)
+- [Privacy](#privacy)
+- [Content protection](#content-protection)
+- [Licences](#licences)
+- [Building from source](#building-from-source)
+- [Project documents](#project-documents)
+
+## What you get
+
+| | |
+|---|---|
+| **Bible editions** | Luther 1912, King James Version, Berean Standard Bible, Elberfelder 1905, Biblia Gdańska, Septuagint (Greek and Brenton's English), 21 further public-domain editions in more than ten languages, and the Greek and Hebrew source texts listed below |
+| **Original languages** | Greek and Hebrew words with Strong numbers, morphology in plain language, glosses, and word alignment to the main editions |
+| **Racovian New Testament (1630)** | The Socinian translation with its notes, readable side by side with other editions |
+| **Socinian library** | 217 works by Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, György Enyedi, Michael Servetus and others, in German, English, Polish, Spanish, French, Italian, Dutch and Japanese, with footnotes and glossaries |
+| **Dispute dossiers** | 63 disputed passages (Trinity, pre-existence, atonement and more) with the received reading, the Socinian answer, original-language key words and the history of interpretation |
+| **Interface** | German, English, Polish |
+
+## Screenshots
+
+| | | |
+|---|---|---|
+| ![Start page](docs/screenshots/home-light.png) | ![Word study in the dark theme](docs/screenshots/wordstudy-dark.png) | ![Passage guide](docs/screenshots/guide-light.png) |
+| Start page and one box | Word study (dark) | Passage guide |
+| ![Meaning search with cited answer](docs/screenshots/search-meaning-light.png) | ![Dispute dossier](docs/screenshots/dossier-light.png) | ![Witness view](docs/screenshots/witnesses-light.png) |
+| Meaning search | Dispute dossier | Text witnesses |
+| ![Bible study builder](docs/screenshots/study-light.png) | ![Presenter view](docs/screenshots/slides-presenter-dark.png) | ![Reader's edition PDF](docs/screenshots/pdf-readers-edition-light.png) |
+| Bible study builder | Presenter view (dark) | Reader's edition (PDF) |
+| ![Work reader](docs/screenshots/work-reader-light.png) | ![Cream evening theme](docs/screenshots/reader-parallel-cream.png) | ![Quick lookup](docs/screenshots/quick-lookup.png) |
+| Socinian work with footnotes | Cream evening theme | Quick lookup from any app |
+
+More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/README.md).
+
+## Feature tour
+
+### Reading and editions
+
+- One reader for every edition: headings, paragraphs and poetry, words of Jesus in red, edition notes, verse-per-line mode, favourites and a last-read mark per book.
+- **Parallel view** with up to six editions aligned verse by verse, **interlinear** view (original word, transliteration, Strong number, morphology, gloss) and a **compare** panel that lists one verse in all editions and marks word differences (Racovian NT against Luther; between Greek editions word by word).
+- **Greek and Hebrew source editions:** Textus Receptus (Stephanus 1550, Elzevir 1624, Scrivener 1894), Robinson-Pierpont 2018, Tischendorf 8th edition, Westcott-Hort 1881, Nestle 1904, and the Westminster Leningrad Codex (right to left, vowel points and accents can be hidden).
+- **Racovian New Testament 1630** with its notes in the margin.
+- Cross references (Treasury of Scripture Knowledge) with previews, shown in the language of the edition you read.
+- References are typed as you would write them: `Joh 1,1`, `jn 1 1`, `1 J 1,1`, `Rom 8`, `Phil 2:5-11`; ambiguous input such as `ph 1 1` offers Philippians and Philemon.
+
+### Word study
+
+- Hover a word for lemma, transliteration, gloss and morphology; click it for the lexicon entry.
+- **Word study report** per Strong number: occurrences, distribution by book (chart), how each edition renders the word, morphology distribution, a keyword-in-context concordance, and the passages in the Socinian works that discuss verses containing the word.
+- **Meanings and use** charts: how often the word carries each meaning, how each edition renders it, its grammatical forms and where it occurs; click a slice to filter the concordance, compare two words side by side, export the chart.
+- Lexicon in German, English and Polish; morphology codes are explained in plain language.
+- Highlight one lemma everywhere in the open chapter.
+
+### Passage guide and context
+
+- **Passage guide** for any verse or section: text, original words with short studies, rare key words, outline from the section headings, repeated words, cross references, and **what the Socinians said** about the passage (work passages grouped by work).
+- **Context rail** beside the reader that follows the verse you are on: Socinian passages citing it, the 1630 note, Racovian Catechism questions, dispute dossiers, cross references. Heat marks in the margin show how often the works cite each verse.
+- **Look-up pages** for words, authors, works and Bible books, with hover cards for references and terms.
+- **Overviews:** Bible books explorer, a works ↔ Bible heat map and Old ↔ New Testament cross-reference arcs.
+
+### Search
+
+- Search the Bible, the works, Strong numbers, or everything at once. A query builder writes AND/OR/NOT/NEAR for you; results show a chart by book and filters by language, author and work.
+- **Meaning search** finds verses by idea even when the word is absent ("Trinity" finds verses without the word). It runs offline on the computer.
+- **Verses like this**, spelling suggestions, and **cited answers**: a question returns up to three exact excerpts with their sources, more on request. Nothing is generated or paraphrased by an AI model.
+
+### Apologetics: dossiers, trainer, rebuttals
+
+- **Dispute dossiers** as pages of their own: question, received reading, Socinian answer with typed arguments (grammar, context, parallel passages, text), key words, history of interpretation and work passages. Disputed verses carry a mark in the reader.
+- **Objection trainer:** practise answers to the classic arguments in both directions, scheduled by spaced repetition.
+- **Rebuttal builder:** paste an opponent's list of verses; Studio builds a structured, cited response as a note or PDF.
+
+### Text witnesses and constructions
+
+- **Witness view:** which words stand only in the Textus Receptus or only in the critical text, a list of all differing verses per book, and six explained variants (1 Tim 3:16, Acts 20:28, 1 John 5:7–8, John 1:18, Rom 9:5, Jude 5). A reader switch marks the words in your edition.
+- **Construction finder:** transparent grammar searches over the Greek New Testament (Granville Sharp, Colwell, θεός with and without the article, ὁ ὤν, ἐγώ εἰμι, objects of προσκυνέω). Each preset shows its rule, its limits and the counter-positions; hits can be excluded and exported.
+
+### Notes, highlights, studies and sermons
+
+- Five highlight colours and underline; one click removes a highlight, with Undo.
+- Rich-text notes with linked references and embedded verses, verse lists (the **Collections** panel), notebooks, tags and search.
+- **Bible study builder:** passage, observation/interpretation/application questions, Racovian Catechism questions and Socinian quotes; print a leader and a participant version.
+- **Sermon editor:** outline with points, passages and illustrations; one click to slides or a handout.
+- Reading plans with progress, the six topic paths of Socinus Bible, and **Persons & history** (life pictures with portraits, timeline, map).
+- Import a Socinus Bible backup (notes, highlights, bookmarks, verse lists, reading plans, history) with a preview before merging.
+- Encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
+
+### Slides and presentation
+
+- Slide decks generated from a passage, verse list, search, word study, passage guide, dossier, note or sermon; eight calm themes, 16:9 and 4:3.
+- **Presentation mode** on a second screen with presenter view (current and next slide, notes, timer); **live mode** shows a typed passage at once (for services). Export as PDF, handouts (2/4/6 per page) or PNG.
+
+### PDF output
+
+- Book-quality PDFs set with Typst, with embedded fonts and hyphenation: study sheet, word study, Bible study handout, comparison table, interlinear sheet, sermon outline, and a **reader's edition** (Greek or Hebrew text with glosses for rare words as footnotes or a side column).
+- A4, A5 or Letter; one or two columns; live preview; save or print.
+
+### Citations and sharing
+
+- Copy with a citation in six styles (plain, Chicago, SBL, APA, MLA, DIN ISO 690), in German, English or Polish.
+- **Copy as footnote:** Word footnote (macOS), LaTeX `\footnote`, biblatex `\cite`, Markdown footnote, BibTeX entry or `.bib` file.
+- **Share cards** and verse images in the Socinus Bible design: four styles, square, story, landscape and banner formats.
+- **Errata report:** tell the publisher about a mistake in a translated work in a few clicks.
+
+### For authors, translators and editors
+
+- **Reference auditor:** open or drop a manuscript (DOCX, ODT, Markdown, TeX, text or PDF) and get every Bible reference in it, in German, English and Polish and in the Latin forms of 16th- and 17th-century books (`Ioan. 1. v. 1`, `Rom. IX, 5`, `Psal. 110`). It flags verses that do not exist, numbering differences, ambiguous abbreviations, Vulgate psalm numbers and inconsistent formats, and suggests a corrected form. The file is read on your computer only.
+- **Scripture index:** from the same manuscript, an index of Bible references with page numbers, sorted in canonical order, as LaTeX (makeindex/imakeidx), Typst or Markdown.
+
+### Study packs and links
+
+- **Study packs (`.sstudy`):** one file with notes, highlights, verse lists, studies, sermons and slide decks for a friend or a class. The recipient sees a preview and chooses how to merge. Work quotes travel as references, not as text.
+- **Deep links** such as `socinusstudio://ref/John.3.16`, `…/word/G26` or `…/dossier/<id>` open the passage in Studio from notes, mail, PDFs or other apps. "Copy link" is available in the reader, lexicon, work reader and editors.
+
+### Sessions and windows
+
+- Any number of windows; each window is its own **session** with its own panels, linked passages (link groups A/B/C) and history, named after its first passage or search.
+- Panels dock, split and move between windows (drag a tab out). Closed sessions are kept and can be reopened; everything reopens on the next start.
+- Single click opens; right-click menus on words, verses, chapters and search hits; full keyboard control and a shortcut overview.
+
+### Quick lookup and tray
+
+- A global shortcut (⌥Space on macOS, Ctrl+Alt+Space on Windows and Linux, changeable) opens a small lookup window from any app: type a reference, Strong number or word, press Enter to copy it with citation.
+- Menu-bar/tray item with verse of the day, recent passages, today's reading and slide controls.
+
+### Themes
+
+- Light, **cream** (a warm evening palette with less blue light), dark and black. Automatic switching follows the system or the time of day (for example cream from 19:00 to 07:00).
+- Interface zoom up to 200 % and a separate text size.
+
+### Your own modules
+
+- Import Bibles, commentaries, dictionaries, cross references, devotionals and books: MyBible, Zefania XML, e-Sword, theWord, OSIS, USFM, SWORD, EPUB, PDF, Markdown and text. Imported modules stay on your computer.
+
+### AI access (MCP)
+
+- AI clients such as Claude Desktop, Claude Code, Cursor or VS Code can look up passages, words, dossiers and works through a local MCP server built into the app. It is **off by default** (Settings › AI access), runs only on your computer, and every quote carries its citation. Details: [`docs/MCP.md`](docs/MCP.md).
+- Socinus Studio itself contains no generative AI.
+
+### Accessibility and languages
+
+- Interface in German, English and Polish; first start picks the system language and a matching Bible.
+- Screen-reader labels (the reader announces verse numbers), keyboard focus that stays inside dialogs, a visible focus ring, WCAG AA contrast in all four themes, and layouts that hold at 200 % zoom.
+
+## Download and installation
+
+Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
+
+| System | File | Notes |
+|---|---|---|
+| macOS (Apple silicon and Intel) | `Socinus-Studio-<version>-macOS.dmg` | Universal app |
+| Windows 10/11 (64-bit) | `Socinus-Studio-<version>-Windows-Setup.exe` | Installer |
+| Linux (x86-64) | `Socinus-Studio-<version>-Linux-amd64.AppImage` or `.deb` | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) |
+
+The app with all content needs about 1 GB of disk space.
+
+**Check a download (optional):**
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
+sha256sum -c SHA256SUMS --ignore-missing          # Linux
+```
+
+On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-Setup.exe` in PowerShell, then compare with the line in `SHA256SUMS`.
+
+### macOS
+
+1. Open the `.dmg` and drag **Socinus Studio** into **Applications**.
+2. Preview builds are not notarised by Apple, so macOS blocks the first start ("Socinus Studio" Not Opened / cannot be checked for malicious software). Allow it once:
+   - **macOS 15 Sequoia and newer:** open the app once and close the message with **Done**. Open **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to Socinus Studio and confirm with your password.
+   - **macOS 14 and older:** in Applications, right-click (or Control-click) **Socinus Studio**, choose **Open**, then **Open** again.
+3. From then on the app opens normally. Updates are installed the same way (a new download replaces the app in Applications; your notes stay).
+
+### Windows
+
+1. Run `Socinus-Studio-<version>-Windows-Setup.exe`.
+2. Preview installers are not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+3. The installer needs Microsoft Edge WebView2. Windows 11 has it; on Windows 10 the installer downloads it if it is missing (this needs an internet connection once).
+
+### Linux
+
+- **AppImage:** make it executable and start it:
+  ```sh
+  chmod +x Socinus-Studio-<version>-Linux-amd64.AppImage
+  ./Socinus-Studio-<version>-Linux-amd64.AppImage
+  ```
+  If it does not start, install FUSE 2 (`sudo apt install libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
+- **Debian/Ubuntu package:**
+  ```sh
+  sudo apt install ./Socinus-Studio-<version>-Linux-amd64.deb
+  ```
+
+### Where your data lives
+
+Notes, highlights, settings, sessions and automatic snapshots are stored in the app data folder. Uninstalling the app does not delete them.
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/de.mapodev.socinusstudio` |
+| Windows | `%APPDATA%\de.mapodev.socinusstudio` |
+| Linux | `~/.local/share/de.mapodev.socinusstudio` |
+
+## Privacy
+
+- **No telemetry, no tracking, no account.** Socinus Studio sends nothing about you or your use anywhere.
+- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app opens no network connections of its own; there is no automatic update check yet.
+- **Your data stays yours.** Notes, highlights and history are kept in the app data folder above. Backups and study packs are files you create and pass on yourself; backups can be password-protected.
+- Things leave your computer only when you do it: a link you click opens in your browser, an errata report opens your mail program, a study pack or PDF is a file you share. The AI access (MCP) is off by default and, when on, answers only AI clients on the same computer.
+
+## Content protection
+
+The translations of the Socinian works, the edition of the Racovian New Testament 1630 and the indexes built on them are the result of many years of work by the publisher, and the printed books and audiobooks fund that work. They are shipped with the app so that anyone can read them, but **only in encrypted form**.
+
+What this means in practice:
+
+- You can **read everything** in the app, without limits that a human reader would notice.
+- You can **quote generously:** copy, share cards, PDFs, slides and note exports may contain many verbatim quotes, each with its citation. Per export, at most 40 chapters or sections, 30,000 characters in total and a quarter of any one work; there is also an hourly and daily limit. The rules are documented in [`docs/adr/0001-export-rule-v2.md`](docs/adr/0001-export-rule-v2.md).
+- Public-domain Bible texts (Luther 1912, KJV, BSB, Elberfelder, Gdańska, Septuagint, the further editions and the Greek and Hebrew texts) have **no limits**.
+- **No function hands out whole works.** The interface never receives raw database access.
+
+To be honest about the limits: a program that shows text can never be protected completely (screenshots or a debugger are always possible). The aim is that extracting whole works is far more effort than it is worth, and that no feature of the program does it for you. The protection method is public, like the rest of the code; it does not rely on secrecy of the code, only of the key material inside the official builds.
+
+## Licences
+
+Socinus Studio consists of parts with different rights. The full text is in [`LICENSING.md`](LICENSING.md).
+
+| Part | Licence |
+|---|---|
+| **Program code** (`src/`, `src-tauri/`, `scripts/`, `docs/`) | [GNU Affero General Public License v3.0 or later](LICENSE) once the repository is public. Contributions require the [Contributor License Agreement](CLA.md). |
+| **Content:** translations of the works, the Racovian NT 1630 edition and notes, lexicon translations, word alignments, indexes, all `*.szdb` packages | **All rights reserved** ([`CONTENT-LICENSE.md`](CONTENT-LICENSE.md)). Not covered by the open-source licence. You may read it in the app and share quotations with attribution through the app's features. |
+| **Names and logos** ("Socinus Studio", "Sozzini Studio", "Socinus Bible") | Reserved ([`TRADEMARKS.md`](TRADEMARKS.md)) |
+
+**Public-domain and third-party sources** (attribution also in Settings › About):
+
+- Bible editions: Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint with Brenton, and the 21 further editions of the optional Bible package; source and public-domain basis per edition in [`src-tauri/src/content/editions.rs`](src-tauri/src/content/editions.rs).
+- Greek and Hebrew texts: Maurice A. Robinson's transcriptions of Stephanus 1550, Elzevir 1624, Scrivener 1894 and Westcott-Hort 1881; Robinson-Pierpont 2018 (public domain / CC0); Tischendorf 8th edition (morphgnt); Nestle 1904 (digitised by Diego Renato dos Santos); Westminster Leningrad Codex 4.20 from the Open Scriptures Hebrew Bible. Pinned sources and licence quotes: [`scripts/source-texts/manifest.json`](scripts/source-texts/manifest.json).
+- Strong's lexicon, morphology, original-language text and witness codes: STEPBible TAGNT/TAHOT and lexicons (STEPBible.org, based on work at Tyndale House Cambridge, CC BY 4.0) and OpenScriptures.
+- Fonts Inter and Noto Sans Hebrew: SIL Open Font License 1.1.
+
+The works are also available as printed books and e-books and at [socinianism.com](https://socinianism.com), [sozinianismus.de](https://sozinianismus.de) and [socynianizm.pl](https://socynianizm.pl).
+
+## Building from source
+
+The code builds on all three systems. **The content packages are not part of the repository**: they are built from the publisher's private source databases and encrypted with key material that only official builds contain. A build from source starts and shows its interface, but no texts. Contributions to the program are welcome all the same; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+**Requirements**
+
+- Node.js 20 or newer, Rust 1.94 or newer (stable).
+- The [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your system: Xcode Command Line Tools on macOS; `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev` and `perl` on Linux; Visual Studio Build Tools (C++), WebView2 and Perl on Windows (SQLCipher builds a vendored OpenSSL).
+
+**Run**
+
+```sh
+npm ci
+sh scripts/install-hooks.sh        # once: pre-commit check that keeps keys and content out of git
 npm run tauri dev
 ```
 
-Ohne Inhaltspaket startet das Programm, zeigt aber keine Texte. Schlüsselmaterial (`src-tauri/src/keys/material.generated.rs`) und Inhaltspakete (`content/`) werden **nie** eingecheckt.
+Maintainers with access to the source databases build the encrypted packages first:
+
+```sh
+npm run pack -- --from <socinus-bible>/pipeline/out   # writes content/*.szdb and the key material
+```
+
+**Checks** (all must pass before a commit lands on `develop`):
+
+```sh
+npx tsc -p tsconfig.json --noEmit
+npx vitest run
+(cd src-tauri && cargo test --lib)
+```
+
+Key material (`src-tauri/src/keys/material.generated.rs`) and content (`content/`, `*.szdb`) are **never** committed; `scripts/check-repo.mjs` enforces this. Working rules for humans and coding agents: [`CLAUDE.md`](CLAUDE.md). How a release is made: [`docs/RELEASE.md`](docs/RELEASE.md).
+
+## Project documents
+
+- [`CHANGELOG.md`](CHANGELOG.md): what changed in each version (also in the app under Help › What's New).
+- [`docs/FEATURES.md`](docs/FEATURES.md): feature analysis against Logos and the roadmap to 1.0.
+- [`docs/PLAN.md`](docs/PLAN.md): overall plan (German).
+- [`docs/adr/`](docs/adr/): architecture decisions (export rule, dispute dossiers).
+- [`docs/MCP.md`](docs/MCP.md), [`docs/study-pack.md`](docs/study-pack.md), [`docs/UPDATER.md`](docs/UPDATER.md).
+- [`SECURITY.md`](SECURITY.md): how to report a security problem. [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).

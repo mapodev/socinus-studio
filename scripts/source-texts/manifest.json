@@ -1,0 +1,321 @@
+{
+  "_about": "Pinned sources of the original-language editions of bibles.szdb (scripts/source-texts/build.py). Licences checked 2026-12-07 against the files of the pinned archives; quotes are verbatim.",
+  "sources": [
+    {
+      "id": "wlc",
+      "url": "https://codeload.github.com/openscriptures/morphhb/tar.gz/db6c5c9b46b8f39346f10915ddb1a70dcd429901",
+      "file": "morphhb.tar.gz",
+      "sha256": "e1d35063a29bbfa393f33c9b71dce72ad30b58539d3ac3ef37c756354f818242",
+      "repository": "https://github.com/openscriptures/morphhb (commit db6c5c9b46b8f39346f10915ddb1a70dcd429901)",
+      "licence": "Public Domain (WLC text); OSHB lemma/morphology CC BY 4.0 (not used)",
+      "licence_quote": "LICENSE.md: “This work is based on The Westminster Leningrad Codex, which is in the public domain.” wlc/*.xml header: <work osisWork=\"WLC\"> … <rights>Public Domain</rights>. OSHB data: “Creative Commons Attribution 4.0 International (CC BY 4.0)”, attribution “Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb”."
+    },
+    {
+      "id": "rp2018",
+      "url": "https://codeload.github.com/byztxt/byzantine-majority-text/tar.gz/ec71074459e13b7ef9c3831fcc804d5e364f2dfc",
+      "file": "byzantine-majority-text.tar.gz",
+      "sha256": "18067b76af3dad8ba538be5a7ce348a699f99bb704a4f0af5607b7ea83395faf",
+      "repository": "https://github.com/byztxt/byzantine-majority-text (commit ec71074459e13b7ef9c3831fcc804d5e364f2dfc)",
+      "licence": "Public Domain (CC0 1.0)",
+      "licence_quote": "LICENSE: “THIS REPOSITORY, INCLUDING CODE AND TEXTUAL CONTENTS, IS IN THE PUBLIC DOMAIN.” followed by CC0 1.0 Universal. RP2018 print edition: “Anyone is permitted to copy and distribute this text or any portion of this text.”"
+    },
+    {
+      "id": "stephanus",
+      "url": "https://codeload.github.com/byztxt/greektext-stephens/tar.gz/4314af2042d9e77b2ce5c1c86d0c49325dd81684",
+      "file": "greektext-stephens.tar.gz",
+      "sha256": "9c0596d32ffe46338bc926d4fc48a3f77ee65fd20a1b7811b99d837c3c01f155",
+      "repository": "https://github.com/byztxt/greektext-stephens (commit 4314af2042d9e77b2ce5c1c86d0c49325dd81684)",
+      "licence": "Public Domain",
+      "licence_quote": "README.md: “Estienne's (Stephens') 1550 Textus Receptus (text only).” … “This work is licensed to the Public Domain.”"
+    },
+    {
+      "id": "elzevir",
+      "url": "https://codeload.github.com/byztxt/greektext-elzevir/tar.gz/94f31e2d2e8bd451d4d2f9739d13c419f7ce86c2",
+      "file": "greektext-elzevir.tar.gz",
+      "sha256": "d2cb5d9bfdcc416c7d27757756b64fd6639708997f93fbf511eb836f8564e863",
+      "repository": "https://github.com/byztxt/greektext-elzevir (commit 94f31e2d2e8bd451d4d2f9739d13c419f7ce86c2)",
+      "licence": "Public Domain",
+      "licence_quote": "README.md: “Dr. Robinson's New Testament Greek text edition of Elzevir's edition of Textus Receptus.” … “## License? Public Domain.  Copy freely.” README.ELZ: Elzevir 1624."
+    },
+    {
+      "id": "scrivener",
+      "url": "https://codeload.github.com/byztxt/greektext-scrivener/tar.gz/6049a43b135ed870f843b83eb6a04764fc796678",
+      "file": "greektext-scrivener.tar.gz",
+      "sha256": "3713161af38b0e41f1480e0b4ebbc9e8fee649c4b2387afd246678a49ccb796f",
+      "repository": "https://github.com/byztxt/greektext-scrivener (commit 6049a43b135ed870f843b83eb6a04764fc796678)",
+      "licence": "Public Domain",
+      "licence_quote": "README.md: “Scrivener's 1894 edition of Textus Receptus. Text only.” … “## License? Public Domain.  Copy freely.”"
+    },
+    {
+      "id": "wh1881",
+      "url": "https://codeload.github.com/byztxt/greektext-westcott-hort/tar.gz/91473892d7f36f1227e5c24f8d994d1da40311ad",
+      "file": "greektext-westcott-hort.tar.gz",
+      "sha256": "d2800dc023b7588ebb035be0f4d509ba9ab001093d80b041f1d8b24babe25846",
+      "repository": "https://github.com/byztxt/greektext-westcott-hort (commit 91473892d7f36f1227e5c24f8d994d1da40311ad)",
+      "licence": "Public Domain",
+      "licence_quote": "README.md: “## License? Public Domain.  Copy freely.”"
+    },
+    {
+      "id": "tisch8",
+      "url": "https://codeload.github.com/morphgnt/tischendorf-data/tar.gz/795f2f4f9fe7cb98bf8736b0c5cb59c43aa9c32e",
+      "file": "tischendorf-data.tar.gz",
+      "sha256": "f060433f359e27b4fc730f18fe232e7fc803e9d4442340419053bf49eef78dc2",
+      "repository": "https://github.com/morphgnt/tischendorf-data (commit 795f2f4f9fe7cb98bf8736b0c5cb59c43aa9c32e)",
+      "licence": "Public Domain",
+      "licence_quote": "word-per-line/2.8/README.txt: “Tischendorf's 8th edition Greek New Testament with morphological tags. Based on G. Clint Yale's Tischendorf text and on Dr. Maurice A. Robinson's Westcott-Hort text. Edited by Ulrik Sandborg-Petersen. The text and its analysis are in the Public Domain. Copy freely.”"
+    },
+    {
+      "id": "nestle1904",
+      "url": "https://codeload.github.com/biblicalhumanities/Nestle1904/tar.gz/713f28a3b7d4d66132f5aa809fa223fe79762e5d",
+      "file": "Nestle1904.tar.gz",
+      "sha256": "d2e104e531603c677499828c80189cd5fcc78110c68cb7b7c7aae2b87df2cb44",
+      "repository": "https://github.com/biblicalhumanities/Nestle1904 (commit 713f28a3b7d4d66132f5aa809fa223fe79762e5d)",
+      "licence": "Public Domain (base text); morphology CC0 1.0 (not used); XML markup CC BY-SA 4.0 (not used)",
+      "licence_quote": "xhtml/README.md (base text by Diego Renato dos Santos): “Copyright: The site declares that its content is public domain.” morph/README.md: “biblicalhumanities.org has waived all copyright and related or neighboring rights to the biblicalhumanities.org Nestle 1904 Morphology.” Only the text column of morph/Nestle1904.csv is used."
+    }
+  ],
+  "editions": [
+    {
+      "id": "tr1550",
+      "code": "TR1550",
+      "lang": "grc",
+      "source": "stephanus",
+      "parser": "robinson-beta",
+      "beta_ext": "STV",
+      "donors": [
+        "rp2018",
+        "nestle1904",
+        "tisch8"
+      ],
+      "licence_short": "Public Domain",
+      "versmap": {
+        "mat": {
+          "23:13": [
+            "23:14"
+          ],
+          "23:14": [
+            "23:13"
+          ]
+        }
+      }
+    },
+    {
+      "id": "elz1624",
+      "code": "ELZ1624",
+      "lang": "grc",
+      "source": "elzevir",
+      "parser": "robinson-beta",
+      "beta_ext": "ELZ",
+      "donors": [
+        "rp2018",
+        "nestle1904",
+        "tisch8"
+      ],
+      "licence_short": "Public Domain"
+    },
+    {
+      "id": "scr1894",
+      "code": "SCR1894",
+      "lang": "grc",
+      "source": "scrivener",
+      "parser": "robinson-beta",
+      "beta_ext": "SCV",
+      "donors": [
+        "rp2018",
+        "nestle1904",
+        "tisch8"
+      ],
+      "licence_short": "Public Domain"
+    },
+    {
+      "id": "rp2018",
+      "code": "RP2018",
+      "lang": "grc",
+      "source": "rp2018",
+      "parser": "rp",
+      "rp_edition": "rp2018",
+      "licence_short": "Public Domain",
+      "versmap": {
+        "rom": {
+          "14:24": [
+            "16:25"
+          ],
+          "14:25": [
+            "16:26"
+          ],
+          "14:26": [
+            "16:27"
+          ]
+        },
+        "mat": {
+          "23:13": [
+            "23:14"
+          ],
+          "23:14": [
+            "23:13"
+          ]
+        }
+      }
+    },
+    {
+      "id": "tisch8",
+      "code": "TISCH8",
+      "lang": "grc",
+      "source": "tisch8",
+      "parser": "tischendorf",
+      "licence_short": "Public Domain",
+      "versmap": {
+        "2co": {
+          "13:12": [
+            "13:12",
+            "13:13"
+          ],
+          "13:13": [
+            "13:14"
+          ]
+        },
+        "3jn": {
+          "1:15": [
+            "1:14"
+          ]
+        },
+        "rev": {
+          "12:18": [
+            "13:1"
+          ]
+        },
+        "php": {
+          "1:16": [
+            "1:17"
+          ],
+          "1:17": [
+            "1:16"
+          ]
+        },
+        "jhn": {
+          "1:39": [
+            "1:38"
+          ],
+          "1:40": [
+            "1:39"
+          ],
+          "1:41": [
+            "1:40"
+          ],
+          "1:42": [
+            "1:41"
+          ],
+          "1:43": [
+            "1:42"
+          ],
+          "1:44": [
+            "1:43"
+          ],
+          "1:45": [
+            "1:44"
+          ],
+          "1:46": [
+            "1:45"
+          ],
+          "1:47": [
+            "1:46"
+          ],
+          "1:48": [
+            "1:47"
+          ],
+          "1:49": [
+            "1:48"
+          ],
+          "1:50": [
+            "1:49"
+          ],
+          "1:51": [
+            "1:50"
+          ],
+          "1:52": [
+            "1:51"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wh1881",
+      "code": "WH1881",
+      "lang": "grc",
+      "source": "wh1881",
+      "parser": "robinson-beta",
+      "beta_ext": "WH",
+      "keep_brackets": true,
+      "donors": [
+        "nestle1904",
+        "tisch8",
+        "rp2018"
+      ],
+      "licence_short": "Public Domain",
+      "versmap": {
+        "3jn": {
+          "1:15": [
+            "1:14"
+          ]
+        },
+        "php": {
+          "1:16": [
+            "1:17"
+          ],
+          "1:17": [
+            "1:16"
+          ]
+        }
+      },
+      "versification_note": "Robinson numbers WH in KJV verses (WH numbers in brackets dropped)."
+    },
+    {
+      "id": "nestle1904",
+      "code": "NES1904",
+      "lang": "grc",
+      "source": "nestle1904",
+      "parser": "nestle",
+      "licence_short": "Public Domain",
+      "versmap": {
+        "2co": {
+          "13:12": [
+            "13:12",
+            "13:13"
+          ],
+          "13:13": [
+            "13:14"
+          ]
+        },
+        "3jn": {
+          "1:15": [
+            "1:14"
+          ]
+        },
+        "rev": {
+          "12:18": [
+            "13:1"
+          ]
+        },
+        "php": {
+          "1:16": [
+            "1:17"
+          ],
+          "1:17": [
+            "1:16"
+          ]
+        }
+      },
+      "merge": {
+        "mrk 16:99": "mrk 16:20"
+      }
+    },
+    {
+      "id": "wlc",
+      "code": "WLC",
+      "lang": "hbo",
+      "source": "wlc",
+      "parser": "wlc",
+      "licence_short": "Public Domain"
+    }
+  ]
+}

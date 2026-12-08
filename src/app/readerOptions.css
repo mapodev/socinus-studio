@@ -1,0 +1,18 @@
+/*
+ * Reader options from Settings, applied app-wide through classes on <html> (set in App.tsx):
+ * ro-no-vnum (hide verse numbers), ro-no-red (words of Jesus in text colour), ro-paragraphs
+ * (editions without source layout flow as running text instead of one verse per line), ro-no-hl
+ * (user highlights hidden), ro-no-head (section headings hidden), ro-no-notes (note marks and margin
+ * notes hidden). `.vpl` on the page (one verse per line, L35) wins over ro-paragraphs.
+ */
+html.ro-no-vnum .rd-vnum,
+html.ro-no-vnum .rd-xref { display: none; }
+html.ro-no-red .rd-page .red { color: inherit; }
+html.ro-paragraphs .rd-page:not(.with-margin):not(.vpl) .rd-s-verse { display: inline; margin: 0; }
+html.ro-paragraphs .rd-page:not(.with-margin):not(.vpl) .rd-s-verse > .rd-text { display: inline; }
+html.ro-no-hl .rd-verse.hl, html.ro-no-hl .rd-par-verse.hl, html.ro-no-hl .wk-block.hl { background: none; }
+html.ro-no-hl .rd-verse.ul, html.ro-no-hl .rd-par-verse.ul, html.ro-no-hl .wk-block.ul { text-decoration: none; }
+html.ro-no-head .rd-heading { display: none; }
+html.ro-no-notes .rd-notemark, html.ro-no-notes .rd-margin { display: none; }
+html.ro-no-notes .rd-page.with-margin .rd-block { display: block; }
+html.ro-no-notes .rd-page.with-margin { max-width: 40em; }

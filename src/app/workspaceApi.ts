@@ -3,6 +3,7 @@ import type { DockviewApi } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate } from './i18n';
 import { useSettings } from './store';
+import { recordWork } from './recent';
 
 let dock: DockviewApi | null = null;
 
@@ -40,4 +41,29 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
       ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
       : undefined,
   });
+}
+
+/** Opens a work (panel `work`, an existing one is reused), optionally at a block. */
+export function openWork(workId: number, blockId?: number): void {
+  recordWork(workId, blockId ?? null);
+  openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
+}
+
+/** Opens a note document in its editor: notes, Bible study builder or sermon editor. */
+export function openDocument(documentId: number, kind: 'note' | 'study' | 'sermon' = 'note'): void {
+  const panel = kind === 'study' ? 'study' : kind === 'sermon' ? 'sermon' : 'notes';
+  openPanel(panel, { documentId }, { reuse: true });
+}
+
+/** Kinds of entity pages (FEATURES L48): word `G3056`/`H430`, author name, work id, Bible book 1–66. */
+export type EntityKind = 'word' | 'author' | 'work' | 'book';
+
+/** Opens an entity page (panel `entity`, an existing one is reused and keeps its back history). */
+export function openEntity(kind: EntityKind, id: string | number): void {
+  openPanel('entity', { kind, id: String(id), nav: Date.now() }, { reuse: true });
+}
+
+/** Opens a dispute dossier page (panel `dossier`, reused); `socinusstudio://dossier/<id>` lands here. */
+export function openDossier(id: string): void {
+  openPanel('dossier', { id, nav: Date.now() }, { reuse: true });
 }

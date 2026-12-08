@@ -1,0 +1,102 @@
+/* Bible study builder. Colors via --c-* only. */
+.study-layout { flex: 1; display: flex; min-height: 0; }
+.study-side {
+  width: 220px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  border-right: 1px solid var(--c-separator); background: var(--c-grouped-background); overflow: auto;
+}
+.study-new-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--c-separator);
+  border-radius: 6px; background: var(--c-sheet); color: var(--c-accent); font-weight: 600; cursor: pointer;
+}
+.study-new-btn:hover, .study-new-btn.active { border-color: var(--c-accent); }
+.study-side-h {
+  margin: 8px 0 0; padding: 0 6px; font-family: var(--font-small); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary);
+}
+.study-list { list-style: none; margin: 0; padding: 0; flex: none; }
+/* Virtualised (MeasuredList): the 1 px gap as padding, rows must not have margins. */
+.study-list > li[data-vi] { padding-bottom: 1px; }
+.study-item {
+  width: 100%; text-align: left; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; cursor: pointer;
+  font-size: 13px; color: var(--c-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.study-item:hover { background: var(--c-surface); }
+.study-item.active { background: var(--c-sheet); box-shadow: inset 2px 0 0 var(--c-accent); font-weight: 600; }
+.study-panel .small { font-size: 12px; }
+
+.study-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.study-placeholder { padding: 40px; }
+.study-new { display: flex; flex-direction: column; gap: 12px; max-width: 420px; padding: 32px; }
+.study-new h2 { margin: 0 0 4px; font-family: var(--font-display); font-size: 22px; letter-spacing: -0.01em; }
+.study-new label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--c-text-secondary); }
+.study-new input, .study-new select {
+  padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-sheet); color: var(--c-text); font-size: 14px;
+}
+.study-panel button.primary {
+  align-self: flex-start; border: none; border-radius: 6px; padding: 7px 16px; background: var(--c-accent); color: var(--c-on-accent);
+  font-weight: 600; cursor: pointer;
+}
+.study-panel button.primary:disabled { opacity: 0.5; cursor: default; }
+
+.study-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.study-meta { padding: 14px 32px 6px; border-bottom: 1px solid var(--c-separator); display: flex; flex-direction: column; gap: 4px; }
+.study-title {
+  font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.015em;
+  background: transparent; border: none; padding: 2px 0; color: var(--c-text);
+}
+.study-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-left: -6px; }
+.study-status { margin-left: auto; font-family: var(--font-small); font-size: 12px; padding-right: 6px; }
+.study-body { flex: 1; overflow: auto; padding: 16px 32px 80px; display: flex; flex-direction: column; gap: 18px; max-width: 52em; }
+
+.study-passage { padding: 12px 16px; border-left: 2px solid var(--c-reference); background: var(--c-grouped-background); border-radius: 0 8px 8px 0; }
+.study-passage header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.study-passage h2 { margin: 0; font-family: var(--font-display); font-size: 17px; color: var(--c-reference); }
+.study-version { font-family: var(--font-small); font-size: 12px; font-weight: 400; color: var(--c-text-secondary); margin-left: 6px; }
+.study-text { margin: 6px 0 0; line-height: 1.65; font-family: var(--font-text); }
+.study-vnum { font-family: var(--font-small); font-size: 0.65em; color: var(--c-verse-number); margin-right: 2px; }
+.study-quote-text.protected { user-select: none; -webkit-user-select: none; }
+
+.study-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--c-text-secondary); }
+.study-field.inline { flex-direction: row; align-items: center; gap: 8px; }
+.study-field.inline input { width: 64px; }
+.study-panel textarea, .study-field input {
+  width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-sheet); color: var(--c-text); font: inherit; font-size: 14px; line-height: 1.5; resize: vertical;
+}
+.study-panel textarea:focus, .study-field input:focus { outline: none; border-color: var(--c-accent); }
+
+.study-section h3 { margin: 0 0 8px; font-family: var(--font-display); font-size: 16px; letter-spacing: -0.005em; }
+.study-section.kind-catechism h3, .study-section.kind-quotes h3 { color: var(--c-reference); }
+.study-questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.study-q { display: flex; gap: 10px; align-items: flex-start; }
+.study-q-num {
+  flex: none; width: 22px; height: 22px; margin-top: 4px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--c-accent-surface); color: var(--c-accent); font-family: var(--font-small); font-size: 11px; font-weight: 600;
+}
+.study-q-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.study-q-anchor { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; line-height: 1.6; }
+.study-q-label { font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-reference); }
+.study-panel textarea.study-q-answer { font-size: 13px; color: var(--c-text-secondary); background: var(--c-grouped-background); border-style: dashed; }
+.study-q-tools { display: flex; flex-direction: column; opacity: 0.7; }
+.study-q:hover .study-q-tools, .study-q:focus-within .study-q-tools { opacity: 1; }
+.study-add {
+  margin-top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-accent); font-size: 12px; cursor: pointer;
+}
+.study-add:hover { background: var(--c-accent-surface); }
+.study-quotes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.study-quote { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+.study-quote blockquote { margin: 0; padding-left: 12px; border-left: 2px solid var(--c-margin-rule); line-height: 1.6; }
+.study-quote cite { display: block; margin-top: 3px; font-family: var(--font-small); font-size: 12px; font-style: normal; color: var(--c-reference); }
+.study-quote textarea { grid-column: 1; font-size: 13px; }
+.study-quote .icon-btn { grid-column: 2; grid-row: 1; align-self: start; }
+
+/* Narrow panels (split workspace): the document list goes on top, the editor keeps the full width. */
+.study-panel, .sermon-panel { container-type: inline-size; }
+@container (max-width: 620px) {
+  .study-layout { flex-direction: column; }
+  .study-side { width: auto; max-height: 132px; border-right: none; border-bottom: 1px solid var(--c-separator); }
+  .study-meta { padding: 12px 16px 6px; }
+  .study-body { padding: 12px 16px 60px; }
+  .study-new { padding: 20px 16px; }
+}

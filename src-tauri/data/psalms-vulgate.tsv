@@ -1,0 +1,23 @@
+# Psalm numbering of the Septuagint and the Vulgate (Greek/Latin) against the Hebrew numbering
+# (Masoretic text; Luther, KJV, Tremellius-Junius and most Protestant Latin works follow it).
+#
+# Source: the standard concordance of the two numberings, public domain (e.g. the Clementine
+# Vulgate 1592 against the Biblia Hebraica; tabulated in every Vulgate/Douay edition). Verse
+# numbers inside a psalm follow the Hebrew counting of the titles in both traditions, so only the
+# split and merged psalms shift verses.
+#
+# Columns: vulgate_first vulgate_last verse_first verse_last hebrew_first verse_shift
+#   Vulgate psalms vulgate_first..vulgate_last, verses verse_first..verse_last, correspond to Hebrew
+#   psalm hebrew_first + (psalm - vulgate_first), verse + verse_shift. 999 = to the end.
+1	8	1	999	1	0
+9	9	1	21	9	0
+9	9	22	999	10	-21
+10	112	1	999	11	0
+113	113	1	8	114	0
+113	113	9	999	115	-8
+114	114	1	999	116	0
+115	115	1	999	116	9
+116	145	1	999	117	0
+146	146	1	999	147	0
+147	147	1	999	147	11
+148	150	1	999	148	0

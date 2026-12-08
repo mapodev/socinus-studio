@@ -2,12 +2,77 @@
  * Panel-Register: jedes Werkzeug ist ein Panel mit Kennung, Titel und Komponente.
  * Neue Panels hier eintragen (eine Zeile) und ihre Komponente unter src/panels/<name>/ ablegen.
  */
-import type { FunctionComponent } from 'react';
+import { lazy, Suspense, type ComponentType, type FunctionComponent } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { LinkGroup } from '../app/store';
 import { HomePanel } from './home/HomePanel';
 import { ReaderPanel } from './reader/ReaderPanel';
+import { READER_PANELS } from './reader/panels';
 import { LexiconPanel } from './lexicon/LexiconPanel';
+import { MODULE_PANELS } from './modules/panels';
+import { CollectionsPanel } from './collections/CollectionsPanel';
+import { TopicsPanel } from './topics/TopicsPanel';
+// Texts of the lazy panels stay in the start bundle: titles, menus and the palette need them before
+// a panel is opened (and the backup dialog of the app menu uses the notes texts).
+import './answer/texts';
+import './context/texts';
+import './entity/texts';
+import './explore/texts';
+import './library/texts';
+import './notes/texts';
+import './pdf/texts';
+import './persons/texts';
+import './plans/texts';
+import './search/texts';
+import './sermon/texts';
+import './share/texts';
+import './slides/texts';
+import './study/texts';
+import './wordstudy/texts';
+import './dossier/texts';
+import './drill/texts';
+import './rebuttal/texts';
+import './textcrit/texts';
+import './refaudit/texts';
+
+/**
+ * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
+ * and fewer modules before the first chapter is readable (cold-start budget, FEATURES D5).
+ */
+function lazyPanel(load: () => Promise<{ default: ComponentType<PanelProps> }>): FunctionComponent<PanelProps> {
+  const Lazy = lazy(load);
+  const Panel = (props: PanelProps) => (
+    <Suspense fallback={<div className="panel-loading" aria-busy="true" />}>
+      <Lazy {...props} />
+    </Suspense>
+  );
+  return Panel;
+}
+
+const SearchPanel = lazyPanel(() => import('./search/SearchPanel').then((m) => ({ default: m.SearchPanel })));
+const SharePanel = lazyPanel(() => import('./share/SharePanel').then((m) => ({ default: m.SharePanel })));
+const LibraryPanel = lazyPanel(() => import('./library/LibraryPanel').then((m) => ({ default: m.LibraryPanel })));
+const WorkPanel = lazyPanel(() => import('./work/WorkPanel').then((m) => ({ default: m.WorkPanel })));
+const GuidePanel = lazyPanel(() => import('./guide/GuidePanel').then((m) => ({ default: m.GuidePanel })));
+const ContextPanel = lazyPanel(() => import('./context/ContextPanel').then((m) => ({ default: m.ContextPanel })));
+const NotesPanel = lazyPanel(() => import('./notes/NotesPanel').then((m) => ({ default: m.NotesPanel })));
+const SlidesPanel = lazyPanel(() => import('./slides/SlidesPanel').then((m) => ({ default: m.SlidesPanel })));
+const WordStudyPanel = lazyPanel(() => import('./wordstudy/WordStudyPanel').then((m) => ({ default: m.WordStudyPanel })));
+const PdfPanel = lazyPanel(() => import('./pdf/PdfPanel').then((m) => ({ default: m.PdfPanel })));
+const StudyPanel = lazyPanel(() => import('./study/StudyPanel').then((m) => ({ default: m.StudyPanel })));
+const SermonPanel = lazyPanel(() => import('./sermon/SermonPanel').then((m) => ({ default: m.SermonPanel })));
+const EntityPanel = lazyPanel(() => import('./entity/EntityPanel').then((m) => ({ default: m.EntityPanel })));
+const ExplorePanel = lazyPanel(() => import('./explore/ExplorePanel').then((m) => ({ default: m.ExplorePanel })));
+const AnswerPanel = lazyPanel(() => import('./answer/AnswerPanel').then((m) => ({ default: m.AnswerPanel })));
+const ShortcutsPanel = lazyPanel(() => import('./shortcuts/ShortcutsPanel').then((m) => ({ default: m.ShortcutsPanel })));
+const PlansPanel = lazyPanel(() => import('./plans/PlansPanel').then((m) => ({ default: m.PlansPanel })));
+const PersonsPanel = lazyPanel(() => import('./persons/PersonsPanel').then((m) => ({ default: m.PersonsPanel })));
+const DossierPanel = lazyPanel(() => import('./dossier/DossierPanel').then((m) => ({ default: m.DossierPanel })));
+const DrillPanel = lazyPanel(() => import('./drill/DrillPanel').then((m) => ({ default: m.DrillPanel })));
+const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m) => ({ default: m.RebuttalPanel })));
+const WitnessPanel = lazyPanel(() => import('./textcrit/WitnessPanel').then((m) => ({ default: m.WitnessPanel })));
+const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel').then((m) => ({ default: m.ConstructionPanel })));
+const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -32,6 +97,34 @@ export const PANELS: PanelDef[] = [
   { id: 'home', titleKey: 'panel.home', component: HomePanel, icon: 'House', linkable: false },
   { id: 'reader', titleKey: 'panel.reader', component: ReaderPanel, icon: 'BookOpen', linkable: true },
   { id: 'lexicon', titleKey: 'panel.lexicon', component: LexiconPanel, icon: 'Languages', linkable: true },
+  { id: 'search', titleKey: 'panel.search', component: SearchPanel, icon: 'Search', linkable: true },
+  { id: 'share', titleKey: 'panel.share', component: SharePanel, icon: 'Share2', linkable: false },
+  { id: 'library', titleKey: 'panel.library', component: LibraryPanel, icon: 'Library', linkable: false },
+  { id: 'work', titleKey: 'panel.work', component: WorkPanel, icon: 'BookText', linkable: true },
+  { id: 'guide', titleKey: 'panel.guide', component: GuidePanel, icon: 'Compass', linkable: true },
+  { id: 'context', titleKey: 'panel.context', component: ContextPanel, icon: 'PanelRight', linkable: true },
+  { id: 'notes', titleKey: 'panel.notes', component: NotesPanel, icon: 'NotebookPen', linkable: true },
+  { id: 'collections', titleKey: 'panel.collections', component: CollectionsPanel, icon: 'ListOrdered', linkable: true },
+  ...READER_PANELS,
+  { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
+  { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
+  { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
+  ...MODULE_PANELS,
+  { id: 'study', titleKey: 'panel.study', component: StudyPanel, icon: 'BookMarked', linkable: true },
+  { id: 'sermon', titleKey: 'panel.sermon', component: SermonPanel, icon: 'Mic', linkable: true },
+  { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
+  { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
+  { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },
+  { id: 'shortcuts', titleKey: 'panel.shortcuts', component: ShortcutsPanel, icon: 'Keyboard', linkable: false },
+  { id: 'plans', titleKey: 'panel.plans', component: PlansPanel, icon: 'CalendarCheck', linkable: false },
+  { id: 'topics', titleKey: 'panel.topics', component: TopicsPanel, icon: 'Signpost', linkable: false },
+  { id: 'persons', titleKey: 'panel.persons', component: PersonsPanel, icon: 'Users', linkable: false },
+  { id: 'dossier', titleKey: 'panel.dossier', component: DossierPanel, icon: 'Scale', linkable: false },
+  { id: 'drill', titleKey: 'panel.drill', component: DrillPanel, icon: 'GraduationCap', linkable: false },
+  { id: 'rebuttal', titleKey: 'panel.rebuttal', component: RebuttalPanel, icon: 'ScrollText', linkable: false },
+  { id: 'witnesses', titleKey: 'panel.witnesses', component: WitnessPanel, icon: 'ScrollText', linkable: true },
+  { id: 'constructions', titleKey: 'panel.constructions', component: ConstructionPanel, icon: 'Waypoints', linkable: true },
+  { id: 'refaudit', titleKey: 'panel.refaudit', component: RefAuditPanel, icon: 'FileSearch', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

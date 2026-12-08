@@ -1,11 +1,11 @@
 [package]
 name = "sozzini-studio"
-version = "1.0.0"
+version = "0.2.0"
 description = "Sozzini Studio – Bibel- und Werkstudium"
 authors = ["mapodev"]
 license = "UNLICENSED"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.94"
 default-run = "sozzini-studio"
 
 [lib]
@@ -16,9 +16,21 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "sozzini-studio"
 path = "src/main.rs"
 
+# Build tools, never part of an installer: Tauri bundles every binary target it finds built, and
+# key-probe prints the content keys. They only build with `--features tools` (`npm run pack`,
+# scripts/check-package.mjs).
 [[bin]]
 name = "studio-pack"
 path = "src/bin/studio-pack.rs"
+required-features = ["tools"]
+
+[[bin]]
+name = "key-probe"
+path = "src/bin/key-probe.rs"
+required-features = ["tools"]
+
+[features]
+tools = []
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
@@ -27,7 +39,7 @@ tauri-build = { version = "2.8.0", features = [] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.13.0", features = [] }
+tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
 sha2 = "0.10"
@@ -35,6 +47,44 @@ rand = "0.8"
 hex = "0.4"
 thiserror = "2"
 parking_lot = "0.12"
+hmac = "0.12"
+aes-gcm = "0.10"
+argon2 = "0.5"
+typst = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-svg = "=0.15.1"
+typst-layout = "=0.15.1"
+unicode-normalization = "0.1"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7.3"
+# One app instance: a second launch opens a window in the running one (`--mcp` never reaches it).
+tauri-plugin-single-instance = "2"
+# Quick lookup (FEATURES N44): system-wide hotkey for the popup.
+tauri-plugin-global-shortcut = "2"
+# `socinusstudio://` links (N45): registers the scheme; links reach the running instance.
+tauri-plugin-deep-link = "2"
+# MCP server (`--mcp`, stdio): official Rust SDK, Apache-2.0.
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt-multi-thread", "io-std", "io-util", "macros", "sync"] }
+dirs = "7"
+# User modules (src/modules): archives, streaming XML, zText/zCom, PDF text of personal books.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.38"
+flate2 = "1"
+hayro-syntax = "0.7"
+hayro-interpret = "0.7"
+kurbo = "0.13"
+# Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).
+arboard = { version = "3.6", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData"] }
+# Also the quick lookup (N44): return the focus to the app the user came from (NSWorkspace, NSRunningApplication).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
+# Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
+block2 = "0.6"
 
 [profile.release]
 codegen-units = 1

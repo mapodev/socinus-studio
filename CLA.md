@@ -1,9 +1,11 @@
-# Beitragsvereinbarung (Contributor License Agreement)
+# Contributor License Agreement
 
-Mit einem Beitrag (Pull Request, Patch, Übersetzung) zu Sozzini Studio erklärst du:
+[Deutsch](CLA.de.md)
 
-1. Der Beitrag ist deine eigene Arbeit oder du darfst ihn einbringen.
-2. Du räumst mapodev ein unbefristetes, weltweites, unwiderrufliches, nicht ausschließliches, gebührenfreies Recht ein, den Beitrag zu nutzen, zu ändern, zu verbreiten und **unter jeder Lizenz** (auch einer nicht-öffentlichen) weiterzulizenzieren.
-3. Dein Urheberrecht am Beitrag bleibt bestehen.
+By contributing to Sozzini Studio (pull request, patch, translation) you declare:
 
-Ohne diese Zustimmung werden Beiträge nicht übernommen. Zustimmung: Zeile „Ich stimme CLA.md zu.“ im Pull Request.
+1. The contribution is your own work or you are entitled to submit it.
+2. You grant mapodev a perpetual, worldwide, irrevocable, non-exclusive, royalty-free right to use, modify, distribute and **sublicense the contribution under any license** (including non-public ones).
+3. You keep your copyright in the contribution.
+
+Contributions are only accepted with this agreement. To agree, write “I agree to CLA.md.” in your pull request.

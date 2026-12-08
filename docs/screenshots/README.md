@@ -1,0 +1,62 @@
+# Screenshots
+
+Images used by [`README.md`](../../README.md), [`README.de.md`](../../README.de.md), the GitHub release page and the websites. They are made from the real app by a script, so they can be renewed after every UI change.
+
+## How to make them
+
+```sh
+export SOZZINI_CONTENT_DIR=<checkout with content/>/content   # not needed in the main checkout
+npm run shots                                    # all shots of shots.json into docs/screenshots/
+npm run shots -- --only home-light,wordstudy-dark  # some shots (file names without .png)
+npm run shots -- --out /tmp/shots --keep-raw       # elsewhere, and keep the raw 2× captures
+```
+
+macOS only, with the full content packages. A run builds the debug app (about 2 GB in `CARGO_TARGET_DIR`), then takes 3–5 minutes for all shots.
+
+What happens (`scripts/shots.mjs`):
+
+1. The debug app is built with its own identifier `de.mapodev.socinusstudio.shots` and dev port 1431, so it never touches a normal installation or a running `npm run tauri dev`.
+2. It starts with a throw-away home folder: fresh profile, no personal data. The demo data (highlights, notes, a verse list, a sermon, a named session) comes from the `setup` steps of [`shots.json`](shots.json).
+3. With `SOZZINI_SHOTS=<script>` set, the frontend runs the script itself (`src/app/shots/`): it sets theme, language and layout, waits until the panels have loaded, and asks the Rust side to snapshot the window in-process (`src-tauri/src/shots.rs`, WebKit `takeSnapshot`). Blank images are detected and retried.
+4. The windows stay transparent behind all other windows and never take the focus; no clicks or keystrokes are sent to the system, so the Mac can be used meanwhile.
+5. Captures are cropped or composed where the script says so, then reduced to 256 colours (pngquant if installed, else ImageMagick) into this folder.
+
+The screenshot mode exists only in debug builds; in release builds `SOZZINI_SHOTS` is ignored.
+
+To change a shot, edit its steps in `shots.json` (step types: `src/app/shots/script.ts`). Window size is 1440 × 900 points, captured at 2×.
+
+## List
+
+Interface language **English** unless the name ends in `-de`; theme as given by the suffix.
+
+| # | File | What it shows | Used in |
+|---|---|---|---|
+| 1 | `reader-parallel-light.png` | Reader at John 1 in parallel (Luther 1912 · Racovian NT 1630 · Nestle 1904), context rail on John 1:1 | README hero |
+| 2 | `reader-parallel-cream.png` | Same view in the cream evening theme | README gallery |
+| 3 | `reader-parallel-dark.png` | Same view in the dark theme | Release page |
+| 4 | `home-light.png` | Start page: one box with "John 1:1" typed and suggestions open, Today card, tiles | README gallery |
+| 5 | `wordstudy-dark.png` | Word study G26 (ἀγάπη): key figures, charts, renderings, concordance | README gallery |
+| 6 | `wordstudy-charts-light.png` | Word study G3056 (λόγος), "Meanings and use" with the meaning donut and one slice selected | Release page |
+| 7 | `guide-light.png` | Passage guide John 1:1 next to the reader | README gallery |
+| 8 | `search-meaning-light.png` | Meaning search next to a cited answer from verbatim excerpts | README gallery |
+| 9 | `dossier-light.png` | Dispute dossier on John 1:1 | README gallery |
+| 10 | `drill-dark.png` | Objection trainer: a card with the objection and the Socinian answer | Release page |
+| 11 | `rebuttal-light.png` | Rebuttal builder with a pasted verse list and the generated response | Release page |
+| 12 | `witnesses-light.png` | Witness view at 1 Tim 3:16 with the explained variant | README gallery |
+| 13 | `constructions-dark.png` | Construction finder, Granville Sharp (strict), Titus 2:13 in view | Release page |
+| 14 | `study-light.png` | Bible study builder on James 1:19–27 | README gallery |
+| 15 | `sermon-light.png` | Sermon editor with outline and passages | Release page |
+| 16 | `slides-presenter-dark.png` | Presenter view: current and next slide, notes, timer | README gallery |
+| 17 | `pdf-readers-edition-light.png` | PDF panel with the reader's edition preview | README gallery |
+| 18 | `share-card.png` | Share card of John 3:16 (crop of the Share panel preview) | Release page, websites |
+| 19 | `work-reader-light.png` | Work reader: Sozzini, *On Jesus Christ the Saviour* (English) | README gallery |
+| 20 | `persons-light.png` | Persons & history: Fausto Sozzini | Release page |
+| 21 | `settings-ai-light.png` | Settings › AI access (MCP), switches off, client snippets | docs/MCP.md |
+| 22 | `reader-black.png` | Reader in the black theme | Release page |
+| 23 | `refaudit-light.png` | Reference auditor with a sample manuscript and flagged entries | Release page |
+| 24 | `home-de-light.png` | Start page in the German interface ("Sozzini Studio") | README.de |
+| 25 | `reader-parallel-de-light.png` | Shot 1 in the German interface | README.de hero |
+| 26 | `quick-lookup.png` | Quick-lookup popup with "Rom 8:28-30" typed and the preview (popup only, on a neutral backdrop) | README gallery |
+| 27 | `sessions-two-windows.png` | Two session windows side by side (reader + guide, word study), named sessions in the title bars; composed | Release page |
+
+Shots 26 and 27 are composed from window captures (`compose` in `shots.json`); the real desktop is never captured.

@@ -4,13 +4,26 @@ import 'dockview-react/dist/styles/dockview.css';
 import './theme/fonts.css';
 import './styles.css';
 import { App } from './app/App';
-import { addTexts } from './app/i18n';
+import './panels/search/paletteSource';
+import { useSettings } from './app/store';
+import { applyTheme, resolveScheme } from './theme/theme';
+import { applyZoom } from './app/zoom';
+import { setEditionOrder } from './ipc/api';
+import { markStartup } from './ipc/perf';
 
-addTexts({
-  de: { 'layout.study': 'Studium', 'layout.parallel': 'Parallel (Luther · RNT · KJV)' },
-  en: { 'layout.study': 'Study', 'layout.parallel': 'Parallel (Luther · RNT · KJV)' },
-  pl: { 'layout.study': 'Studium', 'layout.parallel': 'Równolegle (Luter · RNT · KJV)' },
-});
+markStartup('page-start', false, performance.timeOrigin);
+markStartup('js-start');
+
+// Before the first paint: the saved theme and zoom, so the window never flashes the wrong colours.
+const saved = useSettings.getState();
+applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches, saved.evening));
+if (saved.zoom !== 1) applyZoom(saved.zoom);
+setEditionOrder(saved.editionOrder);
+// Screenshot mode (`npm run shots`): only when Rust hands over a script, development builds only.
+if (import.meta.env.DEV) void import('./app/shots/runner').then((m) => m.startShots());
+if (import.meta.env.DEV && window.location.search) {
+  void import('./app/devStart').then((m) => m.applyDevStart(window.location.search));
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

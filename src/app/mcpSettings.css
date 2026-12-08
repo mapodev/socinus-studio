@@ -1,0 +1,54 @@
+/* Settings → AI access (MCP). Builds on settings.css (rows, switches, buttons, group titles). */
+.mcp-intro { margin: 2px 0 6px; line-height: 1.6; max-width: 40em; color: var(--c-text); }
+.mcp-error, .mcp-done {
+  margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; font-family: var(--font-small); font-size: 12.5px; line-height: 1.5;
+}
+.mcp-error { color: var(--c-danger); background: color-mix(in srgb, var(--c-danger) 9%, transparent); user-select: text; }
+.mcp-done { color: var(--c-text); background: var(--c-accent-surface); }
+.mcp-done svg { color: var(--c-accent); vertical-align: -2px; margin-right: 4px; }
+.mcp-done code, .mcp-confirm code { font-family: ui-monospace, monospace; font-size: 11.5px; word-break: break-all; user-select: text; }
+.mcp-badge {
+  display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; padding: 1px 8px; border-radius: 10px;
+  font-family: var(--font-small); font-size: 11px; font-weight: 600; color: var(--c-accent); background: var(--c-accent-surface);
+}
+.mcp-confirm {
+  margin: 10px 0 4px; padding: 14px 16px; border-radius: 10px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--c-grouped-background); box-shadow: inset 0 0 0 1px var(--c-separator);
+}
+.mcp-confirm code { color: var(--c-text-secondary); }
+.mcp-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.set-button.mcp-primary { background: var(--c-accent); color: var(--c-on-accent); }
+.set-button.mcp-primary:hover { background: color-mix(in srgb, var(--c-accent) 88%, var(--c-text)); color: var(--c-on-accent); }
+
+.mcp-snippets { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.mcp-snippet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.mcp-snippet-head span { font-family: var(--font-small); font-size: 12.5px; font-weight: 500; }
+.mcp-snippet pre {
+  margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--c-surface); color: var(--c-text);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px; line-height: 1.5;
+  white-space: pre-wrap; overflow-x: auto; user-select: text;
+}
+.mcp-copy {
+  display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; cursor: pointer; border-radius: 6px;
+  padding: 3px 8px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.mcp-copy:hover { color: var(--c-accent); background: var(--c-accent-surface); }
+
+.mcp-access { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 8px 0 4px; }
+.mcp-access-title { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.mcp-access ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.55; }
+.mcp-access li { margin: 3px 0; }
+.mcp-access li::marker { color: var(--c-text-secondary); }
+
+.mcp-log-head { display: flex; align-items: flex-end; justify-content: space-between; }
+.mcp-log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; }
+.mcp-log li {
+  display: grid; grid-template-columns: 64px 150px 1fr max-content; gap: 10px; align-items: baseline;
+  padding: 7px 0; border-bottom: 1px solid var(--c-separator);
+}
+.mcp-log time { font-family: var(--font-small); font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.mcp-tool { font-weight: 500; }
+.mcp-args { font-family: ui-monospace, monospace; font-size: 11px; color: var(--c-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-result { font-family: var(--font-small); color: var(--c-text-secondary); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-log li.err .mcp-result { color: var(--c-danger); }
+.mcp-empty { padding: 10px 0; }

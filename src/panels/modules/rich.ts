@@ -1,0 +1,103 @@
+/**
+ * Pure helpers for module bodies: verse references found in plain text (books, commentaries,
+ * devotionals) become links, so a sentence like "wie Joh 3,16 lehrt" opens the reader.
+ */
+import { bookAbbr, parseReferences } from '../../core/bibleref';
+import { refLabel } from '../work/refs';
+import type { RichBlock, RichSpan } from '../../ipc/modules';
+
+/** Only references the parser is sure about become links (same threshold as the app). */
+export const REF_MIN_CONFIDENCE = 0.9;
+
+export interface TextPart {
+  text: string;
+  /** Canon range of a detected reference. */
+  ref?: [number, number];
+}
+
+/**
+ * Splits plain text into text and reference parts. `lang` picks the alias table: German texts
+ * use German book names, everything else the English table (it also covers Latin-style forms).
+ */
+export function linkRefs(text: string, lang: string): TextPart[] {
+  if (!/\d/.test(text)) return [{ text }];
+  let refs: ReturnType<typeof parseReferences> = [];
+  try {
+    refs = parseReferences(text, { lang: lang === 'de' ? 'de' : 'en', minConfidence: REF_MIN_CONFIDENCE });
+  } catch {
+    return [{ text }];
+  }
+  const out: TextPart[] = [];
+  let at = 0;
+  for (const r of refs) {
+    if (r.start < at) continue;
+    if (r.start > at) out.push({ text: text.slice(at, r.start) });
+    out.push({ text: text.slice(r.start, r.end), ref: [r.canonFrom, r.canonTo] });
+    at = r.end;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
+/** Plain text of spans (search snippets, titles). */
+export function spansText(spans: RichSpan[]): string {
+  return spans.map((s) => s.t).join('');
+}
+
+/** `H1234` / `G3056` → testament and number. */
+export function parseStrongLabel(label: string): { testament: 'OT' | 'NT'; number: number } | null {
+  const m = /^([HG])0*(\d{1,5})[a-z]?$/i.exec(label.trim());
+  if (!m) return null;
+  const number = Number(m[2]);
+  if (number < 1) return null;
+  return { testament: m[1]?.toUpperCase() === 'H' ? 'OT' : 'NT', number };
+}
+
+/** Day of the year (1–366) of a local date. */
+export function dayOfYear(d: Date): number {
+  const start = new Date(d.getFullYear(), 0, 1);
+  return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(start.getFullYear(), 0, 1)) / 86_400_000) + 1;
+}
+
+/** File size for the module manager (KB/MB/GB, one decimal). */
+export function formatSize(bytes: number, lang: string): string {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = bytes;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u += 1;
+  }
+  const n = u === 0 ? String(v) : v.toLocaleString(lang === 'en' ? 'en-US' : lang === 'pl' ? 'pl-PL' : 'de-DE', { maximumFractionDigits: 1 });
+  return `${n} ${units[u]}`;
+}
+
+/**
+ * Label of a commentary range. Commentaries key whole books as `book·10⁶` and whole chapters as
+ * `…·10³ + 0`; verse ranges get the normal reference label.
+ */
+export function commentaryRange(from: number, to: number, lang: string, bookWord: string): string {
+  const book = Math.floor(from / 1_000_000);
+  const abbr = bookAbbr(book, lang === 'de' ? 'de' : 'en') ?? String(book);
+  if (from % 1_000_000 === 0) return `${abbr} – ${bookWord}`;
+  if (from % 1000 === 0) return `${abbr} ${Math.floor(from / 1000) % 1000}`;
+  return refLabel(from, to, lang);
+}
+
+/** Passage a commentary entry opens: the first verse of a book or chapter entry, else its range. */
+export function commentaryTarget(from: number, to: number): [number, number] {
+  if (from % 1_000_000 === 0) return [from + 1001, from + 1001];
+  if (from % 1000 === 0) return [from + 1, from + 1];
+  return [from, to];
+}
+
+/**
+ * Whether a rich body already opens with `title` as its heading (EPUB chapters, devotionals), so
+ * the panel does not print the title twice.
+ */
+export function opensWithTitle(blocks: readonly RichBlock[], title: string): boolean {
+  const first = blocks[0];
+  if (!first || !/^h[1-6]$/.test(first.k)) return false;
+  const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  return norm(spansText(first.s ?? [])) === norm(title);
+}

@@ -1,0 +1,82 @@
+/* Citations: "Copy as…" menu, settings preview, errata dialog. Colours only via --c-*. */
+
+.cite-menu { display: flex; flex-direction: column; gap: 1px; min-width: 220px; }
+.cite-menu-head {
+  padding: 2px 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--c-text-secondary);
+  display: flex; justify-content: space-between; gap: 12px;
+}
+.cite-menu-style { font-weight: 500; color: var(--c-reference); }
+.cite-menu-item {
+  display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-text); cursor: pointer; font: inherit; font-size: 13px;
+}
+.cite-menu-item:hover, .cite-menu-item:focus-visible { background: var(--c-surface); outline: none; }
+.cite-menu-sep { height: 1px; margin: 4px 2px; background: var(--c-separator); }
+
+/* Popup anchors used by the panels. */
+.cite-pop {
+  position: absolute; z-index: 30; padding: 6px; background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+.rd-marktools .cite-pop { bottom: calc(100% + 8px); right: 0; }
+.lx-cite { position: relative; }
+.lx-cite .cite-pop { top: calc(100% + 6px); right: 0; }
+.wk-marktools:has(.wk-cite) { flex-wrap: wrap; width: 232px; }
+.wk-cite { flex-basis: 100%; display: flex; flex-direction: column; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-separator); }
+
+/* Settings */
+.cite-preview {
+  margin: -4px 0 8px; padding: 10px 12px; border-radius: 8px; background: var(--c-surface); color: var(--c-text-secondary);
+  font-size: 12px; line-height: 1.5; display: flex; flex-direction: column; gap: 4px;
+}
+.cite-address {
+  width: 240px; padding: 5px 8px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-background); color: var(--c-text); font: inherit; font-size: 13px;
+}
+.cite-address.invalid { border-color: var(--c-danger); }
+
+/* Errata dialog */
+.errata-backdrop {
+  position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--c-shadow) 28%, transparent);
+}
+.errata-dialog {
+  width: min(560px, 94vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px;
+  background: var(--c-sheet); color: var(--c-text); border-radius: 14px;
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--c-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--c-separator) 70%, transparent);
+}
+.errata-head { display: flex; align-items: center; justify-content: space-between; }
+.errata-head h2 { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; }
+.errata-intro { margin: 0; font-size: 13px; color: var(--c-text-secondary); }
+.errata-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.errata-meta dt { color: var(--c-text-secondary); }
+.errata-meta dd { margin: 0; }
+.errata-rev { font-family: ui-monospace, monospace; color: var(--c-text-secondary); }
+.errata-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--c-text-secondary); }
+.errata-field small { font-size: 11px; }
+.errata-field input, .errata-field textarea {
+  width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text); font: inherit; font-size: 13px; resize: vertical;
+}
+.errata-find { display: flex; gap: 6px; }
+.errata-context {
+  margin: 0; padding: 8px 12px; border-left: 2px solid var(--c-margin-rule); background: var(--c-surface); border-radius: 0 6px 6px 0;
+  color: var(--c-text); font-family: var(--font-text); font-size: 14px; line-height: 1.55; min-height: 1.55em;
+}
+.errata-context mark { background: var(--c-highlight); color: var(--c-on-highlight); border-radius: 2px; }
+.errata-error { margin: 0; color: var(--c-danger); font-size: 12px; }
+.errata-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.errata-to { flex: 1; font-size: 11px; color: var(--c-text-secondary); }
+.errata-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-sheet); color: var(--c-text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.errata-btn:hover:not(:disabled) { background: var(--c-surface); }
+.errata-btn:disabled { opacity: 0.5; cursor: default; }
+.errata-btn.primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+.errata-btn.primary:hover:not(:disabled) { background: var(--c-accent); filter: brightness(1.08); }
+.lx-cite { display: inline-flex; align-items: center; gap: 2px; }
+.cite-status {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 31; max-width: 280px; padding: 6px 10px; border-radius: 8px; font-size: 12px;
+  background: var(--c-sheet); color: var(--c-text); border: 1px solid var(--c-separator); box-shadow: 0 8px 24px color-mix(in srgb, var(--c-shadow) 18%, transparent);
+}
+.cite-status.error { color: var(--c-danger); }

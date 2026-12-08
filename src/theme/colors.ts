@@ -5,27 +5,37 @@
  * Weiß, Text in blauschwarzer Eisengallustinte. Karmin gehört nur dem Apparat (Stellen,
  * Anmerkungszeichen, Randlinie, aktive Unterstriche); Bedienelemente sind ultramarin, damit Rot
  * nicht nach Fehler aussieht. Gruppierte Bildschirme (Einstellungen, Bibliothek) liegen auf kühlem
- * Grau, ihre Karten auf Weiß. Keine Creme-, Beige- oder Terrakottatöne: Das prüft
- * __tests__/identity.test.ts für jeden Token hell und dunkel.
+ * Grau, ihre Karten auf Weiß. Keine Creme-, Beige- oder Terrakottatöne in Hell, Dunkel und Schwarz:
+ * Das prüft __tests__/identity.test.ts für jeden Token dieser drei Paletten.
  *
- * Kontraste (WCAG 2.2, geprüft in __tests__/theme.test.tsx): Lesetext, Strong-Nummern und
+ * Ausnahme ist allein die Palette „Creme (Abend)" (`cream`): Marcin wünscht sie ausdrücklich
+ * (2026-12-07) als vierte, weiterhin helle Darstellung für das Lesen am Abend, ein etwas dunkleres,
+ * warmes Weiß mit weniger Blauanteil und weniger Blendung. Nur für sie entfällt das Creme-/Beige-Band
+ * des Wächters; das Terrakotta-Band gilt auch dort, Bedienung bleibt ultramarin, der Apparat karmin.
+ *
+ * Kontraste (WCAG 2.2, geprüft in __tests__/palettes.test.ts): Lesetext, Strong-Nummern und
  * Anmerkungszeichen mindestens 7:1 auf jedem Grund, auf dem sie erscheinen, Bedientext mindestens
  * 4,5:1, Bedienmarken ohne Text mindestens 3:1. Die Namen in Klammern sind die Farbnamen aus
  * docs/DESIGN.md §3.
  *
- * Drei Paletten (ADR 0020): hell, dunkel und „Schwarz" für das Lesen in der Nacht auf OLED-Schirmen.
+ * Vier Paletten (ADR 0020): hell, „Creme" für den Abend, dunkel und „Schwarz" für das Lesen in der
+ * Nacht auf OLED-Schirmen. Creme hält alle Kontrastklassen und Abstände von Hell auf warmem Grund
+ * (geprüft in __tests__/palettes.test.ts wie jede Palette).
  * Schwarz ist keine Umfärbung von Dunkel, sondern hält dieselben Kontrastklassen auf reinem Schwarz
  * (`#000000`): Flächen sind dort nur leicht angehoben, der Lesetext etwas gedämpfter als in Dunkel,
  * damit helle Schrift auf Schwarz nicht überstrahlt.
  */
-export type ColorScheme = 'light' | 'dark' | 'black';
+export type ColorScheme = 'light' | 'cream' | 'dark' | 'black';
 
-/** Alle Paletten in der Reihenfolge der Darstellungswahl (ADR 0020). */
-export const COLOR_SCHEMES: readonly ColorScheme[] = ['light', 'dark', 'black'];
+/** Alle Paletten in der Reihenfolge der Darstellungswahl, von hell nach dunkel (ADR 0020). */
+export const COLOR_SCHEMES: readonly ColorScheme[] = ['light', 'cream', 'dark', 'black'];
 
-/** Dunkel und Schwarz sind dunkle Darstellungen: helle Statusleiste, dunkle Systemelemente. */
+/**
+ * Dunkel und Schwarz sind dunkle Darstellungen: helle Statusleiste, dunkle Systemelemente. Creme ist
+ * hell (helle Systemelemente, dunkle Schrift).
+ */
 export function isDarkScheme(scheme: ColorScheme): boolean {
-  return scheme !== 'light';
+  return scheme === 'dark' || scheme === 'black';
 }
 
 export interface ThemeColors {
@@ -174,6 +184,52 @@ export const palettes: Readonly<Record<ColorScheme, ThemeColors>> = {
     redLetter: '#A8120F',
     difference: '#732E8C',
     sourceBracket: '#4A5713',
+  },
+  // Creme (Abend; Marcin 2026-12-07): heller, warmer Grund, etwas dunkler als Weiß und mit weniger
+  // Blauanteil (L* 93, b* +10), Karten und Panel eine Spur heller, Felder und gruppierter Grund eine
+  // Spur dunkler; Lesetext warmes Braunschwarz statt Eisengall (13,4 : 1 statt 17 : 1, weniger hart).
+  // Ultramarin, Karmin, Zinnober, Purpur, Olive und Grünspan je eine Stufe tiefer, damit sie auf dem
+  // dunkleren Grund dieselben Kontrastklassen halten; Markierfarben wie Hell, etwas satter, damit sie
+  // sich vom warmen Grund abheben (paarweise und zum Grund mindestens ΔE00 15).
+  cream: {
+    background: '#F4EAD7',
+    groupedBackground: '#E8E0CD',
+    surface: '#E7DECB',
+    sheet: '#F9F2E4',
+    text: '#2A2016',
+    textSecondary: '#66594A',
+    separator: '#DED1B9',
+    accent: '#2440B0',
+    switchThumb: '#FFFFFF',
+    onAccent: '#FBF7EE',
+    accentSurface: '#E3E0EA',
+    selection: '#2A2016',
+    onSelection: '#F9F2E4',
+    strong: '#364259',
+    strongMechanical: '#164B47',
+    reference: '#96143A',
+    noteMark: '#96143A',
+    verseNumber: '#66594A',
+    highlight: '#F3D3DB',
+    onHighlight: '#2A2016',
+    marginRule: '#DCA8B0',
+    grabber: '#8C806E',
+    shadow: '#2A1C0C',
+    danger: '#96143A',
+    success: '#1B6646',
+    markYellow: '#EFCF55',
+    markGreen: '#A5CE95',
+    markTeal: '#9FD0C8',
+    markBlue: '#9AB6D8',
+    markViolet: '#C2ABD9',
+    markLineYellow: '#735A00',
+    markLineGreen: '#24661D',
+    markLineTeal: '#0C6662',
+    markLineBlue: '#2C5FA8',
+    markLineViolet: '#7146A8',
+    redLetter: '#9C100D',
+    difference: '#6B2984',
+    sourceBracket: '#445010',
   },
   dark: {
     background: '#0E1016',

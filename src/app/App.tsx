@@ -1,96 +1,194 @@
-/** Hülle: obere Leiste, Arbeitsbereich mit Panels, Befehlspalette, Tastenkürzel. */
-import { useEffect, useState } from 'react';
+/**
+ * Shell: top bar (with the in-app menu bar on Windows/Linux), first-steps strip, workspace with
+ * panels (session restored on start, one window of several — see `windows/workspace.ts`), one box (⌘K), settings (⌘,), keyboard shortcuts and the
+ * native macOS menu.
+ */
+import { useEffect } from 'react';
 import type { FunctionComponent } from 'react';
 import { DockviewReact, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
-import { Search, Sun, Moon, MoonStar } from 'lucide-react';
+import { Search, Settings2 } from 'lucide-react';
 import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
+import { SettingsDialog } from './SettingsDialog';
+import { HintStrip } from './HintStrip';
+import { RecoveryNotice } from './RecoveryNotice';
+import { ModuleDrop } from '../panels/modules/ModuleDrop';
+import { RefHoverHost } from './RefHoverCard';
+import { WindowControls, useWindowState } from './WindowControls';
+import { PLATFORM } from './platform';
 import { useSettings } from './store';
-import { useT, UI_LANGS, type UiLang } from './i18n';
-import { applyTheme } from '../theme/theme';
-import { getDockApi, setDockApi } from './workspaceApi';
-import { PRESETS, applyPreset, restoreCurrent, saveCurrent } from './layouts';
+import { useT } from './i18n';
+import { useUi } from './ui';
+import { applyTheme, msUntilEveningSwitch, resolveScheme } from '../theme/theme';
+import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
+import { ThemeSwitch } from './ThemeSwitch';
+import { applyZoom } from './zoom';
+import { openPanel, setDockApi } from './workspaceApi';
+import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
+import { actionForKey, formatKeys, runAction } from './actions';
+import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
+import { installMenuActions } from './menu/menuActions';
+import { connectDockContext, connectNativeMenu } from './menu/native';
+import { startHistoryRecorder } from './recent';
+import { SessionChip } from './sessions/SessionChip';
+import './sessions/contextMenu';
+import { startQuickBridge } from '../quick/bridge';
+import { startDeepLinks } from './deeplinks';
+import './texts';
+import './readerOptions.css';
 
 const components = Object.fromEntries(PANELS.map((p) => [p.id, p.component])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
+const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
+
+installMenuActions();
+
+/** Shortcuts that also work while typing in a text field. */
+const GLOBAL_IN_INPUTS = new Set([
+  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
+  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+]);
 
 export function App() {
   const t = useT();
   const scheme = useSettings((s) => s.scheme);
-  const setScheme = useSettings((s) => s.setScheme);
+  const themeMode = useSettings((s) => s.themeMode);
+  const eveningStart = useSettings((s) => s.evening.start);
+  const eveningEnd = useSettings((s) => s.evening.end);
+  const eveningScheme = useSettings((s) => s.evening.scheme);
+  const zoom = useSettings((s) => s.zoom);
+  const editionOrder = useSettings((s) => s.editionOrder);
   const uiLang = useSettings((s) => s.uiLang);
-  const setUiLang = useSettings((s) => s.setUiLang);
-  const [palette, setPalette] = useState(false);
+  const verseNumbers = useSettings((s) => s.verseNumbers);
+  const redLetters = useSettings((s) => s.redLetters);
+  const paragraphs = useSettings((s) => s.paragraphs);
+  const showHighlights = useSettings((s) => s.showHighlights);
+  const headings = useSettings((s) => s.headings);
+  const notes = useSettings((s) => s.notes);
+  const openPalette = useUi((s) => s.openPalette);
+  const { maximized, fullscreen } = useWindowState();
 
-  useEffect(() => applyTheme(scheme), [scheme]);
+  useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
+  // "Automatic (System)" follows the OS appearance live; "Automatic (time of day)" the local clock:
+  // a timer for the next switch, re-checked when the window comes back (timers sleep with the Mac).
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const evening = { start: eveningStart, end: eveningEnd, scheme: eveningScheme };
+    let timer: number | undefined;
+    const sync = () => {
+      useSettings.getState().setEffectiveScheme(resolveScheme(themeMode, mq.matches, evening));
+      if (themeMode !== 'evening') return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(sync, msUntilEveningSwitch(new Date(), evening));
+    };
+    sync();
+    if (themeMode === 'system') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    if (themeMode !== 'evening') return;
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [themeMode, eveningStart, eveningEnd, eveningScheme]);
+  useEffect(() => applyZoom(zoom), [zoom]);
+  useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
   useEffect(() => {
     document.documentElement.lang = uiLang;
+    setEditionTitleLang(uiLang);
   }, [uiLang]);
+  useEffect(() => {
+    const c = document.documentElement.classList;
+    c.toggle('ro-no-vnum', !verseNumbers);
+    c.toggle('ro-no-red', !redLetters);
+    c.toggle('ro-paragraphs', paragraphs);
+    c.toggle('ro-no-hl', !showHighlights);
+    c.toggle('ro-no-head', !headings);
+    c.toggle('ro-no-notes', !notes);
+  }, [verseNumbers, redLetters, paragraphs, showHighlights, headings, notes]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPalette((p) => !p);
-      }
+      // Shortcuts need a modifier (or are function keys); keys a panel already used are left alone.
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey || e.altKey || /^F\d+$/.test(e.key))) return;
+      const id = actionForKey(e);
+      if (!id) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (typing && !GLOBAL_IN_INPUTS.has(id)) return;
+      e.preventDefault();
+      runAction(id);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const disconnect = connectNativeMenu();
+    const stopHistory = startHistoryRecorder();
+    // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
+    const stopQuick = startQuickBridge();
+    // Settings and link groups shared with the other windows; the window list for the menus.
+    const stopWindows = startWindowSync();
+    // socinusstudio:// links and opened study packs (N45, N53).
+    const stopLinks = startDeepLinks();
+    // Save once more when the window goes away (layout changes are saved shortly after they happen).
+    window.addEventListener('beforeunload', flushLayout);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeunload', flushLayout);
+      disconnect();
+      stopHistory();
+      stopQuick();
+      stopWindows();
+      stopLinks();
+    };
   }, []);
 
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
-    if (!restoreCurrent(event.api)) applyPreset(event.api, 'study');
-    event.api.onDidLayoutChange(() => saveCurrent(event.api));
+    connectDockContext(event.api);
+    // This window's layout from the session; zero-config first run: the study layout at John 1.
+    void restoreWorkspace(event.api, KNOWN_PANELS).then(() => {
+      markStartup('workspace-restored');
+      connectWindow(event.api, KNOWN_PANELS);
+    });
   };
-
-  const nextScheme = scheme === 'light' ? 'dark' : scheme === 'dark' ? 'black' : 'light';
-  const SchemeIcon = scheme === 'light' ? Sun : scheme === 'dark' ? Moon : MoonStar;
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-band" aria-hidden />
-          <span className="brand-name">{t('app.name')}</span>
+      {/* The whole bar drags the window ("deep"); its buttons stay clickable. Double-click zooms. */}
+      <header className={`topbar platform-${PLATFORM}${fullscreen ? ' is-fullscreen' : ''}`} data-tauri-drag-region="deep">
+        <div className="topbar-left">
+          <button type="button" className={`brand${PLATFORM === 'macos' ? '' : ' compact'}`} onClick={() => openPanel('home', {}, { reuse: true })} title={t('action.home')} aria-label={t('app.name')}>
+            <span className="brand-band" aria-hidden />
+            <span className="brand-name">{t('app.name')}</span>
+          </button>
+          <AppMenuBar />
+          <SessionChip />
         </div>
-        <button type="button" className="search-trigger" onClick={() => setPalette(true)}>
+        <button type="button" className="search-trigger" onClick={() => openPalette()}>
           <Search size={15} />
           <span>{t('app.search')}</span>
-          <kbd>⌘K</kbd>
+          <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
-          <select
-            aria-label={t('app.layout')}
-            value=""
-            onChange={(e) => {
-              const d = getDockApi();
-              if (d && e.target.value) applyPreset(d, e.target.value);
-            }}
-          >
-            <option value="">{t('app.layout')}</option>
-            {PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t(p.titleKey)}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Sprache" value={uiLang} onChange={(e) => setUiLang(e.target.value as UiLang)}>
-            {UI_LANGS.map((l) => (
-              <option key={l} value={l}>
-                {l.toUpperCase()}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="icon-btn" onClick={() => setScheme(nextScheme)} aria-label={t(`app.theme.${nextScheme}`)} title={t(`app.theme.${nextScheme}`)}>
-            <SchemeIcon size={16} />
+          <ThemeSwitch />
+          <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
+            <Settings2 size={16} />
           </button>
+          {PLATFORM !== 'macos' && <WindowControls maximized={maximized} />}
         </div>
       </header>
+      <RecoveryNotice />
+      <HintStrip />
       <main className="workspace">
-        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} />
+        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} getTabContextMenuItems={tabContextMenu} />
       </main>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <CommandPalette />
+      <MenuDialogs />
+      <SettingsDialog />
+      <ModuleDrop />
+      <RefHoverHost />
     </div>
   );
 }

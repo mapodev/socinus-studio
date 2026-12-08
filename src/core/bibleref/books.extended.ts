@@ -9,7 +9,8 @@
  *
  * `testament` ist immer `'OT'`, der Wert, den die Tabelle `book` einer Moduldatei für diese
  * Bücher trägt (Plan §17.3); die Anzeigegruppe „Apokryphen“ steht in `module_book.grp`.
- * `abbrDe`/`abbrEn` folgen dem Muster von `books.ts`: ohne Leerzeichen, Ziffer vorangestellt.
+ * `abbrDe`/`abbrEn` follow `books.ts`: German without a space ("1Makk"), English in SBL style
+ * ("1 Macc", "Add Esth").
  * `chapterCount` fehlt bewusst: Die Kapitelzahl dieser Bücher hängt von der Quelle ab und steht
  * in `book.chapter_count` der Moduldatei.
  */
@@ -48,24 +49,24 @@ export const LAST_EXTENDED_BOOK = 86;
 export const EXTENDED_BOOKS: readonly ExtendedBookEntry[] = Object.freeze([
   { id: 67, usfm: 'TOB', osis: 'Tob', nameDe: 'Tobit', nameEn: 'Tobit', abbrDe: 'Tob', abbrEn: 'Tob', testament: 'OT' },
   { id: 68, usfm: 'JDT', osis: 'Jdt', nameDe: 'Judit', nameEn: 'Judith', abbrDe: 'Jdt', abbrEn: 'Jdt', testament: 'OT' },
-  { id: 69, usfm: 'ESG', osis: 'AddEsth', nameDe: 'Zusätze zu Ester', nameEn: 'Additions to Esther', abbrDe: 'ZusEst', abbrEn: 'AddEst', testament: 'OT' },
+  { id: 69, usfm: 'ESG', osis: 'AddEsth', nameDe: 'Zusätze zu Ester', nameEn: 'Additions to Esther', abbrDe: 'ZusEst', abbrEn: 'Add Esth', testament: 'OT' },
   { id: 70, usfm: 'WIS', osis: 'Wis', nameDe: 'Weisheit', nameEn: 'Wisdom of Solomon', abbrDe: 'Weish', abbrEn: 'Wis', testament: 'OT' },
   { id: 71, usfm: 'SIR', osis: 'Sir', nameDe: 'Jesus Sirach', nameEn: 'Sirach', abbrDe: 'Sir', abbrEn: 'Sir', testament: 'OT' },
   { id: 72, usfm: 'BAR', osis: 'Bar', nameDe: 'Baruch', nameEn: 'Baruch', abbrDe: 'Bar', abbrEn: 'Bar', testament: 'OT' },
-  { id: 73, usfm: 'LJE', osis: 'EpJer', nameDe: 'Brief des Jeremia', nameEn: 'Letter of Jeremiah', abbrDe: 'BrJer', abbrEn: 'EpJer', testament: 'OT' },
-  { id: 74, usfm: 'S3Y', osis: 'PrAzar', nameDe: 'Gebet Asarjas und Gesang der drei Männer', nameEn: 'Prayer of Azariah and Song of the Three', abbrDe: 'GebAs', abbrEn: 'PrAzar', testament: 'OT' },
+  { id: 73, usfm: 'LJE', osis: 'EpJer', nameDe: 'Brief des Jeremia', nameEn: 'Letter of Jeremiah', abbrDe: 'BrJer', abbrEn: 'Ep Jer', testament: 'OT' },
+  { id: 74, usfm: 'S3Y', osis: 'PrAzar', nameDe: 'Gebet Asarjas und Gesang der drei Männer', nameEn: 'Prayer of Azariah and Song of the Three', abbrDe: 'GebAs', abbrEn: 'Pr Azar', testament: 'OT' },
   { id: 75, usfm: 'SUS', osis: 'Sus', nameDe: 'Susanna', nameEn: 'Susanna', abbrDe: 'Sus', abbrEn: 'Sus', testament: 'OT' },
   { id: 76, usfm: 'BEL', osis: 'Bel', nameDe: 'Bel und der Drache', nameEn: 'Bel and the Dragon', abbrDe: 'Bel', abbrEn: 'Bel', testament: 'OT' },
-  { id: 77, usfm: '1MA', osis: '1Macc', nameDe: '1. Makkabäer', nameEn: '1 Maccabees', abbrDe: '1Makk', abbrEn: '1Ma', testament: 'OT' },
-  { id: 78, usfm: '2MA', osis: '2Macc', nameDe: '2. Makkabäer', nameEn: '2 Maccabees', abbrDe: '2Makk', abbrEn: '2Ma', testament: 'OT' },
-  { id: 79, usfm: '3MA', osis: '3Macc', nameDe: '3. Makkabäer', nameEn: '3 Maccabees', abbrDe: '3Makk', abbrEn: '3Ma', testament: 'OT' },
-  { id: 80, usfm: '4MA', osis: '4Macc', nameDe: '4. Makkabäer', nameEn: '4 Maccabees', abbrDe: '4Makk', abbrEn: '4Ma', testament: 'OT' },
-  { id: 81, usfm: '1ES', osis: '1Esd', nameDe: '1. Esra (griechisch)', nameEn: '1 Esdras', abbrDe: '1Esr', abbrEn: '1Esd', testament: 'OT' },
-  { id: 82, usfm: '2ES', osis: '2Esd', nameDe: '2. Esra (4. Esra)', nameEn: '2 Esdras', abbrDe: '2Esr', abbrEn: '2Esd', testament: 'OT' },
-  { id: 83, usfm: 'MAN', osis: 'PrMan', nameDe: 'Gebet Manasses', nameEn: 'Prayer of Manasseh', abbrDe: 'GebMan', abbrEn: 'PrMan', testament: 'OT' },
-  { id: 84, usfm: 'PS2', osis: 'AddPs', nameDe: 'Psalm 151', nameEn: 'Psalm 151', abbrDe: 'Ps151', abbrEn: 'Ps151', testament: 'OT' },
+  { id: 77, usfm: '1MA', osis: '1Macc', nameDe: '1. Makkabäer', nameEn: '1 Maccabees', abbrDe: '1Makk', abbrEn: '1 Macc', testament: 'OT' },
+  { id: 78, usfm: '2MA', osis: '2Macc', nameDe: '2. Makkabäer', nameEn: '2 Maccabees', abbrDe: '2Makk', abbrEn: '2 Macc', testament: 'OT' },
+  { id: 79, usfm: '3MA', osis: '3Macc', nameDe: '3. Makkabäer', nameEn: '3 Maccabees', abbrDe: '3Makk', abbrEn: '3 Macc', testament: 'OT' },
+  { id: 80, usfm: '4MA', osis: '4Macc', nameDe: '4. Makkabäer', nameEn: '4 Maccabees', abbrDe: '4Makk', abbrEn: '4 Macc', testament: 'OT' },
+  { id: 81, usfm: '1ES', osis: '1Esd', nameDe: '1. Esra (griechisch)', nameEn: '1 Esdras', abbrDe: '1Esr', abbrEn: '1 Esd', testament: 'OT' },
+  { id: 82, usfm: '2ES', osis: '2Esd', nameDe: '2. Esra (4. Esra)', nameEn: '2 Esdras', abbrDe: '2Esr', abbrEn: '2 Esd', testament: 'OT' },
+  { id: 83, usfm: 'MAN', osis: 'PrMan', nameDe: 'Gebet Manasses', nameEn: 'Prayer of Manasseh', abbrDe: 'GebMan', abbrEn: 'Pr Man', testament: 'OT' },
+  { id: 84, usfm: 'PS2', osis: 'AddPs', nameDe: 'Psalm 151', nameEn: 'Psalm 151', abbrDe: 'Ps151', abbrEn: 'Ps 151', testament: 'OT' },
   { id: 85, usfm: 'ODA', osis: 'Odes', nameDe: 'Oden', nameEn: 'Odes', abbrDe: 'Od', abbrEn: 'Odes', testament: 'OT' },
-  { id: 86, usfm: 'PSS', osis: 'PssSol', nameDe: 'Psalmen Salomos', nameEn: 'Psalms of Solomon', abbrDe: 'PsSal', abbrEn: 'PsSol', testament: 'OT' },
+  { id: 86, usfm: 'PSS', osis: 'PssSol', nameDe: 'Psalmen Salomos', nameEn: 'Psalms of Solomon', abbrDe: 'PsSal', abbrEn: 'Pss Sol', testament: 'OT' },
 ] as const satisfies readonly ExtendedBookEntry[]);
 
 const BY_ID = new Map<number, ExtendedBookEntry>(EXTENDED_BOOKS.map((b) => [b.id, b]));

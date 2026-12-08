@@ -6,6 +6,19 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/content/**'] } },
-  build: { target: 'es2022', sourcemap: mode !== 'production', chunkSizeWarningLimit: 2000 },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  build: {
+    target: 'es2022',
+    sourcemap: mode !== 'production',
+    chunkSizeWarningLimit: 2000,
+    // Second entry: the presentation window of the slides panel (only listens for frames).
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        present: 'present.html',
+        // Third entry: the quick-lookup popup (FEATURES N44).
+        quick: 'quick.html',
+      },
+    },
+  },
+  test: { environment: 'node', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'] },
 }));

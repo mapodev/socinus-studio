@@ -1,0 +1,276 @@
+# Latin Bible book names and abbreviations of 16th-17th-century printed works.
+#
+# Source: compiled by hand from public-domain material: the book titles of the Clementine Vulgate
+# (1592) and the Tremellius-Junius Latin Bible (1579), and the abbreviations actually printed in
+# Socinian works of the period (marginal notes of the Racovian New Testament 1630, see
+# src/core/bibleref/aliases.de1630.ts; Fausto Sozzini, "Pro Racoviensibus ad Iac. Palaeologi
+# librum ... Responsio", Bibliotheca Fratrum Polonorum vol. 2). Spelling with J or I is
+# interchangeable: every form starting with I + vowel also matches with J (Ioan. = Joan.).
+#
+# Columns (tab-separated):
+#   form      book name or abbreviation without ordinal and without trailing dot
+#   book      book id 1-66 when the form stands alone, "-" for none, 0 = deuterocanonical book
+#             (recognised, but outside the 66-book canon: never checked or indexed)
+#   ordinals  book per ordinal in front ("1=46,2=47"); "a|b" lists the preferred reading first and
+#             a second one that 16th-17th-century usage also gave the form (both are reported as
+#             an ambiguous abbreviation)
+#   flags     "risky": also a common Latin or vernacular word; needs chapter AND verse
+#
+# Kings: the Vulgate counts 1-4 Regum (= 1-2 Samuel, 1-2 Kings); Reformed Latin Bibles and most
+# Socinian prints say 1-2 Samuelis and 1-2 Regum (= Kings). The 1630 margins use "1 Reg." for
+# 1 Kings (Rev 11:6 -> 1 Reg. 17,1), so Kings is read first and Samuel reported as alternative.
+# Esdras: 1 Esdr. = Ezra, 2 Esdr. = Nehemiah (Vulgate); 3/4 Esdr. are deuterocanonical.
+#
+# form	book	ordinals	flags
+Gen	1
+Genes	1
+Genesis	1
+Geneseos	1
+Ex	2		risky
+Exo	2
+Exod	2
+Exodi	2
+Exodus	2
+Lev	3
+Levit	3
+Levitic	3
+Levitici	3
+Leviticus	3
+Num	4
+Numer	4
+Numeri	4
+Numerorum	4
+Deut	5
+Deuter	5
+Deuteron	5
+Deuteronomii	5
+Deuteronomium	5
+Ios	6
+Iosu	6
+Iosue	6
+Iosuae	6
+Iud	7
+Iudic	7
+Iudicum	7
+Ruth	8
+Rut	8
+Sam	-	1=9,2=10
+Samuel	-	1=9,2=10
+Samuelis	-	1=9,2=10
+Reg	-	1=11|9,2=12|10,3=11,4=12
+Regum	-	1=11|9,2=12|10,3=11,4=12
+Regn	-	1=9,2=10,3=11,4=12
+Par	-	1=13,2=14
+Paral	-	1=13,2=14
+Paralip	-	1=13,2=14
+Paralipom	-	1=13,2=14
+Paralipomenon	-	1=13,2=14
+Chron	-	1=13,2=14
+Chronic	-	1=13,2=14
+Esd	15	1=15,2=16,3=0,4=0
+Esdr	15	1=15,2=16,3=0,4=0
+Esdrae	15	1=15,2=16,3=0,4=0
+Esdras	15	1=15,2=16,3=0,4=0
+Neh	16
+Nehem	16
+Nehemiae	16
+Nehemias	16
+Est	17
+Esth	17
+Esther	17
+Iob	18
+Hiob	18
+Ps	19
+Psa	19
+Psal	19
+Psalm	19
+Psalmo	19
+Psalmi	19
+Psalmus	19
+Psalmorum	19
+Prov	20
+Proverb	20
+Proverbiorum	20
+Parab	20
+Parabol	20
+Eccl	21
+Eccles	21
+Ecclesiast	21
+Ecclesiastes	21
+Ecclesiastae	21
+Coh	21
+Cohel	21
+Cant	22
+Cantic	22
+Canticum	22
+Cantici	22
+Canticorum	22
+Es	23		risky
+Esa	23
+Esai	23
+Esaiae	23
+Esaias	23
+Isa	23
+Isai	23
+Isaiae	23
+Isaias	23
+Ier	24
+Iere	24
+Ierem	24
+Ieremiae	24
+Ieremias	24
+Hier	24
+Hierem	24
+Hieremiae	24
+Thren	25
+Threni	25
+Threnorum	25
+Lam	25
+Lament	25
+Lamentationes	25
+Ezech	26
+Ezechiel	26
+Ezechielis	26
+Ezek	26
+Dan	27
+Daniel	27
+Danielis	27
+Os	28		risky
+Ose	28
+Oseae	28
+Osee	28
+Hos	28
+Hose	28
+Hoseae	28
+Ioel	29
+Ioelis	29
+Am	30		risky
+Amos	30
+Abd	31
+Abdiae	31
+Abdias	31
+Obad	31
+Ion	32
+Ionae	32
+Ionas	32
+Mich	33
+Michae	33
+Michaeae	33
+Michaeas	33
+Nah	34
+Nahum	34
+Naum	34
+Hab	35
+Habac	35
+Habacuc	35
+Habak	35
+Soph	36
+Sophon	36
+Sophoniae	36
+Zeph	36
+Agg	37
+Aggaei	37
+Aggeus	37
+Aggaeus	37
+Hag	37
+Zach	38
+Zachar	38
+Zachariae	38
+Zech	38
+Mal	39		risky
+Malach	39
+Malachiae	39
+Mat	40
+Matt	40
+Matth	40
+Matthaei	40
+Matthaeus	40
+Mar	41
+Marc	41
+Marci	41
+Marcus	41
+Luc	42
+Lucae	42
+Lucas	42
+Luk	42
+Io	43	1=62,2=63,3=64	risky
+Ioan	43	1=62,2=63,3=64
+Ioann	43	1=62,2=63,3=64
+Ioannis	43	1=62,2=63,3=64
+Ioannes	43	1=62,2=63,3=64
+Ioh	43	1=62,2=63,3=64
+Iohan	43	1=62,2=63,3=64
+Iohann	43	1=62,2=63,3=64
+Iohannis	43	1=62,2=63,3=64
+Iohannes	43	1=62,2=63,3=64
+Act	44
+Acto	44
+Actor	44
+Actorum	44
+Acta	44
+Rom	45
+Roman	45
+Romanos	45
+Cor	-	1=46,2=47
+Corinth	-	1=46,2=47
+Corinthios	-	1=46,2=47
+Gal	48
+Galat	48
+Galatas	48
+Eph	49
+Ephes	49
+Ephesios	49
+Phil	50
+Philip	50
+Philipp	50
+Philippens	50
+Philippenses	50
+Col	51
+Coloss	51
+Colossenses	51
+Thes	-	1=52,2=53
+Thess	-	1=52,2=53
+Thessal	-	1=52,2=53
+Thessalonicenses	-	1=52,2=53
+Tim	-	1=54,2=55
+Timoth	-	1=54,2=55
+Timotheum	-	1=54,2=55
+Tit	56
+Titum	56
+Philem	57
+Philemon	57
+Philemonem	57
+Heb	58
+Hebr	58
+Hebraeos	58
+Ebr	58
+Iac	59
+Iacob	59
+Iacobi	59
+Pet	-	1=60,2=61
+Petr	-	1=60,2=61
+Petri	-	1=60,2=61
+Iudae	65
+Iudas	65
+Apo	66
+Apoc	66
+Apocal	66
+Apocalyps	66
+Apocalypsis	66
+Tob	0
+Tobiae	0
+Iudith	0
+Sap	0
+Sapient	0
+Sapientiae	0
+Eccli	0
+Ecclus	0
+Ecclesiastici	0
+Sirac	0
+Syr	0
+Bar	0
+Baruch	0
+Mac	-	1=0,2=0
+Macc	-	1=0,2=0
+Mach	-	1=0,2=0
+Machab	-	1=0,2=0

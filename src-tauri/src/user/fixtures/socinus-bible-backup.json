@@ -1,0 +1,143 @@
+{
+  "formatVersion": 3,
+  "appVersion": "1.0.9",
+  "exportedAt": 1765000000,
+  "bookmarks": [
+    {
+      "id": 1,
+      "anchor": { "kind": "verse", "versionCode": "LUT1912", "canonId": 43003016, "snippet": "Also hat Gott die Welt geliebt, daß er seinen eingebornen Sohn gab, auf daß alle, die an ihn glauben, nicht verloren werden, sondern das ewige Leben haben." },
+      "createdAt": 1758099000,
+      "unresolved": false
+    },
+    {
+      "id": 2,
+      "anchor": {
+        "kind": "verse", "versionCode": "RNT1630", "canonId": 43001001, "snippet": "Platzhalter für den Versanfang, kein Werktext",
+        "fingerprint": { "length": 120, "hash": "3b8e0c1f5a2d9e47" }
+      },
+      "createdAt": 1758099100,
+      "unresolved": false
+    },
+    {
+      "id": 5,
+      "anchor": {
+        "kind": "section", "workSlug": "ueber-jesus-christus-den-retter", "lang": "de", "slug": "k01", "blockOrdinal": 4,
+        "snippet": "Platzhalter für den Blockanfang, kein Werktext",
+        "fingerprint": { "length": 480, "hash": "a41f06d2c9b87e13", "head": "0b7f1c22a9e4d310" }
+      },
+      "createdAt": 1758099200,
+      "unresolved": false
+    }
+  ],
+  "highlights": [
+    {
+      "id": 1,
+      "anchor": {
+        "kind": "section", "workSlug": "ueber-jesus-christus-den-retter", "lang": "de", "slug": "k01", "blockOrdinal": 4,
+        "charStart": 10, "charEnd": 250, "snippet": "Platzhalter für den Anfang des markierten Textes",
+        "fingerprint": { "length": 240, "hash": "3b8e0c1f5a2d9e47", "head": "a41f06d2c9b87e13" }
+      },
+      "charStart": 10,
+      "charEnd": 250,
+      "color": "yellow",
+      "createdAt": 1758099000,
+      "unresolved": false
+    },
+    {
+      "id": 2,
+      "anchor": { "kind": "verse", "versionCode": "LUT1912", "canonId": 43003016, "charStart": 0, "charEnd": 154, "snippet": "Also hat Gott die Welt geliebt, daß er seinen eingebornen Sohn gab, auf daß alle, die an ihn glauben, nicht verloren werden, sondern das ewige Leben haben." },
+      "charStart": 0,
+      "charEnd": 154,
+      "color": "#f5d76e",
+      "createdAt": 1758099300,
+      "unresolved": false
+    },
+    {
+      "id": 3,
+      "anchor": { "kind": "verse", "versionCode": "KJV", "canonId": 45003023, "charStart": 10, "charEnd": 30, "snippet": "have sinned, and com" },
+      "charStart": 10,
+      "charEnd": 30,
+      "color": "violet",
+      "style": "underline",
+      "createdAt": 1763000000,
+      "unresolved": false
+    },
+    {
+      "id": 4,
+      "anchor": { "kind": "verse", "versionCode": "BSB", "canonId": 19003000, "charStart": 0, "charEnd": 46, "snippet": "A Psalm of David, when he fled from his son Absalom." },
+      "charStart": 0,
+      "charEnd": 46,
+      "color": "green",
+      "createdAt": 1763000100,
+      "unresolved": true
+    }
+  ],
+  "notes": [
+    {
+      "id": 1,
+      "anchor": { "kind": "verse", "versionCode": "LUT1912", "canonId": 43003016, "snippet": "Also hat Gott die Welt geliebt, daß er seinen eingebornen Sohn gab, auf daß alle, die an ihn glauben, nicht verloren werden, sondern das ewige Leben haben." },
+      "body": "Gott liebt die Welt – nicht ein Gott in drei Personen, sondern der Vater gibt den Sohn.",
+      "createdAt": 1758099400,
+      "updatedAt": 1758099400,
+      "unresolved": false
+    },
+    {
+      "id": 2,
+      "anchor": { "kind": "verse", "versionCode": "LUT1912", "canonId": 43003016, "snippet": "Also hat Gott die Welt geliebt, daß er seinen eingebornen Sohn gab, auf daß alle, die an ihn glauben, nicht verloren werden, sondern das ewige Leben haben." },
+      "body": "Weitergeschrieben",
+      "createdAt": 1758099000,
+      "updatedAt": 1758200000,
+      "unresolved": false
+    },
+    {
+      "id": 3,
+      "anchor": {
+        "kind": "section", "workSlug": "rakower-katechismus", "lang": "de", "slug": "die-heilsnotwendigkeit-der-gotteserkenntnis", "blockOrdinal": 6,
+        "snippet": "Platzhalter für den Blockanfang, kein Werktext",
+        "fingerprint": { "length": 300, "hash": "5c0e7a91d2f43b68", "head": "0b7f1c22a9e4d310" }
+      },
+      "body": "Der Katechismus beginnt die Gotteserkenntnis mit dem Schma.",
+      "createdAt": 1762000000,
+      "updatedAt": 1762000500,
+      "unresolved": false
+    },
+    {
+      "id": 4,
+      "anchor": { "kind": "verse", "versionCode": "M_LXXG", "canonId": 19022001, "snippet": "Ὁ θεὸς ὁ θεός μου, πρόσχες μοι· ἵνα τί ἐγκατέλιπές με;" },
+      "body": "LXX Ps 22,1 = KJV Ps 23,1? Nein: LXX-Zählung, Modulstelle.",
+      "createdAt": 1763100000,
+      "updatedAt": 1763100000,
+      "unresolved": false
+    }
+  ],
+  "positions": [
+    { "kind": "verse", "versionCode": "LUT1912", "canonId": 43003016, "charOffset": 0, "updatedAt": 1758099000 },
+    { "kind": "section", "workSlug": "ueber-jesus-christus-den-retter", "lang": "de", "blockOrdinal": 4, "charOffset": 12, "updatedAt": 1758099000 }
+  ],
+  "plans": [
+    { "planId": "nt-90", "startedAt": 1758067200, "active": true, "completed": [ { "day": 1, "completedAt": 1758099000 }, { "day": 2, "completedAt": 1758185400 }, { "day": 3, "completedAt": 1758271800 } ] },
+    { "planId": "socinian-core-30", "startedAt": 1762556400, "active": false, "completed": [] }
+  ],
+  "history": [
+    { "kind": "verse", "target": { "versionCode": "LUT1912", "canonId": 43003016 }, "visitedAt": 1758099000 },
+    { "kind": "section", "target": { "workSlug": "ueber-jesus-christus-den-retter", "lang": "de", "slug": "k01", "blockOrdinal": 0 }, "visitedAt": 1758099100 },
+    { "kind": "lexicon", "target": { "testament": "H", "number": 430 }, "visitedAt": 1758099200 }
+  ],
+  "readChapters": [
+    { "canonId": 29002028, "readAt": 1758099300 },
+    { "canonId": 43003000, "readAt": 1758099300 }
+  ],
+  "readSections": [],
+  "collections": [
+    {
+      "id": 1, "name": "Gnade", "color": "green", "symbol": "bookmark", "createdAt": 1758099500, "updatedAt": 1758099600,
+      "entries": [
+        { "kind": "bookmark", "id": 1, "addedAt": 1758099600 },
+        { "kind": "note", "id": 1, "addedAt": 1758099600 },
+        { "kind": "highlight", "id": 3, "addedAt": 1763000200 },
+        { "kind": "note", "id": 3, "addedAt": 1762000600 }
+      ]
+    },
+    { "id": 2, "name": "Leer", "color": null, "symbol": null, "createdAt": 1758099700, "updatedAt": 1758099700, "entries": [] }
+  ]
+}
