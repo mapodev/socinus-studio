@@ -30,6 +30,7 @@ pub mod dossier;
 pub mod textcrit;
 pub mod audit;
 pub mod undo;
+pub mod lookup;
 pub mod updates;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
@@ -135,6 +136,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
         study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
+        // Multilingual passage lookup (F11)
+        lookup::lookup_book_names, lookup::lookup_verses,
         slides::slides_list,
         slides::slides_load,
         slides::slides_save,

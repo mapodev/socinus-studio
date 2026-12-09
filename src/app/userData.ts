@@ -146,6 +146,6 @@ export function anchorPassage(a: Extract<Anchor, { type: 'bible' }>): Passage {
 /** Short label of an anchor ("Joh 3,16" or "work · § block"). */
 export function anchorLabel(a: Anchor, lang: UiLang): string {
   if (a.type === 'work') return `${a.workSlug} (${a.lang})`;
-  const ref = formatReference(a.canonFrom, a.canonTo, lang === 'en' ? 'en' : 'de', 'short');
+  const ref = formatReference(a.canonFrom, a.canonTo, lang, 'short');
   return a.version ? `${ref} ${a.version}` : ref;
 }

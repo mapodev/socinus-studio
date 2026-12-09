@@ -73,6 +73,8 @@ interface Settings extends ReaderOptions {
   bibleByLang: Record<UiLang, string>;
   /** The first-steps hint strip was dismissed. */
   hintsDismissed: boolean;
+  /** "Show in …" edition of the reader and the search hits (F11); '' = none chosen yet. */
+  targetEdition: string;
   /** Daily update check against the GitHub releases (Settings › About › Updates, `src/app/updates`). */
   autoUpdateCheck: boolean;
   setScheme:(s: ColorScheme) => void;
@@ -87,6 +89,7 @@ interface Settings extends ReaderOptions {
   setDefaultVersion: (v: string) => void;
   setReaderOption: (key: keyof ReaderOptions, value: boolean) => void;
   setHintsDismissed: (v: boolean) => void;
+  setTargetEdition: (code: string) => void;
 }
 
 /** One-way flag next to the settings: the first-steps strip was dismissed (only the explicit "first steps" actions clear it). */
@@ -145,6 +148,7 @@ export const useSettings = create<Settings>()(
       hebrewAccents: true,
       hebrewVowels: true,
       hintsDismissed: false,
+      targetEdition: '',
       autoUpdateCheck: true,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),
@@ -161,6 +165,7 @@ export const useSettings = create<Settings>()(
         writeHintsDone(hintsDismissed);
         set({ hintsDismissed });
       },
+      setTargetEdition: (targetEdition) => set({ targetEdition }),
     }),
     {
       name: 'sozzini.settings',

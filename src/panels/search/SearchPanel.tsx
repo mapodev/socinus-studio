@@ -39,6 +39,8 @@ import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import type { SearchHitTarget } from '../../app/contextmenu/types';
 import './ctxItems';
 import { useDialogFocus } from '../../app/focusTrap';
+import { HitsInSelect, OpenInButton, ReferenceCard, useHitsTarget, useTypedReference, useVersesIn } from './HitsIn';
+import { bookNameLabel } from '../reader/bookLabels';
 import { Floating } from '../../app/floating';
 
 const PAGE = 50;
@@ -190,7 +192,11 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     api.listBooks(version).then(setBooks).catch(() => setBooks([]));
   }, [version]);
 
-  const bookLabel = useCallback((b: BookInfo) => b.nameLocal ?? (uiLang === 'de' ? b.nameDe : b.nameEn), [uiLang]);
+  const bookLabel = useCallback((b: BookInfo) => bookNameLabel(b, undefined, uiLang), [uiLang]);
+  const hitsTarget = useHitsTarget(version, versions);
+  const hitIds = useMemo(() => page.hits.map((h) => h.canonId), [page.hits]);
+  const altVerses = useVersesIn(hitsTarget?.code ?? null, hitIds);
+  const typedRef = useTypedReference(debounced, uiLang);
   const bookName = useCallback((id: number) => {
     const b = books.find((x) => x.book === id);
     return b ? bookLabel(b) : String(id);
@@ -307,6 +313,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         <select aria-label={t('search.version')} value={version} onChange={(e) => { setVersion(e.target.value); setScope({}); }}>
           <VersionOptions versions={versions} label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`} />
         </select>
+        <HitsInSelect version={version} versions={versions} />
         <select
           aria-label={t('search.scope.all')}
           value={scope.testament ?? ''}
@@ -365,6 +372,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         </div>
       )}
 
+      {textMode && typedRef && <ReferenceCard hit={typedRef} version={version} versions={versions} group={group} />}
       <div className="search-status">
         {loading ? (
           <span className="muted">{t('search.loading')}</span>
@@ -406,12 +414,14 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       <DidYouMean text={debounced} target={rnt ? null : { kind: 'bible', version }} active={textMode && !loading && !error && parsed.error == null && page.total === 0 && debounced.trim() !== ''} onPick={setInput} />
       <VirtualList
         count={page.hits.length}
-        rowHeight={66}
+        rowHeight={hitsTarget ? 112 : 66}
         resetKey={fetchPage}
         onNearEnd={loadMore}
         render={(i) => {
           const h = page.hits[i]!;
+          const inTarget = hitsTarget ? altVerses.get(h.canonId) : undefined;
           return (
+            <div className="search-hit-row">
             <button
               type="button"
               className="search-hit"
@@ -432,7 +442,14 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
               <span className="txt" lang={versionLang}>
                 <Marked segs={h.segs} />
               </span>
+              {hitsTarget && (
+                <span className="alt" lang={hitsTarget.lang}>
+                  {inTarget === undefined ? '…' : (inTarget ?? t('lookup.missing', { edition: versionLabel(hitsTarget) }))}
+                </span>
+              )}
             </button>
+            {hitsTarget && <OpenInButton edition={hitsTarget} passage={h} group={group} />}
+            </div>
           );
         }}
       />

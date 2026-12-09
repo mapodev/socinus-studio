@@ -254,7 +254,7 @@ function Definition({ html, testament, group }: { html: string; testament: 'OT' 
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const runs = useMemo(() => definitionRuns(html, testament), [html, testament]);
-  const refLang = uiLang === 'en' ? 'en' : 'de';
+  const refLang = uiLang;
   return (
     <div className="definition lx-def">
       {runs.map((r, i) => {

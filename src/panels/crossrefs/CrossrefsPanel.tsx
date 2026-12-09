@@ -18,7 +18,7 @@ import type { PanelProps } from '../registry';
 
 export function refLabel(from: number, to: number, lang: string): string {
   try {
-    return formatReference(from, to === from ? undefined : to, lang === 'en' ? 'en' : 'de', 'short');
+    return formatReference(from, to === from ? undefined : to, lang === 'en' || lang === 'pl' ? lang : 'de', 'short');
   } catch {
     return String(from);
   }

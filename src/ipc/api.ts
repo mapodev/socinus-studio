@@ -47,6 +47,8 @@ export interface BookInfo {
   abbrDe: string;
   abbrEn: string;
   nameLocal: string | null;
+  /** The edition's own short form (MyBible `short_name`), if it differs from `nameLocal`. */
+  abbrLocal?: string | null;
   chapterCount: number;
 }
 

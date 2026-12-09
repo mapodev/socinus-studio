@@ -48,7 +48,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
 };
 
 function refLabel(ref: Ref, lang: UiLang): string {
-  const l = lang === 'en' ? 'en' : 'de';
+  const l = lang;
   if (ref.verseFrom == null) {
     const last = ref.chapterTo ?? ref.chapter;
     const from = canonId({ book: ref.book, chapter: ref.chapter, verse: 0 });

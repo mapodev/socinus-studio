@@ -20,6 +20,10 @@ describe('anchors', () => {
 
   it('labels anchors per language', () => {
     expect(anchorLabel({ type: 'bible', canonFrom: 43_003_016, canonTo: 43_003_016 }, 'en')).toBe('John 3:16');
+    expect(anchorLabel({ type: 'bible', canonFrom: 43_003_016, canonTo: 43_003_016 }, 'de')).toBe('Joh 3,16');
+    // Polish UI: Polish short forms, not the German ones (F11).
+    expect(anchorLabel({ type: 'bible', canonFrom: 43_003_016, canonTo: 43_003_018 }, 'pl')).toBe('J 3,16-18');
+    expect(anchorLabel({ type: 'bible', version: 'PLBG', canonFrom: 58_001_005, canonTo: 58_001_005 }, 'pl')).toBe('Hbr 1,5 PLBG');
     expect(anchorLabel({ type: 'work', workSlug: 'katechismus', lang: 'de', blockId: 4, charStart: 0, charEnd: 9 }, 'de')).toBe('katechismus (de)');
   });
 });

@@ -294,6 +294,12 @@ pub fn check_read(kind: ReadKind, units: u32) -> Result<()> {
     charge(|c| c.read_bucket(kind), units, read_pause)
 }
 
+/// Units of kind `kind` recorded so far on this test thread (tests: per-verse charging).
+#[cfg(test)]
+pub fn read_units_recorded(kind: ReadKind) -> u32 {
+    state().lock().counters.read_bucket(kind).recorded()
+}
+
 /// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
 /// the note view may all show it).
 pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);

@@ -6,6 +6,9 @@
 /** Unterstützte Sprachen für Alias-Tabellen, Parser und Ausgabe. */
 export type Lang = 'de' | 'en';
 
+/** Languages of displayed references (`formatReference`, `bookAbbr`, `bookName`): Polish has own book forms. */
+export type DisplayLang = Lang | 'pl';
+
 /** Testament eines Buches. */
 export type Testament = 'AT' | 'NT';
 

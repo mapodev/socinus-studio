@@ -28,7 +28,7 @@ import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
 import { RecentSessions } from '../../app/sessions/RecentSessions';
 
-const refLang = (l: UiLang) => (l === 'en' ? 'en' : 'de');
+const refLang = (l: UiLang) => l;
 
 function relativeTime(ms: number, lang: UiLang): string {
   const diff = (ms - Date.now()) / 1000;

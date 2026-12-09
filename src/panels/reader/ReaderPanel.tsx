@@ -33,6 +33,7 @@ import { useRail } from '../context/railStore';
 import { InterlinearView } from './InterlinearView';
 import { ParallelView } from './ParallelView';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
+import { EditionSwitch } from './EditionSwitch';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
 import { goBack, goForward, isPassage, pushHistory, restoreHistory, savedHistory, type History } from './history';
 import { alignParallel } from './parallel';
@@ -876,6 +877,9 @@ export function ReaderPanel(props: PanelProps) {
             <VersionOptions versions={versions} label={(v) => versionOption(v, t('modules.badge'))} />
           </select>
         )}
+        {mode !== 'parallel' && (
+          <EditionSwitch versions={versions} version={version} from={props.params.showInFrom as string | undefined} onShow={(code) => setParams({ version: code, showInFrom: version })} />
+        )}
         <button
           type="button"
           className="rd-passage-btn"
@@ -1025,7 +1029,7 @@ export function ReaderPanel(props: PanelProps) {
         </div>
       )}
 
-      {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} />}
+      {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} editionLang={versions.find((v) => v.code === booksVersion)?.lang} />}
 
       <div className="rd-main">
       <div className="rd-scrollwrap">

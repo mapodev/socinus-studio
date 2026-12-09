@@ -1,0 +1,47 @@
+/** UI texts of the multilingual passage lookup (F11): "Show in …" and hits in another edition. */
+import { addTexts } from '../../app/i18n';
+
+addTexts({
+  de: {
+    'lookup.showIn': 'In {edition} zeigen',
+    'lookup.showInTitle': 'Diese Stelle in {title} zeigen',
+    'lookup.choose': 'Stelle in einer anderen Ausgabe zeigen …',
+    'lookup.hitsIn': 'Treffer auch zeigen in',
+    'lookup.hitsInNone': 'nur gesuchte Ausgabe',
+    'lookup.openIn': 'In {edition} öffnen',
+    'lookup.openInTitle': 'Im Leser in {title} öffnen',
+    'lookup.missing': 'In {edition} nicht enthalten.',
+    'lookup.passage': 'Stelle',
+    'lookup.open': 'Im Leser öffnen',
+    'lookup.cut': 'Gekürzt auf {n} Verse.',
+    'undo.lookup.target': 'Ausgabe für „Zeigen in“',
+  },
+  en: {
+    'lookup.showIn': 'Show in {edition}',
+    'lookup.showInTitle': 'Show this passage in {title}',
+    'lookup.choose': 'Show the passage in another edition…',
+    'lookup.hitsIn': 'Also show hits in',
+    'lookup.hitsInNone': 'searched edition only',
+    'lookup.openIn': 'Open in {edition}',
+    'lookup.openInTitle': 'Open in the reader in {title}',
+    'lookup.missing': 'Not in {edition}.',
+    'lookup.passage': 'Passage',
+    'lookup.open': 'Open in reader',
+    'lookup.cut': 'Shortened to {n} verses.',
+    'undo.lookup.target': '“Show in” edition',
+  },
+  pl: {
+    'lookup.showIn': 'Pokaż w {edition}',
+    'lookup.showInTitle': 'Pokaż ten fragment w: {title}',
+    'lookup.choose': 'Pokaż fragment w innym wydaniu…',
+    'lookup.hitsIn': 'Pokaż wyniki także w',
+    'lookup.hitsInNone': 'tylko przeszukiwane wydanie',
+    'lookup.openIn': 'Otwórz w {edition}',
+    'lookup.openInTitle': 'Otwórz w czytniku: {title}',
+    'lookup.missing': 'Brak w {edition}.',
+    'lookup.passage': 'Fragment',
+    'lookup.open': 'Otwórz w czytniku',
+    'lookup.cut': 'Skrócono do {n} wersetów.',
+    'undo.lookup.target': 'Wydanie „Pokaż w”',
+  },
+});

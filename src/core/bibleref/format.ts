@@ -2,16 +2,16 @@
  * Ausgabe von Stellenangaben aus Kanon-IDs.
  *
  * Deutsch trennt Kapitel und Vers mit Komma („Joh 3,16"), Englisch mit
- * Doppelpunkt („John 3:16"). `style: 'short'` nutzt `abbrDe`/`abbrEn`,
+ * Doppelpunkt („John 3:16"), Polnisch mit Komma („J 3,16"). `style: 'short'` nutzt die Kurzformen,
  * `style: 'long'` den Vollnamen.
  */
 import { bookAbbr, bookName, chapterCount } from './books';
 import { fromCanonId } from './canon';
-import type { FormatStyle, Lang, VerseRef } from './types';
+import type { DisplayLang, FormatStyle, VerseRef } from './types';
 
 const CHAPTER_END_VERSE = 999;
 
-function label(book: number, lang: Lang, style: FormatStyle): string {
+function label(book: number, lang: DisplayLang, style: FormatStyle): string {
   const value = style === 'short' ? bookAbbr(book, lang) : bookName(book, lang);
   if (value === undefined) {
     throw new RangeError(`Unbekanntes Buch: ${book}`);
@@ -26,11 +26,11 @@ function isWholeChapter(from: VerseRef, to: VerseRef): boolean {
 function formatSingleBook(
   from: VerseRef,
   to: VerseRef,
-  lang: Lang,
+  lang: DisplayLang,
   style: FormatStyle,
 ): string {
   const name = label(from.book, lang, style);
-  const sep = lang === 'de' ? ',' : ':';
+  const sep = lang === 'en' ? ':' : ',';
   const single = chapterCount(from.book) === 1;
 
   if (isWholeChapter(from, to)) {
@@ -60,7 +60,7 @@ function formatSingleBook(
 export function formatReference(
   canonFrom: number,
   canonTo: number | undefined,
-  lang: Lang,
+  lang: DisplayLang,
   style: FormatStyle,
 ): string {
   const from = fromCanonId(canonFrom);
