@@ -11,9 +11,13 @@
 # with it; otherwise the bundle is ad-hoc signed ("-") and NOT notarised – Gatekeeper then blocks a
 # downloaded copy until the user allows it (docs/BUILD-INSTALLERS.md). Notarisation stays in
 # scripts/release.mjs mac.
+# Updater: with the updater key (common.sh `updater_signing`) the checked .app is packed into
+# `Socinus Studio.app.tar.gz` and signed after the build (the build itself never sees the key),
+# published as Socinus-Studio-<version>-macOS-<arch>.app.tar.gz + .sig.
 # Env: CARGO_TARGET_DIR (default src-tauri/target), SOZZINI_RELEASE_DIR, SOZZINI_LIBRARY_DB.
 . "$(dirname "$0")/common.sh"
 preflight
+updater_signing
 
 host=$(uname -m)
 [ "$host" = arm64 ] && host=aarch64
@@ -65,3 +69,12 @@ sh "$ROOT/scripts/release/check-bundle.sh" "$app"
 sh "$ROOT/scripts/release/check-bundle.sh" "$dmg"
 
 publish "$dmg" "Socinus-Studio-$VERSION-macOS-$arch.dmg"
+if [ "$UPDATER_ARTIFACTS" = true ]; then
+  # The updater package: the same .app (checked above) as tarball with the bundle as its one top
+  # folder, the layout the updater unpacks; no AppleDouble files or macOS metadata.
+  tarball="$bundle/macos/Socinus Studio.app.tar.gz"
+  rm -f "$tarball"
+  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$tarball" -C "$bundle/macos" "Socinus Studio.app"
+  sign_update "$tarball" "Socinus-Studio-$VERSION-macOS-$arch.app.tar.gz"
+  publish "$tarball" "Socinus-Studio-$VERSION-macOS-$arch.app.tar.gz"
+fi

@@ -7,8 +7,11 @@
 # gnu:  mingw-w64; fallback if a C dependency cannot be built for msvc outside Windows.
 # The installer is unsigned (no Authenticode certificate): SmartScreen warns on first start.
 # Cargo target dir: WINDOWS_TARGET_DIR, default <CARGO_TARGET_DIR or src-tauri/target>/windows-<abi>.
+# Updater: with the updater key (common.sh `updater_signing`) the setup .exe is signed on the host
+# after the build (`.exe.sig`) and doubles as the update package; the key never enters the container.
 . "$(dirname "$0")/common.sh"
 preflight
+updater_signing
 
 abi=${1:-msvc}
 case "$abi" in
@@ -38,7 +41,8 @@ docker run --rm \
   -v sozzini-cargo-registry-win:/usr/local/cargo/registry -v sozzini-xwin-cache:/root/.cache/cargo-xwin \
   -e CARGO_TARGET_DIR=/target -e XWIN_ACCEPT_LICENSE=1 -e TAURI_LINUX_AYATANA_APPINDICATOR=1 \
   -w /src sozzini-studio-windows \
-  tauri build $runner --target "$triple" --bundles nsis --config '{"build":{"beforeBuildCommand":""}}'
+  tauri build $runner --target "$triple" --bundles nsis \
+  --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
 
 exe=$(ls "$target_dir/$triple/release/bundle/nsis/"*.exe | head -1)
 [ -f "$exe" ] || die "no NSIS installer built"
@@ -46,4 +50,5 @@ exe=$(ls "$target_dir/$triple/release/bundle/nsis/"*.exe | head -1)
 log "package check"
 sh "$ROOT/scripts/release/check-bundle.sh" "$exe"
 
+sign_update "$exe" "Socinus-Studio-$VERSION-Windows-x64-setup.exe"
 publish "$exe" "Socinus-Studio-$VERSION-Windows-x64-setup.exe"

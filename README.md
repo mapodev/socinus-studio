@@ -231,7 +231,7 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 ## Privacy
 
 - **No telemetry, no tracking, no account.** Socinus Studio sends nothing about you or your use anywhere.
-- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app opens no network connections of its own; there is no automatic update check yet.
+- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app's only network connection is the update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates (details: [`docs/UPDATER.md`](docs/UPDATER.md)).
 - **Your data stays yours.** Notes, highlights and history are kept in the app data folder above. Backups and study packs are files you create and pass on yourself; backups can be password-protected.
 - Things leave your computer only when you do it: a link you click opens in your browser, an errata report opens your mail program, a study pack or PDF is a file you share. The AI access (MCP) is off by default and, when on, answers only AI clients on the same computer.
 

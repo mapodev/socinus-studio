@@ -7,8 +7,12 @@
 # takes several times longer. The frontend (dist/) is built on the host so the container needs no
 # node_modules; the repo is mounted at /src, the Cargo target dir is a host folder so it can be
 # deleted afterwards (LINUX_TARGET_DIR, default <CARGO_TARGET_DIR or src-tauri/target>/linux-<arch>).
+# Updater: with the updater key (common.sh `updater_signing`) the AppImage is signed on the host
+# after the build (`.AppImage.sig`) and doubles as the update package; the key never enters the
+# container. `.deb` installs are not replaced in place: the app shows a notice with the download page.
 . "$(dirname "$0")/common.sh"
 preflight
+updater_signing
 
 arch=${1:-arm64}
 case "$arch" in
@@ -35,8 +39,10 @@ log "tauri build ($bundles) – linux/$arch"
 rm -rf "$target_dir/release/bundle"
 docker run --rm --platform "linux/$arch" \
   -v "$ROOT":/src -v "$target_dir":/target -v "sozzini-cargo-registry-$arch":/usr/local/cargo/registry \
-  -e CARGO_TARGET_DIR=/target -w /src "sozzini-studio-linux:$arch" \
-  tauri build --bundles "$bundles" --config '{"build":{"beforeBuildCommand":""}}'
+  -e CARGO_TARGET_DIR=/target \
+  -w /src "sozzini-studio-linux:$arch" \
+  tauri build --bundles "$bundles" \
+  --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
 
 bundle="$target_dir/release/bundle"
 log "package check"
@@ -47,6 +53,8 @@ for kind in deb appimage; do
   sh "$ROOT/scripts/release/check-bundle.sh" "$file"
   case "$kind" in
     deb) publish "$file" "Socinus-Studio-$VERSION-Linux-$arch.deb" ;;
-    appimage) publish "$file" "Socinus-Studio-$VERSION-Linux-$rust_arch.AppImage" ;;
+    appimage)
+      sign_update "$file" "Socinus-Studio-$VERSION-Linux-$rust_arch.AppImage"
+      publish "$file" "Socinus-Studio-$VERSION-Linux-$rust_arch.AppImage" ;;
   esac
 done

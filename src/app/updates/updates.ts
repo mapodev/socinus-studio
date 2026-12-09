@@ -1,0 +1,106 @@
+/**
+ * Update flow (V030-PLAN §14): a quiet check at most once a day from the main window, "Check for
+ * Updates…" on demand, and the dialog state. Nothing is installed without the user's click on
+ * "Install and restart".
+ */
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { inTauri } from '../../ipc/api';
+import { updatesApi, type UpdateInfo } from '../../ipc/updates';
+import { currentLabel } from '../../ipc/windows';
+import { settleSaves } from '../autosave';
+import { useSettings } from '../store';
+import { dueForCheck, percent, shouldOffer } from './logic';
+
+/** When the last check ran and which version the user skipped (not undoable, not in Settings). */
+interface UpdatePrefs {
+  lastCheck: number | null;
+  skipped: string | null;
+}
+
+export const useUpdatePrefs = create<UpdatePrefs>()(persist((): UpdatePrefs => ({ lastCheck: null, skipped: null }), { name: 'sozzini.updates' }));
+
+export type UpdatePhase =
+  | { kind: 'closed' }
+  | { kind: 'checking' }
+  | { kind: 'current' }
+  | { kind: 'error'; message: string; info: UpdateInfo | null }
+  | { kind: 'available'; info: UpdateInfo }
+  | { kind: 'downloading'; info: UpdateInfo; percent: number | null }
+  | { kind: 'installing'; info: UpdateInfo };
+
+export const useUpdateDialog = create<{ phase: UpdatePhase }>()(() => ({ phase: { kind: 'closed' } }));
+
+const setPhase = (phase: UpdatePhase) => useUpdateDialog.setState({ phase });
+
+const busy = () => {
+  const k = useUpdateDialog.getState().phase.kind;
+  return k === 'checking' || k === 'downloading' || k === 'installing';
+};
+
+/** Checks for a newer version; `manual` opens the dialog at once and also reports "up to date". */
+export async function checkForUpdates(manual: boolean): Promise<void> {
+  if (!inTauri() || busy()) return;
+  if (manual) setPhase({ kind: 'checking' });
+  try {
+    const info = await updatesApi.check();
+    useUpdatePrefs.setState({ lastCheck: Date.now() });
+    const { skipped } = useUpdatePrefs.getState();
+    if (info && shouldOffer(info.version, info.currentVersion, skipped, manual)) setPhase({ kind: 'available', info });
+    else if (manual) setPhase({ kind: 'current' });
+  } catch (e) {
+    // The quiet check stays quiet (offline is normal); it tries again the next day.
+    useUpdatePrefs.setState({ lastCheck: Date.now() });
+    if (manual) setPhase({ kind: 'error', message: String(e), info: null });
+  }
+}
+
+/** The automatic check, from the main window only and at most once a day. */
+export function startupCheck(now = Date.now()): boolean {
+  if (!inTauri() || currentLabel() !== 'main') return false;
+  if (!dueForCheck(useSettings.getState().autoUpdateCheck, useUpdatePrefs.getState().lastCheck, now)) return false;
+  void checkForUpdates(false);
+  return true;
+}
+
+export function closeUpdate(): void {
+  if (!busy()) setPhase({ kind: 'closed' });
+}
+
+/** "Skip this version": the automatic check stays quiet until a newer one appears. */
+export function skipVersion(version: string): void {
+  useUpdatePrefs.setState({ skipped: version });
+  setPhase({ kind: 'closed' });
+}
+
+/** Downloads (with progress), installs and restarts. */
+export async function installUpdate(info: UpdateInfo): Promise<void> {
+  if (busy()) return;
+  setPhase({ kind: 'downloading', info, percent: null });
+  const stop = await updatesApi.onProgress((p) => {
+    const phase = useUpdateDialog.getState().phase;
+    if (phase.kind === 'downloading') setPhase({ ...phase, percent: percent(p.downloaded, p.total) });
+  });
+  try {
+    await updatesApi.install();
+    setPhase({ kind: 'installing', info });
+    await updatesApi.restart();
+  } catch (e) {
+    setPhase({ kind: 'error', message: String(e), info });
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * Writes pending edits of this window (editors flush on `pagehide`, the layout on `beforeunload`),
+ * waits until those saves are done and confirms it, so the install can go ahead.
+ */
+export async function flushPendingEdits(): Promise<void> {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement) active.blur();
+  window.dispatchEvent(new Event('pagehide'));
+  window.dispatchEvent(new Event('beforeunload'));
+  await settleSaves();
+  await updatesApi.flushed().catch(() => undefined);
+}

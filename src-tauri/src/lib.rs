@@ -48,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
@@ -68,6 +70,7 @@ pub fn run() {
     let mut app = builder
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
+        .manage(commands::updates::UpdateState::default())
         .setup(|app| {
             commands::perf::mark("setup-start");
             if cfg!(debug_assertions) {

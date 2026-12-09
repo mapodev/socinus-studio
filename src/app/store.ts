@@ -73,7 +73,9 @@ interface Settings extends ReaderOptions {
   bibleByLang: Record<UiLang, string>;
   /** The first-steps hint strip was dismissed. */
   hintsDismissed: boolean;
-  setScheme: (s: ColorScheme) => void;
+  /** Daily update check against the GitHub releases (Settings › About › Updates, `src/app/updates`). */
+  autoUpdateCheck: boolean;
+  setScheme:(s: ColorScheme) => void;
   setThemeMode: (m: ThemeMode) => void;
   setEvening: (patch: Partial<EveningWindow>) => void;
   /** Used by the shell to follow the OS in `system` mode (does not change the mode). */
@@ -143,6 +145,7 @@ export const useSettings = create<Settings>()(
       hebrewAccents: true,
       hebrewVowels: true,
       hintsDismissed: false,
+      autoUpdateCheck: true,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),
       setEvening: (patch) => set((s) => ({ evening: { ...s.evening, ...patch } })),

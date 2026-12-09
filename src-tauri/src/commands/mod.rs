@@ -30,6 +30,7 @@ pub mod dossier;
 pub mod textcrit;
 pub mod audit;
 pub mod undo;
+pub mod updates;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -215,6 +216,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Undo/redo timeline (V030-PLAN §4)
         undo::undo_state, undo::undo_step, undo::redo_step, undo::undo_list, undo::undo_jump,
         undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear,
+        // Program updates from GitHub releases (V030-PLAN §14)
+        updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,

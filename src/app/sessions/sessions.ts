@@ -16,6 +16,7 @@ import { create } from 'zustand';
 import { inTauri } from '../../ipc/api';
 import { listenAll, SESSIONS_CHANGED, WINDOWS_CHANGED, sessionsApi, windowsApi, type PanelTransfer, type SessionSeed, type SessionStart, type SessionSummary } from '../../ipc/windows';
 import { panelDef } from '../../panels/registry';
+import { trackSave } from '../autosave';
 import { translate } from '../i18n';
 import { FIRST_PASSAGE } from '../firstRun';
 import { LEGACY_LINKS_KEY, useLinks, useSettings, type Passage, type WordFocus } from '../store';
@@ -92,7 +93,7 @@ export function flushSession(): void {
   window.clearTimeout(linksTimer);
   if (!pendingLinks || !inTauri()) return;
   pendingLinks = false;
-  void sessionsApi.update({ links: currentLinks() }).catch(() => undefined);
+  void trackSave(sessionsApi.update({ links: currentLinks() })).catch(() => undefined);
 }
 
 function scheduleLinksSave(): void {

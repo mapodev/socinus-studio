@@ -18,6 +18,15 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "check-updates",
+     "label": [
+      "Nach Updates suchen …",
+      "Check for Updates…",
+      "Sprawdź aktualizacje…"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {

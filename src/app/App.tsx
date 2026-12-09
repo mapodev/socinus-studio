@@ -34,6 +34,7 @@ import { SessionChip } from './sessions/SessionChip';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
 import { startDeepLinks } from './deeplinks';
+import { UpdateDialog } from './updates/UpdateDialog';
 import './texts';
 import './readerOptions.css';
 
@@ -189,6 +190,7 @@ export function App() {
       <SettingsDialog />
       <ModuleDrop />
       <RefHoverHost />
+      <UpdateDialog />
     </div>
   );
 }

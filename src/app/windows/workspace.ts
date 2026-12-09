@@ -17,6 +17,7 @@ import type { BuiltInContextMenuItem, DockviewApi, GetTabContextMenuItemsParams,
 import { create } from 'zustand';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { inTauri } from '../../ipc/api';
+import { trackSave } from '../autosave';
 import {
   MERGE_INTO,
   PANEL_ADOPTED,
@@ -197,7 +198,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
 
   const save = () => {
     saveCurrent(api);
-    if (tauri) void windowsApi.saveLayout(api.toJSON()).catch(() => undefined);
+    if (tauri) void trackSave(windowsApi.saveLayout(api.toJSON())).catch(() => undefined);
   };
   // Only the main window keeps the legacy local-storage copy (all windows share that storage).
   const saveNow = label === 'main' ? save : () => tauri && void windowsApi.saveLayout(api.toJSON()).catch(() => undefined);

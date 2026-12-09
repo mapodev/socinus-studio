@@ -15,7 +15,8 @@ stay there and in `scripts/release.mjs`.
 | `smoke-linux.sh <.deb> <.AppImage> [arch]` | installs the `.deb` in a clean Debian 12 container, MCP probe + GUI under Xvfb, MCP probe of the AppImage |
 | `smoke-windows-wine.sh <setup.exe>` | unpacks the NSIS setup and runs `sozzini-studio.exe --mcp` under Wine 10 (linux/amd64 container); no GUI |
 | `mcp_probe.py [launcher] <binary>` | runs `<binary> --mcp`: John 3:16 and a search in the works must come back |
-| `common.sh` | shared preflight (versions, key material ↔ content, `Assets.car`) and `publish` (copy + `SHA256SUMS`) |
+| `common.sh` | shared preflight (versions, key material ↔ content, `Assets.car`), updater signing after the build (`updater_signing`, `sign_update`) and `publish` (copy + `SHA256SUMS`) |
+| `make-latest-json.mjs` | writes `latest.json` (update manifest) from the signed updater packages in the release dir ([`UPDATER.md`](UPDATER.md) §3) |
 
 ## Prerequisites
 
@@ -31,6 +32,13 @@ stay there and in `scripts/release.mjs`.
   Windows scripts put their target dirs below it (`linux-<arch>`, `windows-<abi>`), so one `rm -rf`
   frees everything after a build. Docker images: Linux ~3.4 GB, Windows ~4.8 GB.
 - Output: `SOZZINI_RELEASE_DIR` (default `~/Projekte/sozzini-studio-release/<version>/`).
+- Updater key (releases): `~/.config/socinus-studio/updater.key` + `.password`, or
+  `TAURI_SIGNING_PRIVATE_KEY(_PATH)` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (files mode `600`). The
+  scripts remove these variables before the build – neither Tauri, `build.rs` nor the Docker
+  containers see the key – and sign afterwards on the host (`tauri signer sign --app-version`), then
+  publish the updater package and its `.sig` (macOS `…-macOS-<arch>.app.tar.gz`, the Windows setup
+  `.exe`, the `.AppImage`); without a key they warn and skip them. Afterwards
+  `node scripts/release/make-latest-json.mjs` writes `latest.json` ([`UPDATER.md`](UPDATER.md)).
 
 ```sh
 export CARGO_TARGET_DIR=~/Projekte/sozzini-studio-targets/release CARGO_INCREMENTAL=0

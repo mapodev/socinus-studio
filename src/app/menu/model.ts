@@ -117,6 +117,7 @@ export const MENUS: readonly TopMenu[] = [
     only: 'mac',
     items: [
       item('about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio']),
+      item('check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…']),
       SEP,
       item('settings', ['Einstellungen …', 'Settings…', 'Ustawienia…'], { keys: 'mod+,' }),
       item('content-check', ['Inhalte prüfen …', 'Check Content…', 'Sprawdź treści…']),
@@ -402,6 +403,7 @@ export const MENUS: readonly TopMenu[] = [
       item('website-pl', ['Polnische Website socynianizm.pl', 'Polish Website socynianizm.pl', 'Strona socynianizm.pl']),
       SEP,
       item('licences', ['Lizenzen', 'Licences', 'Licencje']),
+      item('help-check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…'], { action: 'check-updates', only: 'other' }),
       item('help-about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
     ],
   },

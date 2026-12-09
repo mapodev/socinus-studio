@@ -16,6 +16,7 @@ import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
 import { QuickSettingsSection } from '../quick/QuickSettings';
 import { CiteSettings } from './cite/CiteSettings';
+import { UpdateSettings } from './updates/UpdateSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
 import { sortEditions } from '../ipc/api';
@@ -421,6 +422,7 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <dt>{t('settings.about.build')}</dt>
         <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
       </dl>
+      <UpdateSettings />
       {versions.length > 0 && (
         <>
           <div className="set-group-title">{t('settings.about.editions')}</div>

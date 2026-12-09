@@ -76,6 +76,12 @@ hayro-interpret = "0.7"
 kurbo = "0.13"
 # Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).
 arboard = { version = "3.6", default-features = false }
+# Program updates from the GitHub releases (V030-PLAN §14, docs/UPDATER.md): the one network exception.
+# v2 updater artifacts (signed .app.tar.gz, NSIS .exe, AppImage) need no zip support.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+time = { version = "0.3", features = ["formatting"] }
+# The updater's HTTP client, named for its timeouts (`configure_client`); the plugin's version.
+reqwest = { version = "0.13", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
@@ -85,6 +91,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 # Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
 block2 = "0.6"
+
+[dev-dependencies]
+# The crypto provider the updater plugin installs before its first request (updater timeout test).
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [profile.release]
 codegen-units = 1

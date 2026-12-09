@@ -27,6 +27,8 @@ import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
 import './texts';
+// Actions of menu entries that live in their own feature modules.
+import '../updates/actions';
 
 const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);

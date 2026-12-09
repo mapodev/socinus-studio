@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { UpdateInfo } from '../../ipc/updates';
+
+const api = vi.hoisted(() => ({
+  check: vi.fn<() => Promise<UpdateInfo | null>>(),
+  install: vi.fn<() => Promise<void>>(),
+  restart: vi.fn<() => Promise<void>>(),
+  openPage: vi.fn<() => Promise<void>>(),
+  onProgress: vi.fn(() => Promise.resolve(() => undefined)),
+  onFlush: vi.fn(() => Promise.resolve(() => undefined)),
+  flushed: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+}));
+vi.mock('../../ipc/updates', () => ({ updatesApi: api }));
+vi.mock('../../ipc/api', async (orig) => ({ ...(await orig<typeof import('../../ipc/api')>()), inTauri: () => true }));
+vi.mock('../../ipc/windows', async (orig) => ({ ...(await orig<typeof import('../../ipc/windows')>()), currentLabel: () => 'main' }));
+
+const { UpdateDialog } = await import('./UpdateDialog');
+const { checkForUpdates, flushPendingEdits, installUpdate, startupCheck, useUpdateDialog, useUpdatePrefs } = await import('./updates');
+const { useSettings } = await import('../store');
+const { trackSave } = await import('../autosave');
+
+const INFO: UpdateInfo = { version: '0.3.0', currentVersion: '0.2.0', notes: '- Updates from GitHub', date: '2026-12-09T10:00:00Z', mode: 'install' };
+
+beforeEach(() => {
+  useSettings.setState({ uiLang: 'en', autoUpdateCheck: true });
+  useUpdatePrefs.setState({ lastCheck: null, skipped: null });
+  useUpdateDialog.setState({ phase: { kind: 'closed' } });
+  for (const f of Object.values(api)) f.mockClear();
+});
+afterEach(cleanup);
+
+describe('update flow', () => {
+  it('offers a new version with notes, install, later and skip', async () => {
+    api.check.mockResolvedValue(INFO);
+    render(<UpdateDialog />);
+    await act(() => checkForUpdates(false));
+    expect(screen.getByRole('dialog', { name: 'Update Available' })).toBeTruthy();
+    expect(screen.getByText('Version 0.3.0 is available – you have 0.2.0.')).toBeTruthy();
+    expect(screen.getByText('Updates from GitHub')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Install and Restart' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open Download Page' })).toBeNull();
+    expect(useUpdatePrefs.getState().lastCheck).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip This Version' }));
+    expect(useUpdatePrefs.getState().skipped).toBe('0.3.0');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // The quiet check stays quiet about the skipped version; asking shows it again.
+    await act(() => checkForUpdates(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(() => checkForUpdates(true));
+    expect(screen.getByRole('dialog', { name: 'Update Available' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('only points .deb installs to the download page', async () => {
+    api.check.mockResolvedValue({ ...INFO, mode: 'notice' });
+    render(<UpdateDialog />);
+    await act(() => checkForUpdates(false));
+    expect(screen.queryByRole('button', { name: 'Install and Restart' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Download Page' }));
+    expect(api.openPage).toHaveBeenCalledOnce();
+  });
+
+  it('reports "up to date" and errors only for a check the user asked for', async () => {
+    render(<UpdateDialog />);
+    api.check.mockResolvedValue(null);
+    await act(() => checkForUpdates(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(() => checkForUpdates(true));
+    expect(screen.getByRole('status').textContent).toMatch(/is up to date/);
+
+    api.check.mockRejectedValue(new Error('offline'));
+    await act(() => checkForUpdates(false));
+    expect(useUpdateDialog.getState().phase.kind).toBe('current');
+    await act(() => checkForUpdates(true));
+    expect(screen.getByRole('alert').textContent).toMatch(/failed/);
+  });
+
+  it('installs, then restarts; a failure stays visible with the download page', async () => {
+    api.install.mockResolvedValue();
+    api.restart.mockResolvedValue();
+    await installUpdate(INFO);
+    expect(api.install).toHaveBeenCalledOnce();
+    expect(api.restart).toHaveBeenCalledOnce();
+    expect(useUpdateDialog.getState().phase.kind).toBe('installing');
+
+    useUpdateDialog.setState({ phase: { kind: 'closed' } });
+    api.install.mockRejectedValue(new Error('signature mismatch'));
+    render(<UpdateDialog />);
+    await act(() => installUpdate(INFO));
+    expect(api.restart).toHaveBeenCalledOnce();
+    expect(screen.getByText(/signature mismatch/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Download Page' })).toBeTruthy();
+  });
+
+  it('runs the automatic check at most once a day and not when switched off', () => {
+    api.check.mockResolvedValue(null);
+    const now = Date.UTC(2026, 11, 9);
+    expect(startupCheck(now)).toBe(true);
+    useUpdatePrefs.setState({ lastCheck: now });
+    expect(startupCheck(now + 3_600_000)).toBe(false);
+    expect(startupCheck(now + 25 * 3_600_000)).toBe(true);
+    useSettings.setState({ autoUpdateCheck: false });
+    expect(startupCheck(now + 50 * 3_600_000)).toBe(false);
+  });
+
+  it('confirms the flush only after the saves it started are written', async () => {
+    let written = false;
+    let finish: () => void = () => undefined;
+    const onHide = () =>
+      void trackSave(
+        new Promise<void>((resolve) => {
+          finish = () => {
+            written = true;
+            resolve();
+          };
+        }),
+      );
+    window.addEventListener('pagehide', onHide);
+    const done = flushPendingEdits();
+    await Promise.resolve();
+    expect(api.flushed).not.toHaveBeenCalled();
+    finish();
+    await done;
+    expect(written).toBe(true);
+    expect(api.flushed).toHaveBeenCalledTimes(1);
+    window.removeEventListener('pagehide', onHide);
+  });
+});

@@ -168,6 +168,7 @@ gh release create v$VERSION --repo mapodev/socinus-studio --draft --prerelease \
 - Release notes: the CHANGELOG section of the version, a short install note per OS (Gatekeeper / SmartScreen / AppImage, copied from the README) and the line "Check downloads with `SHA256SUMS`". `node scripts/release.mjs upload` does the same upload when `docs/RELEASE-NOTES.md` exists (it does not add `--prerelease`).
 - Each installer is about 1 GB (the encrypted content does not compress); GitHub allows up to 2 GiB per file.
 - [ ] Download every file from the draft and check: `shasum -a 256 -c SHA256SUMS`.
+- [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).
 - [ ] **Marcin publishes the draft.**
 
 ## 9. After the release

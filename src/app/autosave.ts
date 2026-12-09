@@ -78,6 +78,24 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
   return { touch, flush, cancel, pending: () => firstChange != null };
 }
 
+const inFlight = new Set<Promise<unknown>>();
+
+/** Registers a running save so `settleSaves` can wait for it (before an update ends the app). */
+export function trackSave<T>(save: Promise<T>): Promise<T> {
+  const settled = save.then(
+    () => undefined,
+    () => undefined,
+  );
+  inFlight.add(settled);
+  void settled.then(() => inFlight.delete(settled));
+  return save;
+}
+
+/** Resolves when every save tracked so far has finished (successfully or not). */
+export async function settleSaves(): Promise<void> {
+  while (inFlight.size > 0) await Promise.all([...inFlight]);
+}
+
 /**
  * Writes pending edits when the window is hidden (app switch, minimise, quit on macOS) or the page
  * is unloaded. Returns the function that removes the listeners.
@@ -85,7 +103,7 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
 export function flushOnHide(autosave: Pick<Autosave, 'flush' | 'pending'>): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined;
   const onHide = () => {
-    if (autosave.pending()) void autosave.flush().catch(() => undefined);
+    if (autosave.pending()) void trackSave(autosave.flush()).catch(() => undefined);
   };
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') onHide();

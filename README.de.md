@@ -92,7 +92,7 @@ Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M�
 
 ## Datenschutz
 
-Keine Telemetrie, kein Konto, keine Verbindungen ins Netz. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
+Keine Telemetrie, kein Konto. Die einzige Verbindung ins Netz ist die Updatesuche (ab 0.3.0): höchstens einmal am Tag lädt das Programm die kleine Datei `latest.json` aus den GitHub-Releases dieses Projekts; die Anfrage enthält keine Version, keine Kennung und keine Daten über Sie. Ein Update wird nur geladen und installiert, wenn Sie „Installieren und neu starten“ wählen; abschalten lässt sich die Suche unter Einstellungen › Über › Aktualisierungen. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
 
 ## Schutz der Inhalte
 
