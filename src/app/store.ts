@@ -87,6 +87,37 @@ interface Settings extends ReaderOptions {
   setHintsDismissed: (v: boolean) => void;
 }
 
+/** One-way flag next to the settings: the first-steps strip was dismissed (only the explicit "first steps" actions clear it). */
+export const HINTS_DONE_KEY = 'sozzini.hintsDone';
+
+function readHintsDone(): boolean {
+  try {
+    return localStorage.getItem(HINTS_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeHintsDone(done: boolean): void {
+  try {
+    if (done) localStorage.setItem(HINTS_DONE_KEY, '1');
+    else localStorage.removeItem(HINTS_DONE_KEY);
+  } catch {
+    /* storage unavailable: the persisted setting still carries the state */
+  }
+}
+
+/**
+ * Another window changed the settings (same origin, shared storage): adopt them, so a window never
+ * writes stale values back. Rehydrating goes through zustand's internal `set`, NOT through the
+ * `set*` setters, so the undo recording of settings (`recordSettingsChange`, package U2) must stay
+ * in the setter wrappers and is not triggered here. No write loop: the write after a rehydrate
+ * stores the same string, and the browser fires no `storage` event for an unchanged value.
+ */
+export function handleSettingsStorage(key: string | null): void {
+  if (key === 'sozzini.settings' || key === HINTS_DONE_KEY) void useSettings.persist.rehydrate();
+}
+
 /** Zero-config first run: UI language from the OS, Bible from the UI language. */
 const osLang = detectUiLang(typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language]);
 
@@ -123,14 +154,21 @@ export const useSettings = create<Settings>()(
       setDefaultVersion: (defaultVersion) =>
         set((s) => ({ defaultVersion, bibleByLang: { ...s.bibleByLang, [s.uiLang]: defaultVersion } })),
       setReaderOption: (key, value) => set({ [key]: value } as Pick<ReaderOptions, typeof key>),
-      setHintsDismissed: (hintsDismissed) => set({ hintsDismissed }),
+      setHintsDismissed: (hintsDismissed) => {
+        writeHintsDone(hintsDismissed);
+        set({ hintsDismissed });
+      },
     }),
     {
       name: 'sozzini.settings',
+      // A window holding stale state must never write `hintsDismissed: false` over a dismissal.
+      partialize: (s) => ({ ...s, hintsDismissed: s.hintsDismissed || readHintsDone() }),
       // Older saved settings lack `bibleByLang`: keep their chosen Bible for their language.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<Settings>;
         const merged = { ...current, ...p };
+        // The dismissal is one-way: the separate key wins over any stale `hintsDismissed: false`.
+        if (readHintsDone()) merged.hintsDismissed = true;
         // Settings saved before the appearance choice existed: the saved theme becomes the choice.
         if (p.themeMode == null) merged.themeMode = merged.scheme;
         merged.evening = { ...EVENING_DEFAULT, ...(p.evening ?? {}) };

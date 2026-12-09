@@ -193,7 +193,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | # | Feature | Value (one line) | Size |
 |---|---|---|---|
 | B01 | **One box for everything** | Reference, Strong number, word in any language, question, command, work, person, help topic — one field (⌘K), no search tool configuration | M (palette exists) |
-| B02 | **Zero-config first run** | Everything installed; no library, no prioritising, no account; opens at John 1 or the last place | S |
+| B02 | **Zero-config first run** | Everything installed; no library, no prioritising, no account; opens at John 1 or the last place; the first-steps strip shows only until dismissed (one-way flag `sozzini.hintsDone`, settings synced across windows) | S |
 | B03 | **Instant start, instant navigation** | Budgets (D5): cold start ≤ 1.5 s to a readable chapter, chapter switch ≤ 50 ms, word study ≤ 300 ms | M |
 | B04 | **Single-click word study** | Click a word → study in the linked panel; no context menu, no ring icon | S |
 | B05 | **Session restores itself** | Close the app, reopen — same panels, same passages; named layouts optional | S |

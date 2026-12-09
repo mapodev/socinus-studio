@@ -77,4 +77,23 @@ describe('first-run defaults', () => {
     expect(useSettings.getState()).toMatchObject({ paragraphs: true, hintsDismissed: true });
     expect(JSON.parse(localStorage.getItem('sozzini.settings')!).state).toMatchObject({ paragraphs: true, hintsDismissed: true });
   });
+
+  it('keeps the first-steps strip dismissed against stale settings and syncs windows', async () => {
+    const { useSettings, handleSettingsStorage, HINTS_DONE_KEY } = await import('./store');
+    useSettings.getState().setHintsDismissed(true);
+    expect(localStorage.getItem(HINTS_DONE_KEY)).toBe('1');
+    // Another window with stale state writes `hintsDismissed: false` into the settings.
+    localStorage.setItem('sozzini.settings', JSON.stringify({ state: { paragraphs: true, hintsDismissed: false }, version: 0 }));
+    handleSettingsStorage('sozzini.settings');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useSettings.getState()).toMatchObject({ paragraphs: true, hintsDismissed: true });
+    // A stale in-memory window changing another setting does not bring it back.
+    useSettings.setState({ hintsDismissed: false });
+    useSettings.getState().setReaderOption('headings', false);
+    expect(JSON.parse(localStorage.getItem('sozzini.settings')!).state.hintsDismissed).toBe(true);
+    // Only the explicit action shows it again.
+    useSettings.getState().setHintsDismissed(false);
+    expect(localStorage.getItem(HINTS_DONE_KEY)).toBeNull();
+    expect(useSettings.getState().hintsDismissed).toBe(false);
+  });
 });

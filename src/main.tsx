@@ -5,7 +5,7 @@ import './theme/fonts.css';
 import './styles.css';
 import { App } from './app/App';
 import './panels/search/paletteSource';
-import { useSettings } from './app/store';
+import { handleSettingsStorage, useSettings } from './app/store';
 import { applyTheme, resolveScheme } from './theme/theme';
 import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';
@@ -19,6 +19,7 @@ const saved = useSettings.getState();
 applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches, saved.evening));
 if (saved.zoom !== 1) applyZoom(saved.zoom);
 setEditionOrder(saved.editionOrder);
+window.addEventListener('storage', (e) => handleSettingsStorage(e.key));
 // Screenshot mode (`npm run shots`): only when Rust hands over a script, development builds only.
 if (import.meta.env.DEV) void import('./app/shots/runner').then((m) => m.startShots());
 if (import.meta.env.DEV && window.location.search) {
