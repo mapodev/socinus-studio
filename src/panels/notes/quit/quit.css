@@ -1,0 +1,14 @@
+/* The window shown while the backup on quit runs (`backup-quit.html`). */
+body.backup-quit {
+  --font-text: 'Inter Text', system-ui, sans-serif;
+  margin: 0;
+  padding: 18px 22px;
+  font-family: var(--font-text);
+  background: var(--c-background);
+  color: var(--c-text);
+  user-select: none;
+  cursor: default;
+}
+.backup-quit h1 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.backup-quit progress { width: 100%; accent-color: var(--c-accent); }
+.backup-quit p { margin: 10px 0 0; font-size: 12px; color: var(--c-text-secondary); }

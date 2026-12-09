@@ -41,6 +41,7 @@ dependencies = [
  "ctr",
  "ghash",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -5301,6 +5302,7 @@ dependencies = [
  "hex",
  "hmac",
  "kurbo",
+ "libc",
  "log",
  "objc2",
  "objc2-app-kit",
@@ -5332,6 +5334,7 @@ dependencies = [
  "typst-pdf",
  "typst-svg",
  "unicode-normalization",
+ "zeroize",
  "zip",
 ]
 

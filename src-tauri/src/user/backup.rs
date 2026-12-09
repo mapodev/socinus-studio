@@ -194,7 +194,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
     })
 }
 
-fn derive_key(password: &str, salt: &[u8], p: KdfParams) -> Result<[u8; 32]> {
+pub(super) fn derive_key(password: &str, salt: &[u8], p: KdfParams) -> Result<[u8; 32]> {
     // Bounds against deliberately expensive files.
     if p.m < 8 || p.m > 1024 * 1024 || p.t == 0 || p.t > 10 || p.p == 0 || p.p > 8 {
         return Err(UserError::Format("invalid key derivation parameters".into()));

@@ -800,6 +800,25 @@ pub fn delete_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     true
 }
 
+// ---- full backup (FEATURES F19) ---------------------------------------------------------------
+
+/// All sessions (open and archived), for a full backup.
+pub fn sessions_snapshot<R: Runtime>(app: &AppHandle<R>) -> SessionStore {
+    app.state::<Windows>().store.lock().clone()
+}
+
+/// Adds the sessions of a full backup as archived sessions (ids already present are kept).
+/// Returns how many were added.
+pub fn import_sessions<R: Runtime>(app: &AppHandle<R>, incoming: SessionStore) -> usize {
+    let state = app.state::<Windows>();
+    let n = crate::user::fullbackup::merge_sessions(&mut state.store.lock(), incoming, crate::user::now_ms());
+    if n > 0 {
+        state.flush();
+        let _ = app.emit(SESSIONS_EVENT, ());
+    }
+    n
+}
+
 /// A stored session (open or archived).
 pub fn session_record<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<sessions::SessionRecord> {
     app.state::<Windows>().store.lock().get(id).cloned()

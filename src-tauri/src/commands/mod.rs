@@ -31,6 +31,7 @@ pub mod textcrit;
 pub mod audit;
 pub mod plans;
 pub mod undo;
+pub mod fullbackup;
 pub mod undo_custom;
 pub mod lookup;
 pub mod prayer;
@@ -144,6 +145,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // F2: highlights overview and colour names
         highlights::highlights_list, highlights::highlights_counts, highlights::highlight_labels,
         highlights::highlight_label_set, highlights::highlights_recolor, highlights::highlights_delete,
+        // Full backup / move to a new computer (F19).
+        fullbackup::backup_plan, fullbackup::backup_targets, fullbackup::backup_export_full, fullbackup::backup_cancel,
+        fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
+        fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
+        fullbackup::backup_auto_run_now,
         study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         // Multilingual passage lookup (F11)
@@ -290,9 +296,10 @@ mod tests {
         for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg"] {
             assert!(!command_allowed("quick", c), "{c}");
         }
-        // The presentation window and unknown windows: no app commands at all.
-        for label in ["present", "popup", "main2", "win-x", ""] {
-            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected"] {
+        // The presentation window, the progress window of the backup on quit and unknown windows:
+        // no app commands at all.
+        for label in ["present", crate::commands::fullbackup::QUIT_WINDOW, "backup-quit", "popup", "main2", "win-x", ""] {
+            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected", "backup_restore", "backup_export_full", "backup_auto_set"] {
                 assert!(!command_allowed(label, c), "{label} {c}");
             }
         }

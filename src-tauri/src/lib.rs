@@ -141,8 +141,9 @@ pub fn run() {
     shots::prepare(&mut app);
     app.run(|app, event| match event {
         // macOS: closing the last window keeps the app running, like a browser.
+        // The automatic backup "on quit" (F19) holds the exit for a bounded time, then quits.
         tauri::RunEvent::ExitRequested { code, api, .. } => {
-            if !windows::on_exit_requested(app, code) {
+            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) {
                 api.prevent_exit();
             }
         }
