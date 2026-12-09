@@ -138,6 +138,6 @@ button.bm-ref:hover { text-decoration: underline; }
   font-size: 12px; font-weight: 600; color: var(--c-text-secondary); border-bottom: 1px solid var(--c-separator);
 }
 .bm-visit { align-items: center; padding-top: 6px; padding-bottom: 6px; }
-.bm-time { width: 3.5em; flex: none; font-size: 12px; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.bm-time { width: 5em; flex: none; white-space: nowrap; font-size: 12px; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
 .bm-hover { opacity: 0; }
 .bm-visit:hover .bm-hover, .bm-visit:focus-within .bm-hover { opacity: 1; }

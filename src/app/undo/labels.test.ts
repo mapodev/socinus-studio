@@ -24,7 +24,7 @@ const STATE: UndoState = { canUndo: true, canRedo: true, undo: entry('undo.highl
 describe('undo labels', () => {
   it('names the action in all three languages', () => {
     const del = entry('undo.highlight.delete');
-    expect(menuLabel('undo', del, 'en')).toBe('Undo Delete Highlight');
+    expect(menuLabel('undo', del, 'en')).toBe('Undo Delete highlight');
     expect(menuLabel('undo', del, 'de')).toBe('Rückgängig: Markierung löschen');
     expect(menuLabel('undo', del, 'pl')).toBe('Cofnij: usuń zakreślenie');
     const edit = entry('undo.doc.edit', { title: 'Romans notes' });
@@ -37,11 +37,11 @@ describe('undo labels', () => {
     expect(entryLabel(entry('undo.doc.delete', { title: 'x'.repeat(80) }), 'en')).toMatch(/^Delete “x{39}…”$/);
     expect(entryLabel(entry('undo.feature.unknown-verb'), 'de')).toBe('Aktion');
     const anchored = entry('undo.bookmark.add', { anchor: { type: 'bible', canonFrom: 45008028, canonTo: 45008028 } });
-    expect(entryLabel(anchored, 'en')).toBe('Add Bookmark');
+    expect(entryLabel(anchored, 'en')).toBe('Add bookmark');
   });
 
   it('overrides the Edit menu, except while a text field has focus', () => {
-    expect(undoMenuLabels(STATE, 'en', false)).toEqual({ undo: 'Undo Delete Highlight', redo: 'Redo Edit “Romans notes”' });
+    expect(undoMenuLabels(STATE, 'en', false)).toEqual({ undo: 'Undo Delete highlight', redo: 'Redo Edit “Romans notes”' });
     expect(undoMenuLabels(STATE, 'en', true)).toEqual({});
     expect(undoMenuLabels(null, 'en', false)).toEqual({});
   });
@@ -75,10 +75,10 @@ describe('Edit menu state', () => {
   });
 
   it('shows the override in the in-app menu bar', () => {
-    const menus = resolveMenus('other', 'en', env({ canUndo: true }, { undo: 'Undo Delete Highlight' }));
+    const menus = resolveMenus('other', 'en', env({ canUndo: true }, { undo: 'Undo Delete highlight' }));
     const edit = menus.find((m) => m.id === 'edit')!;
     const undo = edit.items.find((n) => n.kind === 'item' && n.id === 'undo');
-    expect(undo).toMatchObject({ label: 'Undo Delete Highlight', enabled: true, action: 'edit-undo', keys: 'mod+z' });
+    expect(undo).toMatchObject({ label: 'Undo Delete highlight', enabled: true, action: 'edit-undo', keys: 'mod+z' });
     const redo = edit.items.find((n) => n.kind === 'item' && n.id === 'redo');
     expect(redo).toMatchObject({ label: 'Redo', enabled: false, keys: 'mod+y' });
   });

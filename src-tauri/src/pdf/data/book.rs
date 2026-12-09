@@ -527,6 +527,41 @@ fn md_verses(out: &mut String, verses: &Value, numbers: bool) {
     let _ = writeln!(out, "{}\n", parts.join(" "));
 }
 
+/// Like [`markdown`], but side-by-side passages are written one edition after the other. A
+/// Markdown table would reach the personal-books import as raw `| |` text there.
+pub fn markdown_sequential(doc: &Value) -> String {
+    let mut doc = doc.clone();
+    if let Some(blocks) = doc["body"]["blocks"].as_array_mut() {
+        for blk in blocks.iter_mut().filter(|b| b["kind"].as_str() == Some("bible")) {
+            for g in blk["groups"].as_array_mut().into_iter().flatten() {
+                if g.get("texts").is_some() {
+                    continue;
+                }
+                let versions = g["versions"].as_array().cloned().unwrap_or_default();
+                let rows = g["rows"].as_array().cloned().unwrap_or_default();
+                let texts: Vec<Value> = versions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let verses = if v["set"] == json!(false) {
+                            Value::Null
+                        } else {
+                            let list: Vec<Value> = rows
+                                .iter()
+                                .filter_map(|r| r["cells"][i].as_str().map(|text| json!({ "label": r["label"], "text": text })))
+                                .collect();
+                            Value::Array(list)
+                        };
+                        json!({ "code": v["code"], "notSet": v["notSet"], "verses": verses })
+                    })
+                    .collect();
+                *g = json!({ "label": g["label"], "texts": texts });
+            }
+        }
+    }
+    markdown(&doc)
+}
+
 /// The typeset data document of a book as Markdown (same texts as the PDF, same guard grant).
 pub fn markdown(doc: &Value) -> String {
     let l = &doc["labels"];
@@ -668,6 +703,22 @@ mod tests {
         assert_eq!(kinds, ["p", "bullet", "bullet", "ordered", "p"]);
         assert_eq!(p[0]["lines"].as_array().unwrap().len(), 2);
         assert_eq!(p[3]["n"], json!("2."));
+    }
+
+    #[test]
+    fn library_markdown_has_no_tables() {
+        let doc = json!({
+            "title": "B", "labels": { "bookProtectedRef": "Nur Verweis" }, "sources": {},
+            "body": { "blocks": [{ "kind": "bible", "layout": "parallel", "numbers": true, "groups": [
+                { "label": "Psalm 23", "versions": [{ "code": "KJV", "set": true }, { "code": "RNT1630", "set": false, "notSet": "bookProtectedRef" }],
+                  "rows": [{ "label": "23,1", "cells": ["The LORD is my shepherd", null] }, { "label": "23,2", "cells": ["He maketh me", null] }] }] }] }
+        });
+        let table = markdown(&doc);
+        assert!(table.contains("|---|"), "{table}");
+        let md = markdown_sequential(&doc);
+        assert!(!md.contains('|'), "{md}");
+        assert!(md.contains("**Psalm 23** (KJV)") && md.contains("**23,1** The LORD is my shepherd **23,2** He maketh me"), "{md}");
+        assert!(md.contains("**Psalm 23** (RNT1630)") && md.contains("*Nur Verweis*"), "{md}");
     }
 
     #[test]

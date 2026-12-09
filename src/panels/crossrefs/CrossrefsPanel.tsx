@@ -105,7 +105,7 @@ export function CrossrefsPanel(props: PanelProps) {
               <div className="xr-anchor">{t('xref.source', { source: g.source })}</div>
             ) : (
               <div className="xr-anchor" lang={g.en ? 'en' : undefined} title={g.local !== g.anchor ? g.anchor : undefined}>
-                „{g.local}“
+                “{g.local}”
                 {g.en && <span className="xr-ver">EN</span>}
               </div>
             )}

@@ -27,8 +27,8 @@ describe('scopes and areas', () => {
 describe('labels', () => {
   it('fills args and formats anchors; unknown keys read as a generic change', () => {
     expect(entryLabel({ labelKey: 'undo.panel.close', labelArgs: { title: 'Bibel' } }, 'de')).toBe('Panel „Bibel“ schließen');
-    expect(entryLabel({ labelKey: 'undo.module.delete', labelArgs: { title: 'KJV+' } }, 'en')).toBe('Delete Module “KJV+”');
-    expect(entryLabel({ labelKey: 'undo.panel.close', labelArgs: { title: 'Rom', anchor: { type: 'bible', canonFrom: 45008028, canonTo: 45008028 } } }, 'pl')).toBe('zamknij panel „Rom”');
+    expect(entryLabel({ labelKey: 'undo.module.delete', labelArgs: { title: 'KJV+' } }, 'en')).toBe('Delete module “KJV+”');
+    expect(entryLabel({ labelKey: 'undo.panel.close', labelArgs: { title: 'Rom', anchor: { type: 'bible', canonFrom: 45008028, canonTo: 45008028 } } }, 'pl')).toBe('Zamknij panel „Rom”');
     expect(entryLabel({ labelKey: 'undo.nobody.knows', labelArgs: {} }, 'en')).toBe('Change');
   });
 

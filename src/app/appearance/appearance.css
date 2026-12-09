@@ -24,9 +24,13 @@
 /* Generous margins around the page. */
 .app.focus-mode .rd-scroll, .app.focus-mode .work-scroll { padding: 2.5em clamp(12px, 6vw, 120px) 0; }
 
-/* The edge strip: thin everywhere; on macOS in a window as tall as the traffic lights (drags the window). */
+/* The edge strip: thin everywhere (drags the window); on macOS in a window it overlays the top edge. */
 .fm-zone { position: relative; flex: none; height: 6px; background: var(--c-background); z-index: 60; }
-.fm-zone.mac { height: 40px; }
+/* macOS in a window: no empty band. The strip only overlays the top edge (hover, drag) and the first panel row
+   makes room for the traffic lights beside it, like the top bar does. */
+.app.focus-mode { position: relative; }
+.fm-zone.mac { position: absolute; top: 0; left: 0; right: 0; height: 12px; background: transparent; }
+.app.focus-mode:has(> .fm-zone.mac) .panel-header { padding: 18px 10px 6px 96px; }
 .fm-bar {
   position: absolute; top: 0; left: 50%; display: flex; align-items: center; gap: 6px;
   padding: 6px 8px; border-radius: 0 0 10px 10px; background: var(--c-sheet);

@@ -345,7 +345,8 @@ pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store
     let file = dir.join(format!("{}.md", file_stem(&p.settings.title)));
     blocking(move || {
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(&file, book_markdown(&content, &data, &options)?)?;
+        let doc = pdf::data::build(&content, Template::Book, &data, &options, Mode::Export)?;
+        std::fs::write(&file, book::markdown_sequential(&doc))?;
         // The UI hands this file to `books_create`, which reads approved paths only.
         crate::commands::personal::approve_paths(std::slice::from_ref(&file));
         Ok(file.to_string_lossy().into_owned())

@@ -70,8 +70,9 @@ export function useVersesIn(target: string | null, canonIds: readonly number[]):
 export function HitsInSelect({ version, versions }: { version: string; versions: readonly VersionInfo[] }) {
   const t = useT();
   const target = useHitsTarget(version, versions);
+  const shown = `${t('lookup.hitsIn')}: ${target ? versionOption(target, t('modules.badge')) : t('lookup.hitsInNone')}`;
   return (
-    <select aria-label={t('lookup.hitsIn')} title={t('lookup.hitsIn')} value={target?.code ?? ''} onChange={(e) => rememberTarget(e.target.value)}>
+    <select aria-label={t('lookup.hitsIn')} title={shown} value={target?.code ?? ''} onChange={(e) => rememberTarget(e.target.value)}>
       <option value="">{`${t('lookup.hitsIn')}: ${t('lookup.hitsInNone')}`}</option>
       <VersionOptions versions={versions.filter((v) => v.code !== version)} label={(v) => `${t('lookup.hitsIn')}: ${versionOption(v, t('modules.badge'))}`} />
     </select>

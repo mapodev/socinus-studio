@@ -90,7 +90,7 @@ addTexts({
     'vf.cat.theos-bound': 'God with a genitive or suffix – definite without the article',
     'vf.unavailable': '“{preset}” is not available for this text.',
     'vf.choose': 'Choose another filter',
-    'undo.vfilter.set': 'Visual Filter',
+    'undo.vfilter.set': 'Visual filter',
   },
   pl: {
     'vf.menu': 'Filtry wizualne',

@@ -37,6 +37,7 @@
 .search-filters select, .search-chapters input {
   background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; max-width: 220px;
 }
+.search-filters select { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .search-chapters { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--c-text-secondary); }
 .search-chapters input { width: 52px; }
 .search-link { border: none; background: transparent; color: var(--c-accent); cursor: pointer; font: inherit; font-size: 12px; }

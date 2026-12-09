@@ -42,6 +42,8 @@ Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort s
 | Startseite: ein Feld für Stelle, Wort, Werk oder Befehl | Wortstudium (dunkles Thema) |
 | ![Streitstellen-Dossier](docs/screenshots/dossier-light.png) | ![Sozinianisches Werk mit Fußnoten](docs/screenshots/work-reader-light.png) |
 | Streitstellen-Dossier | Sozinianisches Werk mit Fußnoten |
+| ![Lesezeichen mit Kategorien](docs/screenshots/bookmarks-light.png) | ![Buchbauer](docs/screenshots/book-builder-light.png) |
+| Lesezeichen mit Kategorien | Buchbauer: eigenes Buch aus Bibelstellen, Zitaten und Text |
 
 Bis auf die Startseite zeigen die Bilder die englische Oberfläche. Weitere Bilder: [README.md](README.md#screenshots).
 

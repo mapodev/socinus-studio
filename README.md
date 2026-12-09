@@ -49,6 +49,8 @@ The goal is a study tool that is simpler to use than Logos Bible Software and st
 | Bible study builder | Presenter view (dark) | Reader's edition (PDF) |
 | ![Work reader](docs/screenshots/work-reader-light.png) | ![Cream evening theme](docs/screenshots/reader-parallel-cream.png) | ![Quick lookup](docs/screenshots/quick-lookup.png) |
 | Socinian work with footnotes | Cream evening theme | Quick lookup from any app |
+| ![Bookmarks with categories](docs/screenshots/bookmarks-light.png) | ![Highlights overview](docs/screenshots/highlights-dark.png) | ![Book builder](docs/screenshots/book-builder-light.png) |
+| Bookmarks with categories | Highlights overview (dark) | Book builder |
 
 More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/README.md).
 

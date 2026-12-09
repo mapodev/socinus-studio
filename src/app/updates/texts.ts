@@ -52,7 +52,7 @@ addTexts({
       'At most once a day the app asks GitHub (github.com/mapodev/socinus-studio) for a new version. Only this request is sent, no data about you. Nothing is installed without your consent.',
     'updates.checkNow': 'Check Now',
     'updates.lastCheck': 'Last checked: {date}',
-    'undo.updates.autoCheck': 'Automatic Update Check',
+    'undo.updates.autoCheck': 'Automatic update check',
   },
   pl: {
     'updates.title': 'Dostępna nowa wersja',

@@ -100,9 +100,9 @@ addTexts({
     'plans.builder.err.short': 'More days than verses – choose fewer days.',
     'plans.builder.err.keep': 'No day would be left after the days already read.',
     'plans.builder.err.big': 'Too large – at most twice the whole Bible.',
-    'undo.plans.create': 'Create Reading Plan “{name}”',
-    'undo.plans.edit': 'Edit Reading Plan “{name}”',
-    'undo.plans.delete': 'Delete Reading Plan “{name}”',
+    'undo.plans.create': 'Create reading plan “{name}”',
+    'undo.plans.edit': 'Edit reading plan “{name}”',
+    'undo.plans.delete': 'Delete reading plan “{name}”',
   },
   pl: {
     'plans.builder.create': 'Utwórz plan…',

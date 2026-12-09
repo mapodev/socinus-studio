@@ -260,7 +260,7 @@ export function VariantVerses({
                 <span className={script} lang={script === 'hebrew' ? 'he' : 'grc'}>
                   {o.lemma ?? o.number}
                 </span>
-                {o.gloss?.text && <span className="ws-var-gloss"> „{o.gloss.text}“</span>} ({fmt(o.n)})
+                {o.gloss?.text && <span className="ws-var-gloss"> “{o.gloss.text}”</span>} ({fmt(o.n)})
               </li>
             ))}
             {reverse.more > 0 && <li>{t(plural('wordstudy.variants.reverse.more', reverse.more, uiLang), { n: fmt(reverse.more) })}</li>}
