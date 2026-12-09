@@ -169,7 +169,8 @@ fn short_of(stem: &str, title: &str) -> String {
 /// ISO 639-1 code where the source gives a known name or a 3-letter code; else lower-cased input.
 pub fn norm_lang(lang: &str) -> String {
     let l = lang.trim().to_ascii_lowercase();
-    let l = l.split(['-', '_']).next().unwrap_or("").to_string();
+    // Also cut at whitespace: some MyBible files repeat the code on a second line ("pl\npl").
+    let l = l.split(|c: char| c == '-' || c == '_' || c.is_whitespace()).next().unwrap_or("").to_string();
     let map = [
         ("deu", "de"), ("ger", "de"), ("german", "de"), ("deutsch", "de"), ("eng", "en"), ("english", "en"), ("pol", "pl"), ("polish", "pl"),
         ("polski", "pl"), ("grc", "grc"), ("gre", "el"), ("ell", "el"), ("heb", "he"), ("hbo", "he"), ("lat", "la"), ("latin", "la"), ("fra", "fr"),

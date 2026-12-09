@@ -18,6 +18,7 @@ Planned for 0.3.1.
 
 ### Fixed
 
+- **Dictionary modules can be imported** (MyBible `*.dictionary.SQLite3` and the same file zipped as mybible.zone ships it, MyBible word-forms dictionaries, MySword `*.dct.mybible` also as `.gz`) and are searchable in the Dictionaries panel; Strong lexicons appear in the word study (#14).
 - **Word documents become real books** (My Books and the module manager alike):
   - A footnote mark right after a Bible reference ("Kol 2,16¹") no longer hides the reference or merges into it. It is no longer glued to the word before it in search and in "Cited in your books".
   - A footnote mark in a heading no longer ends up in the table of contents ("Einleitung1").

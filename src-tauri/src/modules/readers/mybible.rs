@@ -1,7 +1,8 @@
 //! MyBible modules (SQLite): Bibles (`verses`), commentaries (`commentaries`), dictionaries and
-//! lexicons (`dictionary`), cross references (`cross_references`) and devotionals (`devotions`),
-//! each with an `info` table. Spec rev. 2025-06-15 plus the deviations real modules show (NULL
-//! texts, missing columns, old book numbers, unbalanced tags).
+//! lexicons (`dictionary`, or only word forms in `words`), cross references (`cross_references`)
+//! and devotionals (`devotions`), each with an `info` table. Spec rev. 2025-06-15 plus the
+//! deviations real modules show (NULL texts, missing columns, NUMERIC columns, old book numbers,
+//! unbalanced tags).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::{bible_link, count_rows};
 use crate::modules::canon;
 use crate::modules::markup::{self, plain_of};
-use crate::modules::rich::{html_to_rich, Link};
+use crate::modules::rich::{html_to_rich, text_to_rich, Link};
 use crate::modules::sniff::{columns, open_foreign, table_name};
 use crate::modules::writer::{CommentaryEntry, DevotionEntry, DictEntry, Meta, Sink, XrefEntry};
 use crate::modules::{ModuleError, ModuleKind, Result};
@@ -186,12 +187,22 @@ fn read_commentary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
 }
 
 fn read_dictionary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
+    if table_name(c, "dictionary").is_none() && table_name(c, "words").is_some() {
+        return read_word_forms(c, sink);
+    }
     let t = need(c, "dictionary", &["topic", "definition"])?;
     let cols = columns(c, &t);
-    let lemma = if cols.iter().any(|x| x == "lexeme") { "lexeme" } else { "NULL" };
-    let translit = if cols.iter().any(|x| x == "transliteration") { "transliteration" } else { "NULL" };
+    let lemma = if cols.iter().any(|x| x == "lexeme") { "CAST(lexeme AS TEXT)".to_string() } else { "NULL".to_string() };
+    // Localised lexicons name it `transliterationPL` and the like.
+    let translit = ["transliteration".to_string()]
+        .into_iter()
+        .chain(cols.iter().filter(|x| x.starts_with("transliteration")).cloned())
+        .find(|x| cols.contains(x))
+        .map(|x| format!("CAST(\"{}\" AS TEXT)", x.replace('"', "")))
+        .unwrap_or_else(|| "NULL".to_string());
     let total = count_rows(c, &t);
-    let mut stmt = c.prepare(&format!("SELECT topic, definition, {lemma}, {translit} FROM \"{t}\""))?;
+    // CAST: columns declared NUMERIC return digit-only texts as numbers.
+    let mut stmt = c.prepare(&format!("SELECT CAST(topic AS TEXT), CAST(definition AS TEXT), {lemma}, {translit} FROM \"{t}\""))?;
     let mut rows = stmt.query([])?;
     let mut done = 0u64;
     while let Some(r) = rows.next()? {
@@ -213,6 +224,48 @@ fn read_dictionary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+/// Most forms kept per word (real files list up to ~40).
+const MAX_FORMS: usize = 200;
+
+/// MyBible word-forms dictionary (`info.is_word_forms`): no articles, only `words(standard_form,
+/// variation)` — one row per form, or (as published) the forms of a word joined with `|`. Every
+/// base word becomes an entry listing its forms, so the search finds it from any form.
+fn read_word_forms(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
+    let t = need(c, "words", &["standard_form", "variation"])?;
+    let total = count_rows(c, &t);
+    let mut stmt = c.prepare(&format!("SELECT CAST(standard_form AS TEXT), CAST(variation AS TEXT) FROM \"{t}\" ORDER BY standard_form"))?;
+    let mut rows = stmt.query([])?;
+    let mut current: Option<(String, Vec<String>)> = None;
+    let flush = |entry: Option<(String, Vec<String>)>, sink: &mut dyn Sink| -> Result<()> {
+        let Some((topic, forms)) = entry else { return Ok(()) };
+        sink.dict(DictEntry { topic, lemma: None, translit: None, body: text_to_rich(&forms.join(", ")) })
+    };
+    let mut done = 0u64;
+    while let Some(r) = rows.next()? {
+        done += 1;
+        if done % 2000 == 0 {
+            sink.progress(done, total);
+        }
+        let base = plain_of(&r.get::<_, Option<String>>(0).ok().flatten().unwrap_or_default());
+        let variation = r.get::<_, Option<String>>(1).ok().flatten().unwrap_or_default();
+        if base.is_empty() {
+            sink.skip(1);
+            continue;
+        }
+        if current.as_ref().is_none_or(|(b, _)| *b != base) {
+            flush(current.take(), sink)?;
+            current = Some((base, Vec::new()));
+        }
+        let Some((_, forms)) = current.as_mut() else { continue };
+        for form in variation.split('|').map(plain_of).filter(|f| !f.is_empty()) {
+            if forms.len() < MAX_FORMS && !forms.contains(&form) {
+                forms.push(form);
+            }
+        }
+    }
+    flush(current, sink)
 }
 
 fn read_crossrefs(c: &Connection, sink: &mut dyn Sink) -> Result<()> {

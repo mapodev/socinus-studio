@@ -226,15 +226,19 @@ pub fn read_module(path: &Path, kind: ModuleKind, sink: &mut dyn Sink) -> Result
         return Err(ModuleError::new("corrupt", "theWord tables without the expected columns"));
     }
     let total = count_rows(&c, &topics);
-    let mut text_of = c.prepare(&format!("SELECT data FROM \"{content}\" WHERE topic_id = ?1"))?;
+    // `data2` holds the zlib-compressed text when `data` is empty.
+    let data2 = if ccols.contains(&"data2".to_string()) { "data2" } else { "NULL" };
+    let mut text_of = c.prepare(&format!("SELECT data, {data2} FROM \"{content}\" WHERE topic_id = ?1"))?;
     let mut fetch = |id: i64| -> Vec<Block> {
         let data: Option<Vec<u8>> = text_of
             .query_row([id], |r| {
-                let v = r.get_ref(0)?;
-                Ok(match v {
-                    rusqlite::types::ValueRef::Text(t) | rusqlite::types::ValueRef::Blob(t) => Some(t.to_vec()),
-                    _ => None,
-                })
+                let bytes = |i: usize| -> rusqlite::Result<Option<Vec<u8>>> {
+                    Ok(match r.get_ref(i)? {
+                        rusqlite::types::ValueRef::Text(t) | rusqlite::types::ValueRef::Blob(t) if !t.is_empty() => Some(t.to_vec()),
+                        _ => None,
+                    })
+                };
+                Ok(bytes(0)?.or(bytes(1)?))
             })
             .ok()
             .flatten();
