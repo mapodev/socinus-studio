@@ -33,6 +33,7 @@ pub mod plans;
 pub mod undo;
 pub mod undo_custom;
 pub mod lookup;
+pub mod prayer;
 pub mod updates;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
@@ -227,6 +228,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
+        // Prayer list (V030 F6; private, not exposed through MCP)
+        prayer::prayer_lists, prayer::prayer_list_create, prayer::prayer_list_rename, prayer::prayer_list_delete,
+        prayer::prayer_lists_reorder, prayer::prayer_items, prayer::prayer_item_create, prayer::prayer_item_update,
+        prayer::prayer_item_status, prayer::prayer_item_delete, prayer::prayer_items_reorder, prayer::prayer_today, prayer::prayer_log,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,

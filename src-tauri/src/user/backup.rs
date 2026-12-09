@@ -65,6 +65,9 @@ pub struct BackupData {
     /// JSON values so one plan this version cannot read is skipped instead of failing the import.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_plans: Option<Vec<serde_json::Value>>,
+    /// Prayer lists with items, verses and log; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prayer: Option<Vec<super::prayer::BackupList>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -83,6 +86,8 @@ pub struct Counts {
     pub custom_plans: usize,
     /// Custom plans of the backup that were not imported (unreadable or invalid spec).
     pub custom_plans_skipped: usize,
+    /// Prayer items.
+    pub prayer: usize,
 }
 
 impl BackupData {
@@ -99,6 +104,7 @@ impl BackupData {
             drill: self.drill.as_ref().map_or(0, Vec::len),
             custom_plans: self.custom_plans.as_ref().map_or(0, Vec::len),
             custom_plans_skipped: 0,
+            prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
         }
     }
 }
@@ -147,6 +153,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
+        prayer: Some(super::prayer::export(c)?),
     })
 }
 
@@ -259,6 +266,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             // Before the plans are merged: the trigger also deletes the progress of each plan.
             tx.execute_batch("DELETE FROM custom_plan;")?;
         }
+        if data.prayer.is_some() {
+            tx.execute_batch("DELETE FROM prayer_list; DELETE FROM prayer_item; DELETE FROM prayer_ref; DELETE FROM prayer_log;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -347,6 +357,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if super::drill::merge(&tx, card)? {
             n.drill += 1;
         }
+    }
+    for list in data.prayer.iter().flatten() {
+        n.prayer += super::prayer::merge(&tx, list)?;
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);

@@ -322,6 +322,7 @@ export const MENUS: readonly TopMenu[] = [
       sub('dossiers', ['Streitfragen (Dossiers)', 'Dispute Dossiers', 'Spory (dossier)'], [dyn('dossier-list', 'dossiers', NONE)]),
       item('topic-paths', ['Themenpfade', 'Topic Paths', 'Ścieżki tematyczne'], { action: 'panel-topics', requires: ['topics'] }),
       item('persons', ['Personen & Geschichte', 'Persons & History', 'Osoby i historia'], { action: 'panel-persons', requires: ['persons'] }),
+      item('prayer-list', ['Gebetsliste', 'Prayer List', 'Lista modlitewna'], { action: 'panel-prayer', requires: ['prayer'] }),
     ],
   },
   {

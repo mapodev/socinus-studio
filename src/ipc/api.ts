@@ -1024,7 +1024,7 @@ export interface PlanProgress {
 export type ImportMode = 'merge' | 'replace';
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {
@@ -1231,6 +1231,7 @@ export function parseGuardError(error: unknown): GuardError | null {
 export { readerApi } from './reader';
 export { contextApi } from './context';
 export { dossierApi } from './dossier';
+export { prayerApi } from './prayer';
 export { entityApi } from './entity';
 export { semanticApi } from './semantic';
 export { markStartup } from './perf';

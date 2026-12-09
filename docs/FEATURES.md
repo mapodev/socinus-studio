@@ -127,7 +127,7 @@ Our data, for reference: Bible texts LUT1912, KJV, BSB, ELB1905, PLBG, RNT1630 (
 | L64 | Sermon Builder | Build a message (mentioned, not shown) | A L488–490, L530–531 | — | in plan (§5.10) | — |
 | L65 | Documents list | All saved studies/documents | A L535–541 (end) | Naming pitfall (see L63) | in plan (§5.7 note documents) | Auto-title from passage + type + date; recent documents on home |
 | L66 | Print / share | Print with or without leader notes; share digitally | A L516–521 | — | in plan (§5.8 PDF) | System share sheet for the PDF |
-| L67 | Prayer-life tool | Tool to map out a prayer life (found through help search) | A L120–123 (beg.) | — | new — consider (low priority) | Prayer list as a note type |
+| L67 | Prayer-life tool | Tool to map out a prayer life (found through help search) | A L120–123 (beg.) | — | **shipped in 0.3.0** (V030 F6) | Panel "Prayer List": lists, requests with linked verses, schedule (daily / weekdays / day of month), open/answered/archived with answer note, "Pray Today" with a per-day log, Markdown export, verse menu "Add to Prayer List…"; undoable; in `.szbackup`; never exposed through MCP (`user/prayer.rs`) |
 | L68 | Tools menu | Long list of tools | A L532–534 | A: "there's a lot of tools"; B Q&A: "what tools would be best … there's a lot of tools" | n/a — replaced | Every tool reachable from the one box; tasks (L05) instead of a tool list |
 
 ### 1.7 Notes and highlights
@@ -313,7 +313,7 @@ Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio
 - Home "Today" card: verse of the day + daily Socinian excerpt (L03, B19)
 - Bible study builder (L63) with catechism and template questions, leader/participant print (L66)
 - Sermon editor → slides + handout (L64, B32)
-- Start tasks + guided workflows (L05, Logos "Workflows" equivalent); prayer list (L67, optional)
+- Start tasks + guided workflows (L05, Logos "Workflows" equivalent); prayer list (L67; shipped early in 0.3.0)
 - Backup/restore (optional password), Markdown/PDF export (B35)
 - **Exit criteria:** a Bible study on James 1:19–27 can be created, printed in two versions and reopened from the documents list in ≤ 5 minutes by a first-time tester without help; deleting a highlight takes one click and is undoable.
 

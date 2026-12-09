@@ -1506,6 +1506,16 @@
       "Osoby i historia"
      ],
      "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "prayer-list",
+     "label": [
+      "Gebetsliste",
+      "Prayer List",
+      "Lista modlitewna"
+     ],
+     "requires": true
     }
    ]
   },

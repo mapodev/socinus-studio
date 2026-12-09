@@ -44,6 +44,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   dossier: 'dispute dossiers streitstellen streitfragen miejsca sporne spory trinity trinität trójca apologetics apologetik',
   drill: 'objection trainer einwand trainer trening zarzutów drill practise üben ćwicz flashcards karteikarten apologetics',
   rebuttal: 'rebuttal builder antwort baukasten kreator odpowiedzi response proof texts belegstellen verse list stellenliste',
+  prayer: 'prayer list gebetsliste lista modlitewna gebet pray beten modlitwa intercession fürbitte anliegen requests pray today heute beten',
   history: 'verlauf history historia undo rückgängig cofnij redo wiederholen ponów',
   refaudit: 'reference auditor stellenprüfung bibelstellen prüfen manuskript manuscript kontrola odnośników scripture index register indeks proofread korrektur',
 };

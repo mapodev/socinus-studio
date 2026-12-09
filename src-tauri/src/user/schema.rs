@@ -183,6 +183,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     V1, V2, V3, V4, V5,
     super::undo::MIGRATION,         // V6 undo journal (U1)
     super::custom_plans::MIGRATION, // V7 custom reading plans (F7)
+    super::prayer::MIGRATION,       // V8 prayer list (F6)
 ];
 
 /// Current schema version.
