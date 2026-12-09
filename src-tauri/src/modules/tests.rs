@@ -761,6 +761,23 @@ fn zip_with_several_mybible_modules_stages_each() {
     assert!(std::fs::read_dir(&env.store.dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".part")));
 }
 
+#[test]
+fn an_installed_module_never_remembers_a_source_file() {
+    let env = env("nosource");
+    let md = env.file("Buch.md", b"# Kapitel\n\nText mit Joh 3,16.\n");
+    let r = env.stage(&md).unwrap();
+    // A file that claims a source (as a crafted module could) loses the claim on install.
+    let staged = env.store.dir.join(format!("staged-{}-{}.part", r.token, r.items[0].index));
+    let c = Connection::open(&staged).unwrap();
+    for (k, v) in [("source_path", "/etc/passwd"), ("source_mtime", "1"), ("source_size", "1"), ("source_seal", "00")] {
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![k, v]).unwrap();
+    }
+    drop(c);
+    let m = import::commit(&env.store, &env.pending, &r.token, r.items[0].index, None, None).unwrap();
+    let left: i64 = env.store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM meta WHERE key LIKE 'source_%'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(left, 0);
+}
+
 // ---------------------------------------------------------------------------------------------
 // PDF, Markdown, text
 

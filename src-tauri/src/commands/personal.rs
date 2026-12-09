@@ -6,17 +6,24 @@
 //!
 //! The books are the user's own texts: no guard applies; reading goes through the bounded module
 //! queries (`module_book_toc`, `module_book_section`, `module_search`).
+//!
+//! The UI cannot name an arbitrary file: `books_create` and `books_update` read a path only if Rust
+//! approved it in this run — chosen in the open dialog Rust shows ([`books_pick`]), dropped onto a
+//! workspace window (Rust sees the drop, `windows::on_window_event` → [`approve_paths`]) or written by
+//! the book builder for the library (`bookbuilder::book_library_file`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 
+use crate::commands::approved::Approved;
 use crate::commands::modules::PROGRESS_EVENT;
 use crate::commands::undo::UNDO_CHANGED_EVENT;
 use crate::content::{ContentError, Result};
 use crate::modules::import::{Progress, ProgressFn};
-use crate::modules::personal::{self, BookMeta, PersonalBook};
+use crate::modules::personal::{self, is_book_file, BookMeta, PersonalBook, BOOK_EXTENSIONS};
 use crate::modules::{self, ModuleInfo};
 use crate::user::undo::{self, Act, CustomOp};
 use crate::user::UserStore;
@@ -27,6 +34,37 @@ pub const BOOKS_CHANGED_EVENT: &str = "books-changed";
 
 fn me(e: modules::ModuleError) -> ContentError {
     e.into()
+}
+
+/// Approved files kept.
+const MAX_APPROVED: usize = 64;
+/// Files the user chose or dropped (or the book builder wrote) in this run.
+static APPROVED: Approved = Approved::new(MAX_APPROVED);
+
+/// Records files the user picked or dropped; only absolute paths of book documents are kept.
+pub fn approve_paths(paths: &[PathBuf]) {
+    APPROVED.approve(paths, is_book_file);
+}
+
+/// The path, if it was approved in this run.
+fn approved(path: &str) -> Result<PathBuf> {
+    APPROVED.get(path).ok_or_else(|| ContentError::Other("[module:pick] choose the document again (open it or drop it onto the window)".into()))
+}
+
+/// Open dialog for one document (shown by Rust, so the chosen path is known to be the user's
+/// choice). `name` labels the filter. Returns the path, `None` if cancelled.
+#[tauri::command]
+pub async fn books_pick(app: AppHandle, name: String) -> Result<Option<String>> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    let Some(file) = app.dialog().file().add_filter(name, &BOOK_EXTENSIONS).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|e| ContentError::Other(format!("[module:io] {e}")))?;
+    if !is_book_file(&path) {
+        return Err(ContentError::Other("[module:unknown-format] not a document".into()));
+    }
+    approve_paths(std::slice::from_ref(&path));
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// Progress of a book compile, with a `book-` token so the shelf shows only its own jobs (and
@@ -76,10 +114,11 @@ pub async fn books_meta(id: i64) -> Result<BookMeta> {
 /// Compiles `path` into a new book with the bibliographic data `meta`.
 #[tauri::command]
 pub async fn books_create(app: AppHandle, state: State<'_, AppState>, user: State<'_, UserStore>, path: String, meta: BookMeta) -> Result<ModuleInfo> {
+    let path = approved(&path)?;
     let store = modules::store()?;
     let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
     let progress = emitter(&app);
-    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create(&store, &PathBuf::from(path), &meta, &refs, progress).map_err(me))
+    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create(&store, &path, &meta, &refs, progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
     changed(&app, &user, "undo.books.create", &info.title, Some(op));
@@ -105,13 +144,14 @@ pub async fn books_from_clipboard(app: AppHandle, state: State<'_, AppState>, us
     Ok(info)
 }
 
-/// Recompiles a book from its remembered source file, or from `path` if given.
+/// Recompiles a book from its remembered source file, or from `path` if given (approved only).
 #[tauri::command]
 pub async fn books_update(app: AppHandle, state: State<'_, AppState>, user: State<'_, UserStore>, id: i64, path: Option<String>) -> Result<ModuleInfo> {
+    let path = path.as_deref().map(approved).transpose()?;
     let store = modules::store()?;
     let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
     let progress = emitter(&app);
-    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::update(&store, id, path.map(PathBuf::from).as_deref(), &refs, progress).map_err(me))
+    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::update(&store, id, path.as_deref(), &refs, progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
     changed(&app, &user, "undo.books.update", &info.title, Some(op));
@@ -133,4 +173,29 @@ pub async fn books_delete(app: AppHandle, user: State<'_, UserStore>, id: i64) -
     let title = store.info(id).map(|m| m.title).unwrap_or_default();
     let op = blocking(move || personal::delete(&store, id).map_err(me)).await?;
     Ok(changed(&app, &user, "undo.books.delete", &title, Some(op)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_approved_book_documents_are_read() {
+        let dir = std::env::temp_dir().join(format!("books-approve-{}", std::process::id()));
+        let doc = dir.join("Predigt.DOCX");
+        let page = dir.join("notes.html");
+        assert!(approved(doc.to_str().unwrap()).is_err(), "nothing approved yet");
+        approve_paths(&[doc.clone(), page.clone(), dir.join("secret_key"), PathBuf::from("relative.md"), dir.join("keys.txt.png")]);
+        assert_eq!(approved(doc.to_str().unwrap()).unwrap(), doc);
+        assert_eq!(approved(page.to_str().unwrap()).unwrap(), page);
+        for other in [dir.join("secret_key"), PathBuf::from("relative.md"), dir.join("keys.txt.png"), dir.join("other.md")] {
+            let e = approved(other.to_str().unwrap()).unwrap_err().to_string();
+            assert!(e.contains("[module:pick]"), "{other:?}: {e}");
+        }
+        // The list is bounded (one test: the list is process-wide).
+        let many: Vec<PathBuf> = (0..=MAX_APPROVED).map(|i| dir.join(format!("b{i}.md"))).collect();
+        approve_paths(&many);
+        assert!(approved(many[0].to_str().unwrap()).is_err(), "the oldest falls out");
+        assert!(approved(many[MAX_APPROVED].to_str().unwrap()).is_ok());
+    }
 }

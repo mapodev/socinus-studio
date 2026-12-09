@@ -66,6 +66,8 @@ pub enum ExportKind {
     NoteExport,
     /// Text handed to an AI client through the MCP server (`crate::mcp`).
     Ai,
+    /// A protected chapter part read aloud in the reader (`commands::speech`).
+    Speech,
 }
 
 /// Source of an export.

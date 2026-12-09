@@ -44,6 +44,8 @@ pub mod memory;
 pub mod bookmarks;
 pub mod searches;
 pub mod bookbuilder;
+pub mod speech;
+pub mod approved;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -82,6 +84,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
     tauri::generate_handler![
         bible::content_status,
         modules::modules_list,
+        modules::modules_pick_files,
+        modules::modules_pick_folder,
         modules::modules_stage,
         modules::modules_commit,
         modules::modules_discard,
@@ -115,6 +119,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         share::share_protected,
         share::share_write_png,
         share::share_save_svg,
+        speech::speech_charge,
         cite::cite_work_quote,
         cite::errata_context,
         cite::cite_save_file,
@@ -253,7 +258,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Custom reading plans (V030-PLAN F7)
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Personal books (F13)
-        personal::books_list, personal::books_meta, personal::books_create, personal::books_from_clipboard,
+        personal::books_list, personal::books_meta, personal::books_pick, personal::books_create, personal::books_from_clipboard,
         personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
@@ -309,7 +314,7 @@ mod tests {
         for c in ["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"] {
             assert!(command_allowed("quick", c), "{c}");
         }
-        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg"] {
+        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg", "speech_charge"] {
             assert!(!command_allowed("quick", c), "{c}");
         }
         // The presentation window, the progress window of the backup on quit and unknown windows:

@@ -7,7 +7,13 @@
 //! - Title, author, copyright (`license`), language and description live in the module index row
 //!   like every module's; the book type and the source file (path and modification time, for
 //!   "update from file") are keys of the module file's `meta` table (`book_type`, `source_path`,
-//!   `source_mtime`). Nothing goes into user.db, so no migration is needed.
+//!   `source_mtime`, `source_size`, `source_seal`). Nothing goes into user.db, so no migration is
+//!   needed.
+//! - A remembered source path is only used (shelf state, "update from file") when its
+//!   `source_seal` proves this computer compiled the book from it: an HMAC over code and path with
+//!   a key kept next to the module folder ([`SEAL_KEY_FILE`], never in a module or a backup). A
+//!   book module from elsewhere (a crafted file, a backup from another computer) cannot name a
+//!   file to read; the user chooses the file again.
 //! - Every step is one undo entry. Importing and deleting are the module manager's
 //!   `CustomOp::ModuleImport` / `ModuleDelete` (U2: `ModuleStore::trash` / `restore`, the file
 //!   waits in `modules/.trash/`); updating from the source (`CustomOp::BookUpdate`, previous file
@@ -162,6 +168,60 @@ impl ModuleStore {
     }
 }
 
+/// Document types a book is compiled from (`src/ipc/books.ts` › `BOOK_EXTENSIONS`).
+pub const BOOK_EXTENSIONS: [&str; 9] = ["docx", "odt", "md", "markdown", "txt", "html", "htm", "pdf", "epub"];
+
+/// Whether `path` names a document a book is compiled from (by extension).
+pub fn is_book_file(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| BOOK_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// This computer's key for source seals, next to (not in) the module folder.
+pub const SEAL_KEY_FILE: &str = "book-source.key";
+
+type HmacSha256 = hmac::Hmac<sha2::Sha256>;
+
+/// The seal key, created on first use (32 random bytes, readable only by the user).
+fn seal_key(store: &ModuleStore) -> Result<[u8; 32]> {
+    let path = store.dir.parent().unwrap_or(&store.dir).join(SEAL_KEY_FILE);
+    let read = || std::fs::read(&path).ok().and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
+    if let Some(k) = read() {
+        return Ok(k);
+    }
+    let mut key = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut key);
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    match open.open(&path) {
+        Ok(mut f) => {
+            std::io::Write::write_all(&mut f, &key)?;
+            Ok(key)
+        }
+        // Another thread wrote it first.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read().ok_or_else(|| ModuleError::new("io", "the book source key is unreadable")),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn seal_mac(store: &ModuleStore, code: &str, source_path: &str) -> Result<HmacSha256> {
+    use hmac::Mac;
+    let mut mac = HmacSha256::new_from_slice(&seal_key(store)?).map_err(|e| ModuleError::new("io", e.to_string()))?;
+    mac.update(code.as_bytes());
+    mac.update(b"\x1f");
+    mac.update(source_path.as_bytes());
+    Ok(mac)
+}
+
+/// Whether this computer remembered `source_path` for the book `code` (see the module docs).
+fn trusted_source(store: &ModuleStore, code: &str, source_path: &str, seal: &str) -> bool {
+    use hmac::Mac;
+    !source_path.is_empty()
+        && is_book_file(Path::new(source_path))
+        && hex::decode(seal).is_ok_and(|tag| seal_mac(store, code, source_path).is_ok_and(|mac| mac.verify_slice(&tag).is_ok()))
+}
+
 fn file_meta(conn: &Connection, key: &str) -> String {
     conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0)).unwrap_or_default()
 }
@@ -220,14 +280,17 @@ fn book_info(store: &ModuleStore, id: i64) -> Result<ModuleInfo> {
     Ok(info)
 }
 
-/// Type, source path, source modification time and size of a book's module file (read-only).
+/// Type, source path, source modification time and size of a book's module file (read-only). The
+/// source path is empty unless its seal proves this computer remembered it ([`trusted_source`]).
 fn read_file_keys(store: &ModuleStore, id: i64) -> Result<(String, String, i64, i64)> {
-    let path = store.dir.join(store.index_row(id)?.ok_or_else(not_found)?.file);
-    let conn = super::open_read(&path)?;
+    let row = store.index_row(id)?.ok_or_else(not_found)?;
+    let conn = super::open_read(&store.dir.join(&row.file))?;
     let mtime = file_meta(&conn, "source_mtime").parse().unwrap_or(0);
     // -1: compiled before the size was remembered.
     let size = file_meta(&conn, "source_size").parse().unwrap_or(-1);
-    Ok((file_meta(&conn, "book_type"), file_meta(&conn, "source_path"), mtime, size))
+    let source_path = plain_path(&file_meta(&conn, "source_path"));
+    let source_path = if trusted_source(store, &row.code, &source_path, &file_meta(&conn, "source_seal")) { source_path } else { String::new() };
+    Ok((file_meta(&conn, "book_type"), source_path, mtime, size))
 }
 
 fn state_of(source_path: &str, mtime: i64, size: i64) -> SourceState {
@@ -253,8 +316,6 @@ pub fn list(store: &ModuleStore) -> Vec<PersonalBook> {
         .into_iter()
         .map(|info| {
             let (book_type, source_path, mtime, size) = read_file_keys(store, info.id).unwrap_or_default();
-            // Books compiled before the prefix was stripped (Windows).
-            let source_path = plain_path(&source_path);
             let source_file = Path::new(&source_path).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| info.source_name.clone());
             PersonalBook { source_state: state_of(&source_path, mtime, size), book_type, source_file, info }
         })
@@ -293,10 +354,14 @@ fn write_meta(store: &ModuleStore, id: i64, m: &BookMeta) -> Result<ModuleInfo> 
     store.info(id).ok_or_else(not_found)
 }
 
-fn write_source(path: &Path, source: &Path) -> Result<()> {
+fn write_source(store: &ModuleStore, code: &str, path: &Path, source: &Path) -> Result<()> {
+    use hmac::Mac;
     let conn = Connection::open(path)?;
     let abs = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
-    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('source_path', ?1)", [plain_path(&abs.display().to_string())])?;
+    let stored = plain_path(&abs.display().to_string());
+    let seal = hex::encode(seal_mac(store, code, &stored)?.finalize().into_bytes());
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('source_path', ?1)", [&stored])?;
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('source_seal', ?1)", [&seal])?;
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('source_mtime', ?1)", [mtime_ms(source).unwrap_or(0).to_string()])?;
     let size = std::fs::metadata(source).map(|m| m.len() as i64).unwrap_or(-1);
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('source_size', ?1)", [size.to_string()])?;
@@ -350,7 +415,7 @@ pub fn create(store: &ModuleStore, path: &Path, m: &BookMeta, refs: &[RefEdition
     let wanted = m.cleaned();
     let info = import::commit(store, &pending, &staged.token, item.index, Some(&wanted.title).filter(|t| !t.is_empty()).map(String::as_str), None)?;
     let row = store.index_row(info.id)?.ok_or_else(not_found)?;
-    write_source(&store.dir.join(&row.file), path)?;
+    write_source(store, &info.code, &store.dir.join(&row.file), path)?;
     let merged = BookMeta {
         title: info.title.clone(),
         author: if wanted.author.is_empty() { info.author.clone() } else { wanted.author },
@@ -417,7 +482,7 @@ pub fn create_from_paste(store: &ModuleStore, text: &str, html: Option<&str>, fa
         let (info, op) = create(store, &file, &wanted, refs, progress)?;
         let row = store.index_row(info.id)?.ok_or_else(not_found)?;
         let conn = Connection::open(store.dir.join(&row.file))?;
-        conn.execute("DELETE FROM meta WHERE key IN ('source_path', 'source_mtime', 'source_size')", [])?;
+        conn.execute("DELETE FROM meta WHERE key IN ('source_path', 'source_mtime', 'source_size', 'source_seal')", [])?;
         Ok((info, op))
     });
     let _ = std::fs::remove_dir_all(&dir);
@@ -433,12 +498,12 @@ fn trash_name(code: &str) -> String {
 pub fn update(store: &ModuleStore, id: i64, path: Option<&Path>, refs: &[RefEdition], progress: ProgressFn) -> Result<(ModuleInfo, CustomOp)> {
     let info = book_info(store, id)?;
     let current = meta(store, id)?;
+    // Only a path this computer remembered (sealed); anything else needs a new choice.
     let (_, stored, ..) = read_file_keys(store, id)?;
-    let stored = plain_path(&stored);
     let source_path: PathBuf = match path {
         Some(p) => p.to_path_buf(),
         None if !stored.is_empty() => PathBuf::from(&stored),
-        None => return Err(ModuleError::new("not-found", "no source file remembered; choose the file")),
+        None => return Err(ModuleError::new("pick", "no trusted source file remembered; choose the file")),
     };
     if !source_path.is_file() {
         return Err(ModuleError::new("not-found", "the source file cannot be found"));
@@ -494,7 +559,7 @@ pub fn update(store: &ModuleStore, id: i64, path: Option<&Path>, refs: &[RefEdit
         let conn = Connection::open(&staged)?;
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('book_type', ?1)", [&current.book_type])?;
         drop(conn);
-        write_source(&staged, &source_path)?;
+        write_source(store, &info.code, &staged, &source_path)?;
         Ok(stats)
     })();
     let stats = match built {
@@ -778,6 +843,52 @@ mod tests {
         assert!(store.purge_trash(&std::collections::HashSet::from([record.file.clone()])) >= 1);
         replay(&store, &del, Direction::Undo).unwrap();
         assert!(store.info(id).is_some());
+    }
+
+    #[test]
+    fn only_a_source_this_computer_sealed_is_read() {
+        use hmac::Mac;
+        let dir = tmp("seal");
+        let store = ModuleStore::open(&dir.join("modules")).unwrap();
+        let src = dir.join("buch.docx");
+        docx(&src, "Markus");
+        let (info, _) = create(&store, &src, &BookMeta::default(), &[], quiet()).unwrap();
+        assert_eq!(list(&store)[0].source_state, SourceState::Current);
+        let file = store.dir.join(store.index_row(info.id).unwrap().unwrap().file);
+        let put = |k: &str, v: &str| {
+            Connection::open(&file).unwrap().execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![k, v]).unwrap();
+        };
+        let titles = |s: &ModuleStore| section_bodies(s, info.id).into_iter().map(|x| x.0).collect::<Vec<_>>();
+
+        // A module naming another file (the seal of the real one does not fit): never read.
+        let other = std::fs::canonicalize(dir.join(".")).unwrap().join("geheim.docx");
+        docx(&other, "Geheim");
+        let sealed = Connection::open(&file).unwrap().query_row("SELECT value FROM meta WHERE key = 'source_path'", [], |r| r.get::<_, String>(0)).unwrap();
+        put("source_path", &other.display().to_string());
+        assert_eq!(list(&store)[0].source_state, SourceState::Unknown);
+        let e = update(&store, info.id, None, &[], quiet()).unwrap_err();
+        assert_eq!(e.code(), "pick");
+        assert_eq!(titles(&store)[1], "Markus");
+
+        // A sealed path that is no document (key known, e.g. a tampered file of this computer).
+        let key_file = dir.join(".").join(SEAL_KEY_FILE);
+        let secret = std::fs::canonicalize(&dir).unwrap().join("id_ed25519");
+        std::fs::write(&secret, "x").unwrap();
+        let seal = hex::encode(seal_mac(&store, &info.code, &secret.display().to_string()).unwrap().finalize().into_bytes());
+        put("source_path", &secret.display().to_string());
+        put("source_seal", &seal);
+        assert_eq!(update(&store, info.id, None, &[], quiet()).unwrap_err().code(), "pick");
+
+        // The real path with its own seal works again; another computer (other key) does not.
+        put("source_path", &sealed);
+        put("source_seal", &hex::encode(seal_mac(&store, &info.code, &sealed).unwrap().finalize().into_bytes()));
+        assert_eq!(list(&store)[0].source_state, SourceState::Current);
+        std::fs::remove_file(&key_file).unwrap();
+        assert_eq!(list(&store)[0].source_state, SourceState::Unknown);
+        assert_eq!(update(&store, info.id, None, &[], quiet()).unwrap_err().code(), "pick");
+        // An explicitly chosen file is still accepted (the command approves it first).
+        update(&store, info.id, Some(&src), &[], quiet()).unwrap();
+        assert_eq!(list(&store)[0].source_state, SourceState::Current);
     }
 
     /// Each book still installed with a readable module file.

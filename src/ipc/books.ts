@@ -51,12 +51,11 @@ export const booksApi = {
   setMeta: (id: number, meta: BookMeta) => invoke<ModuleInfo>('books_set_meta', { id, meta }),
   /** Resolves to the undo entry id of the delete (null if it could not be recorded). */
   remove: (id: number) => invoke<number | null>('books_delete', { id }),
-  /** Native file dialog for one document; null when cancelled. */
-  pickFile: async (): Promise<string | null> => {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const r = await open({ multiple: false, directory: false, filters: [{ name: 'Documents', extensions: BOOK_EXTENSIONS }] });
-    return typeof r === 'string' ? r : null;
-  },
+  /**
+   * Native file dialog for one document, shown by Rust: only paths chosen there, dropped onto the
+   * window or written by the book builder are accepted by `create` / `update`. Null when cancelled.
+   */
+  pickFile: () => invoke<string | null>('books_pick', { name: 'Documents' }),
   /** Calls `cb` after the shelf changed (here, in another window, or by undo/redo). */
   onChanged: async (cb: () => void): Promise<() => void> => {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};

@@ -212,19 +212,11 @@ export const modulesApi = {
     invoke<BookSection | null>('module_book_section', { id, section: section ?? null, anchor: anchor ?? null }),
   search: (query: string, opts: { id?: number | null; kinds?: ModuleKind[]; limit?: number } = {}) =>
     invoke<EntryHit[]>('module_search', { query, id: opts.id ?? null, kinds: opts.kinds ?? null, limit: opts.limit ?? null }),
+  // Both dialogs are shown by Rust: `stage` accepts only paths chosen there or dropped onto the window.
   /** Native file dialog for module files (several allowed); null when cancelled. */
-  pickFiles: async (): Promise<string[] | null> => {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const r = await open({ multiple: true, directory: false });
-    if (r == null) return null;
-    return Array.isArray(r) ? r : [r];
-  },
+  pickFiles: () => invoke<string[] | null>('modules_pick_files'),
   /** Native folder dialog (USFM folders, unpacked SWORD modules). */
-  pickFolder: async (): Promise<string | null> => {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const r = await open({ directory: true, multiple: false });
-    return typeof r === 'string' ? r : null;
-  },
+  pickFolder: () => invoke<string | null>('modules_pick_folder'),
   onProgress: async (cb: (p: ImportProgress) => void): Promise<() => void> => {
     const { listen } = await import('@tauri-apps/api/event');
     return listen<ImportProgress>(PROGRESS_EVENT, (e) => cb(e.payload));

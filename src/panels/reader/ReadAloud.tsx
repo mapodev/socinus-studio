@@ -4,6 +4,11 @@
  * keeps it in view; continues with the next chapter (option) and stops when the user navigates
  * away, switches edition, switches to the parallel view or closes the panel. Offline OS voices
  * only (`app/speech/engine`).
+ *
+ * Protected editions (`ChapterData.protected`): every start is charged to the export rule first
+ * (`api.speechCharge`, same limits as copying) and only the granted verses are spoken; a refusal
+ * shows the guard message and nothing is spoken. Reading never continues on its own: it stops after
+ * the granted verses (starting again goes on from the next verse) and at the end of the chapter.
  */
 import '../../app/speech/speech.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -16,6 +21,8 @@ import { actionDef, formatKeys } from '../../app/actions';
 import { claimSpeech, languageName, pickVoice, releaseSpeech, speechLang, useLocalVoices, voicesFor, webSynth, type SpeechOwner } from '../../app/speech/engine';
 import { SpeechQueue, chapterItems, startIndex, type PlayState } from '../../app/speech/queue';
 import { RATES, setRate, setVoice, useSpeech } from '../../app/speech/store';
+import { errorText } from '../../app/userData';
+import { api } from '../../ipc/api';
 
 /** How long a continuation waits for the next chapter before it gives up. */
 export const CONTINUE_TIMEOUT_MS = 10_000;
@@ -76,6 +83,18 @@ function firstVisibleVerse(root: HTMLElement | null, panelId: string): number | 
 
 const placeOf = (version: string, p: Place) => `${version}|${p.book}|${p.chapter}`;
 
+/** Protected editions (Rust `guard::policy::PROTECTED_VERSIONS`), in case a chapter lacks the flag. */
+const PROTECTED_EDITIONS: ReadonlySet<string> = new Set(['RNT1630']);
+
+/** Whether reading `data` aloud must be charged to the export rule. */
+export const isGuarded = (data: ChapterData): boolean => data.protected || PROTECTED_EDITIONS.has(data.version);
+
+/** Whether `data` is the chapter of the place the reader shows (same edition, book and chapter). */
+export function showsPlace(data: ChapterData, at: { version: string } & Place): boolean {
+  const first = data.verses[0];
+  return data.version === at.version && (!first || (first.book === at.book && first.chapter === at.chapter));
+}
+
 export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: ReactNode } {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -108,6 +127,12 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
 
   const pendingRef = useRef<string | null>(null);
   const queueRef = useRef<SpeechQueue | null>(null);
+  // Protected editions: a charge is running (its result may still be dropped), and where reading
+  // goes on after granted verses that did not reach the end of the chapter.
+  const chargeRef = useRef(0);
+  const charging = useRef(false);
+  const goOnRef = useRef<{ place: string; verse: number } | null>(null);
+  const partRef = useRef<{ place: string; next: number } | null>(null);
   const setPendingBoth = (p: string | null) => {
     pendingRef.current = p;
     setPending(p);
@@ -115,6 +140,8 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   // Stopped by another speaker (claimSpeech) or by this reader.
   const [owner] = useState<SpeechOwner>(() => ({
     stop: () => {
+      chargeRef.current += 1;
+      charging.current = false;
       pendingRef.current = null;
       setPending(null);
       queueRef.current?.stop();
@@ -129,7 +156,16 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
 
   /** End of a chapter (also an empty one): continue with the next chapter or stop. */
   const endOfChapter = () => {
-    const { input: i } = latest.current;
+    const { input: i, t: tr } = latest.current;
+    if (i.data && isGuarded(i.data)) {
+      // Protected: never on to the next chapter, and past the granted verses only by a new start.
+      const part = partRef.current;
+      partRef.current = null;
+      goOnRef.current = part ? { place: part.place, verse: part.next } : null;
+      stop();
+      useUi.getState().showNotice({ text: part ? tr('speech.protectedPart', { n: part.next }) : tr('speech.protectedEnd') });
+      return;
+    }
     if (useSpeech.getState().continueChapters && i.next) {
       setPendingBoth(placeOf(i.version, i.next));
       i.goTo(i.next);
@@ -153,12 +189,55 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   };
 
   const start = () => {
-    const { data, panelId, scrollRef, selected } = latest.current.input;
+    const { input, t: tr } = latest.current;
+    const { data, panelId, scrollRef, selected, version, book, chapter } = input;
     const q = queue();
-    if (!q || !data || !latest.current.voice) return;
-    claimSpeech(owner);
+    if (!q || !data || !latest.current.voice || charging.current) return;
+    // The reader keeps the old chapter on screen while the next one loads (or fails to): never speak
+    // a chapter other than the place the reader shows, and charge exactly the chapter spoken.
+    if (!showsPlace(data, input)) {
+      useUi.getState().showNotice({ text: tr('speech.notReady') });
+      return;
+    }
     const list = items(data);
-    q.start(list, startIndex(list, selected, firstVisibleVerse(scrollRef.current, panelId)));
+    const here = placeOf(version, { book, chapter });
+    const goOn = goOnRef.current?.place === here ? goOnRef.current.verse : null;
+    goOnRef.current = null;
+    partRef.current = null;
+    const index = startIndex(list, selected, goOn ?? firstVisibleVerse(scrollRef.current, panelId));
+    if (!isGuarded(data)) {
+      claimSpeech(owner);
+      q.start(list, index);
+      return;
+    }
+    const from = list[index]?.verse;
+    if (from == null) return;
+    const ticket = ++chargeRef.current;
+    charging.current = true;
+    api
+      .speechCharge(data.version, book, chapter, from)
+      .then((grant) => {
+        if (ticket !== chargeRef.current) return;
+        charging.current = false;
+        const now = latest.current.input;
+        if (now.data !== data || placeOf(now.version, now) !== here || !showsPlace(data, now)) return;
+        const allowed = new Set(grant.verses);
+        const part = list.filter((it) => allowed.has(it.verse));
+        if (part.length === 0) {
+          useUi.getState().showNotice({ text: latest.current.t('speech.nothingGranted') });
+          return;
+        }
+        const last = part[part.length - 1]!.verse;
+        const next = grant.truncated ? list.find((it) => it.verse > last)?.verse : undefined;
+        claimSpeech(owner);
+        partRef.current = next != null ? { place: here, next } : null;
+        q.start(part, 0);
+      })
+      .catch((e: unknown) => {
+        if (ticket !== chargeRef.current) return;
+        charging.current = false;
+        useUi.getState().showNotice({ text: errorText(e, latest.current.t) });
+      });
   };
 
   /** Header button, menu entry, shortcut: start, stop, or say why it cannot start. */
@@ -208,7 +287,8 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     setPendingBoth(null);
     const list = items(data);
     const q = queue();
-    if (!q || !latest.current.voice) stop();
+    // A protected chapter is never read on its own (it would bypass the export rule).
+    if (!q || !latest.current.voice || isGuarded(data)) stop();
     else if (list.every((it) => it.parts.length === 0)) endOfChapter();
     else {
       input.announce(t('speech.chapter', { n: input.chapter }));

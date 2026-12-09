@@ -72,6 +72,8 @@ owner_only() {
 # the signed trusted comment for `requireSignedVersion`) and copies the signature into OUT_DIR as
 # `<name>.sig` (call before `publish <file> <name>`, so SHA256SUMS lists it). The key and password
 # reach only the signer process. The stable names are the ones make-latest-json.mjs expects.
+# The password stays in the signer's environment: `tauri signer sign` (2.x) reads it only from
+# `-p` (visible in the process list) or TAURI_SIGNING_PRIVATE_KEY_PASSWORD, not from a file or stdin.
 sign_update() {
   [ "$UPDATER_ARTIFACTS" = true ] || return 0
   rm -f "$1.sig"

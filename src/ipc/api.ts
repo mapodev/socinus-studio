@@ -25,6 +25,13 @@ export interface ContentStatus {
   files: string[];
 }
 
+/** Verses of a protected chapter that may be read aloud (contiguous from the start verse). */
+export interface SpeechGrant {
+  verses: number[];
+  /** The chapter goes on after them; reading on is a new action. */
+  truncated: boolean;
+}
+
 export interface VersionInfo {
   code: string;
   lang: string;
@@ -700,6 +707,9 @@ export const api = {
   searchAll: (version: string, query: SearchQueryDto, text: string, limit: number, lang: UiLang) =>
     invoke<AllSearch>('search_all', { version, query, text, limit, lang }),
   shareProtected: (request: ShareProtectedRequest) => invoke<ShareProtected>('share_protected', { request }),
+  /** Read aloud of a protected edition: charges the export rule; only the granted verses may be spoken. */
+  speechCharge: (version: string, book: number, chapter: number, fromVerse: number) =>
+    invoke<SpeechGrant>('speech_charge', { version, book, chapter, fromVerse }),
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
   shareWritePng: (path: string, png: Uint8Array) =>
     invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),

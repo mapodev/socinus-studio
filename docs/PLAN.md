@@ -288,3 +288,8 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 | SQLCipher + vendored OpenSSL braucht unter Windows Perl + MSVC | Windows-Bau in VM (Plan §7 Nr. 2); Alternative SQLite3 Multiple Ciphers (kein OpenSSL) als Rückfall, falls der Windows-Spike scheitert |
 | Typst: API bricht zwischen Versionen, Injektion | Version fest; eigene `World` ohne Netz/Dateien; Inhalte nur als Daten (`sys.inputs`/JSON), nie als Markup |
 | 1.0.0 überladen | Reihenfolge strikt nach Kern (Leser, Wortstudium, Stellenführer, Suche, Bibliothek, Notizen), danach PDF/Folien/Karten; Rest wandert ehrlich in 1.1 |
+
+## 10. Deferred to 0.4.0 (security review of 0.3.0, 2026-12-09)
+
+- **Dependency major bumps:** `zip` 2 → current major and `quick-xml` 0.38 → current. The open advisories against the versions in use are not reachable from the app's code paths (archives and XML are only read from files the user imports, through bounded readers), so 0.3.0 ships without the bumps; take them early in 0.4.0 with the module import tests as the gate.
+- **Updater signing password:** `tauri signer sign` (2.x) takes the key password only from `-p` or the environment, not from a file or stdin; `scripts/release/common.sh` keeps it in the signer's environment only. Switch to a file or stdin once the CLI supports it.

@@ -2,7 +2,7 @@
 //! in their own languages, so that the one box reads "Księga Rodzaju 1,1" or a module's short
 //! names, and the verses of one edition at given canon positions, so that search hits and typed
 //! references can be shown in another edition. Both are bounded; a protected edition is charged to
-//! the read guard per returned verse, like any other excerpt.
+//! the read guard once per chapter and hour (`guard::check_read_seen`).
 
 use std::collections::HashSet;
 
@@ -155,14 +155,26 @@ pub fn verses_at(store: &ContentStore, version: &str, spans: &[[i64; 2]]) -> Res
     })
 }
 
-/// [`verses_at`], charged to the read guard per returned verse (at least one unit) when the
-/// edition is protected.
+/// [`verses_at`], charged to the read guard when the edition is protected: one Racovian NT chapter
+/// unit per chapter not shown within the last hour (keys `"{version}:{canon chapter}"`, as the book
+/// preview), so paging through search hits of one chapter does not drain the budget verse by verse.
 pub fn verses_guarded(store: &ContentStore, version: &str, spans: &[[i64; 2]]) -> Result<Vec<MappedVerse>> {
     let out = verses_at(store, version, spans)?;
     if is_protected(version) {
-        guard::check_read(ReadKind::Excerpt, out.len().max(1) as u32)?;
+        guard::check_read_seen(ReadKind::RntChapter, &chapter_keys(version, &out))?;
     }
     Ok(out)
+}
+
+/// Read-guard keys of the chapters `verses` come from (canon chapter, else the local one).
+fn chapter_keys(version: &str, verses: &[MappedVerse]) -> Vec<String> {
+    verses
+        .iter()
+        .map(|v| {
+            let chapter = v.canon_ids.first().map_or(v.book * 1000 + v.chapter, |c| c / 1000);
+            format!("{version}:{chapter}")
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -228,14 +240,27 @@ mod tests {
     }
 
     #[test]
-    fn protected_verses_are_charged_one_unit_each() {
+    fn protected_verses_are_charged_once_per_chapter_and_hour() {
         let Some(store) = store() else { return };
-        let before = guard::read_units_recorded(ReadKind::Excerpt);
-        let v = verses_guarded(&store, "RNT1630", &[[43001001, 43001012]]).unwrap();
-        assert!(v.len() >= 12, "{}", v.len());
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, v.len() as u32);
+        let before = guard::read_units_recorded(ReadKind::RntChapter);
+        let excerpts = guard::read_units_recorded(ReadKind::Excerpt);
+        let v = verses_guarded(&store, "RNT1630", &[[43001001, 43001012], [43002001, 43002003]]).unwrap();
+        assert!(v.len() >= 15, "{}", v.len());
+        assert_eq!(guard::read_units_recorded(ReadKind::RntChapter) - before, 2, "John 1 and 2");
+        // The same chapters again within the hour: free; a new chapter: one more unit.
+        verses_guarded(&store, "RNT1630", &[[43001005, 43001006]]).unwrap();
+        verses_guarded(&store, "RNT1630", &[[43003016, 43003016]]).unwrap();
+        assert_eq!(guard::read_units_recorded(ReadKind::RntChapter) - before, 3);
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), excerpts, "no per-verse excerpts any more");
         // Free editions cost nothing.
-        verses_guarded(&store, "LUT1912", &[[43001001, 43001012]]).unwrap();
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, v.len() as u32);
+        verses_guarded(&store, "LUT1912", &[[43001001, 43001012], [43004001, 43004002]]).unwrap();
+        assert_eq!(guard::read_units_recorded(ReadKind::RntChapter) - before, 3);
+    }
+
+    #[test]
+    fn chapter_keys_use_the_canon_chapter() {
+        let v = |book, chapter, canon: Vec<i64>| MappedVerse { book, chapter, verse: 1, text: String::new(), tokens_json: String::new(), canon_ids: canon, aligns: vec![] };
+        let keys = chapter_keys("RNT1630", &[v(43, 1, vec![43_001_001]), v(43, 1, vec![43_001_002]), v(64, 1, vec![]), v(45, 16, vec![45_016_025])]);
+        assert_eq!(keys, vec!["RNT1630:43001", "RNT1630:43001", "RNT1630:64001", "RNT1630:45016"]);
     }
 }
