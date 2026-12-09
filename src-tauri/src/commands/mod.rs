@@ -42,6 +42,7 @@ pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
 pub mod searches;
+pub mod bookbuilder;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -267,6 +268,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)
         searches::saved_searches, searches::saved_search_create, searches::saved_search_rename, searches::saved_search_delete,
+        // Book builder (V030 F17)
+        bookbuilder::book_projects, bookbuilder::book_project_create, bookbuilder::book_project_update,
+        bookbuilder::book_project_delete, bookbuilder::book_blocks, bookbuilder::book_blocks_add, bookbuilder::book_block_update,
+        bookbuilder::book_block_delete, bookbuilder::book_blocks_reorder, bookbuilder::book_render, bookbuilder::book_save_pdf,
+        bookbuilder::book_open_pdf, bookbuilder::book_save_markdown, bookbuilder::book_library_file,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,

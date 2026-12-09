@@ -27,6 +27,15 @@ const FONT_FILES: &[&[u8]] = &[
     include_bytes!("../../../public/fonts/InterDisplay-Bold.ttf"),
     include_bytes!("../../../public/fonts/NotoSansHebrew-Regular.ttf"),
     include_bytes!("../../../public/fonts/NotoSansHebrew-Medium.ttf"),
+    // Book builder (F17): reading font and serif face, see `fonts/README.md`.
+    include_bytes!("fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
+    include_bytes!("fonts/AtkinsonHyperlegibleNext-Italic.ttf"),
+    include_bytes!("fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
+    include_bytes!("fonts/AtkinsonHyperlegibleNext-SemiBoldItalic.ttf"),
+    include_bytes!("fonts/LibertinusSerif-Regular.otf"),
+    include_bytes!("fonts/LibertinusSerif-Italic.otf"),
+    include_bytes!("fonts/LibertinusSerif-Bold.otf"),
+    include_bytes!("fonts/LibertinusSerif-BoldItalic.otf"),
 ];
 
 /// Shared building blocks of all templates.

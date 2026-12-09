@@ -1694,6 +1694,16 @@
     },
     {
      "kind": "item",
+     "id": "book-builder",
+     "label": [
+      "Buch-Baukasten",
+      "Book Builder",
+      "Kreator książki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "share-card",
      "label": [
       "Teilen-Karte",

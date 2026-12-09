@@ -144,6 +144,8 @@ struct GuardState {
     /// Dossiers (id + language) charged in this process and when: opening one again within
     /// [`DOSSIER_RECHARGE`] is free.
     dossiers_seen: HashMap<String, Instant>,
+    /// Protected units a re-rendering preview has shown, and when (see [`check_read_seen`]).
+    previews_seen: HashMap<String, Instant>,
 }
 
 fn fresh_state() -> Mutex<GuardState> {
@@ -153,6 +155,7 @@ fn fresh_state() -> Mutex<GuardState> {
         saved: true,
         blocked: Vec::new(),
         dossiers_seen: HashMap::new(),
+        previews_seen: HashMap::new(),
     })
 }
 
@@ -323,6 +326,45 @@ pub fn check_dossier(id: &str, lang: &str) -> Result<()> {
     check_read(ReadKind::Dossier, 1)?;
     state().lock().dossiers_seen.insert(key, Instant::now());
     Ok(())
+}
+
+/// A preview that is rendered again after every edit (book builder) shows the same protected
+/// units again; within this span that costs nothing.
+pub const PREVIEW_RECHARGE: Duration = Duration::from_secs(3600);
+
+/// Read throttle for re-rendering previews: charges `kind` once per unit `key` (e.g. one Racovian
+/// NT chapter, one work excerpt) not shown within [`PREVIEW_RECHARGE`]. New units are charged
+/// together and only remembered when the charge passed. `Err` with `[read-pause:…]` as
+/// [`check_read`].
+pub fn check_read_seen(kind: ReadKind, keys: &[String]) -> Result<()> {
+    let fresh: Vec<String> = {
+        let mut st = state().lock();
+        if !st.blocked.is_empty() {
+            return Err(blocked_error(&st.blocked));
+        }
+        let now = Instant::now();
+        st.previews_seen.retain(|_, t| now.saturating_duration_since(*t) < PREVIEW_RECHARGE);
+        let mut fresh: Vec<String> = keys.iter().filter(|k| !st.previews_seen.contains_key(k.as_str())).cloned().collect();
+        fresh.sort_unstable();
+        fresh.dedup();
+        fresh
+    };
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    check_read(kind, fresh.len() as u32)?;
+    let now = Instant::now();
+    let mut st = state().lock();
+    for k in fresh {
+        st.previews_seen.insert(k, now);
+    }
+    Ok(())
+}
+
+/// Test hook: locks protected content in this test thread as a debug environment would.
+#[cfg(test)]
+pub fn block_for_test(found: Vec<String>) {
+    state().lock().blocked = found;
 }
 
 /// Export rate limit for dispute-dossier text (`throttle::DOSSIER_EXPORT_WINDOWS`): `chars`
@@ -583,6 +625,22 @@ mod tests {
         assert!(err.starts_with("[read-pause:"), "{err}");
         assert!(check_dossier("d0", "en").is_err(), "another language is another dossier");
         assert!(check_dossier("d0", "de").is_ok());
+    }
+
+    /// A re-rendered preview charges each protected unit once per hour: editing a book with the
+    /// same chapters again and again never pauses, 40 new chapters in a minute still do.
+    #[test]
+    fn previews_charge_each_unit_once() {
+        let keys: Vec<String> = (0..3).map(|i| format!("rnt:{i}")).collect();
+        for _ in 0..100 {
+            check_read_seen(ReadKind::RntChapter, &keys).unwrap();
+        }
+        assert_eq!(read_units_recorded(ReadKind::RntChapter), 3);
+        let more: Vec<String> = (3..40).map(|i| format!("rnt:{i}")).collect();
+        check_read_seen(ReadKind::RntChapter, &more).unwrap();
+        let err = check_read_seen(ReadKind::RntChapter, &["rnt:40".to_string()]).unwrap_err().to_string();
+        assert!(err.starts_with("[read-pause:"), "{err}");
+        assert!(check_read_seen(ReadKind::RntChapter, &keys).is_ok(), "already shown units stay free");
     }
 
     #[test]

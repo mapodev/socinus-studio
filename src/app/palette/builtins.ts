@@ -50,6 +50,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   highlights: 'highlights markierungen zakreślenia colours farben kolory marked markiert underline unterstrichen categories kategorien',
   history: 'verlauf history historia undo rückgängig cofnij redo wiederholen ponów',
   memory: 'memorize memorise memory verses auswendiglernen lernverse nauka na pamięć wersety scripture memory flashcards spaced repetition',
+  bookbuilder: 'book builder buch baukasten kreator książki own book eigenes buch moja książka compose zusammenstellen pdf print drucken',
   refaudit: 'reference auditor stellenprüfung bibelstellen prüfen manuskript manuscript kontrola odnośników scripture index register indeks proofread korrektur',
 };
 

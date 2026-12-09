@@ -81,6 +81,10 @@ pub struct BackupData {
     /// leaves them untouched). JSON values, so one entry this version cannot read is skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub searches: Option<Vec<serde_json::Value>>,
+    /// Own books of the book builder (references only); absent in older backups (then `Replace`
+    /// leaves them untouched). JSON values, so one book this version cannot read is skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub books: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -109,6 +113,10 @@ pub struct Counts {
     pub searches: usize,
     /// Saved searches of the backup that were not imported (unreadable, invalid or no room).
     pub searches_skipped: usize,
+    /// Book builder books.
+    pub books: usize,
+    /// Books of the backup that were not imported (unreadable or invalid).
+    pub books_skipped: usize,
 }
 
 impl BackupData {
@@ -132,6 +140,8 @@ impl BackupData {
             highlight_labels: self.highlight_labels.as_ref().map_or(0, Vec::len),
             searches: self.searches.as_ref().map_or(0, Vec::len),
             searches_skipped: 0,
+            books: self.books.as_ref().map_or(0, Vec::len),
+            books_skipped: 0,
         }
     }
 }
@@ -183,6 +193,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         prayer: Some(super::prayer::export(c)?),
         memory: Some(super::memory::list(c, None)?),
+        books: Some(
+            super::bookbuilder::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
         highlight_labels: Some(super::highlights::labels(c)?),
         searches: Some(
             super::searches::list(c)?
@@ -312,6 +329,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.memory.is_some() {
             tx.execute_batch("DELETE FROM memory_verse;")?;
         }
+        if data.books.is_some() {
+            tx.execute_batch("DELETE FROM book_project; DELETE FROM book_block;")?;
+        }
         if data.highlight_labels.is_some() {
             tx.execute_batch("DELETE FROM highlight_label;")?;
         }
@@ -427,6 +447,14 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for v in data.memory.iter().flatten() {
         if super::memory::merge(&tx, v)? {
             n.memory += 1;
+        }
+    }
+    let mut books = super::bookbuilder::Merger::new(&tx)?;
+    for value in data.books.iter().flatten() {
+        match books.add_value(&tx, value)? {
+            super::bookbuilder::Merged::Added => n.books += 1,
+            super::bookbuilder::Merged::Duplicate => {}
+            super::bookbuilder::Merged::Skipped => n.books_skipped += 1,
         }
     }
     for l in data.highlight_labels.iter().flatten() {
@@ -724,6 +752,25 @@ mod tests {
         let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
         assert_eq!((n.custom_plans, n.custom_plans_skipped, n.notes), (1, 2, data.notes.len()));
         assert_eq!(custom_plans::list(&fresh).unwrap(), vec![p]);
+    }
+
+    /// Book builder: an unreadable or invalid book is skipped and counted; the rest of the
+    /// restore goes on.
+    #[test]
+    fn an_invalid_book_is_skipped() {
+        use crate::user::bookbuilder::{self, BlockData, ProjectInput};
+        let c = open_memory().unwrap();
+        let p = bookbuilder::create_project(&c, ProjectInput { title: "Buch".into(), ..ProjectInput::default() }).unwrap();
+        bookbuilder::add_blocks(&c, p.id, None, vec![BlockData::PageBreak]).unwrap();
+        let mut data = collect(&c).unwrap();
+        let list = data.books.as_mut().unwrap();
+        let mut bad = list[0].clone();
+        bad["pageSize"] = "a3".into();
+        list.extend([bad, serde_json::json!({ "title": 7 })]);
+        let mut fresh = open_memory().unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.books, n.books_skipped, n.notes), (1, 2, data.notes.len()));
+        assert_eq!(bookbuilder::projects(&fresh).unwrap().len(), 1);
     }
 
     #[test]

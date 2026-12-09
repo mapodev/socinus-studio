@@ -39,6 +39,7 @@ import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
 import './highlights/texts';
 import './history/texts';
 import './memory/ctxItems'; // memory verses: texts + verse context menu item
+import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -83,6 +84,7 @@ const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => (
 const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').then((m) => ({ default: m.HighlightsPanel })));
 const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) => ({ default: m.HistoryPanel })));
 const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
+const BookBuilderPanel = lazyPanel(() => import('./bookbuilder/BookBuilderPanel').then((m) => ({ default: m.BookBuilderPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -140,6 +142,7 @@ export const PANELS: PanelDef[] = [
   { id: 'highlights', titleKey: 'panel.highlights', component: HighlightsPanel, icon: 'Highlighter', linkable: true },
   { id: 'history', titleKey: 'panel.history', component: HistoryPanel, icon: 'History', linkable: false },
   { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },
+  { id: 'bookbuilder', titleKey: 'panel.bookbuilder', component: BookBuilderPanel, icon: 'BookPlus', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

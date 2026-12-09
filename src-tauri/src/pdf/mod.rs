@@ -37,10 +37,12 @@ pub enum Template {
     Document,
     /// Greek/Hebrew reader's edition with glosses of rare words (N12).
     ReaderEdition,
+    /// An own book of the book builder (F17).
+    Book,
 }
 
 impl Template {
-    pub const ALL: [Template; 8] = [
+    pub const ALL: [Template; 9] = [
         Template::StudyFolder,
         Template::Comparison,
         Template::Interlinear,
@@ -49,6 +51,7 @@ impl Template {
         Template::Sermon,
         Template::Document,
         Template::ReaderEdition,
+        Template::Book,
     ];
 
     /// File name of the template below `templates/`.
@@ -62,6 +65,7 @@ impl Template {
             Template::Sermon => "sermon.typ",
             Template::Document => "document.typ",
             Template::ReaderEdition => "reader-edition.typ",
+            Template::Book => "book.typ",
         }
     }
 
@@ -75,6 +79,7 @@ impl Template {
             Template::Sermon => include_str!("templates/sermon.typ"),
             Template::Document => include_str!("templates/document.typ"),
             Template::ReaderEdition => include_str!("templates/reader-edition.typ"),
+            Template::Book => include_str!("templates/book.typ"),
         }
     }
 
@@ -89,6 +94,7 @@ impl Template {
             Template::Sermon => "sermon",
             Template::Document => "document",
             Template::ReaderEdition => "readerEdition",
+            Template::Book => "book",
         }
     }
 }

@@ -61,6 +61,28 @@ pub fn labels(lang: Lang) -> Value {
         ("handout", l(["Bibelarbeit", "Bible Study", "Studium biblijne"])),
         ("sermon", l(["Predigtentwurf", "Sermon Outline", "Szkic kazania"])),
         ("readerEdition", l(["Leseausgabe", "Reader’s Edition", "Wydanie do czytania"])),
+        ("book", l(["Buch", "Book", "Książka"])),
+        ("bookMissing", l(["Ausgabe nicht installiert", "Edition not installed", "Wydanie niezainstalowane"])),
+        ("bookProtectedRef", l([
+            "Geschützter Text: nur als Verweis; in Sozzini Studio nachlesen.",
+            "Protected text: reference only; read it in Socinus Studio.",
+            "Tekst chroniony: tylko odnośnik; przeczytaj w Socinus Studio.",
+        ])),
+        ("bookCut", l([
+            "Gekürzt: Die Höchstzahl an Versen dieses Buchs ist erreicht.",
+            "Shortened: this book has reached its maximum number of verses.",
+            "Skrócono: osiągnięto maksymalną liczbę wersetów tej książki.",
+        ])),
+        ("bookFreeOnly", l([
+            "Diese Fassung enthält nur gemeinfreie Texte; geschützte Texte (Rakower NT, Werke) stehen als Verweis mit Werk und Abschnitt.",
+            "This copy holds only public-domain texts; protected texts (Racovian NT, works) appear as references with work and section.",
+            "Ta wersja zawiera tylko teksty z domeny publicznej; teksty chronione (NT rakowski, dzieła) pojawiają się jako odnośniki z dziełem i rozdziałem.",
+        ])),
+        ("bookPreviewCut", l([
+            "Vorschau: nur der Anfang des Buchs; das PDF enthält alles.",
+            "Preview: only the beginning of the book; the PDF holds everything.",
+            "Podgląd: tylko początek książki; PDF zawiera całość.",
+        ])),
         ("readerNT", l(["Griechisches Neues Testament", "Greek New Testament", "Grecki Nowy Testament"])),
         ("readerOT", l(["Hebräisches Altes Testament", "Hebrew Old Testament", "Hebrajski Stary Testament"])),
         ("readerRule", l([

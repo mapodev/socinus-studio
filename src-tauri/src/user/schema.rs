@@ -195,6 +195,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::bookmarks::MIGRATION,    // V10 bookmark categories + history AUTOINCREMENT (F1)
     super::highlights::MIGRATION,   // V11 highlight colour names (F2)
     super::searches::MIGRATION,     // V12 saved searches (F10)
+    super::bookbuilder::MIGRATION,  // V13 book builder (F17)
 ];
 
 /// Current schema version.

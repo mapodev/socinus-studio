@@ -17,7 +17,7 @@ use crate::AppState;
 /// Pages rendered for the preview at most.
 const PREVIEW_PAGES: usize = 12;
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfPreview {
     pub svg_pages: Vec<String>,
@@ -60,9 +60,19 @@ pub async fn pdf_render(
     options: PdfOptions,
     max_pages: Option<usize>,
 ) -> Result<PdfPreview> {
+    let template = panel_template(template)?;
     let store: Arc<ContentStore> = state.store()?;
     let max = max_pages.unwrap_or(PREVIEW_PAGES).clamp(1, PREVIEW_PAGES);
     blocking(move || render_preview(&store, template, &data, &options, max)).await
+}
+
+/// The book template belongs to the book builder (`commands::bookbuilder`), which reads the
+/// book from user.db; the PDF panel commands never typeset it.
+fn panel_template(template: Template) -> Result<Template> {
+    if template == Template::Book {
+        return Err(ContentError::Other("the book template is only typeset by the book builder".into()));
+    }
+    Ok(template)
 }
 
 /// Target file chosen in the save dialog; always a `.pdf` with an absolute path.
@@ -79,6 +89,7 @@ fn target_path(path: &str) -> Result<PathBuf> {
 
 #[tauri::command]
 pub async fn pdf_save(state: State<'_, AppState>, template: Template, data: PdfData, options: PdfOptions, path: String) -> Result<PdfSaved> {
+    let template = panel_template(template)?;
     let store = state.store()?;
     let target = target_path(&path)?;
     blocking(move || {
@@ -99,6 +110,7 @@ fn file_stem(title: Option<&str>, template: Template) -> String {
 /// Writes the PDF to the app's cache folder and opens it in the system viewer (print from there).
 #[tauri::command]
 pub async fn pdf_open(app: AppHandle, state: State<'_, AppState>, template: Template, data: PdfData, options: PdfOptions) -> Result<PdfSaved> {
+    let template = panel_template(template)?;
     let store = state.store()?;
     let dir = app.path().app_cache_dir().map_err(|e| ContentError::Other(e.to_string()))?.join("pdf");
     let name = format!("{}.pdf", file_stem(data.title.as_deref(), template));
@@ -131,5 +143,14 @@ mod tests {
     fn stems() {
         assert_eq!(file_stem(Some("Joh 3,16: Liebe"), Template::Handout), "Joh 3_16_ Liebe");
         assert_eq!(file_stem(None, Template::WordStudy), "wordStudy");
+    }
+
+    /// The PDF panel cannot typeset a book, and a book sent over IPC is dropped.
+    #[test]
+    fn the_book_template_is_refused() {
+        assert!(panel_template(Template::Book).is_err());
+        assert_eq!(panel_template(Template::Handout).unwrap(), Template::Handout);
+        let data: PdfData = serde_json::from_value(serde_json::json!({ "book": { "blocks": [{ "kind": "pageBreak" }] } })).unwrap();
+        assert!(data.book.is_none());
     }
 }
