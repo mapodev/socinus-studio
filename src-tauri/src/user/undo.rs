@@ -288,6 +288,12 @@ pub enum CustomOp {
     SessionClose { id: String, record: Option<SessionRecord> },
     /// An archived session was deleted. Undo puts it back, redo deletes it again.
     SessionDelete { record: SessionRecord },
+    // ---- F13 personal books (applied by `crate::modules::personal::apply`); imports and deletes
+    // of books are `ModuleImport` / `ModuleDelete` ----
+    /// A book was recompiled from its source; the previous file waits in `modules/.trash/<trash>`.
+    BookUpdate { id: i64, file: String, trash: String, before: ModuleRecord, after: ModuleRecord },
+    /// Bibliographic data of a book changed.
+    BookMeta { id: i64, before: crate::modules::personal::BookMeta, after: crate::modules::personal::BookMeta },
 }
 
 pub use crate::modules::ModuleRecord;

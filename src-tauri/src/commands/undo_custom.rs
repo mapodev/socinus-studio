@@ -94,6 +94,13 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, op: &CustomOp, direction: Direction
                 return Err(UserError::Invalid("session is open or taken".into()));
             }
         }
+        // F13: a book recompiled from its source, or its bibliographic data edited (imports and
+        // deletes of books are the module ops above).
+        CustomOp::BookUpdate { .. } | CustomOp::BookMeta { .. } => {
+            modules::personal::apply(&*module_store()?, op, direction).map_err(module_err)?;
+            modules_changed(app);
+            let _ = app.emit(crate::commands::personal::BOOKS_CHANGED_EVENT, ());
+        }
     }
     Ok(())
 }
@@ -201,6 +208,8 @@ fn files_in_use(ops: &[CustomOp]) -> HashSet<String> {
     ops.iter()
         .filter_map(|op| match op {
             CustomOp::ModuleImport { record } | CustomOp::ModuleDelete { record } => Some(record.file.clone()),
+            // The book file before an update (`.trash/<code>-<time>.db`).
+            CustomOp::BookUpdate { trash, .. } => Some(trash.clone()),
             _ => None,
         })
         .collect()
@@ -281,15 +290,33 @@ mod tests {
 
     /// Recorded custom ops go through the journal for real: ⌘Z and ⇧⌘Z run the installed applier,
     /// and the module trash sees the files the journal still holds.
-    #[test]
-    fn custom_ops_are_dispatched_by_the_journal() {
-        use std::sync::Mutex;
-        static SEEN: Mutex<Vec<(String, Direction)>> = Mutex::new(Vec::new());
+    static SEEN: std::sync::Mutex<Vec<(String, Direction)>> = std::sync::Mutex::new(Vec::new());
+    /// Module store of the book test: ops on books (`kind` "book", `Book*`) replay there for real.
+    static BOOKS: std::sync::Mutex<Option<std::sync::Arc<modules::ModuleStore>>> = std::sync::Mutex::new(None);
+
+    /// The applier of this test binary (installed once per process, so every test installs the same).
+    fn test_applier() {
         undo::set_custom_applier(Box::new(|op, direction| {
             let name = serde_json::to_value(op).unwrap()["op"].as_str().unwrap_or_default().to_string();
             SEEN.lock().unwrap().push((name, direction));
-            Ok(())
+            let Some(store) = BOOKS.lock().unwrap().clone() else { return Ok(()) };
+            match op {
+                CustomOp::ModuleImport { record } | CustomOp::ModuleDelete { record } if record.kind == "book" => {
+                    if (direction == Direction::Undo) == matches!(op, CustomOp::ModuleImport { .. }) {
+                        store.trash(record).map_err(module_err)
+                    } else {
+                        store.restore(record).map(|_| ()).map_err(module_err)
+                    }
+                }
+                CustomOp::BookUpdate { .. } | CustomOp::BookMeta { .. } => modules::personal::apply(&store, op, direction).map(|_| ()).map_err(module_err),
+                _ => Ok(()),
+            }
         }));
+    }
+
+    #[test]
+    fn custom_ops_are_dispatched_by_the_journal() {
+        test_applier();
         let mut c = crate::user::open_memory().unwrap();
         assert!(trash_in_use(&c).unwrap().is_empty());
         undo::record_custom(&c, Act::new("undo.module.delete").arg("title", "Test").scope(Scope::App), CustomOp::ModuleDelete { record: module(5, "u_t5.db") }).unwrap();
@@ -315,5 +342,68 @@ mod tests {
             CustomOp::SessionClose { id: "s".into(), record: None },
         ];
         assert_eq!(files_in_use(&ops), HashSet::from(["u_a.db".to_string(), "u_b.db".to_string()]));
+    }
+
+    /// Personal books through the real journal: ⌘Z and ⇧⌘Z undo and redo an import, an update
+    /// from the source, an edit of the data and a delete; the update's kept file stays in use.
+    #[test]
+    fn personal_books_undo_and_redo_through_the_journal() {
+        use crate::modules::personal::{self, BookMeta};
+        test_applier();
+        let dir = std::env::temp_dir().join(format!("sozzini-books-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = std::sync::Arc::new(modules::ModuleStore::open(&dir.join("modules")).unwrap());
+        *BOOKS.lock().unwrap() = Some(store.clone());
+        let src = dir.join("predigt.md");
+        std::fs::write(&src, "# Erstens\n\nLies Joh 3,16.\n").unwrap();
+        let quiet: modules::import::ProgressFn = std::sync::Arc::new(|_| {});
+        let mut c = crate::user::open_memory().unwrap();
+        let act = |label: &str| Act::new(label.to_string()).arg("title", "Predigt");
+        let step = |c: &mut Connection, undo_it: bool| {
+            if undo_it {
+                undo::undo_step(c, None).unwrap().expect("a step to undo");
+            } else {
+                undo::redo_step(c, None).unwrap().expect("a step to redo");
+            }
+        };
+
+        let (info, op) = personal::create(&store, &src, &BookMeta::default(), &[], quiet.clone()).unwrap();
+        let id = info.id;
+        undo::record_custom(&c, act("undo.books.create"), op).unwrap();
+        step(&mut c, true);
+        assert!(store.info(id).is_none(), "import undone");
+        step(&mut c, false);
+        assert_eq!(store.info(id).unwrap().code, info.code, "import redone with the same id");
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&src, "# Zweitens\n\nLies Röm 3,23.\n").unwrap();
+        let (_, op) = personal::update(&store, id, None, &[], quiet).unwrap();
+        let CustomOp::BookUpdate { trash, .. } = &op else { panic!("update op") };
+        let kept = trash.clone();
+        undo::record_custom(&c, act("undo.books.update"), op).unwrap();
+        assert!(trash_in_use(&c).unwrap().contains(&kept), "the previous file is kept for undo");
+        let first = |s: &modules::ModuleStore| crate::modules::query::book_toc(s, id).unwrap()[0].title.clone();
+        assert_eq!(first(&store), "Zweitens");
+        step(&mut c, true);
+        assert_eq!(first(&store), "Erstens");
+        step(&mut c, false);
+        assert_eq!(first(&store), "Zweitens");
+
+        let (_, op) = personal::set_meta(&store, id, &BookMeta { title: "Neu".into(), ..personal::meta(&store, id).unwrap() }).unwrap();
+        undo::record_custom(&c, act("undo.books.edit"), op.unwrap()).unwrap();
+        step(&mut c, true);
+        assert_ne!(store.info(id).unwrap().title, "Neu");
+        step(&mut c, false);
+        assert_eq!(store.info(id).unwrap().title, "Neu");
+
+        let op = personal::delete(&store, id).unwrap();
+        let entry = undo::record_custom(&c, act("undo.books.delete"), op).unwrap();
+        assert!(store.info(id).is_none());
+        // The delete toast undoes exactly its own entry.
+        undo::undo_entry(&mut c, None, entry).unwrap().expect("the delete is on top");
+        assert_eq!(store.info(id).unwrap().title, "Neu");
+        assert_eq!(first(&store), "Zweitens");
+        *BOOKS.lock().unwrap() = None;
     }
 }

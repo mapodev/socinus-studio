@@ -265,6 +265,24 @@
       },
       {
        "kind": "item",
+       "id": "import-book",
+       "label": [
+        "Eigenes Buch …",
+        "Personal Book…",
+        "Własna książka…"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "import-book-clip",
+       "label": [
+        "Neues Buch aus Zwischenablage",
+        "New Book from Clipboard",
+        "Nowa książka ze schowka"
+       ]
+      },
+      {
+       "kind": "item",
        "id": "import-sb-backup",
        "label": [
         "Socinus-Bible-Sicherung importieren …",
@@ -1827,6 +1845,25 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "my-books",
+     "label": [
+      "Eigene Bücher",
+      "My Books",
+      "Moje książki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "my-books-clip",
+     "label": [
+      "Neues Buch aus Zwischenablage",
+      "New Book from Clipboard",
+      "Nowa książka ze schowka"
      ]
     },
     {

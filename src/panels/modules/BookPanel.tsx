@@ -1,14 +1,16 @@
 /**
- * Personal book reader (EPUB, PDF, Markdown, text): table of contents, one section at a time,
+ * Personal book reader (DOCX, ODT, Markdown, text, HTML, PDF, EPUB): table of contents, one section at a time,
  * full-text search inside the book, internal links, and verse references in the text that move
  * the link group to the passage.
  */
 import './modules.css';
 import './texts';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import { openPanel } from '../../app/workspaceApi';
+import '../mybooks/texts';
 import { modulesApi, parseRich, type BookSection, type EntryHit, type ModuleInfo, type TocEntry } from '../../ipc/modules';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -137,6 +139,11 @@ export function BookPanel(props: PanelProps) {
             </option>
           ))}
         </select>
+        {book && (
+          <button type="button" className="icon-btn" title={t('books.info')} aria-label={t('books.info')} onClick={() => openPanel('mybooks', { select: book.id }, { reuse: true })}>
+            <Info size={15} aria-hidden />
+          </button>
+        )}
       </PanelHeader>
       {moduleId == null || !book ? (
         <p className="mb-empty">{t('book.pick')}</p>
@@ -187,7 +194,7 @@ export function BookPanel(props: PanelProps) {
                   {section.page != null ? t('book.page', { n: section.page }) : `${section.index} / ${section.count}`}
                   {book.author ? ` · ${book.author}` : ''}
                 </div>
-                <RichText body={section.body} group={group} lang={lang} onAnchor={onAnchor} />
+                <RichText body={section.body} group={group} lang={lang} onAnchor={onAnchor} detectRefs={!book?.stats.refsLinked} />
                 <div className="mb-nav">
                   <button type="button" className="mm-btn" disabled={section.prev == null} onClick={() => show(section.prev, null)}>
                     <ChevronLeft size={14} /> {t('book.prev')}

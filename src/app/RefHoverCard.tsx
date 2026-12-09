@@ -53,9 +53,13 @@ interface Target {
   from: number;
   to: number;
   group: LinkGroup;
-  rect: DOMRect;
+  /** The reference element: the card follows it (layout change, resize) and hides with it. */
   el: Element;
+  /** Distinguishes two cards for the same range (another link, shown again). */
+  seq: number;
 }
+
+let seq = 0;
 
 const useCard = create<{ target: Target | null; set: (t: Target | null) => void }>((set) => ({ target: null, set: (target) => set({ target }) }));
 
@@ -65,7 +69,7 @@ function targetOf(el: Element): Target | null {
   if (!Number.isFinite(from) || from <= 0) return null;
   // The group may sit on the element or on a container (a whole work text).
   const g = el.closest('[data-passage-group]')?.getAttribute('data-passage-group') as LinkGroup | null | undefined;
-  return { from, to: Number.isFinite(to) && to >= from ? to : from, group: g && LINK_GROUPS.includes(g) ? g : 'A', rect: el.getBoundingClientRect(), el };
+  return { from, to: Number.isFinite(to) && to >= from ? to : from, group: g && LINK_GROUPS.includes(g) ? g : 'A', el, seq: ++seq };
 }
 
 /** Shows the card for an element with `refAttrs` immediately. */
@@ -116,10 +120,11 @@ export function RefHoverHost() {
         setTarget(null);
       }
     };
+    // Scrolling anything but the card (wheel, scrollbar, keys, a jump to a section) closes it.
     const scroll = (e: Event) => {
       if (cardRef.current?.contains(e.target as Node)) return;
       clearTimers();
-      setTarget(null);
+      if (useCard.getState().target) setTarget(null);
     };
     document.addEventListener('pointerover', enter);
     document.addEventListener('pointerout', leave);
@@ -127,6 +132,7 @@ export function RefHoverHost() {
     document.addEventListener('focusout', leave);
     document.addEventListener('keydown', key);
     document.addEventListener('wheel', scroll, { passive: true });
+    document.addEventListener('scroll', scroll, { capture: true, passive: true });
     return () => {
       clearTimers();
       document.removeEventListener('pointerover', enter);
@@ -135,13 +141,14 @@ export function RefHoverHost() {
       document.removeEventListener('focusout', leave);
       document.removeEventListener('keydown', key);
       document.removeEventListener('wheel', scroll);
+      document.removeEventListener('scroll', scroll, { capture: true });
     };
   }, [setTarget, scheduleHide]);
 
   if (!target) return null;
   return (
     <Card
-      key={`${target.from}-${target.to}-${target.rect.top}`}
+      key={`${target.from}-${target.to}-${target.seq}`}
       target={target}
       cardRef={cardRef}
       onEnter={clearTimers}
@@ -183,7 +190,7 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
 
   return (
     <Floating
-      anchor={target.rect}
+      anchor={target.el}
       floatingRef={cardRef}
       zIndex={FLOAT_TIP}
       className="rh-card"

@@ -24,6 +24,10 @@ export interface ModuleStats {
   strongKeyed: boolean;
   testaments: Testament[];
   pages: number;
+  /** Bible references linked at import (books; absent in older modules). */
+  refs?: number;
+  /** References were linked at import (personal books): the display adds none. */
+  refsLinked?: boolean;
 }
 
 export interface ModuleInfo {

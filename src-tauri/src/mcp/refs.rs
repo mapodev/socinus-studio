@@ -314,7 +314,8 @@ static RISKY: LazyLock<HashMap<Table, Vec<String>>> = LazyLock::new(|| {
     HashMap::from([
         (Table::De, ts_strings(include_str!("../../../src/core/bibleref/aliases.de.ts"), "RISKY_ALIASES_DE")),
         (Table::En, ts_strings(include_str!("../../../src/core/bibleref/aliases.en.ts"), "RISKY_ALIASES_EN")),
-        (Table::Pl, Vec::new()),
+        // Short forms that are also common words ("na 5 sposobów", "za 5 lat", "mi", "ne").
+        (Table::Pl, ["na", "za", "so", "ab", "ha", "mi", "ne", "oz", "am"].map(String::from).to_vec()),
         (Table::La, LATIN.risky.clone()),
     ])
 });

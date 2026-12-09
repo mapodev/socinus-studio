@@ -196,6 +196,11 @@ impl Writer {
         } else if self.stats.entries == 0 {
             return Err(ModuleError::new("empty", "no entries"));
         }
+        if self.kind == ModuleKind::Book {
+            (self.progress)(90, 100);
+            self.stats.refs = super::reflink::link_book(&self.conn, refs)?;
+            self.stats.refs_linked = true;
+        }
         if self.kind == ModuleKind::Dictionary {
             let (total, strong): (i64, i64) =
                 self.conn.query_row("SELECT count(*), count(strong) FROM dict_entry", [], |r| Ok((r.get(0)?, r.get(1)?)))?;

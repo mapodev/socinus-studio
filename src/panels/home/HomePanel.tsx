@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
-  ArrowRight, BookCopy, BookOpen, BookText, ChartColumn, Columns2, Compass, Languages, Library, Link2, ListOrdered, NotebookPen,
+  ArrowRight, BookCopy, BookOpen, BookText, ChartColumn, Columns2, Compass, Languages, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
   Presentation, Search, Share2, type LucideProps,
 } from 'lucide-react';
 import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type WorkInfo } from '../../ipc/api';
@@ -277,6 +277,7 @@ function Tiles() {
       { id: 'reader', labelKey: 'home.tile.read', icon: BookOpen, run: () => openPanel('reader', {}, { reuse: true }) },
       { id: 'search', labelKey: 'panel.search', icon: Search, run: () => openPanel('search', {}, { reuse: true }) },
       { id: 'library', labelKey: 'panel.library', icon: Library, run: () => openPanel('library', {}, { reuse: true }) },
+      { id: 'mybooks', labelKey: 'panel.mybooks', icon: LibraryBig, run: () => openPanel('mybooks', {}, { reuse: true }) },
       {
         id: 'work',
         labelKey: 'home.tile.work',

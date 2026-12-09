@@ -16,7 +16,9 @@ pub mod canon;
 pub mod import;
 pub mod markup;
 pub mod query;
+pub mod personal;
 pub mod readers;
+pub mod reflink;
 pub mod rich;
 pub mod schema;
 pub mod sniff;
@@ -100,6 +102,11 @@ pub struct ModuleStats {
     pub testaments: Vec<String>,
     /// Pages of a PDF book.
     pub pages: i64,
+    /// Bible references linked in a book (personal books, `reflink`).
+    pub refs: i64,
+    /// References were linked at import (`reflink`): the reader shows exactly these links and
+    /// detects none of its own, so import and display agree.
+    pub refs_linked: bool,
 }
 
 /// One imported module (index row), as the UI sees it.
@@ -374,6 +381,11 @@ impl ModuleStore {
             let name = entry.file_name().to_string_lossy().to_string();
             let path = entry.path();
             if name.starts_with("index.db") {
+                continue;
+            }
+            if name == ".paste" {
+                // Clipboard content of an interrupted "new book from clipboard".
+                let _ = std::fs::remove_dir_all(&path);
                 continue;
             }
             if name.ends_with(".deleted") {
@@ -692,6 +704,16 @@ impl ModuleStore {
         if self.info(rec.id).is_some() {
             return Err(ModuleError::new("duplicate", "module is installed"));
         }
+        // Another module with the same source (the file imported again meanwhile): a conflict
+        // the user can read, not the raw UNIQUE error of the insert below.
+        let taken: Option<i64> = self
+            .index
+            .lock()
+            .query_row("SELECT id FROM module WHERE source_sha = ?1 AND kind = ?2 AND id <> ?3 AND source_sha <> ''", params![rec.source_sha, rec.kind, rec.id], |r| r.get(0))
+            .optional()?;
+        if taken.is_some() {
+            return Err(ModuleError::new("conflict", "another module holds the same file now"));
+        }
         let path = self.dir.join(file);
         let trashed = self.trash_dir().join(file);
         let tomb = PathBuf::from(format!("{}.deleted", path.display()));
@@ -747,6 +769,8 @@ impl ModuleStore {
 
     /// Deletes trashed module files that no undo entry needs any more (`keep` = their file names).
     pub fn purge_trash(&self, keep: &std::collections::HashSet<String>) -> usize {
+        // Not while a module or book moves through the trash.
+        let _w = self.write_lock.lock();
         let Ok(entries) = std::fs::read_dir(self.trash_dir()) else { return 0 };
         let mut n = 0;
         for entry in entries.flatten() {

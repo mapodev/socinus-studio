@@ -151,6 +151,8 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       sub('import', ['Importieren', 'Import', 'Importuj'], [
         item('import-module', ['Modul importieren …', 'Import Module…', 'Importuj moduł…'], { action: 'panel-modules', requires: ['modules'] }),
+        item('import-book', ['Eigenes Buch …', 'Personal Book…', 'Własna książka…'], { action: 'new-book' }),
+        item('import-book-clip', ['Neues Buch aus Zwischenablage', 'New Book from Clipboard', 'Nowa książka ze schowka'], { action: 'book-from-clipboard' }),
         item('import-sb-backup', ['Socinus-Bible-Sicherung importieren …', 'Import Socinus Bible Backup…', 'Importuj kopię Socinus Bible…'], { action: 'backup-import' }),
       ]),
       sub('export', ['Exportieren', 'Export', 'Eksportuj'], [
@@ -370,6 +372,8 @@ export const MENUS: readonly TopMenu[] = [
       sub('works-by-lang', ['Werke nach Sprache', 'Works by Language', 'Dzieła według języka'], [dyn('work-lang-list', 'workLangs', NONE)]),
       SEP,
       sub('recently-read', ['Zuletzt gelesen', 'Recently Read', 'Ostatnio czytane'], [dyn('recent-work-list', 'recentWorks', NONE)]),
+      item('my-books', ['Eigene Bücher', 'My Books', 'Moje książki'], { action: 'panel-mybooks', requires: ['mybooks'] }),
+      item('my-books-clip', ['Neues Buch aus Zwischenablage', 'New Book from Clipboard', 'Nowa książka ze schowka'], { action: 'book-from-clipboard' }),
       item('my-modules', ['Meine Bücher und Module', 'My Books and Modules', 'Moje książki i moduły'], { action: 'panel-modules', requires: ['modules'] }),
     ],
   },

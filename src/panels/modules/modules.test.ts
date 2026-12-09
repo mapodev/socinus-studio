@@ -20,6 +20,17 @@ describe('linkRefs', () => {
   it('does not link bare numbers', () => {
     expect(linkRefs('In 1580 he wrote 3 letters.', 'en').some((p) => p.ref)).toBe(false);
   });
+
+  it('links Polish forms with the multilingual interpreter', () => {
+    const text = 'Zob. J 3,16, Jana 1,1-3 oraz 1 Kor 13,4. Rozdział 3, strona 12,5 – bez linku.';
+    const refs = linkRefs(text, 'pl').filter((p) => p.ref);
+    expect(refs.map((p) => [p.text, p.ref])).toEqual([
+      ['J 3,16', [43_003_016, 43_003_016]],
+      ['Jana 1,1-3', [43_001_001, 43_001_003]],
+      ['1 Kor 13,4', [46_013_004, 46_013_004]],
+    ]);
+    expect(linkRefs(text, 'pl').map((p) => p.text).join('')).toBe(text);
+  });
 });
 
 describe('parseStrongLabel', () => {

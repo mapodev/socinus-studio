@@ -28,6 +28,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   search: 'search suche szukaj find concordance konkordanz',
   share: 'share teilen udostępnij image card bild karte',
   library: 'library bibliothek biblioteka works werke dzieła books bücher',
+  mybooks: 'my books eigene bücher moje książki personal books persönliche bücher own documents word docx odt markdown compile',
   work: 'work werk dzieło book buch read',
   guide: 'passage guide stellenführer przewodnik exegesis exegese',
   notes: 'notes notizen notatki documents dokumente',

@@ -34,6 +34,7 @@ pub mod undo;
 pub mod fullbackup;
 pub mod undo_custom;
 pub mod lookup;
+pub mod personal;
 pub mod prayer;
 pub mod updates;
 pub mod highlights;
@@ -244,6 +245,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         windows::window_close_quiet,
         // Custom reading plans (V030-PLAN F7)
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
+        // Personal books (F13)
+        personal::books_list, personal::books_meta, personal::books_create, personal::books_from_clipboard,
+        personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
         // Bookmarks with categories and visited places (V030-PLAN F1)

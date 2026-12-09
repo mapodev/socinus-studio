@@ -96,7 +96,7 @@
 @keyframes home-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 .home-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
-@container (min-width: 900px) { .home-tiles { grid-template-columns: repeat(7, 1fr); } }
+@container (min-width: 900px) { .home-tiles { grid-template-columns: repeat(8, 1fr); } }
 .home-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; min-width: 0;
   padding: 16px 8px 13px; border-radius: 12px; border: none; cursor: pointer;

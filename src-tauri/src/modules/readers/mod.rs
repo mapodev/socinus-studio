@@ -4,7 +4,9 @@
 
 pub mod epub;
 pub mod esword;
+pub mod html;
 pub mod mybible;
+pub mod office;
 pub mod osis;
 pub mod pdf;
 pub mod sword;
@@ -44,7 +46,7 @@ impl Source {
             Detected::MyBible(k) | Detected::ESword(k) | Detected::TheWordModule(k) | Detected::Sword(k) => *k,
             Detected::TheWordBible { .. } | Detected::ZefaniaBible | Detected::Osis | Detected::Usfm => ModuleKind::Bible,
             Detected::ZefaniaDictionary => ModuleKind::Dictionary,
-            Detected::Epub | Detected::Pdf | Detected::Markdown | Detected::Text => ModuleKind::Book,
+            Detected::Epub | Detected::Pdf | Detected::Markdown | Detected::Text | Detected::Docx | Detected::Odt | Detected::Html => ModuleKind::Book,
             Detected::Zip => return Err(ModuleError::new("unknown-format", "archive inside an archive")),
             Detected::Unsupported(what) => return Err(ModuleError::new("unsupported", what.clone())),
         })
@@ -69,6 +71,9 @@ impl Source {
             Detected::Pdf => "pdf",
             Detected::Markdown => "markdown",
             Detected::Text => "text",
+            Detected::Docx => "docx",
+            Detected::Odt => "odt",
+            Detected::Html => "html",
             Detected::Sword(_) => "sword",
             Detected::Zip | Detected::Unsupported(_) => "unknown",
         }
@@ -89,6 +94,9 @@ impl Source {
                 Detected::Epub => epub::probe(p)?,
                 Detected::Pdf => pdf::probe(p)?,
                 Detected::Markdown | Detected::Text => text::probe(p)?,
+                Detected::Docx => office::probe_docx(p)?,
+                Detected::Odt => office::probe_odt(p)?,
+                Detected::Html => html::probe(p)?,
                 Detected::Zip | Detected::Sword(_) | Detected::Unsupported(_) => return Err(ModuleError::new("unknown-format", "not a module")),
             },
         };
@@ -129,6 +137,9 @@ impl Source {
                     Detected::Pdf => pdf::read(p, sink),
                     Detected::Markdown => text::read_markdown(p, meta, sink),
                     Detected::Text => text::read_text(p, meta, sink),
+                    Detected::Docx => office::read_docx(p, meta, sink),
+                    Detected::Odt => office::read_odt(p, meta, sink),
+                    Detected::Html => html::read(p, meta, sink),
                     Detected::Zip | Detected::Sword(_) | Detected::Unsupported(_) => Err(ModuleError::new("unknown-format", "not a module")),
                 }
             }
@@ -139,7 +150,7 @@ impl Source {
 pub fn file_stem(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut stem = base.to_string();
-    for ext in [".SQLite3", ".sqlite3", ".commentaries", ".dictionary", ".crossreferences", ".devotions", ".twm", ".cmt", ".dct", ".bblx", ".cmtx", ".dctx", ".topx", ".xml", ".zip", ".epub", ".pdf", ".md", ".txt", ".ont", ".ot", ".nt", ".usfm", ".sfm", ".osis"] {
+    for ext in [".SQLite3", ".sqlite3", ".commentaries", ".dictionary", ".crossreferences", ".devotions", ".twm", ".cmt", ".dct", ".bblx", ".cmtx", ".dctx", ".topx", ".xml", ".zip", ".epub", ".pdf", ".md", ".txt", ".docx", ".odt", ".html", ".htm", ".ont", ".ot", ".nt", ".usfm", ".sfm", ".osis"] {
         if stem.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase()) {
             stem.truncate(stem.len() - ext.len());
         }
