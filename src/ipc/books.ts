@@ -59,6 +59,7 @@ export const booksApi = {
   },
   /** Calls `cb` after the shelf changed (here, in another window, or by undo/redo). */
   onChanged: async (cb: () => void): Promise<() => void> => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
     const { listen } = await import('@tauri-apps/api/event');
     const a = await listen(BOOKS_CHANGED_EVENT, () => cb());
     const b = await listen('undo-changed', () => cb());

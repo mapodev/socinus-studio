@@ -10,7 +10,7 @@ Socinus Studio is a free desktop app for studying the Bible together with the wr
 
 The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-> **Status: preview (0.x).** Version 0.2.0 is the first public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
+> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
 
 ![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
 
@@ -103,7 +103,18 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 - **Sermon editor:** outline with points, passages and illustrations; one click to slides or a handout.
 - Reading plans with progress, the six topic paths of Socinus Bible, and **Persons & history** (life pictures with portraits, timeline, map).
 - Import a Socinus Bible backup (notes, highlights, bookmarks, verse lists, reading plans, history) with a preview before merging.
-- Encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
+- Complete, encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
+
+### New in 0.3.0
+
+- **Undo and redo for everything** (⌘Z / Ctrl+Z): notes, highlights, bookmarks, plans, settings, modules and the workspace itself; a **History** panel returns to any earlier point.
+- **My Books and the Book Builder:** drop Word, ODT, HTML, Markdown, EPUB, PDF or text files (or paste text) to make personal books with recognised, clickable Bible references; compose new books from your own text, Bible passages in several editions and work quotes, and export them as PDF.
+- **Indexed imports:** imported Bibles and books get a full-text index and an outline; a verse shows where it is cited in your imported books.
+- **Complete backup** of your data to a stick or cloud folder, restored on a new computer; optional automatic backup.
+- **Bible memory** with spaced repetition, a **prayer list**, **custom reading plans**, **bookmarks with categories**, a **highlights overview**, **saved searches** and an interactive translation chart in the word study.
+- **Reading comfort:** verse stepping with ↑/↓, verse-exact back/forward history, reading typography, focus mode, read aloud with offline system voices, visual filters for Greek and Hebrew morphology, a Copy Bible Verses dialog.
+- **Automatic updates** from the GitHub releases (signed; switch off in Settings).
+- Planned for 0.4.0: mobile and cloud sync with the Socinus Bible phone app.
 
 ### Slides and presentation
 
@@ -166,16 +177,16 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-Current version: **0.2.0** (preview). Direct downloads:
+Current version: **0.3.0** (preview). Direct downloads:
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.2.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-aarch64.dmg) | macOS 12 or newer |
-| macOS, Intel processor | [`Socinus-Studio-0.2.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-macOS-x86_64.dmg) | macOS 12 or newer |
-| Windows 10/11 (64-bit) | [`Socinus-Studio-0.2.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.2.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-arm64.deb) | glibc 2.35 or newer |
-| Linux ARM64 (any distribution) | [`Socinus-Studio-0.2.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.2.0/Socinus-Studio-0.2.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.3.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.3.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.3.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.3.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
 
 Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
@@ -305,6 +316,6 @@ Key material (`src-tauri/src/keys/material.generated.rs`) and content (`content/
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each version (also in the app under Help › What's New).
 - [`docs/FEATURES.md`](docs/FEATURES.md): feature analysis against Logos and the roadmap to 1.0.
 - [`docs/PLAN.md`](docs/PLAN.md): overall plan (German).
-- [`docs/adr/`](docs/adr/): architecture decisions (export rule, dispute dossiers).
+- [`docs/adr/`](docs/adr/): architecture decisions (export rule, dispute dossiers, undo and redo, full backup).
 - [`docs/MCP.md`](docs/MCP.md), [`docs/study-pack.md`](docs/study-pack.md), [`docs/UPDATER.md`](docs/UPDATER.md).
 - [`SECURITY.md`](SECURITY.md): how to report a security problem. [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
