@@ -3,7 +3,7 @@
  * on the passage, add to a verse list, copy with citation (and "Copy as…" footnote formats), share,
  * slides and favourite. Copying protected text (RNT 1630) goes through the export guard (`shareProtected`).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, ListPlus, Presentation, Quote, Share2, Star, StickyNote, Underline, X } from 'lucide-react';
 import { MARK_COLORS, userApi, type Anchor, type Highlight, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { formatReference } from '../../core/bibleref';
@@ -16,6 +16,7 @@ import { CopyMenu } from '../../app/cite/CopyMenu';
 import type { CopyFormat } from '../../core/cite/formats';
 import { openShare } from '../share/openShare';
 import { CopyLinkButton } from '../../app/CopyLinkButton';
+import { Floating } from '../../app/floating';
 import { refLink } from '../../core/deeplink';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
 import './markTexts';
@@ -59,6 +60,9 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [popup, setPopup] = useState<'note' | 'list' | 'cite' | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const popId = useId();
+  const owns = (p: typeof popup) => ({ 'aria-expanded': popup === p, 'aria-controls': popup === p ? popId : undefined });
   useEffect(() => {
     if (request) setPopup(request.tool);
   }, [request]);
@@ -100,7 +104,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
   const verseNumbers = verses.map((v) => v.verse);
 
   return (
-    <div className="rd-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
+    <div ref={bar} className="rd-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
       <span className="rd-marktools-ref">{ref}</span>
       {MARK_COLORS.map((c) => (
         <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void mark(c, 'fill')} />
@@ -109,17 +113,17 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
         <Underline size={15} />
       </button>
       <span className="rd-mt-sep" />
-      <button type="button" className={`rd-mt${popup === 'note' ? ' active' : ''}`} title={t('mark.note')} aria-label={t('mark.note')} onClick={() => setPopup(popup === 'note' ? null : 'note')}>
+      <button type="button" className={`rd-mt${popup === 'note' ? ' active' : ''}`} title={t('mark.note')} aria-label={t('mark.note')} {...owns('note')} onClick={() => setPopup(popup === 'note' ? null : 'note')}>
         <StickyNote size={15} />
       </button>
-      <button type="button" className={`rd-mt${popup === 'list' ? ' active' : ''}`} title={t('mark.list')} aria-label={t('mark.list')} onClick={() => setPopup(popup === 'list' ? null : 'list')}>
+      <button type="button" className={`rd-mt${popup === 'list' ? ' active' : ''}`} title={t('mark.list')} aria-label={t('mark.list')} {...owns('list')} onClick={() => setPopup(popup === 'list' ? null : 'list')}>
         <ListPlus size={15} />
       </button>
       <button type="button" className="rd-mt" title={t('mark.copy')} aria-label={t('mark.copy')} onClick={() => void copy()}>
         <Copy size={15} />
       </button>
       <CopyLinkButton className="rd-mt" link={refLink(first, last, version)} />
-      <button type="button" className={`rd-mt${popup === 'cite' ? ' active' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" onClick={() => setPopup(popup === 'cite' ? null : 'cite')}>
+      <button type="button" className={`rd-mt${popup === 'cite' ? ' active' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" {...owns('cite')} onClick={() => setPopup(popup === 'cite' ? null : 'cite')}>
         <Quote size={15} />
       </button>
       <button
@@ -147,13 +151,18 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
       <button type="button" className="rd-mt" title={t('mark.clear')} aria-label={t('mark.clear')} onClick={onClear}>
         <X size={15} />
       </button>
-      {popup === 'note' && <NotePopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
-      {popup === 'cite' && (
-        <div className="cite-pop">
-          <CopyMenu load={() => verseQuotable({ verses, book, chapter, version, protectedEdition })} onMessage={onMessage} onDone={() => setPopup(null)} />
-        </div>
+      {/* Popups float in the window layer (F14): a narrow or short panel must not clip them. */}
+      {popup && (
+        <Floating id={popId} anchor={bar} side="top" align="end" gap={8}>
+          {popup === 'note' && <NotePopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
+          {popup === 'cite' && (
+            <div className="cite-pop">
+              <CopyMenu load={() => verseQuotable({ verses, book, chapter, version, protectedEdition })} onMessage={onMessage} onDone={() => setPopup(null)} />
+            </div>
+          )}
+          {popup === 'list' && <ListPopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
+        </Floating>
       )}
-      {popup === 'list' && <ListPopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
     </div>
   );
 }

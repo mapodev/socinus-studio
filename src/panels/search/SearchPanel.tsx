@@ -2,7 +2,7 @@
  * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { CircleHelp, Search, X } from 'lucide-react';
 import {
   api,
@@ -39,6 +39,7 @@ import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import type { SearchHitTarget } from '../../app/contextmenu/types';
 import './ctxItems';
 import { useDialogFocus } from '../../app/focusTrap';
+import { Floating } from '../../app/floating';
 
 const PAGE = 50;
 type Tab = 'bible' | 'works' | 'strong' | 'meaning';
@@ -60,12 +61,12 @@ function Marked({ segs }: { segs: Seg[] }) {
   );
 }
 
-function SyntaxHelp({ onClose }: { onClose: () => void }) {
+function SyntaxHelp({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   useDialogFocus(ref, true, { onClose });
   return (
-    <div ref={ref} className="search-pop" role="dialog" aria-label={t('search.help.title')}>
+    <Floating id={id} anchor={anchor} matchWidth gap={4} floatingRef={ref} className="search-pop" role="dialog" aria-label={t('search.help.title')}>
       <div className="search-pop-head">
         <strong>{t('search.help.title')}</strong>
         <button type="button" className="icon-btn" onClick={onClose} aria-label={t('app.close')} title={t('app.close')}>
@@ -77,7 +78,7 @@ function SyntaxHelp({ onClose }: { onClose: () => void }) {
           <li key={k}>{t(`search.help.${k}`)}</li>
         ))}
       </ul>
-    </div>
+    </Floating>
   );
 }
 
@@ -95,10 +96,12 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
   const t = useT();
   const [help, setHelp] = useState(false);
   const [focus, setFocus] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const helpId = useId();
   const shown = history.filter((h) => h !== value && h.toLowerCase().startsWith(value.trim().toLowerCase())).slice(0, 8);
   return (
     <div className="search-input-wrap">
-      <div className="search-input">
+      <div ref={box} className="search-input">
         <Search size={15} />
         <input
           autoFocus
@@ -119,13 +122,13 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
             <X size={14} />
           </button>
         )}
-        <button type="button" className="icon-btn" onClick={() => setHelp((h) => !h)} aria-label={t('search.help')} title={t('search.help')} aria-pressed={help}>
+        <button type="button" className="icon-btn" onClick={() => setHelp((h) => !h)} aria-label={t('search.help')} title={t('search.help')} aria-pressed={help} aria-expanded={help} aria-controls={help ? helpId : undefined}>
           <CircleHelp size={15} />
         </button>
       </div>
-      {help && <SyntaxHelp onClose={() => setHelp(false)} />}
+      {help && <SyntaxHelp id={helpId} anchor={box} onClose={() => setHelp(false)} />}
       {focus && shown.length > 0 && (
-        <div className="search-history" role="listbox" aria-label={t('search.history')}>
+        <Floating anchor={box} matchWidth gap={4} className="search-history" role="listbox" aria-label={t('search.history')}>
           {shown.map((h) => (
             <button key={h} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(h)}>
               {h}
@@ -134,7 +137,7 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
           <button type="button" className="clear" onMouseDown={(e) => e.preventDefault()} onClick={onClearHistory}>
             {t('search.history.clear')}
           </button>
-        </div>
+        </Floating>
       )}
       {notes.map((n) => (
         <div key={n} className="search-note">

@@ -5,12 +5,12 @@
  * on the document, so panels only add the attributes (`refAttrs`); note links already carry them.
  * `pinRefCard` opens the card at once (click on a reference in a work).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { BookOpen, Compass, Library } from 'lucide-react';
 import { create } from 'zustand';
 import { api, type PassageText } from '../ipc/api';
 import { bibleVersionForLang, passageOf, refLabel } from '../panels/work/refs';
+import { FLOAT_TIP, Floating } from './floating';
 import { addTexts, useT } from './i18n';
 import { LINK_GROUPS, useLinks, useSettings, type LinkGroup } from './store';
 import { openEntity, openPanel } from './workspaceApi';
@@ -139,7 +139,7 @@ export function RefHoverHost() {
   }, [setTarget, scheduleHide]);
 
   if (!target) return null;
-  return createPortal(
+  return (
     <Card
       key={`${target.from}-${target.to}-${target.rect.top}`}
       target={target}
@@ -147,8 +147,7 @@ export function RefHoverHost() {
       onEnter={clearTimers}
       onLeave={scheduleHide}
       onClose={() => setTarget(null)}
-    />,
-    document.body,
+    />
   );
 }
 
@@ -159,7 +158,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
   const version = bibleVersionForLang(uiLang);
   const key = `${version}:${target.from}-${target.to}`;
   const [text, setText] = useState<PassageText | null | undefined>(cache.get(key));
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (cache.has(key)) return;
@@ -176,17 +174,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
     };
   }, [key, version, target.from, target.to]);
 
-  useLayoutEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const m = 8;
-    const { rect } = target;
-    let top = rect.bottom + 6;
-    if (top + el.offsetHeight > window.innerHeight - m) top = Math.max(m, rect.top - el.offsetHeight - 6);
-    const left = Math.max(m, Math.min(rect.left, window.innerWidth - el.offsetWidth - m));
-    setPos({ top, left });
-  }, [target, text, cardRef]);
-
   const passage = passageOf(target.from, target.to);
   const book = Math.floor(target.from / 1_000_000);
   const act = (fn: () => void) => () => {
@@ -195,12 +182,13 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
   };
 
   return (
-    <div
-      ref={cardRef}
+    <Floating
+      anchor={target.rect}
+      floatingRef={cardRef}
+      zIndex={FLOAT_TIP}
       className="rh-card"
       role="dialog"
       aria-label={refLabel(target.from, target.to, uiLang)}
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >
@@ -236,6 +224,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
           <Library size={14} aria-hidden="true" /> {t('hover.book')}
         </button>
       </div>
-    </div>
+    </Floating>
   );
 }

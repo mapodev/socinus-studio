@@ -4,6 +4,7 @@
  * clears. The table lists the same rows sorted by count, so nothing depends on colour or hover.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { FLOAT_TIP, Floating, pointRect } from '../../app/floating';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { donutArcs, nextIndex, OTHER_KEY, percent, type DisplaySlice } from './chartModel';
@@ -40,6 +41,7 @@ export function DonutChart({ slices, title, selected, onSelect, onClear, detail,
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
+  const figRef = useRef<HTMLDivElement>(null);
   // New slices (expand, drill-down, other word): a stale hover index would point at another slice.
   useEffect(() => setHover(null), [slices]);
   const size = (R1 + PAD) * 2;
@@ -77,7 +79,8 @@ export function DonutChart({ slices, title, selected, onSelect, onClear, detail,
     }
   };
 
-  // Tooltip next to the slice, at its middle angle just outside the ring.
+  // Tooltip next to the slice, at its middle angle just outside the ring; floating in the window
+  // layer (F14), so the panel edge never cuts it off; it flips to the other side when needed.
   let tip: ReactNode = null;
   if (shownSlice && hover !== null) {
     const arc = arcs[hover]!;
@@ -85,13 +88,12 @@ export function DonutChart({ slices, title, selected, onSelect, onClear, detail,
     const x = c + (R1 + 10) * Math.sin(mid);
     const y = c - (R1 + 10) * Math.cos(mid);
     const extra = detail?.(shownSlice);
+    const at = () => {
+      const r = figRef.current?.getBoundingClientRect();
+      return r ? pointRect(r.left + x, r.top + y) : null;
+    };
     tip = (
-      <div
-        className={`ws-donut-tip${x < c ? ' left' : ''}`}
-        style={{ left: x, top: y }}
-        role="presentation"
-        aria-hidden
-      >
+      <Floating anchor={at} zIndex={FLOAT_TIP} side={x < c ? 'left' : 'right'} align="center" gap={4} className="ws-donut-tip" role="presentation" aria-hidden>
         <strong>
           {fmt(shownSlice.n)} · {percent(shownSlice.share, uiLang)}
         </strong>
@@ -100,13 +102,13 @@ export function DonutChart({ slices, title, selected, onSelect, onClear, detail,
           {shownSlice.label}
         </span>
         {extra && <span className="ws-donut-tip-extra">{extra}</span>}
-      </div>
+      </Floating>
     );
   }
 
   return (
     <div className={`ws-donut${compact ? ' compact' : ''}`}>
-      <div className="ws-donut-figure" style={{ width: size, height: size }} onPointerLeave={() => setHover(null)}>
+      <div ref={figRef} className="ws-donut-figure" style={{ width: size, height: size }} onPointerLeave={() => setHover(null)}>
         <svg ref={svgRef} width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="group" aria-label={title}>
           {arcs.map((arc, i) => {
             const s = slices[i]!;

@@ -12,6 +12,7 @@ import {
 import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type WorkInfo } from '../../ipc/api';
 import { formatReference, fromCanonId } from '../../core/bibleref';
 import { useT, type UiLang } from '../../app/i18n';
+import { Floating } from '../../app/floating';
 import { useLinks, useSettings } from '../../app/store';
 import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
@@ -67,6 +68,7 @@ function OneBox() {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const items = usePaletteItems(query, query.trim().length > 0);
   const listId = useId();
   useEffect(() => setIndex(0), [query, items.length]);
@@ -81,7 +83,7 @@ function OneBox() {
   const examples = [t('home.example.1'), t('home.example.2'), t('home.example.3'), t('home.example.4')];
   return (
     <div className="home-box-wrap">
-      <div className={`home-box${query ? ' open' : ''}`}>
+      <div ref={box} className={`home-box${query ? ' open' : ''}`}>
         <Search size={20} className="home-box-icon" aria-hidden />
         <input
           ref={input}
@@ -100,7 +102,9 @@ function OneBox() {
         <kbd>{formatKeys('mod+k')}</kbd>
       </div>
       {query.trim() ? (
-        <PaletteResults id={listId} className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
+        <Floating anchor={box} matchWidth>
+          <PaletteResults id={listId} className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
+        </Floating>
       ) : (
         <div className="home-examples">
           <span className="muted">{t('home.examples')}</span>

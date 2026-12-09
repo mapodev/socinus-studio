@@ -3,10 +3,11 @@
  * fails). Same entries as the native menu; keyboard: ↑/↓, Home/End, → opens a submenu, ← and Esc
  * close, Enter/Space run, letters jump to the next entry with that initial.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Check, ChevronRight } from 'lucide-react';
 import { formatKeys } from '../actions';
+import { pointRect, useFloatingPosition } from '../floating';
 import type { MenuNode } from './types';
 import './contextmenu.css';
 
@@ -26,18 +27,11 @@ interface ListProps {
 
 function MenuList({ nodes, x, y, flipX, onRun, onClose, autoFocus, level }: ListProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x, y });
   const [open, setOpen] = useState<{ index: number; x: number; y: number; flipX: number; focus: boolean } | null>(null);
 
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    let nx = x;
-    if (nx + r.width > window.innerWidth - 4) nx = flipX != null ? Math.max(4, flipX - r.width) : Math.max(4, window.innerWidth - r.width - 4);
-    const ny = Math.max(4, Math.min(y, window.innerHeight - r.height - 4));
-    setPos({ x: nx, y: ny });
-  }, [x, y, flipX]);
+  // Shared placement (F14): a submenu opens to the right of its entry or flips to the left of it;
+  // the root menu opens below the pointer or above it, always inside the window.
+  useFloatingPosition(ref, flipX != null ? { left: flipX, right: x, top: y, bottom: y } : pointRect(x, y), { side: flipX != null ? 'right' : 'bottom', gap: 0, margin: 4 });
 
   useEffect(() => {
     if (autoFocus) ref.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')?.focus();
@@ -108,7 +102,7 @@ function MenuList({ nodes, x, y, flipX, onRun, onClose, autoFocus, level }: List
 
   return (
     <>
-      <div ref={ref} className="ctxm" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+      <div ref={ref} className="ctxm" role="menu" onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
         {nodes.map((n, i) =>
           n.type === 'separator' ? (
             <div key={i} className="ctxm-sep" role="separator" />

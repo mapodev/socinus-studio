@@ -1,5 +1,10 @@
-/** Plain popover anchored at an element; Escape or a click outside closes it. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+/**
+ * Plain popover anchored at an element; Escape or a click outside closes it. Floats in the window
+ * layer (F14): rendered inside the panel, `position: fixed` would follow a transformed dock
+ * container and the panel would clip it.
+ */
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Floating } from '../../app/floating';
 import { useDialogFocus } from '../../app/focusTrap';
 
 export interface PopoverAnchor {
@@ -9,21 +14,7 @@ export interface PopoverAnchor {
 
 export function Popover({ anchor, onClose, children, label }: { anchor: PopoverAnchor; onClose: () => void; children: ReactNode; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useDialogFocus(ref, true, { onClose });
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const margin = 8;
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    let left = Math.min(Math.max(margin, anchor.rect.left), window.innerWidth - w - margin);
-    let top = anchor.rect.bottom + 6;
-    if (top + h > window.innerHeight - margin) top = Math.max(margin, anchor.rect.top - h - 6);
-    left = Math.max(margin, left);
-    setPos({ top, left });
-  }, [anchor]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -41,14 +32,8 @@ export function Popover({ anchor, onClose, children, label }: { anchor: PopoverA
   }, [onClose]);
 
   return (
-    <div
-      ref={ref}
-      className="work-popover"
-      role="dialog"
-      aria-label={label}
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-    >
+    <Floating anchor={anchor.rect} floatingRef={ref} className="work-popover" role="dialog" aria-label={label}>
       {children}
-    </div>
+    </Floating>
   );
 }

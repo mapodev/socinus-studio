@@ -2,7 +2,7 @@
  * Slides panel (PLAN §5.9): automatic slide decks from passages, outlines, word studies and work
  * quotes; editing, presenting on a second screen with presenter view, live mode and export.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { FilePlus, FolderOpen, Play, Radio, Save, Trash2 } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { api, inTauri, type DeckMeta } from '../../ipc/api';
@@ -23,6 +23,7 @@ import './texts.themes';
 import './palette';
 import './slides.css';
 import { useDialogFocus } from '../../app/focusTrap';
+import { Floating } from '../../app/floating';
 
 /** Fetches text that is never stored (work quotes, protected verses) after loading a deck. */
 function useResolvedTexts(): void {
@@ -44,7 +45,7 @@ function useResolvedTexts(): void {
   }, [deck, pending]);
 }
 
-function DeckMenu({ onClose }: { onClose: () => void }) {
+function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
   const t = useT();
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
   const setDeck = useSlides((s) => s.setDeck);
@@ -55,7 +56,7 @@ function DeckMenu({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useDialogFocus(ref, true, { onClose });
   return (
-    <div ref={ref} className="slides-menu" role="menu">
+    <Floating id={id} anchor={anchor} align="end" floatingRef={ref} className="slides-menu" role="menu">
       {decks?.length === 0 && <p className="slides-hint">{t('slides.noDecks')}</p>}
       {decks?.map((d) => (
         <div key={d.id} className="slides-menu-row">
@@ -88,7 +89,7 @@ function DeckMenu({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       ))}
-    </div>
+    </Floating>
   );
 }
 
@@ -105,6 +106,8 @@ export function SlidesPanel(props: PanelProps) {
   const setDeck = useSlides((s) => s.setDeck);
   const markSaved = useSlides((s) => s.markSaved);
   const [menu, setMenu] = useState(false);
+  const menuAnchor = useRef<HTMLDivElement>(null);
+  const menuId = useId();
   const [saveState, setSaveState] = useState<string | null>(null);
   const tauri = inTauri();
   const slide = deck.slides[selected] ?? null;
@@ -154,11 +157,11 @@ export function SlidesPanel(props: PanelProps) {
         <button type="button" className="icon-btn" title={t('slides.new')} aria-label={t('slides.new')} onClick={() => setDeck(newDeck('', [], Date.now()))}>
           <FilePlus size={16} />
         </button>
-        <div className="slides-menu-anchor">
-          <button type="button" className="icon-btn" title={t('slides.open')} aria-label={t('slides.open')} aria-expanded={menu} disabled={!tauri} onClick={() => setMenu(!menu)}>
+        <div ref={menuAnchor} className="slides-menu-anchor">
+          <button type="button" className="icon-btn" title={t('slides.open')} aria-label={t('slides.open')} aria-expanded={menu} aria-controls={menu ? menuId : undefined} disabled={!tauri} onClick={() => setMenu(!menu)}>
             <FolderOpen size={16} />
           </button>
-          {menu && <DeckMenu onClose={() => setMenu(false)} />}
+          {menu && <DeckMenu id={menuId} anchor={menuAnchor} onClose={() => setMenu(false)} />}
         </div>
         <button type="button" className="icon-btn" title={t('slides.save')} aria-label={t('slides.save')} disabled={!tauri || deck.slides.length === 0} onClick={() => void save()}>
           <Save size={16} />

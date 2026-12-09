@@ -20,7 +20,6 @@
 .search-input input:focus-visible { outline: none; }
 
 .search-pop, .search-history {
-  position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px);
   background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: var(--radius);
   box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent); padding: 8px 12px;
 }

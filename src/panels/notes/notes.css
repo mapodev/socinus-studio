@@ -86,16 +86,16 @@
 
 .embed-anchor { position: relative; display: inline-flex; }
 .embed-popover {
-  position: absolute; top: 32px; left: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
   width: 330px; padding: 10px; background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 8px;
   box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 20%, transparent);
 }
 .embed-popover input { flex: 1; min-width: 150px; }
 .embed-popover .error { width: 100%; font-size: 12px; }
-.notes-panel button.primary {
+.notes-panel button.primary, .embed-popover button.primary {
   border: none; border-radius: 6px; padding: 5px 12px; background: var(--c-accent); color: var(--c-on-accent); cursor: pointer; font-weight: 600;
 }
-.notes-panel button.primary:disabled { opacity: 0.5; cursor: default; }
+.notes-panel button.primary:disabled, .embed-popover button.primary:disabled { opacity: 0.5; cursor: default; }
 
 .backup-backdrop {
   position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh;

@@ -2,7 +2,7 @@
  * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
  * links and embedded passages. Saves automatically (debounced) through `userApi`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
@@ -20,6 +20,7 @@ import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 import { createAutosave, flushOnHide } from '../../app/autosave';
+import { Floating } from '../../app/floating';
 
 
 function splitTags(s: string): string[] {
@@ -241,6 +242,8 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const lang = uiLang === 'en' ? 'en' : 'de';
+  const box = useRef<HTMLSpanElement>(null);
+  const popId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -273,12 +276,12 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   };
 
   return (
-    <span className="embed-anchor">
-      <button type="button" className={`note-tool${open ? ' active' : ''}`} title={t('notes.embed')} aria-label={t('notes.embed')} onClick={() => setOpen((o) => !o)}>
+    <span ref={box} className="embed-anchor">
+      <button type="button" className={`note-tool${open ? ' active' : ''}`} title={t('notes.embed')} aria-label={t('notes.embed')} aria-expanded={open} aria-controls={open ? popId : undefined} onClick={() => setOpen((o) => !o)}>
         <Icon size={16} />
       </button>
       {open && (
-        <div className="embed-popover" role="dialog" aria-label={t('notes.embed')}>
+        <Floating id={popId} anchor={box} className="embed-popover" role="dialog" aria-label={t('notes.embed')}>
           <input
             autoFocus
             value={ref}
@@ -297,7 +300,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
             {t('notes.embedInsert')}
           </button>
           {error && <div className="error">{error}</div>}
-        </div>
+        </Floating>
       )}
     </span>
   );

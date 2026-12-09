@@ -1,6 +1,6 @@
 /* Hover card for Bible references (L52). Colours only via --c-*. */
 .rh-card {
-  position: fixed; z-index: 950; width: min(380px, 88vw); max-height: 46vh; overflow: auto;
+  width: min(380px, 88vw); max-height: 46vh; overflow: auto;
   background: var(--c-sheet); color: var(--c-text); border-radius: 10px; padding: 11px 13px 9px;
   border: 1px solid var(--c-separator); border-top: 3px solid var(--c-reference);
   box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 26%, transparent);
