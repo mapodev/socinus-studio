@@ -244,3 +244,131 @@ fn hand_formatted_headings_become_the_table_of_contents() {
     assert_eq!(toc, vec![(1, "Der Sabbat und das Gesetz".to_string()), (1, "Einleitung".into()), (2, "Die Bergpredigt".into()), (1, "Schluss".into())]);
     assert_eq!(refindex::cited_in(&env.store, 43_003_016, 10).len(), 6);
 }
+
+/// A lecture typed without any style or formatting ("ohne Format": every line is a plain
+/// paragraph of body type): numbered outline lines ("1. EINLEITUNG: …") and chapter lines
+/// ("Kapitel 1 – …") become the table of contents; reference lines, numbered list items, a
+/// numbered sentence and a book name with ordinal ("2. Mose 20,8: …") stay text.
+#[test]
+fn outline_lines_of_an_unformatted_lecture_become_the_table_of_contents() {
+    let lines = [
+        "VORTRAGSTEXT – Der Sabbat: Gebot, Erfüllung und Ruhe",
+        "Verse: Elberfelder 1905",
+        "",
+        "1. EINLEITUNG: Warum dieses Thema (ca. 5 Min.)",
+        "Guten Abend. Heute schauen wir gemeinsam auf eine alte Frage, die viele Gemeinden bewegt.",
+        "Wir lesen die Texte so, wie sie dastehen, und fragen erst danach nach der Auslegung.",
+        "",
+        "2. GRUNDLAGE: Das Gebot (ca. 5 Min.)",
+        "2. Mose 20,8: „Gedenke des Sabbattages …“",
+        "Hier sehen wir die Reihenfolge: Schöpfung → Gebot → Ruhe.",
+        "",
+        "3. TEIL 1: Jesus und der Sabbat (ca. 10 Min.)",
+        "",
+        "Kapitel 1 – Der Herr des Sabbats",
+        "Mk 2,27: „Der Sabbat ist um des Menschen willen gemacht …“",
+        "Mk 2,28 – Der Menschensohn",
+        "1) Erstens: Er heilt am Sabbat (Lk 6,9).",
+        "2) Zweitens: Er lehrt in der Synagoge (Lk 4,16).",
+        "1. Das ist ein gewöhnlicher Satz mit einer Zahl am Anfang.",
+        "",
+        "Kapitel 2–3 – Paulus und die Gemeinden",
+        "Kol 2,16: „So lasst euch nun von niemand ein Gewissen machen …“",
+        "Analyse: Der Schatten weist auf den Körper hin.",
+        "",
+        "4. SCHLUSSWORT (ca. 3 Min.)",
+        "Finales Amen: Hebr 4,9 – „… es bleibt noch eine Ruhe vorhanden.“",
+    ];
+    let mut doc = String::from(r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>"#);
+    for t in lines {
+        if t.is_empty() {
+            doc += "<w:p/>";
+        } else {
+            doc += &format!(r#"<w:p w:rsidR="003D63C4"><w:r><w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#);
+        }
+    }
+    doc += "</w:body></w:document>";
+    for shelf in [true, false] {
+        let env = env(if shelf { "p3-plain-shelf" } else { "p3-plain-mod" });
+        let src = env.dir.join("VORTRAG ohne Format.docx");
+        zip_of(&src, &[("[Content_Types].xml", b"<Types/>"), ("word/document.xml", doc.as_bytes())]);
+        let id = if shelf { personal::create(&env.store, &src, &BookMeta::default(), &[], quiet()).unwrap().0.id } else { env.one(&src).id };
+        let toc: Vec<(i64, String)> = query::book_toc(&env.store, id).unwrap().into_iter().map(|t| (t.level, t.title)).collect();
+        assert_eq!(
+            toc,
+            vec![
+                (1, "VORTRAGSTEXT – Der Sabbat: Gebot, Erfüllung und Ruhe".to_string()),
+                (1, "1. EINLEITUNG: Warum dieses Thema (ca. 5 Min.)".into()),
+                (1, "2. GRUNDLAGE: Das Gebot (ca. 5 Min.)".into()),
+                (1, "3. TEIL 1: Jesus und der Sabbat (ca. 10 Min.)".into()),
+                (2, "Kapitel 1 – Der Herr des Sabbats".into()),
+                (2, "Kapitel 2–3 – Paulus und die Gemeinden".into()),
+                (1, "4. SCHLUSSWORT (ca. 3 Min.)".into()),
+            ],
+            "shelf: {shelf}"
+        );
+        let mk = refindex::cited_in(&env.store, 41_002_027, 10);
+        assert_eq!(mk.iter().map(|c| c.section_title.as_str()).collect::<Vec<_>>(), vec!["Kapitel 1 – Der Herr des Sabbats"]);
+        let ex = refindex::cited_in(&env.store, 2_020_008, 10);
+        assert_eq!(ex.iter().map(|c| c.section_title.as_str()).collect::<Vec<_>>(), vec!["2. GRUNDLAGE: Das Gebot (ca. 5 Min.)"]);
+        let all: Vec<String> = sections(&env, id).iter().flat_map(|s| s.2.iter()).map(text).collect();
+        assert!(all.iter().any(|t| t == "1. Das ist ein gewöhnlicher Satz mit einer Zahl am Anfang."), "{all:?}");
+        assert!(all.iter().any(|t| t == "Verse: Elberfelder 1905"), "{all:?}");
+    }
+}
+
+/// Web pages and EPUB chapters mark note references by attributes and CSS (pandoc, Project
+/// Gutenberg, Wikisource): the marker stays a superscript link to its note, the note links back,
+/// and a marker glued to a reference ("Röm 1,17¹") neither hides it nor changes its verse.
+/// Word's "Save as Web Page" names the note targets with `name`, not `id`.
+#[test]
+fn notes_of_a_word_web_page_are_linked_both_ways() {
+    let env = env("p3-word-html-notes");
+    let html = r##"<html><head><meta charset="utf-8"><title>Vortrag</title></head><body lang=DE>
+<div class=WordSection1>
+<p class=MsoNormal>Luther las Röm 1,17<a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1" title=""><span class=MsoFootnoteReference><span class=MsoFootnoteReference>[1]</span></span></a> und fand das Evangelium.</p>
+</div>
+<div style='mso-element:footnote-list'><br clear=all><hr align=left size=1 width="33%">
+<div style='mso-element:footnote' id=ftn1>
+<p class=MsoFootnoteText><a style='mso-footnote-id:ftn1' href="#_ftnref1" name="_ftn1" title=""><span class=MsoFootnoteReference><span class=MsoFootnoteReference>[1]</span></span></a> Vgl. Gal 3,11.</p>
+</div></div></body></html>"##;
+    let src = env.dir.join("vortrag.htm");
+    std::fs::write(&src, html).unwrap();
+    let m = env.one(&src);
+    let secs = sections(&env, m.id);
+    let marks: Vec<&crate::modules::rich::Span> = secs.iter().flat_map(|s| s.2.iter()).flat_map(|b| b.s.iter()).filter(|s| s.t == "[1]").collect();
+    assert_eq!(marks.len(), 2, "{secs:?}");
+    assert!(marks[0].sup && marks[0].a.as_deref().is_some_and(|a| a.ends_with("#_ftn1")), "{:?}", marks[0]);
+    assert!(marks[1].a.as_deref().is_some_and(|a| a.ends_with("#_ftnref1")), "{:?}", marks[1]);
+}
+
+#[test]
+fn notes_of_a_web_page_are_linked_both_ways() {
+    let env = env("p3-html-notes");
+    let html = r##"<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Predigt</title></head><body>
+<h1>Einleitung</h1>
+<p>Luther las Röm 1,17<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref">1</a> und fand das Evangelium.</p>
+<p>Paulus nennt Hab 2,4<a id="FNanchor_2" href="#Footnote_2" class="fnanchor">[2]</a> als Zeugen.</p>
+<h1>Schluss</h1>
+<p>Amen.</p>
+<section class="footnotes" role="doc-endnotes"><hr><ol>
+<li id="fn1"><p>Vgl. Gal 3,11. <a href="#fnref1" class="footnote-back" role="doc-backlink">↩</a></p></li>
+</ol></section>
+<div class="footnote"><p><a id="Footnote_2" href="#FNanchor_2" class="label">[2]</a> So auch Hebr 10,38.</p></div>
+</body></html>"##;
+    let src = env.dir.join("predigt.html");
+    std::fs::write(&src, html).unwrap();
+    let m = env.one(&src);
+    let secs = sections(&env, m.id);
+    let spans: Vec<&crate::modules::rich::Span> = secs.iter().flat_map(|s| s.2.iter()).flat_map(|b| b.s.iter()).collect();
+    for (marker, target) in [("1", "#fn1"), ("[2]", "#Footnote_2")] {
+        let s = spans.iter().find(|s| s.t == marker).unwrap_or_else(|| panic!("{marker}: {spans:?}"));
+        assert!(s.sup && s.a.as_deref().is_some_and(|a| a.ends_with(target)), "{marker}: {s:?}");
+    }
+    let back = spans.iter().find(|s| s.t == "↩").unwrap();
+    assert!(back.a.as_deref().is_some_and(|a| a.ends_with("#fnref1")), "{back:?}");
+    let refs: Vec<[i64; 2]> = linked(&secs).into_iter().map(|r| r.1).collect();
+    for id in [45_001_017, 35_002_004, 48_003_011, 58_010_038] {
+        assert!(refs.contains(&[id, id]), "{id}: {refs:?}");
+    }
+}

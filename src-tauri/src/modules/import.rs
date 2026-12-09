@@ -433,7 +433,9 @@ fn stage_one(
         return fail(preview, ModuleError::new("duplicate", format!("already installed as “{}”", existing.title)));
     }
     let path = store.dir.join(format!("staged-{tok}-{index}.part"));
-    let run = || -> Result<ModuleStats> {
+    // The probe fell back to the file name: a flat document's first line may name it better.
+    let stem_title = meta.title == super::clean_label(&super::readers::file_stem(&source.name), 200);
+    let run = || -> Result<(ModuleStats, Option<String>, String)> {
         let p = progress.clone();
         let (tk, name) = (tok.to_string(), source.name.clone());
         let mut meta = meta.clone();
@@ -449,13 +451,32 @@ fn stage_one(
             }),
         )?;
         source.read(&meta, &mut w)?;
+        let (mut title, mut lang) = (None, String::new());
+        if kind == ModuleKind::Book {
+            if let Some(t) = w.title_hint.take().filter(|_| stem_title).map(|t| super::clean_label(&t, 200)).filter(|t| !t.is_empty()) {
+                w.set_meta("title", &t)?;
+                title = Some(t);
+            }
+            if meta.lang.trim().is_empty() {
+                lang = w.guess_lang();
+                if !lang.is_empty() {
+                    w.set_meta("lang", &lang)?;
+                }
+            }
+        }
         let (_, stats) = w.finish(refs, meta.lxx_hint)?;
-        Ok(stats)
+        Ok((stats, title, lang))
     };
     match run() {
-        Ok(stats) => {
+        Ok((stats, title, lang)) => {
             preview.size = std::fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(0);
             preview.stats = stats;
+            if let Some(t) = title {
+                preview.title = t;
+            }
+            if !lang.is_empty() {
+                preview.lang = lang;
+            }
             StagedFile { preview, path: Some(path), sha: sha.to_string() }
         }
         Err(e) => {

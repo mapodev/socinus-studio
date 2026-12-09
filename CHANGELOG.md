@@ -32,6 +32,16 @@ Planned for 0.3.1.
   - Macro documents and templates (.docm, .dotx, .dotm) are now accepted.
   - Books already imported are linked once more in the background.
 - A book added on the shelf now appears at once in open book panels and in "Cited in your books", without reopening them.
+- **Every import format becomes a properly indexed book** (Word, ODT, PDF, EPUB, HTML, Markdown, text and pasted text; My Books and the module manager alike — measured per format in [`docs/import-quality.md`](docs/import-quality.md)):
+  - Every passage of a reference list is its own link and counts in "Cited in your books": "Joh 1,1.14; 3,16", "Offb 1,8 und 21,6", "Rev 1:8 and 21:6", "Ap 1,8 oraz 21,6" (before, only the first passage was found).
+  - References without a book name continue the passage before them: "V. 36", "vv. 12-13", "w. 24", "(22,6–9)", "in 22,16" — also after a reference linked before (books of 0.3.0 are linked once more). A chapter named in words ("as Isaiah says, chapter 28, verse 20"), a note, a book outside the canon ("Sir 24,8") and quantities ("w 3,5 godziny", "2,3 Milliarden") do not continue it.
+  - Old English references with Roman chapter numerals ("John iii. 16") are linked.
+  - A number in the next sentence no longer joins a reference ("5. Mose 5,6-21. Kapitel 3 …" linked Deuteronomy 3).
+  - PDF: footnote numbers no longer change or join references ("Mark 12:29-31.²" was read as 12:2-31); note marks are superscript and link to the note at the foot of the page or column and back (a verse number opening a line stays in its paragraph); a broken bookmark tree can no longer stall the import; bookmarks that point to named destinations now become the table of contents; a heading set larger than the text is a paragraph of its own; a range or compound split at a line end stays whole ("12-⏎13").
+  - Word documents typed without any formatting get a table of contents from their numbered outline ("1. EINLEITUNG: …", "Kapitel 2–3 – …", "Part II", "3.1 …"); a numbered book name ("3. Mose 20,8") never becomes a heading. Bold lines under styled chapters become sub-headings.
+  - ODT and HTML from TextEdit, LibreOffice and web pages: headings set only by a larger font are found; ODT footnotes and the notes of web pages and e-books (pandoc, Project Gutenberg, Wolne Lektury, Word "Save as Web Page") are superscript or linked and link both ways; the bold head of a table is no heading.
+  - A document whose title is only its file name takes its first line as title; web pages use their Dublin Core title instead of an unrelated `<title>`; Project Gutenberg texts take title, author and language from their header; the language is guessed from the text when the file does not name it.
+  - Plain text saved with one paragraph per line (Word and TextEdit "plain text") keeps its paragraphs, and a line of spaces separates paragraphs; contents lines ("FARM LABORERS, 149"), bylines, ISBN lines and the Project Gutenberg markers are no longer headings.
 
 ## [0.3.0] – 2026-12-09
 

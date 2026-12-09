@@ -336,8 +336,18 @@ pub fn html_to_rich(raw: &str, link: &dyn Fn(&str) -> Option<Link>) -> (Vec<Bloc
 
 /// [`html_to_rich`] keeping up to `limit` characters (a whole page that is split afterwards).
 pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limit: usize) -> (Vec<Block>, bool) {
+    let (blocks, truncated, _) = html_to_rich_tables(raw, link, limit);
+    (blocks, truncated)
+}
+
+/// [`html_to_rich_limited`] that also tells which blocks hold text of a table (a bold table head
+/// is no heading of the page).
+pub fn html_to_rich_tables(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limit: usize) -> (Vec<Block>, bool, std::collections::HashSet<usize>) {
     let mut rb = RichBuilder::with_limit(limit);
     let toks = lex(raw);
+    let mut in_table = std::collections::HashSet::new();
+    let mut table_depth = 0usize;
+    let mut note_link = false;
     let mut skip_depth = 0usize;
     let mut skip_name = String::new();
     for tok in toks {
@@ -345,10 +355,16 @@ pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limi
             Tok::Text(s) => {
                 if skip_depth == 0 {
                     rb.text(&decode_entities(s));
+                    if table_depth > 0 && !s.trim().is_empty() {
+                        in_table.insert(rb.blocks_done());
+                    }
                 }
             }
             Tok::Tag { name, close, empty, attrs } => {
                 let name = name.to_ascii_lowercase();
+                if skip_depth == 0 && name == "table" && !empty {
+                    table_depth = if close { table_depth.saturating_sub(1) } else { table_depth + 1 };
+                }
                 if skip_depth > 0 {
                     if name == skip_name {
                         if close {
@@ -360,8 +376,13 @@ pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limi
                     continue;
                 }
                 if !close {
-                    if let Some(id) = attr(attrs, "id") {
-                        rb.anchor(&id);
+                    let id = attr(attrs, "id");
+                    if let Some(id) = &id {
+                        rb.anchor(id);
+                    }
+                    // Word's "Save as Web Page" names its note targets (`<a name="_ftn1">`).
+                    if let Some(n) = attr(attrs, "name").filter(|n| name == "a" && id.as_ref() != Some(n)) {
+                        rb.anchor(&n);
                     }
                 }
                 match name.as_str() {
@@ -381,8 +402,17 @@ pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limi
                     "a" => {
                         if close {
                             rb.set_link(None);
+                            if note_link {
+                                rb.sup(false);
+                                note_link = false;
+                            }
                         } else if !empty {
                             rb.set_link(attr(attrs, "href").and_then(|h| link(&h)));
+                            // A note marker styled by CSS only (EPUB, Word HTML) is superscript.
+                            if !note_link && is_note_link(attrs) {
+                                rb.sup(true);
+                                note_link = true;
+                            }
                         }
                     }
                     "font" | "span" => {
@@ -410,7 +440,22 @@ pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limi
         }
     }
     let truncated = rb.truncated;
-    (rb.finish(), truncated)
+    (rb.finish(), truncated, in_table)
+}
+
+/// A link to a footnote or endnote, whose text is the note marker: marked as one (EPUB
+/// `epub:type="noteref"`, `role="doc-noteref"`, a note class of pandoc, Project Gutenberg or Word)
+/// or pointing to a note (`#fn1`, `#_ftn1`, `#Footnote_1`, `#cite_note-1`, `ch2.xhtml#note-3`).
+fn is_note_link(attrs: &str) -> bool {
+    let has = |key: &str, words: &[&str]| attr(attrs, key).is_some_and(|v| v.to_ascii_lowercase().split_whitespace().any(|x| words.contains(&x)));
+    if has("epub:type", &["noteref"]) || has("role", &["doc-noteref"]) || has("class", &["noteref", "footnote-ref", "fnanchor", "footnoteref", "msofootnotereference", "msoendnotereference"]) {
+        return true;
+    }
+    let href = attr(attrs, "href").unwrap_or_default().to_ascii_lowercase();
+    let Some((_, frag)) = href.split_once('#') else { return false };
+    ["cite_note", "footnote", "endnote", "_ftn", "_edn", "note", "fn"].iter().any(|p| {
+        frag.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches(['_', '-']).starts_with(|c: char| c.is_ascii_digit()))
+    })
 }
 
 fn is_red(c: &str) -> bool {

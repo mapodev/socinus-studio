@@ -213,7 +213,7 @@ pub fn index_book_in_batches(conn: &Connection, refs: &[RefEdition], cancel: &At
                     complete = false;
                     continue;
                 };
-                let n: usize = blocks.iter_mut().map(|b| super::reflink::link_block(b, &ctx, tables)).sum();
+                let n = super::reflink::link_section(&mut blocks, &ctx, tables);
                 if n > 0 {
                     upd.execute(params![id, super::rich::to_json(&blocks)])?;
                 }

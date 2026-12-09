@@ -38,7 +38,8 @@ use super::canon::RefEdition;
 use super::{writer, ModuleError, ModuleInfo, ModuleKind, ModuleStore, Result};
 
 /// Version of the indexes a module file carries (`meta.index_version`). 2 (0.3.1): note markers
-/// glued to a reference ("Kol 2,16¹") no longer hide it, so books are linked once more.
+/// glued to a reference ("Kol 2,16¹") no longer hide it, and references without a book ("V. 36",
+/// "(22,6–9)") continue the passage before them, so books are linked once more.
 pub const INDEX_VERSION: i64 = 2;
 
 /// Module files whose indexing failed, with the index version it failed for (in `index.db`).

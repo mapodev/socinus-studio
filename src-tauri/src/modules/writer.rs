@@ -84,6 +84,9 @@ pub trait Sink {
     fn truncated(&mut self);
     /// Reports progress of the reader (`done` of `total` units, e.g. bytes or rows).
     fn progress(&mut self, done: u64, total: u64);
+    /// The title the text itself opens with (a flat document's first line), for books whose
+    /// file names none.
+    fn title_hint(&mut self, _title: &str) {}
 }
 
 /// Most entries (verses, topics …) per module.
@@ -103,6 +106,8 @@ pub struct Writer {
     toc_ordinal: i64,
     verse_testaments: [bool; 2],
     progress: Box<dyn FnMut(u64, u64) + Send>,
+    /// See [`Sink::title_hint`].
+    pub title_hint: Option<String>,
 }
 
 fn fold(text: &str) -> String {
@@ -159,6 +164,7 @@ impl Writer {
             toc_ordinal: 0,
             verse_testaments: [false, false],
             progress,
+            title_hint: None,
         })
     }
 
@@ -345,6 +351,32 @@ pub fn rebuild_fts(conn: &Connection) -> Result<()> {
     }
     conn.execute_batch("COMMIT; INSERT INTO meta (key, value) VALUES ('reindexed', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value;")?;
     Ok(())
+}
+
+impl Writer {
+    /// Replaces a label of the module (`title`, `lang`) after reading.
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, value])?;
+        Ok(())
+    }
+
+    /// Language of a book read so far, guessed from its text ("de", "en", "pl", "la"; empty when
+    /// unsure): for books whose file declares none (Word, PDF, plain text).
+    pub fn guess_lang(&self) -> String {
+        let sample: String = {
+            let Ok(mut stmt) = self.conn.prepare("SELECT plain FROM section ORDER BY ordinal LIMIT 12") else { return String::new() };
+            let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else { return String::new() };
+            rows.flatten().collect::<Vec<_>>().join("\n")
+        };
+        match super::reflink::doc_lang("", &sample) {
+            crate::audit::DocLang::De => "de",
+            crate::audit::DocLang::En => "en",
+            crate::audit::DocLang::Pl => "pl",
+            crate::audit::DocLang::La => "la",
+            crate::audit::DocLang::Auto => "",
+        }
+        .to_string()
+    }
 }
 
 impl Sink for Writer {
@@ -568,6 +600,12 @@ impl Sink for Writer {
     fn progress(&mut self, done: u64, total: u64) {
         if total > 0 {
             (self.progress)(done.min(total) * 88 / total, 100);
+        }
+    }
+
+    fn title_hint(&mut self, title: &str) {
+        if self.title_hint.is_none() {
+            self.title_hint = Some(title.to_string());
         }
     }
 }

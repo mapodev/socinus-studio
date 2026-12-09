@@ -183,6 +183,42 @@ fn pdf_outline_becomes_the_table_of_contents() {
     assert!(second.body.contains("Zweiter Teil"));
 }
 
+/// A named-destination tree whose kids point back to itself (a broken or hostile PDF) must not
+/// keep the import busy: the walk is bounded by the nodes it visits.
+#[test]
+fn pdf_name_tree_pointing_to_itself_stays_bounded() {
+    let env = env("f18-pdf-names");
+    let p = env.dir.join("names.pdf");
+    let c = "BT /F1 12 Tf 72 720 Td (Erster Teil ueber den Glauben) Tj ET";
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R /Names << /Dests 7 0 R >> >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 8 0 R >> >> /Contents 4 0 R >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()),
+        "<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 1 >>".to_string(),
+        "<< /Title (Teil Eins) /Parent 5 0 R /Dest (teil1) >>".to_string(),
+        "<< /Kids [7 0 R 7 0 R 7 0 R 7 0 R 7 0 R 7 0 R 7 0 R 7 0 R] >>".to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    std::fs::write(&p, out).unwrap();
+    let started = std::time::Instant::now();
+    let m = env.one(&p);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    assert_eq!(m.stats.pages, 1);
+}
+
 #[test]
 fn bible_outline_and_concordance_with_strong_numbers() {
     let env = env("f18-conc");

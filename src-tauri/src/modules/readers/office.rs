@@ -688,6 +688,11 @@ fn docx_char_fmt(styles: &HashMap<String, DocxStyle>, id: &str) -> Fmt {
 /// become superscript numbers (one sequence for both kinds); the note texts are returned as the
 /// second list, footnotes first.
 pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u8]>, endnotes: Option<&[u8]>) -> Result<(Vec<Block>, Vec<Block>, bool)> {
+    docx_blocks_titled(document, styles, footnotes, endnotes).map(|(b, n, t, _)| (b, n, t))
+}
+
+/// [`docx_blocks`] with the title its first line offers ([`first_line_title`]).
+fn docx_blocks_titled(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u8]>, endnotes: Option<&[u8]>) -> Result<(Vec<Block>, Vec<Block>, bool, Option<String>)> {
     let styles = match styles {
         Some(s) => docx_styles(s)?,
         None => DocxStyles::default(),
@@ -695,7 +700,8 @@ pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u
     // Keyed by kind and id ("footnote:2", "endnote:2"): both parts number their notes from 1.
     let mut note_numbers: HashMap<String, usize> = HashMap::new();
     let (mut blocks, mut truncated, paras) = docx_walk(document, &styles, &mut note_numbers, false)?;
-    promote_manual_headings(&mut blocks, &paras);
+    let title = first_line_title(&blocks);
+    infer_headings(&mut blocks, &paras);
     let mut notes = Vec::new();
     if !note_numbers.is_empty() {
         for part in [footnotes, endnotes].into_iter().flatten() {
@@ -704,7 +710,7 @@ pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u
             truncated |= cut;
         }
     }
-    Ok((blocks, notes, truncated))
+    Ok((blocks, notes, truncated, title))
 }
 
 /// More candidate lines than this: the document is not structured by hand-formatted headings
@@ -713,17 +719,69 @@ const MAX_HEADING_CANDIDATES: usize = 5_000;
 
 /// Look of one body paragraph, for [`promote_manual_headings`].
 #[derive(Debug, Clone, Copy)]
-struct ParaLook {
+pub struct ParaLook {
     /// Index of its block.
-    block: usize,
+    pub(super) block: usize,
     /// Visible characters (no spaces).
     chars: usize,
     /// Every character is bold.
     bold: bool,
     /// Smallest font size of its text (half points; 0 = unknown).
-    sz: u32,
+    pub(super) sz: u32,
     /// Inside a table.
-    table: bool,
+    pub(super) table: bool,
+}
+
+/// Look of every block from its spans, for formats without font sizes (HTML, ODT, plain text):
+/// bold throughout or not.
+pub fn looks_of(blocks: &[Block]) -> Vec<ParaLook> {
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let chars = b.s.iter().map(|s| s.t.chars().filter(|c| !c.is_whitespace()).count()).sum();
+            let bold = chars > 0 && b.s.iter().all(|s| s.b || s.t.trim().is_empty() || is_note_marker(s));
+            ParaLook { block: i, chars, bold, sz: 0, table: false }
+        })
+        .collect()
+}
+
+/// Headings of a document typed without heading styles, in three passes: numbered outline lines
+/// ([`promote_outline_headings`]), else hand-formatted lines ([`promote_manual_headings`]); then
+/// isolated bold lines below headings of one level ([`promote_manual_subheadings`]). Every pass
+/// gives up above [`MAX_HEADING_CANDIDATES`] candidates.
+pub fn infer_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
+    let heading = |b: &Block| b.k.starts_with('h');
+    if !blocks.iter().any(heading) {
+        promote_outline_headings(blocks, paras);
+    }
+    if blocks.iter().any(heading) {
+        promote_manual_subheadings(blocks, paras);
+    } else {
+        promote_manual_headings(blocks, paras);
+    }
+}
+
+/// The opening line as the book's title when the document properties name none (Word fills them
+/// only when asked to; its first line is what Word itself offers as the file name): a plain
+/// paragraph (a styled heading opens a chapter), short, not a sentence, at most 16 words.
+pub fn first_line_title(blocks: &[Block]) -> Option<String> {
+    let b = blocks.first().filter(|b| b.k == "p")?;
+    let text = heading_title(b);
+    let t = text.trim();
+    let n = t.chars().count();
+    let sentence = t.ends_with(['.', ',', ';', ':']) && !t.ends_with("...");
+    ((2..=150).contains(&n) && t.split_whitespace().count() <= 16 && t.chars().any(char::is_alphabetic) && !sentence).then(|| t.to_string())
+}
+
+/// Title of the section before the first heading: the book's title, or the document's first
+/// line when the title is only the file name.
+pub fn opening_title(path: &Path, meta: &Meta, first_line: Option<String>) -> String {
+    let stem = crate::modules::clean_label(&super::file_stem(&path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), 200);
+    match first_line {
+        Some(t) if meta.title.trim().is_empty() || meta.title == stem => t,
+        _ => meta.title.clone(),
+    }
 }
 
 /// Headings typed as formatted paragraphs (no heading style: many documents set a larger, bold
@@ -769,10 +827,28 @@ fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
     let all: HashMap<usize, u32> = cands.iter().copied().collect();
     let opening = all.get(&0).map_or((0, 0), |&sz| (sz, (0..).take_while(|k| all.get(k) == Some(&sz)).count()));
     let strong = |i: usize, sz: u32| larger(sz) || (sz == opening.0 && i < opening.1);
-    // Elsewhere two bold lines of body size in a row are a table head or a list of terms.
-    let next_to = |i: usize, sz: u32| (i > 0 && all.get(&(i - 1)) == Some(&sz)) || all.get(&(i + 1)) == Some(&sz);
-    cands.retain(|&(i, sz)| strong(i, sz) || !next_to(i, sz));
-    if cands.is_empty() || cands.len() * 3 > body_paras || (cands.len() < 2 && !strong(cands[0].0, cands[0].1)) {
+    // Elsewhere two bold lines of body size in a row are a table head or a list of terms. Without
+    // any sizes (HTML, ODT) a heading and its subheading stand in a row as well: there only three
+    // or more in a row are a table head or a list.
+    let sizeless = paras.iter().all(|p| p.sz == 0);
+    let mut run_len: HashMap<usize, usize> = HashMap::new();
+    let mut k = 0;
+    while k < cands.len() {
+        let mut e = k;
+        while e + 1 < cands.len() && cands[e + 1].0 == cands[e].0 + 1 && cands[e + 1].1 == cands[k].1 {
+            e += 1;
+        }
+        for c in &cands[k..=e] {
+            run_len.insert(c.0, e - k + 1);
+        }
+        k = e + 1;
+    }
+    let next_to = |i: usize| run_len.get(&i).copied().unwrap_or(1) > if sizeless { 2 } else { 1 };
+    cands.retain(|&(i, sz)| strong(i, sz) || !next_to(i));
+    // Larger type is a strong sign: such headings may be up to half of the paragraphs (a short
+    // talk with many parts), bold body type a third.
+    let share = if cands.iter().all(|c| larger(c.1)) { 2 } else { 3 };
+    if cands.is_empty() || cands.len() * share > body_paras || (cands.len() < 2 && !strong(cands[0].0, cands[0].1)) {
         return;
     }
     let mut sizes: Vec<u32> = cands.iter().map(|c| c.1).collect();
@@ -802,7 +878,9 @@ fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
                 continue;
             }
         }
-        blocks[i].k = kind_of(sz).to_string();
+        // The second of two lines in a row (sizes unknown) is the subheading.
+        let sub = sizeless && i > 0 && last.is_some_and(|(_, line, _)| line + 1 == i);
+        blocks[i].k = if sub { "h2" } else { kind_of(sz) }.to_string();
         last = Some((i, i, sz));
     }
     if !merged.is_empty() {
@@ -815,6 +893,171 @@ fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
             at += 1;
             !gone[at - 1]
         });
+    }
+}
+
+/// Bold or larger lines in a document whose styled (or outline) headings use one level only:
+/// chapters styled "Heading 1", their parts typed as bold lines. Such a line becomes a heading one
+/// level down when it is short, does not end like a sentence, does not stand next to another
+/// such line (a table head, a list of terms) and such lines stay rare (at most a third).
+fn promote_manual_subheadings(blocks: &mut [Block], paras: &[ParaLook]) {
+    let levels: Vec<u8> = blocks.iter().filter_map(|b| b.k.strip_prefix('h')?.parse().ok()).collect();
+    if levels.iter().any(|&l| l != 1) {
+        return;
+    }
+    let mut by_size: HashMap<u32, usize> = HashMap::new();
+    for p in paras {
+        *by_size.entry(p.sz).or_default() += p.chars;
+    }
+    let body = by_size.into_iter().max_by_key(|&(sz, n)| (n, std::cmp::Reverse(sz))).map_or(0, |(sz, _)| sz);
+    let body_paras = paras.iter().filter(|p| !p.table && p.block < blocks.len() && blocks[p.block].k == "p").count();
+    let cands: Vec<usize> = paras
+        .iter()
+        .filter(|p| !p.table && p.block < blocks.len() && blocks[p.block].k == "p" && ((p.bold && p.sz >= body) || (body > 0 && p.sz >= body + 2)))
+        .filter(|p| short_line(&plain(std::slice::from_ref(&blocks[p.block]))))
+        .map(|p| p.block)
+        .collect();
+    if cands.is_empty() || cands.len() > MAX_HEADING_CANDIDATES || cands.len() * 3 > body_paras {
+        return;
+    }
+    let set: std::collections::HashSet<usize> = cands.iter().copied().collect();
+    for &i in &cands {
+        let next_to = (i > 0 && set.contains(&(i - 1))) || set.contains(&(i + 1));
+        if !next_to {
+            blocks[i].k = "h2".to_string();
+        }
+    }
+}
+
+/// A line short enough for a heading: 2–150 characters, at most 16 words, some letters, not
+/// ending like a sentence.
+fn short_line(text: &str) -> bool {
+    let t = text.trim();
+    let sentence = t.ends_with(['.', ',', ';', ':']) && !t.ends_with("...");
+    (2..=150).contains(&t.chars().count()) && t.split_whitespace().count() <= 16 && t.chars().any(char::is_alphabetic) && !sentence
+}
+
+/// Words that open a chapter line ("Kapitel 1 – …", "Part II: …", "Rozdział 3").
+const CHAPTER_WORDS: [&str; 12] = ["kapitel", "teil", "abschnitt", "lektion", "chapter", "part", "section", "lesson", "rozdział", "część", "lekcja", "predigt"];
+
+/// Kinds of outline lines, in level order: "IV. Schluss", "3. TEIL 1: Identität", "Kapitel 2 –
+/// …", "1.2 Gebet".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Outline {
+    Roman,
+    Number,
+    Chapter,
+    Decimal,
+}
+
+/// Book tables for telling a numbered book name ("2. Mose 20,8", "I. Kor 13") from a numbered
+/// heading; the document's language is not known yet.
+const ALL_TABLES: [crate::mcp::refs::Table; 4] = [crate::mcp::refs::Table::De, crate::mcp::refs::Table::En, crate::mcp::refs::Table::Pl, crate::mcp::refs::Table::La];
+
+/// Outline kind and number of a line that may head a part of a document typed without styles
+/// ("3. TEIL 1: Identität (ca. 10 Min.)", "Kapitel 2–3 – Shaliah", "II. The Love of God", "1.2
+/// Modlitwa"). Like a manual heading it is short and does not end like a sentence; a line that
+/// opens with a reference ("2. Mose 20,8: …", "1. Kor 13,4 sagt") is no heading.
+fn outline_line(t: &str) -> Option<(Outline, i64)> {
+    if !short_line(t) {
+        return None;
+    }
+    let words: Vec<&str> = t.split_whitespace().collect();
+    if words.len() < 2 {
+        return None;
+    }
+    let upper_next = words[1].starts_with(char::is_uppercase);
+    let roman = |w: &str| (!w.is_empty() && w.chars().all(|c| c.is_ascii_uppercase())).then(|| crate::audit::scan::roman(w)).flatten();
+    let digits = |w: &str| (!w.is_empty() && w.len() <= 3 && w.bytes().all(|b| b.is_ascii_digit())).then(|| w.parse::<i64>().ok()).flatten();
+    let first = words[0];
+    let found = if let Some(n) = first.strip_suffix('.').and_then(|d| digits(d).filter(|_| d.len() <= 2)) {
+        upper_next.then_some((Outline::Number, n))
+    } else if let Some(n) = first.strip_suffix('.').and_then(roman) {
+        upper_next.then_some((Outline::Roman, n))
+    } else if let Some((a, b)) = first.trim_end_matches('.').split_once('.').and_then(|(a, b)| Some((digits(a)?, digits(b)?))) {
+        upper_next.then_some((Outline::Decimal, a * 1000 + b))
+    } else if CHAPTER_WORDS.contains(&first.trim_end_matches(['.', ':']).to_lowercase().as_str()) {
+        // "1", "2–3", "IV", "12:" — the first number counts.
+        let w = words[1].trim_end_matches(|c: char| !c.is_alphanumeric());
+        let lead: String = w.chars().take_while(char::is_ascii_digit).collect();
+        let n = if lead.is_empty() { roman(w) } else { lead.parse().ok() };
+        n.map(|n| (Outline::Chapter, n))
+    } else {
+        None
+    };
+    let found = found?;
+    if crate::audit::scan::scan_line(t, &ALL_TABLES).first().is_some_and(|c| c.start == 0) {
+        return None;
+    }
+    Some(found)
+}
+
+/// A first word an outline line can open with: "3.", "IV.", "1.2", "Kapitel" (a cheap test
+/// before the whole line is looked at).
+fn outline_word(w: &str) -> bool {
+    let w = w.trim_end_matches(['.', ':']);
+    !w.is_empty()
+        && (w.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            || w.bytes().all(|b| matches!(b, b'I' | b'V' | b'X' | b'L' | b'C'))
+            || CHAPTER_WORDS.iter().any(|c| c.len() == w.len() && w.to_lowercase() == *c))
+}
+
+/// Headings of a document typed without any formatting (every line body type, no style, no
+/// bold): numbered outline lines ("1. EINLEITUNG: …"), Roman ("II. …"), decimal ("1.2 …") and
+/// chapter lines ("Kapitel 1 – …") become headings, so the book still gets a table of contents.
+/// A kind counts only with at least two lines whose numbers rise (a restart at 1 after a line of
+/// another kind is fine) and that never stand in a row (that is a list). Kinds take levels in
+/// the order Roman, numbered, chapter, decimal; a short first line before them is the document
+/// title (level 1).
+fn promote_outline_headings(blocks: &mut [Block], paras: &[ParaLook]) {
+    let mut in_table = vec![false; blocks.len()];
+    for p in paras.iter().filter(|p| p.table && p.block < blocks.len()) {
+        in_table[p.block] = true;
+    }
+    // (block, kind, number)
+    let mut found: Vec<(usize, Outline, i64)> = Vec::new();
+    for (i, b) in blocks.iter().enumerate() {
+        if b.k != "p" || in_table[i] || !b.s.first().is_some_and(|s| outline_word(s.t.split_whitespace().next().unwrap_or(""))) {
+            continue;
+        }
+        if let Some((kind, n)) = outline_line(plain(std::slice::from_ref(b)).trim()) {
+            found.push((i, kind, n));
+            if found.len() > MAX_HEADING_CANDIDATES {
+                return;
+            }
+        }
+    }
+    // One pass per kind (`found` is in document order).
+    let valid = |kind: Outline| {
+        let mut prev: Option<(usize, i64)> = None;
+        let mut other_between = false;
+        let mut count = 0;
+        for &(i, k, n) in &found {
+            if k != kind {
+                other_between = true;
+                continue;
+            }
+            if let Some((pi, pn)) = prev {
+                if i == pi + 1 || !(n > pn || (n == 1 && other_between)) {
+                    return false;
+                }
+            }
+            prev = Some((i, n));
+            other_between = false;
+            count += 1;
+        }
+        count >= 2
+    };
+    let mut kept: Vec<Outline> = [Outline::Roman, Outline::Number, Outline::Chapter, Outline::Decimal].into_iter().filter(|k| valid(*k)).collect();
+    kept.sort_unstable();
+    found.retain(|f| kept.contains(&f.1));
+    let Some(&(first, _, _)) = found.first() else { return };
+    for &(i, kind, _) in &found {
+        let level = kept.iter().position(|k| *k == kind).unwrap_or(0).min(2) + 1;
+        blocks[i].k = format!("h{level}");
+    }
+    if first > 0 && blocks[0].k == "p" && !in_table[0] && short_line(&plain(&blocks[..1])) {
+        blocks[0].k = "h1".to_string();
     }
 }
 
@@ -1022,12 +1265,15 @@ fn note_marker(rb: &mut RichBuilder, n: Option<usize>) {
 
 pub fn read_docx(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     let DocxParts { document, styles, footnotes, endnotes } = docx_parts(path)?;
-    let (blocks, notes, truncated) = docx_blocks(&document, styles.as_deref(), footnotes.as_deref(), endnotes.as_deref())?;
+    let (blocks, notes, truncated, title) = docx_blocks_titled(&document, styles.as_deref(), footnotes.as_deref(), endnotes.as_deref())?;
     if truncated {
         sink.truncated();
     }
+    if let Some(t) = &title {
+        sink.title_hint(t);
+    }
     let lang = book_lang(&meta.lang, &blocks);
-    emit_sections(blocks, &meta.title, notes, notes_title(&lang), sink)
+    emit_sections(blocks, &opening_title(path, meta, title), notes, notes_title(&lang), sink)
 }
 
 // ---- ODT ------------------------------------------------------------------------------------
@@ -1037,6 +1283,8 @@ struct OdtStyle {
     parent: Option<String>,
     outline: Option<u8>,
     fmt: Fmt,
+    /// Font size in half points (0 = inherited).
+    sz: u32,
 }
 
 /// Paragraph and text styles of `styles.xml` and the automatic styles of `content.xml`.
@@ -1050,6 +1298,7 @@ fn odt_styles(bytes: &[u8], out: &mut HashMap<String, OdtStyle>) -> Result<()> {
                     parent: ev.attr("parent-style-name").map(str::to_string),
                     outline: ev.attr("default-outline-level").and_then(|v| v.parse().ok()),
                     fmt: Fmt::default(),
+                    sz: 0,
                 };
                 let id = ev.attr("name").unwrap_or("").to_string();
                 if matches!(ev, Ev::Empty { .. }) {
@@ -1069,12 +1318,29 @@ fn odt_styles(bytes: &[u8], out: &mut HashMap<String, OdtStyle>) -> Result<()> {
                     s.fmt.i |= ev.attr("font-style").is_some_and(|w| w == "italic" || w == "oblique");
                     s.fmt.u |= ev.attr("text-underline-style").is_some_and(|w| w != "none");
                     s.fmt.sup |= ev.attr("text-position").is_some_and(|w| w.starts_with("super") || w.trim_start().starts_with(|c: char| c.is_ascii_digit() && c != '0'));
+                    // "24pt", "24.0pt" (TextEdit sets headings by size only).
+                    if let Some(pt) = ev.attr("font-size").and_then(|v| v.strip_suffix("pt")).and_then(|v| v.trim().parse::<f64>().ok()) {
+                        s.sz = (pt * 2.0).round().clamp(0.0, 4000.0) as u32;
+                    }
                 }
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// Font size of a paragraph style (half points, 0 = unknown), following its parents.
+fn odt_size(styles: &HashMap<String, OdtStyle>, id: &str) -> u32 {
+    let mut at = Some(id.to_string());
+    for _ in 0..10 {
+        let Some(s) = at.as_deref().and_then(|n| styles.get(n)) else { break };
+        if s.sz > 0 {
+            return s.sz;
+        }
+        at = s.parent.clone();
+    }
+    0
 }
 
 fn odt_resolve(styles: &HashMap<String, OdtStyle>, id: &str) -> (Option<&'static str>, Fmt) {
@@ -1095,6 +1361,12 @@ fn odt_resolve(styles: &HashMap<String, OdtStyle>, id: &str) -> (Option<&'static
 
 /// Converts ODT `content.xml` (with the styles of `styles.xml`) to blocks and footnotes.
 pub fn odt_blocks(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Block>, Vec<Block>, bool)> {
+    odt_blocks_sized(content, styles_xml).map(|(b, n, t, _)| (b, n, t))
+}
+
+/// [`odt_blocks`] with the font size (half points) of every body block by index.
+fn odt_blocks_sized(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Block>, Vec<Block>, bool, HashMap<usize, u32>)> {
+    let mut sizes: HashMap<usize, u32> = HashMap::new();
     let mut styles = HashMap::new();
     if let Some(s) = styles_xml {
         odt_styles(s, &mut styles)?;
@@ -1136,8 +1408,12 @@ pub fn odt_blocks(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Bloc
                 in_citation = false;
                 note_n += 1;
                 let mark = if citation.trim().is_empty() { note_n.to_string() } else { citation.trim().to_string() };
+                // Linked both ways, like the notes of Word documents.
+                rb.anchor(&format!("{NOTE_REF_ANCHOR}{note_n}"));
                 rb.sup(true);
+                rb.set_link(Some(Link::Anchor(format!("#{NOTE_ANCHOR}{note_n}"))));
                 rb.text(&mark);
+                rb.set_link(None);
                 rb.sup(false);
                 citation = mark;
             }
@@ -1146,8 +1422,11 @@ pub fn odt_blocks(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Bloc
                 note_body += 1;
                 note_paras = 0;
                 notes.block("p");
+                notes.anchor(&format!("{NOTE_ANCHOR}{note_n}"));
                 notes.sup(true);
+                notes.set_link(Some(Link::Anchor(format!("#{NOTE_REF_ANCHOR}{note_n}"))));
                 notes.text(&citation);
+                notes.set_link(None);
                 notes.sup(false);
                 notes.text(" ");
             }
@@ -1170,6 +1449,11 @@ pub fn odt_blocks(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Bloc
                 // The first paragraph of a note continues the line of its number.
                 if note_body == 0 || note_paras > 0 {
                     rb.block(kind);
+                }
+                if note_body == 0 {
+                    // The block this paragraph becomes (an empty one is dropped, and the next
+                    // paragraph takes its index).
+                    sizes.insert(rb.blocks_done(), odt_size(&styles, ev.attr("style-name").unwrap_or("")));
                 }
                 if note_body > 0 {
                     note_paras += 1;
@@ -1202,18 +1486,27 @@ pub fn odt_blocks(content: &[u8], styles_xml: Option<&[u8]>) -> Result<(Vec<Bloc
         }
     }
     let truncated = main.truncated || notes.truncated;
-    Ok((main.finish(), notes.finish(), truncated))
+    Ok((main.finish(), notes.finish(), truncated, sizes))
 }
 
 pub fn read_odt(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     let [content, styles] = parts(path, ["content.xml", "styles.xml"])?;
     let content = content.ok_or_else(|| missing("content.xml"))?;
-    let (blocks, notes, truncated) = odt_blocks(&content, styles.as_deref())?;
+    let (mut blocks, notes, truncated, sizes) = odt_blocks_sized(&content, styles.as_deref())?;
     if truncated {
         sink.truncated();
     }
+    let title = first_line_title(&blocks);
+    if let Some(t) = &title {
+        sink.title_hint(t);
+    }
+    let mut looks = looks_of(&blocks);
+    for l in &mut looks {
+        l.sz = sizes.get(&l.block).copied().unwrap_or(0);
+    }
+    infer_headings(&mut blocks, &looks);
     let lang = book_lang(&meta.lang, &blocks);
-    emit_sections(blocks, &meta.title, notes, notes_title(&lang), sink)
+    emit_sections(blocks, &opening_title(path, meta, title), notes, notes_title(&lang), sink)
 }
 
 #[cfg(test)]
@@ -1385,6 +1678,41 @@ mod tests {
         assert_eq!(found.as_deref(), Some("word/document2.xml"));
     }
 
+    /// TextEdit writes ODT headings as paragraphs with a larger font (no heading style, no bold).
+    #[test]
+    fn odt_headings_set_by_size() {
+        let p = |style: &str, t: &str| format!(r#"<text:p text:style-name="{style}">{t}</text:p>"#);
+        let mut body = String::new();
+        body += &p("P1", "Gesetz und Gnade");
+        for (h, sub) in [("Einleitung", None), ("Hauptteil: Das Gesetz", Some("Das Gesetz ist gut")), ("Schluss", None)] {
+            body += &p("P4", h);
+            if let Some(sub) = sub {
+                body += &p("P5", sub);
+            }
+            body += &p("P3", "Ein Absatz mit Text, der so lang ist wie ein gewöhnlicher Absatz in einer Predigt über Joh 3,16.");
+            body += &p("P3", "Noch ein Absatz.");
+        }
+        let content = format!(
+            r#"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f"><office:automatic-styles>
+<style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-size="24.0pt"/></style:style>
+<style:style style:name="P3" style:family="paragraph"><style:text-properties fo:font-size="12.0pt"/></style:style>
+<style:style style:name="P4" style:family="paragraph"><style:text-properties fo:font-size="18.0pt"/></style:style>
+<style:style style:name="P5" style:family="paragraph"><style:text-properties fo:font-size="14.0pt"/></style:style>
+</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+        );
+        let (mut blocks, _, _, sizes) = odt_blocks_sized(content.as_bytes(), None).unwrap();
+        let mut looks = looks_of(&blocks);
+        for l in &mut looks {
+            l.sz = sizes.get(&l.block).copied().unwrap_or(0);
+        }
+        infer_headings(&mut blocks, &looks);
+        let heads: Vec<(String, String)> = spans(&blocks).into_iter().filter(|(k, _)| k.starts_with('h')).collect();
+        assert_eq!(
+            heads,
+            vec![("h1".into(), "Gesetz und Gnade".into()), ("h1".into(), "Einleitung".into()), ("h1".into(), "Hauptteil: Das Gesetz".into()), ("h2".into(), "Das Gesetz ist gut".into()), ("h1".into(), "Schluss".into())]
+        );
+    }
+
     #[test]
     fn odt_headings_lists_spans_and_notes() {
         let content = br#"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f">
@@ -1411,6 +1739,9 @@ mod tests {
         );
         assert!(blocks[1].s.iter().any(|s| s.t.trim() == "Mk 2,27" && s.b));
         assert!(blocks[1].s.iter().any(|s| s.t == "1" && s.sup));
+        // The note and its marker link to each other.
+        assert!(blocks[1].s.iter().any(|s| s.t == "1" && s.a.as_deref() == Some("#fn1")) && blocks[1].ids.contains(&"fnref1".to_string()), "{:?}", blocks[1]);
+        assert!(notes[0].s.iter().any(|s| s.t == "1" && s.a.as_deref() == Some("#fnref1")) && notes[0].ids.contains(&"fn1".to_string()), "{:?}", notes[0]);
         assert_eq!(spans(&notes), vec![("p".into(), "1 Auch Mt 12,8.".into())]);
     }
 }
