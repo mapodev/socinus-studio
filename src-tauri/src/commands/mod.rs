@@ -38,6 +38,7 @@ pub mod updates;
 pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
+pub mod searches;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -251,6 +252,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         prayer::prayer_item_status, prayer::prayer_item_delete, prayer::prayer_items_reorder, prayer::prayer_today, prayer::prayer_log,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
+        // Saved searches (V030 F10)
+        searches::saved_searches, searches::saved_search_create, searches::saved_search_rename, searches::saved_search_delete,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,

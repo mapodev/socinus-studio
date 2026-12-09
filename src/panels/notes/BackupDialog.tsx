@@ -79,7 +79,8 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
       const skipped = c.customPlansSkipped ?? 0;
       const plans = skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : '';
       const categories = c.categoriesSkipped ? ` ${t('bookmarks.categoriesSkipped', { n: c.categoriesSkipped })}` : '';
-      setMessage(t('backup.done', { ...c }) + plans + categories + memoryNote(c, t));
+      const searches = c.searchesSkipped ? ` ${t('backup.searchesSkipped', { n: c.searchesSkipped })}` : '';
+      setMessage(t('backup.done', { ...c, searches: c.searches ?? 0 }) + plans + categories + searches + memoryNote(c, t));
       setPicked(null);
       setPassword('');
     });

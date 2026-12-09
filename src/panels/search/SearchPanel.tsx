@@ -43,6 +43,7 @@ import { useDialogFocus } from '../../app/focusTrap';
 import { HitsInSelect, OpenInButton, ReferenceCard, useHitsTarget, useTypedReference, useVersesIn } from './HitsIn';
 import { bookNameLabel } from '../reader/bookLabels';
 import { Floating } from '../../app/floating';
+import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from './saved/SavedSearches';
 
 const PAGE = 50;
 type Tab = 'bible' | 'works' | 'strong' | 'meaning';
@@ -179,6 +180,12 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const [picked, setPicked] = useState<{ testament: Testament; number: number } | null>(null);
   const seq = useRef(0);
   const loadingMore = useRef(false);
+  const savedNote = useSavedRun(props, [mode], (r) => {
+    setInput(r.query);
+    if (r.filters.version) setVersion(r.filters.version);
+    setScope(r.filters.scope ?? {});
+    setPicked(r.filters.strong ?? null);
+  });
 
   const debounced = useDebounced(input, 200);
   const parsed = useMemo(() => parseQuery(debounced), [debounced]);
@@ -353,7 +360,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             {t('search.scope.reset')}
           </button>
         )}
+        <SaveSearchButton draft={{ kind: mode, query: input, filters: { version, scope, strong: mode === 'strong' && !typedStrong ? (picked ?? undefined) : undefined } }} />
       </div>
+      {savedNote}
 
       {mode === 'strong' && !typedStrong && entries.length > 0 && (
         <div className="search-entries" aria-label={t('search.strong.entries')}>
@@ -484,6 +493,12 @@ function WorksTab({ props }: { props: PanelProps }) {
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const loadingMore = useRef(false);
+  const savedNote = useSavedRun(props, ['works'], (r) => {
+    setInput(r.query);
+    setLang(r.filters.lang ?? '');
+    setAuthor(r.filters.author ?? '');
+    setWorkId(r.filters.workId ?? null);
+  });
 
   const debounced = useDebounced(input, 250);
   const parsed = useMemo(() => parseQuery(debounced), [debounced]);
@@ -498,6 +513,7 @@ function WorksTab({ props }: { props: PanelProps }) {
     [facets, lang],
   );
   const workOptions = useMemo(() => facets.filter((f) => (!lang || f.lang === lang) && (!author || f.author === author)), [facets, lang, author]);
+  const pickedWork = facets.find((f) => f.id === workId);
 
   const filter = useMemo(() => ({ lang: lang || undefined, author: author || undefined, workId: workId ?? undefined }), [lang, author, workId]);
   const run = useCallback((offset: number) => api.searchWorks(parsed.query, filter, offset, PAGE), [parsed, filter]);
@@ -606,7 +622,9 @@ function WorksTab({ props }: { props: PanelProps }) {
             </option>
           ))}
         </select>
+        <SaveSearchButton draft={{ kind: 'works', query: input, filters: { lang, author, workId: workId ?? undefined, work: pickedWork?.slug ? { slug: pickedWork.slug, lang: pickedWork.lang, title: pickedWork.title } : undefined } }} />
       </div>
+      {savedNote}
       <div className="search-status">
         {loading ? (
           <span className="muted">{t('search.loading')}</span>
@@ -676,6 +694,7 @@ export function SearchPanel(props: PanelProps) {
     const p = props.params.tab as Tab | undefined;
     if (p) setTab(p);
   }, [props.params.tab]);
+  useSavedRunTab(props, setTab);
   return (
     <div className="panel search-panel">
       <PanelHeader props={props}>
@@ -686,6 +705,7 @@ export function SearchPanel(props: PanelProps) {
             </button>
           ))}
         </div>
+        <SavedSearchesMenu props={props} />
       </PanelHeader>
       <div className="search-body">
         {tab === 'works' ? (

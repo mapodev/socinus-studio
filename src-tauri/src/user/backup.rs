@@ -77,6 +77,10 @@ pub struct BackupData {
     /// Names of the highlight colours; absent in older backups (then `Replace` keeps them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight_labels: Option<Vec<super::highlights::Label>>,
+    /// Saved searches (`user::searches::SavedSearch`); absent in older backups (then `Replace`
+    /// leaves them untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub searches: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -102,6 +106,9 @@ pub struct Counts {
     pub prayer: usize,
     pub memory: usize,
     pub highlight_labels: usize,
+    pub searches: usize,
+    /// Saved searches of the backup that were not imported (unreadable, invalid or no room).
+    pub searches_skipped: usize,
 }
 
 impl BackupData {
@@ -123,6 +130,8 @@ impl BackupData {
             prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
             memory: self.memory.as_ref().map_or(0, Vec::len),
             highlight_labels: self.highlight_labels.as_ref().map_or(0, Vec::len),
+            searches: self.searches.as_ref().map_or(0, Vec::len),
+            searches_skipped: 0,
         }
     }
 }
@@ -175,6 +184,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         prayer: Some(super::prayer::export(c)?),
         memory: Some(super::memory::list(c, None)?),
         highlight_labels: Some(super::highlights::labels(c)?),
+        searches: Some(
+            super::searches::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
     })
 }
 
@@ -299,6 +315,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.highlight_labels.is_some() {
             tx.execute_batch("DELETE FROM highlight_label;")?;
         }
+        if data.searches.is_some() {
+            // Searches of tabs this version does not know (from a newer version) stay.
+            let known = super::searches::KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", ");
+            tx.execute_batch(&format!("DELETE FROM saved_search WHERE kind IN ({known});"))?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -411,6 +432,17 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for l in data.highlight_labels.iter().flatten() {
         if super::highlights::merge_label(&tx, l)? {
             n.highlight_labels += 1;
+        }
+    }
+    for value in data.searches.iter().flatten() {
+        let Ok(search) = serde_json::from_value::<super::searches::SavedSearch>(value.clone()) else {
+            n.searches_skipped += 1;
+            continue;
+        };
+        match super::searches::merge(&tx, &search)? {
+            super::searches::Merged::Added => n.searches += 1,
+            super::searches::Merged::Same => {}
+            super::searches::Merged::Skipped => n.searches_skipped += 1,
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
