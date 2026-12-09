@@ -238,6 +238,7 @@ export const MENUS: readonly TopMenu[] = [
       item('context-rail', ['Kontextleiste', 'Context Rail', 'Panel kontekstu'], { keys: 'mod+\\', check: 'rail' }),
       item('hint-strip', ['Hinweisleiste', 'Hint Strip', 'Pasek wskazówek'], { action: 'toggle-hints', check: 'hints' }),
       role('fullscreen', 'fullscreen', ['Vollbild', 'Full Screen', 'Pełny ekran'], 'fullscreen', { keys: { mac: 'ctrl+mod+f', other: 'f11' } }),
+      item('focus-mode', ['Fokusmodus', 'Focus Mode', 'Tryb skupienia'], { keys: 'mod+alt+f' }),
       SEP,
       sub('layouts', ['Layouts', 'Layouts', 'Układy'], [
         item('layout-study', ['Studium', 'Study', 'Studium'], { keys: 'mod+1' }),

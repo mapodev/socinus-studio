@@ -15,4 +15,4 @@ html.ro-no-hl .rd-verse.ul, html.ro-no-hl .rd-par-verse.ul, html.ro-no-hl .wk-bl
 html.ro-no-head .rd-heading { display: none; }
 html.ro-no-notes .rd-notemark, html.ro-no-notes .rd-margin { display: none; }
 html.ro-no-notes .rd-page.with-margin .rd-block { display: block; }
-html.ro-no-notes .rd-page.with-margin { max-width: 40em; }
+html.ro-no-notes .rd-page.with-margin { max-width: calc(var(--reader-measure, 35.6em) + 4.4em); }

@@ -37,6 +37,9 @@ import { startDeepLinks } from './deeplinks';
 import { UpdateDialog } from './updates/UpdateDialog';
 import './texts';
 import './readerOptions.css';
+import { connectFocusMode, useFocusMode } from './appearance/focusMode';
+import { FocusBar } from './appearance/FocusBar';
+import { useReadingVars } from './appearance/ReadingAppearance';
 
 const components = Object.fromEntries(PANELS.map((p) => [p.id, p.component])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
@@ -66,6 +69,7 @@ export function App() {
   const headings = useSettings((s) => s.headings);
   const notes = useSettings((s) => s.notes);
   const openPalette = useUi((s) => s.openPalette);
+  const focusMode = useFocusMode((s) => s.active);
   const { maximized, fullscreen } = useWindowState();
 
   useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
@@ -96,6 +100,7 @@ export function App() {
     };
   }, [themeMode, eveningStart, eveningEnd, eveningScheme]);
   useEffect(() => applyZoom(zoom), [zoom]);
+  useReadingVars();
   useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
   useEffect(() => {
     document.documentElement.lang = uiLang;
@@ -148,6 +153,7 @@ export function App() {
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
     connectDockContext(event.api);
+    connectFocusMode(event.api);
     // This window's layout from the session; zero-config first run: the study layout at John 1.
     void restoreWorkspace(event.api, KNOWN_PANELS).then(() => {
       markStartup('workspace-restored');
@@ -156,7 +162,8 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${focusMode ? ' focus-mode' : ''}`}>
+      <FocusBar macWindowed={PLATFORM === 'macos' && !fullscreen} controls={PLATFORM !== 'macos' && <WindowControls maximized={maximized} />} />
       {/* The whole bar drags the window ("deep"); its buttons stay clickable. Double-click zooms. */}
       <header className={`topbar platform-${PLATFORM}${fullscreen ? ' is-fullscreen' : ''}`} data-tauri-drag-region="deep">
         <div className="topbar-left">

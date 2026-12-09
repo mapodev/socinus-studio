@@ -907,6 +907,16 @@
      "accel": "Ctrl+CmdOrCtrl+F"
     },
     {
+     "kind": "item",
+     "id": "focus-mode",
+     "label": [
+      "Fokusmodus",
+      "Focus Mode",
+      "Tryb skupienia"
+     ],
+     "accel": "CmdOrCtrl+Alt+F"
+    },
+    {
      "kind": "sep"
     },
     {

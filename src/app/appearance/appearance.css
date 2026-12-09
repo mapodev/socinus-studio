@@ -1,0 +1,52 @@
+/* Reading appearance (Settings › Reading) and focus mode. The views read the --reader-* variables
+   themselves (reader.css, work.css, compare.css); here only the settings section and focus mode. */
+
+/* ---- Settings section ---------------------------------------------------------------------- */
+/* The font choice is wide (font names in their own face): its own line under the label. */
+.set-row:has(.ra-fonts) { flex-wrap: wrap; row-gap: 10px; }
+.set-row:has(.ra-fonts) .set-control { flex-basis: 100%; }
+.ra-fonts button { font-size: 13.5px; }
+.ra-measure { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.ra-value { cursor: default; min-width: 64px; text-align: center; }
+.ra-preview {
+  margin-top: 22px; padding: 4px 0 4px 18px; border-left: 1px solid var(--c-margin-rule);
+  max-width: var(--reader-measure, 34em); user-select: text; -webkit-user-select: text;
+  font-family: var(--reader-font, var(--font-text)); line-height: var(--reader-leading, 1.7); letter-spacing: var(--reader-tracking, normal);
+}
+.ra-preview p { margin: 0; }
+.ra-preview p + p { margin-top: calc(0.85em * var(--reader-para, 1)); }
+.ra-preview sup { font-family: var(--font-small); font-size: 0.6em; font-weight: 600; color: var(--c-verse-number); margin-right: 0.28em; letter-spacing: normal; }
+
+/* ---- Focus mode ---------------------------------------------------------------------------- */
+/* Only the maximised reader: no top bar, strips or tab rows. */
+.app.focus-mode > .topbar, .app.focus-mode > .hint-strip { display: none; }
+.app.focus-mode .dv-tabs-and-actions-container { display: none; }
+/* Generous margins around the page. */
+.app.focus-mode .rd-scroll, .app.focus-mode .work-scroll { padding: 2.5em clamp(12px, 6vw, 120px) 0; }
+
+/* The edge strip: thin everywhere; on macOS in a window as tall as the traffic lights (drags the window). */
+.fm-zone { position: relative; flex: none; height: 6px; background: var(--c-background); z-index: 60; }
+.fm-zone.mac { height: 40px; }
+.fm-bar {
+  position: absolute; top: 0; left: 50%; display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-radius: 0 0 10px 10px; background: var(--c-sheet);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--c-shadow) 18%, transparent), 0 0 0 1px var(--c-separator);
+  transform: translate(-50%, -110%); opacity: 0; transition: transform 160ms ease, opacity 160ms ease;
+}
+.fm-zone:hover .fm-bar, .fm-zone:focus-within .fm-bar { transform: translate(-50%, 0); opacity: 1; }
+/* Windows, Linux: the window controls come back with the bar, top right as usual. */
+.fm-zone .window-controls {
+  position: absolute; top: 0; right: 0; height: 34px; margin: 0; background: var(--c-sheet);
+  box-shadow: 0 0 0 1px var(--c-separator); border-radius: 0 0 0 8px; overflow: hidden;
+  transform: translateY(-110%); opacity: 0; transition: transform 160ms ease, opacity 160ms ease;
+}
+.fm-zone:hover .window-controls, .fm-zone:focus-within .window-controls { transform: none; opacity: 1; }
+.fm-zone.mac .fm-bar { top: 4px; border-radius: 10px; }
+.fm-size { min-width: 26px; text-align: center; font-family: var(--font-small); font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.fm-exit {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; border: none; border-radius: 7px; padding: 5px 10px; cursor: pointer;
+  background: var(--c-accent-surface); color: var(--c-accent); font-family: var(--font-small); font-size: 12.5px; font-weight: 600;
+}
+.fm-exit:hover { background: var(--c-accent); color: var(--c-on-accent); }
+.fm-bar button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .fm-bar, .fm-zone .window-controls { transition: none; } }

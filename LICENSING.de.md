@@ -29,6 +29,6 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
   - Nestle 1904 (Grundtext digitalisiert von Diego Renato dos Santos, gemeinfrei; über biblicalhumanities/Nestle1904);
   - Westminster Leningrad Codex 4.20 (gemeinfrei), entnommen der Open Scriptures Hebrew Bible — „Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb“ (OSHB-Daten CC BY 4.0; verwendet wird nur der WLC-Text).
 - Strong-Lexikon, Morphologie, Grundtext und Textzeugen-Kennungen: STEPBible TAGNT/TAHOT und Lexika (STEPBible.org, auf Grundlage der Arbeit von Tyndale House Cambridge, CC BY 4.0), OpenScriptures; Namensnennung in der Programminfo, in den Panels Textzeugen und Konstruktionen und in deren Exporten.
-- Schriften Inter und Noto Sans Hebrew: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
+- Schriften Inter, Noto Sans Hebrew und Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.
 - Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen; Liste erzeugt `scripts/licenses.mjs` vor jeder Veröffentlichung.

@@ -651,6 +651,8 @@ mod tests {
         assert_eq!(caps["local"], true);
         assert!(caps.get("remote").is_none(), "no remote origins");
         assert!(caps.get("webviews").is_none(), "no extra webviews");
+        // Focus mode may put a workspace window into full screen (and only a workspace window).
+        assert!(caps["permissions"].as_array().unwrap().iter().any(|p| p == "core:window:allow-set-fullscreen"));
         let patterns: Vec<&str> = caps["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         let allowed = |label: &str| patterns.iter().any(|p| pattern_matches(p, label));
         for label in ["main", "win-2", "win-17"] {

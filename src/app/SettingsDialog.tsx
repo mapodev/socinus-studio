@@ -17,6 +17,7 @@ import { McpSettings } from './McpSettings';
 import { QuickSettingsSection } from '../quick/QuickSettings';
 import { CiteSettings } from './cite/CiteSettings';
 import { SpeechSettings } from './speech/SpeechSettings';
+import { ReadingAppearance } from './appearance/ReadingAppearance';
 import { UpdateSettings } from './updates/UpdateSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
@@ -323,6 +324,7 @@ function Reader() {
         {s.verseNumbers && <sup>1</sup>}
         {t('settings.preview')}
       </div>
+      <ReadingAppearance />
       <CiteSettings />
       <SpeechSettings />
     </>

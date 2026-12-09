@@ -12,3 +12,10 @@
 @font-face { font-family: 'Inter Display'; src: url('/fonts/InterDisplay-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
 @font-face { font-family: 'Noto Sans Hebrew'; src: url('/fonts/NotoSansHebrew-Regular.ttf') format('truetype'); font-weight: 400; font-display: block; unicode-range: U+0590-05FF, U+FB1D-FB4F, U+25CC; }
 @font-face { font-family: 'Noto Sans Hebrew'; src: url('/fonts/NotoSansHebrew-Medium.ttf') format('truetype'); font-weight: 500; font-display: block; unicode-range: U+0590-05FF, U+FB1D-FB4F, U+25CC; }
+/* Atkinson Hyperlegible Next (SIL OFL 1.1), optional reading font (Settings › Reading). Loaded only
+   when a reader uses it; `swap` shows the text at once in the fallback face. */
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('/fonts/AtkinsonHyperlegibleNext-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('/fonts/AtkinsonHyperlegibleNext-Italic.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('/fonts/AtkinsonHyperlegibleNext-Medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('/fonts/AtkinsonHyperlegibleNext-SemiBold.woff2') format('woff2'); font-weight: 600 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('/fonts/AtkinsonHyperlegibleNext-SemiBoldItalic.woff2') format('woff2'); font-weight: 600 700; font-style: italic; font-display: swap; }

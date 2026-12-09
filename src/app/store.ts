@@ -11,6 +11,7 @@ import { clampZoom } from './zoom';
 import type { UiLang } from './i18n';
 import type { Testament } from '../ipc/api';
 import { DEFAULT_BIBLE, FIRST_PASSAGE, detectUiLang } from './firstRun';
+import { APPEARANCE_DEFAULTS, sanitizeAppearance, type ReadingAppearance } from './appearance/model';
 
 export type { ThemeMode };
 
@@ -55,7 +56,7 @@ export interface ReaderOptions {
 
 export const FONT_SIZE_DEFAULT = 18;
 
-interface Settings extends ReaderOptions {
+interface Settings extends ReaderOptions, ReadingAppearance {
   /** The theme in effect (for `system` and `evening` kept in step with the OS or clock by the shell). */
   scheme: ColorScheme;
   themeMode: ThemeMode;
@@ -90,6 +91,8 @@ interface Settings extends ReaderOptions {
   setReaderOption: (key: keyof ReaderOptions, value: boolean) => void;
   setHintsDismissed: (v: boolean) => void;
   setTargetEdition: (code: string) => void;
+  /** Reading appearance (font, spacing, line width; `src/app/appearance/`), values clamped. */
+  setAppearance: (patch: Partial<ReadingAppearance>) => void;
 }
 
 /** One-way flag next to the settings: the first-steps strip was dismissed (only the explicit "first steps" actions clear it). */
@@ -149,6 +152,7 @@ export const useSettings = create<Settings>()(
       hebrewVowels: true,
       hintsDismissed: false,
       targetEdition: '',
+      ...APPEARANCE_DEFAULTS,
       autoUpdateCheck: true,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),
@@ -166,6 +170,7 @@ export const useSettings = create<Settings>()(
         set({ hintsDismissed });
       },
       setTargetEdition: (targetEdition) => set({ targetEdition }),
+      setAppearance: (patch) => set((s) => sanitizeAppearance({ ...s, ...patch })),
     }),
     {
       name: 'sozzini.settings',
@@ -182,6 +187,7 @@ export const useSettings = create<Settings>()(
         merged.evening = { ...EVENING_DEFAULT, ...(p.evening ?? {}) };
         merged.zoom = clampZoom(merged.zoom);
         if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
+        Object.assign(merged, sanitizeAppearance(merged));
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };
         return merged;
       },
