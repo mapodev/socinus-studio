@@ -348,6 +348,12 @@ Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio
 - Feature freeze from 0.9; only fixes. Release notes, screenshots, website.
 - **Exit criteria:** zero open P1 bugs; all milestone exit criteria re-run green on the release build.
 
+### 0.3.0 — Undo coverage for the workspace + History panel (U2) — shipped
+- Undoable (⌘Z / ⇧⌘Z, B07): closing a panel (tab ×, ⌘W, tab menu) and Close All, moving a panel to another window and Merge All Windows, layout presets, saved layouts (apply, save, delete) and Reset Layout, a panel's link group, linking/unlinking and renaming a session, closing a session window (undo reopens it) and deleting an archived session, every setting (incl. citation style, quick lookup, MCP), clearing the search history, module import/delete/rename/enable (deleted module files wait in `modules/.trash/` until the history no longer needs them). Not recorded: sash resizing, tab activation, navigation, automatic theme switches.
+- **History panel** ("Verlauf"): newest first by day, "Now" marker, undone and other-session entries muted, info entries marked as not undoable, click/Enter returns to a point (asks above 10 steps), filters All/Data/Layout/Settings, Clear History with confirmation; virtualised, keyboard-accessible, live announcement of undo/redo.
+- MCP access is only ever narrowed by undo, redo and History jumps; switching it on again needs the user's own click. Moving a panel to another window (menu or tab drag) is undone by the id the panel got there.
+- Open: citation settings are not synced between windows.
+
 ### Post-1.0 (not scheduled)
 Generative features under D2: optional local model, section summaries (L16). From the trimmed parity (D1): devotionals, audiobooks (M4B, chapters) and audiobook sync (B38), read aloud, memorisation, MyBible/Zefania import. Full doctrinal dispute maps (B09) and the proof-text inspector (B15) follow in 1.1; a light version ships in 0.3 (decision D6). Also: OS pronunciation (B28), guided courses from topic paths (L09 equivalent), file-based sync between computers (L02), Psalms by author (L76), LXX ↔ Hebrew correspondences, text-structure editor, citation network between works, PPTX/DOCX export. (Multi-window landed early, in 0.x.)
 

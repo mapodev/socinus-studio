@@ -274,6 +274,78 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ModuleInfo> {
     })
 }
 
+/// Folder for deleted modules (undo); see [`ModuleStore::trash`].
+pub const TRASH_DIR: &str = ".trash";
+
+const RECORD_COLS: &str =
+    "id, code, kind, format, title, short, lang, license, description, author, file, source_name, source_sha, size, enabled, sort, imported_at, stats_json";
+
+/// One row of `modules/index.db`: enough to put a deleted module back exactly (undo). Holds the
+/// module's own metadata only, never its text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleRecord {
+    pub id: i64,
+    pub code: String,
+    pub kind: String,
+    pub format: String,
+    pub title: String,
+    pub short: String,
+    pub lang: String,
+    pub license: String,
+    pub description: String,
+    pub author: String,
+    /// File name inside the module folder (`<n>.db`).
+    pub file: String,
+    pub source_name: String,
+    pub source_sha: String,
+    pub size: i64,
+    pub enabled: bool,
+    pub sort: i64,
+    pub imported_at: i64,
+    pub stats_json: String,
+}
+
+impl ModuleRecord {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ModuleRecord> {
+        Ok(ModuleRecord {
+            id: r.get(0)?,
+            code: r.get(1)?,
+            kind: r.get(2)?,
+            format: r.get(3)?,
+            title: r.get(4)?,
+            short: r.get(5)?,
+            lang: r.get(6)?,
+            license: r.get(7)?,
+            description: r.get(8)?,
+            author: r.get(9)?,
+            file: r.get(10)?,
+            source_name: r.get(11)?,
+            source_sha: r.get(12)?,
+            size: r.get(13)?,
+            enabled: r.get::<_, i64>(14)? == 1,
+            sort: r.get(15)?,
+            imported_at: r.get(16)?,
+            stats_json: r.get(17)?,
+        })
+    }
+
+    /// The file name, if it is a plain `.db` name inside the module folder (records come back
+    /// from the undo journal, so they are checked again).
+    fn checked_file(&self) -> Result<&str> {
+        let f = self.file.as_str();
+        let plain = f.ends_with(".db")
+            && f != "index.db"
+            && !f.starts_with('.')
+            && f.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if plain {
+            Ok(f)
+        } else {
+            Err(ModuleError::new("corrupt", "invalid module file name"))
+        }
+    }
+}
+
 const INFO_COLS: &str =
     "id, code, kind, format, title, short, lang, license, description, author, source_name, size, enabled, imported_at, file, stats_json";
 
@@ -492,18 +564,123 @@ impl ModuleStore {
         Ok(self.dir.join(file))
     }
 
-    /// Removes a module: index row first, then the file (or a tombstone if the file is still open).
-    pub fn delete(&self, id: i64) -> Result<()> {
+    /// Removes a module: index row first, then the file moves to `.trash/` (undo brings it back;
+    /// [`ModuleStore::purge_trash`] deletes it once no undo entry needs it). Returns its record.
+    pub fn delete(&self, id: i64) -> Result<ModuleRecord> {
+        let rec = self.record(id)?;
+        self.trash(&rec)?;
+        Ok(rec)
+    }
+
+    /// The full index row of a module (what undo needs to put it back exactly).
+    pub fn record(&self, id: i64) -> Result<ModuleRecord> {
+        self.index
+            .lock()
+            .query_row(&format!("SELECT {RECORD_COLS} FROM module WHERE id = ?1"), [id], ModuleRecord::from_row)
+            .optional()?
+            .ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+    }
+
+    fn trash_dir(&self) -> PathBuf {
+        self.dir.join(TRASH_DIR)
+    }
+
+    /// Takes a module out of the index and moves its file to `.trash/` (a copy plus a tombstone if
+    /// the file is still open). A module that is already gone is fine (redo after a restart).
+    pub fn trash(&self, rec: &ModuleRecord) -> Result<()> {
+        let file = rec.checked_file()?;
         let _w = self.write_lock.lock();
-        let path = self.path_of(id)?;
-        self.index.lock().execute("DELETE FROM module WHERE id = ?1", [id])?;
-        self.loaded.write().remove(&id);
+        self.index.lock().execute("DELETE FROM module WHERE id = ?1", [rec.id])?;
+        self.loaded.write().remove(&rec.id);
         self.reload()?;
-        if std::fs::remove_file(&path).is_err() {
-            let tomb = PathBuf::from(format!("{}.deleted", path.display()));
-            let _ = std::fs::write(tomb, b"");
+        let path = self.dir.join(file);
+        if !path.exists() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(self.trash_dir())?;
+        let target = self.trash_dir().join(file);
+        if std::fs::rename(&path, &target).is_err() {
+            std::fs::copy(&path, &target)?;
+            if std::fs::remove_file(&path).is_err() {
+                let tomb = PathBuf::from(format!("{}.deleted", path.display()));
+                let _ = std::fs::write(tomb, b"");
+            }
         }
         Ok(())
+    }
+
+    /// Puts a trashed module back with the same id, code and position. Fails when its file is
+    /// gone or another module took its id, code or source meanwhile.
+    pub fn restore(&self, rec: &ModuleRecord) -> Result<ModuleInfo> {
+        let file = rec.checked_file()?;
+        let _w = self.write_lock.lock();
+        if self.info(rec.id).is_some() {
+            return Err(ModuleError::new("duplicate", "module is installed"));
+        }
+        let path = self.dir.join(file);
+        let trashed = self.trash_dir().join(file);
+        let tomb = PathBuf::from(format!("{}.deleted", path.display()));
+        // Still in place (a copy went to the trash while the file was open) or in the trash.
+        let in_place = path.exists();
+        if !in_place && !trashed.exists() {
+            return Err(ModuleError::new("not-found", "module file no longer exists"));
+        }
+        // Row first, inside a transaction; the file moves only once the row is in, and the row is
+        // committed only once the file is back. A failure leaves both where they were.
+        let idx = self.index.lock();
+        let tx = idx.unchecked_transaction()?;
+        tx.execute(
+            &format!("INSERT INTO module ({RECORD_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"),
+            params![
+                rec.id,
+                rec.code,
+                rec.kind,
+                rec.format,
+                rec.title,
+                rec.short,
+                rec.lang,
+                rec.license,
+                rec.description,
+                rec.author,
+                rec.file,
+                rec.source_name,
+                rec.source_sha,
+                rec.size,
+                rec.enabled as i64,
+                rec.sort,
+                rec.imported_at,
+                rec.stats_json,
+            ],
+        )?;
+        if !in_place {
+            std::fs::rename(&trashed, &path)?;
+        }
+        if let Err(e) = tx.commit() {
+            if !in_place {
+                let _ = std::fs::rename(&path, &trashed);
+            }
+            return Err(e.into());
+        }
+        drop(idx);
+        let _ = std::fs::remove_file(&tomb);
+        if in_place {
+            let _ = std::fs::remove_file(&trashed);
+        }
+        self.reload()?;
+        self.info(rec.id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+    }
+
+    /// Deletes trashed module files that no undo entry needs any more (`keep` = their file names).
+    pub fn purge_trash(&self, keep: &std::collections::HashSet<String>) -> usize {
+        let Ok(entries) = std::fs::read_dir(self.trash_dir()) else { return 0 };
+        let mut n = 0;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !keep.contains(&name) && std::fs::remove_file(entry.path()).is_ok() {
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Rebuilds the full-text index of a module.

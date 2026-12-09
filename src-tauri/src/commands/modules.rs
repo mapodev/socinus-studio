@@ -11,7 +11,9 @@ use tauri::{Emitter, State};
 use crate::content::{ContentError, Result};
 use crate::modules::import::{self, Pending, Progress, StageResult};
 use crate::modules::query::{self, CommentaryGroup, DevotionOut, DictEntryOut, DictHit, EntryHit, SectionOut, TocOut, XrefOut};
+use crate::commands::undo_custom;
 use crate::modules::{self, ModuleInfo, ModuleKind};
+use crate::user::undo::ModuleLabel;
 use crate::AppState;
 
 /// Staged imports waiting for the user's decision.
@@ -48,9 +50,13 @@ pub async fn modules_stage(app: tauri::AppHandle, state: State<'_, AppState>, mo
 }
 
 #[tauri::command]
-pub fn modules_commit(modules_state: State<'_, ModulesState>, token: String, index: usize, title: Option<String>, short: Option<String>) -> Result<ModuleInfo> {
+pub fn modules_commit(app: tauri::AppHandle, modules_state: State<'_, ModulesState>, token: String, index: usize, title: Option<String>, short: Option<String>) -> Result<ModuleInfo> {
     let store = modules::store()?;
-    import::commit(&store, &modules_state.pending, &token, index, title.as_deref(), short.as_deref()).map_err(me)
+    let info = import::commit(&store, &modules_state.pending, &token, index, title.as_deref(), short.as_deref()).map_err(me)?;
+    if let Ok(record) = store.record(info.id) {
+        undo_custom::record_module_import(&app, record);
+    }
+    Ok(info)
 }
 
 #[tauri::command]
@@ -59,18 +65,33 @@ pub fn modules_discard(modules_state: State<'_, ModulesState>, token: String) {
 }
 
 #[tauri::command]
-pub fn modules_set_enabled(id: i64, enabled: bool) -> Result<ModuleInfo> {
-    modules::store()?.set_enabled(id, enabled).map_err(me)
+pub fn modules_set_enabled(app: tauri::AppHandle, id: i64, enabled: bool) -> Result<ModuleInfo> {
+    let store = modules::store()?;
+    let old = store.info(id).map(|m| m.enabled);
+    let info = store.set_enabled(id, enabled).map_err(me)?;
+    if let Some(old) = old {
+        undo_custom::record_module_enable(&app, id, info.title.clone(), old, info.enabled);
+    }
+    Ok(info)
 }
 
 #[tauri::command]
-pub fn modules_rename(id: i64, title: String, short: String) -> Result<ModuleInfo> {
-    modules::store()?.rename(id, &title, &short).map_err(me)
+pub fn modules_rename(app: tauri::AppHandle, id: i64, title: String, short: String) -> Result<ModuleInfo> {
+    let store = modules::store()?;
+    let old = store.info(id).map(|m| ModuleLabel { title: m.title, short: m.short });
+    let info = store.rename(id, &title, &short).map_err(me)?;
+    if let Some(old) = old {
+        undo_custom::record_module_rename(&app, id, old, ModuleLabel { title: info.title.clone(), short: info.short.clone() });
+    }
+    Ok(info)
 }
 
+/// Deletes a module; its file waits in the trash, so the deletion can be undone.
 #[tauri::command]
-pub fn modules_delete(id: i64) -> Result<()> {
-    modules::store()?.delete(id).map_err(me)
+pub fn modules_delete(app: tauri::AppHandle, id: i64) -> Result<()> {
+    let record = modules::store()?.delete(id).map_err(me)?;
+    undo_custom::record_module_delete(&app, record);
+    Ok(())
 }
 
 #[tauri::command]

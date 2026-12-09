@@ -19,6 +19,8 @@ import { presentFrom, type PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
+import { closePanel } from './undo/handlers/panels';
+import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
 
 export interface ActionDef {
   /** i18n key of the label. */
@@ -171,31 +173,25 @@ registerAction('close-panel', {
   labelKey: 'action.closePanel',
   keys: 'mod+w',
   keywords: 'close schließen zamknij tab',
-  run: () => getDockApi()?.activePanel?.api.close(),
+  run: () => closePanel(),
 });
 registerAction('close-all', {
   labelKey: 'action.closeAll',
   keys: 'mod+shift+w',
   keywords: 'close all panels schließen alle zamknij wszystkie tabs',
-  run: closeAllPanels,
+  run: () => void closeAllRecorded(closeAllPanels),
 });
 registerAction('layout-reset', {
   labelKey: 'action.layoutReset',
   keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
-  run: () => {
-    const d = getDockApi();
-    if (d) resetLayout(d);
-  },
+  run: () => recordLayoutChange('undo.layout.reset', resetLayout),
 });
 PRESETS.forEach((p, i) =>
   registerAction(`layout-${p.id}`, {
     labelKey: `action.layout.${p.id}`,
     keys: i < 9 ? `mod+${i + 1}` : undefined,
     keywords: `layout ${p.id}`,
-    run: () => {
-      const d = getDockApi();
-      if (d) applyPreset(d, p.id);
-    },
+    run: () => recordLayoutChange('undo.layout.preset', (d) => applyPreset(d, p.id), { name: translate(lang(), p.titleKey) }),
   }),
 );
 registerAction('zoom-in', { labelKey: 'action.zoomIn', keys: 'mod+=', keywords: 'zoom in interface ui scale vergrößern powiększ', run: () => zoomStep(1) });

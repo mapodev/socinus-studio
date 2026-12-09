@@ -2,11 +2,15 @@
 import type { ReactNode } from 'react';
 import { LINK_GROUPS, type LinkGroup } from '../app/store';
 import { useT } from '../app/i18n';
+import { recordGroupChange } from '../app/undo/handlers/panels';
 import type { PanelProps } from './registry';
 
 export function usePanelGroup(props: PanelProps): [LinkGroup | null, (g: LinkGroup | null) => void] {
   const group = (props.params.group ?? null) as LinkGroup | null;
-  const set = (g: LinkGroup | null) => props.api.updateParameters({ ...props.params, group: g });
+  const set = (g: LinkGroup | null) => {
+    recordGroupChange(props.api.id, props.api.title ?? '', group, g);
+    props.api.updateParameters({ ...props.params, group: g });
+  };
   return [group, set];
 }
 

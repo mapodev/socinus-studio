@@ -21,6 +21,7 @@ import { trackSave } from '../autosave';
 import {
   MERGE_INTO,
   PANEL_ADOPTED,
+  PANELS_PLACED,
   RECEIVE_PANELS,
   STATE_SYNC,
   WINDOWS_CHANGED,
@@ -42,6 +43,8 @@ import { startStateSync, type SyncMessage, type SyncedStore } from './sync';
 import { sessionWindowTitle } from '../sessions/model';
 import { attachLinkSync, beginSession, currentLinks, initialLinkChannel, newSessionWindow, startSession, useSession } from '../sessions/sessions';
 import { addTransfers, allTransfers, panelTransfer, validTransfer } from './transfer';
+import { awaitPlacement, captureTabClose, closePanel, notePlaced, quietly, recordMove, removingQuietly, snapshotPanel } from '../undo/handlers/panels';
+import { noteReceived, trackMerge } from '../undo/handlers/layout';
 
 addTexts({
   de: {
@@ -108,12 +111,16 @@ export function newWindow(): void {
 
 /** Moves a panel (default: the active one) into a new window, optionally at the cursor. */
 export async function movePanelToNewWindow(panel?: IDockviewPanel | null, atCursor = false): Promise<void> {
-  const p = panel ?? getDockApi()?.activePanel;
-  if (!p || !inTauri()) return;
+  const dock = getDockApi();
+  const p = panel ?? dock?.activePanel;
+  if (!p || !dock || !inTauri()) return;
   try {
+    const snap = snapshotPanel(dock, p);
     // The new window's session starts with this window's link groups, so the panel stays where it is.
-    await windowsApi.open([panelTransfer(p)], atCursor, { links: currentLinks() });
-    p.api.close();
+    const target = await windowsApi.open([snap.panel], atCursor, { links: currentLinks() });
+    quietly(() => p.api.close());
+    // A new window starts empty, so the panel keeps its id there.
+    recordMove(snap, target, snap.panel.id);
   } catch (e) {
     fail(e);
   }
@@ -121,19 +128,31 @@ export async function movePanelToNewWindow(panel?: IDockviewPanel | null, atCurs
 
 /** Moves a panel (default: the active one) into another window. */
 export async function movePanelToWindow(label: string, panel?: IDockviewPanel | null): Promise<void> {
-  const p = panel ?? getDockApi()?.activePanel;
-  if (!p || !inTauri()) return;
+  const dock = getDockApi();
+  const p = panel ?? dock?.activePanel;
+  if (!p || !dock || !inTauri()) return;
   try {
-    await windowsApi.sendPanels(label, [panelTransfer(p)]);
-    p.api.close();
+    const snap = snapshotPanel(dock, p);
+    const placed = awaitPlacement(label, snap.panel.id);
+    await windowsApi.sendPanels(label, [snap.panel]);
+    quietly(() => p.api.close());
+    // Undoable only once the other window says which id the panel has there.
+    const targetId = await placed;
+    if (targetId) recordMove(snap, label, targetId);
   } catch (e) {
     fail(e);
   }
 }
 
-/** Gathers the panels of every other window into this one. */
+/** Gathers the panels of every other window into this one (one undoable step). */
 export function mergeAllWindows(): void {
-  if (inTauri()) void windowsApi.mergeAll().catch(fail);
+  const dock = getDockApi();
+  if (!inTauri() || !dock) return;
+  const before = dock.toJSON();
+  void windowsApi
+    .mergeAll()
+    .then((n) => trackMerge(before, n))
+    .catch(fail);
 }
 
 export function focusWindow(label: string): void {
@@ -151,7 +170,7 @@ export function tabContextMenu({ panel }: GetTabContextMenuItemsParams): TabMenu
     { label: tr('window.moveToNew'), action: () => void movePanelToNewWindow(panel) },
     ...otherWindows().map((w) => ({ label: tr('window.moveTo', { title: windowLabel(w, app) }), action: () => void movePanelToWindow(w.label, panel) })),
     'separator',
-    { label: tr('window.closePanel'), action: () => panel.api.close() },
+    { label: tr('window.closePanel'), action: () => closePanel(panel) },
   ];
 }
 
@@ -220,6 +239,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
     }, 150);
   };
 
+  const stopTabClose = captureTabClose(api);
   const subs = [
     api.onDidLayoutChange(() => {
       scheduleSave();
@@ -229,8 +249,10 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
     // A secondary window closes with its last panel (not while a preset rebuilds the dock).
     api.onDidRemovePanel(() => {
       if (label === 'main' || merging || !tauri) return;
+      // Emptied by moving its last panel out or by undo/redo: not a window close the user can undo.
+      const quiet = removingQuietly();
       window.setTimeout(() => {
-        if (api.panels.length === 0 && !merging) void getCurrentWindow().close();
+        if (api.panels.length === 0 && !merging) void (quiet ? windowsApi.closeQuiet() : getCurrentWindow().close());
       }, 80);
     }),
   ];
@@ -270,8 +292,9 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
       try {
         const { from, panel } = JSON.parse(raw) as { from?: unknown; panel?: unknown };
         if (typeof from !== 'string' || from === label || !validTransfer(panel, known)) return;
-        addTransfers(api, [panel], known, { group: e.group, position: e.position, index: e.index });
-        void emitToWindow(from, PANEL_ADOPTED, panel.id);
+        const [id] = addTransfers(api, [panel], known, { group: e.group, position: e.position, index: e.index });
+        // The source closes its copy and records the move (with the id the panel has here).
+        void emitToWindow(from, PANEL_ADOPTED, { id: panel.id, by: label, as: id ?? panel.id });
       } catch {
         // Not ours.
       }
@@ -296,11 +319,27 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
   if (tauri) {
     unlisten.push(
       listenHere<{ panels: PanelTransfer[]; from: string }>(RECEIVE_PANELS, (e) => {
-        addTransfers(api, e.payload.panels ?? [], known);
+        const panels = e.payload.panels ?? [];
+        const ids = addTransfers(api, panels, known);
+        noteReceived(e.payload.from, panels);
+        // Tell the sender which ids the panels got here (a taken id gets a fresh one).
+        const sent = panels.filter((t) => validTransfer(t, known));
+        const placed = sent.map((t, i) => [t.id, ids[i] ?? t.id] as const);
+        if (e.payload.from) void emitToWindow(e.payload.from, PANELS_PLACED, { by: label, placed }).catch(() => undefined);
       }),
-      listenHere<string>(PANEL_ADOPTED, (e) => {
-        adopted.add(e.payload);
-        api.getPanel(e.payload)?.api.close();
+      listenHere<{ by: string; placed: [string, string][] }>(PANELS_PLACED, (e) => {
+        if (typeof e.payload?.by === 'string' && Array.isArray(e.payload.placed)) notePlaced(e.payload.by, e.payload.placed);
+      }),
+      // Another window took a panel: undo of a move (the id) or a tab dropped there (`by`, `as`).
+      listenHere<string | { id: string; by?: string; as?: string }>(PANEL_ADOPTED, (e) => {
+        const msg = typeof e.payload === 'string' ? { id: e.payload } : e.payload;
+        if (typeof msg?.id !== 'string') return;
+        adopted.add(msg.id);
+        const panel = api.getPanel(msg.id);
+        if (!panel) return;
+        const snap = msg.by ? snapshotPanel(api, panel) : null;
+        quietly(() => panel.api.close());
+        if (snap && msg.by) recordMove(snap, msg.by, typeof msg.as === 'string' ? msg.as : msg.id);
       }),
       listenHere<string>(MERGE_INTO, async (e) => {
         if (e.payload === label) return;
@@ -308,7 +347,8 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
         try {
           const transfers = allTransfers(api);
           if (transfers.length > 0) await windowsApi.sendPanels(e.payload, transfers);
-          await getCurrentWindow().close();
+          // The merging window records the step; this close is part of it.
+          await windowsApi.closeQuiet();
         } catch (err) {
           merging = false;
           fail(err);
@@ -319,6 +359,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
 
   return () => {
     subs.forEach((s) => s.dispose());
+    stopTabClose();
     unsubName();
     window.clearTimeout(titleTimer);
     unlisten.forEach((p) => void p.then((u) => u()));

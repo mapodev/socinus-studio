@@ -6,6 +6,8 @@ import './styles.css';
 import { App } from './app/App';
 import './panels/search/paletteSource';
 import { handleSettingsStorage, useSettings } from './app/store';
+// Undo of panels, layouts, sessions and settings (wraps the settings setters before any render).
+import './app/undo/handlers';
 import { applyTheme, resolveScheme } from './theme/theme';
 import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';

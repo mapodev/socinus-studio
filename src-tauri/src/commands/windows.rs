@@ -131,11 +131,24 @@ pub fn session_rename(app: AppHandle, webview: Webview, id: String, name: String
 pub fn session_delete(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
     require_workspace(&webview)?;
     require_session_id(&id)?;
+    let record = windows::session_record(&app, &id);
     if windows::delete_session(&app, &id) {
+        if let Some(record) = record {
+            crate::commands::undo_custom::record_session_delete(&app, record);
+        }
         Ok(())
     } else {
         Err("session is open or gone".into())
     }
+}
+
+/// Closes the calling window because its panels moved elsewhere (merge, last panel moved out):
+/// the close is not an undoable step of its own.
+#[tauri::command]
+pub fn window_close_quiet(app: AppHandle, webview: Webview) -> Result<(), String> {
+    require_workspace(&webview)?;
+    windows::close_quietly(&app, &webview.window());
+    Ok(())
 }
 
 #[derive(Clone, Serialize)]

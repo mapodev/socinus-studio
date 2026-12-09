@@ -87,6 +87,8 @@ export const WINDOWS_CHANGED = 'windows:changed';
 export const RECEIVE_PANELS = 'windows:receive-panels';
 export const MERGE_INTO = 'windows:merge-into';
 export const PANEL_ADOPTED = 'windows:panel-adopted';
+/** Answer to `RECEIVE_PANELS`: `{ by, placed: [sent id, id given][] }` (undo of moves). */
+export const PANELS_PLACED = 'windows:panels-placed';
 export const STATE_SYNC = 'windows:state-sync';
 export const SESSIONS_CHANGED = 'sessions:changed';
 
@@ -111,6 +113,8 @@ export const windowsApi = {
   focus: (label: string) => invoke<void>('window_focus', { label }),
   setTitle: (title: string) => invoke<void>('window_set_title', { title }),
   quit: () => invoke<void>('app_quit'),
+  /** Closes this window because its panels moved elsewhere (not an undoable window close). */
+  closeQuiet: () => invoke<void>('window_close_quiet'),
 };
 
 /** Sessions (`commands/windows.rs`): this window's session and the list of all of them. */

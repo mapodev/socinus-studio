@@ -7,7 +7,8 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { addTexts, translate, type UiLang } from '../i18n';
 import { actionDef, currentPassageText, newSlideDeck, openAtPassage, registerAction, runAction } from '../actions';
-import { saveNamed, listSaved } from '../layouts';
+import { listSaved } from '../layouts';
+import { changeSaved } from '../undo/handlers/layout';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
@@ -25,7 +26,7 @@ import { usePack } from '../studypack/store';
 import { routeUndo } from '../undo/keys';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
-import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
+import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
 import './texts';
@@ -131,10 +132,7 @@ function saveLayout(): void {
   useUi.getState().openPrompt({
     title: tr('menu.layout-save'),
     value: tr('menu.layoutDefaultName', { n: listSaved().length + 1 }),
-    onSubmit: (name) => {
-      saveNamed(d, name);
-      bumpMenuData();
-    },
+    onSubmit: (name) => changeSaved(name, { name, json: d.toJSON() }),
   });
 }
 

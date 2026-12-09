@@ -88,6 +88,10 @@ pub fn run() {
                     }
                     app.manage(user::UserStore::open(&dir.join("user.db")));
                     commands::perf::mark("user-db-ready");
+                    // Undo of module files and session windows; trashed modules nobody can undo go.
+                    commands::undo_custom::install(app.handle());
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
                 }
                 Err(e) => {
                     app.manage(user::UserStore::unavailable(e.to_string()));

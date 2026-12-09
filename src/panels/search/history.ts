@@ -1,8 +1,11 @@
 /** Suchverlauf, nur lokal (localStorage). A search also names the window's session. */
+import { useEffect, useState } from 'react';
 import { noteSessionSearch } from '../../app/sessions/sessions';
 
 const KEY = 'sozzini.search.history';
 const MAX = 30;
+/** Window event after the history changed outside a search box (undo of "Clear"). */
+const CHANGED = 'sozzini:search-history';
 
 export function loadHistory(): string[] {
   try {
@@ -24,4 +27,22 @@ export function pushHistory(entry: string): string[] {
 
 export function clearHistory(): void {
   localStorage.removeItem(KEY);
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** Puts a whole history back (undo of "Clear"). */
+export function setHistory(entries: readonly string[]): void {
+  localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX)));
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** The history as state of a search box; follows clears and their undo. */
+export function useSearchHistory(): [string[], (h: string[]) => void] {
+  const [history, set] = useState(loadHistory);
+  useEffect(() => {
+    const reload = () => set(loadHistory());
+    window.addEventListener(CHANGED, reload);
+    return () => window.removeEventListener(CHANGED, reload);
+  }, []);
+  return [history, set];
 }

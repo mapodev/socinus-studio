@@ -112,10 +112,22 @@ registerUndoHandler<SettingsData>('settings.patch', {
   },
 });
 
+let settingsDepth = 0;
+
+/** True while `recordSettingsChange` runs its mutation: the setters it calls record nothing more (U2). */
+export function recordingSettings(): boolean {
+  return settingsDepth > 0;
+}
+
 /** Runs `mutate` and records the settings it changed as one `settings.patch` entry. */
 export function recordSettingsChange(labelKey: string, mutate: () => void, coalesceKey?: string): void {
   const before = settingsData();
-  mutate();
+  settingsDepth += 1;
+  try {
+    mutate();
+  } finally {
+    settingsDepth -= 1;
+  }
   try {
     const after = settingsData();
     const undo: SettingsData = {};

@@ -267,13 +267,45 @@ fn duplicate_import_is_reported_and_manager_actions_work() {
     env.store.set_enabled(m.id, true).unwrap();
     let re = env.store.reindex(m.id).unwrap();
     assert_eq!(re.stats.verses, 67);
-    env.store.delete(m.id).unwrap();
+    let rec = env.store.delete(m.id).unwrap();
     assert!(env.store.list().is_empty());
+    // Undo of the deletion: the same module (id, code, title, position) is back and readable.
+    let back = env.store.restore(&rec).unwrap();
+    assert_eq!((back.id, back.code.as_str(), back.title.as_str()), (m.id, m.code.as_str(), "Meine Testbibel"));
+    assert_eq!(env.store.record(m.id).unwrap(), rec);
+    assert!(env.store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM verse", [], |r| r.get::<_, i64>(0))?)).unwrap() > 0);
+    assert!(env.store.restore(&rec).is_err(), "already installed");
+    // Redo: trashed again; a purge keeps what the journal still needs.
+    env.store.trash(&rec).unwrap();
+    assert!(env.store.list().is_empty());
+    let trash = env.dir.join("modules").join(super::TRASH_DIR);
+    assert!(trash.join(&rec.file).exists());
+    // Another module took the code meanwhile: the restore fails and the file stays in the trash.
+    env.store
+        .index
+        .lock()
+        .execute(
+            "INSERT INTO module (id, code, kind, format, title, short, lang, license, description, author, file, source_name, source_sha, size, enabled, sort, imported_at, stats_json)
+             VALUES (?1, ?2, 'bible', 'mybible', 'X', 'X', 'de', '', '', '', 'u_clash.db', 'x', 'clash', 1, 1, 9, 1, '{}')",
+            params![rec.id + 100, rec.code],
+        )
+        .unwrap();
+    assert!(env.store.restore(&rec).is_err(), "code taken");
+    assert!(trash.join(&rec.file).exists(), "the file is not orphaned");
+    assert!(!env.dir.join("modules").join(&rec.file).exists());
+    assert!(env.store.record(rec.id).is_err(), "no half-restored row");
+    env.store.index.lock().execute("DELETE FROM module WHERE id = ?1", [rec.id + 100]).unwrap();
+    assert_eq!(env.store.purge_trash(&[rec.file.clone()].into()), 0);
+    assert_eq!(env.store.purge_trash(&Default::default()), 1);
+    assert!(env.store.restore(&rec).is_err(), "file purged: cannot come back");
+    // A tampered record never leaves the module folder.
+    let evil = super::ModuleRecord { file: "../x.db".into(), ..rec.clone() };
+    assert!(env.store.restore(&evil).is_err() && env.store.trash(&evil).is_err());
     // Re-opening the directory leaves no stray files.
     drop(env.store);
     let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
     assert!(store.list().is_empty());
-    let leftovers: Vec<_> = std::fs::read_dir(&env.dir.join("modules")).unwrap().flatten().map(|e| e.file_name()).filter(|n| !n.to_string_lossy().starts_with("index.db")).collect();
+    let leftovers: Vec<_> = std::fs::read_dir(&env.dir.join("modules")).unwrap().flatten().map(|e| e.file_name()).filter(|n| !n.to_string_lossy().starts_with("index.db") && n != super::TRASH_DIR).collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
 

@@ -275,7 +275,30 @@ pub fn valid_args(args: &Map<String, Value>) -> Result<()> {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum CustomOp {}
+pub enum CustomOp {
+    /// A module was imported. Undo moves it to `modules/.trash/`, redo puts it back.
+    ModuleImport { record: ModuleRecord },
+    /// A module was deleted (its file is in `modules/.trash/`). Undo puts it back, redo trashes it.
+    ModuleDelete { record: ModuleRecord },
+    ModuleRename { id: i64, old: ModuleLabel, new: ModuleLabel },
+    /// `old` = enabled before the switch.
+    ModuleEnable { id: i64, old: bool },
+    /// A window was closed and its session archived. Undo reopens the session window; `record`
+    /// is set when closing dropped the session (an unnamed one with at most one panel).
+    SessionClose { id: String, record: Option<SessionRecord> },
+    /// An archived session was deleted. Undo puts it back, redo deletes it again.
+    SessionDelete { record: SessionRecord },
+}
+
+pub use crate::modules::ModuleRecord;
+pub use crate::sessions::SessionRecord;
+
+/// Title and short label of a module (rename).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModuleLabel {
+    pub title: String,
+    pub short: String,
+}
 
 /// Applies a [`CustomOp`] in one direction; installed once by the app
 /// (`commands::undo_custom::install`), because modules and windows live outside `user.db`.

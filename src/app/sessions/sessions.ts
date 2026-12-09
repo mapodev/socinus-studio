@@ -23,6 +23,7 @@ import { LEGACY_LINKS_KEY, useLinks, useSettings, type Passage, type WordFocus }
 import { useUi } from '../ui';
 import { getDockApi } from '../workspaceApi';
 import type { StateSync } from '../windows/sync';
+import { recordUi, setUndoSession } from '../undo';
 import { autoName, channelOf, linksAt, nextParts, parseLinks, parseMeta, passageTitle, type LinksData, type NamePart, type SessionMeta } from './model';
 import './texts';
 
@@ -142,6 +143,8 @@ export function beginSession(start: SessionStart, label: string): void {
     linkedTo: start.linkedTo,
     meta: parseMeta(start.meta),
   });
+  // Undo in this window sees the steps of this session (and the global ones).
+  setUndoSession(start.id);
   // Linked sessions find their group again; the peers' next change brings it in step.
   setLinkChannel(channelOf(start.id, start.linkedTo), false);
   if (pendingLinks) scheduleLinksSave();
@@ -203,7 +206,25 @@ export function startSession(): () => void {
 
 // --- Actions ----------------------------------------------------------------------------------
 
+/** Renames a session (empty = automatic title again); an undoable step. */
 export function renameSession(id: string, name: string): void {
+  const s = useSession.getState();
+  const old = id === s.id ? s : s.list.find((x) => x.id === id);
+  if (old && (old.renamed ? old.name : '') !== name.trim()) {
+    recordUi({
+      type: 'session.rename',
+      labelKey: 'undo.session.rename',
+      args: { name: name.trim() || old.name },
+      scope: 'app',
+      undo: { id, name: old.renamed ? old.name : '' },
+      redo: { id, name: name.trim() },
+    });
+  }
+  applyRename(id, name);
+}
+
+/** Renames without recording a step (undo/redo). */
+export function applyRename(id: string, name: string): void {
   const s = useSession.getState();
   if (id === s.id) {
     const clean = name.trim();
@@ -249,21 +270,38 @@ export function duplicateSession(): void {
   void windowsApi.open([], false, seed).catch(fail);
 }
 
-/** Joins the link groups of another session (by its channel). */
+/** Joins the link groups of another session (by its channel); an undoable step. */
 export function linkWith(channel: string): void {
   const s = useSession.getState();
   if (channel === s.id) return unlink();
-  setLinkChannel(channel, true);
-  useSession.setState({ linkedTo: channel });
-  if (inTauri()) void sessionsApi.update({ linkedTo: channel }).catch(() => undefined);
+  recordLink(s.linkedTo, channel);
+  applyLink(channel);
 }
 
-/** Own link groups again (keeps the current passages). */
+/** Own link groups again (keeps the current passages); an undoable step. */
 export function unlink(): void {
+  recordLink(useSession.getState().linkedTo, null);
+  applyLink(null);
+}
+
+/** Joins `channel` (null = own link groups) without recording a step (undo/redo). */
+export function applyLink(channel: string | null): void {
   const s = useSession.getState();
+  if (channel && channel !== s.id) {
+    setLinkChannel(channel, true);
+    useSession.setState({ linkedTo: channel });
+    if (inTauri()) void sessionsApi.update({ linkedTo: channel }).catch(() => undefined);
+    return;
+  }
   setLinkChannel(s.id, false);
   useSession.setState({ linkedTo: null });
   if (inTauri()) void sessionsApi.update({ linkedTo: '' }).catch(() => undefined);
+}
+
+function recordLink(from: string | null, to: string | null): void {
+  if (from === to) return;
+  const name = to ? (useSession.getState().list.find((x) => x.id === to)?.name ?? '') : '';
+  recordUi({ type: 'session.link', labelKey: to ? 'undo.session.link' : 'undo.session.unlink', args: { name }, scope: 'session', undo: { channel: from }, redo: { channel: to } });
 }
 
 // --- "Open … in new session" ----------------------------------------------------------------

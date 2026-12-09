@@ -265,6 +265,9 @@ pub struct Windows {
     pending: Mutex<HashMap<String, Vec<Value>>>,
     /// Windows the user closed (close button, ⌘W, `close()`), as opposed to windows torn down on quit.
     closing: Mutex<HashSet<String>>,
+    /// Windows closing because their panels moved elsewhere (merge, last panel moved out) or
+    /// because of undo/redo: their close is not recorded as an undoable step.
+    quiet: Mutex<HashSet<String>>,
     quitting: AtomicBool,
     next: AtomicU32,
     focused: Mutex<Option<String>>,
@@ -286,6 +289,7 @@ impl Windows {
             store: Mutex::new(store),
             pending: Mutex::new(HashMap::new()),
             closing: Mutex::new(HashSet::new()),
+            quiet: Mutex::new(HashSet::new()),
             quitting: AtomicBool::new(false),
             next: AtomicU32::new(next),
             focused: Mutex::new(None),
@@ -591,12 +595,21 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 }
             }
             let user_closed = state.closing.lock().remove(&label);
+            let quiet = state.quiet.lock().remove(&label);
             let others = workspace_windows(app).into_iter().any(|w| w.label() != label);
             if user_closed && others && !state.quitting.load(Ordering::SeqCst) {
                 let mut session = state.session.lock();
                 // Its session is archived (or dropped if nothing happened in it).
                 if let Some(id) = session.get(&label).and_then(|r| r.session.clone()) {
-                    state.store.lock().close(&id, crate::user::now_ms());
+                    let mut store = state.store.lock();
+                    let before = store.get(&id).cloned();
+                    store.close(&id, crate::user::now_ms());
+                    if !quiet {
+                        // Undo reopens the window; a dropped session travels with the entry.
+                        let record = if store.get(&id).is_some() { None } else { before.clone() };
+                        let name = before.map(|r| r.name).unwrap_or_default();
+                        crate::commands::undo_custom::record_session_close(app, id, name, record);
+                    }
                 }
                 session.remove(&label);
             }
@@ -785,6 +798,41 @@ pub fn delete_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     state.flush();
     let _ = app.emit(SESSIONS_EVENT, ());
     true
+}
+
+/// A stored session (open or archived).
+pub fn session_record<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<sessions::SessionRecord> {
+    app.state::<Windows>().store.lock().get(id).cloned()
+}
+
+/// Puts a deleted session back (undo). True if it is there afterwards.
+pub fn restore_session<R: Runtime>(app: &AppHandle<R>, record: sessions::SessionRecord) -> bool {
+    let state = app.state::<Windows>();
+    let id = record.id.clone();
+    let restored = state.store.lock().restore(record);
+    if restored {
+        state.flush();
+        let _ = app.emit(SESSIONS_EVENT, ());
+    }
+    restored || state.store.lock().get(&id).is_some()
+}
+
+/// Closes the window that shows session `id` without recording an undo step (redo of a
+/// window close). False if no window shows it.
+pub fn close_session_window<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let Some(label) = list_sessions(app).into_iter().find(|s| s.id == id).and_then(|s| s.window) else { return false };
+    let Some(window) = app.get_webview_window(&label) else { return false };
+    close_quietly(app, &window.as_ref().window());
+    true
+}
+
+/// Closes a window without recording an undo step (its panels moved elsewhere, or undo/redo).
+pub fn close_quietly<R: Runtime>(app: &AppHandle<R>, window: &Window<R>) {
+    app.state::<Windows>().quiet.lock().insert(window.label().to_string());
+    if let Err(e) = window.close() {
+        app.state::<Windows>().quiet.lock().remove(window.label());
+        log::warn!("window {} not closed: {e}", window.label());
+    }
 }
 
 /// Opens a saved session: focuses its window if it is open, else a new window shows it.

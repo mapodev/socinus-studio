@@ -24,7 +24,8 @@ import { getDockApi, openPanel, openWork } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { parseQuery, parseStrong } from './query';
-import { clearHistory, loadHistory, pushHistory } from './history';
+import { pushHistory, useSearchHistory } from './history';
+import { clearSearchHistory } from '../../app/undo/handlers/search';
 import { BookChart } from './BookChart';
 import { VirtualList } from '../../app/virtual/VirtualList';
 import { LangBadge } from '../lexicon/LangBadge';
@@ -164,7 +165,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     const q = props.params.query as string | undefined;
     if (q) setInput(q);
   }, [props.params.query]);
-  const [history, setHistory] = useState(loadHistory);
+  const [history, setHistory] = useSearchHistory();
   const [version, setVersion] = useState((props.params.version as string | undefined) ?? defaultVersion);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   /** Language of the searched edition (Hebrew hits read right to left). */
@@ -304,7 +305,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         placeholder={t(`search.placeholder.${mode}`)}
         history={history}
         onClearHistory={() => {
-          clearHistory();
+          clearSearchHistory();
           setHistory([]);
         }}
         notes={notes}
@@ -469,7 +470,7 @@ function WorksTab({ props }: { props: PanelProps }) {
     const q = props.params.query as string | undefined;
     if (q) setInput(q);
   }, [props.params.query]);
-  const [history, setHistory] = useState(loadHistory);
+  const [history, setHistory] = useSearchHistory();
   const [facets, setFacets] = useState<WorkFacet[]>([]);
   const [lang, setLang] = useState('');
   const [author, setAuthor] = useState('');
@@ -575,7 +576,7 @@ function WorksTab({ props }: { props: PanelProps }) {
         placeholder={t('search.placeholder.works')}
         history={history}
         onClearHistory={() => {
-          clearHistory();
+          clearSearchHistory();
           setHistory([]);
         }}
         notes={notes}

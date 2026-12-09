@@ -74,13 +74,26 @@ export function restoreCurrent(api: DockviewApi, known: ReadonlySet<string>): bo
 
 /** Restores a dockview layout (e.g. a window's layout from the session); false if nothing usable. */
 export function restoreLayout(api: DockviewApi, raw: unknown, known: ReadonlySet<string>): boolean {
+  let layout: ReturnType<typeof sanitizeLayout>;
   try {
-    const layout = sanitizeLayout(raw, known);
-    if (!layout) return false;
+    layout = sanitizeLayout(raw, known);
+  } catch {
+    return false;
+  }
+  if (!layout) return false;
+  let previous: SerializedDockview | null = null;
+  try {
+    previous = api.panels.length > 0 ? api.toJSON() : null;
     api.fromJSON(layout);
     return api.panels.length > 0;
   } catch {
-    api.clear();
+    // Keep what was there (undo of a layout must not empty the window).
+    try {
+      if (previous) api.fromJSON(previous);
+      else api.clear();
+    } catch {
+      api.clear();
+    }
     return false;
   }
 }

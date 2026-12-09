@@ -172,5 +172,7 @@ pub fn undo_seal(store: State<'_, UserStore>) -> Result<()> {
 pub fn undo_clear(app: AppHandle, store: State<'_, UserStore>) -> Result<()> {
     store.with(|c| undo::clear(c))?;
     undo_changed(&app);
+    // U2: trashed module files that only the history still needed go now.
+    super::undo_custom::purge_module_trash(&app);
     Ok(())
 }
