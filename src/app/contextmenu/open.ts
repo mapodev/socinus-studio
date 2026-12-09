@@ -58,14 +58,19 @@ export async function openContextMenu(target: Target, opts: OpenOptions): Promis
       report(e);
     }
   };
+  await popupMenu(nodes, run, opts);
+  return true;
+}
+
+/** Shows ready-made entries (e.g. the reader's recent positions) natively or as the HTML menu. */
+export async function popupMenu(nodes: readonly MenuNode[], run: (n: Extract<MenuNode, { type: 'item' }>) => void, opts: Pick<OpenOptions, 'x' | 'y' | 'keyboard'>): Promise<void> {
   if (inTauri() && !forceHtml) {
     try {
       await popupNative(nodes, run, opts.keyboard ? { x: opts.x, y: opts.y } : undefined);
-      return true;
+      return;
     } catch (e) {
       console.warn('native context menu failed, using the HTML menu', e);
     }
   }
   popupHtml(nodes, run, { x: opts.x, y: opts.y });
-  return true;
 }

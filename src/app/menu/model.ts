@@ -270,6 +270,8 @@ export const MENUS: readonly TopMenu[] = [
       item('next-chapter', ['Nächstes Kapitel', 'Next Chapter', 'Następny rozdział'], { keys: 'mod+shift+arrowright', enabled: 'reader' }),
       item('prev-book', ['Vorheriges Buch', 'Previous Book', 'Poprzednia księga'], { keys: 'mod+shift+arrowup', enabled: 'reader' }),
       item('next-book', ['Nächstes Buch', 'Next Book', 'Następna księga'], { keys: 'mod+shift+arrowdown', enabled: 'reader' }),
+      item('prev-verse', ['Vorheriger Vers', 'Previous Verse', 'Poprzedni werset'], { keys: { mac: 'mod+alt+arrowup', other: 'alt+shift+arrowup' }, enabled: 'reader' }),
+      item('next-verse', ['Nächster Vers', 'Next Verse', 'Następny werset'], { keys: { mac: 'mod+alt+arrowdown', other: 'alt+shift+arrowdown' }, enabled: 'reader' }),
       SEP,
       item('add-bookmark', ['Lesezeichen setzen', 'Add Bookmark', 'Dodaj zakładkę'], { keys: 'mod+d' }),
       sub('bookmarks', ['Lesezeichen', 'Bookmarks', 'Zakładki'], [dyn('bookmark-list', 'bookmarks', NONE)]),

@@ -72,7 +72,13 @@ export function CommentaryPanel(props: PanelProps) {
     <div className="panel commentary">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.commentary')}</span>
-        <select className="rd-version" value={moduleId ?? ''} onChange={(e) => setModule(e.target.value ? Number(e.target.value) : null)} aria-label={t('panel.commentary')}>
+        <select
+          className="rd-version"
+          value={moduleId ?? ''}
+          onChange={(e) => setModule(e.target.value ? Number(e.target.value) : null)}
+          aria-label={t('panel.commentary')}
+          title={mods?.find((m) => m.id === moduleId)?.title ?? t('commentary.all')}
+        >
           <option value="">{t('commentary.all')}</option>
           {(mods ?? []).map((m) => (
             <option key={m.id} value={m.id}>

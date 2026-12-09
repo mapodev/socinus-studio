@@ -36,7 +36,10 @@ import { ParallelView } from './ParallelView';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { EditionSwitch } from './EditionSwitch';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
-import { goBack, goForward, isPassage, pushHistory, restoreHistory, savedHistory, type History } from './history';
+import { useReaderHistory } from './useReaderHistory';
+import { edgeLoaded, neighborChapter, stepVerse } from './navigate';
+import { samePassage, type Place } from './history';
+import { formatKeys, IS_MAC } from '../../app/actions';
 import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
@@ -111,8 +114,6 @@ export function ReaderPanel(props: PanelProps) {
   const [interlinear, setInterlinear] = useState<InterlinearData | null>(null);
   const [columns, setColumns] = useState<VersionColumn[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Back/forward travel with the panel: saved in its parameters (session layout, other window).
-  const [history, setHistory] = useState<History<Passage>>(() => restoreHistory(props.params.history, isPassage));
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [tooltip, setTooltip] = useState<{ anchor: Anchor; entries: WordEntry[] } | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
@@ -185,13 +186,35 @@ export function ReaderPanel(props: PanelProps) {
     [props.api, props.params],
   );
 
-  const historySaved = useRef(history);
-  useEffect(() => {
-    if (historySaved.current === history) return;
-    historySaved.current = history;
-    setParams({ history: savedHistory(history) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history]);
+  // Verse-exact back/forward travel with the panel, saved in its parameters (session layout, other window).
+  const apply = useCallback(
+    (p: Passage, record: boolean) => {
+      if (group) setPassage(group, p, { history: record });
+      else if (!samePassage(ownPassage, p)) props.api.updateParameters({ ...props.params, passage: p });
+    },
+    [group, setPassage, ownPassage, props.api, props.params],
+  );
+  const placeLabel = (p: Place) => {
+    const b = books.find((x) => x.book === p.book);
+    const name = b ? bookLong(b, uiLang) : String(p.book);
+    // A top row is named by its verse where the edition counts like the canon.
+    const verse = p.verse ?? (p.top && Math.floor(p.top / 1000) % 1000 === p.chapter ? p.top % 1000 : undefined);
+    return `${name} ${p.chapter}${verse ? `${uiLang === 'en' ? ':' : ','}${verse}` : ''}`;
+  };
+  const nav = useReaderHistory({
+    passage,
+    saved: props.params.history,
+    save: (h) => setParams({ history: h }),
+    apply,
+    isQuiet: (p) => {
+      const q = group ? useLinks.getState().quiet[group] : null;
+      return q != null && samePassage(q, p);
+    },
+    scrollRef,
+    selection,
+    label: placeLabel,
+  });
+  const { history, back, forward } = nav;
 
   const booksVersion = mode === 'parallel' ? parallelVersions[0] ?? version : version;
   const parallelKey = parallelVersions.join(',');
@@ -203,6 +226,8 @@ export function ReaderPanel(props: PanelProps) {
     api.listBooks(booksVersion).then(setBooks).catch((e) => setError(String(e)));
   }, [booksVersion]);
 
+  /** Book and chapter of the rows on screen (`data` / `columns`), set together with them. */
+  const shownChapter = useRef<{ book: number; chapter: number } | null>(null);
   useEffect(() => {
     if (mode === 'parallel') return;
     let live = true;
@@ -210,6 +235,7 @@ export function ReaderPanel(props: PanelProps) {
       .chapter(version, passage.book, passage.chapter, uiLang)
       .then((d) => {
         if (!live) return;
+        shownChapter.current = { book: passage.book, chapter: passage.chapter };
         setData(d);
         setError(null);
       })
@@ -362,6 +388,7 @@ export function ReaderPanel(props: PanelProps) {
       .parallel(parallelKey.split(','), passage.book, passage.chapter)
       .then((c) => {
         if (!live) return;
+        shownChapter.current = { book: passage.book, chapter: passage.chapter };
         setColumns(c);
         setError(null);
         if (c.length > 0) markStartup('chapter-ready', true);
@@ -404,42 +431,23 @@ export function ReaderPanel(props: PanelProps) {
     document.getElementById(id)?.scrollIntoView({ block: 'center' });
   }, [data, columns, passage.verse, mode]);
 
+  // `record`: a jump the history keeps (it stores the place left, with its verse); selections and
+  // verse steps are not recorded.
   const go = useCallback(
     (p: Passage, record = true) => {
-      const cur = linked ?? ownPassage;
-      if (record && (p.book !== cur.book || p.chapter !== cur.chapter)) setHistory((h) => pushHistory(h, cur));
-      if (group) setPassage(group, p);
-      else props.api.updateParameters({ ...props.params, passage: p });
+      nav.expect(p, record);
+      apply(p, record);
     },
-    [group, linked, ownPassage, setPassage, props.api, props.params],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [apply],
   );
 
   const book = books.find((b) => b.book === passage.book);
   const title = book ? `${bookLong(book, uiLang)} ${passage.chapter}` : '';
 
-  const step = (delta: number) => {
-    if (!book) return;
-    const idx = books.indexOf(book);
-    const ch = passage.chapter + delta;
-    if (ch < 1) {
-      const prev = books[idx - 1];
-      if (prev) go({ book: prev.book, chapter: prev.chapterCount });
-    } else if (ch > book.chapterCount) {
-      const next = books[idx + 1];
-      if (next) go({ book: next.book, chapter: 1 });
-    } else go({ book: book.book, chapter: ch });
-  };
-  const back = () => {
-    const r = goBack(history, passage);
-    if (!r) return;
-    setHistory(r.history);
-    go(r.value, false);
-  };
-  const forward = () => {
-    const r = goForward(history, passage);
-    if (!r) return;
-    setHistory(r.history);
-    go(r.value, false);
+  const step = (delta: 1 | -1) => {
+    const to = neighborChapter(books, passage, delta);
+    if (to) go(to);
   };
 
   /** Sets the selection (canon IDs) and the group passage to its first..last verse. */
@@ -534,31 +542,54 @@ export function ReaderPanel(props: PanelProps) {
 
   const onParallelVerse = useCallback((v: MappedVerse, e: ReactMouseEvent) => toggleVerse(v.canonIds, e), [toggleVerse]);
 
-  /** Arrow up/down: move a single selected verse through the chapter. */
+  /** Arrow up/down (⌥⌘↑/↓): move a single selected verse, over chapter and book edges (#7). */
   const [announce, setAnnounce] = useState('');
   // Read aloud (V030 F3): header button and player bar.
   const aloud = useReadAloud({
     panelId: props.api.id, isActive: () => props.api.isActive, data: mode === 'parallel' ? null : shownData, lang: versionLang, version, book: passage.book, chapter: passage.chapter,
     scrollRef, selected: selectedVerses, announce: setAnnounce, goTo: (p) => go(p, false),
-    next: !book ? null : passage.chapter < book.chapterCount ? { book: book.book, chapter: passage.chapter + 1 } : books[books.indexOf(book) + 1] ? { book: books[books.indexOf(book) + 1]!.book, chapter: 1 } : null,
+    next: neighborChapter(books, passage, 1),
   });
-  const moveSelection = (delta: number) => {
-    const units: number[][] =
-      mode === 'parallel'
-        ? alignParallel(columns.map((c) => c.verses)).map((r) => r.canonIds)
-        : (data?.verses ?? []).map((v) => v.canonIds);
-    if (units.length === 0) return;
-    const current = selection.size > 0 ? selection : focusedCanon;
-    const idx = units.findIndex((u) => u.some((id) => current.has(id)));
-    const nextIdx = Math.max(0, Math.min(units.length - 1, idx < 0 ? 0 : idx + delta));
-    const next = units[nextIdx]!;
+  const verseUnits = (): number[][] =>
+    mode === 'parallel' ? alignParallel(columns.map((c) => c.verses)).map((r) => r.canonIds) : (data?.verses ?? []).map((v) => v.canonIds);
+  const selectUnit = (units: number[][], index: number) => {
+    const next = units[index];
+    if (!next) return;
     select(new Set(next));
     // Screen readers: read the verse the keyboard moved to, with its number.
-    const row = mode === 'parallel' ? null : data?.verses[nextIdx];
+    const row = mode === 'parallel' ? null : data?.verses[index];
     setAnnounce(row ? verseAnnouncement(t('reader.verseN', { n: row.verse }), row.text) : '');
-    const id = mode === 'parallel' ? `c${next[0]}` : `v${data?.verses[nextIdx]?.verse}`;
+    const id = mode === 'parallel' ? `c${next[0]}` : `v${data?.verses[index]?.verse}`;
     document.getElementById(`${props.api.id}-${id}`)?.scrollIntoView({ block: 'nearest' });
   };
+  // Over the edge: the neighbouring chapter loads, then its first / last verse is selected.
+  const pendingEdge = useRef<{ book: number; chapter: number; last: boolean } | null>(null);
+  const moveSelection = (delta: 1 | -1) => {
+    // Still waiting for the neighbouring chapter: one step at a time.
+    if (pendingEdge.current) return;
+    const units = verseUnits();
+    const current = selection.size > 0 ? selection : focusedCanon;
+    const s = stepVerse(units.length, units.findIndex((u) => u.some((id) => current.has(id))), delta);
+    if (s.kind === 'verse') return selectUnit(units, s.index);
+    const to = neighborChapter(books, passage, s.delta);
+    if (!to) return;
+    pendingEdge.current = { ...to, last: s.delta < 0 };
+    go(to, false);
+  };
+  useEffect(() => {
+    const edge = pendingEdge.current;
+    if (!edge) return;
+    if (edge.book !== passage.book || edge.chapter !== passage.chapter) {
+      pendingEdge.current = null;
+      return;
+    }
+    // The chapter the rows were loaded for (canon IDs may name another chapter; an empty one has no rows).
+    if (!edgeLoaded(edge, shownChapter.current)) return;
+    pendingEdge.current = null;
+    const units = verseUnits();
+    if (units.length > 0) selectUnit(units, edge.last ? units.length - 1 : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, columns, passage.book, passage.chapter]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -796,6 +827,12 @@ export function ReaderPanel(props: PanelProps) {
       case 'go-forward':
         forward();
         break;
+      case 'prev-verse':
+        moveSelection(-1);
+        break;
+      case 'next-verse':
+        moveSelection(1);
+        break;
       case 'goto-passage':
         setPicker(true);
         break;
@@ -903,19 +940,34 @@ export function ReaderPanel(props: PanelProps) {
           {title || t('reader.pick')}
           <ChevronDown size={14} />
         </button>
-        <button type="button" className="icon-btn" onClick={() => step(-1)} aria-label={t('reader.prev')} title={`${t('reader.prev')} (←)`}>
-          <ChevronLeft size={16} />
-        </button>
-        <button type="button" className="icon-btn" onClick={() => step(1)} aria-label={t('reader.next')} title={`${t('reader.next')} (→)`}>
-          <ChevronRight size={16} />
-        </button>
+        <span className="toolbar-group">
+          <button type="button" className="icon-btn" onClick={() => step(-1)} aria-label={t('reader.prev')} title={`${t('reader.prev')} (←)`}>
+            <ChevronLeft size={16} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => step(1)} aria-label={t('reader.next')} title={`${t('reader.next')} (→)`}>
+            <ChevronRight size={16} />
+          </button>
+        </span>
         <span className="rd-sep rd-hist" />
-        <button type="button" className="icon-btn rd-hist" onClick={back} disabled={history.past.length === 0} aria-label={t('reader.back')} title={`${t('reader.back')} (⌥←)`}>
-          <ArrowLeft size={15} />
-        </button>
-        <button type="button" className="icon-btn rd-hist" onClick={forward} disabled={history.future.length === 0} aria-label={t('reader.forward')} title={`${t('reader.forward')} (⌥→)`}>
-          <ArrowRight size={15} />
-        </button>
+        <span className="toolbar-group rd-hist">
+          <button type="button" className="icon-btn rd-hist" {...nav.buttonProps('back')} disabled={history.past.length === 0} aria-label={t('reader.back')} title={`${t('reader.back')} (${formatKeys(IS_MAC ? 'mod+[' : 'alt+arrowleft')}) · ${t('reader.recentHint')}`}>
+            <ArrowLeft size={15} />
+          </button>
+          <button type="button" className="icon-btn rd-hist" {...nav.buttonProps('forward')} disabled={history.future.length === 0} aria-label={t('reader.forward')} title={`${t('reader.forward')} (${formatKeys(IS_MAC ? 'mod+]' : 'alt+arrowright')}) · ${t('reader.recentHint')}`}>
+            <ArrowRight size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn rd-hist rd-recent"
+            onClick={nav.openRecent}
+            disabled={history.past.length === 0 && history.future.length === 0}
+            aria-haspopup="menu"
+            aria-label={t('reader.recent')}
+            title={t('reader.recent')}
+          >
+            <ChevronDown size={14} />
+          </button>
+        </span>
         <span className="rd-sep" />
         <div className="rd-segmented" role="group">
           {modes.map(({ id, icon: Icon }) => (
@@ -933,12 +985,14 @@ export function ReaderPanel(props: PanelProps) {
           ))}
         </div>
         <span className="rd-sep rd-font" />
-        <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize - 1)} aria-label={t('reader.fontSmaller')} title={t('reader.fontSmaller')}>
-          <AArrowDown size={16} />
-        </button>
-        <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize + 1)} aria-label={t('reader.fontLarger')} title={t('reader.fontLarger')}>
-          <AArrowUp size={16} />
-        </button>
+        <span className="toolbar-group rd-font">
+          <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize - 1)} aria-label={t('reader.fontSmaller')} title={t('reader.fontSmaller')}>
+            <AArrowDown size={16} />
+          </button>
+          <button type="button" className="icon-btn rd-font" onClick={() => setFontSize(fontSize + 1)} aria-label={t('reader.fontLarger')} title={t('reader.fontLarger')}>
+            <AArrowUp size={16} />
+          </button>
+        </span>
         <button
           type="button"
           className={`icon-btn rd-hist${versePerLine ? ' active' : ''}`}

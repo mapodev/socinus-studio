@@ -11,6 +11,7 @@ import { getDockApi } from '../workspaceApi';
 import { panelDef } from '../../panels/registry';
 import { runAction } from '../actions';
 import * as ipc from '../../ipc/api';
+import { modulesApi } from '../../ipc/modules';
 import { currentLabel } from '../../ipc/windows';
 import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
 import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
@@ -146,7 +147,10 @@ const STORES: Record<string, () => Promise<unknown>> = {
 };
 
 function ipcFunction(path: string): (...args: unknown[]) => Promise<unknown> {
-  let target: unknown = ipc;
+  // `modulesApi` lives outside api.ts; scripts import demo modules with it (`modulesApi.stage`).
+  // Like every `call`, only reachable in development builds run with `SOZZINI_SHOTS` (main.tsx
+  // loads this module under `import.meta.env.DEV`; release bundles do not contain it).
+  let target: unknown = { ...ipc, modulesApi };
   for (const key of path.split('.')) {
     target = target != null && typeof target === 'object' ? (target as Record<string, unknown>)[key] : undefined;
   }

@@ -126,6 +126,7 @@ export function BookPanel(props: PanelProps) {
           value={moduleId ?? ''}
           onChange={(e) => props.api.updateParameters({ ...props.params, moduleId: e.target.value ? Number(e.target.value) : null, nav: Date.now() })}
           aria-label={t('book.mine')}
+          title={books.find((b) => b.id === moduleId)?.title ?? t('book.mine')}
         >
           <option value="" disabled>
             {t('book.mine')}

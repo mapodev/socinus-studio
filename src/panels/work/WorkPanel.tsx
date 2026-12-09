@@ -374,14 +374,14 @@ export function WorkPanel(props: PanelProps) {
           ))}
         </div>
         {tab === 'text' && (
-          <>
+          <span className="toolbar-group">
             <button type="button" className="icon-btn" onClick={() => step(-1)} aria-label={t('work.prev')} title={t('work.prev')} disabled={!curSection}>
               <ChevronUp size={16} />
             </button>
             <button type="button" className="icon-btn" onClick={() => step(1)} aria-label={t('work.next')} title={t('work.next')} disabled={curSection?.nextId == null}>
               <ChevronDown size={16} />
             </button>
-          </>
+          </span>
         )}
         {slug && <CopyLinkButton link={() => ({ kind: 'work', slug, lang: workLang, section: current ?? undefined })} />}
       </PanelHeader>

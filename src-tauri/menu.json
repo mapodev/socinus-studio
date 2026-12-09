@@ -1112,6 +1112,26 @@
      "accel": "CmdOrCtrl+Shift+Down"
     },
     {
+     "kind": "item",
+     "id": "prev-verse",
+     "label": [
+      "Vorheriger Vers",
+      "Previous Verse",
+      "Poprzedni werset"
+     ],
+     "accel": "CmdOrCtrl+Alt+Up"
+    },
+    {
+     "kind": "item",
+     "id": "next-verse",
+     "label": [
+      "Nächster Vers",
+      "Next Verse",
+      "Następny werset"
+     ],
+     "accel": "CmdOrCtrl+Alt+Down"
+    },
+    {
      "kind": "sep"
     },
     {

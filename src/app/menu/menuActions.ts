@@ -228,7 +228,7 @@ export function installMenuActions(): void {
     const kind = getDockApi()?.activePanel?.api.component;
     if (kind !== 'reader') useUi.getState().openPalette();
   });
-  for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book'] as const) menuAction(id, () => undefined, { hidden: true });
+  for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book', 'prev-verse', 'next-verse'] as const) menuAction(id, () => undefined, { hidden: true });
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
 
   // Bible

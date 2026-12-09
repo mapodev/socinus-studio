@@ -25,6 +25,10 @@
 /* Narrow panels: font size and history stay available via the keyboard (Cmd +/-, Alt+arrows). */
 @container (max-width: 760px) { .rd-font { display: none; } }
 @container (max-width: 480px) { .rd-hist { display: none; } }
+/* ▾ next to back/forward: list of recently visited places. */
+.icon-btn.rd-recent { width: 24px; margin-left: -4px; }
+/* Long press on back/forward opens the recent places: no system callout on touch screens. */
+.rd-hist .icon-btn { -webkit-touch-callout: none; touch-action: manipulation; }
 
 .rd-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--c-separator); }
 .rd-chip {

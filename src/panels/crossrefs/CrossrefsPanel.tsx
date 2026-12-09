@@ -86,6 +86,7 @@ export function CrossrefsPanel(props: PanelProps) {
         <select
           className="rd-version"
           aria-label={t('reader.version')}
+          title={versions.find((v) => v.code === version)?.title}
           value={version}
           onChange={(e) => props.api.updateParameters({ ...props.params, version: e.target.value })}
         >

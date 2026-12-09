@@ -198,7 +198,12 @@ export const useSettings = create<Settings>()(
 interface LinkState {
   passage: Record<LinkGroup, Passage>;
   word: Record<LinkGroup, WordFocus | null>;
-  setPassage: (g: LinkGroup, p: Passage) => void;
+  /**
+   * Passage last set with `{ history: false }` (verse steps, read-aloud, back/forward, selection):
+   * readers of the group show it without a back/forward entry. Cleared by every other change.
+   */
+  quiet: Record<LinkGroup, Passage | null>;
+  setPassage: (g: LinkGroup, p: Passage, opts?: { history?: boolean }) => void;
   setWord: (g: LinkGroup, w: WordFocus | null) => void;
 }
 
@@ -214,6 +219,11 @@ export const LEGACY_LINKS_KEY = 'sozzini.links';
 export const useLinks = create<LinkState>()((set) => ({
   passage: { A: START, B: START, C: START },
   word: { A: null, B: null, C: null },
-  setPassage: (g, p) => set((s) => ({ passage: { ...s.passage, [g]: p } })),
+  quiet: { A: null, B: null, C: null },
+  setPassage: (g, p, opts) =>
+    set((s) => {
+      const quiet = opts?.history === false ? p : null;
+      return { passage: { ...s.passage, [g]: p }, ...(s.quiet[g] === quiet ? {} : { quiet: { ...s.quiet, [g]: quiet } }) };
+    }),
   setWord: (g, w) => set((s) => ({ word: { ...s.word, [g]: w } })),
 }));
