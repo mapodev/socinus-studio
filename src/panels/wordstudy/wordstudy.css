@@ -170,8 +170,8 @@
 .ws-crumbs button.current { color: var(--c-text); font-weight: 700; }
 .ws-chart-row { display: flex; flex-wrap: wrap; gap: 18px 40px; align-items: flex-start; }
 .ws-donut { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
-.ws-donut-figure { position: relative; flex: none; }
-.ws-donut-figure svg { display: block; overflow: visible; }
+.ws-donut-figure { position: relative; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ws-donut-figure svg { display: block; overflow: visible; width: 100%; height: auto; }
 .ws-slice { cursor: pointer; outline: none; }
 .ws-slice.inert { cursor: default; }
 .ws-slice-hit { fill: transparent; }
@@ -224,3 +224,59 @@
 .ws-sense-n { font: 500 12px var(--font-small); white-space: nowrap; border: none; background: none; padding: 0; color: var(--c-accent); cursor: pointer; }
 .ws-sense-n[aria-pressed='true'] { color: var(--c-reference); font-weight: 700; }
 span.ws-sense-n { cursor: default; color: var(--c-text-secondary); }
+
+/* Translation variants (F12): ring labels, pop-out, floating card with the reverse donut, verse list */
+.ws-slice-fill { transition: opacity 120ms ease, transform 160ms ease; }
+.ws-ring-label { cursor: pointer; }
+.ws-ring-label text { font: 500 12px var(--font-small); fill: var(--c-text); }
+.ws-ring-label.dim text { fill: var(--c-text-secondary); }
+.ws-ring-label.hover text, .ws-ring-label.active text { font-weight: 700; }
+.ws-ring-leader { fill: none; stroke-width: 1; opacity: 0.75; }
+.ws-ring-label.dim .ws-ring-leader { opacity: 0.3; }
+.ws-donut-lemma { font: 600 19px var(--font-display); fill: var(--c-text); }
+.ws-donut-lemma.hebrew { font-family: var(--font-hebrew); font-size: 21px; }
+.ws-donut-tip.rich { max-width: 420px; }
+.ws-rev { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-separator); }
+.ws-rev svg { display: block; overflow: visible; }
+.ws-rev-title { align-self: flex-start; font: 600 11px var(--font-small); color: var(--c-text-secondary); }
+.ws-rev-note { margin: 4px 0 0; font: 500 11px var(--font-small); color: var(--c-text-secondary); }
+.ws-rev-arc { opacity: 0.9; }
+.ws-rev-arc.own { opacity: 1; stroke: var(--c-text); stroke-width: 1.5px; }
+.ws-rev-lemma { font: 600 13px var(--font-text); fill: var(--c-text); }
+.ws-rev-lemma.hebrew { font-family: var(--font-hebrew); font-size: 14px; }
+.ws-rev-label.own .ws-rev-lemma { fill: var(--c-accent); }
+.ws-rev-gloss { font: 500 10.5px var(--font-small); fill: var(--c-text-secondary); }
+.ws-rev-center { font: 600 12px var(--font-small); fill: var(--c-text); }
+.ws-chip.static { cursor: default; background: var(--c-accent-surface); color: var(--c-accent); }
+.ws-var { margin-top: 12px; max-width: 860px; border: 1px solid var(--c-separator); border-radius: 8px; padding: 8px 12px 10px; background: var(--c-sheet); }
+.ws-var-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ws-var-word { font-weight: 700; color: var(--c-accent); }
+.ws-var-count { font: 600 12px var(--font-small); color: var(--c-text); font-variant-numeric: tabular-nums; padding-left: 10px; border-left: 1px solid var(--c-separator); }
+.ws-var-sub { font: 500 11px var(--font-small); color: var(--c-text-secondary); }
+.ws-var-also { margin: 4px 0 6px; font: 500 12px var(--font-small); color: var(--c-text-secondary); }
+.ws-var-also .greek { font-family: var(--font-text); color: var(--c-text); }
+.ws-var-also .hebrew { font-family: var(--font-hebrew); color: var(--c-text); }
+.ws-var-also ul { display: flex; flex-wrap: wrap; gap: 2px 14px; list-style: none; margin: 3px 0 0; padding: 0; }
+.ws-var-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.ws-var-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--c-separator) 60%, transparent); font-size: 13.5px; line-height: 1.45; }
+.ws-var-list .ws-ref { text-align: left; align-self: start; padding-top: 1px; }
+.ws-var-mark { background: var(--c-accent-surface); color: var(--c-text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
+
+/* Root and related words, Septuagint */
+.ws-rel { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 760px; }
+.ws-rel th, .ws-rel td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--c-separator); text-align: left; font-weight: normal; vertical-align: baseline; }
+.ws-rel tr.on th, .ws-rel tr.on td { background: var(--c-accent-surface); }
+.ws-rel-check { width: 22px; }
+.ws-rel-check input { accent-color: var(--c-accent); }
+.ws-rel-open { display: inline-flex; align-items: baseline; gap: 6px; border: none; background: none; padding: 0; cursor: pointer; color: var(--c-text); font: inherit; }
+.ws-rel-open:hover .ws-rel-lemma { color: var(--c-accent); text-decoration: underline; }
+.ws-rel-open:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.ws-rel-lemma { font-family: var(--font-text); font-size: 15px; font-weight: 600; }
+.ws-rel-lemma.hebrew { font-family: var(--font-hebrew); font-size: 17px; }
+.ws-rel-id { font: 600 10.5px var(--font-small); color: var(--c-strong); }
+.ws-rel-gloss { color: var(--c-text); }
+.ws-rel-kind { font: 500 11px var(--font-small); color: var(--c-text-secondary); white-space: nowrap; }
+.ws-rel-kind.source { color: var(--c-reference); }
+.ws-rel-n { text-align: right !important; font-family: var(--font-small); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--c-text-secondary); }
+.ws-lxx-bar { width: 28%; }
+.ws-lxx-bar span { display: block; height: 6px; border-radius: 3px; background: var(--c-accent); }

@@ -757,8 +757,8 @@ export const api = {
       limit: opts.limit,
     }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
-  wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null }) =>
-    invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null }),
+  wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null; with?: number[] | null }) =>
+    invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
   pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
   pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>

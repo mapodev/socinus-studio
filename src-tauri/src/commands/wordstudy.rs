@@ -10,6 +10,7 @@ pub mod index;
 pub mod morph;
 pub mod morph_labels;
 pub mod text;
+pub mod variants;
 
 use std::collections::BTreeMap;
 

@@ -165,6 +165,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         wordstudy::word_concordance,
         wordstudy::word_works,
         wordstudy::chart::word_chart,
+        // F12 translation variants: reverse view, verse list, related words, Septuagint
+        wordstudy::variants::word_variant_sources,
+        wordstudy::variants::word_variant_verses,
+        wordstudy::variants::word_related,
+        wordstudy::variants::word_septuagint,
         pdf::pdf_render,
         pdf::pdf_save,
         pdf::pdf_open,

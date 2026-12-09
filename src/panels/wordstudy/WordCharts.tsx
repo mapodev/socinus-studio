@@ -2,6 +2,9 @@
  * "Meanings and use": donut charts of a word's occurrences by meaning (clustered contextual
  * glosses), translation per edition, grammatical form and corpus (testament → book group → book,
  * zoomable). A selected slice filters the concordance below; a second word can be shown beside it.
+ * The translation view works like Logos' "translation variants": slices are labelled around the
+ * ring, hovering one shows the reverse donut (which source words the edition renders the same way),
+ * a click lists its verses below the chart; checked related words are counted in.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
@@ -15,7 +18,10 @@ import { describeMorph, morphDimensionTitle, morphValueLabel, type MorphDimensio
 import { chartSvg, svgToPng, themeExportColors } from './chartExport';
 import { corpusBooks, corpusLevel, foldSlices, lexiconSenses, OTHER_KEY, type CorpusNode, type DisplaySlice, type SliceInput } from './chartModel';
 import { DonutChart } from './DonutChart';
+import { ReverseDonut, VariantVerses } from './Variants';
+import type { LinkGroup } from '../../app/store';
 import './chartTexts';
+import './variantTexts';
 import '../entity/texts';
 
 const DIMS: readonly ChartDim[] = ['sense', 'rendering', 'form', 'corpus'];
@@ -25,6 +31,7 @@ const DEFAULT_EDITION: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: '
 const FEATURES: readonly (MorphDimension | 'code')[] = ['case', 'number', 'gender', 'tense', 'voice', 'mood', 'person', 'stem', 'form', 'state', 'pos', 'code'];
 const NOTHING_KEY = '';
 const RNT_UNLISTED = '*';
+const NO_WORDS: number[] = [];
 
 /** A concordance filter chosen in the charts, with its chip text. */
 export interface ChartFilter {
@@ -35,6 +42,8 @@ export interface ChartFilter {
 interface Selection {
   slice: string;
   label: string;
+  /** Rendering keys behind the slice (members of Other included). */
+  keys?: string[];
 }
 
 function refLang(ui: UiLang): 'de' | 'en' {
@@ -77,6 +86,9 @@ export function WordCharts({
   filter,
   onFilter,
   initial,
+  withWords = NO_WORDS,
+  group = null,
+  onPassage,
 }: {
   testament: Testament;
   strong: number;
@@ -87,6 +99,10 @@ export function WordCharts({
   onFilter: (f: ChartFilter | null) => void;
   /** Start view (development start parameters). */
   initial?: { dim?: string | null; compare?: string | null };
+  /** Related words counted in the translation view (the "Root and related words" checkboxes). */
+  withWords?: number[];
+  group?: LinkGroup | null;
+  onPassage?: (canonId: number) => void;
 }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -106,6 +122,8 @@ export function WordCharts({
   const [status, setStatus] = useState<string | null>(null);
   const word = `${testament === 'OT' ? 'H' : 'G'}${strong}`;
   const lemma = entry?.lemma ?? word;
+  // Related words count in the translation view only (their senses and forms would mix).
+  const withKey = dim === 'rendering' ? withWords.join(',') : '';
 
   useEffect(() => setSub(features[0] ?? 'code'), [features]);
   useEffect(() => {
@@ -121,7 +139,7 @@ export function WordCharts({
     clear();
     setExpanded(false);
     setPath([]);
-  }, [testament, strong, dim, edition, sub, clear]);
+  }, [testament, strong, dim, edition, sub, withKey, clear]);
 
   useEffect(() => {
     if (dim === 'corpus') {
@@ -130,14 +148,15 @@ export function WordCharts({
     }
     let live = true;
     setError(null);
+    const extra = withKey ? withKey.split(',').map(Number) : null;
     api
-      .wordChart(testament, strong, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null })
+      .wordChart(testament, strong, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null, with: extra })
       .then((c) => live && setChart(c))
       .catch((e) => live && (setChart(null), setError(String(e))));
     return () => {
       live = false;
     };
-  }, [testament, strong, dim, edition, sub, uiLang]);
+  }, [testament, strong, dim, edition, sub, uiLang, withKey]);
 
   const labelsOf = useSliceLabels(dim, sub, testament);
   const dimLabel = t(`wordstudy.chart.dim.${dim}`);
@@ -194,7 +213,7 @@ export function WordCharts({
       clear();
       return;
     }
-    emit({ slice: s.key, label: s.label }, { dim, keys: s.members, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null });
+    emit({ slice: s.key, label: s.label, keys: s.members }, { dim, keys: s.members, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null });
   };
 
   // Corpus breadcrumb helpers.
@@ -220,7 +239,9 @@ export function WordCharts({
       const sub2 = dim === 'rendering' ? edition : dim === 'form' ? (sub === 'code' ? t('wordstudy.chart.feature.code') : morphDimensionTitle(sub as MorphDimension, uiLang)) : '';
       const { svg, width, height } = chartSvg({
         title: `${lemma} (${word}) – ${dimLabel}`,
-        subtitle: [sub2, dim === 'sense' ? t('wordstudy.chart.basis.sense') : '', 'Socinus Studio'].filter(Boolean).join(' · '),
+        subtitle: [sub2, withKey ? t('wordstudy.variants.with', { n: withWords.length }) : '', dim === 'sense' ? t('wordstudy.chart.basis.sense') : '', 'Socinus Studio']
+          .filter(Boolean)
+          .join(' · '),
         slices,
         totalLabel: t('wordstudy.chart.total'),
         locale: uiLang,
@@ -252,6 +273,13 @@ export function WordCharts({
   };
   const badge = (s: DisplaySlice): ReactNode => (dim === 'sense' ? <LangBadge text={fallbackOf.get(s.key) ?? null} /> : null);
   const protectedChart = chart?.protected ?? false;
+  const variants = dim === 'rendering' && !protectedChart;
+  const card = variants
+    ? (s: DisplaySlice) =>
+        s.key === OTHER_KEY || s.key === NOTHING_KEY || s.key === RNT_UNLISTED ? null : (
+          <ReverseDonut testament={testament} version={edition} sliceKey={s.key} label={s.label} current={strong} />
+        )
+    : undefined;
 
   return (
     <div className="ws-charts" onKeyDown={(e) => e.key === 'Escape' && selection && (e.stopPropagation(), dim === 'corpus' ? goCrumb(0) : clear())}>
@@ -263,6 +291,11 @@ export function WordCharts({
             </button>
           ))}
         </div>
+        {withKey && !protectedChart && (
+          <span className="ws-chip static" title={t('wordstudy.variants.with.title')}>
+            {t('wordstudy.variants.with', { n: withWords.length })}
+          </span>
+        )}
         {dim === 'rendering' && (
           <label>
             {t('wordstudy.chart.edition')}{' '}
@@ -319,6 +352,7 @@ export function WordCharts({
       <p className="ws-hint">
         {protectedChart ? t('wordstudy.chart.protected') : dim === 'corpus' ? t('wordstudy.chart.hint.corpus') : t('wordstudy.chart.hint')}
         {dim === 'sense' && ` ${t('wordstudy.chart.basis.sense')}.`}
+        {variants && ` ${t('wordstudy.variants.hint')}`}
       </p>
       {error && <p className="error">{error}</p>}
       {!error && !corpus && !chart && <p className="muted">{t('wordstudy.chart.loading')}</p>}
@@ -335,10 +369,27 @@ export function WordCharts({
             badge={badge}
             folded={{ count: foldedCount, expanded, onToggle: () => setExpanded(!expanded) }}
             unlisted={chart?.moreN || undefined}
+            ringLabels
+            center={{ title: lemma, script: testament === 'OT' ? 'hebrew' : 'greek' }}
+            card={card}
           />
         )}
         {compare && <CompareChart word={compare} dim={dim} edition={edition} sub={sub} onClose={() => setCompare(null)} />}
       </div>
+      {variants && selection?.keys && selection.keys.length > 0 && onPassage && (
+        <VariantVerses
+          testament={testament}
+          strong={strong}
+          withWords={withKey ? withWords : NO_WORDS}
+          version={edition}
+          keys={selection.keys}
+          label={selection.label}
+          group={group}
+          onPassage={onPassage}
+          onClose={clear}
+          unlisted={selection.slice === OTHER_KEY && chart && chart.more > 0 ? { renderings: chart.more, n: chart.moreN } : undefined}
+        />
+      )}
       {dim === 'sense' && entry?.def && (
         <LexiconSenses
           testament={testament}

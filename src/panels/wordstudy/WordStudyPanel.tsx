@@ -17,7 +17,7 @@ import {
 } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT, type UiLang } from '../../app/i18n';
-import { openWork } from '../../app/workspaceApi';
+import { openPanel, openWork } from '../../app/workspaceApi';
 import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -28,6 +28,8 @@ import { describeMorph, MORPH_DIMENSIONS, morphDimensionTitle, morphValueLabel, 
 import { BookChart } from './BookChart';
 import { Concordance } from './Concordance';
 import { WordCharts, type ChartFilter } from './WordCharts';
+import { RelatedWords, SeptuagintSection } from './RelatedWords';
+import { toggleIncluded } from './variantModel';
 import './texts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
@@ -62,6 +64,7 @@ export function WordStudyPanel(props: PanelProps) {
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [book, setBook] = useState<number | null>(null);
   const [chartFilter, setChartFilter] = useState<ChartFilter | null>(null);
+  const [withWords, setWithWords] = useState<number[]>([]);
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(() => setVersions([]));
@@ -72,6 +75,7 @@ export function WordStudyPanel(props: PanelProps) {
     setEntry(null);
     setBook(null);
     setError(null);
+    setWithWords([]);
     if (!testament || !strong) return;
     let live = true;
     api
@@ -100,6 +104,13 @@ export function WordStudyPanel(props: PanelProps) {
       if (!group) return;
       const r = fromCanonId(canonId);
       useLinks.getState().setPassage(group, { book: r.book, chapter: r.chapter, verse: r.verse });
+    },
+    [group],
+  );
+  const studyWord = useCallback(
+    (t: 'OT' | 'NT', n: number) => {
+      if (group) useLinks.getState().setWord(group, { testament: t, strong: n });
+      else openPanel('wordstudy', { testament: t, strong: String(n) });
     },
     [group],
   );
@@ -148,8 +159,21 @@ export function WordStudyPanel(props: PanelProps) {
             <Section id="charts" title={t('wordstudy.section.charts')}>
               <WordCharts testament={testament} strong={strong} study={study} entry={entry} filter={chartFilter} onFilter={setChartFilter}
                 initial={{ dim: props.params.devDim as string | undefined, compare: props.params.devCompare as string | undefined }}
+                withWords={withWords}
+                group={group}
+                onPassage={goPassage}
               />
             </Section>
+
+            <Section id="related" title={t('wordstudy.section.related')}>
+              <RelatedWords testament={testament} strong={strong} included={withWords} onToggle={(n) => setWithWords((w) => toggleIncluded(w, n))} onOpen={studyWord} />
+            </Section>
+
+            {testament === 'NT' && (
+              <Section id="lxx" title={t('wordstudy.section.lxx')}>
+                <SeptuagintSection testament={testament} strong={strong} onOpen={studyWord} />
+              </Section>
+            )}
 
             <Section id="books" title={t('wordstudy.section.books')}>
               <p className="ws-hint">{t('wordstudy.books.hint')}</p>
@@ -181,6 +205,7 @@ export function WordStudyPanel(props: PanelProps) {
                 onClearBook={() => setBook(null)}
                 chartFilter={chartFilter}
                 onClearChart={() => setChartFilter(null)}
+                onlyWord={withWords.length > 0 ? (entry?.lemma ?? label) : null}
                 study={study}
                 group={group}
                 versionTitle={title}
@@ -372,6 +397,8 @@ function KwicSection(props: {
   onClearBook: () => void;
   chartFilter: ChartFilter | null;
   onClearChart: () => void;
+  /** Related words are counted in the chart: the concordance still lists this word only. */
+  onlyWord: string | null;
   study: WordStudy;
   group: LinkGroup | null;
   versionTitle: (code: string) => string;
@@ -439,6 +466,11 @@ function KwicSection(props: {
           <button type="button" className="ws-chip" onClick={props.onClearChart} title={t('wordstudy.chart.filter.clear')}>
             {props.chartFilter.label} ×
           </button>
+        )}
+        {props.onlyWord && (
+          <span className="ws-chip static" title={t('wordstudy.variants.kwicOnly.title')}>
+            {t('wordstudy.variants.kwicOnly', { word: props.onlyWord })}
+          </span>
         )}
         {count !== null && <span className="ws-kwic-count">{t('wordstudy.kwic.count', { n: count.toLocaleString(uiLang) })}</span>}
       </div>

@@ -107,7 +107,11 @@ impl Pool {
 pub struct ContentStore {
     pub dir: PathBuf,
     pools: HashMap<Db, Pool>,
+    /// Distinct for every opened store (caches of derived data key on it).
+    pub generation: u64,
 }
+
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 const POOL_SIZE: usize = 3;
 
@@ -152,7 +156,8 @@ impl ContentStore {
             }
             pools.insert(db, Pool { conns });
         }
-        Ok(ContentStore { dir: dir.to_path_buf(), pools })
+        let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(ContentStore { dir: dir.to_path_buf(), pools, generation })
     }
 
     pub fn has(&self, db: Db) -> bool {

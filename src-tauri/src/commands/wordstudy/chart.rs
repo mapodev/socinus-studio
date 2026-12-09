@@ -31,7 +31,7 @@ const MAX_VARIANTS: usize = 6;
 const MAX_FILTER_KEYS: usize = 200;
 const MAX_FILTER_RANGES: usize = 400;
 /// Free editions with per-occurrence renderings.
-const RENDERING_VERSIONS: [&str; 5] = ["LUT1912", "ELB1905", "KJV", "BSB", "PLBG"];
+pub(crate) const RENDERING_VERSIONS: [&str; 5] = ["LUT1912", "ELB1905", "KJV", "BSB", "PLBG"];
 const RNT: &str = "RNT1630";
 /// Key of the Racovian renderings beyond the stored word list.
 pub const RNT_UNLISTED: &str = "*";
@@ -96,7 +96,7 @@ pub struct Occ {
     pub morph: Option<String>,
 }
 
-fn occurrences(bible: &Connection, testament: &str, number: i64) -> Result<Vec<Occ>> {
+pub(crate) fn occurrences(bible: &Connection, testament: &str, number: i64) -> Result<Vec<Occ>> {
     let mut stmt = bible.prepare_cached(
         "SELECT id, canon_id, gloss_en, morph FROM src_word
           WHERE testament = ?1 AND strong = ?2 AND (testament = 'OT' OR text_witness LIKE '%K%')
@@ -494,8 +494,13 @@ pub fn verse_renderings(text: &str, tokens_json: &str) -> HashMap<i64, String> {
     out
 }
 
+/// UTF-16 ranges of the tokens of a verse linked to any of the source words `ids`.
+pub fn linked_ranges(tokens_json: &str, ids: &HashSet<i64>) -> Vec<(usize, usize)> {
+    decode_tokens(tokens_json).into_iter().filter(|(a, b, words)| a < b && words.iter().any(|w| ids.contains(w))).map(|(a, b, _)| (a, b)).collect()
+}
+
 /// Language of a free edition (for dropping its function words from renderings).
-fn edition_lang(version: &str) -> Lang {
+pub(crate) fn edition_lang(version: &str) -> Lang {
     match version {
         "LUT1912" | "ELB1905" => Lang::De,
         "PLBG" => Lang::Pl,
@@ -515,9 +520,9 @@ pub fn rendering_key(linked: &str, lang: Lang, verb: bool) -> (String, String) {
 }
 
 /// Rendering key of every occurrence and the display forms behind each key.
-type Renderings = (Vec<String>, HashMap<String, BTreeMap<String, i64>>);
+pub(crate) type Renderings = (Vec<String>, HashMap<String, BTreeMap<String, i64>>);
 
-fn rendering_keys(bible: &Connection, occs: &[Occ], version: &str, testament: &str) -> Result<Renderings> {
+pub(crate) fn rendering_keys(bible: &Connection, occs: &[Occ], version: &str, testament: &str) -> Result<Renderings> {
     let vid = version_id(bible, version)?;
     let lang = edition_lang(version);
     let mut verbs: HashMap<&str, bool> = HashMap::new();
@@ -604,7 +609,7 @@ fn finish(dim: ChartDim, mut slices: Vec<ChartSlice>, selectable: bool, protecte
     WordChart { dim, total, slices, more: rest.len() as i64, more_n: rest.iter().map(|s| s.n).sum(), selectable, protected }
 }
 
-fn check_version(version: &str) -> Result<()> {
+pub(crate) fn check_version(version: &str) -> Result<()> {
     if version == RNT || RENDERING_VERSIONS.contains(&version) {
         Ok(())
     } else {
@@ -621,6 +626,43 @@ pub fn word_chart_in(
     version: Option<&str>,
     sub: Option<&str>,
 ) -> Result<WordChart> {
+    word_chart_with_in(store, testament, number, &[], dim, lang, version, sub)
+}
+
+/// Related words included in a chart (the "Root and related words" checkboxes).
+pub const MAX_WITH: usize = 8;
+
+/// Occurrences of `number` and of the included related words, in text order.
+pub(crate) fn occurrences_with(bible: &Connection, testament: &str, number: i64, with: &[i64]) -> Result<Vec<Occ>> {
+    if with.len() > MAX_WITH {
+        return Err(ContentError::Other("too many related words".into()));
+    }
+    let mut occs = occurrences(bible, testament, number)?;
+    let mut seen = HashSet::from([number]);
+    for &n in with {
+        if seen.insert(n) {
+            occs.extend(occurrences(bible, testament, n)?);
+        }
+    }
+    if seen.len() > 1 {
+        occs.sort_by_key(|o| (o.canon_id, o.id));
+    }
+    Ok(occs)
+}
+
+/// [`word_chart_in`] over the occurrences of `number` plus the related words `with` (the protected
+/// edition ignores them: its counts exist per word only).
+#[allow(clippy::too_many_arguments)]
+pub fn word_chart_with_in(
+    store: &ContentStore,
+    testament: &str,
+    number: i64,
+    with: &[i64],
+    dim: ChartDim,
+    lang: Lang,
+    version: Option<&str>,
+    sub: Option<&str>,
+) -> Result<WordChart> {
     check_testament(testament)?;
     if dim == ChartDim::Rendering {
         let version = version.ok_or_else(|| ContentError::Other("edition missing".into()))?;
@@ -630,7 +672,7 @@ pub fn word_chart_in(
         }
     }
     store.with(Db::Bible, |c| {
-        let occs = occurrences(c, testament, number)?;
+        let occs = occurrences_with(c, testament, number, with)?;
         match dim {
             ChartDim::Sense => {
                 let (_, clusters) = cluster_senses(&occs, testament);
@@ -743,6 +785,7 @@ fn rnt_chart(store: &ContentStore, testament: &str, number: i64) -> Result<WordC
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn word_chart(
     state: State<'_, AppState>,
     testament: String,
@@ -751,9 +794,11 @@ pub fn word_chart(
     lang: Option<Lang>,
     version: Option<String>,
     sub: Option<String>,
+    with: Option<Vec<i64>>,
 ) -> Result<WordChart> {
     let store = state.store()?;
-    word_chart_in(&store, &testament, number, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
+    let with = with.unwrap_or_default();
+    word_chart_with_in(&store, &testament, number, &with, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
 }
 
 // --- Concordance filter -----------------------------------------------------------------------------
