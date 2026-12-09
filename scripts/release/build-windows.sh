@@ -36,10 +36,12 @@ rm -rf "$target_dir/$triple/release/bundle"
 # tauri-cli on a Linux host looks for an appindicator library (tray-icon feature) even when the
 # target is Windows, and panics without one; TAURI_LINUX_AYATANA_APPINDICATOR answers it.
 # shellcheck disable=SC2086
+# Fat LTO of the app binary needs more memory than the default 8 GB Docker VM has (SIGKILL in
+# the final link since 0.3.0); thin LTO fits. CONTAINER_LTO=fat restores the host profile.
 docker run --rm \
   -v "$ROOT":/src -v "$target_dir":/target \
   -v sozzini-cargo-registry-win:/usr/local/cargo/registry -v sozzini-xwin-cache:/root/.cache/cargo-xwin \
-  -e CARGO_TARGET_DIR=/target -e XWIN_ACCEPT_LICENSE=1 -e TAURI_LINUX_AYATANA_APPINDICATOR=1 \
+  -e CARGO_TARGET_DIR=/target -e CARGO_PROFILE_RELEASE_LTO="${CONTAINER_LTO:-thin}" -e XWIN_ACCEPT_LICENSE=1 -e TAURI_LINUX_AYATANA_APPINDICATOR=1 \
   -w /src sozzini-studio-windows \
   tauri build $runner --target "$triple" --bundles nsis \
   --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"

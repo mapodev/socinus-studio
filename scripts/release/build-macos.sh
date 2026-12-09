@@ -62,7 +62,9 @@ codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier)' || t
 [ -f "$app/Contents/Resources/content/bible.szdb" ] || die "content package missing in the bundle"
 hdiutil verify "$dmg" >/dev/null
 exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS/" | head -1)"
-lipo -archs "$exe" | grep -qw "$arch" || die "binary is $(lipo -archs "$exe"), expected $arch"
+lipo_arch=$arch
+[ "$arch" = aarch64 ] && lipo_arch=arm64   # lipo names Apple silicon "arm64"
+lipo -archs "$exe" | grep -qw "$lipo_arch" || die "binary is $(lipo -archs "$exe"), expected $lipo_arch"
 
 log "package check (.app and .dmg)"
 sh "$ROOT/scripts/release/check-bundle.sh" "$app"

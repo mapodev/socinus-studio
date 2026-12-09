@@ -37,9 +37,11 @@ docker build --platform "linux/$arch" -t "sozzini-studio-linux:$arch" -f "$ROOT/
 bundles=${BUNDLES:-appimage,deb}
 log "tauri build ($bundles) – linux/$arch"
 rm -rf "$target_dir/release/bundle"
+# Fat LTO of the app binary needs more memory than the default 8 GB Docker VM has (SIGKILL in
+# the final link since 0.3.0); thin LTO fits. CONTAINER_LTO=fat restores the host profile.
 docker run --rm --platform "linux/$arch" \
   -v "$ROOT":/src -v "$target_dir":/target -v "sozzini-cargo-registry-$arch":/usr/local/cargo/registry \
-  -e CARGO_TARGET_DIR=/target \
+  -e CARGO_TARGET_DIR=/target -e CARGO_PROFILE_RELEASE_LTO="${CONTAINER_LTO:-thin}" \
   -w /src "sozzini-studio-linux:$arch" \
   tauri build --bundles "$bundles" \
   --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
