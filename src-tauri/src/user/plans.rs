@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{now_ms, Result, UserError};
 
-/// Longest plan day accepted (the longest bundled plan has 365 days; custom plans in the mobile
-/// app are bounded likewise).
-pub const MAX_DAY: i64 = 1000;
+/// Longest plan day accepted (the longest bundled plan has 365 days; custom plans of Studio run
+/// up to ten years, `custom_plans::MAX_DAYS`).
+pub const MAX_DAY: i64 = super::custom_plans::MAX_DAYS;
 /// Most plans kept (mobile: 7 built-in + 50 custom).
 pub const MAX_PLANS: usize = 100;
 

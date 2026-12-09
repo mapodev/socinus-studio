@@ -320,6 +320,7 @@ Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio
 ### 0.6 — Parity with Socinus Bible (trimmed, D1)
 - Import of a Socinus Bible backup: notes and highlights (L02 user data)
 - Reading plans with progress, incl. works pairing (B18)
+  - **Shipped in 0.3.0 (F7):** custom reading plans — builder in the Plans panel (whole Bible / OT / NT / books / typed passages; N days, until a date or chapters per day; reading weekdays and start), days balanced by verse count with a preview, optional splitting of long chapters; custom plans run like the bundled ones (home card, tray, progress, pause); edit re-spreads the days not yet read; create/edit/delete are undoable; in `.szbackup`.
 - Topic paths (L25 curated part; L79 if a miracles path exists)
 - Persons & history: person pages with timeline, map, portraits (L53, L54 if data, L74), persons/places as search result type (L13)
 - **Exit criteria:** a Socinus Bible backup fixture imports all notes and highlights 1:1 (count and verse anchors match); a reading plan can be started, advanced and resumed after restart; every topic path and every person from the mobile data opens in Studio.

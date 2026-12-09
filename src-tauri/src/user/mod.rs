@@ -7,6 +7,7 @@
 //! `commands::user::user_resolve_quotes`, which uses the read throttle.
 
 pub mod backup;
+pub mod custom_plans;
 pub mod doc;
 pub mod drill;
 pub mod mobile;

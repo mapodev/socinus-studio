@@ -29,6 +29,7 @@ pub mod perf;
 pub mod dossier;
 pub mod textcrit;
 pub mod audit;
+pub mod plans;
 pub mod undo;
 pub mod undo_custom;
 pub mod lookup;
@@ -222,6 +223,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear, undo::undo_skip, undo::undo_seal, undo::undo_entry,
         // U2: window closes that are not undo steps (panels moved elsewhere)
         windows::window_close_quiet,
+        // Custom reading plans (V030-PLAN F7)
+        plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)

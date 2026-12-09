@@ -70,7 +70,8 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
   const doImport = () =>
     run(async () => {
       const c: BackupCounts = await userApi.importBackup(importMode, picked?.encrypted ? password : null);
-      setMessage(t('backup.done', { ...c }));
+      const skipped = c.customPlansSkipped ?? 0;
+      setMessage(t('backup.done', { ...c }) + (skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : ''));
       setPicked(null);
       setPassword('');
     });

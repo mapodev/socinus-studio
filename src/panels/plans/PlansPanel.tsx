@@ -4,7 +4,7 @@
  * the top passage of the works on that chapter (passage guide, read-throttled excerpt).
  */
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, Pause, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Pause, Pencil, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { api, inTauri, userApi, type GuideHit, type PlanProgress } from '../../ipc/api';
 import { useT, type UiLang } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -12,13 +12,19 @@ import { openPanel, openWork } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { PLANS, dateOfDay, dayLabel, dueDay, dayNumber, planById, planStatus, readingLabel, readingPassage, type PlanDay, type ReadingPlan } from './plans';
+import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, type PlanDay, type ReadingPlan } from './plans';
+import { plansApi } from '../../ipc/plans';
+import { PlanBuilder } from './builder/PlanBuilder';
+import { useReadingPlans } from './builder/useCustomPlans';
 import './texts';
 import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
+
+/** Start day of a plan: today, or the later start chosen for a custom plan. */
+const startDayFor = (plan: ReadingPlan, today: number) => Math.max(today, plan.custom?.spec.startDay ?? today);
 
 export function openReading(reading: [number, number]): void {
   useLinks.getState().setPassage('A', readingPassage(reading));
@@ -109,17 +115,25 @@ function ProgressBar({ fraction }: { fraction: number }) {
 function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; progress: PlanProgress; today: number; onOpen: () => void }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const status = planStatus(plan.days.length, progress, today);
+  const status = planStatus(plan.days.length, progress, planToday(plan, progress.startDay, today));
   const dayNo = dueDay(status);
   const day = plan.days[dayNo - 1];
   const done = status.completed.includes(dayNo);
   const refs = day ? refsText(day, lang, t) : null;
+  const later = notStarted(plan, progress, today);
+  const startFmt = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
   return (
     <article className="plan-card">
       <header className="plan-card-head">
         <h3>{plan.title[lang]}</h3>
         <span className="muted small">
-          {status.finished ? t('plans.finished') : !progress.active ? t('plans.paused') : t('plans.dayOf', { day: status.today, length: status.length })}
+          {status.finished
+            ? t('plans.finished')
+            : !progress.active
+              ? t('plans.paused')
+              : later
+                ? t('plans.startsOn', { date: startFmt.format(dateOfDay(planDayDate(plan, progress.startDay, 1))) })
+                : t('plans.dayOf', { day: status.today, length: status.length })}
           {status.behind.length > 0 && (
             <span className="plan-behind"> · {status.behind.length === 1 ? t('plans.behindOne') : t('plans.behind', { n: status.behind.length })}</span>
           )}
@@ -127,7 +141,7 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
       </header>
       <ProgressBar fraction={status.fraction} />
       <p className="muted small">{t('plans.progress', { done: status.completed.length, length: status.length })}</p>
-      {day && !status.finished && (
+      {day && !status.finished && !later && (
         <div className="plan-today">
           <span className="plan-today-day">{t('plans.day', { day: dayNo })}</span>
           <Readings day={day} lang={lang} />
@@ -151,12 +165,13 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
   );
 }
 
-function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; progress: PlanProgress | undefined; today: number; onBack: () => void }) {
+function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPlan; progress: PlanProgress | undefined; today: number; onBack: () => void; onEdit: () => void }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const [open, setOpen] = useState<number | null>(null);
-  const [ask, setAsk] = useState<'restart' | 'remove' | null>(null);
-  const status = progress ? planStatus(plan.days.length, progress, today) : null;
+  const [ask, setAsk] = useState<'restart' | 'remove' | 'delete' | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const status = progress ? planStatus(plan.days.length, progress, planToday(plan, progress.startDay, today)) : null;
   const dateFmt = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' });
   return (
     <div className="plan-detail">
@@ -167,9 +182,19 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
       <p className="plan-desc">{plan.description[lang]}</p>
       <div className="plan-actions">
         {!progress && (
-          <button type="button" className="plan-btn primary" title={t('plans.startTitle')} onClick={() => void userApi.planStart(plan.id, today)}>
+          <button type="button" className="plan-btn primary" title={t('plans.startTitle')} onClick={() => void userApi.planStart(plan.id, startDayFor(plan, today))}>
             <Play size={14} /> {t('plans.start')}
           </button>
+        )}
+        {plan.custom && (
+          <>
+            <button type="button" className="plan-btn" onClick={onEdit}>
+              <Pencil size={14} /> {t('plans.builder.edit')}
+            </button>
+            <button type="button" className="plan-btn" aria-pressed={ask === 'delete'} onClick={() => setAsk(ask === 'delete' ? null : 'delete')}>
+              <X size={14} /> {t('plans.builder.delete')}
+            </button>
+          </>
         )}
         {progress && (
           <>
@@ -185,7 +210,24 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
           </>
         )}
       </div>
-      {progress && ask && (
+      {ask === 'delete' && plan.custom && (
+        <div className="plan-confirm small">
+          <span>{t('plans.builder.deleteConfirm')}</span>
+          <button
+            type="button"
+            className="plan-btn danger"
+            onClick={() => {
+              setAsk(null);
+              setFailed(null);
+              plansApi.customDelete(plan.id).then(onBack, (e: unknown) => setFailed(errorText(e, t)));
+            }}
+          >
+            {t('plans.builder.delete')}
+          </button>
+        </div>
+      )}
+      {failed && <p className="error small">{failed}</p>}
+      {progress && ask && ask !== 'delete' && (
         <div className="plan-confirm small">
           <span>{t(ask === 'restart' ? 'plans.restartConfirm' : 'plans.removeConfirm')}</span>
           <button
@@ -217,7 +259,7 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
         render={(i) => {
           const day = plan.days[i]!;
           const done = status?.completed.includes(day.day) ?? false;
-          const isToday = status !== null && progress?.active === true && status.today === day.day && status.elapsed <= status.length;
+          const isToday = progress?.active === true && planDayDate(plan, progress.startDay, day.day) === today;
           const refs = refsText(day, lang, t);
           return (
             <div className={`plan-day${done ? ' done' : ''}${isToday ? ' today' : ''}`}>
@@ -235,7 +277,7 @@ function PlanDetail({ plan, progress, today, onBack }: { plan: ReadingPlan; prog
                 <span className="plan-day-no">{t('plans.day', { day: day.day })}</span>
                 <Readings day={day} lang={lang} />
                 <span className="plan-day-meta muted small">
-                  {isToday ? t('plans.today') : progress ? dateFmt.format(dateOfDay(progress.startDay + day.day - 1)) : t('plans.verses', { n: day.verses })}
+                  {isToday ? t('plans.today') : progress ? dateFmt.format(dateOfDay(planDayDate(plan, progress.startDay, day.day))) : t('plans.verses', { n: day.verses })}
                 </span>
               </div>
               {refs && (
@@ -257,13 +299,20 @@ export function PlansPanel(props: PanelProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const planId = typeof props.params.planId === 'string' ? props.params.planId : null;
-  const setPlan = (id: string | null) => props.api.updateParameters({ ...props.params, planId: id });
+  /** Builder: `new` or the id of the custom plan being edited. */
+  const builder = typeof props.params.builder === 'string' ? props.params.builder : null;
+  const setPlan = (id: string | null) => props.api.updateParameters({ ...props.params, planId: id, builder: null });
+  const setBuilder = (b: string | null) => props.api.updateParameters({ ...props.params, builder: b });
+  const { plans, loaded } = useReadingPlans();
   const { data: progress, error } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
   const today = dayNumber(new Date());
-  const running = (progress ?? []).filter((p) => planById(p.planId));
-  const unknown = (progress ?? []).filter((p) => !planById(p.planId));
-  const others = PLANS.filter((p) => !running.some((r) => r.planId === p.id));
-  const detail = planId ? planById(planId) : undefined;
+  const running = (progress ?? []).filter((p) => planById(p.planId, plans));
+  // Progress without a plan: a bundled plan this version lacks, or a custom plan that is gone
+  // (shown once the custom plans are loaded, and removable).
+  const unknown = (progress ?? []).filter((p) => !planById(p.planId, plans) && (loaded || !p.planId.startsWith('u-')));
+  const others = plans.filter((p) => !running.some((r) => r.planId === p.id));
+  const detail = planId ? planById(planId, plans) : undefined;
+  const editing = builder && builder !== 'new' ? planById(builder, plans) : undefined;
 
   return (
     <div className="panel plans">
@@ -274,8 +323,22 @@ export function PlansPanel(props: PanelProps) {
       <div className="plans-scroll">
         <div className="plans-page">
           {error ? <p className="error small">{errorText(error, t) || t('plans.unavailable')}</p> : null}
-          {detail ? (
-            <PlanDetail plan={detail} progress={progress?.find((p) => p.planId === detail.id)} today={today} onBack={() => setPlan(null)} />
+          {builder === 'new' || editing?.custom ? (
+            <PlanBuilder
+              key={builder}
+              plan={editing}
+              progress={editing ? progress?.find((p) => p.planId === editing.id) : undefined}
+              today={today}
+              onDone={(id) => (id ? setPlan(id) : setBuilder(null))}
+            />
+          ) : detail ? (
+            <PlanDetail
+              plan={detail}
+              progress={progress?.find((p) => p.planId === detail.id)}
+              today={today}
+              onBack={() => setPlan(null)}
+              onEdit={() => setBuilder(detail.id)}
+            />
           ) : (
             <>
               {running.length > 0 && (
@@ -283,17 +346,31 @@ export function PlansPanel(props: PanelProps) {
                   <h2 className="plans-h">{t('plans.running')}</h2>
                   <div className="plan-cards">
                     {running.map((p) => {
-                      const plan = planById(p.planId);
+                      const plan = planById(p.planId, plans);
                       return plan ? <RunningPlan key={p.planId} plan={plan} progress={p} today={today} onOpen={() => setPlan(plan.id)} /> : null;
                     })}
                   </div>
                 </section>
               )}
-              {unknown.map((p) => (
-                <p key={p.planId} className="muted small">
-                  {t('plans.unknown', { id: p.planId })}
-                </p>
-              ))}
+              {unknown.map((p) =>
+                p.planId.startsWith('u-') ? (
+                  <p key={p.planId} className="muted small plan-orphan">
+                    {t('plans.orphan', { id: p.planId })}{' '}
+                    <button
+                      type="button"
+                      className="plan-link"
+                      // A row this version cannot read is deleted with its progress; otherwise only the progress is left.
+                      onClick={() => void plansApi.customDelete(p.planId).catch(() => userApi.planRemove(p.planId))}
+                    >
+                      {t('plans.remove')}
+                    </button>
+                  </p>
+                ) : (
+                  <p key={p.planId} className="muted small">
+                    {t('plans.unknown', { id: p.planId })}
+                  </p>
+                ),
+              )}
               <section>
                 <h2 className="plans-h">{running.length > 0 ? t('plans.more') : t('panel.plans')}</h2>
                 <ul className="plan-list">
@@ -303,15 +380,19 @@ export function PlansPanel(props: PanelProps) {
                         <span className="plan-list-title">{plan.title[lang]}</span>
                         <span className="plan-list-desc">{plan.description[lang]}</span>
                         <span className="muted small">
-                          {t('plans.length', { n: plan.days.length })} · {dayLabel(plan.days[0]!, lang)} …
+                          {t('plans.length', { n: plan.days.length })}
+                          {plan.days[0] ? ` · ${dayLabel(plan.days[0], lang)} …` : ''}
                         </span>
                       </button>
-                      <button type="button" className="plan-btn primary" title={t('plans.startTitle')} disabled={!inTauri()} onClick={() => void userApi.planStart(plan.id, today)}>
+                      <button type="button" className="plan-btn primary" title={t('plans.startTitle')} disabled={!inTauri()} onClick={() => void userApi.planStart(plan.id, startDayFor(plan, today))}>
                         {t('plans.start')}
                       </button>
                     </li>
                   ))}
                 </ul>
+                <button type="button" className="plan-btn plan-create" disabled={!inTauri()} onClick={() => setBuilder('new')}>
+                  <Plus size={14} /> {t('plans.builder.create')}
+                </button>
               </section>
             </>
           )}

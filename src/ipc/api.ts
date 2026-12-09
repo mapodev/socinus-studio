@@ -993,6 +993,9 @@ export interface BackupCounts {
   history: number;
   plans: number;
   drill?: number;
+  customPlans?: number;
+  /** Custom plans of the backup that could not be imported (unreadable or invalid). */
+  customPlansSkipped?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */

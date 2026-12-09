@@ -10,7 +10,9 @@
 import data from './plans.json';
 import { formatReference } from '../../core/bibleref';
 import type { PlanProgress } from '../../ipc/api';
+import type { CustomPlan } from '../../ipc/plans';
 import type { UiLang } from '../../app/i18n';
+import { nthReadingDay, readingDaysBetween } from './builder/generate';
 
 export type Localized = Record<UiLang, string>;
 
@@ -32,6 +34,10 @@ export interface ReadingPlan {
   title: Localized;
   description: Localized;
   days: PlanDay[];
+  /** Reading days (bit 0 = Monday); absent = every day. Custom plans only. */
+  weekdays?: number;
+  /** The stored plan, for custom plans (`u-…`). */
+  custom?: CustomPlan;
 }
 
 interface RawPlan {
@@ -54,8 +60,9 @@ export const PLANS: readonly ReadingPlan[] = (data as { plans: RawPlan[] }).plan
   })),
 }));
 
-export function planById(id: string): ReadingPlan | undefined {
-  return PLANS.find((p) => p.id === id);
+/** A plan by id among `plans` (the bundled plans, or those plus the custom plans). */
+export function planById(id: string, plans: readonly ReadingPlan[] = PLANS): ReadingPlan | undefined {
+  return plans.find((p) => p.id === id);
 }
 
 const DAY_MS = 86_400_000;
@@ -69,6 +76,21 @@ export function dayNumber(date: Date): number {
 export function dateOfDay(day: number): Date {
   const d = new Date(day * DAY_MS);
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12);
+}
+
+const everyDay = (plan: ReadingPlan) => plan.weekdays === undefined || (plan.weekdays & 0x7f) === 0x7f;
+
+/** Calendar day of plan day `day` for a plan started on `startDay` (reading days only). */
+export function planDayDate(plan: ReadingPlan, startDay: number, day: number): number {
+  return everyDay(plan) ? startDay + day - 1 : nthReadingDay(startDay, plan.weekdays!, day);
+}
+
+/**
+ * The calendar day to pass to `planStatus` as "today": for plans with reading days, the day on
+ * which as many plan days are due as there were reading days since the start.
+ */
+export function planToday(plan: ReadingPlan, startDay: number, todayDay: number): number {
+  return everyDay(plan) ? todayDay : startDay + readingDaysBetween(startDay, todayDay, plan.weekdays!) - 1;
 }
 
 export interface PlanStatus {
@@ -136,12 +158,18 @@ export interface TodayReading {
   done: boolean;
 }
 
-export function todayReadings(progress: readonly PlanProgress[], todayDay: number): TodayReading[] {
+/** Whether a running plan has not reached its first reading day on `todayDay` (started for later). */
+export function notStarted(plan: ReadingPlan, progress: Pick<PlanProgress, 'startDay' | 'active'>, todayDay: number): boolean {
+  return progress.active && todayDay < planDayDate(plan, progress.startDay, 1);
+}
+
+/** Running plans that have begun (a plan starting on a later day has no reading due yet). */
+export function todayReadings(progress: readonly PlanProgress[], todayDay: number, plans: readonly ReadingPlan[] = PLANS): TodayReading[] {
   const out: TodayReading[] = [];
   for (const p of progress) {
-    const plan = planById(p.planId);
-    if (!plan || !p.active) continue;
-    const status = planStatus(plan.days.length, p, todayDay);
+    const plan = planById(p.planId, plans);
+    if (!plan || !p.active || notStarted(plan, p, todayDay)) continue;
+    const status = planStatus(plan.days.length, p, planToday(plan, p.startDay, todayDay));
     if (status.finished) continue;
     const dayNo = dueDay(status);
     const day = plan.days[dayNo - 1];

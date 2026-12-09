@@ -61,6 +61,10 @@ pub struct BackupData {
     /// Objection trainer cards; absent in older backups (then `Replace` leaves them untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drill: Option<Vec<super::drill::DrillCard>>,
+    /// Custom reading plans (specs; their progress is in `plans`); absent in older backups. Kept as
+    /// JSON values so one plan this version cannot read is skipped instead of failing the import.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_plans: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -76,6 +80,9 @@ pub struct Counts {
     pub history: usize,
     pub plans: usize,
     pub drill: usize,
+    pub custom_plans: usize,
+    /// Custom plans of the backup that were not imported (unreadable or invalid spec).
+    pub custom_plans_skipped: usize,
 }
 
 impl BackupData {
@@ -90,6 +97,8 @@ impl BackupData {
             history: self.history.len(),
             plans: self.plans.as_ref().map_or(0, Vec::len),
             drill: self.drill.as_ref().map_or(0, Vec::len),
+            custom_plans: self.custom_plans.as_ref().map_or(0, Vec::len),
+            custom_plans_skipped: 0,
         }
     }
 }
@@ -131,6 +140,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         history: model::list_history(c, model::HISTORY_KEEP)?,
         plans: Some(super::plans::list(c)?),
         drill: Some(super::drill::list(c)?),
+        custom_plans: Some(
+            super::custom_plans::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
     })
 }
 
@@ -239,6 +255,10 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.drill.is_some() {
             tx.execute_batch("DELETE FROM drill_card;")?;
         }
+        if data.custom_plans.is_some() {
+            // Before the plans are merged: the trigger also deletes the progress of each plan.
+            tx.execute_batch("DELETE FROM custom_plan;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -308,6 +328,19 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for p in data.plans.iter().flatten() {
         if super::plans::merge(&tx, p)? {
             n.plans += 1;
+        }
+    }
+    for value in data.custom_plans.iter().flatten() {
+        // A plan this version cannot read or that fails the bounds is skipped (and counted).
+        let Ok(p) = serde_json::from_value::<super::custom_plans::CustomPlan>(value.clone()) else {
+            n.custom_plans_skipped += 1;
+            continue;
+        };
+        match super::custom_plans::merge(&tx, &p) {
+            Ok(true) => n.custom_plans += 1,
+            Ok(false) => {}
+            Err(UserError::Invalid(_)) => n.custom_plans_skipped += 1,
+            Err(e) => return Err(e),
         }
     }
     for card in data.drill.iter().flatten() {
@@ -497,6 +530,47 @@ mod tests {
         restore(&mut c, &data, ImportMode::Merge).unwrap();
         let raw: String = c.query_row("SELECT doc_json FROM note_document", [], |r| r.get(0)).unwrap();
         assert!(!raw.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn custom_plans_travel_with_their_progress() {
+        use crate::user::custom_plans::{self, PlanPace, PlanScope, PlanSpec};
+        use crate::user::plans;
+        let mut c = open_memory().unwrap();
+        let spec = PlanSpec { v: 1, scope: PlanScope::Nt, pace: PlanPace::Days { days: 90 }, weekdays: 31, start_day: 20_822, split_long: false, keep: None };
+        let p = custom_plans::create(&c, "NT", &spec, true).unwrap();
+        plans::set_day(&c, &p.id, 1, true).unwrap();
+        let data = collect(&c).unwrap();
+        assert_eq!(data.counts().custom_plans, 1);
+        let mut fresh = open_memory().unwrap();
+        assert_eq!(restore(&mut fresh, &data, ImportMode::Merge).unwrap().custom_plans, 1);
+        assert_eq!(custom_plans::list(&fresh).unwrap(), vec![p.clone()]);
+        assert_eq!(plans::get(&fresh, &p.id).unwrap().completed.len(), 1);
+        // Replace keeps the backup's plans and their progress.
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        assert_eq!(collect(&c).unwrap().counts(), data.counts());
+        assert_eq!(plans::get(&c, &p.id).unwrap().completed.len(), 1);
+    }
+
+    #[test]
+    fn an_invalid_custom_plan_is_skipped() {
+        use crate::user::custom_plans::{self, PlanPace, PlanScope, PlanSpec};
+        let c = open_memory().unwrap();
+        let spec = PlanSpec { v: 1, scope: PlanScope::Nt, pace: PlanPace::Days { days: 90 }, weekdays: 31, start_day: 20_822, split_long: false, keep: None };
+        let p = custom_plans::create(&c, "NT", &spec, false).unwrap();
+        let mut data = collect(&c).unwrap();
+        let list = data.custom_plans.as_mut().unwrap();
+        let mut future = list[0].clone();
+        future["id"] = "u-future".into();
+        future["spec"]["v"] = 2.into();
+        let mut bad = list[0].clone();
+        bad["id"] = "u-bad".into();
+        bad["spec"]["weekdays"] = 0.into();
+        list.extend([future, bad]);
+        let mut fresh = open_memory().unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.custom_plans, n.custom_plans_skipped, n.notes), (1, 2, data.notes.len()));
+        assert_eq!(custom_plans::list(&fresh).unwrap(), vec![p]);
     }
 
     #[test]

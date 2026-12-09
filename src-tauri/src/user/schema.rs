@@ -179,7 +179,11 @@ const V5: &[&str] = &["CREATE TABLE drill_card (
        updated_at    INTEGER NOT NULL)"];
 
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`. V6: undo journal (`user::undo`).
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4, V5, super::undo::MIGRATION];
+pub const MIGRATIONS: &[&[&str]] = &[
+    V1, V2, V3, V4, V5,
+    super::undo::MIGRATION,         // V6 undo journal (U1)
+    super::custom_plans::MIGRATION, // V7 custom reading plans (F7)
+];
 
 /// Current schema version.
 pub fn current_version() -> i64 {
