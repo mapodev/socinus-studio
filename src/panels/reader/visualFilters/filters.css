@@ -1,0 +1,78 @@
+/*
+ * Visual filters (FEATURES N18): words carry `data-vf="<slot>"`; each slot has a colour and its own
+ * underline style, so categories differ without colour (N56). The slot colours are text tokens with
+ * ≥ 4.5:1 on the reading and panel grounds, the selected and the focused verse. On coloured marks
+ * (user highlights, text-witness marks) the word keeps the reading colour and only the line carries
+ * the slot (≥ 3:1 there). presets.test.ts checks both, and that the slot rules follow `SLOTS`.
+ */
+
+:is(.rd-page, .vf-legend) [data-vf] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+  text-decoration-skip-ink: none;
+}
+/* Hebrew points sit below the letters: the line goes further down. */
+.rd-page:lang(hbo) [data-vf], .rd-page .rd-il-orig.hebrew[data-vf], .vf-sample.hebrew[data-vf] { text-underline-offset: 0.5em; }
+/* Below the user's own underline of the verse (marks.css: 2px at 4px). */
+.rd-page :is(.rd-verse, .rd-par-verse).ul [data-vf] { text-underline-offset: max(0.5em, 9px); }
+:is(.rd-page, .vf-legend) [data-vf="1"] { color: var(--c-accent); text-decoration-color: var(--c-accent); text-decoration-style: solid; }
+:is(.rd-page, .vf-legend) [data-vf="2"] { color: var(--c-red-letter); text-decoration-color: var(--c-red-letter); text-decoration-style: double; }
+:is(.rd-page, .vf-legend) [data-vf="3"] { color: var(--c-strong-mechanical); text-decoration-color: var(--c-strong-mechanical); text-decoration-style: dotted; }
+:is(.rd-page, .vf-legend) [data-vf="4"] { color: var(--c-difference); text-decoration-color: var(--c-difference); text-decoration-style: dashed; }
+:is(.rd-page, .vf-legend) [data-vf="5"] { color: var(--c-source-bracket); text-decoration-color: var(--c-source-bracket); text-decoration-style: wavy; }
+:is(.rd-page, .vf-legend) [data-vf="6"] { color: var(--c-reference); text-decoration-color: var(--c-reference); text-decoration-style: solid; text-decoration-thickness: 3px; }
+
+/* On a user highlight or a text-witness mark the word keeps the reading colour; the line keeps the slot. */
+.rd-page .rd-verse.hl [data-vf] { color: inherit; }
+.rd-page :is(.wit-tr, .wit-na, .wit-diff)[data-vf] { color: var(--c-text); }
+/* The slot line replaces the dotted witness line of `.wit-diff` (marks.css): draw that as a border. */
+.rd-page .wit-diff[data-vf] { border-bottom: 2px dotted var(--c-mark-line-violet); }
+.rd-page .wit-diff.wit-minor[data-vf] { border-bottom-width: 1px; }
+/* Keep the slot line clear of the witness line at the bottom edge of the mark. Greek: the slot line
+   moves up, just under the baseline. Hebrew keeps its low line (the points need it); instead the mark's
+   bottom edge, where the witness line sits (inset shadow or dotted border), moves below the slot
+   line: that ends at most max(0.5em, 9px) + 6px under the baseline (offset, also in a user-underlined
+   verse, plus a double or wavy 1.5–3px line); the edge lies at least the padding below the baseline. */
+.rd-page :is(.wit-tr, .wit-na, .wit-diff)[data-vf]:not(.hebrew, :lang(hbo)) { text-underline-offset: 0.1em; }
+.rd-page :is(.wit-tr, .wit-na, .wit-diff)[data-vf]:is(.hebrew, :lang(hbo)) { padding-bottom: calc(max(0.5em, 9px) + 8px); }
+
+/* Legend under the reader header. */
+.vf-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 14px;
+  border-bottom: 1px solid var(--c-separator); font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.vf-legend-name { color: var(--c-text); font-weight: 600; }
+.vf-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.vf-sample { font-family: var(--font-text); font-size: 14px; }
+.vf-sample.hebrew { font-family: var(--font-hebrew); font-size: 16px; }
+.vf-legend-hint {
+  display: inline-flex; align-items: center; border: none; background: transparent; padding: 2px; border-radius: 4px;
+  color: var(--c-text-secondary); cursor: pointer;
+}
+.vf-legend-hint.active, .vf-legend-hint:hover { color: var(--c-text); }
+.vf-legend-hint:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.vf-legend-hinttext { flex-basis: 100%; color: var(--c-text-secondary); }
+.vf-legend-off {
+  margin-left: auto; border: none; background: transparent; padding: 0; cursor: pointer;
+  color: var(--c-accent); font: inherit; font-weight: 500;
+}
+.vf-legend-off:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Header menu (fixed to the window, so no header or panel clips it). */
+.vf-menu {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 1px; min-width: 220px; padding: 6px;
+  background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+  font-family: var(--font-small);
+}
+.vf-menu-head { padding: 2px 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--c-text-secondary); }
+.vf-menu-item {
+  display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px 6px 26px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-text); cursor: pointer; font: inherit; font-size: 13px; position: relative;
+}
+.vf-menu-item[aria-checked="true"]::before { content: "✓"; position: absolute; left: 9px; color: var(--c-accent); font-weight: 600; }
+.vf-menu-item:hover:not([aria-disabled="true"]), .vf-menu-item:focus-visible { background: var(--c-surface); outline: none; }
+.vf-menu-item[aria-disabled="true"] { flex-direction: column; align-items: flex-start; gap: 1px; color: var(--c-text-secondary); cursor: default; }
+.vf-menu-reason { font-size: 11px; color: var(--c-text-secondary); }
+.vf-menu-sep { height: 1px; margin: 4px 2px; background: var(--c-separator); }

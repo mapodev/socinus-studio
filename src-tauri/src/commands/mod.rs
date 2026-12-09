@@ -37,6 +37,7 @@ pub mod lookup;
 pub mod personal;
 pub mod prayer;
 pub mod updates;
+pub mod visual_filters;
 pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
@@ -191,6 +192,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         locate::locate_works,
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,
+        // Visual filters: source words for morphology colouring (V030 F9)
+        visual_filters::vf_source_words,
         entity::entity_word,
         entity::entity_work,
         entity::entity_author,

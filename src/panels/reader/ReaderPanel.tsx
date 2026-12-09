@@ -65,6 +65,8 @@ import { textcritApi, type WordMark } from '../../ipc/textcrit';
 import { markedClasses, witnessClassName, type WitnessKind } from '../textcrit/model';
 import { WitnessLegend } from '../textcrit/shared';
 import { useReadAloud } from './ReadAloud';
+// Visual filters: morphology colouring (FEATURES N18).
+import { VisualFilterLegend, VisualFilterMenu, useVfReader } from './visualFilters';
 
 type Mode = 'read' | 'parallel' | 'interlinear';
 
@@ -411,6 +413,7 @@ export function ReaderPanel(props: PanelProps) {
     const base = buildLookups(data?.words ?? [], data?.strongs ?? [], data?.tokenStrongs ?? []);
     return interlinear ? mergeLookups(base, buildLookups(interlinear.words, interlinear.strongs)) : base;
   }, [data, interlinear]);
+  const vf = useVfReader({ data: shownData, mode, version, lang: versionLang, book: passage.book, lookups });
 
   const focusedCanon = useMemo(() => passageCanon(passage), [passage]);
   const selectedVerses = useMemo(() => localVerses(data, selection), [data, selection]);
@@ -1026,6 +1029,7 @@ export function ReaderPanel(props: PanelProps) {
           </button>
         )}
         {aloud.button}
+        {vf.testament && <VisualFilterMenu testament={vf.testament} />}
         <span className="rd-sep" />
         <button
           type="button"
@@ -1092,6 +1096,8 @@ export function ReaderPanel(props: PanelProps) {
         </div>
       )}
 
+      <VisualFilterLegend vf={vf} />
+
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} editionLang={versions.find((v) => v.code === booksVersion)?.lang} />}
 
       <div className="rd-main">
@@ -1111,20 +1117,21 @@ export function ReaderPanel(props: PanelProps) {
       >
         {error && <p className="error rd-message">{error}</p>}
         {empty && !error && <p className="muted rd-message">{t('reader.empty')}</p>}
-        {mode === 'read' && shownData && (
+        {mode === 'read' && vf.data && (
           <ChapterView
             panelId={props.api.id}
-            data={shownData}
+            data={vf.data}
             lang={versionLang}
             title={title}
             selected={selectedVerses}
             focused={focusedVerses}
-            margin={shownData.version === 'RNT1630'}
+            margin={vf.data.version === 'RNT1630'}
             heat={heatMap}
             marks={verseMarks}
             versePerLine={versePerLine}
             handlers={handlers}
             wordClass={witnessWordClass}
+            wordVf={vf.wordVf}
           />
         )}
         {mode === 'interlinear' && data && (
@@ -1138,6 +1145,7 @@ export function ReaderPanel(props: PanelProps) {
             focused={focusedVerses}
             handlers={handlers}
             srcClass={witnessSrcClass}
+            srcVf={vf.srcVf}
           />
         )}
         {mode === 'parallel' && (
