@@ -4,44 +4,31 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
-Planned for 0.3.1.
+## [0.3.1] – 2026-12-09
+
+A fix release for 0.3.0. When something goes wrong you can now see why and report it in two clicks, Word documents and the other import formats become properly indexed books, and dictionary modules can be imported. Installations of 0.3.0 update themselves (or use Check for Updates…).
 
 ### Added
 
-- **Log window** (Help › Show Log…): see what went wrong — errors and warnings of the program and its windows, filter by level, search, follow, copy all or a selection as a block ready for a GitHub issue (version, system, language, install kind, editions, log lines). The log never contains your notes, sermons, books or search queries; copied lines show your home folder as `~` and your user name as `<user>`. The log is now written in every build (log folder, at most 2 × 1 MB).
-- **Report a Problem on GitHub…** (Help menu, About, Log window) copies those details and opens the issue form with version and system filled in. A small hint offers it once, after the first error.
+- **Log window** (Help › Show Log…, [#11](https://github.com/mapodev/socinus-studio/issues/11)): errors and warnings of the program and its windows, with level filter, search and "Copy all" / "Copy selection" as a block ready for a GitHub issue (version, system, language, log lines). The log never contains your notes, sermons, books or search queries; copied lines show your home folder as `~` and your user name as `<user>`. It is written in every build (at most 2 × 1 MB).
+- **Report a Problem on GitHub…** (Help menu, About, Log window, [#12](https://github.com/mapodev/socinus-studio/issues/12)) copies those details and opens the issue form with version and system filled in. A small hint offers it once, after the first error.
 
 ### Changed
 
-- A panel that fails now shows a short notice with "Show Log" and "Try Again" instead of taking the window down.
-- New GitHub issue forms for bug reports and feature requests.
+- A panel that fails shows a short notice with "Show Log" and "Try Again" instead of taking the window down.
 
 ### Fixed
 
-- **Dictionary modules can be imported** (MyBible `*.dictionary.SQLite3` and the same file zipped as mybible.zone ships it, MyBible word-forms dictionaries, MySword `*.dct.mybible` also as `.gz`) and are searchable in the Dictionaries panel; Strong lexicons appear in the word study (#14).
-- **Word documents become real books** (My Books and the module manager alike):
-  - A footnote mark right after a Bible reference ("Kol 2,16¹") no longer hides the reference or merges into it. It is no longer glued to the word before it in search and in "Cited in your books".
-  - A footnote mark in a heading no longer ends up in the table of contents ("Einleitung1").
-  - Footnote marks now jump to their note, and the note number jumps back.
-  - References split by a soft hyphen ("Rö-mer") or a no-break hyphen ("8,28‑30") are now linked, and found by search.
-  - Documents with hand-formatted headings (larger or bold lines, as TextEdit, Pages and many Word files have them) now get a table of contents instead of one long chapter.
-  - German and Polish style names are recognised, and German documents get a German notes section.
-  - Documents whose main part is not `word/document.xml` now open.
-  - Moved-away text and the old state of tracked formatting changes no longer appear in the book.
-  - Empty templates are now refused instead of becoming an empty book.
-  - Macro documents and templates (.docm, .dotx, .dotm) are now accepted.
-  - Books already imported are linked once more in the background.
-- A book added on the shelf now appears at once in open book panels and in "Cited in your books", without reopening them.
-- **Every import format becomes a properly indexed book** (Word, ODT, PDF, EPUB, HTML, Markdown, text and pasted text; My Books and the module manager alike — measured per format in [`docs/import-quality.md`](docs/import-quality.md)):
-  - Every passage of a reference list is its own link and counts in "Cited in your books": "Joh 1,1.14; 3,16", "Offb 1,8 und 21,6", "Rev 1:8 and 21:6", "Ap 1,8 oraz 21,6" (before, only the first passage was found).
-  - References without a book name continue the passage before them: "V. 36", "vv. 12-13", "w. 24", "(22,6–9)", "in 22,16" — also after a reference linked before (books of 0.3.0 are linked once more). A chapter named in words ("as Isaiah says, chapter 28, verse 20"), a note, a book outside the canon ("Sir 24,8") and quantities ("w 3,5 godziny", "2,3 Milliarden") do not continue it.
-  - Old English references with Roman chapter numerals ("John iii. 16") are linked.
-  - A number in the next sentence no longer joins a reference ("5. Mose 5,6-21. Kapitel 3 …" linked Deuteronomy 3).
-  - PDF: footnote numbers no longer change or join references ("Mark 12:29-31.²" was read as 12:2-31); note marks are superscript and link to the note at the foot of the page or column and back (a verse number opening a line stays in its paragraph); a broken bookmark tree can no longer stall the import; bookmarks that point to named destinations now become the table of contents; a heading set larger than the text is a paragraph of its own; a range or compound split at a line end stays whole ("12-⏎13").
-  - Word documents typed without any formatting get a table of contents from their numbered outline ("1. EINLEITUNG: …", "Kapitel 2–3 – …", "Part II", "3.1 …"); a numbered book name ("3. Mose 20,8") never becomes a heading. Bold lines under styled chapters become sub-headings.
-  - ODT and HTML from TextEdit, LibreOffice and web pages: headings set only by a larger font are found; ODT footnotes and the notes of web pages and e-books (pandoc, Project Gutenberg, Wolne Lektury, Word "Save as Web Page") are superscript or linked and link both ways; the bold head of a table is no heading.
-  - A document whose title is only its file name takes its first line as title; web pages use their Dublin Core title instead of an unrelated `<title>`; Project Gutenberg texts take title, author and language from their header; the language is guessed from the text when the file does not name it.
-  - Plain text saved with one paragraph per line (Word and TextEdit "plain text") keeps its paragraphs, and a line of spaces separates paragraphs; contents lines ("FARM LABORERS, 149"), bylines, ISBN lines and the Project Gutenberg markers are no longer headings.
+- **Dictionary modules can be imported** ([#14](https://github.com/mapodev/socinus-studio/issues/14)): MyBible `*.dictionary.SQLite3`, also zipped as mybible.zone ships it, MyBible word-form dictionaries and MySword `*.dct.mybible` (also `.gz`). They are searchable in the Dictionaries panel, and Strong lexicons appear in the word study. One large dictionary no longer crowds the others out of the headword list.
+- **Word documents become real books** ([#13](https://github.com/mapodev/socinus-studio/issues/13)), in My Books and the module manager alike: Bible references are linked (hover preview, click to jump) and counted in "Cited in your books", also with a footnote mark right after them or split by a soft or no-break hyphen; footnote marks jump to their note and back; headings give a table of contents, whether set with Word styles (also German and Polish style names), by a larger or bold font, or as a numbered outline; `.docm`, `.dotx` and `.dotm` files are accepted, empty templates are refused.
+- **Every import format is indexed the same way** (Word, ODT, PDF, EPUB, HTML, Markdown, text and pasted text): every passage of a reference list is its own link ("Joh 1,1.14; 3,16"); short references continue the book before them ("V. 36", "vv. 12-13"); PDF footnote numbers no longer change references; PDF bookmarks and larger headings give a table of contents; notes of ODT, web pages and e-books link both ways; titles come from the document. Books imported with 0.3.0 are linked again once, in the background. Results per format: [`docs/import-quality.md`](docs/import-quality.md).
+- A book added on the shelf appears at once in open book panels and in "Cited in your books".
+- The copied diagnostics count all imported modules, not only Bibles.
+
+### Security
+
+- A crafted Word document can no longer stall the import (heading detection is bounded).
+- Log lines are cleaned of quoted text before they are shortened, so a cut-off quote cannot carry text into a copied log; the home folder and user name are also hidden in their other spellings (Unicode forms, Windows short names).
 
 ## [0.3.0] – 2026-12-09
 

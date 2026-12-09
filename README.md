@@ -179,16 +179,16 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-Current version: **0.3.0** (preview). Direct downloads:
+Current version: **0.3.1** (preview). Direct downloads:
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.3.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-aarch64.dmg) | macOS 12 or newer |
-| macOS, Intel processor | [`Socinus-Studio-0.3.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-x86_64.dmg) | macOS 12 or newer |
-| Windows 10/11 (64-bit) | [`Socinus-Studio-0.3.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-arm64.deb) | glibc 2.35 or newer |
-| Linux ARM64 (any distribution) | [`Socinus-Studio-0.3.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.3.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.3.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.3.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.3.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
 
 Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 

@@ -82,16 +82,16 @@ Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
 
 Die Installationsdateien stehen auf der **[GitHub-Release-Seite](https://github.com/mapodev/socinus-studio/releases)**, zusammen mit `SHA256SUMS` zum Prüfen. Platzbedarf mit allen Inhalten: etwa 1 GB.
 
-Aktuelle Fassung **0.3.0** (Vorabfassung), direkte Downloads:
+Aktuelle Fassung **0.3.1** (Vorabfassung), direkte Downloads:
 
 | System | Download |
 |---|---|
-| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.3.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-aarch64.dmg) |
-| macOS mit Intel-Prozessor | [`Socinus-Studio-0.3.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-x86_64.dmg) |
-| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.3.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Windows-x64-setup.exe) |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-amd64.deb) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-arm64.deb) |
-| Linux ARM64 (AppImage) | [`Socinus-Studio-0.3.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-aarch64.AppImage) |
+| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.3.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-aarch64.dmg) |
+| macOS mit Intel-Prozessor | [`Socinus-Studio-0.3.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-x86_64.dmg) |
+| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.3.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Windows-x64-setup.exe) |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-amd64.deb) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-arm64.deb) |
+| Linux ARM64 (AppImage) | [`Socinus-Studio-0.3.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-aarch64.AppImage) |
 
 Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M…“ oder „Prozessor: … Intel …“).
 
