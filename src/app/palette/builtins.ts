@@ -46,6 +46,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   rebuttal: 'rebuttal builder antwort baukasten kreator odpowiedzi response proof texts belegstellen verse list stellenliste',
   prayer: 'prayer list gebetsliste lista modlitewna gebet pray beten modlitwa intercession fürbitte anliegen requests pray today heute beten',
   history: 'verlauf history historia undo rückgängig cofnij redo wiederholen ponów',
+  memory: 'memorize memorise memory verses auswendiglernen lernverse nauka na pamięć wersety scripture memory flashcards spaced repetition',
   refaudit: 'reference auditor stellenprüfung bibelstellen prüfen manuskript manuscript kontrola odnośników scripture index register indeks proofread korrektur',
 };
 

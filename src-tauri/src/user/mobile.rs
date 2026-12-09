@@ -13,6 +13,8 @@
 //! - Collections ("Sammlungen") become verse lists: each entry points to a bookmark, highlight or
 //!   note of the same file and becomes an item with that anchor (one item per anchor).
 //! - Plans keep their id, start day, state and completed days; history keeps verse and work visits.
+//! - Memory verses ("Lernverse", `memorize`) become memory verses in the deck named by their first
+//!   tag (none without tags); their Leitner box becomes an SM-2 state (`memory::from_mobile`).
 //! - Times: seconds in the file, milliseconds in Studio.
 //!
 //! The snippets and fingerprints of the file are not stored (Studio anchors never hold text).
@@ -40,13 +42,12 @@ const IGNORED_KEYS: &[&str] = &[
     "audiobooks",
     "listening",
     "strongFavorites",
-    "memorize",
     "readingPlaces",
     "userXrefs",
     "customPlans",
     "moduleFavorites",
 ];
-const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections"];
+const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize"];
 
 /// Places anchors of the file in this content package.
 pub trait Resolver {
@@ -56,6 +57,8 @@ pub trait Resolver {
     /// Token range (first, last; inclusive, from 0) of the UTF-16 range in a verse; `None` if the
     /// range covers the whole verse or the verse is not in this package.
     fn verse_words(&self, version: &str, canon_id: i64, start: i64, end: i64) -> Option<(i64, i64)>;
+    /// Whether the edition (or imported module) is available here.
+    fn has_version(&self, version: &str) -> bool;
 }
 
 /// Whether the bytes look like a Socinus Bible backup (and not a Studio backup).
@@ -298,6 +301,18 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
         data.plans = Some(plans);
     }
+    if root.get("memorize").is_some_and(Value::is_array) {
+        let mut verses = Vec::new();
+        for e in list(&root, "memorize") {
+            match super::memory::from_mobile(e) {
+                Ok(v) if !resolver.has_version(&v.version) => cv.report.skip("editionMissing"),
+                Ok(_) if verses.len() >= super::memory::MAX_VERSES => cv.report.skip("tooMany"),
+                Ok(v) => verses.push(v),
+                Err(reason) => cv.report.skip(reason),
+            }
+        }
+        data.memory = Some(verses);
+    }
     for key in IGNORED_KEYS {
         let n = root.get(*key).and_then(Value::as_array).map_or(0, Vec::len);
         if n > 0 {
@@ -344,6 +359,9 @@ mod tests {
             } else {
                 Some((start / 5, (end - 1) / 5))
             }
+        }
+        fn has_version(&self, version: &str) -> bool {
+            !version.starts_with("M_GONE")
         }
     }
 
@@ -459,6 +477,17 @@ mod tests {
         assert_eq!(report.skipped.get("invalidEntry"), Some(&2), "bad canon ID and highlight without range");
         assert_eq!(report.skipped.get("collectionEntryMissing"), Some(&1));
         assert!(data.plans.is_none(), "no plans list: replace leaves plans alone");
+    }
+
+    #[test]
+    fn memory_verses_of_missing_editions_are_counted() {
+        let file = br#"{"formatVersion":3,"memorize":[
+            {"anchor":{"kind":"verse","versionCode":"KJV","canonId":45008028},"tags":["Romans"],"box":1,"dueAt":1,"createdAt":1},
+            {"anchor":{"kind":"verse","versionCode":"M_GONE1","canonId":45008028},"box":1,"dueAt":1,"createdAt":1}]}"#;
+        let (data, report) = convert(file, &Fake).unwrap();
+        let verses = data.memory.unwrap();
+        assert_eq!((verses.len(), verses[0].deck.as_str()), (1, "Romans"));
+        assert_eq!(report.skipped.get("editionMissing"), Some(&1));
     }
 
     #[test]

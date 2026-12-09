@@ -68,6 +68,9 @@ pub struct BackupData {
     /// Prayer lists with items, verses and log; absent in older backups (then `Replace` leaves them untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prayer: Option<Vec<super::prayer::BackupList>>,
+    /// Memory verses; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Vec<super::memory::MemoryVerse>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -88,6 +91,7 @@ pub struct Counts {
     pub custom_plans_skipped: usize,
     /// Prayer items.
     pub prayer: usize,
+    pub memory: usize,
 }
 
 impl BackupData {
@@ -105,6 +109,7 @@ impl BackupData {
             custom_plans: self.custom_plans.as_ref().map_or(0, Vec::len),
             custom_plans_skipped: 0,
             prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
+            memory: self.memory.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -154,6 +159,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
         prayer: Some(super::prayer::export(c)?),
+        memory: Some(super::memory::list(c, None)?),
     })
 }
 
@@ -269,6 +275,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.prayer.is_some() {
             tx.execute_batch("DELETE FROM prayer_list; DELETE FROM prayer_item; DELETE FROM prayer_ref; DELETE FROM prayer_log;")?;
         }
+        if data.memory.is_some() {
+            tx.execute_batch("DELETE FROM memory_verse;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -360,6 +369,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     }
     for list in data.prayer.iter().flatten() {
         n.prayer += super::prayer::merge(&tx, list)?;
+    }
+    for v in data.memory.iter().flatten() {
+        if super::memory::merge(&tx, v)? {
+            n.memory += 1;
+        }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);

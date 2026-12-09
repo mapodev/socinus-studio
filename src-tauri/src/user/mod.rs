@@ -10,6 +10,7 @@ pub mod backup;
 pub mod custom_plans;
 pub mod doc;
 pub mod drill;
+pub mod memory;
 pub mod mobile;
 pub mod model;
 pub mod pack;

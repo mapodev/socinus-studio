@@ -174,7 +174,7 @@ Observations from the video A tail: Logos frames success as engagement ("you're 
 | Morph search | in plan (§5.5 lemma + morphology) |
 | Reverse interlinear | in plan (§5.2) |
 | Clippings | verse lists + note documents (§5.7) |
-| Reading plans, Bible memory | in plan (§5.12) |
+| Reading plans, Bible memory | in plan (§5.12); Bible memory **shipped in 0.3.0**: Memorize panel (decks, SM-2 via the trainer's `sm2.ts`, read & reveal / first letters / progressive cloze / type-it diff), verse context menu "Memorize", Socinus Bible `memorize` import (first tag = deck), backups, undoable (V030-PLAN F5) |
 | Atlas, Timeline tool | n/a for atlas; timeline = persons & history (§5.12) |
 | Sentence diagramming / Canvas | in plan as idea (§5.13 text-structure editor), post-1.0 |
 | Clause / syntax search | n/a — no syntax database |

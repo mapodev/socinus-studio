@@ -8,7 +8,13 @@ import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { useDialogFocus } from '../../app/focusTrap';
 
-const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry'];
+const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry', 'editionMissing', 'tooMany'];
+
+/** " · 3 memory verses" when a backup carries memory verses (`user::memory`). */
+const memoryNote = (c: BackupCounts, t: (k: string, v?: Record<string, number>) => string) => {
+  const n = c.memory ?? 0;
+  return n > 0 ? ` · ${t('memory.backupCount', { n })}` : '';
+};
 
 /** What a Socinus Bible backup brings that Studio cannot take over. */
 function MobileReport({ report }: { report: MobileImportReport }) {
@@ -71,7 +77,7 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
     run(async () => {
       const c: BackupCounts = await userApi.importBackup(importMode, picked?.encrypted ? password : null);
       const skipped = c.customPlansSkipped ?? 0;
-      setMessage(t('backup.done', { ...c }) + (skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : ''));
+      setMessage(t('backup.done', { ...c }) + (skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : '') + memoryNote(c, t));
       setPicked(null);
       setPassword('');
     });
@@ -109,7 +115,7 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
             </div>
             {picked?.source === 'socinusBible' && <p className="small">{t('backup.fromMobile')}</p>}
             {picked?.counts && (
-              <p className="muted small">{t(picked.source === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...picked.counts })}</p>
+              <p className="muted small">{t(picked.source === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...picked.counts })}{memoryNote(picked.counts, t)}</p>
             )}
             {picked?.report && <MobileReport report={picked.report} />}
             {picked?.encrypted && (

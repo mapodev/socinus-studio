@@ -996,6 +996,7 @@ export interface BackupCounts {
   customPlans?: number;
   /** Custom plans of the backup that could not be imported (unreadable or invalid). */
   customPlansSkipped?: number;
+  memory?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
@@ -1024,7 +1025,7 @@ export interface PlanProgress {
 export type ImportMode = 'merge' | 'replace';
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {

@@ -1536,6 +1536,16 @@
       "Lista modlitewna"
      ],
      "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "memorize",
+     "label": [
+      "Auswendiglernen",
+      "Memorize",
+      "Nauka na pamięć"
+     ],
+     "requires": true
     }
    ]
   },

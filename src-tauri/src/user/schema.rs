@@ -24,6 +24,7 @@ macro_rules! anchor_cols {
          char_end    INTEGER"
     };
 }
+pub(crate) use anchor_cols;
 
 /// Table constraint for the anchor columns (must follow all column definitions).
 macro_rules! anchor_check {
@@ -33,6 +34,7 @@ macro_rules! anchor_check {
                  AND char_start IS NOT NULL AND char_end IS NOT NULL AND char_end > char_start))"
     };
 }
+pub(crate) use anchor_check;
 
 /// Step 1: all user data tables.
 const V1: &[&str] = &[
@@ -184,6 +186,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::undo::MIGRATION,         // V6 undo journal (U1)
     super::custom_plans::MIGRATION, // V7 custom reading plans (F7)
     super::prayer::MIGRATION,       // V8 prayer list (F6)
+    super::memory::MIGRATION,       // V9 memory verses (F5)
 ];
 
 /// Current schema version.

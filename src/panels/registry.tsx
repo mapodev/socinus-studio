@@ -36,6 +36,7 @@ import './textcrit/texts';
 import './refaudit/texts';
 import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
 import './history/texts';
+import './memory/ctxItems'; // memory verses: texts + verse context menu item
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -77,6 +78,7 @@ const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel')
 const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
 const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => ({ default: m.PrayerPanel })));
 const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) => ({ default: m.HistoryPanel })));
+const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -131,6 +133,7 @@ export const PANELS: PanelDef[] = [
   { id: 'refaudit', titleKey: 'panel.refaudit', component: RefAuditPanel, icon: 'FileSearch', linkable: true },
   { id: 'prayer', titleKey: 'panel.prayer', component: PrayerPanel, icon: 'HandHeart', linkable: true },
   { id: 'history', titleKey: 'panel.history', component: HistoryPanel, icon: 'History', linkable: false },
+  { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {
