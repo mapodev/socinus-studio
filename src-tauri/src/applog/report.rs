@@ -118,8 +118,24 @@ fn os_name() -> String {
 fn windows_ver() -> Option<String> {
     use std::os::windows::process::CommandExt;
     // CREATE_NO_WINDOW: no console flashes up.
-    let out = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(0x0800_0000).output().ok()?;
+    let out = std::process::Command::new(windows_cmd()?).args(["/c", "ver"]).creation_flags(0x0800_0000).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout[..out.stdout.len().min(512)]).into_owned())
+}
+
+/// `cmd.exe` by its absolute path in the system folder: a bare "cmd" is looked up in the
+/// current and the app folder first, where a planted `cmd.exe` would run.
+#[cfg(windows)]
+fn windows_cmd() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    // SAFETY: `buf` has room for `buf.len()` UTF-16 units, the size passed. The result is the
+    // length written (without the NUL), 0 on failure, or the size needed when it is too small.
+    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    (n > 0 && n < buf.len()).then(|| std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])).join("cmd.exe"))
 }
 
 #[cfg(not(windows))]
@@ -286,6 +302,14 @@ mod tests {
         assert_eq!(windows_name("garbage"), None);
         // The real system answers with something.
         assert!(!SystemInfo::current().os.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cmd_is_absolute_in_the_system_folder() {
+        let cmd = windows_cmd().unwrap();
+        assert!(cmd.is_absolute() && cmd.ends_with("cmd.exe") && cmd.exists(), "{cmd:?}");
+        assert!(windows_ver().is_some_and(|v| windows_name(&v).is_some()));
     }
 
     #[test]

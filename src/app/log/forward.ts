@@ -10,7 +10,11 @@ import { logApi, type UiLogKind } from '../../ipc/log';
 
 /** Stack frames kept per error. */
 const FRAMES = 5;
-const MAX_LINE = 240;
+/**
+ * Coarse limit of a message sent to Rust. Rust scrubs the quoted values first and cuts then: a cut
+ * here would separate a quoted value from its closing quote.
+ */
+export const MAX_TEXT = 8_000;
 
 function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
@@ -22,22 +26,22 @@ export function errorText(err: unknown): string {
   if (typeof err === 'string') return err;
   if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') return (err as { message: string }).message;
   try {
-    return clip(JSON.stringify(err) ?? String(err), MAX_LINE);
+    return clip(JSON.stringify(err) ?? String(err), MAX_TEXT);
   } catch {
     return String(err);
   }
 }
 
-/** Message plus the first stack frames (or React component frames), each line cut. */
+/** Message plus the first stack frames (or React component frames), cut as a whole. */
 export function formatError(err: unknown, stack?: string | null): string {
-  const head = clip(errorText(err).split('\n')[0] ?? '', MAX_LINE * 2);
+  const head = errorText(err).split('\n')[0] ?? '';
   const frames = (stack ?? (err instanceof Error ? err.stack : '') ?? '')
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !head.includes(l))
     .slice(0, FRAMES)
-    .map((l) => `  ${clip(l, MAX_LINE)}`);
-  return [head, ...frames].join('\n');
+    .map((l) => `  ${l}`);
+  return clip([head, ...frames].join('\n'), MAX_TEXT);
 }
 
 /** Browser noise that is not an error of the app. */
@@ -65,6 +69,6 @@ export function installLogForwarding(): void {
   });
   window.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => logUiError('rejection', e.reason));
   setInvokeFailureHook((command, error) => {
-    void logApi.write('warn', 'ipc', `${command} failed: ${clip(errorText(error), 300)}`).catch(() => undefined);
+    void logApi.write('warn', 'ipc', clip(`${command} failed: ${errorText(error)}`, MAX_TEXT)).catch(() => undefined);
   });
 }

@@ -121,9 +121,11 @@ fn docx_main_part(a: &mut Archive) -> Option<String> {
     let root = part(a, "_rels/.rels").ok()??;
     let target = rels(&root).into_iter().find(|(k, _)| k == "officeDocument").map(|(_, t)| t)?;
     let name = resolve_target("", &target)?;
-    // Only WordprocessingML: a spreadsheet or presentation names `xl/…` or `ppt/…`.
-    let xml = part(a, &name).ok()??;
-    let root_el = crate::modules::sniff::xml_root(&crate::modules::sniff::decode_text(&xml[..xml.len().min(4096)]));
+    // Only WordprocessingML: a spreadsheet or presentation names `xl/…` or `ppt/…`. The root
+    // element is in the first bytes: the part is not decompressed in full.
+    let mut head = Vec::with_capacity(4096);
+    a.by_name(&name).ok()?.take(4096).read_to_end(&mut head).ok()?;
+    let root_el = crate::modules::sniff::xml_root(&crate::modules::sniff::decode_text(&head));
     (root_el.as_deref() == Some("document")).then_some(name)
 }
 
@@ -705,6 +707,10 @@ pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u
     Ok((blocks, notes, truncated))
 }
 
+/// More candidate lines than this: the document is not structured by hand-formatted headings
+/// (and a hostile document cannot make the inference slow).
+const MAX_HEADING_CANDIDATES: usize = 5_000;
+
 /// Look of one body paragraph, for [`promote_manual_headings`].
 #[derive(Debug, Clone, Copy)]
 struct ParaLook {
@@ -755,12 +761,17 @@ fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
     if cands.len() * 3 > body_paras {
         cands.retain(|c| larger(c.1));
     }
-    // Lines of one size that open the document form its title (bold body type included).
-    let all = cands.clone();
-    let opening = |i: usize, sz: u32| (0..=i).all(|k| all.iter().any(|&(j, jsz)| j == k && jsz == sz));
-    let strong = |i: usize, sz: u32| larger(sz) || opening(i, sz);
+    if cands.len() > MAX_HEADING_CANDIDATES {
+        return;
+    }
+    // Lines of one size that open the document form its title (bold body type included): the
+    // blocks 0, 1, … up to `opening.1` are all candidates of size `opening.0`.
+    let all: HashMap<usize, u32> = cands.iter().copied().collect();
+    let opening = all.get(&0).map_or((0, 0), |&sz| (sz, (0..).take_while(|k| all.get(k) == Some(&sz)).count()));
+    let strong = |i: usize, sz: u32| larger(sz) || (sz == opening.0 && i < opening.1);
     // Elsewhere two bold lines of body size in a row are a table head or a list of terms.
-    cands.retain(|&(i, sz)| strong(i, sz) || !all.iter().any(|&(j, jsz)| jsz == sz && (j + 1 == i || i + 1 == j)));
+    let next_to = |i: usize, sz: u32| (i > 0 && all.get(&(i - 1)) == Some(&sz)) || all.get(&(i + 1)) == Some(&sz);
+    cands.retain(|&(i, sz)| strong(i, sz) || !next_to(i, sz));
     if cands.is_empty() || cands.len() * 3 > body_paras || (cands.len() < 2 && !strong(cands[0].0, cands[0].1)) {
         return;
     }
@@ -794,8 +805,16 @@ fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
         blocks[i].k = kind_of(sz).to_string();
         last = Some((i, i, sz));
     }
-    for i in merged.into_iter().rev() {
-        blocks.remove(i);
+    if !merged.is_empty() {
+        let mut gone = vec![false; blocks.len()];
+        for i in merged {
+            gone[i] = true;
+        }
+        let mut at = 0;
+        blocks.retain(|_| {
+            at += 1;
+            !gone[at - 1]
+        });
     }
 }
 
@@ -1291,6 +1310,79 @@ mod tests {
         assert_eq!(spans(&blocks), vec![("p".into(), "Eins1 zwei2".into()), ("p".into(), "Kasten".into())]);
         // Same id in both parts: two notes, numbered in reading order.
         assert_eq!(spans(&notes), vec![("p".into(), "1 Fussnote".into()), ("p".into(), "2 Endnote".into())]);
+    }
+
+    /// A bold line and a body line, without styles or sizes (as TextEdit and converters write them).
+    fn plain_paras(bold: usize, body: usize, interleave: bool) -> String {
+        let b = r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Kapitel</w:t></w:r></w:p>"#;
+        let n = r#"<w:p><w:r><w:t>Text</w:t></w:r></w:p>"#;
+        let mut doc = String::from(r#"<w:document xmlns:w="w"><w:body>"#);
+        if interleave {
+            for _ in 0..bold {
+                doc += b;
+                doc += n;
+            }
+            doc += &n.repeat(body - bold);
+        } else {
+            doc += &b.repeat(bold);
+            doc += &n.repeat(body);
+        }
+        doc + "</w:body></w:document>"
+    }
+
+    /// Hostile document: 100,000 bold short lines opening the document, then 200,000 body lines.
+    /// The heading inference used to be cubic in the bold lines (the import hung for hours).
+    #[test]
+    fn manual_headings_stay_linear_on_hostile_documents() {
+        let doc = plain_paras(100_000, 200_000, false);
+        let started = std::time::Instant::now();
+        let (blocks, _, _) = docx_blocks(doc.as_bytes(), None, None, None).unwrap();
+        let took = started.elapsed();
+        assert_eq!(blocks.len(), 300_000);
+        assert!(blocks.iter().all(|b| b.k == "p"), "too many candidates: no inferred headings");
+        assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
+        // Just below the cap the inference runs: the opening bold lines form one title.
+        let n = MAX_HEADING_CANDIDATES;
+        let started = std::time::Instant::now();
+        let (blocks, _, _) = docx_blocks(plain_paras(n, 3 * n, false).as_bytes(), None, None, None).unwrap();
+        let took = started.elapsed();
+        assert_eq!(blocks.len(), 1 + 3 * n);
+        assert_eq!(blocks[0].k, "h1");
+        assert!(blocks[1..].iter().all(|b| b.k == "p"));
+        assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
+    }
+
+    /// Above the candidate cap the heuristic is skipped (below it, the same lines would be headings).
+    #[test]
+    fn manual_headings_are_skipped_above_the_cap() {
+        let (few, _, _) = docx_blocks(plain_paras(3, 9, true).as_bytes(), None, None, None).unwrap();
+        assert_eq!(few.iter().filter(|b| b.k == "h1").count(), 3);
+        let n = MAX_HEADING_CANDIDATES + 1;
+        let (many, _, _) = docx_blocks(plain_paras(n, 3 * n, true).as_bytes(), None, None, None).unwrap();
+        assert!(many.iter().all(|b| b.k == "p"));
+    }
+
+    /// Only the start of the main part is read to check its root element: a part beyond the size
+    /// limit is still recognised (and refused later, when it is read in full).
+    #[test]
+    fn docx_main_part_reads_only_the_root() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("office-main-part-{}.docx", std::process::id()));
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        z.start_file("_rels/.rels", opts).unwrap();
+        z.write_all(br#"<Relationships><Relationship Id="r" Type="x/officeDocument" Target="word/document2.xml"/></Relationships>"#).unwrap();
+        z.start_file("word/document2.xml", opts.large_file(true)).unwrap();
+        z.write_all(br#"<w:document xmlns:w="w"><w:body>"#).unwrap();
+        let blank = vec![b' '; 1 << 20];
+        for _ in 0..=(MAX_PART >> 20) {
+            z.write_all(&blank).unwrap();
+        }
+        z.write_all(b"</w:body></w:document>").unwrap();
+        z.finish().unwrap();
+        let found = docx_main_part(&mut open_archive(&path).unwrap());
+        std::fs::remove_file(&path).ok();
+        assert_eq!(found.as_deref(), Some("word/document2.xml"));
     }
 
     #[test]

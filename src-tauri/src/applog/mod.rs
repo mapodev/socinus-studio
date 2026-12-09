@@ -6,7 +6,7 @@
 //! Privacy: entries never carry note, sermon or book text, protected work text or search queries.
 //! Rust code logs the action, not the content (every `log::` call in this crate follows that rule);
 //! messages from the web view (`log_write`) and panic messages lose everything inside quotes
-//! ([`scrub_quotes`]). Every message is cut to [`MAX_MESSAGE_CHARS`], and the user's home folder
+//! ([`scrub_quotes`], before any cut). Every message is cut to [`MAX_MESSAGE_CHARS`], and the user's home folder
 //! and user name are replaced by `~` and `<user>` before an entry is stored ([`Redactor`]).
 
 pub mod report;
@@ -22,6 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 /// Entries kept in memory (the Log panel and the copied report read from here).
 pub const RING_CAP: usize = 2_000;
@@ -154,9 +155,19 @@ impl Redactor {
             let h = h.trim_end_matches(['/', '\\']);
             // Never redact "/" or "C:" alone.
             if h.chars().count() >= 4 {
-                homes.push(h.to_string());
-                if h.contains('\\') {
-                    homes.push(h.replace('\\', "/"));
+                // Both Unicode normal forms (macOS names folders decomposed, "José" as "Jose" +
+                // U+0301, while text usually carries the composed form) and, on Windows, the
+                // 8.3 short name ("C:\Users\LUKASZ~1").
+                let forms = [h.to_string(), h.nfc().collect(), h.nfd().collect()].into_iter();
+                #[cfg(windows)]
+                let forms = forms.chain(windows_short_path(h));
+                for f in forms {
+                    let slashed = f.contains('\\').then(|| f.replace('\\', "/"));
+                    for f in std::iter::once(f).chain(slashed) {
+                        if !homes.contains(&f) {
+                            homes.push(f);
+                        }
+                    }
                 }
             }
         }
@@ -191,6 +202,23 @@ impl Redactor {
     }
 }
 
+/// The 8.3 short form of an existing path ("C:\Users\LUKASZ~1"), if it differs.
+#[cfg(windows)]
+fn windows_short_path(long: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetShortPathNameW(long_path: *const u16, short_path: *mut u16, len: u32) -> u32;
+    }
+    let wide: Vec<u16> = std::ffi::OsStr::new(long).encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated; `buf` has room for `buf.len()` UTF-16 units, the length
+    // passed. The result is the length written (without the NUL), 0 on failure, or the size
+    // needed when the buffer is too small.
+    let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n])).filter(|s| s != long)
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -203,16 +231,25 @@ fn replace_ignore_case(hay: &str, needle: &str, with: &str, whole_word: bool) ->
         return hay.to_string();
     }
     let h: Vec<char> = hay.chars().collect();
-    let low: Vec<char> = h.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+    // Lowercased like the needle (a character may lowercase to several, "İ" to "i̇"); the
+    // lowercase of `h[i]` starts at `low[at[i]]`.
+    let mut low: Vec<char> = Vec::with_capacity(h.len());
+    let mut at: Vec<usize> = Vec::with_capacity(h.len() + 1);
+    for c in &h {
+        at.push(low.len());
+        low.extend(c.to_lowercase());
+    }
+    at.push(low.len());
     let mut out = String::with_capacity(hay.len());
     let mut i = 0;
     while i < h.len() {
-        let hit = i + n.len() <= h.len()
-            && low[i..i + n.len()] == n[..]
-            && (!whole_word || ((i == 0 || !is_word(h[i - 1])) && (i + n.len() == h.len() || !is_word(h[i + n.len()]))));
-        if hit {
+        let (start, stop) = (at[i], at[i] + n.len());
+        // The match ends where a character of `hay` ends: `h[i..end]`.
+        let end = (stop <= low.len() && low[start..stop] == n[..]).then(|| i + at[i..].partition_point(|&a| a < stop)).filter(|&e| at[e] == stop);
+        let hit = end.filter(|&e| !whole_word || ((i == 0 || !is_word(h[i - 1])) && (e == h.len() || !is_word(h[e]))));
+        if let Some(e) = hit {
             out.push_str(with);
-            i += n.len();
+            i = e;
         } else {
             out.push(h[i]);
             i += 1;
@@ -223,7 +260,9 @@ fn replace_ignore_case(hay: &str, needle: &str, with: &str, whole_word: bool) ->
 
 /// Removes everything between quotes (`"…"`, `'…'`, `„…“`, `“…”`, `‘…’`, `«…»`, `` `…` ``): web-view
 /// errors and panics quote values, and a value may be a note, a search query or work text. An
-/// apostrophe inside a word ("can't") does not open a quote.
+/// apostrophe inside a word ("can't") does not open a quote; a backslash-escaped quote (`\"` as
+/// `Debug` and JSON write it) belongs to the quote. An unclosed quote hides everything after it
+/// (`"…`). Scrub before cutting a message: a cut can remove the closing quote.
 pub fn scrub_quotes(s: &str) -> String {
     const PAIRS: &[(char, char)] = &[('"', '"'), ('\'', '\''), ('„', '“'), ('“', '”'), ('‚', '‘'), ('‘', '’'), ('«', '»'), ('»', '«'), ('`', '`')];
     let chars: Vec<char> = s.chars().collect();
@@ -233,17 +272,29 @@ pub fn scrub_quotes(s: &str) -> String {
         let c = chars[i];
         let opener = PAIRS.iter().find(|(o, _)| *o == c).filter(|_| i == 0 || !is_word(chars[i - 1]));
         if let Some(&(open, close)) = opener {
-            // The closing quote: not followed by a letter (so "it's" inside a quote does not end it).
-            let end = (i + 1..chars.len()).find(|&j| chars[j] == close && (j + 1 == chars.len() || !is_word(chars[j + 1])));
-            if let Some(j) = end {
-                out.push(open);
-                if j > i + 1 {
-                    out.push('…');
+            // The closing quote: not escaped, not followed by a letter (so "it's" inside a quote
+            // does not end it).
+            let mut end = None;
+            let mut j = i + 1;
+            while j < chars.len() {
+                if chars[j] == '\\' {
+                    j += 2;
+                    continue;
                 }
-                out.push(close);
-                i = j + 1;
-                continue;
+                if chars[j] == close && (j + 1 == chars.len() || !is_word(chars[j + 1])) {
+                    end = Some(j);
+                    break;
+                }
+                j += 1;
             }
+            out.push(open);
+            if end.map_or(i + 1 < chars.len(), |j| j > i + 1) {
+                out.push('…');
+            }
+            let Some(j) = end else { break };
+            out.push(close);
+            i = j + 1;
+            continue;
         }
         out.push(c);
         i += 1;
@@ -367,7 +418,7 @@ pub fn record_ui(level: Level, kind: &str, message: &str) -> bool {
     }
     let kind: String = kind.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(16).collect();
     let target = if kind.is_empty() { "ui".to_string() } else { format!("ui:{kind}") };
-    record(level, &target, &scrub_quotes(&clip(message, MAX_MESSAGE_CHARS)));
+    record(level, &target, &clip(&scrub_quotes(message), MAX_MESSAGE_CHARS));
     true
 }
 
@@ -486,6 +537,11 @@ impl log::Log for Logger {
     fn flush(&self) {}
 }
 
+/// The log line of a panic.
+fn panic_line(place: &str, what: &str) -> String {
+    format!("panic at {place}: {}", clip(&scrub_quotes(what), 300))
+}
+
 /// Installs the logger and the panic hook (once, at the very start).
 pub fn install() {
     let debug = cfg!(debug_assertions);
@@ -497,7 +553,7 @@ pub fn install() {
         let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_else(|| "unknown place".into());
         let payload = info.payload();
         let what = payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-        record(Level::Error, "panic", &format!("panic at {place}: {}", scrub_quotes(&clip(&what, 300))));
+        record(Level::Error, "panic", &panic_line(&place, &what));
         previous(info);
     }));
 }
@@ -527,13 +583,58 @@ mod tests {
     }
 
     #[test]
+    fn redacts_names_with_long_lowercase_and_either_normal_form() {
+        // "İ" lowercases to two characters ("i̇"): needle and text are lowercased alike.
+        let r = Redactor::new(Some(Path::new("/home/İsmail")), Some("İsmail"));
+        assert_eq!(r.apply("by \u{130}smail in /home/\u{130}smail/x and i\u{307}smail"), "by <user> in ~/x and <user>");
+        assert_eq!(r.apply("İsmailov"), "İsmailov");
+        // macOS hands out decomposed names ("José" as "Jose" + U+0301); text may carry either form.
+        let nfd = Redactor::new(Some(Path::new("/Users/Jose\u{301}")), None);
+        assert_eq!(nfd.apply("open /Users/Jos\u{e9}/a and /Users/Jose\u{301}/b"), "open ~/a and ~/b");
+        let nfc = Redactor::new(Some(Path::new("/Users/Jos\u{e9}")), None);
+        assert_eq!(nfc.apply("open /Users/Jose\u{301}/a"), "open ~/a");
+    }
+
+    #[test]
     fn scrubs_quoted_values() {
         assert_eq!(scrub_quotes(r#"fts5: syntax error near "Gnade Gottes""#), r#"fts5: syntax error near "…""#);
         assert_eq!(scrub_quotes("Cannot read properties of undefined (reading 'title')"), "Cannot read properties of undefined (reading '…')");
         assert_eq!(scrub_quotes("Can't find variable: x"), "Can't find variable: x");
         assert_eq!(scrub_quotes("note „Mein Gebet“ and «texte» and `q` and ''"), "note „…“ and «…» and `…` and ''");
-        assert_eq!(scrub_quotes("unclosed \"quote stays"), "unclosed \"quote stays");
         assert_eq!(scrub_quotes("'it's mine' done"), "'…' done");
+    }
+
+    #[test]
+    fn unclosed_and_escaped_quotes_fail_closed() {
+        // An unclosed quote hides everything after it.
+        assert_eq!(scrub_quotes("unclosed \"quote is gone"), "unclosed \"…");
+        assert_eq!(scrub_quotes("reading 'my note"), "reading '…");
+        assert_eq!(scrub_quotes("note „Mein Gebet"), "note „…");
+        assert_eq!(scrub_quotes("note “prayer"), "note “…");
+        assert_eq!(scrub_quotes("texte «prière"), "texte «…");
+        assert_eq!(scrub_quotes("ends with \""), "ends with \"");
+        // Debug-escaped quotes inside a quote do not end it.
+        assert_eq!(scrub_quotes(r#"Err(Parse("near \"Gnade\" here")) at x"#), r#"Err(Parse("…")) at x"#);
+        assert_eq!(scrub_quotes(r#"a "b\\" c "d" e"#), r#"a "…" c "…" e"#);
+        assert_eq!(scrub_quotes(r#"a "x \" secret"#), r#"a "…"#);
+        assert_eq!(scrub_quotes("a 'it\\'s' b"), "a '…' b");
+    }
+
+    #[test]
+    fn long_quotes_are_scrubbed_before_the_cut() {
+        let _g = test_lock();
+        clear();
+        LOG.lock().ui_minute = now_ms();
+        LOG.lock().ui_count = 0;
+        let secret = "my secret sermon ".repeat(400);
+        assert!(record_ui(Level::Error, "onerror", &format!("TypeError: \"{secret}\" is not a function")));
+        let e = snapshot(None).pop().unwrap();
+        assert_eq!(e.message, "TypeError: \"…\" is not a function");
+        let line = panic_line("src/x.rs:1", &format!("bad value \"{secret}\" and more"));
+        assert_eq!(line, "panic at src/x.rs:1: bad value \"…\" and more");
+        let line = panic_line("src/x.rs:1", &format!("{} \"{secret}", "x".repeat(400)));
+        assert!(!line.contains("secret") && line.chars().count() < 400, "{line}");
+        clear();
     }
 
     #[test]

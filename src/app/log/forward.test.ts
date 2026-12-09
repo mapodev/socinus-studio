@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const core = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => core);
 
-const { errorText, formatError, isNoise } = await import('./forward');
+const { errorText, formatError, isNoise, MAX_TEXT } = await import('./forward');
 const { invoke, setInvokeFailureHook } = await import('../../ipc/invoke');
 
 afterEach(() => {
@@ -27,8 +27,17 @@ describe('error text', () => {
     expect(text[0]).toBe('Error: boom');
     expect(text.length).toBe(6);
     expect(text[1]).toBe('  f0@tauri://localhost/assets/index.js:1:0');
-    const long = formatError(new Error('y'), `a@${'z'.repeat(500)}`).split('\n')[1]!;
-    expect(long.length).toBeLessThan(260);
+    // Only a coarse limit for the whole text: Rust scrubs quotes first, then cuts.
+    const long = formatError(new Error('y'), `a@${'z'.repeat(20_000)}`);
+    expect(long.length).toBeLessThanOrEqual(MAX_TEXT + 1);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('keeps a long quoted value whole, so Rust can find its closing quote', () => {
+    const quoted = `"${'my private note '.repeat(60)}"`;
+    expect(formatError(new TypeError(`${quoted} is not a function`), "")).toBe(`TypeError: ${quoted} is not a function`);
+    const json = { value: 'x'.repeat(1_000) };
+    expect(errorText(json)).toBe(JSON.stringify(json));
   });
 
   it('ignores browser noise', () => {
