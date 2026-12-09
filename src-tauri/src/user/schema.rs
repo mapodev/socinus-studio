@@ -193,6 +193,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::prayer::MIGRATION,       // V8 prayer list (F6)
     super::memory::MIGRATION,       // V9 memory verses (F5)
     super::bookmarks::MIGRATION,    // V10 bookmark categories + history AUTOINCREMENT (F1)
+    super::highlights::MIGRATION,   // V11 highlight colour names (F2)
 ];
 
 /// Current schema version.

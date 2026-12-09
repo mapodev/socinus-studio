@@ -35,6 +35,7 @@ pub mod undo_custom;
 pub mod lookup;
 pub mod prayer;
 pub mod updates;
+pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
 
@@ -139,6 +140,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         user::user_plans, user::user_plan_start, user::user_plan_set_active, user::user_plan_mark, user::user_plan_remove,
         user::user_move_document, user::user_list_folders, user::user_create_folder, user::user_rename_folder,
         user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
+        // F2: highlights overview and colour names
+        highlights::highlights_list, highlights::highlights_counts, highlights::highlight_labels,
+        highlights::highlight_label_set, highlights::highlights_recolor, highlights::highlights_delete,
         study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         // Multilingual passage lookup (F11)

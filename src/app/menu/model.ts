@@ -352,6 +352,7 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       item('verse-lists', ['Verslisten', 'Verse Lists', 'Listy wersetów'], { action: 'panel-collections' }),
       item('notes', ['Notizen und Dokumente', 'Notes and Documents', 'Notatki i dokumenty'], { action: 'panel-notes', keys: 'mod+shift+o' }),
+      item('all-highlights', ['Alle Markierungen', 'All Highlights', 'Wszystkie zakreślenia'], { action: 'panel-highlights' }),
       SEP,
       item('module-manager', ['Module verwalten', 'Manage Modules', 'Zarządzaj modułami'], { action: 'panel-modules', requires: ['modules'] }),
       item('mcp-settings', ['KI-Zugang (MCP)', 'AI Access (MCP)', 'Dostęp AI (MCP)'], { action: 'ai-settings' }),

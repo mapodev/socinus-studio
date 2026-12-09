@@ -11,6 +11,7 @@ pub mod bookmarks;
 pub mod custom_plans;
 pub mod doc;
 pub mod drill;
+pub mod highlights;
 pub mod memory;
 pub mod mobile;
 pub mod model;

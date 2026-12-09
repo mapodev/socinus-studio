@@ -1716,6 +1716,15 @@
      "accel": "CmdOrCtrl+Shift+O"
     },
     {
+     "kind": "item",
+     "id": "all-highlights",
+     "label": [
+      "Alle Markierungen",
+      "All Highlights",
+      "Wszystkie zakreślenia"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {

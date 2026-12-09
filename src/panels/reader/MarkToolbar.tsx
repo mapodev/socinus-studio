@@ -19,6 +19,8 @@ import { CopyLinkButton } from '../../app/CopyLinkButton';
 import { Floating } from '../../app/floating';
 import { refLink } from '../../core/deeplink';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
+import { useColorNames } from '../highlights/labels';
+import { markTitle, underlineTitle } from '../highlights/model';
 import './markTexts';
 import './marks.css';
 
@@ -59,6 +61,7 @@ export async function copySelectedVerses(sel: VerseSelection, format: CopyFormat
 export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage, request }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
+  const names = useColorNames();
   const [popup, setPopup] = useState<'note' | 'list' | 'cite' | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const popId = useId();
@@ -107,9 +110,9 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
     <div ref={bar} className="rd-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
       <span className="rd-marktools-ref">{ref}</span>
       {MARK_COLORS.map((c) => (
-        <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void mark(c, 'fill')} />
+        <button key={c} type="button" className={`rd-swatch sw-${c}`} title={markTitle(t, c, names)} aria-label={markTitle(t, c, names)} onClick={() => void mark(c, 'fill')} />
       ))}
-      <button type="button" className={`rd-mt ul-btn ul-${lastColor}`} title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void mark(lastColor, 'underline')}>
+      <button type="button" className={`rd-mt ul-btn ul-${lastColor}`} title={underlineTitle(t, lastColor, names)} aria-label={underlineTitle(t, lastColor, names)} onClick={() => void mark(lastColor, 'underline')}>
         <Underline size={15} />
       </button>
       <span className="rd-mt-sep" />

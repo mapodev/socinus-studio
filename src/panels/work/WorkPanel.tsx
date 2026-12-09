@@ -32,6 +32,8 @@ import { CopyMenu } from '../../app/cite/CopyMenu';
 import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
+import { useColorNames } from '../highlights/labels';
+import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
@@ -44,6 +46,7 @@ type Pop =
 
 export function WorkPanel(props: PanelProps) {
   const t = useT();
+  const colorNames = useColorNames();
   const [group] = usePanelGroup(props);
   const fontSize = useSettings((s) => s.fontSize);
   const setPassage = useLinks((s) => s.setPassage);
@@ -477,9 +480,9 @@ export function WorkPanel(props: PanelProps) {
           {pop.kind === 'mark' && (
             <div className="wk-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
               {MARK_COLORS.map((c) => (
-                <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void markBlock(pop.block, c, 'fill')} />
+                <button key={c} type="button" className={`rd-swatch sw-${c}`} title={markTitle(t, c, colorNames)} aria-label={markTitle(t, c, colorNames)} onClick={() => void markBlock(pop.block, c, 'fill')} />
               ))}
-              <button type="button" className="rd-mt" title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
+              <button type="button" className="rd-mt" title={underlineTitle(t, 'blue', colorNames)} aria-label={underlineTitle(t, 'blue', colorNames)} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
                 <Underline size={15} />
               </button>
               {slug && <CopyLinkButton className="rd-mt" link={{ kind: 'work', slug, lang: workLang, block: pop.block.id }} />}

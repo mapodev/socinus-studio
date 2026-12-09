@@ -1000,6 +1000,8 @@ export interface BackupCounts {
   /** Custom plans of the backup that could not be imported (unreadable or invalid). */
   customPlansSkipped?: number;
   memory?: number;
+  /** Colour names taken from the backup (F2). */
+  highlightLabels?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */

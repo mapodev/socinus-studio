@@ -74,6 +74,9 @@ pub struct BackupData {
     /// Memory verses; absent in older backups (then `Replace` leaves them untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<Vec<super::memory::MemoryVerse>>,
+    /// Names of the highlight colours; absent in older backups (then `Replace` keeps them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight_labels: Option<Vec<super::highlights::Label>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -98,6 +101,7 @@ pub struct Counts {
     /// Prayer items.
     pub prayer: usize,
     pub memory: usize,
+    pub highlight_labels: usize,
 }
 
 impl BackupData {
@@ -118,6 +122,7 @@ impl BackupData {
             custom_plans_skipped: 0,
             prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
             memory: self.memory.as_ref().map_or(0, Vec::len),
+            highlight_labels: self.highlight_labels.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -169,6 +174,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         prayer: Some(super::prayer::export(c)?),
         memory: Some(super::memory::list(c, None)?),
+        highlight_labels: Some(super::highlights::labels(c)?),
     })
 }
 
@@ -290,6 +296,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.memory.is_some() {
             tx.execute_batch("DELETE FROM memory_verse;")?;
         }
+        if data.highlight_labels.is_some() {
+            tx.execute_batch("DELETE FROM highlight_label;")?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -399,6 +408,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             n.memory += 1;
         }
     }
+    for l in data.highlight_labels.iter().flatten() {
+        if super::highlights::merge_label(&tx, l)? {
+            n.highlight_labels += 1;
+        }
+    }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);
     for h in history {
@@ -496,6 +510,7 @@ mod tests {
         model::add_item(&c, col.id, &v, "").unwrap();
         model::add_bookmark(&c, &v, "").unwrap();
         model::add_history(&c, &v).unwrap();
+        crate::user::highlights::set_label(&c, "green", "Liebe").unwrap();
         c
     }
 
@@ -514,6 +529,8 @@ mod tests {
         let mut fresh = open_memory().unwrap();
         let n = restore(&mut fresh, &back, ImportMode::Merge).unwrap();
         assert_eq!(n.highlights, 1);
+        assert_eq!(n.highlight_labels, 1);
+        assert_eq!(crate::user::highlights::labels(&fresh).unwrap()[0].name, "Liebe");
         assert_eq!(n.collection_items, 1);
         assert_eq!(n.documents, 2);
         assert_eq!(model::all_notes(&fresh).unwrap()[0].tags, vec!["Liebe"]);

@@ -14,8 +14,13 @@ describe('anchors', () => {
     const a = passageAnchor({ book: 45, chapter: 8 });
     expect(a).toMatchObject({ canonFrom: 45_008_000, canonTo: 45_008_999 });
     expect(anchorLabel(a, 'de')).toBe('Röm 8');
+    // Deuterocanonical books (67–86) get a label instead of a RangeError.
+    expect(anchorLabel({ type: 'bible', canonFrom: 71_003_005, canonTo: 71_003_005 }, 'de')).toBe('Sir 3,5');
+    expect(anchorLabel({ type: 'bible', version: 'M_LXX', canonFrom: 71_003_005, canonTo: 71_003_009 }, 'en')).toBe('Sir 3:5-9 M_LXX');
     if (a.type !== 'bible') throw new Error('bible');
     expect(anchorPassage(a)).toEqual({ book: 45, chapter: 8, verse: undefined, verseTo: undefined });
+    // Deuterocanonical books (67–86) open too (highlights overview, Sirach).
+    expect(anchorPassage({ type: 'bible', canonFrom: 71_003_005, canonTo: 71_003_009 })).toEqual({ book: 71, chapter: 3, verse: 5, verseTo: 9 });
   });
 
   it('labels anchors per language', () => {

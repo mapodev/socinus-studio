@@ -67,7 +67,7 @@ fn check_mark(color: &str, style: &str) -> Result<()> {
     Ok(())
 }
 
-fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
+pub(super) fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
     Ok(Highlight {
         id: r.get(0)?,
         color: r.get(1)?,
@@ -78,7 +78,7 @@ fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
     })
 }
 
-const HIGHLIGHT_SELECT: &str = "SELECT id, color, style, created_at, updated_at, ";
+pub(super) const HIGHLIGHT_SELECT: &str = "SELECT id, color, style, created_at, updated_at, ";
 
 pub fn add_highlight(c: &Connection, anchor: &Anchor, color: &str, style: &str) -> Result<Highlight> {
     anchor.validate()?;
