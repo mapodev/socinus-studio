@@ -2,7 +2,7 @@
  * Memory verses (src-tauri/src/commands/memory.rs, V030-PLAN F5). Part of the IPC layer; panels
  * call `memoryApi`. Every mutation is undoable (area `memory`); grades of a session coalesce.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Anchor } from './api';
 
 /** A memory verse with its SM-2 state (`user::memory::MemoryVerse`). */

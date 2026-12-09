@@ -4,6 +4,18 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+Planned for 0.3.1.
+
+### Added
+
+- **Log window** (Help › Show Log…): see what went wrong — errors and warnings of the program and its windows, filter by level, search, follow, copy all or a selection as a block ready for a GitHub issue (version, system, language, install kind, editions, log lines). The log never contains your notes, sermons, books or search queries; copied lines show your home folder as `~` and your user name as `<user>`. The log is now written in every build (log folder, at most 2 × 1 MB).
+- **Report a Problem on GitHub…** (Help menu, About, Log window) copies those details and opens the issue form with version and system filled in. A small hint offers it once, after the first error.
+
+### Changed
+
+- A panel that fails now shows a short notice with "Show Log" and "Try Again" instead of taking the window down.
+- New GitHub issue forms for bug reports and feature requests.
+
 ## [0.3.0] – 2026-12-09
 
 Second public preview. The big themes are one undo for everything you change, your own books and a book builder, a complete backup you can carry to a new computer, and automatic updates. Installations of 0.2.0 and older have no updater: install 0.3.0 by hand once; from then on the app updates itself.

@@ -3,7 +3,7 @@
  * IPC layer; only `src/app/shots/` uses it. Outside the mode `shotsScript` gives null and the
  * other commands refuse.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 export interface ShotCapture {
   path: string;

@@ -4,7 +4,7 @@
  * source file, delete it. Each change is one undo entry. Reading uses `modulesApi` (TOC, section,
  * search).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { ModuleInfo } from './modules';
 
 /** Book types of the bibliographic form (keys; the UI translates them). */

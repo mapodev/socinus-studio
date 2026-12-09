@@ -2,7 +2,7 @@
  * Typed calls for `socinusstudio://` links and study packs (`src-tauri/src/deeplink.rs`,
  * `commands/pack.rs`). Part of the IPC layer; `api.ts` re-exports it.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Anchor } from './api';
 
 /** Event to one window: links or packs wait in the inbox (`linksApi.take`). */

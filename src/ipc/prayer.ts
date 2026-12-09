@@ -2,7 +2,7 @@
  * Typed calls of the prayer list commands (src-tauri/src/commands/prayer.rs, V030 F6). Private
  * user data: never exposed through MCP. Every mutation is one undoable action (area `prayer`).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Anchor } from './api';
 
 export type PrayerStatus = 'open' | 'answered' | 'archived';

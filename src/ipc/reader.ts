@@ -2,7 +2,7 @@
  * Typisierte Aufrufe der Leser-Befehle (src-tauri/src/commands/reader.rs). Teil der IPC-Schicht;
  * `api.ts` reicht `readerApi` weiter, Panels rufen nie `invoke` direkt auf.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { UiLang } from '../app/i18n';
 import type { LText, Testament } from './api';
 

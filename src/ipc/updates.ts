@@ -2,7 +2,7 @@
  * Program updates from the GitHub releases (src-tauri/src/commands/updates.rs, V030-PLAN §14).
  * The web view never contacts the network itself; Rust checks, downloads and verifies.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import { listenAll } from './windows';
 
 /** `install`: download, verify, install, restart. `notice`: only point to the download page (.deb, debug builds). */

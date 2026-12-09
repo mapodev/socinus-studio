@@ -1,0 +1,27 @@
+/* One-time report hint and the panel error notice (V031 P1/P2). Colours only through the theme variables. */
+.report-hint {
+  position: fixed; right: 18px; bottom: 18px; z-index: 900; /* below dialogs and their backdrops */
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'band text close' 'band actions actions';
+  column-gap: 12px; row-gap: 8px; width: min(380px, calc(100vw - 36px));
+  padding: 12px 8px 12px 0; border-radius: 10px; background: var(--c-sheet); color: var(--c-text);
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--c-shadow) 24%, transparent), 0 0 0 1px var(--c-separator);
+  animation: report-hint-in 220ms ease-out;
+}
+@keyframes report-hint-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .report-hint { animation: none; } }
+.report-hint-band { grid-area: band; width: 4px; margin-left: 12px; border-radius: 1px; background: var(--c-reference); }
+.report-hint-text { grid-area: text; margin: 0; font-size: 13px; line-height: 1.45; }
+.report-hint-close { grid-area: close; align-self: start; margin-top: -4px; }
+.report-hint-actions { grid-area: actions; display: flex; gap: 8px; }
+.report-hint-actions button, .panel-crashed-actions button {
+  padding: 4px 12px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-background);
+  color: var(--c-text); font: 500 12px/1.4 var(--font-small); cursor: pointer;
+}
+.report-hint-actions button:hover, .panel-crashed-actions button:hover { background: var(--c-surface); }
+.report-hint-actions button.primary, .panel-crashed-actions button.primary { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); }
+.report-hint-actions button.primary:hover, .panel-crashed-actions button.primary:hover { background: color-mix(in srgb, var(--c-accent) 88%, var(--c-text)); }
+
+.panel-crashed { align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; color: var(--c-text); }
+.panel-crashed-title { margin: 0; font: 600 15px/1.4 var(--font-text); }
+.panel-crashed-hint { margin: 0 0 8px; font: 13px/1.4 var(--font-small); color: var(--c-text-secondary); }
+.panel-crashed-actions { display: flex; gap: 8px; }

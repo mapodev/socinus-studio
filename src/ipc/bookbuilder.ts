@@ -4,7 +4,7 @@
  * texts and applies the export guard while typesetting. Every mutation is one undoable action
  * (area `books`).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import { booksApi } from './books';
 import type { Anchor, PdfPreview, PdfSaved } from './api';
 

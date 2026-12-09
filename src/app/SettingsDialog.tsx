@@ -19,6 +19,7 @@ import { CiteSettings } from './cite/CiteSettings';
 import { SpeechSettings } from './speech/SpeechSettings';
 import { ReadingAppearance } from './appearance/ReadingAppearance';
 import { UpdateSettings } from './updates/UpdateSettings';
+import { reportProblem, showLog } from './log/report';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
 import { sortEditions } from '../ipc/api';
@@ -427,6 +428,20 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
       </dl>
       <UpdateSettings />
+      <div className="set-group-title">{t('log.about.title')}</div>
+      <div className="set-row">
+        <div className="set-row-text">
+          <div className="set-hint">{t('log.about.hint')}</div>
+        </div>
+        <div className="set-control set-actions">
+          <button type="button" className="set-button" onClick={showLog}>
+            {t('log.hint.show')}
+          </button>
+          <button type="button" className="set-button" disabled={!inTauri()} onClick={() => void reportProblem()}>
+            {t('log.report')}
+          </button>
+        </div>
+      </div>
       {versions.length > 0 && (
         <>
           <div className="set-group-title">{t('settings.about.editions')}</div>

@@ -2,7 +2,7 @@
  * Typed call of the visual-filter source words (`src-tauri/src/commands/visual_filters.rs`). Part of
  * the IPC layer; only `src/panels/reader/visualFilters/` uses it.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Testament } from './api';
 
 export interface VfSourceWord {

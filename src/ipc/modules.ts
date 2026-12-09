@@ -3,7 +3,7 @@
  * manager, and the read queries of commentaries, dictionaries, cross references, devotionals and
  * personal books. Imported Bibles need no own calls: their `U_…` codes work in every Bible call.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Testament, VersionInfo } from './api';
 
 export type ModuleKind = 'bible' | 'commentary' | 'dictionary' | 'crossrefs' | 'devotions' | 'book';

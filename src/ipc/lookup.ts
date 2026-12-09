@@ -3,7 +3,7 @@
  * installed editions and imported Bibles for the one box, and verses of one edition at canon
  * positions (search hits and typed references shown in another edition).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { MappedVerse } from './reader';
 import { setNativeBookNames, type NativeBookName } from '../core/bibleref/nativeNames';
 

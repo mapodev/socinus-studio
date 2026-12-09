@@ -24,8 +24,6 @@ interface UiState {
   notice: Notice | null;
   /** Backup dialog of the File menu. */
   backup: 'export' | 'import' | null;
-  /** "Report a problem" dialog. */
-  report: boolean;
   openPalette: (query?: string) => void;
   togglePalette: () => void;
   closePalette: () => void;
@@ -35,7 +33,6 @@ interface UiState {
   closePrompt: () => void;
   showNotice: (n: Notice | null) => void;
   openBackup: (mode: 'export' | 'import' | null) => void;
-  openReport: (open: boolean) => void;
 }
 
 export const useUi = create<UiState>()((set) => ({
@@ -44,7 +41,6 @@ export const useUi = create<UiState>()((set) => ({
   prompt: null,
   notice: null,
   backup: null,
-  report: false,
   openPalette: (query = '') => set({ palette: { open: true, query } }),
   togglePalette: () => set((s) => ({ palette: { open: !s.palette.open, query: '' } })),
   closePalette: () => set({ palette: { open: false, query: '' } }),
@@ -54,5 +50,4 @@ export const useUi = create<UiState>()((set) => ({
   closePrompt: () => set({ prompt: null }),
   showNotice: (notice) => set({ notice }),
   openBackup: (backup) => set({ backup }),
-  openReport: (report) => set({ report }),
 }));

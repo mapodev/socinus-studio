@@ -2,7 +2,7 @@
  * Translation variants around the word-study rendering donut (commands/wordstudy/variants.rs):
  * reverse view of a rendering, its verses, root and related words, Septuagint correspondence.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { LText, Testament } from './api';
 import type { UiLang } from '../app/i18n';
 

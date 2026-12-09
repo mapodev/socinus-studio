@@ -2,7 +2,7 @@
  * Typed calls for citations and errata (`commands/cite.rs`) and the multi-flavour clipboard
  * (`commands/clipboard.rs`). Part of the IPC layer; `api.ts` re-exports `citeApi`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { ClipboardData } from '../core/cite/formats';
 
 export interface CiteWorkMeta {

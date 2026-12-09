@@ -2,7 +2,7 @@
  * Undo/redo timeline (src-tauri/src/commands/undo.rs, V030-PLAN §4). Part of the IPC layer; the
  * app talks to it through `src/app/undo`. `session` is this window's session id.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 /** Wire form of a scope (Rust `user::undo::Scope`). */
 export type UndoScopeWire = 'data' | 'settings' | 'app' | `session:${string}`;

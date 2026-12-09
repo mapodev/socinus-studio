@@ -2,7 +2,7 @@
  * Typed calls of the saved search commands (src-tauri/src/commands/searches.rs, V030 F10). Every
  * mutation is one undoable action (area `searches`).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { SearchScope, Testament } from './api';
 
 /** Search tabs this version saves and runs. */

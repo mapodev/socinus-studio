@@ -3,7 +3,7 @@
  * the entity pages and the visual set (`commands/entity.rs`). Part of the IPC layer; `api.ts`
  * re-exports `entityApi`, panels never call `invoke` directly.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { UiLang } from '../app/i18n';
 import type { LText, Testament, TocEntry, WorkInfo } from './api';
 import type { StrongBrief, WordInfo } from './reader';

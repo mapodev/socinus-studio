@@ -3,7 +3,7 @@
  * outline tree, one search over all imported modules, concordance of imported Bibles and the
  * reverse reference index ("Cited in your imported books").
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { EntryHit, ModuleRef } from './modules';
 
 export interface IndexProgress {
