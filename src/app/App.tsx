@@ -25,7 +25,7 @@ import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { openPanel, setDockApi } from './workspaceApi';
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
-import { actionForKey, formatKeys, runAction } from './actions';
+import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
@@ -34,6 +34,8 @@ import { SessionChip } from './sessions/SessionChip';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
 import { startDeepLinks } from './deeplinks';
+import { UndoButtons } from './undo/UndoButtons';
+import { isRedoAlias, startUndo, undoRoute } from './undo/keys';
 import { UpdateDialog } from './updates/UpdateDialog';
 import './texts';
 import './readerOptions.css';
@@ -120,16 +122,23 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       // Shortcuts need a modifier (or are function keys); keys a panel already used are left alone.
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey || e.altKey || /^F\d+$/.test(e.key))) return;
-      const id = actionForKey(e);
+      const id = actionForKey(e) ?? (isRedoAlias(e, IS_MAC) ? 'edit-redo' : null);
       if (!id) return;
       const target = e.target as HTMLElement | null;
-      const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      // Undo/redo stay with a field only if it has its own typing undo; on a checkbox, slider or
+      // select they are app undo (Windows/Linux: no native menu item takes the key).
+      const typing =
+        id === 'edit-undo' || id === 'edit-redo'
+          ? undoRoute(target) !== 'app'
+          : !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       if (typing && !GLOBAL_IN_INPUTS.has(id)) return;
       e.preventDefault();
       runAction(id);
     };
     window.addEventListener('keydown', onKey);
     const disconnect = connectNativeMenu();
+    // Undo state of this window, ⌘Z routing between text fields and the app timeline.
+    const stopUndo = startUndo();
     const stopHistory = startHistoryRecorder();
     // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
     const stopQuick = startQuickBridge();
@@ -143,6 +152,7 @@ export function App() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', flushLayout);
       disconnect();
+      stopUndo();
       stopHistory();
       stopQuick();
       stopWindows();
@@ -180,6 +190,7 @@ export function App() {
           <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
+          <UndoButtons />
           <ThemeSwitch />
           <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
             <Settings2 size={16} />

@@ -12,11 +12,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Flag, Library, PanelLeft, Underline } from 'lucide-react';
 import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { undoEntry } from '../../app/undo';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
-import { removedMark, topMark, workMarks, type VerseMark } from '../reader/marks';
+import { topMark, workMarks, type VerseMark } from '../reader/marks';
 import '../reader/markTexts';
 import '../reader/marks.css';
 import { pinRefCard } from '../../app/RefHoverCard';
@@ -305,13 +306,13 @@ export function WorkPanel(props: PanelProps) {
       if (!h) return;
       userApi
         .deleteHighlight(h.id)
-        .then(() => {
-          const r = removedMark(h);
+        .then((entry) => {
           setToast({
             text: t('mark.removed'),
             undo: () => {
               setToast(null);
-              userApi.addHighlight(r.anchor, r.color, r.style).catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+              // Undoes exactly this deletion (same highlight, same id) or says newer changes came first.
+              void undoEntry(entry);
             },
           });
         })

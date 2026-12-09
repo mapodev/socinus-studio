@@ -198,7 +198,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | B04 | **Single-click word study** | Click a word → study in the linked panel; no context menu, no ring icon | S |
 | B05 | **Session restores itself** | Close the app, reopen — same panels, same passages; named layouts optional | S |
 | B06 | **Keyboard-first** | j/k verse, [ ] chapter, g = go to, every action in the palette, cheat sheet ⌘/ | S |
-| B07 | **Direct manipulation + Undo** | Remove a highlight by clicking it; every delete undoable; no "find it in the Notes tool" | S |
+| B07 | **Direct manipulation + Undo** | Remove a highlight by clicking it; every delete undoable; no "find it in the Notes tool". **Shipped 0.3.0 (U1):** every user-data change undoable/redoable from Edit menu, toolbar and ⌘Z/⇧⌘Z, persistent across restarts, same rows restored (`docs/adr/0003-undo-redo.md`) | S |
 | B08 | **Nothing locked, nothing to buy** | Every result opens; no upsell, no prices in search | — (principle) |
 
 ### 2.2 Unique to our content

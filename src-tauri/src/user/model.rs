@@ -167,12 +167,20 @@ pub fn normalize_tags(names: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn set_tags(c: &Connection, owner: &str, owner_id: i64, names: &[String]) -> Result<Vec<String>> {
     let names = normalize_tags(names)?;
-    c.execute("DELETE FROM tag_link WHERE owner = ?1 AND owner_id = ?2", params![owner, owner_id])?;
+    // Only the links that differ are written: an unchanged tag list writes no row (the undo
+    // journal then holds just the document change of an autosave).
+    let mut keep: Vec<i64> = Vec::with_capacity(names.len());
     for n in &names {
         c.execute("INSERT OR IGNORE INTO tag (name, created_at) VALUES (?1, ?2)", params![n, now_ms()])?;
         let tag_id: i64 = c.query_row("SELECT id FROM tag WHERE name = ?1", [n], |r| r.get(0))?;
         c.execute("INSERT OR IGNORE INTO tag_link (tag_id, owner, owner_id) VALUES (?1, ?2, ?3)", params![tag_id, owner, owner_id])?;
+        keep.push(tag_id);
     }
+    let keep = serde_json::to_string(&keep).map_err(|e| UserError::Invalid(e.to_string()))?;
+    c.execute(
+        "DELETE FROM tag_link WHERE owner = ?1 AND owner_id = ?2 AND tag_id NOT IN (SELECT value FROM json_each(?3))",
+        params![owner, owner_id, keep],
+    )?;
     remove_orphan_tags(c)?;
     Ok(names)
 }

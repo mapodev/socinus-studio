@@ -202,7 +202,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
-  const { title, doc, folderId, status, error, setTitle, setDoc, flush } = useTypedDocument(id, parseSermon);
+  const { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseSermon);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [refInput, setRefInput] = useState<{ id: string; text: string } | null>(null);
@@ -272,7 +272,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
   const status_ = (m: string | null, e?: boolean) => setMessage(m ? { text: m, error: !!e } : null);
 
   return (
-    <div className="study-editor">
+    <div className="study-editor" onBlur={onBlur}>
       <div className="study-meta">
         <input className="study-title" value={title} aria-label={t('sermon.title')} placeholder={t('sermon.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">

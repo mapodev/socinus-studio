@@ -14,6 +14,8 @@ import { dynamicEntries, useMenuData } from './dynamic';
 import { useMenuContext, type MenuEnv } from './state';
 import { useWindows } from '../windows/workspace';
 import { useSession } from '../sessions/sessions';
+import { undoMenuLabels } from '../undo';
+import { useUndoStore } from '../undo/store';
 
 /** `check` keys that are on right now. */
 export function checkedKeys(): Set<string> {
@@ -29,21 +31,23 @@ export function checkedKeys(): Set<string> {
 
 export function menuEnv(): { plat: Plat; lang: UiLang; env: MenuEnv } {
   const lang = useSettings.getState().uiLang;
+  const ctx = useMenuContext.getState();
   return {
     plat: PLATFORM === 'macos' ? 'mac' : 'other',
     lang,
     env: {
-      ctx: useMenuContext.getState(),
+      ctx,
       checked: checkedKeys(),
       hasWord: useLinks.getState().word.A != null,
       isPanel: (id) => panelDef(id) != null,
       hasAction: (id) => actionDef(id) != null,
       dynamic: (source) => dynamicEntries(source, lang),
+      labels: undoMenuLabels(useUndoStore.getState().state, lang, ctx.editing),
     },
   };
 }
 
-const STORES = [useSettings, useMenuContext, useRail, useLinks, useMenuData, useWindows, useSession] as const;
+const STORES = [useSettings, useMenuContext, useRail, useLinks, useMenuData, useWindows, useSession, useUndoStore] as const;
 let version = 0;
 
 /** Subscribes to every store the menus read; the callback runs on any change. */

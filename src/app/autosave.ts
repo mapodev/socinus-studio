@@ -78,6 +78,18 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
   return { touch, flush, cancel, pending: () => firstChange != null };
 }
 
+/** Autosaves of the mounted editors (registered by `flushOnHide`). */
+const live = new Set<Pick<Autosave, 'flush' | 'pending'>>();
+
+/**
+ * Writes every pending edit now. App undo runs it first, so the last burst of typing becomes its
+ * own entry ("Edit “Romans notes”") and is undone before anything older.
+ */
+export async function flushAllAutosaves(): Promise<void> {
+  // `flush` also waits for a save that is already running.
+  await Promise.all([...live].map((a) => a.flush().catch(() => undefined)));
+}
+
 const inFlight = new Set<Promise<unknown>>();
 
 /** Registers a running save so `settleSaves` can wait for it (before an update ends the app). */
@@ -98,10 +110,12 @@ export async function settleSaves(): Promise<void> {
 
 /**
  * Writes pending edits when the window is hidden (app switch, minimise, quit on macOS) or the page
- * is unloaded. Returns the function that removes the listeners.
+ * is unloaded. Registers the autosave for `flushAllAutosaves`. Returns the function that removes
+ * the listeners.
  */
 export function flushOnHide(autosave: Pick<Autosave, 'flush' | 'pending'>): () => void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined;
+  live.add(autosave);
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => void live.delete(autosave);
   const onHide = () => {
     if (autosave.pending()) void trackSave(autosave.flush()).catch(() => undefined);
   };
@@ -112,6 +126,7 @@ export function flushOnHide(autosave: Pick<Autosave, 'flush' | 'pending'>): () =
   window.addEventListener('pagehide', onHide);
   window.addEventListener('beforeunload', onHide);
   return () => {
+    live.delete(autosave);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onHide);
     window.removeEventListener('beforeunload', onHide);

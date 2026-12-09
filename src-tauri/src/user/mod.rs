@@ -200,6 +200,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
     safety::configure(&conn)?;
     migrate(&mut conn)?;
+    undo::install(&conn)?;
     Ok(conn)
 }
 
@@ -207,6 +208,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 pub fn open_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     migrate(&mut conn)?;
+    undo::install(&conn)?;
     Ok(conn)
 }
 

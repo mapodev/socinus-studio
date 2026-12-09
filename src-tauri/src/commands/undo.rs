@@ -8,11 +8,13 @@ use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::user::CHANGED_EVENT;
-use crate::user::undo::{self, Act, EntryState, Step, UiEntry, UndoEntry, UndoState};
+use crate::user::undo::{self, Act, EntryState, Jump, Recorded, Step, UiEntry, UndoEntry, UndoState};
 use crate::user::{Result, UserStore};
 
 /// Event name after every change of the timeline (no payload); menus and toolbars refresh.
 pub const UNDO_CHANGED_EVENT: &str = "undo-changed";
+/// An action was too large to undo (kept as an info entry); the UI names the safety snapshot.
+pub const UNDO_TOO_LARGE_EVENT: &str = "undo-too-large";
 
 fn data_changed(app: &AppHandle, area: &str) {
     if let Err(e) = app.emit(CHANGED_EVENT, serde_json::json!({ "area": area })) {
@@ -26,6 +28,21 @@ fn undo_changed(app: &AppHandle) {
     }
 }
 
+fn recorded(app: &AppHandle, area: &str, rec: Option<Recorded>) {
+    data_changed(app, area);
+    undo_changed(app);
+    if rec.is_some_and(|r| r.too_large) {
+        too_large(app);
+    }
+}
+
+/// Tells the windows that an action could not be made undoable (too large).
+pub fn too_large(app: &AppHandle) {
+    if let Err(e) = app.emit(UNDO_TOO_LARGE_EVENT, ()) {
+        log::warn!("undo-too-large not sent: {e}");
+    }
+}
+
 /// Runs `f` as one undoable action (`undo::action`) and announces the change of `area`.
 pub fn undoable<T>(
     app: &AppHandle,
@@ -34,10 +51,17 @@ pub fn undoable<T>(
     act: Act,
     f: impl FnOnce(&Transaction<'_>) -> Result<T>,
 ) -> Result<T> {
-    let v = store.with(|c| undo::action(c, act, f))?;
-    data_changed(app, area);
-    undo_changed(app);
+    let (v, rec) = store.with(|c| undo::action(c, act, f).map(|v| (v, undo::take_recorded())))?;
+    recorded(app, area, rec);
     Ok(v)
+}
+
+/// As [`undoable`] for a command without a result: returns the id of the undo entry, so a toast
+/// can undo exactly this action (`undo_entry`); `None` if nothing changed.
+pub fn undoable_entry(app: &AppHandle, store: &UserStore, area: &'static str, act: Act, f: impl FnOnce(&Transaction<'_>) -> Result<()>) -> Result<Option<i64>> {
+    let rec = store.with(|c| undo::action(c, act, f).map(|()| undo::take_recorded()))?;
+    recorded(app, area, rec);
+    Ok(rec.filter(|r| !r.too_large).map(|r| r.id))
 }
 
 /// As [`undoable`], for model functions that open their own transaction (`undo::action_mut`).
@@ -48,9 +72,8 @@ pub fn undoable_mut<T>(
     act: Act,
     f: impl FnOnce(&mut Connection) -> Result<T>,
 ) -> Result<T> {
-    let v = store.with(|c| undo::action_mut(c, act, f))?;
-    data_changed(app, area);
-    undo_changed(app);
+    let (v, rec) = store.with(|c| undo::action_mut(c, act, f).map(|v| (v, undo::take_recorded())))?;
+    recorded(app, area, rec);
     Ok(v)
 }
 
@@ -89,11 +112,24 @@ pub fn undo_list(store: State<'_, UserStore>, session: Option<String>, before: O
     store.with(|c| undo::list(c, session.as_deref(), before, limit.min(undo::MAX_LIST)))
 }
 
+/// History jump; `failed` names the entry the jump stopped at (the UI offers to skip it).
 #[tauri::command]
-pub fn undo_jump(app: AppHandle, store: State<'_, UserStore>, session: Option<String>, target_id: i64) -> Result<Vec<Step>> {
-    let steps = store.with(|c| undo::jump(c, session.as_deref(), target_id))?;
-    stepped(&app, &steps);
-    Ok(steps)
+pub fn undo_jump(app: AppHandle, store: State<'_, UserStore>, session: Option<String>, target_id: i64) -> Result<Jump> {
+    let jump = store.with(|c| undo::jump(c, session.as_deref(), target_id))?;
+    stepped(&app, &jump.steps);
+    if jump.failed.is_some() && jump.steps.is_empty() {
+        undo_changed(&app);
+    }
+    Ok(jump)
+}
+
+/// Undoes entry `id` only if it is still what ⌘Z would undo in this window (toast "Undo");
+/// `null` if other changes came first.
+#[tauri::command]
+pub fn undo_entry(app: AppHandle, store: State<'_, UserStore>, session: Option<String>, id: i64) -> Result<Option<Step>> {
+    let step = store.with(|c| undo::undo_entry(c, session.as_deref(), id))?;
+    stepped(&app, step.as_slice());
+    Ok(step)
 }
 
 #[tauri::command]
@@ -116,6 +152,20 @@ pub fn undo_record_info(app: AppHandle, store: State<'_, UserStore>, label_key: 
     let id = store.with(|c| undo::record_info(c, act))?;
     undo_changed(&app);
     Ok(id)
+}
+
+/// "Skip this entry" after a conflict: it stays in History but is no longer undoable.
+#[tauri::command]
+pub fn undo_skip(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
+    store.with(|c| undo::skip(c, id))?;
+    undo_changed(&app);
+    Ok(())
+}
+
+/// An editor lost focus: its next edit starts a new entry (no coalescing across focus changes).
+#[tauri::command]
+pub fn undo_seal(store: State<'_, UserStore>) -> Result<()> {
+    store.with(|c| undo::seal(c))
 }
 
 #[tauri::command]

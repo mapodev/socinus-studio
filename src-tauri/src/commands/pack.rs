@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State, Webview};
+use tauri::{AppHandle, State, Webview};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::slides::{decks_dir, list_decks_in, sanitize_deck, save_deck_in, valid_deck_id, DeckMeta};
@@ -241,7 +241,9 @@ pub async fn pack_import(app: AppHandle, webview: Webview, store: State<'_, User
     let p = PENDING.lock().clone().ok_or_else(|| UserError::Invalid("no study pack opened".into()))?;
     let dir = decks_dir(&app)?;
     // Compare again: the data may have changed since the preview.
-    let (applied, decks) = store.with(|c| {
+    // One undoable action (deck files written below are not part of it).
+    let act = crate::user::undo::Act::new("undo.pack.import").arg("title", p.title.as_str());
+    let (applied, decks) = crate::commands::undo::undoable_mut(&app, &store, "all", act, |c| {
         let plan = pack::plan(c, &p, &local_decks(&dir, &p))?;
         pack::apply(c, &p, &plan, &choices)
     })?;
@@ -249,7 +251,6 @@ pub async fn pack_import(app: AppHandle, webview: Webview, store: State<'_, User
         save_deck_in(&dir, &d.id, d.deck)?;
     }
     *PENDING.lock() = None;
-    let _ = app.emit(crate::commands::user::CHANGED_EVENT, serde_json::json!({ "area": "all" }));
     Ok(applied)
 }
 

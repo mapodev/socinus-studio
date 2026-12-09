@@ -26,7 +26,7 @@ export type Role =
   | 'minimize' | 'zoom' | 'fullscreen' | 'bringAllToFront';
 
 /** Context keys for `enabled` (see `state.ts`). */
-export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels' | 'windows';
+export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels' | 'windows' | 'undo' | 'redo';
 /** State keys for `check`. */
 export type CheckKey = string;
 
@@ -178,8 +178,11 @@ export const MENUS: readonly TopMenu[] = [
     id: 'edit',
     label: ['&Bearbeiten', '&Edit', '&Edycja'],
     items: [
-      role('undo', 'undo', ['Widerrufen', 'Undo', 'Cofnij'], 'edit-undo', { keys: 'mod+z', native: true }),
-      role('redo', 'redo', ['Wiederholen', 'Redo', 'Ponów'], 'edit-redo', { keys: { mac: 'mod+shift+z', other: 'mod+y' }, native: true }),
+      // App undo (`src/app/undo`): labels name the action ("Undo Delete Highlight", `state.ts`);
+      // in a focused text field they undo typing (`undo/keys.ts`).
+      item('undo', ['Rückgängig', 'Undo', 'Cofnij'], { action: 'edit-undo', keys: 'mod+z', enabled: 'undo' }),
+      item('redo', ['Wiederholen', 'Redo', 'Ponów'], { action: 'edit-redo', keys: { mac: 'mod+shift+z', other: 'mod+y' }, enabled: 'redo' }),
+      item('undo-history', ['Verlauf …', 'History…', 'Historia…'], { action: 'panel-history', keys: 'mod+alt+z', requires: ['history'] }),
       SEP,
       role('cut', 'cut', ['Ausschneiden', 'Cut', 'Wytnij'], 'edit-cut', { keys: 'mod+x', native: true }),
       role('copy', 'copy', ['Kopieren', 'Copy', 'Kopiuj'], 'edit-copy', { keys: 'mod+c', native: true }),

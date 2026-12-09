@@ -38,6 +38,12 @@ export interface UndoStep {
   ui: { type: string; payload: unknown } | null;
 }
 
+/** A History jump: the steps performed and the entry it stopped at (`skip` offers to pass it). */
+export interface UndoJump {
+  steps: UndoStep[];
+  failed: { id: number; conflict: boolean } | null;
+}
+
 /** A UI entry as recorded (`recordUi`); the scope is never `data`. */
 export interface UndoUiEntry {
   type: string;
@@ -51,6 +57,8 @@ export interface UndoUiEntry {
 
 /** Event after every change of the timeline (all windows). */
 export const UNDO_CHANGED = 'undo-changed';
+/** Event after an action was too large to undo (kept in History as "cannot be undone"). */
+export const UNDO_TOO_LARGE = 'undo-too-large';
 
 export const undoApi = {
   state: (session: string | null) => invoke<UndoState>('undo_state', { session }),
@@ -58,15 +66,27 @@ export const undoApi = {
   redo: (session: string | null) => invoke<UndoStep | null>('redo_step', { session }),
   /** Newest first, older than `before`; at most 200. */
   list: (session: string | null, before: number | null, limit: number) => invoke<UndoEntry[]>('undo_list', { session, before, limit }),
-  jump: (session: string | null, targetId: number) => invoke<UndoStep[]>('undo_jump', { session, targetId }),
+  jump: (session: string | null, targetId: number) => invoke<UndoJump>('undo_jump', { session, targetId }),
+  /** Undoes entry `id` only if it is what ⌘Z would undo now; `null` if newer changes came first. */
+  undoEntry: (session: string | null, id: number) => invoke<UndoStep | null>('undo_entry', { session, id }),
   recordUi: (entry: UndoUiEntry) => invoke<number>('undo_record_ui', { entry }),
   mark: (id: number, state: UndoEntryState) => invoke<void>('undo_mark', { id, state }),
   recordInfo: (labelKey: string, args: UndoArgs | null) => invoke<number>('undo_record_info', { labelKey, args }),
   clear: () => invoke<void>('undo_clear'),
+  /** "Skip this entry" after a conflict: it stays in History but can no longer be undone. */
+  skip: (id: number) => invoke<void>('undo_skip', { id }),
+  /** An editor lost focus: its next edit starts a new entry. */
+  seal: () => invoke<void>('undo_seal'),
 };
 
 /** Subscribes to `undo-changed`; resolves to the unsubscribe function. */
 export async function listenUndoChanged(cb: () => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
-  return listen('undo-changed', () => cb());
+  return listen(UNDO_CHANGED, () => cb());
+}
+
+/** Subscribes to `undo-too-large`; resolves to the unsubscribe function. */
+export async function listenUndoTooLarge(cb: () => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen(UNDO_TOO_LARGE, () => cb());
 }

@@ -218,7 +218,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
         // Undo/redo timeline (V030-PLAN §4)
         undo::undo_state, undo::undo_step, undo::redo_step, undo::undo_list, undo::undo_jump,
-        undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear,
+        undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear, undo::undo_skip, undo::undo_seal, undo::undo_entry,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)

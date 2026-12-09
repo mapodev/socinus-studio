@@ -22,6 +22,7 @@ import { slideLabels, startPresentation } from '../../panels/slides/presentation
 import { useSlides } from '../../panels/slides/store';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
+import { routeUndo } from '../undo/keys';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
 import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
@@ -55,7 +56,7 @@ function menuAction(id: string, run: () => void | Promise<void>, opts: { item?: 
 
 // --- Editing in the in-app menu bar (macOS uses the native roles) -----------------------------
 
-function exec(command: 'undo' | 'redo' | 'cut' | 'copy' | 'selectAll'): void {
+function exec(command: 'cut' | 'copy' | 'selectAll'): void {
   // execCommand is deprecated but the only way to drive the web view's own editing commands.
   document.execCommand(command);
 }
@@ -200,8 +201,9 @@ export function installMenuActions(): void {
   menuAction('export-handout', () => exportSlides(true), { hidden: true });
 
   // Edit
-  menuAction('edit-undo', () => exec('undo'), { item: 'undo', hidden: true });
-  menuAction('edit-redo', () => exec('redo'), { item: 'redo', hidden: true });
+  // Undo/Redo: a focused field or editor undoes its typing, otherwise the app timeline (`undo/keys.ts`).
+  menuAction('edit-undo', () => routeUndo('undo'), { item: 'undo', hidden: true });
+  menuAction('edit-redo', () => routeUndo('redo'), { item: 'redo', hidden: true });
   menuAction('edit-cut', () => exec('cut'), { item: 'cut', hidden: true });
   menuAction('edit-copy', () => exec('copy'), { item: 'copy', hidden: true });
   menuAction('edit-paste', paste, { item: 'paste', hidden: true });

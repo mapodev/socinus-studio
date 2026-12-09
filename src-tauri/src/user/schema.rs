@@ -178,8 +178,8 @@ const V5: &[&str] = &["CREATE TABLE drill_card (
        last_grade    INTEGER NOT NULL CHECK (last_grade BETWEEN 0 AND 3),
        updated_at    INTEGER NOT NULL)"];
 
-/// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4, V5];
+/// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`. V6: undo journal (`user::undo`).
+pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4, V5, super::undo::MIGRATION];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

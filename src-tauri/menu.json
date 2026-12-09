@@ -410,26 +410,35 @@
    ],
    "items": [
     {
-     "kind": "role",
+     "kind": "item",
      "id": "undo",
      "label": [
-      "Widerrufen",
+      "Rückgängig",
       "Undo",
       "Cofnij"
      ],
-     "role": "undo",
      "accel": "CmdOrCtrl+Z"
     },
     {
-     "kind": "role",
+     "kind": "item",
      "id": "redo",
      "label": [
       "Wiederholen",
       "Redo",
       "Ponów"
      ],
-     "role": "redo",
      "accel": "CmdOrCtrl+Shift+Z"
+    },
+    {
+     "kind": "item",
+     "id": "undo-history",
+     "label": [
+      "Verlauf …",
+      "History…",
+      "Historia…"
+     ],
+     "accel": "CmdOrCtrl+Alt+Z",
+     "requires": true
     },
     {
      "kind": "sep"

@@ -177,6 +177,10 @@ pub fn open_checked(db: &Path, app_version: &str) -> Result<(Connection, Option<
         }
         Err(e) => return Err(e),
     };
+    if recovery.is_some() {
+        // Restored from a snapshot: its journal may not match the rows any more (rowids reused).
+        super::undo::clear(&conn)?;
+    }
     Ok((conn, recovery))
 }
 
@@ -196,6 +200,7 @@ fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
         }
     }
     super::migrate(&mut conn)?;
+    super::undo::install(&conn)?;
     if last_version.as_deref() != Some(app_version) {
         std::fs::create_dir_all(backup_dir(db))?;
         std::fs::write(&version_file, app_version)?;

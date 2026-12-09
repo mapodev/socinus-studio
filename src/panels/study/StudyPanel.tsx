@@ -202,7 +202,7 @@ function QuoteText({ q }: { q: ResolvedQuote | undefined }) {
 function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const setPassage = useLinks((s) => s.setPassage);
-  const { title, doc, folderId, status, error, setTitle, setDoc, flush } = useTypedDocument(id, parseStudy);
+  const { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseStudy);
   const resolved = useResolved(doc);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -223,7 +223,7 @@ function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: Re
   };
 
   return (
-    <div className="study-editor">
+    <div className="study-editor" onBlur={onBlur}>
       <div className="study-meta">
         <input className="study-title" value={title} aria-label={t('study.title')} placeholder={t('study.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">

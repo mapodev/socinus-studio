@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { createPortal } from 'react-dom';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
 import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
+import { undoEntry } from '../../app/undo';
 import { VersionOptions } from '../../app/VersionOptions';
 import { ownPassageOf } from './ownPassage';
 import { readerApi, type ChapterData, type InterlinearData, type MappedVerse, type ReaderVerse, type VerseNote, type VersionColumn } from '../../ipc/reader';
@@ -40,7 +41,7 @@ import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
 import { versionLabel, versionOption } from '../../ipc/modules';
-import { marksBy, removedMark, topMark, type VerseMark } from './marks';
+import { marksBy, topMark, type VerseMark } from './marks';
 import { MarkToolbar, copySelectedVerses, type SelectedVerse } from './MarkToolbar';
 import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
@@ -265,13 +266,13 @@ export function ReaderPanel(props: PanelProps) {
   const removeMark = useCallback(
     async (h: Highlight) => {
       try {
-        await userApi.deleteHighlight(h.id);
-        const r = removedMark(h);
+        const entry = await userApi.deleteHighlight(h.id);
         setToast({
           text: t('mark.removed'),
           undo: () => {
             setToast(null);
-            userApi.addHighlight(r.anchor, r.color, r.style).catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+            // Undoes exactly this deletion (same highlight, same id) or says newer changes came first.
+            void undoEntry(entry);
           },
         });
       } catch (e) {

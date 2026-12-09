@@ -1,13 +1,15 @@
 /**
  * Loading and debounced saving of a typed note document (Bible study, sermon outline). Edits go
  * into local state at once and are written after a short pause; `flush` writes pending edits
- * (before export, before switching documents).
+ * (before export, before switching documents). `onBlur` on the editor root ends its undo entry:
+ * typing after focus came back is a new entry (as in the note editor).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
-import { errorText } from './userData';
+import { errorText, useUserDataChanged } from './userData';
 import { useT } from './i18n';
 import { createAutosave, flushOnHide } from './autosave';
+import { sealUndo } from './undo';
 
 export interface TypedDocument<T> {
   title: string;
@@ -18,6 +20,7 @@ export interface TypedDocument<T> {
   setTitle: (title: string) => void;
   setDoc: (update: (doc: T) => T) => void;
   flush: () => Promise<void>;
+  onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
 
 export function useTypedDocument<T extends object>(id: number | null, parse: (value: unknown) => T | null): TypedDocument<T> {
@@ -33,12 +36,15 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
   const autosave = useMemo(() => createAutosave(() => save.current()), []);
   useEffect(() => flushOnHide(autosave), [autosave]);
   const flush = useCallback(() => autosave.flush(), [autosave]);
+  /** The document as last loaded or saved (JSON): a change event with other content reloads. */
+  const known = useRef('');
 
   /** Writes the state `c` (taken when the edit was made, so a document switch cannot redirect it). */
   const write = async (c: typeof current.current) => {
     if (c.id == null || !c.doc) return;
     try {
-      await userApi.updateDocument(c.id, c.title.trim() || t('notes.untitled'), c.doc, c.tags);
+      const saved = await userApi.updateDocument(c.id, c.title.trim() || t('notes.untitled'), c.doc, c.tags);
+      known.current = JSON.stringify(saved.doc);
       setStatus('saved');
       setError(null);
     } catch (e) {
@@ -72,6 +78,7 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
           return;
         }
         current.current = { id, title: d.title, doc: parsed, tags: d.tags };
+        known.current = JSON.stringify(d.doc);
         setTitleState(d.title);
         setDocState(parsed);
         setFolderId(d.folderId);
@@ -83,6 +90,25 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // App undo/redo or another window changed this document: show it unless edits are pending.
+  useUserDataChanged(['documents'], () => {
+    const at = current.current.id;
+    if (at == null || autosave.pending()) return;
+    userApi
+      .getDocument(at)
+      .then((d) => {
+        const json = JSON.stringify(d.doc);
+        const parsed = parse(d.doc);
+        if (current.current.id !== at || autosave.pending() || json === known.current || !parsed) return;
+        known.current = json;
+        current.current = { id: at, title: d.title, doc: parsed, tags: d.tags };
+        setTitleState(d.title);
+        setDocState(parsed);
+        setFolderId(d.folderId);
+      })
+      .catch(() => undefined);
+  });
 
   const setTitle = useCallback(
     (next: string) => {
@@ -105,5 +131,13 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
     [schedule],
   );
 
-  return { title, doc, folderId, status, error, setTitle, setDoc, flush };
+  const onBlur = useCallback(
+    (e: FocusEvent<HTMLElement>) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      void autosave.flush().then(sealUndo, sealUndo);
+    },
+    [autosave],
+  );
+
+  return { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur };
 }

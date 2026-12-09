@@ -1038,7 +1038,7 @@ export const userApi = {
   highlightsWork: (workSlug: string, lang: string) => invoke<Highlight[]>('user_highlights_work', { workSlug, lang }),
   addHighlight: (anchor: Anchor, color: MarkColor, style: MarkStyle = 'fill') => invoke<Highlight>('user_add_highlight', { anchor, color, style }),
   updateHighlight: (id: number, color: MarkColor, style: MarkStyle) => invoke<Highlight>('user_update_highlight', { id, color, style }),
-  deleteHighlight: (id: number) => invoke<void>('user_delete_highlight', { id }),
+  deleteHighlight: (id: number) => invoke<number | null>('user_delete_highlight', { id }),
 
   notesBible: (canonFrom: number, canonTo: number, version?: string | null) =>
     invoke<Note[]>('user_notes_bible', { canonFrom, canonTo, version: version ?? null }),
@@ -1046,7 +1046,7 @@ export const userApi = {
   getNote: (id: number) => invoke<Note>('user_get_note', { id }),
   addNote: (anchor: Anchor, body: string, tags: string[] = []) => invoke<Note>('user_add_note', { anchor, body, tags }),
   updateNote: (id: number, body: string, tags: string[] = []) => invoke<Note>('user_update_note', { id, body, tags }),
-  deleteNote: (id: number) => invoke<void>('user_delete_note', { id }),
+  deleteNote: (id: number) => invoke<number | null>('user_delete_note', { id }),
 
   listDocuments: (filter: DocumentFilter = {}) =>
     invoke<NoteDocumentSummary[]>('user_list_documents', {
@@ -1057,12 +1057,12 @@ export const userApi = {
     invoke<NoteDocument>('user_create_document', { title, doc, tags, kind, folderId }),
   updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[]) =>
     invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
-  deleteDocument: (id: number) => invoke<void>('user_delete_document', { id }),
+  deleteDocument: (id: number) => invoke<number | null>('user_delete_document', { id }),
   moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
   listFolders: () => invoke<Folder[]>('user_list_folders'),
   createFolder: (name: string) => invoke<Folder>('user_create_folder', { name }),
   renameFolder: (id: number, name: string) => invoke<Folder>('user_rename_folder', { id, name }),
-  deleteFolder: (id: number) => invoke<void>('user_delete_folder', { id }),
+  deleteFolder: (id: number) => invoke<number | null>('user_delete_folder', { id }),
   /** Texts for an export file; protected passages only as far as one export check grants them. */
   exportQuotes: (anchors: Anchor[], defaultVersion?: string) =>
     invoke<ExportedQuote[]>('user_export_quotes', { anchors, defaultVersion: defaultVersion ?? null }),
@@ -1072,12 +1072,12 @@ export const userApi = {
 
   listTags: () => invoke<Tag[]>('user_list_tags'),
   renameTag: (id: number, name: string) => invoke<void>('user_rename_tag', { id, name }),
-  deleteTag: (id: number) => invoke<void>('user_delete_tag', { id }),
+  deleteTag: (id: number) => invoke<number | null>('user_delete_tag', { id }),
 
   listCollections: () => invoke<Collection[]>('user_list_collections'),
   createCollection: (name: string, description = '') => invoke<Collection>('user_create_collection', { name, description }),
   updateCollection: (id: number, name: string, description: string) => invoke<Collection>('user_update_collection', { id, name, description }),
-  deleteCollection: (id: number) => invoke<void>('user_delete_collection', { id }),
+  deleteCollection: (id: number) => invoke<number | null>('user_delete_collection', { id }),
   reorderCollections: (ids: number[]) => invoke<void>('user_reorder_collections', { ids }),
   collectionItems: (collectionId: number) => invoke<CollectionItem[]>('user_collection_items', { collectionId }),
   addCollectionItem: (collectionId: number, anchor: Anchor, label = '') => invoke<CollectionItem>('user_add_collection_item', { collectionId, anchor, label }),
@@ -1087,7 +1087,7 @@ export const userApi = {
 
   listBookmarks: () => invoke<Bookmark[]>('user_list_bookmarks'),
   addBookmark: (anchor: Anchor, label = '') => invoke<Bookmark>('user_add_bookmark', { anchor, label }),
-  deleteBookmark: (id: number) => invoke<void>('user_delete_bookmark', { id }),
+  deleteBookmark: (id: number) => invoke<number | null>('user_delete_bookmark', { id }),
   listHistory: (limit = 100) => invoke<HistoryEntry[]>('user_list_history', { limit }),
   addHistory: (anchor: Anchor) => invoke<HistoryEntry>('user_add_history', { anchor }),
   clearHistory: () => invoke<void>('user_clear_history'),
