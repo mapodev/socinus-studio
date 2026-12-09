@@ -1,6 +1,6 @@
 # Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.2.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
+**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.3.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.
@@ -90,7 +90,7 @@ Alle Dateien sind **SQLCipher 4** mit Rohschlüssel. Auch freie Bibeltexte werde
 1. **Kein SQL aus der Oberfläche** — nur benannte Befehle (§3).
 2. **Ausgaberegel in Rust** (Regel v2, `docs/adr/0001-export-rule-v2.md`): je Aktion Verse bzw. Zitate aus bis zu **40** Kapiteln/Abschnitten; je RNT-Kapitel ≤ 12 Verse/1.500 Zeichen, je Werkabschnitt ≤ 1.200 Zeichen, insgesamt ≤ 30.000 geschützte Zeichen und ≤ 25 % eines Werks bzw. RNT-Buchs; jede Stelle mit eigener Quellenangabe. **Mengenbremse** 300 Einheiten (à 600 Zeichen) je Stunde, 1.000 je Tag. Freie Bibeltexte (Luther 1912, KJV, BSB, ELB, PLBG) ohne Grenze.
 3. **Kein freies Markieren** geschützter Werktexte über das System; Kopieren geht über die eigene Auswahl. `copy`-Ereignis, Kontextmenü und Systemdruck (⌘P) abgefangen.
-4. **Release-Build:** Entwicklerwerkzeuge der WebView aus, strenge CSP (kein `eval`, keine fremden Skripte), Netz nur zu einer Freigabeliste (Updates, Livestream, Hörbuch-Shop).
+4. **Release-Build:** Entwicklerwerkzeuge der WebView aus, strenge CSP (kein `eval`, keine fremden Skripte), Netz nur zu einer Freigabeliste (Updates, Livestream, Hörbuch-Shop). **Stand 0.3.0:** einziger Eintrag ist die Updatesuche über die GitHub-Releases von `mapodev/socinus-studio` (Freigabe Marcin 2026-12-08): Rust lädt `…/releases/latest/download/latest.json` und Pakete nur unter `…/releases/download/`, jedes Paket mit Signaturprüfung; die WebView selbst hat keinen Netzzugang (CSP unverändert, keine `updater:*`-Berechtigung). Einzelheiten: `docs/UPDATER.md`.
 5. **Integrität:** Hash der Inhaltsdateien im Binary; Start bricht bei veränderten Paketen ab. Code-Signatur (Developer ID / Authenticode / GPG).
 6. **Prüfskript** `scripts/check-package.mjs`: durchsucht gebautes `.app`/`.dmg`/`.exe`/`.AppImage` nach Klartext-Stichproben aus Werken und nach Schlüsselmaterial; Release bricht bei Treffer ab.
 7. **Nutzerdaten** (`user.db`): bleiben dem Nutzer; Sicherungen optional mit Passwort (AES-256-GCM, Argon2id).
@@ -288,3 +288,8 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 | SQLCipher + vendored OpenSSL braucht unter Windows Perl + MSVC | Windows-Bau in VM (Plan §7 Nr. 2); Alternative SQLite3 Multiple Ciphers (kein OpenSSL) als Rückfall, falls der Windows-Spike scheitert |
 | Typst: API bricht zwischen Versionen, Injektion | Version fest; eigene `World` ohne Netz/Dateien; Inhalte nur als Daten (`sys.inputs`/JSON), nie als Markup |
 | 1.0.0 überladen | Reihenfolge strikt nach Kern (Leser, Wortstudium, Stellenführer, Suche, Bibliothek, Notizen), danach PDF/Folien/Karten; Rest wandert ehrlich in 1.1 |
+
+## 10. Deferred to 0.4.0 (security review of 0.3.0, 2026-12-09)
+
+- **Dependency major bumps:** `zip` 2 → current major and `quick-xml` 0.38 → current. The open advisories against the versions in use are not reachable from the app's code paths (archives and XML are only read from files the user imports, through bounded readers), so 0.3.0 ships without the bumps; take them early in 0.4.0 with the module import tests as the gate.
+- **Updater signing password:** `tauri signer sign` (2.x) takes the key password only from `-p` or the environment, not from a file or stdin; `scripts/release/common.sh` keeps it in the signer's environment only. Switch to a file or stdin once the CLI supports it.

@@ -7,7 +7,8 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { addTexts, translate, type UiLang } from '../i18n';
 import { actionDef, currentPassageText, newSlideDeck, openAtPassage, registerAction, runAction } from '../actions';
-import { saveNamed, listSaved } from '../layouts';
+import { listSaved } from '../layouts';
+import { changeSaved } from '../undo/handlers/layout';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
@@ -16,16 +17,22 @@ import { duplicateSession, promptRename } from '../sessions/sessions';
 import { passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
+import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
 import { slideLabels, startPresentation } from '../../panels/slides/presentation';
 import { useSlides } from '../../panels/slides/store';
+import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
+import { routeUndo } from '../undo/keys';
+import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
-import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
+import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
 import './texts';
+// Actions of menu entries that live in their own feature modules.
+import '../updates/actions';
 
 const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
@@ -51,7 +58,7 @@ function menuAction(id: string, run: () => void | Promise<void>, opts: { item?: 
 
 // --- Editing in the in-app menu bar (macOS uses the native roles) -----------------------------
 
-function exec(command: 'undo' | 'redo' | 'cut' | 'copy' | 'selectAll'): void {
+function exec(command: 'cut' | 'copy' | 'selectAll'): void {
   // execCommand is deprecated but the only way to drive the web view's own editing commands.
   document.execCommand(command);
 }
@@ -126,10 +133,7 @@ function saveLayout(): void {
   useUi.getState().openPrompt({
     title: tr('menu.layout-save'),
     value: tr('menu.layoutDefaultName', { n: listSaved().length + 1 }),
-    onSubmit: (name) => {
-      saveNamed(d, name);
-      bumpMenuData();
-    },
+    onSubmit: (name) => changeSaved(name, { name, json: d.toJSON() }),
   });
 }
 
@@ -137,8 +141,9 @@ async function addBookmark(): Promise<void> {
   if (!inTauri()) return;
   const p = useLinks.getState().passage.A;
   const anchor = passageAnchor({ book: p.book, chapter: p.chapter, verse: p.verse ?? 1, verseTo: p.verseTo }, null);
-  await userApi.addBookmark(anchor, '');
-  notice(tr('menu.bookmarked', { ref: anchorLabel(anchor, lang()) }));
+  const b = await userApi.addBookmark(anchor, '');
+  // F1: ⌘D files without category; the toast offers to choose one.
+  useUi.getState().showNotice({ text: tr('menu.bookmarked', { ref: anchorLabel(anchor, lang()) }), action: { label: tr('bookmarks.chooseCategory'), run: () => editBookmark(b.id) } });
 }
 
 function presentCurrent(kind: 'range' | 'compare' | 'guide'): void {
@@ -191,13 +196,17 @@ export function installMenuActions(): void {
   menuAction('backup-import', () => useUi.getState().openBackup('import'), { keywords: 'restore import wiederherstellen przywróć socinus bible backup' });
   menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
   menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
+  // Personal books (F13): pick a file → book in one step; the clipboard (web page or text) → book.
+  menuAction('new-book', () => openPanel('mybooks', { add: Date.now() }, { reuse: true }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
+  menuAction('book-from-clipboard', () => openPanel('mybooks', { paste: Date.now() }, { reuse: true }), { item: 'import-book-clip', keywords: 'paste clipboard einfügen zwischenablage schowek wklej web page webseite personal book eigenes buch' });
   for (const id of ['export-pdf', 'export-markdown', 'print'] as const) menuAction(id, () => undefined, { hidden: true }); // handled by the active document panel
   menuAction('export-slides', () => exportSlides(false), { hidden: true });
   menuAction('export-handout', () => exportSlides(true), { hidden: true });
 
   // Edit
-  menuAction('edit-undo', () => exec('undo'), { item: 'undo', hidden: true });
-  menuAction('edit-redo', () => exec('redo'), { item: 'redo', hidden: true });
+  // Undo/Redo: a focused field or editor undoes its typing, otherwise the app timeline (`undo/keys.ts`).
+  menuAction('edit-undo', () => routeUndo('undo'), { item: 'undo', hidden: true });
+  menuAction('edit-redo', () => routeUndo('redo'), { item: 'redo', hidden: true });
   menuAction('edit-cut', () => exec('cut'), { item: 'cut', hidden: true });
   menuAction('edit-copy', () => exec('copy'), { item: 'copy', hidden: true });
   menuAction('edit-paste', paste, { item: 'paste', hidden: true });
@@ -215,6 +224,8 @@ export function installMenuActions(): void {
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });
   menuAction('reader-mode-interlinear-toggle', () => undefined, { item: 'view-interlinear', hidden: true });
   menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
+  // Read aloud (V030 F3): runs in the active reader (`panels/reader/ReadAloud.tsx`).
+  menuAction('read-aloud', runReadAloud, { item: 'view-read-aloud', keywords: 'read aloud tts speech vorlesen sprechen czytaj na głos mowa' });
 
   // Go
   menuAction('goto-passage', () => {
@@ -222,8 +233,9 @@ export function installMenuActions(): void {
     const kind = getDockApi()?.activePanel?.api.component;
     if (kind !== 'reader') useUi.getState().openPalette();
   });
-  for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book'] as const) menuAction(id, () => undefined, { hidden: true });
+  for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book', 'prev-verse', 'next-verse'] as const) menuAction(id, () => undefined, { hidden: true });
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
+  installBookmarkActions(); // all-bookmarks, all-visited
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });

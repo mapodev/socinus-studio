@@ -13,10 +13,15 @@
 
 pub mod books;
 pub mod canon;
+pub mod explore;
 pub mod import;
+pub mod indexer;
 pub mod markup;
 pub mod query;
+pub mod personal;
 pub mod readers;
+pub mod refindex;
+pub mod reflink;
 pub mod rich;
 pub mod schema;
 pub mod sniff;
@@ -100,6 +105,11 @@ pub struct ModuleStats {
     pub testaments: Vec<String>,
     /// Pages of a PDF book.
     pub pages: i64,
+    /// Bible references linked in a book (personal books, `reflink`).
+    pub refs: i64,
+    /// References were linked at import (`reflink`): the reader shows exactly these links and
+    /// detects none of its own, so import and display agree.
+    pub refs_linked: bool,
 }
 
 /// One imported module (index row), as the UI sees it.
@@ -212,8 +222,10 @@ impl Loaded {
 pub fn open_read(path: &Path) -> Result<Connection> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.execute_batch("PRAGMA query_only = 1; PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -8000;")?;
+    // The background indexer writes into module files; readers wait for its short commits.
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     let format: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'format_version'", [], |r| r.get(0)).optional()?;
-    if format.as_deref() != Some(schema::FORMAT_VERSION) {
+    if !format.as_deref().is_some_and(schema::readable_format) {
         return Err(ModuleError::new("corrupt", "module file of another format version"));
     }
     Ok(conn)
@@ -274,6 +286,78 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ModuleInfo> {
     })
 }
 
+/// Folder for deleted modules (undo); see [`ModuleStore::trash`].
+pub const TRASH_DIR: &str = ".trash";
+
+const RECORD_COLS: &str =
+    "id, code, kind, format, title, short, lang, license, description, author, file, source_name, source_sha, size, enabled, sort, imported_at, stats_json";
+
+/// One row of `modules/index.db`: enough to put a deleted module back exactly (undo). Holds the
+/// module's own metadata only, never its text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleRecord {
+    pub id: i64,
+    pub code: String,
+    pub kind: String,
+    pub format: String,
+    pub title: String,
+    pub short: String,
+    pub lang: String,
+    pub license: String,
+    pub description: String,
+    pub author: String,
+    /// File name inside the module folder (`<n>.db`).
+    pub file: String,
+    pub source_name: String,
+    pub source_sha: String,
+    pub size: i64,
+    pub enabled: bool,
+    pub sort: i64,
+    pub imported_at: i64,
+    pub stats_json: String,
+}
+
+impl ModuleRecord {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ModuleRecord> {
+        Ok(ModuleRecord {
+            id: r.get(0)?,
+            code: r.get(1)?,
+            kind: r.get(2)?,
+            format: r.get(3)?,
+            title: r.get(4)?,
+            short: r.get(5)?,
+            lang: r.get(6)?,
+            license: r.get(7)?,
+            description: r.get(8)?,
+            author: r.get(9)?,
+            file: r.get(10)?,
+            source_name: r.get(11)?,
+            source_sha: r.get(12)?,
+            size: r.get(13)?,
+            enabled: r.get::<_, i64>(14)? == 1,
+            sort: r.get(15)?,
+            imported_at: r.get(16)?,
+            stats_json: r.get(17)?,
+        })
+    }
+
+    /// The file name, if it is a plain `.db` name inside the module folder (records come back
+    /// from the undo journal, so they are checked again).
+    fn checked_file(&self) -> Result<&str> {
+        let f = self.file.as_str();
+        let plain = f.ends_with(".db")
+            && f != "index.db"
+            && !f.starts_with('.')
+            && f.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if plain {
+            Ok(f)
+        } else {
+            Err(ModuleError::new("corrupt", "invalid module file name"))
+        }
+    }
+}
+
 const INFO_COLS: &str =
     "id, code, kind, format, title, short, lang, license, description, author, source_name, size, enabled, imported_at, file, stats_json";
 
@@ -302,6 +386,11 @@ impl ModuleStore {
             let name = entry.file_name().to_string_lossy().to_string();
             let path = entry.path();
             if name.starts_with("index.db") {
+                continue;
+            }
+            if name == ".paste" {
+                // Clipboard content of an interrupted "new book from clipboard".
+                let _ = std::fs::remove_dir_all(&path);
                 continue;
             }
             if name.ends_with(".deleted") {
@@ -492,43 +581,409 @@ impl ModuleStore {
         Ok(self.dir.join(file))
     }
 
-    /// Removes a module: index row first, then the file (or a tombstone if the file is still open).
-    pub fn delete(&self, id: i64) -> Result<()> {
+    /// Removes a module: index row first, then the file moves to `.trash/` (undo brings it back;
+    /// [`ModuleStore::purge_trash`] deletes it once no undo entry needs it). Returns its record.
+    pub fn delete(&self, id: i64) -> Result<ModuleRecord> {
+        let rec = self.record(id)?;
+        self.trash(&rec)?;
+        Ok(rec)
+    }
+
+    /// The full index row of a module (what undo needs to put it back exactly).
+    pub fn record(&self, id: i64) -> Result<ModuleRecord> {
+        self.index
+            .lock()
+            .query_row(&format!("SELECT {RECORD_COLS} FROM module WHERE id = ?1"), [id], ModuleRecord::from_row)
+            .optional()?
+            .ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+    }
+
+    fn trash_dir(&self) -> PathBuf {
+        self.dir.join(TRASH_DIR)
+    }
+
+    /// Takes a module out of the index and moves its file to `.trash/` (a copy plus a tombstone if
+    /// the file is still open). A module that is already gone is fine (redo after a restart).
+    pub fn trash(&self, rec: &ModuleRecord) -> Result<()> {
+        let file = rec.checked_file()?;
         let _w = self.write_lock.lock();
-        let path = self.path_of(id)?;
-        self.index.lock().execute("DELETE FROM module WHERE id = ?1", [id])?;
-        self.loaded.write().remove(&id);
+        self.index.lock().execute("DELETE FROM module WHERE id = ?1", [rec.id])?;
+        self.loaded.write().remove(&rec.id);
         self.reload()?;
-        if std::fs::remove_file(&path).is_err() {
-            let tomb = PathBuf::from(format!("{}.deleted", path.display()));
-            let _ = std::fs::write(tomb, b"");
+        let path = self.dir.join(file);
+        if !path.exists() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(self.trash_dir())?;
+        let target = self.trash_dir().join(file);
+        if std::fs::rename(&path, &target).is_err() {
+            std::fs::copy(&path, &target)?;
+            if std::fs::remove_file(&path).is_err() {
+                let tomb = PathBuf::from(format!("{}.deleted", path.display()));
+                let _ = std::fs::write(tomb, b"");
+            }
         }
         Ok(())
     }
 
-    /// Rebuilds the full-text index of a module.
-    pub fn reindex(&self, id: i64) -> Result<ModuleInfo> {
+    // ---- full backup (FEATURES F19) ----------------------------------------------------------
+
+    /// Every installed module with its file and source hash, in manager order (full backup).
+    pub fn backup_rows(&self) -> Result<Vec<(ModuleInfo, PathBuf, String)>> {
+        let rows: Vec<(i64, String, String)> = {
+            let idx = self.index.lock();
+            let mut s = idx.prepare("SELECT id, file, source_sha FROM module")?;
+            let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            v
+        };
+        let mut out = Vec::new();
+        for info in self.list() {
+            if let Some((_, file, sha)) = rows.iter().find(|(id, _, _)| *id == info.id) {
+                let path = self.dir.join(file);
+                if path.is_file() {
+                    out.push((info, path, sha.clone()));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Installs a module file restored from a full backup. `Ok(None)` when the same module (source
+    /// hash or code) is already installed. The staged file is foreign input: its schema must be
+    /// exactly that of a module of its kind, and only a fresh copy (built from the reference schema,
+    /// rows copied, full-text index rebuilt, machine-local meta keys left out) is installed. The staged file is always removed.
+    pub fn adopt(&self, staged: &Path, info: &ModuleInfo, sha: &str) -> Result<Option<i64>> {
+        let r = self.adopt_checked(staged, &cleaned_info(info), sha);
+        let _ = std::fs::remove_file(staged);
+        r
+    }
+
+    fn adopt_checked(&self, staged: &Path, info: &ModuleInfo, sha: &str) -> Result<Option<i64>> {
+        if self.by_sha(sha, info.kind).is_some() || self.by_code(&info.code).is_some() {
+            return Ok(None);
+        }
+        if self.count() >= MAX_MODULES {
+            return Err(ModuleError::new("limit", format!("at most {MAX_MODULES} modules")));
+        }
+        let code_ok = info.code.starts_with(CODE_PREFIX) && info.code.len() <= 40 && info.code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !code_ok {
+            return Err(ModuleError::new("corrupt", "invalid module code"));
+        }
+        let reference = check_backup_module(staged, info)?;
         let _w = self.write_lock.lock();
-        let path = self.path_of(id)?;
-        self.loaded.write().remove(&id);
-        {
-            let conn = Connection::open(&path)?;
-            writer::rebuild_fts(&conn)?;
+        let file = format!("{}.db", info.code.to_ascii_lowercase());
+        let target = self.dir.join(&file);
+        if target.exists() {
+            return Ok(None);
+        }
+        // `.part` files are removed at the next start if anything below is interrupted; a renamed
+        // but unregistered file is an unknown `.db` and removed then as well (`cleanup`).
+        let fresh = self.dir.join(format!("{file}.part"));
+        let _ = std::fs::remove_file(&fresh);
+        let copied = copy_into_fresh(staged, &fresh, &reference);
+        if let Err(e) = copied.and_then(|()| std::fs::rename(&fresh, &target).map_err(ModuleError::from)) {
+            let _ = std::fs::remove_file(&fresh);
+            let _ = std::fs::remove_file(self.dir.join(format!("{file}.part-journal")));
+            return Err(e);
+        }
+        drop(_w);
+        let size = std::fs::metadata(&target).map_or(info.size, |m| m.len() as i64);
+        let id = match self.register(&ModuleInfo { size, ..info.clone() }, &file, sha) {
+            Ok(id) => id,
+            Err(e) => {
+                let _ = std::fs::remove_file(&target);
+                return Err(e);
+            }
+        };
+        if !info.enabled {
+            self.set_enabled(id, false)?;
+        }
+        Ok(Some(id))
+    }
+
+    /// Puts a trashed module back with the same id, code and position. Fails when its file is
+    /// gone or another module took its id, code or source meanwhile.
+    pub fn restore(&self, rec: &ModuleRecord) -> Result<ModuleInfo> {
+        let file = rec.checked_file()?;
+        let _w = self.write_lock.lock();
+        if self.info(rec.id).is_some() {
+            return Err(ModuleError::new("duplicate", "module is installed"));
+        }
+        // Another module with the same source (the file imported again meanwhile): a conflict
+        // the user can read, not the raw UNIQUE error of the insert below.
+        let taken: Option<i64> = self
+            .index
+            .lock()
+            .query_row("SELECT id FROM module WHERE source_sha = ?1 AND kind = ?2 AND id <> ?3 AND source_sha <> ''", params![rec.source_sha, rec.kind, rec.id], |r| r.get(0))
+            .optional()?;
+        if taken.is_some() {
+            return Err(ModuleError::new("conflict", "another module holds the same file now"));
+        }
+        let path = self.dir.join(file);
+        let trashed = self.trash_dir().join(file);
+        let tomb = PathBuf::from(format!("{}.deleted", path.display()));
+        // Still in place (a copy went to the trash while the file was open) or in the trash.
+        let in_place = path.exists();
+        if !in_place && !trashed.exists() {
+            return Err(ModuleError::new("not-found", "module file no longer exists"));
+        }
+        // Row first, inside a transaction; the file moves only once the row is in, and the row is
+        // committed only once the file is back. A failure leaves both where they were.
+        let idx = self.index.lock();
+        let tx = idx.unchecked_transaction()?;
+        tx.execute(
+            &format!("INSERT INTO module ({RECORD_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"),
+            params![
+                rec.id,
+                rec.code,
+                rec.kind,
+                rec.format,
+                rec.title,
+                rec.short,
+                rec.lang,
+                rec.license,
+                rec.description,
+                rec.author,
+                rec.file,
+                rec.source_name,
+                rec.source_sha,
+                rec.size,
+                rec.enabled as i64,
+                rec.sort,
+                rec.imported_at,
+                rec.stats_json,
+            ],
+        )?;
+        if !in_place {
+            std::fs::rename(&trashed, &path)?;
+        }
+        if let Err(e) = tx.commit() {
+            if !in_place {
+                let _ = std::fs::rename(&path, &trashed);
+            }
+            return Err(e.into());
+        }
+        drop(idx);
+        let _ = std::fs::remove_file(&tomb);
+        if in_place {
+            let _ = std::fs::remove_file(&trashed);
         }
         self.reload()?;
-        self.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+        self.info(rec.id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+    }
+
+    /// Deletes trashed module files that no undo entry needs any more (`keep` = their file names).
+    pub fn purge_trash(&self, keep: &std::collections::HashSet<String>) -> usize {
+        // Not while a module or book moves through the trash.
+        let _w = self.write_lock.lock();
+        let Ok(entries) = std::fs::read_dir(self.trash_dir()) else { return 0 };
+        let mut n = 0;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !keep.contains(&name) && std::fs::remove_file(entry.path()).is_ok() {
+                n += 1;
+            }
+        }
+        n
     }
 }
 
-/// Trims, removes control characters and limits a user-visible label.
+/// Index data of a module from a full backup, bounded like an import (labels, licence texts).
+pub fn cleaned_info(i: &ModuleInfo) -> ModuleInfo {
+    ModuleInfo {
+        code: i.code.chars().take(40).collect(),
+        format: clean_label(&i.format, 32),
+        title: clean_label(&i.title, 200),
+        short: clean_label(&i.short, 16),
+        lang: clean_label(&i.lang, 16),
+        license: clean_label_multiline(&i.license, 65_536),
+        description: clean_label_multiline(&i.description, 65_536),
+        author: clean_label(&i.author, 300),
+        source_name: clean_label(&i.source_name, 300),
+        ..i.clone()
+    }
+}
+
+/// Type, name and (whitespace-normalised) SQL of every schema object, SQLite's own included.
+fn schema_objects(c: &Connection) -> Result<Vec<(String, String, String)>> {
+    let mut s = c.prepare("SELECT type, name, IFNULL(sql, '') FROM sqlite_master ORDER BY type, name")?;
+    let rows = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (t, n, sql) = row?;
+        out.push((t, n, sql.split_whitespace().collect::<Vec<_>>().join(" ")));
+    }
+    Ok(out)
+}
+
+/// Meta keys that only hold on this computer: where a personal book's source file was (an absolute
+/// path, with the user name), its time and size. A full backup leaves them out; a restored book
+/// then has no source file remembered.
+pub const MACHINE_LOCAL_META: [&str; 3] = ["source_path", "source_mtime", "source_size"];
+
+/// Writes a copy of module file `path` to `dest` without the [`MACHINE_LOCAL_META`] keys, if it
+/// has any (`Ok(false)`: nothing to leave out, the file can be taken as it is). The removed values
+/// are overwritten in the copy (`secure_delete`), not only unlinked. A file without a readable
+/// `meta` table has no such keys and is taken as it is (a restore checks it anyway).
+pub fn portable_copy(path: &Path, dest: &Path) -> Result<bool> {
+    let src = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    src.execute_batch("PRAGMA trusted_schema = OFF;")?;
+    let n = src.query_row("SELECT COUNT(*) FROM meta WHERE key IN (?1, ?2, ?3)", MACHINE_LOCAL_META, |r| r.get::<_, i64>(0));
+    if !n.is_ok_and(|n| n > 0) {
+        return Ok(false);
+    }
+    let _ = std::fs::remove_file(dest);
+    src.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+    drop(src);
+    let copy = Connection::open(dest)?;
+    copy.execute_batch("PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON; PRAGMA trusted_schema = OFF;")?;
+    copy.execute("DELETE FROM meta WHERE key IN (?1, ?2, ?3)", MACHINE_LOCAL_META)?;
+    Ok(true)
+}
+
+/// The objects SQLite creates itself and may legitimately be in a module file (`ANALYZE`
+/// statistics, automatic indexes of UNIQUE / PRIMARY KEY constraints). Any other `sqlite_` name
+/// (possible only through `writable_schema`) is refused.
+fn sqlite_own(kind: &str, name: &str) -> bool {
+    match kind {
+        "table" => matches!(name, "sqlite_stat1" | "sqlite_stat4" | "sqlite_sequence"),
+        "index" => name.starts_with("sqlite_autoindex_"),
+        _ => false,
+    }
+}
+
+/// The schema a module of `info`'s kind is written with, in an in-memory database. Non-Bible
+/// files written since F18 also carry the reverse reference index (`with_refs`); older ones and
+/// files not indexed yet do not.
+fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
+    let reference = Connection::open_in_memory()?;
+    reference.execute_batch(schema::META_DDL)?;
+    if info.kind == ModuleKind::Bible {
+        reference.execute_batch(schema::BIBLE_DDL)?;
+        reference.execute_batch(&schema::bible_fts_ddl(&info.code))?;
+    } else {
+        reference.execute_batch(schema::ENTRY_DDL)?;
+        if with_refs {
+            reference.execute_batch(refindex::DDL)?;
+        }
+    }
+    Ok(reference)
+}
+
+/// Checks a module file from a backup: readable format version, intact, kind and code as the
+/// manifest says, no trigger or view at all, no `sqlite_` object SQLite would not make itself,
+/// and otherwise exactly the tables, indexes and virtual tables a module of this kind is written
+/// with. FTS5 shadow tables must be plain tables of the expected names (SQLite generates their
+/// SQL; they are never copied, the index is rebuilt). Returns the reference schema the file is
+/// then copied into ([`copy_into_fresh`]).
+fn check_backup_module(path: &Path, info: &ModuleInfo) -> Result<Connection> {
+    let bad = || ModuleError::new("corrupt", "module file failed the check");
+    let c = open_read(path)?;
+    let ok: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    if ok != "ok" {
+        return Err(bad());
+    }
+    let meta = |k: &str| -> Result<Option<String>> { Ok(c.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0)).optional()?) };
+    if meta("kind")?.as_deref() != Some(info.kind.as_str()) || meta("code")?.as_deref() != Some(info.code.as_str()) {
+        return Err(bad());
+    }
+    let with_refs = info.kind != ModuleKind::Bible
+        && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ref_index'", [], |_| Ok(())).optional()?.is_some();
+    let reference = reference_schema(info, with_refs)?;
+    let fts = if info.kind == ModuleKind::Bible { format!("fts_bible_{}", info.code.to_ascii_lowercase()) } else { "fts_entry".to_string() };
+    let shadow = |name: &str| name.strip_prefix(fts.as_str()).is_some_and(|r| r.starts_with('_'));
+    let objects = schema_objects(&c)?;
+    for (kind, name, sql) in &objects {
+        let refused = kind == "trigger"
+            || kind == "view"
+            || (name.starts_with("sqlite_") && !sqlite_own(kind, name))
+            || (shadow(name) && !(kind == "table" && sql.starts_with("CREATE TABLE")));
+        if refused {
+            return Err(bad());
+        }
+    }
+    let own = |v: Vec<(String, String, String)>| -> Vec<(String, String, String)> {
+        v.into_iter().filter(|(_, n, _)| !n.starts_with("sqlite_")).map(|(t, n, sql)| if shadow(&n) { (t, n, String::new()) } else { (t, n, sql) }).collect()
+    };
+    if own(objects) != own(schema_objects(&reference)?) {
+        return Err(bad());
+    }
+    if info.kind == ModuleKind::Bible {
+        let code: Option<String> = c.query_row("SELECT code FROM version WHERE id = 1", [], |r| r.get(0)).optional()?;
+        if code.as_deref() != Some(info.code.as_str()) {
+            return Err(bad());
+        }
+    }
+    Ok(reference)
+}
+
+/// Writes `fresh` from the reference schema and copies only the rows of its plain tables out of
+/// the checked file (nothing else of that file's schema is taken over), then rebuilds the
+/// full-text index and the query statistics.
+fn copy_into_fresh(staged: &Path, fresh: &Path, reference: &Connection) -> Result<()> {
+    let mut tables: Vec<String> = Vec::new();
+    {
+        let mut st = reference.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_'")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (name, sql) = row?;
+            // Virtual tables and their shadow tables are rebuilt, not copied.
+            if !sql.starts_with("CREATE VIRTUAL") && !name.starts_with("fts_") {
+                tables.push(name);
+            }
+        }
+    }
+    let conn = Connection::open(fresh)?;
+    conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA trusted_schema = OFF;")?;
+    let ddl: Vec<String> = {
+        let mut st = reference.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' ORDER BY rowid")?;
+        let v = st.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        v
+    };
+    for sql in ddl {
+        // FTS5 creates its shadow tables itself.
+        if sql.starts_with("CREATE TABLE '") {
+            continue;
+        }
+        conn.execute_batch(&sql)?;
+    }
+    conn.execute("ATTACH DATABASE ?1 AS src", [staged.to_string_lossy().as_ref()])?;
+    conn.execute_batch("BEGIN")?;
+    for t in &tables {
+        let cols: Vec<String> = {
+            let mut st = reference.prepare(&format!("PRAGMA table_info(\"{t}\")"))?;
+            let v = st.query_map([], |r| r.get::<_, String>(1))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            v
+        };
+        let list = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+        if t == "meta" {
+            // Machine-local keys never come over (older backups still carried them).
+            conn.execute(&format!("INSERT INTO main.meta ({list}) SELECT {list} FROM src.meta WHERE key NOT IN (?1, ?2, ?3)"), MACHINE_LOCAL_META)?;
+        } else {
+            conn.execute(&format!("INSERT INTO main.\"{t}\" ({list}) SELECT {list} FROM src.\"{t}\""), [])?;
+        }
+    }
+    conn.execute_batch("COMMIT; DETACH DATABASE src;")?;
+    writer::rebuild_fts(&conn)?;
+    conn.execute_batch("ANALYZE; PRAGMA optimize;")?;
+    Ok(())
+}
+
+/// Bidirectional overrides and invisible format characters that can make a label read differently
+/// than it is (for example U+202E). Joiners (U+200C/U+200D) stay: scripts need them.
+fn is_hidden_format(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
+}
+
+/// Trims, removes control and hidden format characters and limits a user-visible label.
 pub fn clean_label(s: &str, max: usize) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control()).collect();
+    let s: String = s.chars().filter(|c| !c.is_control() && !is_hidden_format(*c)).collect();
     s.trim().chars().take(max).collect()
 }
 
 /// Like [`clean_label`], but keeps line breaks (licence and description texts).
 pub fn clean_label_multiline(s: &str, max: usize) -> String {
-    let s: String = s.replace("\r\n", "\n").chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let s: String = s.replace("\r\n", "\n").chars().filter(|c| *c == '\n' || (!c.is_control() && !is_hidden_format(*c))).collect();
     let lines: Vec<&str> = s.lines().map(str::trim).collect();
     let mut out = lines.join("\n");
     while out.contains("\n\n\n") {

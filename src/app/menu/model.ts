@@ -26,7 +26,7 @@ export type Role =
   | 'minimize' | 'zoom' | 'fullscreen' | 'bringAllToFront';
 
 /** Context keys for `enabled` (see `state.ts`). */
-export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels' | 'windows';
+export type EnableKey = 'reader' | 'selection' | 'doc' | 'slides' | 'word' | 'back' | 'forward' | 'panel' | 'panels' | 'windows' | 'undo' | 'redo';
 /** State keys for `check`. */
 export type CheckKey = string;
 
@@ -117,6 +117,7 @@ export const MENUS: readonly TopMenu[] = [
     only: 'mac',
     items: [
       item('about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio']),
+      item('check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…']),
       SEP,
       item('settings', ['Einstellungen …', 'Settings…', 'Ustawienia…'], { keys: 'mod+,' }),
       item('content-check', ['Inhalte prüfen …', 'Check Content…', 'Sprawdź treści…']),
@@ -150,6 +151,8 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       sub('import', ['Importieren', 'Import', 'Importuj'], [
         item('import-module', ['Modul importieren …', 'Import Module…', 'Importuj moduł…'], { action: 'panel-modules', requires: ['modules'] }),
+        item('import-book', ['Eigenes Buch …', 'Personal Book…', 'Własna książka…'], { action: 'new-book' }),
+        item('import-book-clip', ['Neues Buch aus Zwischenablage', 'New Book from Clipboard', 'Nowa książka ze schowka'], { action: 'book-from-clipboard' }),
         item('import-sb-backup', ['Socinus-Bible-Sicherung importieren …', 'Import Socinus Bible Backup…', 'Importuj kopię Socinus Bible…'], { action: 'backup-import' }),
       ]),
       sub('export', ['Exportieren', 'Export', 'Eksportuj'], [
@@ -177,14 +180,18 @@ export const MENUS: readonly TopMenu[] = [
     id: 'edit',
     label: ['&Bearbeiten', '&Edit', '&Edycja'],
     items: [
-      role('undo', 'undo', ['Widerrufen', 'Undo', 'Cofnij'], 'edit-undo', { keys: 'mod+z', native: true }),
-      role('redo', 'redo', ['Wiederholen', 'Redo', 'Ponów'], 'edit-redo', { keys: { mac: 'mod+shift+z', other: 'mod+y' }, native: true }),
+      // App undo (`src/app/undo`): labels name the action ("Undo Delete Highlight", `state.ts`);
+      // in a focused text field they undo typing (`undo/keys.ts`).
+      item('undo', ['Rückgängig', 'Undo', 'Cofnij'], { action: 'edit-undo', keys: 'mod+z', enabled: 'undo' }),
+      item('redo', ['Wiederholen', 'Redo', 'Ponów'], { action: 'edit-redo', keys: { mac: 'mod+shift+z', other: 'mod+y' }, enabled: 'redo' }),
+      item('undo-history', ['Verlauf …', 'History…', 'Historia…'], { action: 'panel-history', keys: 'mod+alt+z', requires: ['history'] }),
       SEP,
       role('cut', 'cut', ['Ausschneiden', 'Cut', 'Wytnij'], 'edit-cut', { keys: 'mod+x', native: true }),
       role('copy', 'copy', ['Kopieren', 'Copy', 'Kopiuj'], 'edit-copy', { keys: 'mod+c', native: true }),
       role('paste', 'paste', ['Einsetzen', 'Paste', 'Wklej'], 'edit-paste', { keys: 'mod+v', native: true }),
       item('copy-cited', ['Mit Quellenangabe kopieren', 'Copy with Citation', 'Kopiuj z odnośnikiem'], { keys: 'mod+shift+c', enabled: 'selection' }),
       item('copy-footnote', ['Als Fußnote kopieren', 'Copy as Footnote', 'Kopiuj jako przypis'], { enabled: 'selection' }),
+      item('copy-verses', ['Bibelverse kopieren …', 'Copy Bible Verses…', 'Kopiuj wersety…'], { keys: 'mod+alt+c' }),
       role('select-all', 'selectAll', ['Alles auswählen', 'Select All', 'Zaznacz wszystko'], 'edit-select-all', { keys: 'mod+a', native: true }),
       SEP,
       item('find-in-panel', ['Im Panel suchen …', 'Find in Panel…', 'Znajdź w panelu…'], { action: 'search', keys: 'mod+f' }),
@@ -231,10 +238,12 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-hebrewAccents', ['Hebräisch: Akzente', 'Hebrew: Cantillation', 'Hebrajski: akcenty'], { check: 'set:hebrewAccents' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
+      item('view-read-aloud', ['Vorlesen', 'Read Aloud', 'Czytaj na głos'], { action: 'read-aloud', enabled: 'reader', keys: 'mod+alt+r' }),
       SEP,
       item('context-rail', ['Kontextleiste', 'Context Rail', 'Panel kontekstu'], { keys: 'mod+\\', check: 'rail' }),
       item('hint-strip', ['Hinweisleiste', 'Hint Strip', 'Pasek wskazówek'], { action: 'toggle-hints', check: 'hints' }),
       role('fullscreen', 'fullscreen', ['Vollbild', 'Full Screen', 'Pełny ekran'], 'fullscreen', { keys: { mac: 'ctrl+mod+f', other: 'f11' } }),
+      item('focus-mode', ['Fokusmodus', 'Focus Mode', 'Tryb skupienia'], { keys: 'mod+alt+f' }),
       SEP,
       sub('layouts', ['Layouts', 'Layouts', 'Układy'], [
         item('layout-study', ['Studium', 'Study', 'Studium'], { keys: 'mod+1' }),
@@ -263,10 +272,14 @@ export const MENUS: readonly TopMenu[] = [
       item('next-chapter', ['Nächstes Kapitel', 'Next Chapter', 'Następny rozdział'], { keys: 'mod+shift+arrowright', enabled: 'reader' }),
       item('prev-book', ['Vorheriges Buch', 'Previous Book', 'Poprzednia księga'], { keys: 'mod+shift+arrowup', enabled: 'reader' }),
       item('next-book', ['Nächstes Buch', 'Next Book', 'Następna księga'], { keys: 'mod+shift+arrowdown', enabled: 'reader' }),
+      item('prev-verse', ['Vorheriger Vers', 'Previous Verse', 'Poprzedni werset'], { keys: { mac: 'mod+alt+arrowup', other: 'alt+shift+arrowup' }, enabled: 'reader' }),
+      item('next-verse', ['Nächster Vers', 'Next Verse', 'Następny werset'], { keys: { mac: 'mod+alt+arrowdown', other: 'alt+shift+arrowdown' }, enabled: 'reader' }),
       SEP,
       item('add-bookmark', ['Lesezeichen setzen', 'Add Bookmark', 'Dodaj zakładkę'], { keys: 'mod+d' }),
       sub('bookmarks', ['Lesezeichen', 'Bookmarks', 'Zakładki'], [dyn('bookmark-list', 'bookmarks', NONE)]),
-      sub('history', ['Verlauf', 'History', 'Historia'], [dyn('history-list', 'history', NONE)]),
+      item('all-bookmarks', ['Alle Lesezeichen …', 'All Bookmarks…', 'Wszystkie zakładki…']),
+      sub('history', ['Zuletzt besucht', 'Recently Visited', 'Ostatnio odwiedzone'], [dyn('history-list', 'history', NONE)]),
+      item('all-visited', ['Alle besuchten Stellen …', 'All Visited Places…', 'Wszystkie odwiedzone miejsca…']),
       SEP,
       item('home', ['Startseite', 'Home', 'Strona startowa'], { keys: 'mod+shift+h' }),
     ],
@@ -315,6 +328,8 @@ export const MENUS: readonly TopMenu[] = [
       sub('dossiers', ['Streitfragen (Dossiers)', 'Dispute Dossiers', 'Spory (dossier)'], [dyn('dossier-list', 'dossiers', NONE)]),
       item('topic-paths', ['Themenpfade', 'Topic Paths', 'Ścieżki tematyczne'], { action: 'panel-topics', requires: ['topics'] }),
       item('persons', ['Personen & Geschichte', 'Persons & History', 'Osoby i historia'], { action: 'panel-persons', requires: ['persons'] }),
+      item('prayer-list', ['Gebetsliste', 'Prayer List', 'Lista modlitewna'], { action: 'panel-prayer', requires: ['prayer'] }),
+      item('memorize', ['Auswendiglernen', 'Memorize', 'Nauka na pamięć'], { action: 'panel-memory', requires: ['memory'] }),
     ],
   },
   {
@@ -334,11 +349,13 @@ export const MENUS: readonly TopMenu[] = [
       item('study-builder', ['Bibelarbeit-Baukasten', 'Bible Study Builder', 'Kreator studium biblijnego'], { action: 'panel-study' }),
       item('sermon-editor', ['Predigt-Editor', 'Sermon Editor', 'Edytor kazań'], { action: 'panel-sermon' }),
       item('pdf-templates', ['PDF-Vorlagen', 'PDF Templates', 'Szablony PDF'], { action: 'panel-pdf' }),
+      item('book-builder', ['Buch-Baukasten', 'Book Builder', 'Kreator książki'], { action: 'panel-bookbuilder', requires: ['bookbuilder'] }),
       item('share-card', ['Teilen-Karte', 'Share Card', 'Karta do udostępnienia'], { action: 'panel-share' }),
       item('reference-auditor', ['Bibelstellen im Manuskript prüfen', 'Reference Auditor', 'Kontrola odnośników w rękopisie'], { action: 'panel-refaudit', requires: ['refaudit'] }),
       SEP,
       item('verse-lists', ['Verslisten', 'Verse Lists', 'Listy wersetów'], { action: 'panel-collections' }),
       item('notes', ['Notizen und Dokumente', 'Notes and Documents', 'Notatki i dokumenty'], { action: 'panel-notes', keys: 'mod+shift+o' }),
+      item('all-highlights', ['Alle Markierungen', 'All Highlights', 'Wszystkie zakreślenia'], { action: 'panel-highlights' }),
       SEP,
       item('module-manager', ['Module verwalten', 'Manage Modules', 'Zarządzaj modułami'], { action: 'panel-modules', requires: ['modules'] }),
       item('mcp-settings', ['KI-Zugang (MCP)', 'AI Access (MCP)', 'Dostęp AI (MCP)'], { action: 'ai-settings' }),
@@ -356,6 +373,8 @@ export const MENUS: readonly TopMenu[] = [
       sub('works-by-lang', ['Werke nach Sprache', 'Works by Language', 'Dzieła według języka'], [dyn('work-lang-list', 'workLangs', NONE)]),
       SEP,
       sub('recently-read', ['Zuletzt gelesen', 'Recently Read', 'Ostatnio czytane'], [dyn('recent-work-list', 'recentWorks', NONE)]),
+      item('my-books', ['Eigene Bücher', 'My Books', 'Moje książki'], { action: 'panel-mybooks', requires: ['mybooks'] }),
+      item('my-books-clip', ['Neues Buch aus Zwischenablage', 'New Book from Clipboard', 'Nowa książka ze schowka'], { action: 'book-from-clipboard' }),
       item('my-modules', ['Meine Bücher und Module', 'My Books and Modules', 'Moje książki i moduły'], { action: 'panel-modules', requires: ['modules'] }),
     ],
   },
@@ -401,6 +420,7 @@ export const MENUS: readonly TopMenu[] = [
       item('website-pl', ['Polnische Website socynianizm.pl', 'Polish Website socynianizm.pl', 'Strona socynianizm.pl']),
       SEP,
       item('licences', ['Lizenzen', 'Licences', 'Licencje']),
+      item('help-check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…'], { action: 'check-updates', only: 'other' }),
       item('help-about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
     ],
   },

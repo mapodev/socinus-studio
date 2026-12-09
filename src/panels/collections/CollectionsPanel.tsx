@@ -16,6 +16,7 @@ import type { PanelProps } from '../registry';
 import './collections.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
+import { AddToBookButton, blocksForAnchors } from '../bookbuilder/AddToBook';
 
 /** Anchors per `resolveQuotes` call (the command accepts at most 50). */
 const RESOLVE_BATCH = 50;
@@ -296,6 +297,7 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
         ) : (
           <h2 className="collection-title">{collection.name}</h2>
         )}
+        {list.length > 0 && <AddToBookButton className="col-icon" blocks={() => blocksForAnchors(list.map((i) => i.anchor), defaultVersion)} />}
         <button type="button" className="col-icon" title={t('collections.rename')} aria-label={t('collections.rename')} onClick={() => setRenaming(true)}>
           <Pencil size={15} />
         </button>

@@ -10,6 +10,7 @@ import { PLATFORM } from '../app/platform';
 import { formatShortcut, shortcutFromEvent } from './hotkey';
 import './texts';
 import './quickSettings.css';
+import { recordQuick, RUST_SETTINGS_CHANGED } from '../app/undo/handlers/settings';
 
 const MAC = PLATFORM === 'macos';
 
@@ -43,7 +44,10 @@ export function QuickSettingsSection() {
   const t = useT();
   const [status, setStatus] = useState<QuickStatus | null>(null);
   const [recording, setRecording] = useState(false);
-  const save = (next: Settings) => quickApi.set(next).then(setStatus).catch(() => undefined);
+  const save = (next: Settings) => {
+    if (status) recordQuick(status.settings, next);
+    return quickApi.set(next).then(setStatus).catch(() => undefined);
+  };
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -51,7 +55,11 @@ export function QuickSettingsSection() {
     load();
     let stop: (() => void) | undefined;
     void listenAll(QUICK_SETTINGS, load).then((u) => (stop = u));
-    return () => stop?.();
+    window.addEventListener(RUST_SETTINGS_CHANGED, load);
+    return () => {
+      stop?.();
+      window.removeEventListener(RUST_SETTINGS_CHANGED, load);
+    };
   }, []);
 
   useEffect(() => {

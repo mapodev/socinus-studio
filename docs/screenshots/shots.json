@@ -291,6 +291,443 @@
         "$mainWindow.session",
         "Study of John 1"
       ]
+    },
+    {
+      "call": "bookmarksApi.createCategory",
+      "args": [
+        "Christology",
+        "blue"
+      ],
+      "as": "c1"
+    },
+    {
+      "call": "bookmarksApi.createCategory",
+      "args": [
+        "Sermon prep",
+        "green"
+      ],
+      "as": "c2"
+    },
+    {
+      "call": "bookmarksApi.createCategory",
+      "args": [
+        "Memory verses",
+        "yellow"
+      ],
+      "as": "c3"
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        },
+        "The Word was God",
+        "$c1.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43010030,
+          "canonTo": 43010030
+        },
+        "I and the Father are one",
+        "$c1.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 50002006,
+          "canonTo": 50002006
+        },
+        "Form of God",
+        "$c1.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 59001019,
+          "canonTo": 59001019
+        },
+        "Quick to hear",
+        "$c2.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 45008028,
+          "canonTo": 45008028
+        },
+        "All things work together",
+        "$c3.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43003016,
+          "canonTo": 43003016
+        },
+        "For God so loved the world",
+        "$c3.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 19023001,
+          "canonTo": 19023001
+        },
+        "The Lord is my shepherd",
+        "$c3.id"
+      ]
+    },
+    {
+      "call": "bookmarksApi.addTo",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 46015003,
+          "canonTo": 46015003
+        },
+        "",
+        "keep"
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 45008028,
+          "canonTo": 45008028
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 59001019,
+          "canonTo": 59001019
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 50002006,
+          "canonTo": 50002006
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43003016,
+          "canonTo": 43003016
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 56002013,
+          "canonTo": 56002013
+        }
+      ]
+    },
+    {
+      "call": "userApi.addHistory",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 54003016,
+          "canonTo": 54003016
+        }
+      ]
+    },
+    {
+      "call": "highlightsApi.setLabel",
+      "args": [
+        "yellow",
+        "Key promise"
+      ]
+    },
+    {
+      "call": "highlightsApi.setLabel",
+      "args": [
+        "green",
+        "Fulfilment"
+      ]
+    },
+    {
+      "call": "highlightsApi.setLabel",
+      "args": [
+        "blue",
+        "God and Christ"
+      ]
+    },
+    {
+      "call": "highlightsApi.setLabel",
+      "args": [
+        "violet",
+        "Ethics"
+      ]
+    },
+    {
+      "call": "highlightsApi.setLabel",
+      "args": [
+        "teal",
+        "Prayer"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 45008028,
+          "canonTo": 45008028
+        },
+        "violet",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 59001019,
+          "canonTo": 59001019
+        },
+        "violet",
+        "underline"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43003016,
+          "canonTo": 43003016
+        },
+        "teal",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 50002006,
+          "canonTo": 50002006
+        },
+        "blue",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 54003016,
+          "canonTo": 54003016
+        },
+        "blue",
+        "underline"
+      ]
+    },
+    {
+      "call": "searchesApi.create",
+      "args": [
+        {
+          "name": "Love in John",
+          "kind": "bible",
+          "query": "love",
+          "filters": {
+            "version": "KJV"
+          }
+        }
+      ]
+    },
+    {
+      "call": "searchesApi.create",
+      "args": [
+        {
+          "name": "Raised from the dead",
+          "kind": "meaning",
+          "query": "God raised him from the dead",
+          "filters": {
+            "version": "KJV",
+            "area": "all"
+          }
+        }
+      ]
+    },
+    {
+      "call": "searchesApi.create",
+      "args": [
+        {
+          "name": "Logos in the works",
+          "kind": "works",
+          "query": "logos",
+          "filters": {}
+        }
+      ]
+    },
+    {
+      "call": "bookApi.create",
+      "args": [
+        {
+          "title": "Sunday study: the Word",
+          "subtitle": "Notes on John 1",
+          "author": "M. Example",
+          "lang": "en",
+          "pageSize": "6x9",
+          "toc": true,
+          "cover": true
+        }
+      ],
+      "as": "bk"
+    },
+    {
+      "call": "bookApi.addBlocks",
+      "args": [
+        {
+          "projectId": "$bk.id"
+        },
+        [
+          {
+            "kind": "heading",
+            "text": "The Word became flesh",
+            "level": 1
+          },
+          {
+            "kind": "text",
+            "text": "John 1:14 is read together with Prov 8:22-30 and 1 Tim 2:5; the prologue speaks of God's plan, kept in a human being (see also Heb 1:1-2)."
+          },
+          {
+            "kind": "bible",
+            "passages": [
+              {
+                "from": 43001001,
+                "to": 43001005
+              }
+            ],
+            "versions": [
+              "KJV",
+              "LUT1912"
+            ],
+            "layout": "parallel",
+            "verseNumbers": true
+          },
+          {
+            "kind": "heading",
+            "text": "One God, one mediator",
+            "level": 1
+          },
+          {
+            "kind": "bible",
+            "passages": [
+              {
+                "from": 54002005,
+                "to": 54002006
+              }
+            ],
+            "versions": [
+              "KJV"
+            ],
+            "layout": "sequential",
+            "verseNumbers": true
+          },
+          {
+            "kind": "pageBreak"
+          },
+          {
+            "kind": "text",
+            "text": "Compare Rom 8:28-30 and Phil 2:5-11."
+          }
+        ]
+      ]
+    },
+    {
+      "call": "bookApi.libraryFile",
+      "args": [
+        "$bk.id"
+      ],
+      "as": "bkfile"
+    },
+    {
+      "call": "addPersonalBook",
+      "args": [
+        "$bkfile",
+        {
+          "title": "Sunday study: the Word",
+          "author": "M. Example",
+          "lang": "en"
+        }
+      ],
+      "as": "pbook"
     }
   ],
   "shots": [
@@ -1150,7 +1587,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "Johannes 1 – Studium"
+            "Johannes 1 \u2013 Studium"
           ]
         },
         {
@@ -1189,7 +1626,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "Johannes 1 – Studium"
+            "Johannes 1 \u2013 Studium"
           ]
         },
         {
@@ -1298,7 +1735,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "John 1 · Prologue"
+            "John 1 \u00b7 Prologue"
           ]
         },
         {
@@ -1318,7 +1755,7 @@
             ],
             false,
             {
-              "name": "Logos · word study",
+              "name": "Logos \u00b7 word study",
               "renamed": true
             }
           ],
@@ -1333,6 +1770,970 @@
         {
           "capture": "_session-2.png",
           "window": "$second"
+        }
+      ]
+    },
+    {
+      "name": "bookmarks-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "bookmarks"
+            }
+          ]
+        },
+        {
+          "wait": ".bookmarks-panel"
+        },
+        {
+          "capture": "bookmarks-light.png"
+        }
+      ]
+    },
+    {
+      "name": "bookmarks-recent-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "bookmarks",
+              "params": {
+                "tab": "recent"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".bookmarks-panel"
+        },
+        {
+          "capture": "bookmarks-recent-light.png"
+        }
+      ]
+    },
+    {
+      "name": "highlights-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "highlights"
+            }
+          ]
+        },
+        {
+          "wait": ".hl-panel"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "highlights-light.png"
+        }
+      ]
+    },
+    {
+      "name": "saved-searches-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "bible",
+                "query": "love",
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".saved-menu .icon-btn"
+        },
+        {
+          "click": ".saved-menu .icon-btn"
+        },
+        {
+          "wait": ".saved-list-pop"
+        },
+        {
+          "capture": "saved-searches-light.png"
+        }
+      ]
+    },
+    {
+      "name": "personal-book-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "book",
+              "params": {
+                "moduleId": "$pbook.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": "button",
+          "text": "The Word became flesh"
+        },
+        {
+          "click": "button",
+          "text": "The Word became flesh",
+          "nth": 0
+        },
+        {
+          "wait": "[data-passage-from]"
+        },
+        {
+          "hover": "[data-passage-from]",
+          "nth": 0
+        },
+        {
+          "wait": ".rh-card"
+        },
+        {
+          "capture": "personal-book-light.png"
+        }
+      ]
+    },
+    {
+      "name": "verse-history-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 3,
+            "verse": 16
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV",
+                "history": {
+                  "past": [
+                    {
+                      "book": 19,
+                      "chapter": 23,
+                      "verse": 1
+                    },
+                    {
+                      "book": 45,
+                      "chapter": 8,
+                      "verse": 28
+                    },
+                    {
+                      "book": 59,
+                      "chapter": 1,
+                      "verse": 19
+                    },
+                    {
+                      "book": 50,
+                      "chapter": 2,
+                      "verse": 6
+                    },
+                    {
+                      "book": 43,
+                      "chapter": 1,
+                      "verse": 1
+                    }
+                  ],
+                  "future": []
+                }
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-recent"
+        },
+        {
+          "click": ".rd-recent"
+        },
+        {
+          "wait": ".ctxm"
+        },
+        {
+          "capture": "verse-history-light.png"
+        },
+        {
+          "key": "Escape",
+          "on": ".ctxm"
+        }
+      ]
+    },
+    {
+      "name": "book-builder-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "bookbuilder",
+              "params": {
+                "projectId": "$bk.id"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "book-builder-light.png"
+        }
+      ]
+    },
+    {
+      "name": "visual-filter-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "settings": {
+            "visualFilter": "tense"
+          }
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB",
+                "mode": "interlinear"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2000
+        },
+        {
+          "capture": "visual-filter-light.png"
+        }
+      ]
+    },
+    {
+      "name": "translation-chart-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "26",
+                "devDim": "rendering"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure"
+        },
+        {
+          "click": ".ws-legend-btn",
+          "text": "charity"
+        },
+        {
+          "wait": ".ws-var-list li"
+        },
+        {
+          "hover": ".ws-slice-hit",
+          "nth": 0
+        },
+        {
+          "sleep": 600
+        },
+        {
+          "capture": "translation-chart-light.png"
+        }
+      ]
+    },
+    {
+      "name": "undo-history-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            },
+            {
+              "kind": "history"
+            }
+          ]
+        },
+        {
+          "wait": ".panel.history, .history-panel"
+        },
+        {
+          "capture": "undo-history-light.png"
+        }
+      ]
+    },
+    {
+      "name": "backup-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "store": "ui",
+          "fn": "openBackup",
+          "args": [
+            "export"
+          ]
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "backup-light.png"
+        },
+        {
+          "store": "ui",
+          "fn": "openBackup",
+          "args": [
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bookmarks-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "bookmarks"
+            }
+          ]
+        },
+        {
+          "wait": ".bookmarks-panel"
+        },
+        {
+          "capture": "bookmarks-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "bookmarks-recent-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "bookmarks",
+              "params": {
+                "tab": "recent"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".bookmarks-panel"
+        },
+        {
+          "capture": "bookmarks-recent-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "highlights-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "highlights"
+            }
+          ]
+        },
+        {
+          "wait": ".hl-panel"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "highlights-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "saved-searches-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "bible",
+                "query": "love",
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".saved-menu .icon-btn"
+        },
+        {
+          "click": ".saved-menu .icon-btn"
+        },
+        {
+          "wait": ".saved-list-pop"
+        },
+        {
+          "capture": "saved-searches-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "personal-book-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "book",
+              "params": {
+                "moduleId": "$pbook.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": "button",
+          "text": "The Word became flesh"
+        },
+        {
+          "click": "button",
+          "text": "The Word became flesh",
+          "nth": 0
+        },
+        {
+          "wait": "[data-passage-from]"
+        },
+        {
+          "hover": "[data-passage-from]",
+          "nth": 0
+        },
+        {
+          "wait": ".rh-card"
+        },
+        {
+          "capture": "personal-book-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "verse-history-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 3,
+            "verse": 16
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV",
+                "history": {
+                  "past": [
+                    {
+                      "book": 19,
+                      "chapter": 23,
+                      "verse": 1
+                    },
+                    {
+                      "book": 45,
+                      "chapter": 8,
+                      "verse": 28
+                    },
+                    {
+                      "book": 59,
+                      "chapter": 1,
+                      "verse": 19
+                    },
+                    {
+                      "book": 50,
+                      "chapter": 2,
+                      "verse": 6
+                    },
+                    {
+                      "book": 43,
+                      "chapter": 1,
+                      "verse": 1
+                    }
+                  ],
+                  "future": []
+                }
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-recent"
+        },
+        {
+          "click": ".rd-recent"
+        },
+        {
+          "wait": ".ctxm"
+        },
+        {
+          "capture": "verse-history-dark.png"
+        },
+        {
+          "key": "Escape",
+          "on": ".ctxm"
+        }
+      ]
+    },
+    {
+      "name": "book-builder-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "bookbuilder",
+              "params": {
+                "projectId": "$bk.id"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "book-builder-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "visual-filter-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "settings": {
+            "visualFilter": "tense"
+          }
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB",
+                "mode": "interlinear"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2000
+        },
+        {
+          "capture": "visual-filter-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "translation-chart-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "26",
+                "devDim": "rendering"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure"
+        },
+        {
+          "click": ".ws-legend-btn",
+          "text": "charity"
+        },
+        {
+          "wait": ".ws-var-list li"
+        },
+        {
+          "hover": ".ws-slice-hit",
+          "nth": 0
+        },
+        {
+          "sleep": 600
+        },
+        {
+          "capture": "translation-chart-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "undo-history-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            },
+            {
+              "kind": "history"
+            }
+          ]
+        },
+        {
+          "wait": ".panel.history, .history-panel"
+        },
+        {
+          "capture": "undo-history-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "backup-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "store": "ui",
+          "fn": "openBackup",
+          "args": [
+            "export"
+          ]
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "backup-dark.png"
+        },
+        {
+          "store": "ui",
+          "fn": "openBackup",
+          "args": [
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "focus-mode-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "settings": {
+            "hintsDismissed": true,
+            "focusFullscreen": false
+          }
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "action": "focus-mode"
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "focus-mode-light.png"
+        },
+        {
+          "action": "focus-mode"
+        },
+        {
+          "sleep": 800
+        }
+      ]
+    },
+    {
+      "name": "focus-mode-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "settings": {
+            "hintsDismissed": true,
+            "focusFullscreen": false
+          }
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "action": "focus-mode"
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "focus-mode-dark.png"
+        },
+        {
+          "action": "focus-mode"
+        },
+        {
+          "sleep": 800
         }
       ]
     }

@@ -10,6 +10,7 @@ import { fromCanonId, parseQuery } from '../../core/bibleref';
 import { api, inTauri, userApi, type ResolvedQuote } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { FLOAT_TIP, Floating } from '../../app/floating';
 import { errorText, useUserData } from '../../app/userData';
 import { autoTitle, rangeLabel, refLangOf, type CanonRange } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
@@ -153,6 +154,7 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
   const key = `${version}:${range.canonFrom}-${range.canonTo}`;
   const [text, setText] = useState<ResolvedQuote | null>(chipTexts.get(key) ?? null);
   const [open, setOpen] = useState(false);
+  const chip = useRef<HTMLSpanElement>(null);
   const load = () => {
     setOpen(true);
     if (text || !inTauri()) return;
@@ -166,13 +168,13 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
       .catch(() => undefined);
   };
   return (
-    <span className="sermon-chip" onMouseEnter={load} onMouseLeave={() => setOpen(false)} onFocus={load} onBlur={() => setOpen(false)} tabIndex={0}>
+    <span ref={chip} className="sermon-chip" onMouseEnter={load} onMouseLeave={() => setOpen(false)} onFocus={load} onBlur={() => setOpen(false)} tabIndex={0}>
       {rangeLabel(range, lang)}
       <button type="button" className="sermon-chip-x" title={t('sermon.removeRef')} aria-label={t('sermon.removeRef')} onClick={onRemove}>
         <X size={11} />
       </button>
       {open && (
-        <span className={`sermon-chip-card${text?.protected ? ' protected' : ''}`} role="tooltip">
+        <Floating anchor={chip} zIndex={FLOAT_TIP} className={`sermon-chip-card${text?.protected ? ' protected' : ''}`} role="tooltip">
           {text ? (
             text.error ? (
               <span className="muted">{text.error}</span>
@@ -190,7 +192,7 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
           ) : (
             <span className="muted">{t('sermon.loadingText')}</span>
           )}
-        </span>
+        </Floating>
       )}
     </span>
   );
@@ -200,7 +202,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
-  const { title, doc, folderId, status, error, setTitle, setDoc, flush } = useTypedDocument(id, parseSermon);
+  const { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseSermon);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [refInput, setRefInput] = useState<{ id: string; text: string } | null>(null);
@@ -270,7 +272,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
   const status_ = (m: string | null, e?: boolean) => setMessage(m ? { text: m, error: !!e } : null);
 
   return (
-    <div className="study-editor">
+    <div className="study-editor" onBlur={onBlur}>
       <div className="study-meta">
         <input className="study-title" value={title} aria-label={t('sermon.title')} placeholder={t('sermon.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">

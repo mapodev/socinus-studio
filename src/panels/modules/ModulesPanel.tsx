@@ -16,6 +16,8 @@ import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useModuleImport } from './importStore';
 import { formatSize } from './rich';
+import { BatchResults, IndexStatus, ModuleExtras } from './ModuleIndex';
+import { modIndexApi } from '../../ipc/modindex';
 
 /** Plain-language text of a module error (falls back to the raw message). */
 export function useModuleError(): (e: unknown) => string {
@@ -49,6 +51,7 @@ function StatsLine({ kind, stats }: { kind: ModuleInfo['kind']; stats: ModuleSta
   if (stats.hasHeadings) feats.push(t('modules.feat.headings'));
   if (stats.hasRedLetters) feats.push(t('modules.feat.red'));
   if (stats.strongKeyed) feats.push(t('modules.feat.strongKeyed'));
+  if (kind === 'book' && (stats.refs ?? 0) > 0) feats.push(t('modules.stat.refs', { n: stats.refs ?? 0 }));
   return (
     <div className="mm-stats">
       <span>{parts.join(' · ')}</span>
@@ -274,6 +277,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
         <span>{formatSize(m.size, lang)}</span>
         <span title={m.sourceName}>{m.sourceName}</span>
       </div>
+      <ModuleExtras m={m} />
       <License text={m.license} />
       {error && <p className="mm-error">{error}</p>}
       <div className="mm-actions">
@@ -283,7 +287,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
         <button type="button" className="mm-btn" onClick={() => setEdit((v) => !v)}>
           {t('modules.rename')}
         </button>
-        <button type="button" className="mm-btn" disabled={busy} onClick={() => act(modulesApi.reindex(m.id), (r) => r && onChange(r))} title={t('modules.reindex')} aria-label={t('modules.reindex')}>
+        <button type="button" className="mm-btn" disabled={busy} onClick={() => act(modIndexApi.indexOne(m.id).then(() => undefined))} title={t('modules.reindex')} aria-label={t('modules.reindex')}>
           <RefreshCw size={14} />
         </button>
         <button
@@ -364,6 +368,8 @@ export function ModulesPanel(props: PanelProps) {
           </div>
         )}
 
+        <BatchResults explain={explain} />
+
         {failures.map((f, i) => (
           <div key={i} className="mm-card failed">
             <div className="mm-card-head">
@@ -397,6 +403,7 @@ export function ModulesPanel(props: PanelProps) {
         ))}
 
         {error && <p className="mm-error">{error}</p>}
+        {mods && mods.length > 0 && <IndexStatus onDone={load} />}
         {mods && mods.length === 0 && staged.length === 0 && <p className="mm-empty">{t('modules.empty')}</p>}
         {grouped.map((g) => (
           <section key={g.kind} className="mm-section">

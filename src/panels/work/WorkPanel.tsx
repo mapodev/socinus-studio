@@ -12,11 +12,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Flag, Library, PanelLeft, Underline } from 'lucide-react';
 import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { undoEntry } from '../../app/undo';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
-import { removedMark, topMark, workMarks, type VerseMark } from '../reader/marks';
+import { topMark, workMarks, type VerseMark } from '../reader/marks';
 import '../reader/markTexts';
 import '../reader/marks.css';
 import { pinRefCard } from '../../app/RefHoverCard';
@@ -31,6 +32,8 @@ import { CopyMenu } from '../../app/cite/CopyMenu';
 import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
+import { useColorNames } from '../highlights/labels';
+import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
@@ -43,6 +46,7 @@ type Pop =
 
 export function WorkPanel(props: PanelProps) {
   const t = useT();
+  const colorNames = useColorNames();
   const [group] = usePanelGroup(props);
   const fontSize = useSettings((s) => s.fontSize);
   const setPassage = useLinks((s) => s.setPassage);
@@ -305,13 +309,13 @@ export function WorkPanel(props: PanelProps) {
       if (!h) return;
       userApi
         .deleteHighlight(h.id)
-        .then(() => {
-          const r = removedMark(h);
+        .then((entry) => {
           setToast({
             text: t('mark.removed'),
             undo: () => {
               setToast(null);
-              userApi.addHighlight(r.anchor, r.color, r.style).catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
+              // Undoes exactly this deletion (same highlight, same id) or says newer changes came first.
+              void undoEntry(entry);
             },
           });
         })
@@ -373,14 +377,14 @@ export function WorkPanel(props: PanelProps) {
           ))}
         </div>
         {tab === 'text' && (
-          <>
+          <span className="toolbar-group">
             <button type="button" className="icon-btn" onClick={() => step(-1)} aria-label={t('work.prev')} title={t('work.prev')} disabled={!curSection}>
               <ChevronUp size={16} />
             </button>
             <button type="button" className="icon-btn" onClick={() => step(1)} aria-label={t('work.next')} title={t('work.next')} disabled={curSection?.nextId == null}>
               <ChevronDown size={16} />
             </button>
-          </>
+          </span>
         )}
         {slug && <CopyLinkButton link={() => ({ kind: 'work', slug, lang: workLang, section: current ?? undefined })} />}
       </PanelHeader>
@@ -476,9 +480,9 @@ export function WorkPanel(props: PanelProps) {
           {pop.kind === 'mark' && (
             <div className="wk-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
               {MARK_COLORS.map((c) => (
-                <button key={c} type="button" className={`rd-swatch sw-${c}`} title={t(`mark.${c}`)} aria-label={t(`mark.${c}`)} onClick={() => void markBlock(pop.block, c, 'fill')} />
+                <button key={c} type="button" className={`rd-swatch sw-${c}`} title={markTitle(t, c, colorNames)} aria-label={markTitle(t, c, colorNames)} onClick={() => void markBlock(pop.block, c, 'fill')} />
               ))}
-              <button type="button" className="rd-mt" title={t('mark.underline')} aria-label={t('mark.underline')} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
+              <button type="button" className="rd-mt" title={underlineTitle(t, 'blue', colorNames)} aria-label={underlineTitle(t, 'blue', colorNames)} onClick={() => void markBlock(pop.block, 'blue', 'underline')}>
                 <Underline size={15} />
               </button>
               {slug && <CopyLinkButton className="rd-mt" link={{ kind: 'work', slug, lang: workLang, block: pop.block.id }} />}

@@ -158,7 +158,7 @@ export function WitnessPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <ScrollText size={15} aria-hidden />
         <span className="panel-title">{t('panel.witnesses')}</span>
-        <select className="tc-select" aria-label={t('tc.book')} value={book} onChange={(e) => setParams({ book: Number(e.target.value), canon: null })}>
+        <select className="tc-select" aria-label={t('tc.book')} title={ntBookName(book, lang)} value={book} onChange={(e) => setParams({ book: Number(e.target.value), canon: null })}>
           {NT_BOOKS.map((b) => {
             const s = books.find((x) => x.book === b);
             return (

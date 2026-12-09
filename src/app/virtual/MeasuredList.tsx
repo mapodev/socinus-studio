@@ -40,6 +40,8 @@ interface Props {
   handle?: Ref<MeasuredListHandle>;
   role?: string;
   'aria-label'?: string;
+  /** For `role="listbox"` with several selectable rows. */
+  'aria-multiselectable'?: boolean;
 }
 
 interface View {
@@ -79,6 +81,7 @@ export function MeasuredList({
   handle,
   role,
   'aria-label': ariaLabel,
+  'aria-multiselectable': multiselectable,
 }: Props) {
   const box = useRef<HTMLElement | null>(null);
   const heights = useRef(new Map<string | number, number>());
@@ -249,6 +252,7 @@ export function MeasuredList({
       style={style}
       role={role}
       aria-label={ariaLabel}
+      aria-multiselectable={multiselectable}
     >
       {spacer(offsets[first] ?? 0, '__top')}
       {rows}

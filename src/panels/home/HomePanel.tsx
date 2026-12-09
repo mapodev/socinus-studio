@@ -6,12 +6,13 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
-  ArrowRight, BookCopy, BookOpen, BookText, ChartColumn, Columns2, Compass, Languages, Library, Link2, ListOrdered, NotebookPen,
+  ArrowRight, BookCopy, BookOpen, BookPlus, BookText, ChartColumn, Columns2, Compass, Languages, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
   Presentation, Search, Share2, type LucideProps,
 } from 'lucide-react';
 import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type WorkInfo } from '../../ipc/api';
 import { formatReference, fromCanonId } from '../../core/bibleref';
 import { useT, type UiLang } from '../../app/i18n';
+import { Floating } from '../../app/floating';
 import { useLinks, useSettings } from '../../app/store';
 import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
@@ -27,7 +28,7 @@ import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
 import { RecentSessions } from '../../app/sessions/RecentSessions';
 
-const refLang = (l: UiLang) => (l === 'en' ? 'en' : 'de');
+const refLang = (l: UiLang) => l;
 
 function relativeTime(ms: number, lang: UiLang): string {
   const diff = (ms - Date.now()) / 1000;
@@ -67,6 +68,7 @@ function OneBox() {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const items = usePaletteItems(query, query.trim().length > 0);
   const listId = useId();
   useEffect(() => setIndex(0), [query, items.length]);
@@ -81,7 +83,7 @@ function OneBox() {
   const examples = [t('home.example.1'), t('home.example.2'), t('home.example.3'), t('home.example.4')];
   return (
     <div className="home-box-wrap">
-      <div className={`home-box${query ? ' open' : ''}`}>
+      <div ref={box} className={`home-box${query ? ' open' : ''}`}>
         <Search size={20} className="home-box-icon" aria-hidden />
         <input
           ref={input}
@@ -100,7 +102,9 @@ function OneBox() {
         <kbd>{formatKeys('mod+k')}</kbd>
       </div>
       {query.trim() ? (
-        <PaletteResults id={listId} className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
+        <Floating anchor={box} matchWidth>
+          <PaletteResults id={listId} className="home-results" items={items.slice(0, 8)} index={index} setIndex={setIndex} onRun={run} showSections={false} />
+        </Floating>
       ) : (
         <div className="home-examples">
           <span className="muted">{t('home.examples')}</span>
@@ -273,6 +277,7 @@ function Tiles() {
       { id: 'reader', labelKey: 'home.tile.read', icon: BookOpen, run: () => openPanel('reader', {}, { reuse: true }) },
       { id: 'search', labelKey: 'panel.search', icon: Search, run: () => openPanel('search', {}, { reuse: true }) },
       { id: 'library', labelKey: 'panel.library', icon: Library, run: () => openPanel('library', {}, { reuse: true }) },
+      { id: 'mybooks', labelKey: 'panel.mybooks', icon: LibraryBig, run: () => openPanel('mybooks', {}, { reuse: true }) },
       {
         id: 'work',
         labelKey: 'home.tile.work',
@@ -291,6 +296,7 @@ function Tiles() {
       { id: 'compare', labelKey: 'panel.compare', icon: Columns2, run: () => openPanel('compare', {}, { reuse: true }) },
       { id: 'notes', labelKey: 'panel.notes', icon: NotebookPen, run: () => openPanel('notes', {}, { reuse: true }) },
       { id: 'collections', labelKey: 'panel.collections', icon: ListOrdered, run: () => openPanel('collections', {}, { reuse: true }) },
+      { id: 'bookbuilder', labelKey: 'panel.bookbuilder', icon: BookPlus, run: () => openPanel('bookbuilder', {}, { reuse: true }) },
       { id: 'slides', labelKey: 'panel.slides', icon: Presentation, run: () => openPanel('slides', {}, { reuse: true }) },
       { id: 'share', labelKey: 'panel.share', icon: Share2, run: () => runAction('share') },
     ],

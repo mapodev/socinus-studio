@@ -47,7 +47,13 @@ pub fn parse_conf(text: &str) -> HashMap<String, String> {
     out
 }
 
+/// Largest `.conf` file read (real ones have a few KB; `About=` texts stay far below).
+const MAX_CONF_BYTES: u64 = 1024 * 1024;
+
 fn conf(path: &Path) -> Result<HashMap<String, String>> {
+    if std::fs::metadata(path)?.len() > MAX_CONF_BYTES {
+        return Err(ModuleError::new("corrupt", "SWORD .conf file too large"));
+    }
     let bytes = std::fs::read(path)?;
     Ok(parse_conf(&crate::modules::sniff::decode_text(&bytes)))
 }
@@ -160,7 +166,8 @@ impl Testament {
                     return Ok(None);
                 }
                 let s = start as usize;
-                let bytes = self.data.get(s..s + size as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD index points outside the data file"))?;
+                let range = s.checked_add(size as usize).map(|e| s..e);
+                let bytes = range.and_then(|r| self.data.get(r)).ok_or_else(|| ModuleError::new("corrupt", "SWORD index points outside the data file"))?;
                 Ok(Some(((0, start, size), bytes.to_vec())))
             }
             Driver::Z { wide } => {
@@ -176,7 +183,7 @@ impl Testament {
                     let (Some(start), Some(len), Some(ulen)) = (le32(&self.blocks, b), le32(&self.blocks, b + 4), le32(&self.blocks, b + 8)) else {
                         return Err(ModuleError::new("corrupt", "SWORD block index damaged"));
                     };
-                    let comp = self.data.get(start as usize..(start + len) as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD block outside the data file"))?;
+                    let comp = start.checked_add(len).and_then(|end| self.data.get(start as usize..end as usize)).ok_or_else(|| ModuleError::new("corrupt", "SWORD block outside the data file"))?;
                     let mut out = Vec::with_capacity(ulen.min(64 * 1024 * 1024) as usize);
                     flate2::read::ZlibDecoder::new(comp).take(64 * 1024 * 1024).read_to_end(&mut out).map_err(|_| ModuleError::new("corrupt", "SWORD block cannot be decompressed"))?;
                     if self.cache.len() > 8 {
@@ -185,7 +192,7 @@ impl Testament {
                     self.cache.insert(block, out);
                 }
                 let data = &self.cache[&block];
-                let bytes = data.get(off as usize..(off + size) as usize).ok_or_else(|| ModuleError::new("corrupt", "SWORD verse outside its block"))?;
+                let bytes = off.checked_add(size).and_then(|end| data.get(off as usize..end as usize)).ok_or_else(|| ModuleError::new("corrupt", "SWORD verse outside its block"))?;
                 Ok(Some(((block, off, size), bytes.to_vec())))
             }
         }
@@ -227,11 +234,7 @@ fn plan(root: &Path, c: &HashMap<String, String>) -> Result<Plan> {
         }
     }
     let data_path = c.get("DataPath").map(|s| s.trim().trim_start_matches("./").trim_end_matches('/').to_string()).unwrap_or_default();
-    if data_path.is_empty() || data_path.contains("..") || data_path.starts_with('/') {
-        return Err(ModuleError::new("corrupt", "SWORD DataPath missing or unsafe"));
-    }
-    let dir = root.join(&data_path);
-    let dir = if dir.is_dir() { dir } else { dir.parent().map(Path::to_path_buf).unwrap_or(dir) };
+    let dir = data_dir(root, &data_path).ok_or_else(|| ModuleError::new("corrupt", "SWORD DataPath missing or unsafe"))?;
     Ok(Plan {
         dir,
         driver,
@@ -239,6 +242,24 @@ fn plan(root: &Path, c: &HashMap<String, String>) -> Result<Plan> {
         markup: c.get("SourceType").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_else(|| "PLAIN".into()),
         utf8: c.get("Encoding").is_some_and(|e| e.trim().eq_ignore_ascii_case("UTF-8")),
     })
+}
+
+/// The data folder `DataPath` names, if it is a plain relative path inside `root`: only normal
+/// components (no `..`, no absolute, drive or UNC paths, no backslashes), and after resolving
+/// links still under `root`. A `DataPath` ending in a file prefix (`…/kjv/kjv`) names its folder.
+fn data_dir(root: &Path, data_path: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    if data_path.is_empty() || data_path.contains(['\\', ':']) {
+        return None;
+    }
+    let rel = Path::new(data_path);
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return None;
+    }
+    let dir = root.join(rel);
+    let dir = if dir.is_dir() { dir } else { dir.parent().map(Path::to_path_buf)? };
+    let (real_root, real_dir) = (root.canonicalize().ok()?, dir.canonicalize().ok()?);
+    real_dir.starts_with(&real_root).then_some(real_dir)
 }
 
 /// Kind of a SWORD module from its conf (Bible or commentary).
@@ -419,4 +440,22 @@ pub fn read(root: &Path, conf_path: &Path, sink: &mut dyn Sink) -> Result<()> {
         return Err(ModuleError::new("empty", "no SWORD entries found (data files missing?)"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_path_must_stay_inside_the_module_folder() {
+        let root = std::env::temp_dir().join(format!("sozzini-sword-dp-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("modules/texts/rawtext/kjv")).unwrap();
+        assert!(data_dir(&root, "modules/texts/rawtext/kjv").is_some());
+        // A file prefix names its folder.
+        assert!(data_dir(&root, "modules/texts/rawtext/kjv/kjv").is_some());
+        for bad in ["", "../etc", "modules/../../x", "/etc", "C:\\Windows", "\\\\server\\share", "C:/x", "modules\\texts"] {
+            assert!(data_dir(&root, bad).is_none(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

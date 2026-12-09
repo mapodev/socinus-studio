@@ -10,7 +10,8 @@
  */
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
 import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
-import { formatReference, fromCanonId } from '../core/bibleref';
+import { bookAbbr, formatReference, fromCanonIdExtended } from '../core/bibleref';
+import { extendedBookOf } from '../core/bibleref/books.extended';
 import type { Passage } from './store';
 import { addTexts, type UiLang } from './i18n';
 
@@ -130,10 +131,10 @@ export function passageAnchor(p: Passage, version?: string | null): Anchor {
   return { type: 'bible', version: version ?? null, canonFrom: from, canonTo: to };
 }
 
-/** Passage of a link group for a Bible anchor. */
+/** Passage of a link group for a Bible anchor (books 1–86, the deuterocanonical 67–86 included). */
 export function anchorPassage(a: Extract<Anchor, { type: 'bible' }>): Passage {
-  const from = fromCanonId(a.canonFrom);
-  const to = fromCanonId(a.canonTo);
+  const from = fromCanonIdExtended(a.canonFrom);
+  const to = fromCanonIdExtended(a.canonTo);
   const sameChapter = from.book === to.book && from.chapter === to.chapter;
   return {
     book: from.book,
@@ -143,9 +144,48 @@ export function anchorPassage(a: Extract<Anchor, { type: 'bible' }>): Passage {
   };
 }
 
+const CHAPTER_END = 999;
+
+/**
+ * Short reference of a canon range. `formatReference` knows the books 1–66 only (it throws for
+ * others), so the deuterocanonical books 67–86 are formatted here with their own abbreviations
+ * ("Sir 3,5", "Sir 3:5"); an id outside 1–86 shows as the plain number.
+ */
+export function refOf(canonFrom: number, canonTo: number, lang: UiLang): string {
+  const fromBook = Math.floor(canonFrom / 1_000_000);
+  const toBook = Math.floor(canonTo / 1_000_000);
+  if (!extendedBookOf(fromBook) && !extendedBookOf(toBook)) {
+    try {
+      return formatReference(canonFrom, canonTo, lang, 'short');
+    } catch {
+      return String(canonFrom);
+    }
+  }
+  try {
+    const from = fromCanonIdExtended(canonFrom);
+    const to = fromCanonIdExtended(canonTo);
+    const sep = lang === 'en' ? ':' : ',';
+    const abbr = (book: number) => {
+      const ext = extendedBookOf(book);
+      return ext ? (lang === 'de' ? ext.abbrDe : ext.abbrEn) : (bookAbbr(book, lang) ?? String(book));
+    };
+    const at = (chapter: number, verse: number) => (verse === 0 ? `${chapter}` : `${chapter}${sep}${verse}`);
+    const left = `${abbr(from.book)} ${at(from.chapter, from.verse)}`;
+    const end = to.verse >= CHAPTER_END ? `${to.chapter}` : at(to.chapter, to.verse);
+    if (from.book !== to.book) return `${left}-${abbr(to.book)} ${end}`;
+    if (from.chapter === to.chapter) {
+      if (from.verse === 0 && to.verse >= CHAPTER_END) return `${abbr(from.book)} ${from.chapter}`;
+      return from.verse === to.verse ? left : `${left}-${to.verse}`;
+    }
+    return `${left}-${end}`;
+  } catch {
+    return String(canonFrom);
+  }
+}
+
 /** Short label of an anchor ("Joh 3,16" or "work · § block"). */
 export function anchorLabel(a: Anchor, lang: UiLang): string {
   if (a.type === 'work') return `${a.workSlug} (${a.lang})`;
-  const ref = formatReference(a.canonFrom, a.canonTo, lang === 'en' ? 'en' : 'de', 'short');
+  const ref = refOf(a.canonFrom, a.canonTo, lang);
   return a.version ? `${ref} ${a.version}` : ref;
 }

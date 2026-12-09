@@ -34,6 +34,12 @@ import './drill/texts';
 import './rebuttal/texts';
 import './textcrit/texts';
 import './refaudit/texts';
+import './bookmarks/ctxItems'; // texts + "Add Bookmark to" context-menu items
+import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
+import './highlights/texts';
+import './history/texts';
+import './memory/ctxItems'; // memory verses: texts + verse context menu item
+import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -73,6 +79,12 @@ const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m
 const WitnessPanel = lazyPanel(() => import('./textcrit/WitnessPanel').then((m) => ({ default: m.WitnessPanel })));
 const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel').then((m) => ({ default: m.ConstructionPanel })));
 const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
+const BookmarksPanel = lazyPanel(() => import('./bookmarks/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
+const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => ({ default: m.PrayerPanel })));
+const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').then((m) => ({ default: m.HighlightsPanel })));
+const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) => ({ default: m.HistoryPanel })));
+const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
+const BookBuilderPanel = lazyPanel(() => import('./bookbuilder/BookBuilderPanel').then((m) => ({ default: m.BookBuilderPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -125,6 +137,12 @@ export const PANELS: PanelDef[] = [
   { id: 'witnesses', titleKey: 'panel.witnesses', component: WitnessPanel, icon: 'ScrollText', linkable: true },
   { id: 'constructions', titleKey: 'panel.constructions', component: ConstructionPanel, icon: 'Waypoints', linkable: true },
   { id: 'refaudit', titleKey: 'panel.refaudit', component: RefAuditPanel, icon: 'FileSearch', linkable: true },
+  { id: 'bookmarks', titleKey: 'panel.bookmarks', component: BookmarksPanel, icon: 'Bookmark', linkable: true },
+  { id: 'prayer', titleKey: 'panel.prayer', component: PrayerPanel, icon: 'HandHeart', linkable: true },
+  { id: 'highlights', titleKey: 'panel.highlights', component: HighlightsPanel, icon: 'Highlighter', linkable: true },
+  { id: 'history', titleKey: 'panel.history', component: HistoryPanel, icon: 'History', linkable: false },
+  { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },
+  { id: 'bookbuilder', titleKey: 'panel.bookbuilder', component: BookBuilderPanel, icon: 'BookPlus', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

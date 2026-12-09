@@ -11,6 +11,7 @@ import { clampZoom } from './zoom';
 import type { UiLang } from './i18n';
 import type { Testament } from '../ipc/api';
 import { DEFAULT_BIBLE, FIRST_PASSAGE, detectUiLang } from './firstRun';
+import { APPEARANCE_DEFAULTS, sanitizeAppearance, type ReadingAppearance } from './appearance/model';
 
 export type { ThemeMode };
 
@@ -55,7 +56,7 @@ export interface ReaderOptions {
 
 export const FONT_SIZE_DEFAULT = 18;
 
-interface Settings extends ReaderOptions {
+interface Settings extends ReaderOptions, ReadingAppearance {
   /** The theme in effect (for `system` and `evening` kept in step with the OS or clock by the shell). */
   scheme: ColorScheme;
   themeMode: ThemeMode;
@@ -73,7 +74,11 @@ interface Settings extends ReaderOptions {
   bibleByLang: Record<UiLang, string>;
   /** The first-steps hint strip was dismissed. */
   hintsDismissed: boolean;
-  setScheme: (s: ColorScheme) => void;
+  /** "Show in …" edition of the reader and the search hits (F11); '' = none chosen yet. */
+  targetEdition: string;
+  /** Daily update check against the GitHub releases (Settings › About › Updates, `src/app/updates`). */
+  autoUpdateCheck: boolean;
+  setScheme:(s: ColorScheme) => void;
   setThemeMode: (m: ThemeMode) => void;
   setEvening: (patch: Partial<EveningWindow>) => void;
   /** Used by the shell to follow the OS in `system` mode (does not change the mode). */
@@ -85,6 +90,40 @@ interface Settings extends ReaderOptions {
   setDefaultVersion: (v: string) => void;
   setReaderOption: (key: keyof ReaderOptions, value: boolean) => void;
   setHintsDismissed: (v: boolean) => void;
+  setTargetEdition: (code: string) => void;
+  /** Reading appearance (font, spacing, line width; `src/app/appearance/`), values clamped. */
+  setAppearance: (patch: Partial<ReadingAppearance>) => void;
+}
+
+/** One-way flag next to the settings: the first-steps strip was dismissed (only the explicit "first steps" actions clear it). */
+export const HINTS_DONE_KEY = 'sozzini.hintsDone';
+
+function readHintsDone(): boolean {
+  try {
+    return localStorage.getItem(HINTS_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeHintsDone(done: boolean): void {
+  try {
+    if (done) localStorage.setItem(HINTS_DONE_KEY, '1');
+    else localStorage.removeItem(HINTS_DONE_KEY);
+  } catch {
+    /* storage unavailable: the persisted setting still carries the state */
+  }
+}
+
+/**
+ * Another window changed the settings (same origin, shared storage): adopt them, so a window never
+ * writes stale values back. Rehydrating goes through zustand's internal `set`, NOT through the
+ * `set*` setters, so the undo recording of settings (`recordSettingsChange`, package U2) must stay
+ * in the setter wrappers and is not triggered here. No write loop: the write after a rehydrate
+ * stores the same string, and the browser fires no `storage` event for an unchanged value.
+ */
+export function handleSettingsStorage(key: string | null): void {
+  if (key === 'sozzini.settings' || key === HINTS_DONE_KEY) void useSettings.persist.rehydrate();
 }
 
 /** Zero-config first run: UI language from the OS, Bible from the UI language. */
@@ -112,6 +151,9 @@ export const useSettings = create<Settings>()(
       hebrewAccents: true,
       hebrewVowels: true,
       hintsDismissed: false,
+      targetEdition: '',
+      ...APPEARANCE_DEFAULTS,
+      autoUpdateCheck: true,
       setScheme: (scheme) => set({ scheme, themeMode: scheme }),
       setThemeMode: (themeMode) => set(themeMode === 'system' || themeMode === 'evening' ? { themeMode } : { themeMode, scheme: themeMode }),
       setEvening: (patch) => set((s) => ({ evening: { ...s.evening, ...patch } })),
@@ -123,19 +165,29 @@ export const useSettings = create<Settings>()(
       setDefaultVersion: (defaultVersion) =>
         set((s) => ({ defaultVersion, bibleByLang: { ...s.bibleByLang, [s.uiLang]: defaultVersion } })),
       setReaderOption: (key, value) => set({ [key]: value } as Pick<ReaderOptions, typeof key>),
-      setHintsDismissed: (hintsDismissed) => set({ hintsDismissed }),
+      setHintsDismissed: (hintsDismissed) => {
+        writeHintsDone(hintsDismissed);
+        set({ hintsDismissed });
+      },
+      setTargetEdition: (targetEdition) => set({ targetEdition }),
+      setAppearance: (patch) => set((s) => sanitizeAppearance({ ...s, ...patch })),
     }),
     {
       name: 'sozzini.settings',
+      // A window holding stale state must never write `hintsDismissed: false` over a dismissal.
+      partialize: (s) => ({ ...s, hintsDismissed: s.hintsDismissed || readHintsDone() }),
       // Older saved settings lack `bibleByLang`: keep their chosen Bible for their language.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<Settings>;
         const merged = { ...current, ...p };
+        // The dismissal is one-way: the separate key wins over any stale `hintsDismissed: false`.
+        if (readHintsDone()) merged.hintsDismissed = true;
         // Settings saved before the appearance choice existed: the saved theme becomes the choice.
         if (p.themeMode == null) merged.themeMode = merged.scheme;
         merged.evening = { ...EVENING_DEFAULT, ...(p.evening ?? {}) };
         merged.zoom = clampZoom(merged.zoom);
         if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
+        Object.assign(merged, sanitizeAppearance(merged));
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };
         return merged;
       },
@@ -146,7 +198,12 @@ export const useSettings = create<Settings>()(
 interface LinkState {
   passage: Record<LinkGroup, Passage>;
   word: Record<LinkGroup, WordFocus | null>;
-  setPassage: (g: LinkGroup, p: Passage) => void;
+  /**
+   * Passage last set with `{ history: false }` (verse steps, read-aloud, back/forward, selection):
+   * readers of the group show it without a back/forward entry. Cleared by every other change.
+   */
+  quiet: Record<LinkGroup, Passage | null>;
+  setPassage: (g: LinkGroup, p: Passage, opts?: { history?: boolean }) => void;
   setWord: (g: LinkGroup, w: WordFocus | null) => void;
 }
 
@@ -162,6 +219,11 @@ export const LEGACY_LINKS_KEY = 'sozzini.links';
 export const useLinks = create<LinkState>()((set) => ({
   passage: { A: START, B: START, C: START },
   word: { A: null, B: null, C: null },
-  setPassage: (g, p) => set((s) => ({ passage: { ...s.passage, [g]: p } })),
+  quiet: { A: null, B: null, C: null },
+  setPassage: (g, p, opts) =>
+    set((s) => {
+      const quiet = opts?.history === false ? p : null;
+      return { passage: { ...s.passage, [g]: p }, ...(s.quiet[g] === quiet ? {} : { quiet: { ...s.quiet, [g]: quiet } }) };
+    }),
   setWord: (g, w) => set((s) => ({ word: { ...s.word, [g]: w } })),
 }));

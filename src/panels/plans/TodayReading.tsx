@@ -7,15 +7,17 @@ import { openPanel } from '../../app/workspaceApi';
 import { useUserData } from '../../app/userData';
 import { dayNumber, readingLabel, todayReadings } from './plans';
 import { openReading } from './PlansPanel';
+import { useReadingPlans } from './builder/useCustomPlans';
 import './texts';
 import './plans.css';
 
 export function TodayReading() {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
+  const { plans } = useReadingPlans();
   const { data } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
   if (!data) return null;
-  const items = todayReadings(data, dayNumber(new Date()));
+  const items = todayReadings(data, dayNumber(new Date()), plans);
   return (
     <figure className="today-plan">
       <figcaption className="today-label">{t('home.plan')}</figcaption>

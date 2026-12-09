@@ -20,6 +20,8 @@ use crate::user::model::{
 };
 use crate::user::drill::{self, DrillCard};
 use crate::user::plans::{self, PlanProgress};
+use crate::commands::undo::{undoable, undoable_entry, undoable_mut};
+use crate::user::undo::Act;
 use crate::user::{mobile, Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
@@ -34,6 +36,24 @@ struct Changed {
 fn changed(app: &AppHandle, area: &'static str) {
     if let Err(e) = app.emit(CHANGED_EVENT, Changed { area }) {
         log::warn!("user-data-changed not sent: {e}");
+    }
+}
+
+/// A name or title for an undo label ("Delete “Romans notes”"), read before the change.
+fn label_of(store: &UserStore, sql: &str, id: i64) -> String {
+    store.with(|c| Ok(c.query_row(sql, [id], |r| r.get::<_, String>(0)).optional()?)).ok().flatten().unwrap_or_default()
+}
+
+const DOC_TITLE: &str = "SELECT title FROM note_document WHERE id = ?1";
+const FOLDER_NAME: &str = "SELECT name FROM folder WHERE id = ?1";
+const TAG_NAME: &str = "SELECT name FROM tag WHERE id = ?1";
+const LIST_NAME: &str = "SELECT name FROM collection WHERE id = ?1";
+
+/// The anchor of a highlight, for its undo label.
+fn highlight_act(store: &UserStore, key: &'static str, id: i64) -> Act {
+    match store.with(|c| model::get_highlight(c, id)) {
+        Ok(h) => Act::new(key).anchor(&h.anchor),
+        Err(_) => Act::new(key),
     }
 }
 
@@ -65,23 +85,17 @@ pub fn user_highlights_work(store: State<'_, UserStore>, work_slug: String, lang
 
 #[tauri::command]
 pub fn user_add_highlight(app: AppHandle, store: State<'_, UserStore>, anchor: Anchor, color: String, style: String) -> Result<Highlight> {
-    let h = store.with(|c| model::add_highlight(c, &anchor, &color, &style))?;
-    changed(&app, "highlights");
-    Ok(h)
+    undoable(&app, &store, "highlights", Act::new("undo.highlight.add").anchor(&anchor), |c| model::add_highlight(c, &anchor, &color, &style))
 }
 
 #[tauri::command]
 pub fn user_update_highlight(app: AppHandle, store: State<'_, UserStore>, id: i64, color: String, style: String) -> Result<Highlight> {
-    let h = store.with(|c| model::update_highlight(c, id, &color, &style))?;
-    changed(&app, "highlights");
-    Ok(h)
+    undoable(&app, &store, "highlights", highlight_act(&store, "undo.highlight.change", id), |c| model::update_highlight(c, id, &color, &style))
 }
 
 #[tauri::command]
-pub fn user_delete_highlight(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_highlight(c, id))?;
-    changed(&app, "highlights");
-    Ok(())
+pub fn user_delete_highlight(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "highlights", highlight_act(&store, "undo.highlight.delete", id), |c| model::delete_highlight(c, id))
 }
 
 // ---- notes at passages -----------------------------------------------------------------------
@@ -103,23 +117,17 @@ pub fn user_get_note(store: State<'_, UserStore>, id: i64) -> Result<Note> {
 
 #[tauri::command]
 pub fn user_add_note(app: AppHandle, store: State<'_, UserStore>, anchor: Anchor, body: String, tags: Vec<String>) -> Result<Note> {
-    let n = store.with(|c| model::add_note(c, &anchor, &body, &tags))?;
-    changed(&app, "notes");
-    Ok(n)
+    undoable_mut(&app, &store, "notes", Act::new("undo.note.add").anchor(&anchor), |c| model::add_note(c, &anchor, &body, &tags))
 }
 
 #[tauri::command]
 pub fn user_update_note(app: AppHandle, store: State<'_, UserStore>, id: i64, body: String, tags: Vec<String>) -> Result<Note> {
-    let n = store.with(|c| model::update_note(c, id, &body, &tags))?;
-    changed(&app, "notes");
-    Ok(n)
+    undoable_mut(&app, &store, "notes", Act::new("undo.note.edit"), |c| model::update_note(c, id, &body, &tags))
 }
 
 #[tauri::command]
-pub fn user_delete_note(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_note(c, id))?;
-    changed(&app, "notes");
-    Ok(())
+pub fn user_delete_note(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "notes", Act::new("undo.note.delete"), |c| model::delete_note(c, id))
 }
 
 // ---- note documents --------------------------------------------------------------------------
@@ -146,16 +154,12 @@ pub fn user_create_document(
     folder_id: Option<i64>,
 ) -> Result<NoteDocument> {
     let kind = kind.unwrap_or_else(|| "note".into());
-    let d = store.with(|c| model::create_document(c, &kind, folder_id, &title, &doc, &tags))?;
-    changed(&app, "documents");
-    Ok(d)
+    undoable_mut(&app, &store, "documents", Act::new("undo.doc.create").arg("title", title.trim()), |c| model::create_document(c, &kind, folder_id, &title, &doc, &tags))
 }
 
 #[tauri::command]
 pub fn user_move_document(app: AppHandle, store: State<'_, UserStore>, id: i64, folder_id: Option<i64>) -> Result<()> {
-    store.with(|c| model::move_document(c, id, folder_id))?;
-    changed(&app, "documents");
-    Ok(())
+    undoable(&app, &store, "documents", Act::new("undo.doc.move").arg("title", label_of(&store, DOC_TITLE, id)), |c| model::move_document(c, id, folder_id))
 }
 
 // ---- folders (notebooks) -----------------------------------------------------------------------
@@ -167,37 +171,27 @@ pub fn user_list_folders(store: State<'_, UserStore>) -> Result<Vec<Folder>> {
 
 #[tauri::command]
 pub fn user_create_folder(app: AppHandle, store: State<'_, UserStore>, name: String) -> Result<Folder> {
-    let f = store.with(|c| model::create_folder(c, &name))?;
-    changed(&app, "documents");
-    Ok(f)
+    undoable(&app, &store, "documents", Act::new("undo.folder.create").arg("name", name.trim()), |c| model::create_folder(c, &name))
 }
 
 #[tauri::command]
 pub fn user_rename_folder(app: AppHandle, store: State<'_, UserStore>, id: i64, name: String) -> Result<Folder> {
-    let f = store.with(|c| model::rename_folder(c, id, &name))?;
-    changed(&app, "documents");
-    Ok(f)
+    undoable(&app, &store, "documents", Act::new("undo.folder.rename").arg("name", name.trim()), |c| model::rename_folder(c, id, &name))
 }
 
 #[tauri::command]
-pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_folder(c, id))?;
-    changed(&app, "documents");
-    Ok(())
+pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "documents", Act::new("undo.folder.delete").arg("name", label_of(&store, FOLDER_NAME, id)), |c| model::delete_folder(c, id))
 }
 
 #[tauri::command]
 pub fn user_update_document(app: AppHandle, store: State<'_, UserStore>, id: i64, title: String, doc: Value, tags: Vec<String>) -> Result<NoteDocument> {
-    let d = store.with(|c| model::update_document(c, id, &title, &doc, &tags))?;
-    changed(&app, "documents");
-    Ok(d)
+    undoable_mut(&app, &store, "documents", Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}")), |c| model::update_document(c, id, &title, &doc, &tags))
 }
 
 #[tauri::command]
-pub fn user_delete_document(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_document(c, id))?;
-    changed(&app, "documents");
-    Ok(())
+pub fn user_delete_document(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "documents", Act::new("undo.doc.delete").arg("title", label_of(&store, DOC_TITLE, id)), |c| model::delete_document(c, id))
 }
 
 #[tauri::command]
@@ -214,16 +208,12 @@ pub fn user_list_tags(store: State<'_, UserStore>) -> Result<Vec<Tag>> {
 
 #[tauri::command]
 pub fn user_rename_tag(app: AppHandle, store: State<'_, UserStore>, id: i64, name: String) -> Result<()> {
-    store.with(|c| model::rename_tag(c, id, &name))?;
-    changed(&app, "tags");
-    Ok(())
+    undoable_mut(&app, &store, "tags", Act::new("undo.tag.rename").arg("name", name.trim()), |c| model::rename_tag(c, id, &name))
 }
 
 #[tauri::command]
-pub fn user_delete_tag(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_tag(c, id))?;
-    changed(&app, "tags");
-    Ok(())
+pub fn user_delete_tag(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "tags", Act::new("undo.tag.delete").arg("name", label_of(&store, TAG_NAME, id)), |c| model::delete_tag(c, id))
 }
 
 // ---- collections -----------------------------------------------------------------------------
@@ -235,30 +225,22 @@ pub fn user_list_collections(store: State<'_, UserStore>) -> Result<Vec<Collecti
 
 #[tauri::command]
 pub fn user_create_collection(app: AppHandle, store: State<'_, UserStore>, name: String, description: String) -> Result<Collection> {
-    let col = store.with(|c| model::create_collection(c, &name, &description))?;
-    changed(&app, "collections");
-    Ok(col)
+    undoable(&app, &store, "collections", Act::new("undo.list.create").arg("name", name.trim()), |c| model::create_collection(c, &name, &description))
 }
 
 #[tauri::command]
 pub fn user_update_collection(app: AppHandle, store: State<'_, UserStore>, id: i64, name: String, description: String) -> Result<Collection> {
-    let col = store.with(|c| model::update_collection(c, id, &name, &description))?;
-    changed(&app, "collections");
-    Ok(col)
+    undoable(&app, &store, "collections", Act::new("undo.list.edit").arg("name", name.trim()), |c| model::update_collection(c, id, &name, &description))
 }
 
 #[tauri::command]
-pub fn user_delete_collection(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_collection(c, id))?;
-    changed(&app, "collections");
-    Ok(())
+pub fn user_delete_collection(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "collections", Act::new("undo.list.delete").arg("name", label_of(&store, LIST_NAME, id)), |c| model::delete_collection(c, id))
 }
 
 #[tauri::command]
 pub fn user_reorder_collections(app: AppHandle, store: State<'_, UserStore>, ids: Vec<i64>) -> Result<()> {
-    store.with(|c| model::reorder_collections(c, &ids))?;
-    changed(&app, "collections");
-    Ok(())
+    undoable_mut(&app, &store, "collections", Act::new("undo.list.reorder"), |c| model::reorder_collections(c, &ids))
 }
 
 #[tauri::command]
@@ -268,30 +250,22 @@ pub fn user_collection_items(store: State<'_, UserStore>, collection_id: i64) ->
 
 #[tauri::command]
 pub fn user_add_collection_item(app: AppHandle, store: State<'_, UserStore>, collection_id: i64, anchor: Anchor, label: String) -> Result<CollectionItem> {
-    let i = store.with(|c| model::add_item(c, collection_id, &anchor, &label))?;
-    changed(&app, "collections");
-    Ok(i)
+    undoable(&app, &store, "collections", Act::new("undo.list.add-item").anchor(&anchor).arg("name", label_of(&store, LIST_NAME, collection_id)), |c| model::add_item(c, collection_id, &anchor, &label))
 }
 
 #[tauri::command]
 pub fn user_update_collection_item(app: AppHandle, store: State<'_, UserStore>, id: i64, label: String) -> Result<CollectionItem> {
-    let i = store.with(|c| model::update_item(c, id, &label))?;
-    changed(&app, "collections");
-    Ok(i)
+    undoable(&app, &store, "collections", Act::new("undo.list.edit-item"), |c| model::update_item(c, id, &label))
 }
 
 #[tauri::command]
 pub fn user_remove_collection_item(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::remove_item(c, id))?;
-    changed(&app, "collections");
-    Ok(())
+    undoable(&app, &store, "collections", Act::new("undo.list.remove-item"), |c| model::remove_item(c, id))
 }
 
 #[tauri::command]
 pub fn user_reorder_collection_items(app: AppHandle, store: State<'_, UserStore>, collection_id: i64, ids: Vec<i64>) -> Result<()> {
-    store.with(|c| model::reorder_items(c, collection_id, &ids))?;
-    changed(&app, "collections");
-    Ok(())
+    undoable_mut(&app, &store, "collections", Act::new("undo.list.reorder-items").arg("name", label_of(&store, LIST_NAME, collection_id)), |c| model::reorder_items(c, collection_id, &ids))
 }
 
 // ---- bookmarks and history -------------------------------------------------------------------
@@ -303,16 +277,12 @@ pub fn user_list_bookmarks(store: State<'_, UserStore>) -> Result<Vec<Bookmark>>
 
 #[tauri::command]
 pub fn user_add_bookmark(app: AppHandle, store: State<'_, UserStore>, anchor: Anchor, label: String) -> Result<Bookmark> {
-    let b = store.with(|c| model::add_bookmark(c, &anchor, &label))?;
-    changed(&app, "bookmarks");
-    Ok(b)
+    undoable(&app, &store, "bookmarks", Act::new("undo.bookmark.add").anchor(&anchor), |c| model::add_bookmark(c, &anchor, &label))
 }
 
 #[tauri::command]
-pub fn user_delete_bookmark(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
-    store.with(|c| model::delete_bookmark(c, id))?;
-    changed(&app, "bookmarks");
-    Ok(())
+pub fn user_delete_bookmark(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
+    undoable_entry(&app, &store, "bookmarks", Act::new("undo.bookmark.delete"), |c| model::delete_bookmark(c, id))
 }
 
 #[tauri::command]
@@ -329,9 +299,7 @@ pub fn user_add_history(app: AppHandle, store: State<'_, UserStore>, anchor: Anc
 
 #[tauri::command]
 pub fn user_clear_history(app: AppHandle, store: State<'_, UserStore>) -> Result<()> {
-    store.with(|c| model::clear_history(c))?;
-    changed(&app, "history");
-    Ok(())
+    undoable(&app, &store, "history", Act::new("undo.history.clear"), |c| model::clear_history(c))
 }
 
 // ---- resolving anchors for display -----------------------------------------------------------
@@ -731,12 +699,25 @@ fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
 pub async fn user_import_backup(app: AppHandle, store: State<'_, UserStore>, password: Option<String>, mode: ImportMode) -> Result<Counts> {
     let path = store.picked_backup.lock().clone().ok_or_else(|| UserError::Invalid("no backup file chosen".into()))?;
     let bytes = read_backup_file(&path)?;
-    let (data, _) = open_any(&app, &bytes, password.as_deref())?;
+    let (data, report) = open_any(&app, &bytes, password.as_deref())?;
     // An import rewrites many rows (a replacing one deletes everything first): snapshot before.
     store.snapshot("before-import")?;
-    let counts = store.with(|c| backup::restore(c, &data, mode))?;
+    let act = Act::new(if report.is_some() { "undo.mobile.import" } else { "undo.backup.import" });
+    let counts = if matches!(mode, ImportMode::Replace) {
+        // Replacing deletes everything first: far too large to journal. It stays in History as
+        // "cannot be undone"; the snapshot above is the way back.
+        let counts = store.with(|c| backup::restore(c, &data, mode))?;
+        if let Err(e) = store.with(|c| crate::user::undo::record_info(c, act.arg("tooLarge", true))) {
+            log::warn!("undo info not recorded: {e}");
+        }
+        let _ = app.emit(CHANGED_EVENT, serde_json::json!({ "area": "all" }));
+        let _ = app.emit(crate::commands::undo::UNDO_CHANGED_EVENT, ());
+        crate::commands::undo::too_large(&app);
+        counts
+    } else {
+        undoable_mut(&app, &store, "all", act, |c| backup::restore(c, &data, mode))?
+    };
     *store.picked_backup.lock() = None;
-    changed(&app, "all");
     Ok(counts)
 }
 
@@ -750,30 +731,22 @@ pub fn user_plans(store: State<'_, UserStore>) -> Result<Vec<PlanProgress>> {
 /// Starts (or restarts) a plan; `start_day` = calendar day of plan day 1 (days since 1970-01-01).
 #[tauri::command]
 pub fn user_plan_start(app: AppHandle, store: State<'_, UserStore>, plan_id: String, start_day: i64) -> Result<PlanProgress> {
-    let p = store.with(|c| plans::start(c, &plan_id, start_day))?;
-    changed(&app, "plans");
-    Ok(p)
+    undoable(&app, &store, "plans", Act::new("undo.plan.start").arg("plan", plan_id.as_str()), |c| plans::start(c, &plan_id, start_day))
 }
 
 #[tauri::command]
 pub fn user_plan_set_active(app: AppHandle, store: State<'_, UserStore>, plan_id: String, active: bool) -> Result<PlanProgress> {
-    let p = store.with(|c| plans::set_active(c, &plan_id, active))?;
-    changed(&app, "plans");
-    Ok(p)
+    undoable(&app, &store, "plans", Act::new(if active { "undo.plan.resume" } else { "undo.plan.pause" }).arg("plan", plan_id.as_str()), |c| plans::set_active(c, &plan_id, active))
 }
 
 #[tauri::command]
 pub fn user_plan_mark(app: AppHandle, store: State<'_, UserStore>, plan_id: String, day: i64, done: bool) -> Result<PlanProgress> {
-    let p = store.with(|c| plans::set_day(c, &plan_id, day, done))?;
-    changed(&app, "plans");
-    Ok(p)
+    undoable(&app, &store, "plans", Act::new(if done { "undo.plan.mark" } else { "undo.plan.unmark" }).arg("plan", plan_id.as_str()).arg("day", day), |c| plans::set_day(c, &plan_id, day, done))
 }
 
 #[tauri::command]
 pub fn user_plan_remove(app: AppHandle, store: State<'_, UserStore>, plan_id: String) -> Result<()> {
-    store.with(|c| plans::remove(c, &plan_id))?;
-    changed(&app, "plans");
-    Ok(())
+    undoable(&app, &store, "plans", Act::new("undo.plan.remove").arg("plan", plan_id.as_str()), |c| plans::remove(c, &plan_id))
 }
 
 // ---- objection trainer (N01) -----------------------------------------------------------------
@@ -786,17 +759,13 @@ pub fn user_drill_cards(store: State<'_, UserStore>) -> Result<Vec<DrillCard>> {
 /// Stores a card state computed by the trainer (SM-2 in `src/panels/drill/sm2.ts`).
 #[tauri::command]
 pub fn user_drill_save(app: AppHandle, store: State<'_, UserStore>, card: DrillCard) -> Result<DrillCard> {
-    let saved = store.with(|c| drill::save(c, &card))?;
-    changed(&app, "drill");
-    Ok(saved)
+    undoable(&app, &store, "drill", Act::new("undo.drill.practice").coalesce(format!("practice:drill:{}", card.last_day)), |c| drill::save(c, &card))
 }
 
 /// Forgets the cards of one dossier, or all cards.
 #[tauri::command]
 pub fn user_drill_reset(app: AppHandle, store: State<'_, UserStore>, dossier: Option<String>) -> Result<usize> {
-    let n = store.with(|c| drill::reset(c, dossier.as_deref()))?;
-    changed(&app, "drill");
-    Ok(n)
+    undoable(&app, &store, "drill", Act::new("undo.drill.reset"), |c| drill::reset(c, dossier.as_deref()))
 }
 
 #[cfg(test)]

@@ -1,0 +1,44 @@
+/* Complete backup / move to a new computer (FEATURES F19). Frame: `.backup-dialog` (notes.css). */
+.backup-dialog.fb-dialog { width: min(560px, 94vw); max-height: 84vh; overflow-y: auto; }
+.backup-backdrop:has(.fb-dialog) { padding-top: 6vh; }
+.fb-section { display: flex; flex-direction: column; gap: 10px; }
+.fb-section ul { margin: 0; padding-left: 18px; }
+.fb-label { font-family: var(--font-small); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary); }
+.fb-parts { display: flex; flex-direction: column; gap: 4px; border: none; margin: 0; padding: 0; }
+.backup-dialog label.fb-check { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.fb-check input { accent-color: var(--c-accent); }
+.fb-check-label { flex: 1 1 auto; min-width: 0; }
+.fb-check-detail { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.fb-kinds, .fb-targets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fb-target {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 10px; cursor: pointer;
+  border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-background); color: var(--c-text); font-size: 13px;
+}
+.fb-target.on { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.fb-target:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.fb-free { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.fb-warn { color: var(--c-danger); }
+.fb-progress { display: flex; align-items: center; gap: 10px; }
+.fb-progress > span { flex: none; min-width: 9em; }
+.fb-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--c-separator); overflow: hidden; }
+.fb-bar > div { height: 100%; background: var(--c-accent); transition: width 120ms linear; }
+.fb-progress button, .fb-row button {
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 10px; background: var(--c-background); color: var(--c-text); cursor: pointer;
+}
+.fb-row button:disabled { opacity: 0.5; cursor: default; }
+.fb-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fb-row > .backup-file, .fb-row > span { flex: 1 1 12em; min-width: 0; }
+.backup-dialog label.fb-inline { flex-direction: row; align-items: center; gap: 6px; }
+.fb-auto { border-top: 1px solid var(--c-separator); padding-top: 8px; }
+.fb-auto summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.fb-auto > * + * { margin-top: 8px; }
+.fb-preview { display: flex; flex-direction: column; gap: 4px; }
+.backup-dialog .success { color: var(--c-success); }
+.backup-dialog .error { color: var(--c-danger); }
+.backup-dialog button.primary {
+  border: none; border-radius: 6px; padding: 6px 14px; background: var(--c-accent); color: var(--c-on-accent); cursor: pointer; font-weight: 600;
+}
+.backup-dialog button.primary:disabled { opacity: 0.5; cursor: default; }
+.backup-dialog input[type='password'], .backup-dialog select {
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 5px 8px; background: var(--c-background); color: var(--c-text); font: inherit;
+}

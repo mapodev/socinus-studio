@@ -73,6 +73,9 @@ pub struct MenuState {
     pub checked: Vec<String>,
     #[serde(default)]
     pub dynamic: HashMap<String, Vec<DynEntry>>,
+    /// Labels that replace the model's for this state ("Undo Delete Highlight").
+    #[serde(default)]
+    pub labels: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -175,7 +178,7 @@ fn resolve_nodes(nodes: &[JNode], state: &MenuState, sets: &Sets) -> Vec<RNode> 
                 }
                 out.push(RNode::Item {
                     id: id.clone(),
-                    label: text(label, lang),
+                    label: state.labels.get(id).filter(|l| !l.trim().is_empty()).cloned().unwrap_or_else(|| text(label, lang)),
                     accel: accel.clone(),
                     enabled: !sets.disabled.contains(id.as_str()),
                     checked: check.then(|| sets.checked.contains(id.as_str())),
@@ -480,6 +483,19 @@ mod tests {
         assert!(matches!(find("edition:LUT1912"), Some(RNode::Item { checked: Some(true), .. })));
         // An empty dynamic source shows its disabled placeholder.
         assert!(matches!(find("recent-docs"), Some(RNode::Item { enabled: false, .. })));
+    }
+
+    /// Undo/Redo carry the action's name ("Undo Delete Highlight") and are disabled when empty.
+    #[test]
+    fn labels_override_the_model() {
+        let mut state = MenuState::initial("en");
+        state.labels.insert("undo".into(), "Undo Delete Highlight".into());
+        state.disabled.push("redo".into());
+        let menus = resolve(model(), &state);
+        let edit = menus.iter().find(|m| m.id == "edit").unwrap();
+        assert!(edit.items.iter().any(|n| matches!(n, RNode::Item { id, label, accel: Some(a), enabled: true, .. }
+            if id == "undo" && label == "Undo Delete Highlight" && a == "CmdOrCtrl+Z")));
+        assert!(edit.items.iter().any(|n| matches!(n, RNode::Item { id, label, enabled: false, .. } if id == "redo" && label == "Redo")));
     }
 
     #[test]

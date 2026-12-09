@@ -56,6 +56,9 @@ pub enum Link {
 
 /// Longest body kept per entry (characters); longer entries are cut and counted.
 pub const MAX_BODY_CHARS: usize = 400_000;
+/// Longest whole document read from one flat file (DOCX, ODT, HTML, about 20,000 pages) before
+/// it is split into sections of at most [`MAX_BODY_CHARS`]; longer documents are cut and counted.
+pub const MAX_DOCUMENT_CHARS: usize = 40_000_000;
 
 #[derive(Default, Clone, Copy)]
 struct Fmt {
@@ -75,6 +78,7 @@ pub struct RichBuilder {
     link: Option<Link>,
     space: bool,
     chars: usize,
+    limit: usize,
     pub truncated: bool,
 }
 
@@ -85,8 +89,14 @@ impl Default for RichBuilder {
 }
 
 impl RichBuilder {
+    /// A builder for one entry ([`MAX_BODY_CHARS`]).
     pub fn new() -> RichBuilder {
-        RichBuilder { blocks: Vec::new(), kind: "p".into(), spans: Vec::new(), ids: Vec::new(), fmt: Fmt::default(), link: None, space: false, chars: 0, truncated: false }
+        RichBuilder::with_limit(MAX_BODY_CHARS)
+    }
+
+    /// A builder that keeps up to `limit` characters (whole documents that are split afterwards).
+    pub fn with_limit(limit: usize) -> RichBuilder {
+        RichBuilder { blocks: Vec::new(), kind: "p".into(), spans: Vec::new(), ids: Vec::new(), fmt: Fmt::default(), link: None, space: false, chars: 0, limit, truncated: false }
     }
 
     /// Ends the current block and starts one of `kind`.
@@ -121,7 +131,7 @@ impl RichBuilder {
     }
 
     pub fn text(&mut self, s: &str) {
-        if self.chars >= MAX_BODY_CHARS {
+        if self.chars >= self.limit {
             self.truncated = true;
             return;
         }
@@ -264,9 +274,14 @@ fn block_kind(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Converts HTML (or HTML-like markup) to blocks. `link` resolves `href` values.
+/// Converts HTML (or HTML-like markup) to blocks of one entry. `link` resolves `href` values.
 pub fn html_to_rich(raw: &str, link: &dyn Fn(&str) -> Option<Link>) -> (Vec<Block>, bool) {
-    let mut rb = RichBuilder::new();
+    html_to_rich_limited(raw, link, MAX_BODY_CHARS)
+}
+
+/// [`html_to_rich`] keeping up to `limit` characters (a whole page that is split afterwards).
+pub fn html_to_rich_limited(raw: &str, link: &dyn Fn(&str) -> Option<Link>, limit: usize) -> (Vec<Block>, bool) {
+    let mut rb = RichBuilder::with_limit(limit);
     let toks = lex(raw);
     let mut skip_depth = 0usize;
     let mut skip_name = String::new();

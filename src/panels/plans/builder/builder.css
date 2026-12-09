@@ -1,0 +1,59 @@
+/* Custom reading plan builder (F7). Colors via --c-* only; the panel's plan-* classes are reused. */
+.plan-builder { display: flex; flex-direction: column; gap: 18px; }
+.plan-builder .plan-title { margin-bottom: 2px; }
+.pb-label {
+  font-family: var(--font-small); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-text-secondary);
+}
+.pb-field { display: flex; flex-direction: column; gap: 6px; }
+.pb-field input[type='text'] { max-width: 420px; padding: 7px 10px; border: 1px solid var(--c-separator); background: var(--c-sheet); }
+.pb-inline { flex-direction: row; align-items: center; gap: 10px; }
+.pb-group { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 14px 0 0; border: none; border-top: 1px solid var(--c-separator); min-width: 0; }
+.pb-group > legend { padding: 0 0 8px; float: left; width: 100%; }
+.pb-group:disabled .pb-seg, .pb-group:disabled .pb-books, .pb-group:disabled .pb-ranges { opacity: 0.55; }
+.pb-group input[type='number'] { width: 84px; border: 1px solid var(--c-separator); background: var(--c-sheet); font-variant-numeric: tabular-nums; }
+.pb-group input[type='date'] { border: 1px solid var(--c-separator); background: var(--c-sheet); }
+.pb-group input:disabled { opacity: 0.5; }
+/* WebKit paints the parts of a date field in its own grey; keep them readable in every theme. */
+.pb-group input[type='date']::-webkit-datetime-edit { color: var(--c-text); }
+.pb-group input[type='date']:disabled::-webkit-datetime-edit { color: var(--c-text-secondary); }
+
+.pb-seg { display: inline-flex; flex-wrap: wrap; align-self: flex-start; padding: 2px; border-radius: 9px; background: var(--c-grouped-background); box-shadow: 0 0 0 1px var(--c-separator); }
+.pb-seg button {
+  padding: 5px 12px; border: none; border-radius: 7px; background: transparent; cursor: pointer;
+  font-family: var(--font-small); font-size: 12.5px; font-weight: 500; color: var(--c-text-secondary);
+}
+.pb-seg button[aria-checked='true'] { background: var(--c-sheet); color: var(--c-text); box-shadow: 0 0 0 1px var(--c-separator); }
+.pb-seg button:hover:not([aria-checked='true']):not(:disabled) { color: var(--c-accent); }
+
+.pb-books { display: grid; grid-template-columns: 34px 1fr; gap: 8px 10px; align-items: start; }
+.pb-testament { padding-top: 5px; font-family: var(--font-small); font-size: 11.5px; font-weight: 600; color: var(--c-text-secondary); }
+.pb-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.pb-chip {
+  min-width: 42px; padding: 4px 8px; border-radius: 999px; cursor: pointer; border: 1px solid var(--c-separator); background: transparent;
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.pb-chip:hover:not(:disabled) { border-color: var(--c-accent); color: var(--c-accent); }
+.pb-chip[aria-pressed='true'] { background: var(--c-accent-surface); border-color: transparent; color: var(--c-accent); font-weight: 600; }
+.pb-weekday { min-width: 48px; }
+.pb-preset { margin-left: 6px; }
+.pb-ranges { display: flex; flex-direction: column; gap: 6px; }
+.pb-ranges input { max-width: 520px; padding: 7px 10px; border: 1px solid var(--c-separator); background: var(--c-sheet); }
+
+.pb-paces { display: flex; flex-direction: column; gap: 8px; }
+.pb-pace { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.pb-pace > span { min-width: 150px; }
+.pb-pace input[type='radio'], .pb-check input { margin: 0; accent-color: var(--c-accent); }
+.pb-check { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; }
+
+.pb-preview .plans-h { margin-top: 6px; }
+.pb-preview > p { margin: 0 0 6px; }
+.pb-days { max-height: none; }
+.pb-day { padding: 5px 6px; }
+.pb-date { width: 92px; flex: none; font-variant-numeric: tabular-nums; }
+.pb-readings { flex: 1; min-width: 0; color: var(--c-reference); font-weight: 600; font-size: 14.5px; }
+.pb-day.done .pb-readings { color: var(--c-text-secondary); font-weight: 500; }
+.pb-actions {
+  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0;
+  background: var(--c-grouped-background); border-top: 1px solid var(--c-separator);
+}
+.plan-create { margin-top: 14px; }

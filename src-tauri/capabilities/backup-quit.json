@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "backup-quit",
+  "description": "Progress window of the automatic backup on quit (FEATURES F19): listens to backup-progress only; no app commands (commands::command_allowed rejects every command for this label).",
+  "local": true,
+  "windows": ["backup-quit"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

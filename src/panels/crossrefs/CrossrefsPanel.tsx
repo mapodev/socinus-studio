@@ -6,6 +6,7 @@ import './crossrefs.css';
 import '../reader/texts';
 import '../modules/texts';
 import { versionOption } from '../../ipc/modules';
+import { CitedInBooks } from '../modules/CitedIn';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
@@ -18,7 +19,7 @@ import type { PanelProps } from '../registry';
 
 export function refLabel(from: number, to: number, lang: string): string {
   try {
-    return formatReference(from, to === from ? undefined : to, lang === 'en' ? 'en' : 'de', 'short');
+    return formatReference(from, to === from ? undefined : to, lang === 'en' || lang === 'pl' ? lang : 'de', 'short');
   } catch {
     return String(from);
   }
@@ -86,6 +87,7 @@ export function CrossrefsPanel(props: PanelProps) {
         <select
           className="rd-version"
           aria-label={t('reader.version')}
+          title={versions.find((v) => v.code === version)?.title}
           value={version}
           onChange={(e) => props.api.updateParameters({ ...props.params, version: e.target.value })}
         >
@@ -103,7 +105,7 @@ export function CrossrefsPanel(props: PanelProps) {
               <div className="xr-anchor">{t('xref.source', { source: g.source })}</div>
             ) : (
               <div className="xr-anchor" lang={g.en ? 'en' : undefined} title={g.local !== g.anchor ? g.anchor : undefined}>
-                „{g.local}“
+                “{g.local}”
                 {g.en && <span className="xr-ver">EN</span>}
               </div>
             )}
@@ -116,6 +118,7 @@ export function CrossrefsPanel(props: PanelProps) {
             ))}
           </div>
         ))}
+        <CitedInBooks canonId={canon} className="xr-cited" />
       </div>
     </div>
   );

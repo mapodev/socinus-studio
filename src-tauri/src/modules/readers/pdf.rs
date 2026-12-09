@@ -1,12 +1,13 @@
 //! PDF books: text layer of every page (hayro, pure Rust; no rendering), one section per page.
 //! Glyphs come in content-stream order; line breaks and word spaces are inferred from glyph
 //! positions. Scanned PDFs without a text layer are rejected as "empty"; password-protected
-//! PDFs as "encrypted". The PDF outline (bookmarks) is not read: the table of contents lists the
-//! pages with their first line.
+//! PDFs as "encrypted". The table of contents is the PDF outline (bookmarks, nested, pointing to
+//! pages) when the file has one, else the pages with their first line.
 
 use std::path::Path;
 
 use hayro_interpret::font::Glyph;
+use hayro_interpret::hayro_syntax::object::{Array, Dict, ObjRef};
 use hayro_interpret::hayro_syntax::Pdf;
 use hayro_interpret::util::TransformExt;
 use hayro_interpret::{
@@ -189,16 +190,75 @@ pub fn page_texts(path: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// First object reference of a destination array (`[3 0 R /XYZ …]`).
+fn first_ref(data: &[u8]) -> Option<(i32, i32)> {
+    // Byte cut, so decode lossily (a cut multi-byte character must not drop the whole entry).
+    let text = String::from_utf8_lossy(&data[..data.len().min(64)]);
+    let mut words = text.trim_start_matches(|c: char| c == '[' || c.is_whitespace()).split_whitespace();
+    let n: i32 = words.next()?.parse().ok()?;
+    let g: i32 = words.next()?.parse().ok()?;
+    words.next()?.starts_with('R').then_some((n, g))
+}
+
+/// Most outline entries taken (also guards against cyclic `Next` chains).
+const MAX_OUTLINE: usize = 5_000;
+
+type PageIds = std::collections::HashMap<(i32, i32), usize>;
+
+fn walk_outline(first: Option<Dict<'_>>, level: i64, pages: &PageIds, out: &mut Vec<(i64, String, usize)>, seen: &mut usize) {
+    let mut item = first;
+    while let Some(entry) = item {
+        *seen += 1;
+        if *seen > MAX_OUTLINE {
+            return;
+        }
+        let title = entry.get::<hayro_interpret::hayro_syntax::object::String>(b"Title").map(|t| pdf_string(t.as_bytes())).unwrap_or_default();
+        let dest = entry.get::<Array>(b"Dest").or_else(|| entry.get::<Dict>(b"A").and_then(|a| a.get::<Array>(b"D")));
+        if let Some(page) = dest.and_then(|d| first_ref(d.data())).and_then(|r| pages.get(&r).copied()) {
+            let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
+            if !title.is_empty() {
+                out.push((level.min(6), title, page));
+            }
+        }
+        if level < 8 {
+            walk_outline(entry.get::<Dict>(b"First"), level + 1, pages, out, seen);
+        }
+        item = entry.get::<Dict>(b"Next");
+    }
+}
+
+/// The PDF outline as (level, title, 0-based page index); empty when the file has none or its
+/// entries point to named destinations only.
+pub fn outline(pdf: &Pdf) -> Vec<(i64, String, usize)> {
+    let xref = pdf.xref();
+    let Some(catalog) = xref.get::<Dict>(xref.root_id()) else { return vec![] };
+    let Some(root) = catalog.get::<Dict>(b"Outlines") else { return vec![] };
+    let mut pages = PageIds::new();
+    for (i, p) in pdf.pages().iter().enumerate() {
+        if let Some(id) = p.raw().obj_id() {
+            let r = ObjRef::from(id);
+            pages.entry((r.obj_number, r.gen_number)).or_insert(i);
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen = 0;
+    walk_outline(root.get::<Dict>(b"First"), 1, &pages, &mut out, &mut seen);
+    out
+}
+
 pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let pdf = load(path)?;
     let pages = pdf.pages();
     if pages.len() > MAX_PAGES {
         return Err(ModuleError::new("limit", "PDF with too many pages"));
     }
+    let marks = outline(&pdf);
+    let mut page_section: Vec<Option<i64>> = Vec::new();
     let cache = InterpreterCache::new();
     let total = pages.len() as u64;
     let mut with_text = 0;
     for (i, page) in pages.iter().enumerate() {
+        page_section.push(None);
         let Some((text, truncated)) = page_text(page, &cache, false) else {
             sink.skip(1);
             continue;
@@ -214,11 +274,20 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         with_text += 1;
         let first: String = body[0].s[0].t.chars().take(80).collect();
         let id = sink.section(SectionEntry { level: 1, title: first.clone(), anchor: Some(format!("page-{n}")), page: Some(n), body })?;
-        sink.toc(1, &format!("{n} · {first}"), id, None);
+        page_section[i] = Some(id);
+        if marks.is_empty() {
+            sink.toc(1, &format!("{n} · {first}"), id, None);
+        }
         sink.progress(n as u64, total);
     }
     if with_text == 0 {
         return Err(ModuleError::new("empty", "PDF without a text layer (scanned pages need OCR first)"));
+    }
+    // Outline entries point to the first page with text at or after their page.
+    for (level, title, page) in &marks {
+        if let Some(id) = page_section.iter().skip(*page).flatten().next() {
+            sink.toc(*level, title, *id, None);
+        }
     }
     Ok(())
 }

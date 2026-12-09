@@ -1,0 +1,56 @@
+/* History panel (undo timeline). Colours only through the theme variables. */
+.history { color: var(--c-text); }
+.hist-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--c-separator); }
+.hist-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.hist-chip {
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--c-separator); background: transparent;
+  color: var(--c-text-secondary); font: 500 12px/1.3 var(--font-small); cursor: pointer;
+}
+.hist-chip:hover { color: var(--c-text); }
+.hist-chip.on { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.hist-clear {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: none; border-radius: var(--radius);
+  background: transparent; color: var(--c-text-secondary); font: 12px/1.3 var(--font-small); cursor: pointer;
+}
+.hist-clear:hover:not(:disabled) { color: var(--c-danger); background: var(--c-surface); }
+.hist-clear:disabled { opacity: 0.5; cursor: default; }
+
+.hist-list { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
+.hist-list:focus-visible { box-shadow: inset 0 0 0 2px var(--c-accent); }
+.hist-track { position: relative; }
+.hist-row { position: absolute; left: 0; right: 0; }
+
+.hist-day {
+  height: 100%; display: flex; align-items: flex-end; padding: 0 16px 6px;
+  font: 600 11px/1.2 var(--font-small); text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-text-secondary);
+}
+.hist-now { height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: var(--c-accent); font: 600 12px/1 var(--font-small); }
+.hist-now::before, .hist-now::after { content: ''; height: 2px; background: var(--c-accent); border-radius: 1px; }
+.hist-now::before { width: 10px; }
+.hist-now::after { flex: 1; }
+
+.hist-entry {
+  height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 16px; cursor: pointer;
+  border-bottom: 1px solid var(--c-separator); font-size: 14px;
+}
+.hist-entry:hover, .hist-entry.active { background: var(--c-surface); }
+.hist-list:focus-visible .hist-entry.active { box-shadow: inset 3px 0 0 var(--c-accent); }
+.hist-icon { flex: none; color: var(--c-text-secondary); }
+.hist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hist-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-note { font: 11px/1.2 var(--font-small); color: var(--c-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-badge {
+  flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 2px 7px; border-radius: 999px; background: var(--c-grouped-background); color: var(--c-text-secondary); font: 11px/1.3 var(--font-small);
+}
+.hist-time { flex: none; color: var(--c-text-secondary); font: 12px/1 var(--font-small); font-variant-numeric: tabular-nums; }
+
+/* Undone (redo-able): muted; other sessions and info entries: greyed, not clickable. */
+.hist-entry.undone .hist-label { color: var(--c-text-secondary); font-style: italic; }
+.hist-entry.other, .hist-entry.info { cursor: default; }
+.hist-entry.other .hist-label, .hist-entry.other .hist-icon { color: var(--c-text-secondary); opacity: 0.7; }
+.hist-entry.info .hist-icon { color: var(--c-reference); }
+
+.hist-empty { padding: 32px 24px; color: var(--c-text-secondary); text-align: center; font-size: 14px; }
+.hist-privacy { font: 12px/1.4 var(--font-small); color: var(--c-text-secondary); }
+.hist-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--c-separator); }

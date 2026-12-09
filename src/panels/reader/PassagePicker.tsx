@@ -1,14 +1,19 @@
 /**
  * Fast book/chapter grid popover (in the spirit of Logos/Accordance, but simpler): type a passage
- * ("Joh 3,16") or a book prefix, or click a book, then a chapter. Dots mark favourites (bookmarks)
- * and the last-read chapter of each book (L36); the last-read chapter opens at its verse.
+ * ("Joh 3,16", "Jana 1,1", "Księga Rodzaju 1") or a book prefix, or click a book, then a chapter.
+ * Dots mark favourites (bookmarks) and the last-read chapter of each book (L36); the last-read
+ * chapter opens at its verse. Book cells show short forms (`bookLabels.ts`), full names as tooltip.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BookInfo } from '../../ipc/api';
 import { parseQuery } from '../../core/bibleref';
-import { useT } from '../../app/i18n';
+import { parseReferenceHits, resolvePhrase } from '../../core/bibleref/query';
+import { foldKey } from '../../core/bibleref/nativeNames';
+import { ensureNativeBookNames } from '../../ipc/lookup';
+import { useT, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import type { Spots } from './lastRead';
+import { bookAbbrLabel, bookNameLabel, bookSearchKeys } from './bookLabels';
 
 export interface PickTarget {
   book: number;
@@ -24,17 +29,34 @@ interface Props {
   /** "book:chapter" keys with favourites. */
   favourites?: ReadonlySet<string>;
   lastRead?: Spots;
+  /** Language of the edition whose books are shown (its abbreviations come first). */
+  editionLang?: string;
 }
 
-export function bookShort(b: BookInfo, lang: string): string {
-  return lang === 'en' ? b.abbrEn : b.abbrDe;
+/** Full book name for titles: the edition's own name, else the UI language's. */
+export function bookLong(b: BookInfo, lang: UiLang): string {
+  return bookNameLabel(b, undefined, lang);
 }
 
-export function bookLong(b: BookInfo, lang: string): string {
-  return b.nameLocal ?? (lang === 'en' ? b.nameEn : b.nameDe);
+/** Books a typed text may mean: prefix of any of their names, or a resolvable name ("Jana"). */
+export function filterBooks(books: BookInfo[], query: string, lang: UiLang): BookInfo[] {
+  const q = foldKey(query).replace(/ /g, '');
+  if (!q || /\d\s*[,:.]/.test(query) || /\s\d/.test(query.trim())) return books;
+  const named = new Set(/\p{L}/u.test(query) ? resolvePhrase(query, lang) : []);
+  return books.filter((b) => named.has(b.book) || bookSearchKeys(b).some((k) => k.startsWith(q)));
 }
 
-export function PassagePicker({ books, current, onPick, onClose, favourites, lastRead }: Props) {
+/** The passage typed in the box, if it names a book of `books`. */
+export function typedPassage(books: BookInfo[], query: string, lang: UiLang): PickTarget | null {
+  const has = (book: number) => books.some((b) => b.book === book);
+  // The strict parser first: it reads chapters of editions with own numbering (Luther 1912 Joel 4).
+  const strict = parseQuery(query, lang, { checkChapterCount: false });
+  if (strict && has(strict.book)) return { book: strict.book, chapter: strict.chapter, verse: strict.verseFrom ?? undefined };
+  const hit = parseReferenceHits(query, lang).find((h) => has(h.ref.book));
+  return hit ? { book: hit.ref.book, chapter: hit.ref.chapter, verse: hit.ref.verseFrom ?? undefined } : null;
+}
+
+export function PassagePicker({ books, current, onPick, onClose, favourites, lastRead, editionLang }: Props) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const [query, setQuery] = useState('');
@@ -48,19 +70,16 @@ export function PassagePicker({ books, current, onPick, onClose, favourites, las
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [onClose]);
+  useEffect(() => {
+    void ensureNativeBookNames();
+  }, []);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q || /\d\s*[,:.]/.test(q) || /\s\d/.test(q)) return books;
-    return books.filter((b) =>
-      [b.nameDe, b.nameEn, b.abbrDe, b.abbrEn, b.nameLocal ?? ''].some((n) => n.toLowerCase().replace(/\s/g, '').startsWith(q.replace(/\s/g, ''))),
-    );
-  }, [books, query]);
+  const filtered = useMemo(() => filterBooks(books, query, lang), [books, query, lang]);
 
   const submit = () => {
-    const parsed = parseQuery(query, lang === 'en' ? 'en' : 'de', { checkChapterCount: false });
-    if (parsed && books.some((b) => b.book === parsed.book)) {
-      onPick({ book: parsed.book, chapter: parsed.chapter, verse: parsed.verseFrom ?? undefined });
+    const typed = typedPassage(books, query, lang);
+    if (typed) {
+      onPick(typed);
       return;
     }
     if (filtered.length === 1) setBook(filtered[0]!);
@@ -97,7 +116,7 @@ export function PassagePicker({ books, current, onPick, onClose, favourites, las
       {book ? (
         <div className="rd-picker-section">
           <button type="button" className="rd-picker-back" onClick={() => setBook(null)}>
-            ‹ {bookLong(book, lang)}
+            ‹ {bookNameLabel(book, editionLang, lang)}
           </button>
           <div className="rd-grid rd-grid-chapters">
             {Array.from({ length: book.chapterCount }, (_, i) => i + 1).map((c) => {
@@ -132,11 +151,12 @@ export function PassagePicker({ books, current, onPick, onClose, favourites, las
                   <button
                     key={b.book}
                     type="button"
-                    title={bookLong(b, lang)}
+                    title={bookNameLabel(b, editionLang, lang)}
+                    aria-label={bookNameLabel(b, editionLang, lang)}
                     className={[b.book === current.book ? 'current' : '', lastRead?.[b.book] ? 'last' : ''].filter(Boolean).join(' ')}
                     onClick={() => (b.chapterCount === 1 ? onPick({ book: b.book, chapter: 1 }) : setBook(b))}
                   >
-                    {b.nameLocal ? b.nameLocal.slice(0, 6) : bookShort(b, lang)}
+                    {bookAbbrLabel(b, editionLang, lang)}
                   </button>
                 ))}
               </div>

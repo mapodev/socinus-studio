@@ -1,5 +1,6 @@
 /** Floating elements of the reader: Strong tooltip on hover and the note popover. */
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { FLOAT_TIP, Floating, type RectLike } from '../../app/floating';
 import type { VerseNote } from '../../ipc/reader';
 import { useT } from '../../app/i18n';
 import { noteParts } from './noteText';
@@ -18,26 +19,15 @@ export function anchorOf(el: HTMLElement): Anchor {
   return { left: r.left, top: r.top, bottom: r.bottom };
 }
 
-/** Places a floating box below the anchor, or above it when there is no room, inside the window. */
-function place(a: Anchor, width: number, height: number): { left: number; top: number } {
-  const left = Math.max(8, Math.min(a.left, window.innerWidth - width - 8));
-  const below = a.bottom + 6;
-  const top = below + height > window.innerHeight - 8 ? Math.max(8, a.top - height - 6) : below;
-  return { left, top };
+/** Below the anchor, or above it when there is no room, inside the window (shared primitive, F14). */
+function rectOf(a: Anchor): RectLike {
+  return { left: a.left, right: a.left, top: a.top, bottom: a.bottom };
 }
 
 export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: WordEntry[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const pos = place(anchor, el.offsetWidth, el.offsetHeight);
-    el.style.left = `${pos.left}px`;
-    el.style.top = `${pos.top}px`;
-    el.style.visibility = 'visible';
-  }, [anchor, entries]);
+  const rect = useMemo(() => rectOf(anchor), [anchor]);
   return (
-    <div ref={ref} className="rd-tooltip" role="tooltip" style={{ visibility: 'hidden' }}>
+    <Floating anchor={rect} zIndex={FLOAT_TIP} className="rd-tooltip" role="tooltip">
       {entries.map((e, i) => (
         <div key={i} className="rd-tip-entry">
           <div className="rd-tip-head">
@@ -65,7 +55,7 @@ export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: Wo
           )}
         </div>
       ))}
-    </div>
+    </Floating>
   );
 }
 
@@ -82,14 +72,11 @@ export function NotePopover({
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
+  const rect = useMemo(() => rectOf(anchor), [anchor]);
   useDialogFocus(ref, true, { onClose });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const pos = place(anchor, el.offsetWidth, el.offsetHeight);
-    el.style.left = `${pos.left}px`;
-    el.style.top = `${pos.top}px`;
-    el.style.visibility = 'visible';
     const onDown = (e: MouseEvent) => {
       if (!el.contains(e.target as Node)) onClose();
     };
@@ -104,7 +91,7 @@ export function NotePopover({
     };
   }, [anchor, note, onClose]);
   return (
-    <div ref={ref} className="rd-popover" role="dialog" aria-label={t('reader.note')} style={{ visibility: 'hidden' }}>
+    <Floating anchor={rect} floatingRef={ref} className="rd-popover" role="dialog" aria-label={t('reader.note')}>
       {note.letter && <span className="rd-margin-letter">{note.letter}</span>}
       {noteParts(note.text, note.refsJson, note.spansJson).map((p, i) =>
         p.ref ? (
@@ -117,6 +104,6 @@ export function NotePopover({
           </span>
         ),
       )}
-    </div>
+    </Floating>
   );
 }

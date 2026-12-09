@@ -9,7 +9,7 @@
  *
  * The first candidate is the one Enter acts on; the popup lets the user move to the others.
  */
-import { formatReference } from '../core/bibleref';
+import { formatReference, type DisplayLang } from '../core/bibleref';
 import { foldKey, parseReferenceHits, findPericopes, type QueryHit } from '../core/bibleref/query';
 import { PERICOPES } from '../core/bibleref/pericopes';
 import { BREAK, styledText } from '../panels/lexicon/lexiconMarkup';
@@ -35,9 +35,9 @@ export function parseStrongNumber(input: string): { testament: Testament; number
   return { testament: m[1]!.toUpperCase() === 'H' ? 'OT' : 'NT', number };
 }
 
-/** Reference style of the UI language (Polish uses the comma style). */
-export function refLang(lang: UiLang): 'de' | 'en' {
-  return lang === 'en' ? 'en' : 'de';
+/** Reference style of the UI language (Polish with its own short forms, "J 3,16"). */
+export function refLang(lang: UiLang): DisplayLang {
+  return lang;
 }
 
 /** "Joh 3,16" / "John 3:16" for a canon range. */

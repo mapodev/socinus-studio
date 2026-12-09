@@ -18,7 +18,7 @@ export function openVerse(canonId: number, group: LinkGroup | null): void {
 }
 
 export function ntBookName(book: number, lang: UiLang): string {
-  return bookName(book, lang === 'en' ? 'en' : 'de') ?? String(book);
+  return bookName(book, lang) ?? String(book);
 }
 
 export const NT_BOOKS: readonly number[] = Array.from({ length: 27 }, (_, i) => 40 + i);

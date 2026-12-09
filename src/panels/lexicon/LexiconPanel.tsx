@@ -3,13 +3,14 @@
  * pronunciation, gloss and meaning in the interface language (field-level fallback marked), source, the
  * morphology of the clicked word in plain words, clickable references, and the word-study switch.
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChartColumn, Copy, Quote } from 'lucide-react';
 import { CopyMenu, useCopyRunner } from '../../app/cite/CopyMenu';
 import { lexiconQuotable } from '../../app/cite/copy';
 import { api, type LexiconEntry, type SrcWord } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup, type WordFocus } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { Floating, insideAny } from '../../app/floating';
 import { openPanel } from '../../app/workspaceApi';
 import { formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -162,6 +163,8 @@ function LexiconCopy({ entry }: { entry: LexiconEntry }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const popId = useId();
   useEffect(() => {
     if (!msg) return;
     const timer = setTimeout(() => setMsg(null), 3000);
@@ -169,7 +172,7 @@ function LexiconCopy({ entry }: { entry: LexiconEntry }) {
   }, [msg]);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const onDown = (e: MouseEvent) => box.current && !insideAny(e.target, box.current, pop.current) && setOpen(false);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -186,18 +189,18 @@ function LexiconCopy({ entry }: { entry: LexiconEntry }) {
       <button type="button" className="icon-btn" title={t('cite.format.cited')} aria-label={t('cite.format.cited')} onClick={() => void run(load, 'cited')}>
         <Copy size={15} />
       </button>
-      <button type="button" className={`icon-btn${open ? ' on' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`icon-btn${open ? ' on' : ''}`} title={t('cite.copyAs')} aria-label={t('cite.copyAs')} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? popId : undefined} onClick={() => setOpen((o) => !o)}>
         <Quote size={15} />
       </button>
       {open && (
-        <div className="cite-pop">
+        <Floating id={popId} anchor={box} align="end" floatingRef={pop} className="cite-pop">
           <CopyMenu load={load} onMessage={onMessage} onDone={() => setOpen(false)} />
-        </div>
+        </Floating>
       )}
       {msg && (
-        <div className={`cite-status${msg.error ? ' error' : ''}`} role="status">
+        <Floating anchor={box} align="end" className={`cite-status${msg.error ? ' error' : ''}`} role="status">
           {msg.text}
-        </div>
+        </Floating>
       )}
     </div>
   );
@@ -251,7 +254,7 @@ function Definition({ html, testament, group }: { html: string; testament: 'OT' 
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const runs = useMemo(() => definitionRuns(html, testament), [html, testament]);
-  const refLang = uiLang === 'en' ? 'en' : 'de';
+  const refLang = uiLang;
   return (
     <div className="definition lx-def">
       {runs.map((r, i) => {

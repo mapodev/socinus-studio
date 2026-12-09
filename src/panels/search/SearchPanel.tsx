@@ -2,7 +2,7 @@
  * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { CircleHelp, Search, X } from 'lucide-react';
 import {
   api,
@@ -24,12 +24,14 @@ import { getDockApi, openPanel, openWork } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { parseQuery, parseStrong } from './query';
-import { clearHistory, loadHistory, pushHistory } from './history';
+import { pushHistory, useSearchHistory } from './history';
+import { clearSearchHistory } from '../../app/undo/handlers/search';
 import { BookChart } from './BookChart';
 import { VirtualList } from '../../app/virtual/VirtualList';
 import { LangBadge } from '../lexicon/LangBadge';
 import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';
+import { ImportedTab } from './ImportedTab';
 import './texts';
 import './search.css';
 import { versionLabel } from '../../ipc/modules';
@@ -39,9 +41,13 @@ import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import type { SearchHitTarget } from '../../app/contextmenu/types';
 import './ctxItems';
 import { useDialogFocus } from '../../app/focusTrap';
+import { HitsInSelect, OpenInButton, ReferenceCard, useHitsTarget, useTypedReference, useVersesIn } from './HitsIn';
+import { bookNameLabel } from '../reader/bookLabels';
+import { Floating } from '../../app/floating';
+import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from './saved/SavedSearches';
 
 const PAGE = 50;
-type Tab = 'bible' | 'works' | 'strong' | 'meaning';
+type Tab = 'bible' | 'works' | 'strong' | 'meaning' | 'imported';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -60,12 +66,12 @@ function Marked({ segs }: { segs: Seg[] }) {
   );
 }
 
-function SyntaxHelp({ onClose }: { onClose: () => void }) {
+function SyntaxHelp({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   useDialogFocus(ref, true, { onClose });
   return (
-    <div ref={ref} className="search-pop" role="dialog" aria-label={t('search.help.title')}>
+    <Floating id={id} anchor={anchor} matchWidth gap={4} floatingRef={ref} className="search-pop" role="dialog" aria-label={t('search.help.title')}>
       <div className="search-pop-head">
         <strong>{t('search.help.title')}</strong>
         <button type="button" className="icon-btn" onClick={onClose} aria-label={t('app.close')} title={t('app.close')}>
@@ -77,7 +83,7 @@ function SyntaxHelp({ onClose }: { onClose: () => void }) {
           <li key={k}>{t(`search.help.${k}`)}</li>
         ))}
       </ul>
-    </div>
+    </Floating>
   );
 }
 
@@ -95,10 +101,12 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
   const t = useT();
   const [help, setHelp] = useState(false);
   const [focus, setFocus] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const helpId = useId();
   const shown = history.filter((h) => h !== value && h.toLowerCase().startsWith(value.trim().toLowerCase())).slice(0, 8);
   return (
     <div className="search-input-wrap">
-      <div className="search-input">
+      <div ref={box} className="search-input">
         <Search size={15} />
         <input
           autoFocus
@@ -119,13 +127,13 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
             <X size={14} />
           </button>
         )}
-        <button type="button" className="icon-btn" onClick={() => setHelp((h) => !h)} aria-label={t('search.help')} title={t('search.help')} aria-pressed={help}>
+        <button type="button" className="icon-btn" onClick={() => setHelp((h) => !h)} aria-label={t('search.help')} title={t('search.help')} aria-pressed={help} aria-expanded={help} aria-controls={help ? helpId : undefined}>
           <CircleHelp size={15} />
         </button>
       </div>
-      {help && <SyntaxHelp onClose={() => setHelp(false)} />}
+      {help && <SyntaxHelp id={helpId} anchor={box} onClose={() => setHelp(false)} />}
       {focus && shown.length > 0 && (
-        <div className="search-history" role="listbox" aria-label={t('search.history')}>
+        <Floating anchor={box} matchWidth gap={4} className="search-history" role="listbox" aria-label={t('search.history')}>
           {shown.map((h) => (
             <button key={h} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(h)}>
               {h}
@@ -134,7 +142,7 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
           <button type="button" className="clear" onMouseDown={(e) => e.preventDefault()} onClick={onClearHistory}>
             {t('search.history.clear')}
           </button>
-        </div>
+        </Floating>
       )}
       {notes.map((n) => (
         <div key={n} className="search-note">
@@ -159,7 +167,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     const q = props.params.query as string | undefined;
     if (q) setInput(q);
   }, [props.params.query]);
-  const [history, setHistory] = useState(loadHistory);
+  const [history, setHistory] = useSearchHistory();
   const [version, setVersion] = useState((props.params.version as string | undefined) ?? defaultVersion);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   /** Language of the searched edition (Hebrew hits read right to left). */
@@ -173,6 +181,12 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const [picked, setPicked] = useState<{ testament: Testament; number: number } | null>(null);
   const seq = useRef(0);
   const loadingMore = useRef(false);
+  const savedNote = useSavedRun(props, [mode], (r) => {
+    setInput(r.query);
+    if (r.filters.version) setVersion(r.filters.version);
+    setScope(r.filters.scope ?? {});
+    setPicked(r.filters.strong ?? null);
+  });
 
   const debounced = useDebounced(input, 200);
   const parsed = useMemo(() => parseQuery(debounced), [debounced]);
@@ -187,7 +201,11 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     api.listBooks(version).then(setBooks).catch(() => setBooks([]));
   }, [version]);
 
-  const bookLabel = useCallback((b: BookInfo) => b.nameLocal ?? (uiLang === 'de' ? b.nameDe : b.nameEn), [uiLang]);
+  const bookLabel = useCallback((b: BookInfo) => bookNameLabel(b, undefined, uiLang), [uiLang]);
+  const hitsTarget = useHitsTarget(version, versions);
+  const hitIds = useMemo(() => page.hits.map((h) => h.canonId), [page.hits]);
+  const altVerses = useVersesIn(hitsTarget?.code ?? null, hitIds);
+  const typedRef = useTypedReference(debounced, uiLang);
   const bookName = useCallback((id: number) => {
     const b = books.find((x) => x.book === id);
     return b ? bookLabel(b) : String(id);
@@ -295,7 +313,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         placeholder={t(`search.placeholder.${mode}`)}
         history={history}
         onClearHistory={() => {
-          clearHistory();
+          clearSearchHistory();
           setHistory([]);
         }}
         notes={notes}
@@ -304,6 +322,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         <select aria-label={t('search.version')} value={version} onChange={(e) => { setVersion(e.target.value); setScope({}); }}>
           <VersionOptions versions={versions} label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`} />
         </select>
+        <HitsInSelect version={version} versions={versions} />
         <select
           aria-label={t('search.scope.all')}
           value={scope.testament ?? ''}
@@ -342,7 +361,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             {t('search.scope.reset')}
           </button>
         )}
+        <SaveSearchButton draft={{ kind: mode, query: input, filters: { version, scope, strong: mode === 'strong' && !typedStrong ? (picked ?? undefined) : undefined } }} />
       </div>
+      {savedNote}
 
       {mode === 'strong' && !typedStrong && entries.length > 0 && (
         <div className="search-entries" aria-label={t('search.strong.entries')}>
@@ -362,6 +383,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         </div>
       )}
 
+      {textMode && typedRef && <ReferenceCard hit={typedRef} version={version} versions={versions} group={group} />}
       <div className="search-status">
         {loading ? (
           <span className="muted">{t('search.loading')}</span>
@@ -403,12 +425,14 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       <DidYouMean text={debounced} target={rnt ? null : { kind: 'bible', version }} active={textMode && !loading && !error && parsed.error == null && page.total === 0 && debounced.trim() !== ''} onPick={setInput} />
       <VirtualList
         count={page.hits.length}
-        rowHeight={66}
+        rowHeight={hitsTarget ? 112 : 66}
         resetKey={fetchPage}
         onNearEnd={loadMore}
         render={(i) => {
           const h = page.hits[i]!;
+          const inTarget = hitsTarget ? altVerses.get(h.canonId) : undefined;
           return (
+            <div className="search-hit-row">
             <button
               type="button"
               className="search-hit"
@@ -429,7 +453,14 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
               <span className="txt" lang={versionLang}>
                 <Marked segs={h.segs} />
               </span>
+              {hitsTarget && (
+                <span className="alt" lang={hitsTarget.lang}>
+                  {inTarget === undefined ? '…' : (inTarget ?? t('lookup.missing', { edition: versionLabel(hitsTarget) }))}
+                </span>
+              )}
             </button>
+            {hitsTarget && <OpenInButton edition={hitsTarget} passage={h} group={group} />}
+            </div>
           );
         }}
       />
@@ -449,7 +480,7 @@ function WorksTab({ props }: { props: PanelProps }) {
     const q = props.params.query as string | undefined;
     if (q) setInput(q);
   }, [props.params.query]);
-  const [history, setHistory] = useState(loadHistory);
+  const [history, setHistory] = useSearchHistory();
   const [facets, setFacets] = useState<WorkFacet[]>([]);
   const [lang, setLang] = useState('');
   const [author, setAuthor] = useState('');
@@ -463,6 +494,12 @@ function WorksTab({ props }: { props: PanelProps }) {
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const loadingMore = useRef(false);
+  const savedNote = useSavedRun(props, ['works'], (r) => {
+    setInput(r.query);
+    setLang(r.filters.lang ?? '');
+    setAuthor(r.filters.author ?? '');
+    setWorkId(r.filters.workId ?? null);
+  });
 
   const debounced = useDebounced(input, 250);
   const parsed = useMemo(() => parseQuery(debounced), [debounced]);
@@ -477,6 +514,7 @@ function WorksTab({ props }: { props: PanelProps }) {
     [facets, lang],
   );
   const workOptions = useMemo(() => facets.filter((f) => (!lang || f.lang === lang) && (!author || f.author === author)), [facets, lang, author]);
+  const pickedWork = facets.find((f) => f.id === workId);
 
   const filter = useMemo(() => ({ lang: lang || undefined, author: author || undefined, workId: workId ?? undefined }), [lang, author, workId]);
   const run = useCallback((offset: number) => api.searchWorks(parsed.query, filter, offset, PAGE), [parsed, filter]);
@@ -555,7 +593,7 @@ function WorksTab({ props }: { props: PanelProps }) {
         placeholder={t('search.placeholder.works')}
         history={history}
         onClearHistory={() => {
-          clearHistory();
+          clearSearchHistory();
           setHistory([]);
         }}
         notes={notes}
@@ -585,7 +623,9 @@ function WorksTab({ props }: { props: PanelProps }) {
             </option>
           ))}
         </select>
+        <SaveSearchButton draft={{ kind: 'works', query: input, filters: { lang, author, workId: workId ?? undefined, work: pickedWork?.slug ? { slug: pickedWork.slug, lang: pickedWork.lang, title: pickedWork.title } : undefined } }} />
       </div>
+      {savedNote}
       <div className="search-status">
         {loading ? (
           <span className="muted">{t('search.loading')}</span>
@@ -655,22 +695,26 @@ export function SearchPanel(props: PanelProps) {
     const p = props.params.tab as Tab | undefined;
     if (p) setTab(p);
   }, [props.params.tab]);
+  useSavedRunTab(props, setTab);
   return (
     <div className="panel search-panel">
       <PanelHeader props={props}>
         <div className="search-tabs" role="tablist">
-          {(['bible', 'works', 'strong', 'meaning'] as Tab[]).map((k) => (
+          {(['bible', 'works', 'strong', 'meaning', 'imported'] as Tab[]).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {t(`search.tab.${k}`)}
             </button>
           ))}
         </div>
+        <SavedSearchesMenu props={props} />
       </PanelHeader>
       <div className="search-body">
         {tab === 'works' ? (
           <WorksTab key="works" props={props} />
         ) : tab === 'meaning' ? (
           <MeaningTab key="meaning" props={props} />
+        ) : tab === 'imported' ? (
+          <ImportedTab key="imported" props={props} />
         ) : (
           <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />
         )}

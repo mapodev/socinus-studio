@@ -1,6 +1,6 @@
 # Release checklist
 
-How a version of Socinus Studio is released, written for **v0.2.0**, the first public preview. There is no CI (PLAN §1): every step runs on the maintainer's machines, and nothing is published without Marcin's approval. Version semantics: PLAN §1a.
+How a version of Socinus Studio is released, written for **v0.3.0**, a public preview. There is no CI (PLAN §1): every step runs on the maintainer's machines, and nothing is published without Marcin's approval. Version semantics: PLAN §1a.
 
 Placeholders used below:
 
@@ -10,7 +10,7 @@ Placeholders used below:
 | `$WEBSITE` | checkout of the website repository with the Bible reader data (`bibles.szdb`) |
 | `$SOURCE_TEXTS` | output folder of `scripts/source-texts/build.py` (Greek and Hebrew editions) |
 | `$SOCINUS_BIBLE` | socinus-bible checkout with `apps/mobile/src/dossiers` (`dossiers.szdb`) |
-| `$VERSION` | `0.2.0` |
+| `$VERSION` | `0.3.0` |
 
 ## 0. Decisions before the first release
 
@@ -48,7 +48,7 @@ These are open for v0.2.0 and block the steps named in brackets.
 | `src-tauri/Cargo.toml` | `[package] version` |
 | `src-tauri/Cargo.lock` | entry `name = "sozzini-studio"` (updated by the next cargo build) |
 
-For v0.2.0 all five say `0.2.0` (bumped from the unreleased internal 0.2.0 on 2026-12-08). For later versions:
+For v0.3.0 all five say `0.3.0` (bumped on 2026-12-09). For later versions:
 
 ```sh
 npm version $VERSION --no-git-tag-version          # package.json + package-lock.json
@@ -56,8 +56,8 @@ npm version $VERSION --no-git-tag-version          # package.json + package-lock
 grep -n '"version"' package.json src-tauri/tauri.conf.json; grep -n '^version' src-tauri/Cargo.toml
 ```
 
-- [ ] `CHANGELOG.md`: rename `## [0.2.0] – unreleased` to `## [0.2.0] – YYYY-MM-DD` (release day) and keep an empty `## [Unreleased]` above it. The app shows this file under Help › What's New.
-- [ ] Commit on `develop`: `chore(release): 0.2.0`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
+- [ ] `CHANGELOG.md`: the section of `$VERSION` carries the release date (`## [X.Y.Z] – YYYY-MM-DD`) with an empty `## [Unreleased]` above it. The app shows this file under Help › What's New.
+- [ ] Commit on `develop`: `chore(release): 0.3.0`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
 
 ## 3. Content packages
 
@@ -134,7 +134,7 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
 - [ ] Installs; the first-start confirmation works as the README describes (Gatekeeper "Open Anyway", SmartScreen "Run anyway").
 - [ ] Opens at John 1 in the system language; reader, parallel with RNT 1630 and Nestle 1904, word study G26, passage guide John 1:1, search, a work, a dossier, the witness view.
 - [ ] A study PDF and a slide deck export; quick lookup (⌥Space / Ctrl+Alt+Space) copies a verse with citation.
-- [ ] Settings › About shows version `0.2.0` and the content build id from `content/manifest.json`.
+- [ ] Settings › About shows version `0.3.0` and the content build id from `content/manifest.json`.
 - [ ] Quit and restart: windows and passages come back.
 
 ## 7. Release PR and tag
@@ -143,7 +143,7 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
   ```sh
   git push origin develop
   gh pr create --repo mapodev/socinus-studio --base main --head develop \
-    --title "Release 0.2.0" --body-file <notes>      # body: the CHANGELOG section of 0.2.0
+    --title "Release 0.3.0" --body-file <notes>      # body: the CHANGELOG section of 0.3.0
   ```
 - [ ] **Marcin reviews and approves the PR** and merges it with a merge commit (not squash), so `main` keeps the history of `develop`.
 - [ ] The merged tree equals the built commit, then tag:
@@ -168,6 +168,7 @@ gh release create v$VERSION --repo mapodev/socinus-studio --draft --prerelease \
 - Release notes: the CHANGELOG section of the version, a short install note per OS (Gatekeeper / SmartScreen / AppImage, copied from the README) and the line "Check downloads with `SHA256SUMS`". `node scripts/release.mjs upload` does the same upload when `docs/RELEASE-NOTES.md` exists (it does not add `--prerelease`).
 - Each installer is about 1 GB (the encrypted content does not compress); GitHub allows up to 2 GiB per file.
 - [ ] Download every file from the draft and check: `shasum -a 256 -c SHA256SUMS`.
+- [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).
 - [ ] **Marcin publishes the draft.**
 
 ## 9. After the release

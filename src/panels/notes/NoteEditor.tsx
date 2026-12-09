@@ -2,7 +2,7 @@
  * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
  * links and embedded passages. Saves automatically (debounced) through `userApi`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
@@ -11,7 +11,8 @@ import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, errorText, passageAnchor } from '../../app/userData';
+import { anchorLabel, anchorPassage, errorText, passageAnchor, useUserDataChanged } from '../../app/userData';
+import { registerLocalUndo, sealUndo } from '../../app/undo';
 import { isUntitled } from '../../app/docTitle';
 import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
 import { versionOption } from '../../ipc/modules';
@@ -20,6 +21,7 @@ import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 import { createAutosave, flushOnHide } from '../../app/autosave';
+import { Floating } from '../../app/floating';
 
 
 function splitTags(s: string): string[] {
@@ -44,6 +46,9 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
   const autosave = useMemo(() => createAutosave(() => saveRef.current()), []);
   useEffect(() => flushOnHide(autosave), [autosave]);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  /** The document as last loaded or saved (JSON): a change event with other content reloads. */
+  const knownDoc = useRef('');
 
   const editor = useEditor({
     extensions: [
@@ -86,7 +91,8 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
             setTitle(auto);
           }
         }
-        await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current));
+        const saved = await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current));
+        knownDoc.current = JSON.stringify(saved.doc);
         setStatus('saved');
         setError(null);
       } catch (e) {
@@ -125,7 +131,9 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         autoTitle.current = isUntitled(d.title, [translate('de', 'notes.untitled'), translate('en', 'notes.untitled'), translate('pl', 'notes.untitled')]);
         setFolderId(d.folderId);
         setTags(d.tags.join(', '));
-        editor.commands.setContent(d.doc as JSONContent, { emitUpdate: false });
+        // Not in the typing history: ⌘Z in the editor never steps back into another state.
+        editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
+        knownDoc.current = JSON.stringify(d.doc);
         editorReady.current = true;
         setLoaded(true);
         setStatus('idle');
@@ -138,6 +146,42 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, editor]);
+
+  // While the editor has focus, ⌘Z / ⇧⌘Z undo its typing only (TipTap history); app undo is the
+  // toolbar button or ⌘Z elsewhere.
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!editor || !el) return;
+    return registerLocalUndo(el, { undo: () => void editor.commands.undo(), redo: () => void editor.commands.redo() });
+  }, [editor]);
+
+  // App undo/redo or another window changed this document: show it, unless there are unsaved edits
+  // (typing). A focused editor without pending edits reloads too, or its next save would write the
+  // stale text over the undone state. Undoing its creation closes it.
+  useUserDataChanged(['documents'], () => {
+    if (!editor || !editorReady.current || autosave.pending()) return;
+    userApi
+      .getDocument(id)
+      .then((d) => {
+        const json = JSON.stringify(d.doc);
+        if (autosave.pending() || json === knownDoc.current) return;
+        knownDoc.current = json;
+        // Not in the typing history: ⌘Z in the editor never steps back into another state.
+        editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
+        setTitle(d.title);
+        setTags(d.tags.join(', '));
+        setFolderId(d.folderId);
+      })
+      .catch((e: unknown) => {
+        if (String(e).includes('not found')) onDeleted();
+      });
+  });
+
+  /** Leaving the editor ends its undo entry: the next typing becomes a new one. */
+  const onBlurEditor = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    void autosave.flush().then(sealUndo, sealUndo);
+  };
 
   const active = useEditorState({
     editor,
@@ -169,7 +213,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   );
 
   return (
-    <div className="note-editor">
+    <div className="note-editor" onBlur={onBlurEditor}>
       <div className="note-meta">
         <input
           className="note-title"
@@ -224,7 +268,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       </div>
       {error && <p className="error note-error">{error}</p>}
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
-      <div className="note-body">{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+      <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
     </div>
   );
 }
@@ -241,6 +285,8 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const lang = uiLang === 'en' ? 'en' : 'de';
+  const box = useRef<HTMLSpanElement>(null);
+  const popId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -273,12 +319,12 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   };
 
   return (
-    <span className="embed-anchor">
-      <button type="button" className={`note-tool${open ? ' active' : ''}`} title={t('notes.embed')} aria-label={t('notes.embed')} onClick={() => setOpen((o) => !o)}>
+    <span ref={box} className="embed-anchor">
+      <button type="button" className={`note-tool${open ? ' active' : ''}`} title={t('notes.embed')} aria-label={t('notes.embed')} aria-expanded={open} aria-controls={open ? popId : undefined} onClick={() => setOpen((o) => !o)}>
         <Icon size={16} />
       </button>
       {open && (
-        <div className="embed-popover" role="dialog" aria-label={t('notes.embed')}>
+        <Floating id={popId} anchor={box} className="embed-popover" role="dialog" aria-label={t('notes.embed')}>
           <input
             autoFocus
             value={ref}
@@ -297,7 +343,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
             {t('notes.embedInsert')}
           </button>
           {error && <div className="error">{error}</div>}
-        </div>
+        </Floating>
       )}
     </span>
   );

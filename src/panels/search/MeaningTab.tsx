@@ -17,6 +17,7 @@ import { excerptSegments } from '../guide/excerpt';
 import { refLabel } from '../work/refs';
 import { meaningVersions, pickVersion, sharedLabel, WORK_LANGS, workLangFor } from './meaning';
 import './meaningTexts';
+import { SaveSearchButton, useSavedRun } from './saved/SavedSearches';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -78,6 +79,13 @@ export function MeaningTab({ props }: { props: PanelProps }) {
   const [similar, setSimilar] = useState<SimilarResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedNote = useSavedRun(props, ['meaning'], (r) => {
+    setLike(null);
+    setInput(r.query);
+    if (r.filters.version) setWanted(r.filters.version);
+    setScope(r.filters.area ?? 'all');
+    if (r.filters.lang) setWorkLang(r.filters.lang);
+  });
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(() => undefined);
@@ -204,7 +212,9 @@ export function MeaningTab({ props }: { props: PanelProps }) {
             ))}
           </select>
         )}
+        <SaveSearchButton draft={{ kind: 'meaning', query: input, filters: { area: scope, version: scope !== 'works' ? (version ?? undefined) : undefined, lang: scope !== 'bible' ? workLang : undefined } }} />
       </div>
+      {savedNote}
       <div className="search-status">
         {loading ? <span className="muted">{t('search.loading')}</span> : result && !result.noMeaning ? <span className="muted">{t('search.ms', { ms: result.ms })}</span> : null}
         <span className="muted meaning-note">{t('meaning.note')}</span>

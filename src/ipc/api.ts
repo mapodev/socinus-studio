@@ -25,6 +25,13 @@ export interface ContentStatus {
   files: string[];
 }
 
+/** Verses of a protected chapter that may be read aloud (contiguous from the start verse). */
+export interface SpeechGrant {
+  verses: number[];
+  /** The chapter goes on after them; reading on is a new action. */
+  truncated: boolean;
+}
+
 export interface VersionInfo {
   code: string;
   lang: string;
@@ -47,6 +54,8 @@ export interface BookInfo {
   abbrDe: string;
   abbrEn: string;
   nameLocal: string | null;
+  /** The edition's own short form (MyBible `short_name`), if it differs from `nameLocal`. */
+  abbrLocal?: string | null;
   chapterCount: number;
 }
 
@@ -158,6 +167,8 @@ export interface WorkSearchPage {
 }
 export interface WorkFacet {
   id: number;
+  /** Stable across content updates (with `lang`); `id` is not. `null` if the catalog has none. */
+  slug: string | null;
   title: string;
   author: string | null;
   lang: string;
@@ -696,6 +707,9 @@ export const api = {
   searchAll: (version: string, query: SearchQueryDto, text: string, limit: number, lang: UiLang) =>
     invoke<AllSearch>('search_all', { version, query, text, limit, lang }),
   shareProtected: (request: ShareProtectedRequest) => invoke<ShareProtected>('share_protected', { request }),
+  /** Read aloud of a protected edition: charges the export rule; only the granted verses may be spoken. */
+  speechCharge: (version: string, book: number, chapter: number, fromVerse: number) =>
+    invoke<SpeechGrant>('speech_charge', { version, book, chapter, fromVerse }),
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
   shareWritePng: (path: string, png: Uint8Array) =>
     invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
@@ -755,8 +769,8 @@ export const api = {
       limit: opts.limit,
     }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
-  wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null }) =>
-    invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null }),
+  wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null; with?: number[] | null }) =>
+    invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
   pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
   pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>
@@ -991,6 +1005,21 @@ export interface BackupCounts {
   history: number;
   plans: number;
   drill?: number;
+  bookmarkCategories?: number;
+  /** Bookmark categories of the backup not taken over (empty name, limit reached). */
+  categoriesSkipped?: number;
+  customPlans?: number;
+  /** Custom plans of the backup that could not be imported (unreadable or invalid). */
+  customPlansSkipped?: number;
+  memory?: number;
+  /** Colour names taken from the backup (F2). */
+  highlightLabels?: number;
+  searches?: number;
+  /** Saved searches of the backup that could not be imported (unreadable, invalid or no room). */
+  searchesSkipped?: number;
+  books?: number;
+  /** Books of the backup that could not be imported (unreadable or invalid). */
+  booksSkipped?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
@@ -1019,7 +1048,7 @@ export interface PlanProgress {
 export type ImportMode = 'merge' | 'replace';
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {
@@ -1036,7 +1065,7 @@ export const userApi = {
   highlightsWork: (workSlug: string, lang: string) => invoke<Highlight[]>('user_highlights_work', { workSlug, lang }),
   addHighlight: (anchor: Anchor, color: MarkColor, style: MarkStyle = 'fill') => invoke<Highlight>('user_add_highlight', { anchor, color, style }),
   updateHighlight: (id: number, color: MarkColor, style: MarkStyle) => invoke<Highlight>('user_update_highlight', { id, color, style }),
-  deleteHighlight: (id: number) => invoke<void>('user_delete_highlight', { id }),
+  deleteHighlight: (id: number) => invoke<number | null>('user_delete_highlight', { id }),
 
   notesBible: (canonFrom: number, canonTo: number, version?: string | null) =>
     invoke<Note[]>('user_notes_bible', { canonFrom, canonTo, version: version ?? null }),
@@ -1044,7 +1073,7 @@ export const userApi = {
   getNote: (id: number) => invoke<Note>('user_get_note', { id }),
   addNote: (anchor: Anchor, body: string, tags: string[] = []) => invoke<Note>('user_add_note', { anchor, body, tags }),
   updateNote: (id: number, body: string, tags: string[] = []) => invoke<Note>('user_update_note', { id, body, tags }),
-  deleteNote: (id: number) => invoke<void>('user_delete_note', { id }),
+  deleteNote: (id: number) => invoke<number | null>('user_delete_note', { id }),
 
   listDocuments: (filter: DocumentFilter = {}) =>
     invoke<NoteDocumentSummary[]>('user_list_documents', {
@@ -1055,12 +1084,12 @@ export const userApi = {
     invoke<NoteDocument>('user_create_document', { title, doc, tags, kind, folderId }),
   updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[]) =>
     invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
-  deleteDocument: (id: number) => invoke<void>('user_delete_document', { id }),
+  deleteDocument: (id: number) => invoke<number | null>('user_delete_document', { id }),
   moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
   listFolders: () => invoke<Folder[]>('user_list_folders'),
   createFolder: (name: string) => invoke<Folder>('user_create_folder', { name }),
   renameFolder: (id: number, name: string) => invoke<Folder>('user_rename_folder', { id, name }),
-  deleteFolder: (id: number) => invoke<void>('user_delete_folder', { id }),
+  deleteFolder: (id: number) => invoke<number | null>('user_delete_folder', { id }),
   /** Texts for an export file; protected passages only as far as one export check grants them. */
   exportQuotes: (anchors: Anchor[], defaultVersion?: string) =>
     invoke<ExportedQuote[]>('user_export_quotes', { anchors, defaultVersion: defaultVersion ?? null }),
@@ -1070,12 +1099,12 @@ export const userApi = {
 
   listTags: () => invoke<Tag[]>('user_list_tags'),
   renameTag: (id: number, name: string) => invoke<void>('user_rename_tag', { id, name }),
-  deleteTag: (id: number) => invoke<void>('user_delete_tag', { id }),
+  deleteTag: (id: number) => invoke<number | null>('user_delete_tag', { id }),
 
   listCollections: () => invoke<Collection[]>('user_list_collections'),
   createCollection: (name: string, description = '') => invoke<Collection>('user_create_collection', { name, description }),
   updateCollection: (id: number, name: string, description: string) => invoke<Collection>('user_update_collection', { id, name, description }),
-  deleteCollection: (id: number) => invoke<void>('user_delete_collection', { id }),
+  deleteCollection: (id: number) => invoke<number | null>('user_delete_collection', { id }),
   reorderCollections: (ids: number[]) => invoke<void>('user_reorder_collections', { ids }),
   collectionItems: (collectionId: number) => invoke<CollectionItem[]>('user_collection_items', { collectionId }),
   addCollectionItem: (collectionId: number, anchor: Anchor, label = '') => invoke<CollectionItem>('user_add_collection_item', { collectionId, anchor, label }),
@@ -1085,7 +1114,7 @@ export const userApi = {
 
   listBookmarks: () => invoke<Bookmark[]>('user_list_bookmarks'),
   addBookmark: (anchor: Anchor, label = '') => invoke<Bookmark>('user_add_bookmark', { anchor, label }),
-  deleteBookmark: (id: number) => invoke<void>('user_delete_bookmark', { id }),
+  deleteBookmark: (id: number) => invoke<number | null>('user_delete_bookmark', { id }),
   listHistory: (limit = 100) => invoke<HistoryEntry[]>('user_list_history', { limit }),
   addHistory: (anchor: Anchor) => invoke<HistoryEntry>('user_add_history', { anchor }),
   clearHistory: () => invoke<void>('user_clear_history'),
@@ -1226,6 +1255,7 @@ export function parseGuardError(error: unknown): GuardError | null {
 export { readerApi } from './reader';
 export { contextApi } from './context';
 export { dossierApi } from './dossier';
+export { prayerApi } from './prayer';
 export { entityApi } from './entity';
 export { semanticApi } from './semantic';
 export { markStartup } from './perf';

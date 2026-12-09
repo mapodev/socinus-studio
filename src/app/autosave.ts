@@ -78,14 +78,46 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
   return { touch, flush, cancel, pending: () => firstChange != null };
 }
 
+/** Autosaves of the mounted editors (registered by `flushOnHide`). */
+const live = new Set<Pick<Autosave, 'flush' | 'pending'>>();
+
+/**
+ * Writes every pending edit now. App undo runs it first, so the last burst of typing becomes its
+ * own entry ("Edit “Romans notes”") and is undone before anything older.
+ */
+export async function flushAllAutosaves(): Promise<void> {
+  // `flush` also waits for a save that is already running.
+  await Promise.all([...live].map((a) => a.flush().catch(() => undefined)));
+}
+
+const inFlight = new Set<Promise<unknown>>();
+
+/** Registers a running save so `settleSaves` can wait for it (before an update ends the app). */
+export function trackSave<T>(save: Promise<T>): Promise<T> {
+  const settled = save.then(
+    () => undefined,
+    () => undefined,
+  );
+  inFlight.add(settled);
+  void settled.then(() => inFlight.delete(settled));
+  return save;
+}
+
+/** Resolves when every save tracked so far has finished (successfully or not). */
+export async function settleSaves(): Promise<void> {
+  while (inFlight.size > 0) await Promise.all([...inFlight]);
+}
+
 /**
  * Writes pending edits when the window is hidden (app switch, minimise, quit on macOS) or the page
- * is unloaded. Returns the function that removes the listeners.
+ * is unloaded. Registers the autosave for `flushAllAutosaves`. Returns the function that removes
+ * the listeners.
  */
 export function flushOnHide(autosave: Pick<Autosave, 'flush' | 'pending'>): () => void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined;
+  live.add(autosave);
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => void live.delete(autosave);
   const onHide = () => {
-    if (autosave.pending()) void autosave.flush().catch(() => undefined);
+    if (autosave.pending()) void trackSave(autosave.flush()).catch(() => undefined);
   };
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') onHide();
@@ -94,6 +126,7 @@ export function flushOnHide(autosave: Pick<Autosave, 'flush' | 'pending'>): () =
   window.addEventListener('pagehide', onHide);
   window.addEventListener('beforeunload', onHide);
   return () => {
+    live.delete(autosave);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onHide);
     window.removeEventListener('beforeunload', onHide);

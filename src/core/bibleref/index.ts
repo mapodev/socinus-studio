@@ -7,6 +7,7 @@
  */
 export type {
   BookEntry,
+  DisplayLang,
   FormatStyle,
   Lang,
   ParseOptions,

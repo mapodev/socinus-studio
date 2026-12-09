@@ -26,6 +26,12 @@ pub enum Detected {
     Pdf,
     Markdown,
     Text,
+    /// Word document (`word/document.xml` in a ZIP), personal books.
+    Docx,
+    /// OpenDocument text (`content.xml` with the ODT mimetype), personal books.
+    Odt,
+    /// HTML page, personal books.
+    Html,
     Zip,
     /// SWORD module (found through `mods.d/*.conf` in a folder or archive).
     Sword(ModuleKind),
@@ -199,6 +205,9 @@ pub fn xml_root(text: &str) -> Option<String> {
     }
 }
 
+/// First elements of an HTML page or a saved fragment (clipboard, notes apps).
+const HTML_ROOTS: [&str; 18] = ["html", "head", "body", "meta", "title", "div", "p", "h1", "h2", "h3", "section", "article", "main", "span", "table", "ul", "ol", "style"];
+
 /// Detects the format of one file.
 pub fn detect(path: &Path) -> Result<Detected> {
     let h = head(path, 64 * 1024)?;
@@ -209,7 +218,7 @@ pub fn detect(path: &Path) -> Result<Detected> {
         return sqlite_kind(path);
     }
     if h.starts_with(b"PK\x03\x04") || h.starts_with(b"PK\x05\x06") {
-        return Ok(Detected::Zip);
+        return Ok(super::readers::office::zip_kind(path).unwrap_or(Detected::Zip));
     }
     if h.starts_with(b"%PDF-") {
         return Ok(Detected::Pdf);
@@ -224,14 +233,20 @@ pub fn detect(path: &Path) -> Result<Detected> {
     }
     let text = decode_text(&h);
     let start = text.trim_start_matches('\u{feff}').trim_start();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if start.starts_with('<') {
+        // An XML prolog or comments may come before the doctype; fragments start with any tag.
+        let html_doctype = start.chars().take(4096).collect::<String>().to_ascii_lowercase().contains("<!doctype html");
+        let html_ext = matches!(ext.as_str(), "html" | "htm" | "xhtml");
         return match xml_root(start).as_deref() {
             Some("xmlbible") => Ok(Detected::ZefaniaBible),
             Some("dictionary") => Ok(Detected::ZefaniaDictionary),
             Some("osis") => Ok(Detected::Osis),
             Some("!doctype") if start.contains("<osis") => Ok(Detected::Osis),
             Some("!doctype") if start.contains("<XMLBIBLE") => Ok(Detected::ZefaniaBible),
-            Some("html") => Ok(Detected::Text),
+            Some("!doctype") if html_doctype => Ok(Detected::Html),
+            Some(root) if HTML_ROOTS.contains(&root) => Ok(Detected::Html),
+            _ if html_ext => Ok(Detected::Html),
             Some(other) => Err(ModuleError::new("unknown-format", format!("XML document <{other}> is no supported module format"))),
             None => Err(ModuleError::new("unknown-format", "unreadable XML")),
         };
@@ -240,7 +255,6 @@ pub fn detect(path: &Path) -> Result<Detected> {
         return Ok(Detected::Usfm);
     }
     // theWord Bibles need the whole file to count lines.
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let size = std::fs::metadata(path)?.len();
     if size < 64 * 1024 * 1024 {
         let full = decode_text(&std::fs::read(path)?);

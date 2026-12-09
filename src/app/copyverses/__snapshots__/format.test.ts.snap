@@ -1,0 +1,295 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > KJV lines 1`] = `
+{
+  "html": "<p><b>28 </b>“And we know that all things work together for good</p><p><b>29 </b>For whom he did foreknow,</p><p><b>30 </b>Moreover whom he did predestinate,”</p><p>Rom 8:28–30 (KJV)</p><p></p><p><b>16 </b>“For God so loved the world,”</p><p>John 3:16 (KJV)</p>",
+  "plain": "28 “And we know that all things work together for good
+29 For whom he did foreknow,
+30 Moreover whom he did predestinate,”
+Rom 8:28–30 (KJV)
+
+16 “For God so loved the world,”
+John 3:16 (KJV)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b 28 }\\u8220?And we know that all things work together for good\\par
+{\\b 29 }For whom he did foreknow,\\par
+{\\b 30 }Moreover whom he did predestinate,\\u8221?\\par
+Rom 8:28\\u8211?30 (KJV)\\par
+\\par
+{\\b 16 }\\u8220?For God so loved the world,\\u8221?\\par
+John 3:16 (KJV)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > KJV plain 1`] = `
+{
+  "html": "<p>“And we know that all things work together for good For whom he did foreknow, Moreover whom he did predestinate,” (Rom 8:28–30 KJV)</p><p></p><p>“For God so loved the world,” (John 3:16 KJV)</p>",
+  "plain": "“And we know that all things work together for good For whom he did foreknow, Moreover whom he did predestinate,” (Rom 8:28–30 KJV)
+
+“For God so loved the world,” (John 3:16 KJV)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+\\u8220?And we know that all things work together for good For whom he did foreknow, Moreover whom he did predestinate,\\u8221? (Rom 8:28\\u8211?30 KJV)\\par
+\\par
+\\u8220?For God so loved the world,\\u8221? (John 3:16 KJV)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > KJV running 1`] = `
+{
+  "html": "<p><b>28 </b>“And we know that all things work together for good <b>29 </b>For whom he did foreknow, <b>30 </b>Moreover whom he did predestinate,” (Rom 8:28–30 KJV)</p><p></p><p><b>16 </b>“For God so loved the world,” (John 3:16 KJV)</p>",
+  "plain": "28 “And we know that all things work together for good 29 For whom he did foreknow, 30 Moreover whom he did predestinate,” (Rom 8:28–30 KJV)
+
+16 “For God so loved the world,” (John 3:16 KJV)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b 28 }\\u8220?And we know that all things work together for good {\\b 29 }For whom he did foreknow, {\\b 30 }Moreover whom he did predestinate,\\u8221? (Rom 8:28\\u8211?30 KJV)\\par
+\\par
+{\\b 16 }\\u8220?For God so loved the world,\\u8221? (John 3:16 KJV)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > KJV slides 1`] = `
+{
+  "html": "<p>“And we know that all things work together for good</p><p></p><p>For whom he did foreknow,</p><p></p><p>Moreover whom he did predestinate,”</p><p></p><p>Rom 8:28–30 (KJV)</p><p></p><p>“For God so loved the world,”</p><p></p><p>John 3:16 (KJV)</p>",
+  "plain": "“And we know that all things work together for good
+
+For whom he did foreknow,
+
+Moreover whom he did predestinate,”
+
+Rom 8:28–30 (KJV)
+
+“For God so loved the world,”
+
+John 3:16 (KJV)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+\\u8220?And we know that all things work together for good\\par
+\\par
+For whom he did foreknow,\\par
+\\par
+Moreover whom he did predestinate,\\u8221?\\par
+\\par
+Rom 8:28\\u8211?30 (KJV)\\par
+\\par
+\\u8220?For God so loved the world,\\u8221?\\par
+\\par
+John 3:16 (KJV)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > KJV superscript 1`] = `
+{
+  "html": "<p><sup>28</sup>“And we know that all things work together for good <sup>29</sup>For whom he did foreknow, <sup>30</sup>Moreover whom he did predestinate,” (Rom 8:28–30 KJV)</p><p></p><p><sup>16</sup>“For God so loved the world,” (John 3:16 KJV)</p>",
+  "plain": "²⁸“And we know that all things work together for good ²⁹For whom he did foreknow, ³⁰Moreover whom he did predestinate,” (Rom 8:28–30 KJV)
+
+¹⁶“For God so loved the world,” (John 3:16 KJV)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\super 28}\\u8220?And we know that all things work together for good {\\super 29}For whom he did foreknow, {\\super 30}Moreover whom he did predestinate,\\u8221? (Rom 8:28\\u8211?30 KJV)\\par
+\\par
+{\\super 16}\\u8220?For God so loved the world,\\u8221? (John 3:16 KJV)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > LUT1912 lines 1`] = `
+{
+  "html": "<p class="heading"><b>Die Gewißheit des Heils</b></p><p><b>28 </b>„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen,</p><p><b>29 </b>Denn welche er zuvor ersehen hat,</p><p><b>30 </b>Welche er aber verordnet hat, die hat er auch berufen;“</p><p>Röm 8,28–30 (LUT)</p><p></p><p><b>16 </b>„Also hat Gott die Welt geliebt,“</p><p>Joh 3,16 (LUT)</p>",
+  "plain": "Die Gewißheit des Heils
+28 „Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen,
+29 Denn welche er zuvor ersehen hat,
+30 Welche er aber verordnet hat, die hat er auch berufen;“
+Röm 8,28–30 (LUT)
+
+16 „Also hat Gott die Welt geliebt,“
+Joh 3,16 (LUT)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b Die Gewi\\u223?heit des Heils}\\par
+{\\b 28 }\\u8222?Wir wissen aber, da\\u223? denen, die Gott lieben, alle Dinge zum Besten dienen,\\par
+{\\b 29 }Denn welche er zuvor ersehen hat,\\par
+{\\b 30 }Welche er aber verordnet hat, die hat er auch berufen;\\u8220?\\par
+R\\u246?m 8,28\\u8211?30 (LUT)\\par
+\\par
+{\\b 16 }\\u8222?Also hat Gott die Welt geliebt,\\u8220?\\par
+Joh 3,16 (LUT)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > LUT1912 plain 1`] = `
+{
+  "html": "<p class="heading"><b>Die Gewißheit des Heils</b></p><p>„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, Denn welche er zuvor ersehen hat, Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)</p><p></p><p>„Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)</p>",
+  "plain": "Die Gewißheit des Heils
+„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, Denn welche er zuvor ersehen hat, Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)
+
+„Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b Die Gewi\\u223?heit des Heils}\\par
+\\u8222?Wir wissen aber, da\\u223? denen, die Gott lieben, alle Dinge zum Besten dienen, Denn welche er zuvor ersehen hat, Welche er aber verordnet hat, die hat er auch berufen;\\u8220? (R\\u246?m 8,28\\u8211?30 LUT)\\par
+\\par
+\\u8222?Also hat Gott die Welt geliebt,\\u8220? (Joh 3,16 LUT)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > LUT1912 running 1`] = `
+{
+  "html": "<p class="heading"><b>Die Gewißheit des Heils</b></p><p><b>28 </b>„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, <b>29 </b>Denn welche er zuvor ersehen hat, <b>30 </b>Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)</p><p></p><p><b>16 </b>„Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)</p>",
+  "plain": "Die Gewißheit des Heils
+28 „Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, 29 Denn welche er zuvor ersehen hat, 30 Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)
+
+16 „Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b Die Gewi\\u223?heit des Heils}\\par
+{\\b 28 }\\u8222?Wir wissen aber, da\\u223? denen, die Gott lieben, alle Dinge zum Besten dienen, {\\b 29 }Denn welche er zuvor ersehen hat, {\\b 30 }Welche er aber verordnet hat, die hat er auch berufen;\\u8220? (R\\u246?m 8,28\\u8211?30 LUT)\\par
+\\par
+{\\b 16 }\\u8222?Also hat Gott die Welt geliebt,\\u8220? (Joh 3,16 LUT)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > LUT1912 slides 1`] = `
+{
+  "html": "<p class="heading"><b>Die Gewißheit des Heils</b></p><p></p><p>„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen,</p><p></p><p>Denn welche er zuvor ersehen hat,</p><p></p><p>Welche er aber verordnet hat, die hat er auch berufen;“</p><p></p><p>Röm 8,28–30 (LUT)</p><p></p><p>„Also hat Gott die Welt geliebt,“</p><p></p><p>Joh 3,16 (LUT)</p>",
+  "plain": "Die Gewißheit des Heils
+
+„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen,
+
+Denn welche er zuvor ersehen hat,
+
+Welche er aber verordnet hat, die hat er auch berufen;“
+
+Röm 8,28–30 (LUT)
+
+„Also hat Gott die Welt geliebt,“
+
+Joh 3,16 (LUT)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b Die Gewi\\u223?heit des Heils}\\par
+\\par
+\\u8222?Wir wissen aber, da\\u223? denen, die Gott lieben, alle Dinge zum Besten dienen,\\par
+\\par
+Denn welche er zuvor ersehen hat,\\par
+\\par
+Welche er aber verordnet hat, die hat er auch berufen;\\u8220?\\par
+\\par
+R\\u246?m 8,28\\u8211?30 (LUT)\\par
+\\par
+\\u8222?Also hat Gott die Welt geliebt,\\u8220?\\par
+\\par
+Joh 3,16 (LUT)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > LUT1912 superscript 1`] = `
+{
+  "html": "<p class="heading"><b>Die Gewißheit des Heils</b></p><p><sup>28</sup>„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, <sup>29</sup>Denn welche er zuvor ersehen hat, <sup>30</sup>Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)</p><p></p><p><sup>16</sup>„Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)</p>",
+  "plain": "Die Gewißheit des Heils
+²⁸„Wir wissen aber, daß denen, die Gott lieben, alle Dinge zum Besten dienen, ²⁹Denn welche er zuvor ersehen hat, ³⁰Welche er aber verordnet hat, die hat er auch berufen;“ (Röm 8,28–30 LUT)
+
+¹⁶„Also hat Gott die Welt geliebt,“ (Joh 3,16 LUT)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b Die Gewi\\u223?heit des Heils}\\par
+{\\super 28}\\u8222?Wir wissen aber, da\\u223? denen, die Gott lieben, alle Dinge zum Besten dienen, {\\super 29}Denn welche er zuvor ersehen hat, {\\super 30}Welche er aber verordnet hat, die hat er auch berufen;\\u8220? (R\\u246?m 8,28\\u8211?30 LUT)\\par
+\\par
+{\\super 16}\\u8222?Also hat Gott die Welt geliebt,\\u8220? (Joh 3,16 LUT)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > PLBG lines 1`] = `
+{
+  "html": "<p><b>28 </b>„A wiemy, iż tym, którzy Boga miłują,</p><p><b>29 </b>Albowiem których przejrzał,</p><p><b>30 </b>A których przeznaczył,”</p><p>Rz 8,28–30 (BG)</p><p></p><p><b>16 </b>„Albowiem tak Bóg umiłował świat,”</p><p>J 3,16 (BG)</p>",
+  "plain": "28 „A wiemy, iż tym, którzy Boga miłują,
+29 Albowiem których przejrzał,
+30 A których przeznaczył,”
+Rz 8,28–30 (BG)
+
+16 „Albowiem tak Bóg umiłował świat,”
+J 3,16 (BG)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b 28 }\\u8222?A wiemy, i\\u380? tym, kt\\u243?rzy Boga mi\\u322?uj\\u261?,\\par
+{\\b 29 }Albowiem kt\\u243?rych przejrza\\u322?,\\par
+{\\b 30 }A kt\\u243?rych przeznaczy\\u322?,\\u8221?\\par
+Rz 8,28\\u8211?30 (BG)\\par
+\\par
+{\\b 16 }\\u8222?Albowiem tak B\\u243?g umi\\u322?owa\\u322? \\u347?wiat,\\u8221?\\par
+J 3,16 (BG)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > PLBG plain 1`] = `
+{
+  "html": "<p>„A wiemy, iż tym, którzy Boga miłują, Albowiem których przejrzał, A których przeznaczył,” (Rz 8,28–30 BG)</p><p></p><p>„Albowiem tak Bóg umiłował świat,” (J 3,16 BG)</p>",
+  "plain": "„A wiemy, iż tym, którzy Boga miłują, Albowiem których przejrzał, A których przeznaczył,” (Rz 8,28–30 BG)
+
+„Albowiem tak Bóg umiłował świat,” (J 3,16 BG)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+\\u8222?A wiemy, i\\u380? tym, kt\\u243?rzy Boga mi\\u322?uj\\u261?, Albowiem kt\\u243?rych przejrza\\u322?, A kt\\u243?rych przeznaczy\\u322?,\\u8221? (Rz 8,28\\u8211?30 BG)\\par
+\\par
+\\u8222?Albowiem tak B\\u243?g umi\\u322?owa\\u322? \\u347?wiat,\\u8221? (J 3,16 BG)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > PLBG running 1`] = `
+{
+  "html": "<p><b>28 </b>„A wiemy, iż tym, którzy Boga miłują, <b>29 </b>Albowiem których przejrzał, <b>30 </b>A których przeznaczył,” (Rz 8,28–30 BG)</p><p></p><p><b>16 </b>„Albowiem tak Bóg umiłował świat,” (J 3,16 BG)</p>",
+  "plain": "28 „A wiemy, iż tym, którzy Boga miłują, 29 Albowiem których przejrzał, 30 A których przeznaczył,” (Rz 8,28–30 BG)
+
+16 „Albowiem tak Bóg umiłował świat,” (J 3,16 BG)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\b 28 }\\u8222?A wiemy, i\\u380? tym, kt\\u243?rzy Boga mi\\u322?uj\\u261?, {\\b 29 }Albowiem kt\\u243?rych przejrza\\u322?, {\\b 30 }A kt\\u243?rych przeznaczy\\u322?,\\u8221? (Rz 8,28\\u8211?30 BG)\\par
+\\par
+{\\b 16 }\\u8222?Albowiem tak B\\u243?g umi\\u322?owa\\u322? \\u347?wiat,\\u8221? (J 3,16 BG)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > PLBG slides 1`] = `
+{
+  "html": "<p>„A wiemy, iż tym, którzy Boga miłują,</p><p></p><p>Albowiem których przejrzał,</p><p></p><p>A których przeznaczył,”</p><p></p><p>Rz 8,28–30 (BG)</p><p></p><p>„Albowiem tak Bóg umiłował świat,”</p><p></p><p>J 3,16 (BG)</p>",
+  "plain": "„A wiemy, iż tym, którzy Boga miłują,
+
+Albowiem których przejrzał,
+
+A których przeznaczył,”
+
+Rz 8,28–30 (BG)
+
+„Albowiem tak Bóg umiłował świat,”
+
+J 3,16 (BG)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+\\u8222?A wiemy, i\\u380? tym, kt\\u243?rzy Boga mi\\u322?uj\\u261?,\\par
+\\par
+Albowiem kt\\u243?rych przejrza\\u322?,\\par
+\\par
+A kt\\u243?rych przeznaczy\\u322?,\\u8221?\\par
+\\par
+Rz 8,28\\u8211?30 (BG)\\par
+\\par
+\\u8222?Albowiem tak B\\u243?g umi\\u322?owa\\u322? \\u347?wiat,\\u8221?\\par
+\\par
+J 3,16 (BG)\\par
+}",
+}
+`;
+
+exports[`renderCopyVerses > lays out every template in German, English and Polish > PLBG superscript 1`] = `
+{
+  "html": "<p><sup>28</sup>„A wiemy, iż tym, którzy Boga miłują, <sup>29</sup>Albowiem których przejrzał, <sup>30</sup>A których przeznaczył,” (Rz 8,28–30 BG)</p><p></p><p><sup>16</sup>„Albowiem tak Bóg umiłował świat,” (J 3,16 BG)</p>",
+  "plain": "²⁸„A wiemy, iż tym, którzy Boga miłują, ²⁹Albowiem których przejrzał, ³⁰A których przeznaczył,” (Rz 8,28–30 BG)
+
+¹⁶„Albowiem tak Bóg umiłował świat,” (J 3,16 BG)",
+  "rtf": "{\\rtf1\\ansi\\uc1\\deff0 \\pard\\plain
+{\\super 28}\\u8222?A wiemy, i\\u380? tym, kt\\u243?rzy Boga mi\\u322?uj\\u261?, {\\super 29}Albowiem kt\\u243?rych przejrza\\u322?, {\\super 30}A kt\\u243?rych przeznaczy\\u322?,\\u8221? (Rz 8,28\\u8211?30 BG)\\par
+\\par
+{\\super 16}\\u8222?Albowiem tak B\\u243?g umi\\u322?owa\\u322? \\u347?wiat,\\u8221? (J 3,16 BG)\\par
+}",
+}
+`;

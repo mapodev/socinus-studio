@@ -58,5 +58,16 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 25 | `reader-parallel-de-light.png` | Shot 1 in the German interface | README.de hero |
 | 26 | `quick-lookup.png` | Quick-lookup popup with "Rom 8:28-30" typed and the preview (popup only, on a neutral backdrop) | README gallery |
 | 27 | `sessions-two-windows.png` | Two session windows side by side (reader + guide, word study), named sessions in the title bars; composed | Release page |
+| 28 | `bookmarks-light.png`, `bookmarks-dark.png` | Bookmarks with categories (0.3.0) | README gallery (light), README.de |
+| 29 | `bookmarks-recent-light.png`, `bookmarks-recent-dark.png` | Recently visited places | docs |
+| 30 | `highlights-light.png`, `highlights-dark.png` | Highlights overview with named colours | README gallery (dark) |
+| 31 | `saved-searches-light.png`, `saved-searches-dark.png` | Saved searches list in the Bible search | docs |
+| 32 | `personal-book-light.png`, `personal-book-dark.png` | Personal book with the reference hover preview | docs |
+| 33 | `verse-history-light.png`, `verse-history-dark.png` | Back/forward menu of recent places in the reader | docs |
+| 34 | `book-builder-light.png`, `book-builder-dark.png` | Book builder with PDF preview | README gallery (light), README.de |
+| 35 | `visual-filter-light.png`, `visual-filter-dark.png` | Visual filter "Verbs by tense" in the interlinear view | docs |
+| 36 | `translation-chart-light.png`, `translation-chart-dark.png` | Translation chart with reverse donut and verse list | docs |
+| 37 | `undo-history-light.png`, `undo-history-dark.png` | Undo history panel | docs |
+| 38 | `backup-light.png`, `backup-dark.png` | Full backup dialog | docs |
 
 Shots 26 and 27 are composed from window captures (`compose` in `shots.json`); the real desktop is never captured.

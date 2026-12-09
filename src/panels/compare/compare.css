@@ -3,7 +3,7 @@
 .cmp-head { font-family: var(--font-display); font-weight: 700; font-size: 17px; letter-spacing: -0.01em; margin: 0 0 8px; }
 .cmp-row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); column-gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--c-separator); }
 .cmp-code { font-family: var(--font-small); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--c-text-secondary); padding-top: 3px; }
-.cmp-text { line-height: 1.6; user-select: text; -webkit-user-select: text; }
+.cmp-text { line-height: var(--reader-leading, 1.6); font-family: var(--reader-font, var(--font-text)); letter-spacing: var(--reader-tracking, normal); user-select: text; -webkit-user-select: text; }
 .cmp-text.protected, .cmp-text.protected * { user-select: none; -webkit-user-select: none; }
 .cmp-vnum { font-family: var(--font-small); font-size: 0.65em; font-weight: 600; color: var(--c-verse-number); vertical-align: super; margin-right: 2px; }
 .cmp-diff { color: var(--c-difference); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--c-difference) 45%, transparent); text-underline-offset: 3px; }

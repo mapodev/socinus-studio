@@ -88,7 +88,7 @@ pub struct Pending {
     map: Mutex<HashMap<String, Vec<StagedFile>>>,
 }
 
-fn sha_file(path: &Path) -> Result<String> {
+pub(crate) fn sha_file(path: &Path) -> Result<String> {
     let mut f = File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -166,7 +166,7 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// Is this ZIP an EPUB (mimetype entry or package container)?
-fn zip_is_epub(path: &Path) -> bool {
+pub(crate) fn zip_is_epub(path: &Path) -> bool {
     let Ok(f) = File::open(path) else { return false };
     let Ok(mut a) = zip::ZipArchive::new(f) else { return false };
     if let Ok(mut m) = a.by_name("mimetype") {
@@ -441,6 +441,12 @@ pub fn commit(store: &ModuleStore, pending: &Pending, tok: &str, index: usize, t
         return Err(ModuleError::new("duplicate", "a module with this code is already installed"));
     }
     std::fs::rename(&path, &target)?;
+    // A module never brings a source file to read: only a personal book compiled here remembers one
+    // (`personal::create` writes it after this commit, with a seal of this computer).
+    if let Err(e) = rusqlite::Connection::open(&target).and_then(|c| c.execute("DELETE FROM meta WHERE key IN ('source_path', 'source_mtime', 'source_size', 'source_seal')", [])) {
+        let _ = std::fs::remove_file(&target);
+        return Err(e.into());
+    }
     let mut info = ModuleInfo {
         id: 0,
         code: p.code.clone(),

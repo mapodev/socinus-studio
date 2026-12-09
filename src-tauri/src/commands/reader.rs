@@ -731,11 +731,17 @@ pub fn load_compare(store: &ContentStore, canon_from: i64, canon_to: i64) -> Res
     Ok(out)
 }
 
+/// The comparison, charged to the read guard per protected verse it returns (at least one unit).
+pub fn compare_guarded(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
+    let cols = load_compare(store, canon_from, canon_to)?;
+    let protected: usize = cols.iter().filter(|c| c.protected).map(|c| c.verses.len()).sum();
+    guard::check_read(ReadKind::Excerpt, protected.max(1) as u32)?;
+    Ok(cols)
+}
+
 #[tauri::command]
 pub fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
-    let store = state.store()?;
-    guard::check_read(ReadKind::Excerpt, 1)?;
-    load_compare(&store, canon_from, canon_to)
+    compare_guarded(&*state.store()?, canon_from, canon_to)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1001,6 +1007,20 @@ mod tests {
         let lut = cols.iter().find(|c| c.version == "LUT1912").unwrap();
         assert!(!lut.verses[0].aligns.is_empty());
         assert!(load_compare(&s, 43001001, 43001999).unwrap()[0].verses.len() as i64 <= MAX_COMPARE_VERSES);
+    }
+
+    #[test]
+    fn compare_charges_the_guard_per_protected_verse() {
+        let Some(s) = store() else { return };
+        let before = guard::read_units_recorded(ReadKind::Excerpt);
+        let cols = compare_guarded(&s, 43001001, 43001010).unwrap();
+        let rnt = cols.iter().find(|c| c.version == "RNT1630").map_or(0, |c| c.verses.len()) as u32;
+        assert!(rnt >= 10, "{rnt}");
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, rnt);
+        // Without protected verses (Old Testament: no RNT) one unit, as before.
+        let before = guard::read_units_recorded(ReadKind::Excerpt);
+        compare_guarded(&s, 1001001, 1001005).unwrap();
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, 1);
     }
 
     #[test]

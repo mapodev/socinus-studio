@@ -1,9 +1,9 @@
 [package]
 name = "sozzini-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sozzini Studio – Bibel- und Werkstudium"
 authors = ["mapodev"]
-license = "UNLICENSED"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.94"
 default-run = "sozzini-studio"
@@ -48,7 +48,8 @@ hex = "0.4"
 thiserror = "2"
 parking_lot = "0.12"
 hmac = "0.12"
-aes-gcm = "0.10"
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+zeroize = "1"
 argon2 = "0.5"
 typst = "=0.15.1"
 typst-pdf = "=0.15.1"
@@ -76,6 +77,16 @@ hayro-interpret = "0.7"
 kurbo = "0.13"
 # Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).
 arboard = { version = "3.6", default-features = false }
+# Program updates from the GitHub releases (V030-PLAN §14, docs/UPDATER.md): the one network exception.
+# v2 updater artifacts (signed .app.tar.gz, NSIS .exe, AppImage) need no zip support.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+time = { version = "0.3", features = ["formatting"] }
+# The updater's HTTP client, named for its timeouts (`configure_client`); the plugin's version.
+reqwest = { version = "0.13", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# Free space of backup targets (F19, statvfs).
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
@@ -85,6 +96,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 # Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
 block2 = "0.6"
+
+[dev-dependencies]
+# The crypto provider the updater plugin installs before its first request (updater timeout test).
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [profile.release]
 codegen-units = 1

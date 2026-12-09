@@ -143,6 +143,12 @@ impl Resolver for ContentResolver<'_> {
             .ok()??;
         words_of_range(&token_spans(&tokens), start, end)
     }
+
+    fn has_version(&self, version: &str) -> bool {
+        self.0
+            .with(locate_version(version), |c| Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM version WHERE code = ?1)", [version], |r| r.get(0))?))
+            .unwrap_or(false)
+    }
 }
 
 #[cfg(test)]

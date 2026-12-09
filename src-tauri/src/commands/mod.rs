@@ -29,6 +29,23 @@ pub mod perf;
 pub mod dossier;
 pub mod textcrit;
 pub mod audit;
+pub mod plans;
+pub mod undo;
+pub mod fullbackup;
+pub mod undo_custom;
+pub mod lookup;
+pub mod modindex;
+pub mod personal;
+pub mod prayer;
+pub mod updates;
+pub mod visual_filters;
+pub mod highlights;
+pub mod memory;
+pub mod bookmarks;
+pub mod searches;
+pub mod bookbuilder;
+pub mod speech;
+pub mod approved;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -67,6 +84,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
     tauri::generate_handler![
         bible::content_status,
         modules::modules_list,
+        modules::modules_pick_files,
+        modules::modules_pick_folder,
         modules::modules_stage,
         modules::modules_commit,
         modules::modules_discard,
@@ -74,7 +93,6 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         modules::modules_rename,
         modules::modules_delete,
         modules::modules_reorder,
-        modules::modules_reindex,
         modules::module_commentary_verse,
         modules::module_commentary_chapter,
         modules::module_commentary_marks,
@@ -101,6 +119,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         share::share_protected,
         share::share_write_png,
         share::share_save_svg,
+        speech::speech_charge,
         cite::cite_work_quote,
         cite::errata_context,
         cite::cite_save_file,
@@ -131,8 +150,18 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         user::user_plans, user::user_plan_start, user::user_plan_set_active, user::user_plan_mark, user::user_plan_remove,
         user::user_move_document, user::user_list_folders, user::user_create_folder, user::user_rename_folder,
         user::user_delete_folder, user::user_export_quotes, user::user_save_markdown,
+        // F2: highlights overview and colour names
+        highlights::highlights_list, highlights::highlights_counts, highlights::highlight_labels,
+        highlights::highlight_label_set, highlights::highlights_recolor, highlights::highlights_delete,
+        // Full backup / move to a new computer (F19).
+        fullbackup::backup_plan, fullbackup::backup_targets, fullbackup::backup_export_full, fullbackup::backup_cancel,
+        fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
+        fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
+        fullbackup::backup_auto_run_now,
         study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
+        // Multilingual passage lookup (F11)
+        lookup::lookup_book_names, lookup::lookup_verses,
         slides::slides_list,
         slides::slides_load,
         slides::slides_save,
@@ -155,6 +184,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         wordstudy::word_concordance,
         wordstudy::word_works,
         wordstudy::chart::word_chart,
+        // F12 translation variants: reverse view, verse list, related words, Septuagint
+        wordstudy::variants::word_variant_sources,
+        wordstudy::variants::word_variant_verses,
+        wordstudy::variants::word_related,
+        wordstudy::variants::word_septuagint,
         pdf::pdf_render,
         pdf::pdf_save,
         pdf::pdf_open,
@@ -164,6 +198,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         locate::locate_works,
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,
+        // Visual filters: source words for morphology colouring (V030 F9)
+        visual_filters::vf_source_words,
         entity::entity_word,
         entity::entity_work,
         entity::entity_author,
@@ -211,6 +247,40 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
         audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
+        // Undo/redo timeline (V030-PLAN §4)
+        undo::undo_state, undo::undo_step, undo::redo_step, undo::undo_list, undo::undo_jump,
+        undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear, undo::undo_skip, undo::undo_seal, undo::undo_entry,
+        // U2: window closes that are not undo steps (panels moved elsewhere)
+        windows::window_close_quiet,
+        // Imported modules: index, outline, search, references (F18)
+        modindex::modules_index_start, modindex::modules_index_cancel, modindex::modules_index_status, modindex::modules_index_one,
+        modindex::modules_outline, modindex::modules_search_all, modindex::modules_concordance, modindex::modules_cited_in,
+        // Custom reading plans (V030-PLAN F7)
+        plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
+        // Personal books (F13)
+        personal::books_list, personal::books_meta, personal::books_pick, personal::books_create, personal::books_from_clipboard,
+        personal::books_update, personal::books_set_meta, personal::books_delete,
+        // Program updates from GitHub releases (V030-PLAN §14)
+        updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
+        // Bookmarks with categories and visited places (V030-PLAN F1)
+        bookmarks::bookmarks_list, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
+        bookmarks::bookmarks_reorder, bookmarks::bookmarks_delete, bookmarks::bookmark_categories,
+        bookmarks::bookmark_category_create, bookmarks::bookmark_category_rename, bookmarks::bookmark_category_recolor,
+        bookmarks::bookmark_category_delete, bookmarks::bookmark_category_reorder,
+        bookmarks::history_list, bookmarks::history_delete,
+        // Prayer list (V030 F6; private, not exposed through MCP)
+        prayer::prayer_lists, prayer::prayer_list_create, prayer::prayer_list_rename, prayer::prayer_list_delete,
+        prayer::prayer_lists_reorder, prayer::prayer_items, prayer::prayer_item_create, prayer::prayer_item_update,
+        prayer::prayer_item_status, prayer::prayer_item_delete, prayer::prayer_items_reorder, prayer::prayer_today, prayer::prayer_log,
+        // Memory verses (V030-PLAN F5)
+        memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
+        // Saved searches (V030 F10)
+        searches::saved_searches, searches::saved_search_create, searches::saved_search_rename, searches::saved_search_delete,
+        // Book builder (V030 F17)
+        bookbuilder::book_projects, bookbuilder::book_project_create, bookbuilder::book_project_update,
+        bookbuilder::book_project_delete, bookbuilder::book_blocks, bookbuilder::book_blocks_add, bookbuilder::book_block_update,
+        bookbuilder::book_block_delete, bookbuilder::book_blocks_reorder, bookbuilder::book_render, bookbuilder::book_save_pdf,
+        bookbuilder::book_open_pdf, bookbuilder::book_save_markdown, bookbuilder::book_library_file,
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,
@@ -244,12 +314,13 @@ mod tests {
         for c in ["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"] {
             assert!(command_allowed("quick", c), "{c}");
         }
-        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg"] {
+        for c in ["get_chapter", "get_work_section", "dossier_get", "clipboard_write", "user_export_backup", "quick_set", "audit_scan", "share_save_svg", "speech_charge"] {
             assert!(!command_allowed("quick", c), "{c}");
         }
-        // The presentation window and unknown windows: no app commands at all.
-        for label in ["present", "popup", "main2", "win-x", ""] {
-            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected"] {
+        // The presentation window, the progress window of the backup on quit and unknown windows:
+        // no app commands at all.
+        for label in ["present", crate::commands::fullbackup::QUIT_WINDOW, "backup-quit", "popup", "main2", "win-x", ""] {
+            for c in ["get_chapter", "slides_load", "quick_lookup", "share_protected", "backup_restore", "backup_export_full", "backup_auto_set"] {
                 assert!(!command_allowed(label, c), "{label} {c}");
             }
         }

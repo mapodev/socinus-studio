@@ -18,6 +18,15 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "check-updates",
+     "label": [
+      "Nach Updates suchen …",
+      "Check for Updates…",
+      "Sprawdź aktualizacje…"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {
@@ -256,6 +265,24 @@
       },
       {
        "kind": "item",
+       "id": "import-book",
+       "label": [
+        "Eigenes Buch …",
+        "Personal Book…",
+        "Własna książka…"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "import-book-clip",
+       "label": [
+        "Neues Buch aus Zwischenablage",
+        "New Book from Clipboard",
+        "Nowa książka ze schowka"
+       ]
+      },
+      {
+       "kind": "item",
        "id": "import-sb-backup",
        "label": [
         "Socinus-Bible-Sicherung importieren …",
@@ -401,26 +428,35 @@
    ],
    "items": [
     {
-     "kind": "role",
+     "kind": "item",
      "id": "undo",
      "label": [
-      "Widerrufen",
+      "Rückgängig",
       "Undo",
       "Cofnij"
      ],
-     "role": "undo",
      "accel": "CmdOrCtrl+Z"
     },
     {
-     "kind": "role",
+     "kind": "item",
      "id": "redo",
      "label": [
       "Wiederholen",
       "Redo",
       "Ponów"
      ],
-     "role": "redo",
      "accel": "CmdOrCtrl+Shift+Z"
+    },
+    {
+     "kind": "item",
+     "id": "undo-history",
+     "label": [
+      "Verlauf …",
+      "History…",
+      "Historia…"
+     ],
+     "accel": "CmdOrCtrl+Alt+Z",
+     "requires": true
     },
     {
      "kind": "sep"
@@ -476,6 +512,16 @@
       "Copy as Footnote",
       "Kopiuj jako przypis"
      ]
+    },
+    {
+     "kind": "item",
+     "id": "copy-verses",
+     "label": [
+      "Bibelverse kopieren …",
+      "Copy Bible Verses…",
+      "Kopiuj wersety…"
+     ],
+     "accel": "CmdOrCtrl+Alt+C"
     },
     {
      "kind": "role",
@@ -843,6 +889,16 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "view-read-aloud",
+     "label": [
+      "Vorlesen",
+      "Read Aloud",
+      "Czytaj na głos"
+     ],
+     "accel": "CmdOrCtrl+Alt+R"
+    },
+    {
      "kind": "sep"
     },
     {
@@ -876,6 +932,16 @@
      ],
      "role": "fullscreen",
      "accel": "Ctrl+CmdOrCtrl+F"
+    },
+    {
+     "kind": "item",
+     "id": "focus-mode",
+     "label": [
+      "Fokusmodus",
+      "Focus Mode",
+      "Tryb skupienia"
+     ],
+     "accel": "CmdOrCtrl+Alt+F"
     },
     {
      "kind": "sep"
@@ -1064,6 +1130,26 @@
      "accel": "CmdOrCtrl+Shift+Down"
     },
     {
+     "kind": "item",
+     "id": "prev-verse",
+     "label": [
+      "Vorheriger Vers",
+      "Previous Verse",
+      "Poprzedni werset"
+     ],
+     "accel": "CmdOrCtrl+Alt+Up"
+    },
+    {
+     "kind": "item",
+     "id": "next-verse",
+     "label": [
+      "Nächster Vers",
+      "Next Verse",
+      "Następny werset"
+     ],
+     "accel": "CmdOrCtrl+Alt+Down"
+    },
+    {
      "kind": "sep"
     },
     {
@@ -1097,12 +1183,21 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "all-bookmarks",
+     "label": [
+      "Alle Lesezeichen …",
+      "All Bookmarks…",
+      "Wszystkie zakładki…"
+     ]
+    },
+    {
      "kind": "submenu",
      "id": "history",
      "label": [
-      "Verlauf",
-      "History",
-      "Historia"
+      "Zuletzt besucht",
+      "Recently Visited",
+      "Ostatnio odwiedzone"
      ],
      "items": [
       {
@@ -1114,6 +1209,15 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "all-visited",
+     "label": [
+      "Alle besuchten Stellen …",
+      "All Visited Places…",
+      "Wszystkie odwiedzone miejsca…"
      ]
     },
     {
@@ -1458,6 +1562,26 @@
       "Osoby i historia"
      ],
      "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "prayer-list",
+     "label": [
+      "Gebetsliste",
+      "Prayer List",
+      "Lista modlitewna"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "memorize",
+     "label": [
+      "Auswendiglernen",
+      "Memorize",
+      "Nauka na pamięć"
+     ],
+     "requires": true
     }
    ]
   },
@@ -1570,6 +1694,16 @@
     },
     {
      "kind": "item",
+     "id": "book-builder",
+     "label": [
+      "Buch-Baukasten",
+      "Book Builder",
+      "Kreator książki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "share-card",
      "label": [
       "Teilen-Karte",
@@ -1608,6 +1742,15 @@
       "Notatki i dokumenty"
      ],
      "accel": "CmdOrCtrl+Shift+O"
+    },
+    {
+     "kind": "item",
+     "id": "all-highlights",
+     "label": [
+      "Alle Markierungen",
+      "All Highlights",
+      "Wszystkie zakreślenia"
+     ]
     },
     {
      "kind": "sep"
@@ -1712,6 +1855,25 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "my-books",
+     "label": [
+      "Eigene Bücher",
+      "My Books",
+      "Moje książki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "my-books-clip",
+     "label": [
+      "Neues Buch aus Zwischenablage",
+      "New Book from Clipboard",
+      "Nowa książka ze schowka"
      ]
     },
     {

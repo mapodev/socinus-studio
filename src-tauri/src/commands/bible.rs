@@ -145,6 +145,8 @@ pub struct BookInfo {
     pub abbr_en: String,
     /// Name in der Sprache der Ausgabe, falls die Datei eigene Buchnamen führt (Biblia Gdańska).
     pub name_local: Option<String>,
+    /// The edition's own short form (MyBible `short_name`), if it differs from `name_local`.
+    pub abbr_local: Option<String>,
     pub chapter_count: i64,
 }
 
@@ -161,14 +163,17 @@ pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<Boo
     let store = state.store()?;
     store.with(locate_version(&version), |c| {
         let vid = version_id(c, &version)?;
-        let local = if has_table(c, "book_name") {
-            "(SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))"
+        let (local, local_abbr) = if has_table(c, "book_name") {
+            (
+                "(SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
+                "(SELECT NULLIF(trim(n.abbr), trim(n.name)) FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
+            )
         } else {
-            "NULL"
+            ("NULL", "NULL")
         };
         let sql = format!(
             "SELECT b.id, b.osis, b.testament, b.name_de, b.name_en, b.abbr_de, b.abbr_en, {local},
-                    (SELECT max(v.local_chapter) FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
+                    (SELECT max(v.local_chapter) FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id), {local_abbr}
                FROM book b
               WHERE EXISTS (SELECT 1 FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
               ORDER BY b.id"
@@ -189,6 +194,7 @@ pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<Boo
                 abbr_de,
                 abbr_en,
                 name_local: r.get(7).ok().flatten(),
+                abbr_local: r.get::<_, Option<String>>(9).ok().flatten().filter(|a| !a.is_empty()),
                 chapter_count: r.get(8)?,
             })
         })?;

@@ -163,6 +163,7 @@ export function DictionaryPanel(props: PanelProps) {
           value={moduleId ?? ''}
           onChange={(e) => props.api.updateParameters({ ...props.params, moduleId: e.target.value ? Number(e.target.value) : null })}
           aria-label={t('panel.dictionary')}
+          title={mods?.find((m) => m.id === moduleId)?.title ?? t('dictionary.all')}
         >
           <option value="">{t('dictionary.all')}</option>
           {(mods ?? []).map((m) => (

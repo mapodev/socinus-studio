@@ -161,7 +161,7 @@
 /* Saved decks menu */
 .slides-menu-anchor { position: relative; }
 .slides-menu {
-  position: absolute; right: 0; top: 32px; z-index: 50; width: 320px; max-height: 360px; overflow: auto; padding: 6px;
+  width: 320px; max-height: 360px; overflow: auto; padding: 6px;
   background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px;
   box-shadow: 0 12px 36px color-mix(in srgb, var(--c-shadow) 22%, transparent);
 }

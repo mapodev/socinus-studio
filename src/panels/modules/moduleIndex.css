@@ -1,0 +1,61 @@
+/* F18: batch results, background index, outline tree (module manager). */
+.mm-batch .mm-section-head { gap: 8px; }
+.mm-batch .mm-section-head h3 { flex: 1; }
+.mm-batch-count { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.mm-batch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mm-batch-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 6px 10px; border-radius: 8px;
+  background: var(--c-surface); font-family: var(--font-small); font-size: 12.5px;
+}
+.mm-batch-name { overflow-wrap: anywhere; color: var(--c-text); }
+.mm-batch-status { color: var(--c-text-secondary); }
+.mm-batch-item.s-installed .mm-batch-status { color: var(--c-accent); }
+.mm-batch-item.s-failed .mm-batch-status,
+.mm-batch-item.s-partial .mm-batch-status { color: var(--c-danger); }
+.mm-batch-titles, .mm-batch-error { grid-column: 1 / -1; color: var(--c-text-secondary); font-size: 12px; }
+.mm-batch-error { color: var(--c-danger); }
+
+.mm-index-idle { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-family: var(--font-small); font-size: 12px; }
+.mm-index-idle .muted { flex: 1; color: var(--c-text-secondary); }
+.mm-index .mm-progress-text { align-items: center; }
+
+.mm-extras { display: flex; flex-direction: column; gap: 6px; }
+.mm-tree, .mm-tree ul { list-style: none; margin: 0; padding: 0; }
+.mm-tree { max-height: 320px; overflow: auto; padding: 4px 0; border-top: 1px solid var(--c-separator); }
+.mm-tree ul { padding-left: 16px; }
+.mm-tree-row { display: flex; align-items: center; gap: 2px; min-height: 26px; }
+.mm-tree-toggle {
+  display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none;
+  border: none; background: none; color: var(--c-text-secondary); cursor: pointer; border-radius: 4px; padding: 0;
+}
+.mm-tree-toggle:hover { background: var(--c-surface); }
+.mm-tree-title {
+  flex: 1; min-width: 0; text-align: start; border: none; background: none; cursor: pointer; padding: 3px 6px; border-radius: 6px;
+  font-family: var(--font-small); font-size: 13px; color: var(--c-text); overflow-wrap: anywhere;
+}
+.mm-tree-title:hover { background: var(--c-surface); color: var(--c-accent); }
+.mm-tree-meta { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); white-space: nowrap; }
+.mm-tree-chapters { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 8px 22px; }
+.mm-tree-chapters button {
+  min-width: 30px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--c-separator); background: var(--c-background);
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text); cursor: pointer;
+}
+.mm-tree-chapters button:hover { background: var(--c-surface); color: var(--c-accent); }
+
+/* "Cited in your imported books" (context rail, cross references). */
+.cited { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 10px 18px; border-top: 1px solid var(--c-separator); }
+.cited-title {
+  margin: 0 0 4px; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.cited-item {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 6px 8px 7px 10px; border: none;
+  border-left: 2px solid var(--c-separator); border-radius: 0 7px 7px 0; background: transparent; text-align: start; cursor: pointer; color: var(--c-text);
+}
+.cited-item:hover { background: var(--c-surface); border-left-color: var(--c-reference); }
+.cited-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.cited-book { color: var(--c-text); font-weight: 600; }
+.cited-section { font-style: italic; }
+.cited-label { color: var(--c-reference); }
+.cited-snippet { font-family: var(--font-text); font-size: 13px; line-height: 1.5; }
+.cited-snippet mark { background: none; color: var(--c-reference); font-weight: 600; }

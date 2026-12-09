@@ -55,6 +55,8 @@ interface Props {
   handlers: VerseHandlers;
   /** Extra class of a word, e.g. its text-witness mark (FEATURES N11). */
   wordClass?: (row: ReaderVerse, token: VerseToken) => string | undefined;
+  /** Visual-filter slot of a word (`data-vf`, visualFilters/). */
+  wordVf?: (row: ReaderVerse, token: VerseToken) => string | undefined;
 }
 
 export function safeTokens(json: string): VerseToken[] {
@@ -82,7 +84,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, wordClass }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, wordClass, wordVf }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -144,6 +146,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
           key={i}
           data-ctx="word"
           data-tok={token.index}
+          data-vf={wordVf?.(row, token)}
           className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}`}
           onMouseEnter={linked ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
           onMouseLeave={linked ? handlers.onWordLeave : undefined}

@@ -36,6 +36,11 @@ export interface MenuContext {
   canForward: boolean;
   /** The active document panel shows a document (not its list). */
   docOpen: boolean;
+  /** App undo/redo of this window (`src/app/undo/store.ts`). */
+  canUndo: boolean;
+  canRedo: boolean;
+  /** A text field or editor has focus: Undo/Redo act on its typing (`src/app/undo/keys.ts`). */
+  editing: boolean;
 }
 
 export const EMPTY_CONTEXT: MenuContext = {
@@ -47,6 +52,9 @@ export const EMPTY_CONTEXT: MenuContext = {
   canBack: false,
   canForward: false,
   docOpen: false,
+  canUndo: false,
+  canRedo: false,
+  editing: false,
 };
 
 export const useMenuContext = create<MenuContext & { patch: (p: Partial<MenuContext>) => void }>()((set) => ({
@@ -78,6 +86,8 @@ export interface MenuEnv {
   isPanel: (id: string) => boolean;
   hasAction: (id: string) => boolean;
   dynamic: (source: DynamicSource) => DynEntry[];
+  /** Labels replacing the model's, by item id ("Undo Delete Highlight"). */
+  labels?: Readonly<Record<string, string>>;
 }
 
 export interface RItem {
@@ -145,6 +155,10 @@ export function isEnabled(key: EnableKey | undefined, env: MenuEnv): boolean {
       return c.panelCount > 0;
     case 'windows':
       return env.dynamic('windows').length > 1;
+    case 'undo':
+      return c.editing || c.canUndo;
+    case 'redo':
+      return c.editing || c.canRedo;
   }
 }
 
@@ -206,7 +220,7 @@ function resolveNodes(nodes: readonly MenuNode[], plat: Plat, lang: UiLang, env:
         out.push({
           kind: 'item',
           id: n.id,
-          label: labelText(n.label, lang),
+          label: env.labels?.[n.id] ?? labelText(n.label, lang),
           action,
           keys: keysFor(n.keys, plat),
           enabled: isEnabled(n.enabled, env),
@@ -233,6 +247,8 @@ export interface NativeMenuState {
   disabled: string[];
   checked: string[];
   dynamic: Record<string, DynEntry[]>;
+  /** Labels replacing the model's (`MenuEnv.labels`). */
+  labels: Record<string, string>;
 }
 
 /** Condenses the resolved state of the macOS model for Rust. */
@@ -255,5 +271,5 @@ export function nativeState(lang: UiLang, env: MenuEnv): NativeMenuState {
       } else if (n.kind === 'submenu' && !isEnabled(n.enabled, env)) disabled.push(n.id);
     }
   }
-  return { lang, hidden, disabled, checked, dynamic };
+  return { lang, hidden, disabled, checked, dynamic, labels: { ...env.labels } };
 }

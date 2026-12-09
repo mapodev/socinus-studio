@@ -229,6 +229,15 @@ impl SessionStore {
         self.sessions.len() != before
     }
 
+    /// Puts a deleted session back exactly as it was (undo). False if its id is taken or invalid.
+    pub fn restore(&mut self, record: SessionRecord) -> bool {
+        if !is_session_id(&record.id) || self.get(&record.id).is_some() {
+            return false;
+        }
+        self.sessions.push(record);
+        true
+    }
+
     /// A window closed its session: an unnamed one with at most one panel (nothing happened in
     /// it) goes, the others are archived.
     pub fn close(&mut self, id: &str, now: i64) {
@@ -374,5 +383,18 @@ mod tests {
         assert!(store.get(&open).is_some());
         // The oldest archived ones went.
         assert!(store.sessions.iter().all(|s| s.id == open || s.last_used >= 105));
+    }
+
+    #[test]
+    fn deleted_session_comes_back_exactly() {
+        let mut store = SessionStore::default();
+        let id = store.create(SessionSeed { name: Some("Röm 8".into()), layout: Some(json!({ "panels": { "a": {} } })), ..Default::default() }, 1);
+        let before = store.get(&id).cloned().unwrap();
+        assert!(store.delete(&id));
+        assert!(store.restore(before.clone()));
+        assert_eq!(store.get(&id), Some(&before));
+        // Not twice, and never an invalid id.
+        assert!(!store.restore(before.clone()));
+        assert!(!store.restore(SessionRecord { id: "../x".into(), ..before }));
     }
 }

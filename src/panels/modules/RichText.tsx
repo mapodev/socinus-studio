@@ -1,9 +1,11 @@
 /**
  * Renders a module body (rich-text JSON from `src-tauri/src/modules/rich.rs`) as React elements —
  * never as HTML. Links: Bible ranges and verse references detected in the text move the link group
- * (or open the reader), Strong links open word study, anchors call `onAnchor` (EPUB links).
+ * (or open the reader) and show the verse hover card, Strong links open word study, anchors call
+ * `onAnchor` (EPUB links).
  */
 import { Fragment, useMemo, type ReactElement } from 'react';
+import { refAttrs } from '../../app/RefHoverCard';
 import type { LinkGroup, Passage } from '../../app/store';
 import { useLinks } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
@@ -51,7 +53,7 @@ function SpanView({ s, group, lang, onAnchor, detectRefs }: { s: RichSpan; group
   if (s.r) {
     const [from, to] = s.r;
     inner = (
-      <button type="button" className="mr-link ref" onClick={() => goToRange(group, from, to)}>
+      <button type="button" className="mr-link ref" onClick={() => goToRange(group, from, to)} {...refAttrs(from, to, group)}>
         {s.t}
       </button>
     );
@@ -74,7 +76,7 @@ function SpanView({ s, group, lang, onAnchor, detectRefs }: { s: RichSpan; group
       <>
         {linkRefs(s.t, lang).map((p, i) =>
           p.ref ? (
-            <button key={i} type="button" className="mr-link ref" onClick={() => goToRange(group, p.ref![0], p.ref![1])}>
+            <button key={i} type="button" className="mr-link ref" onClick={() => goToRange(group, p.ref![0], p.ref![1])} {...refAttrs(p.ref![0], p.ref![1], group)}>
               {p.text}
             </button>
           ) : (

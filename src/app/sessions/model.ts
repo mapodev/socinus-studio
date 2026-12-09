@@ -109,7 +109,7 @@ export function autoName(parts: readonly NamePart[]): string {
 
 /** "Johannes 1" for a passage (book and chapter: what the session is about). */
 export function passageTitle(p: Passage, lang: UiLang): string {
-  const name = bookName(p.book, lang === 'en' ? 'en' : 'de') ?? String(p.book);
+  const name = bookName(p.book, lang) ?? String(p.book);
   return `${name} ${p.chapter}`;
 }
 

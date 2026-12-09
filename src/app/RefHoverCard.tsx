@@ -5,12 +5,12 @@
  * on the document, so panels only add the attributes (`refAttrs`); note links already carry them.
  * `pinRefCard` opens the card at once (click on a reference in a work).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { BookOpen, Compass, Library } from 'lucide-react';
 import { create } from 'zustand';
 import { api, type PassageText } from '../ipc/api';
 import { bibleVersionForLang, passageOf, refLabel } from '../panels/work/refs';
+import { FLOAT_TIP, Floating } from './floating';
 import { addTexts, useT } from './i18n';
 import { LINK_GROUPS, useLinks, useSettings, type LinkGroup } from './store';
 import { openEntity, openPanel } from './workspaceApi';
@@ -53,9 +53,13 @@ interface Target {
   from: number;
   to: number;
   group: LinkGroup;
-  rect: DOMRect;
+  /** The reference element: the card follows it (layout change, resize) and hides with it. */
   el: Element;
+  /** Distinguishes two cards for the same range (another link, shown again). */
+  seq: number;
 }
+
+let seq = 0;
 
 const useCard = create<{ target: Target | null; set: (t: Target | null) => void }>((set) => ({ target: null, set: (target) => set({ target }) }));
 
@@ -65,7 +69,7 @@ function targetOf(el: Element): Target | null {
   if (!Number.isFinite(from) || from <= 0) return null;
   // The group may sit on the element or on a container (a whole work text).
   const g = el.closest('[data-passage-group]')?.getAttribute('data-passage-group') as LinkGroup | null | undefined;
-  return { from, to: Number.isFinite(to) && to >= from ? to : from, group: g && LINK_GROUPS.includes(g) ? g : 'A', rect: el.getBoundingClientRect(), el };
+  return { from, to: Number.isFinite(to) && to >= from ? to : from, group: g && LINK_GROUPS.includes(g) ? g : 'A', el, seq: ++seq };
 }
 
 /** Shows the card for an element with `refAttrs` immediately. */
@@ -116,10 +120,11 @@ export function RefHoverHost() {
         setTarget(null);
       }
     };
+    // Scrolling anything but the card (wheel, scrollbar, keys, a jump to a section) closes it.
     const scroll = (e: Event) => {
       if (cardRef.current?.contains(e.target as Node)) return;
       clearTimers();
-      setTarget(null);
+      if (useCard.getState().target) setTarget(null);
     };
     document.addEventListener('pointerover', enter);
     document.addEventListener('pointerout', leave);
@@ -127,6 +132,7 @@ export function RefHoverHost() {
     document.addEventListener('focusout', leave);
     document.addEventListener('keydown', key);
     document.addEventListener('wheel', scroll, { passive: true });
+    document.addEventListener('scroll', scroll, { capture: true, passive: true });
     return () => {
       clearTimers();
       document.removeEventListener('pointerover', enter);
@@ -135,20 +141,20 @@ export function RefHoverHost() {
       document.removeEventListener('focusout', leave);
       document.removeEventListener('keydown', key);
       document.removeEventListener('wheel', scroll);
+      document.removeEventListener('scroll', scroll, { capture: true });
     };
   }, [setTarget, scheduleHide]);
 
   if (!target) return null;
-  return createPortal(
+  return (
     <Card
-      key={`${target.from}-${target.to}-${target.rect.top}`}
+      key={`${target.from}-${target.to}-${target.seq}`}
       target={target}
       cardRef={cardRef}
       onEnter={clearTimers}
       onLeave={scheduleHide}
       onClose={() => setTarget(null)}
-    />,
-    document.body,
+    />
   );
 }
 
@@ -159,7 +165,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
   const version = bibleVersionForLang(uiLang);
   const key = `${version}:${target.from}-${target.to}`;
   const [text, setText] = useState<PassageText | null | undefined>(cache.get(key));
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (cache.has(key)) return;
@@ -176,17 +181,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
     };
   }, [key, version, target.from, target.to]);
 
-  useLayoutEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const m = 8;
-    const { rect } = target;
-    let top = rect.bottom + 6;
-    if (top + el.offsetHeight > window.innerHeight - m) top = Math.max(m, rect.top - el.offsetHeight - 6);
-    const left = Math.max(m, Math.min(rect.left, window.innerWidth - el.offsetWidth - m));
-    setPos({ top, left });
-  }, [target, text, cardRef]);
-
   const passage = passageOf(target.from, target.to);
   const book = Math.floor(target.from / 1_000_000);
   const act = (fn: () => void) => () => {
@@ -195,12 +189,13 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
   };
 
   return (
-    <div
-      ref={cardRef}
+    <Floating
+      anchor={target.el}
+      floatingRef={cardRef}
+      zIndex={FLOAT_TIP}
       className="rh-card"
       role="dialog"
       aria-label={refLabel(target.from, target.to, uiLang)}
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >
@@ -236,6 +231,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
           <Library size={14} aria-hidden="true" /> {t('hover.book')}
         </button>
       </div>
-    </div>
+    </Floating>
   );
 }

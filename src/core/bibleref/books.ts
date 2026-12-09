@@ -10,7 +10,8 @@
  * `osis` ist die übliche OSIS-Kennung (Gen … Rev), wie sie in Goldlisten
  * als `erwartet_osis` steht.
  */
-import type { BookEntry, Lang } from './types';
+import type { BookEntry, DisplayLang } from './types';
+import { ABBR_PL, NAME_PL } from './books.pl';
 
 export const BOOKS: readonly BookEntry[] = Object.freeze([
   { id: 1, osis: 'Gen', testament: 'AT', chapterCount: 50, nameDe: '1. Mose', nameEn: 'Genesis', abbrDe: '1Mo', abbrEn: 'Gen' },
@@ -100,20 +101,22 @@ export function chapterCount(bookId: number): number {
 }
 
 /** Kurzform eines Buches in der gewünschten Sprache. */
-export function bookAbbr(bookId: number, lang: Lang): string | undefined {
+export function bookAbbr(bookId: number, lang: DisplayLang): string | undefined {
   const book = BY_ID.get(bookId);
   if (book === undefined) {
     return undefined;
   }
+  if (lang === 'pl') return ABBR_PL[bookId - 1];
   return lang === 'de' ? book.abbrDe : book.abbrEn;
 }
 
 /** Vollname eines Buches in der gewünschten Sprache. */
-export function bookName(bookId: number, lang: Lang): string | undefined {
+export function bookName(bookId: number, lang: DisplayLang): string | undefined {
   const book = BY_ID.get(bookId);
   if (book === undefined) {
     return undefined;
   }
+  if (lang === 'pl') return NAME_PL[bookId - 1];
   return lang === 'de' ? book.nameDe : book.nameEn;
 }
 

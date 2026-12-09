@@ -928,6 +928,9 @@ pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilte
 #[serde(rename_all = "camelCase")]
 pub struct WorkFacet {
     pub id: i64,
+    /// Stable across content updates (with `lang`); `id` is not (saved searches keep the slug).
+    /// `None` if the catalog row has none.
+    pub slug: Option<String>,
     pub title: String,
     pub author: Option<String>,
     pub lang: String,
@@ -936,9 +939,9 @@ pub struct WorkFacet {
 /// Auswahllisten der Werkesuche (Kataloginformation, kein Werktext).
 pub fn work_facets(store: &ContentStore) -> Result<Vec<WorkFacet>> {
     store.with(Db::Library, |c| {
-        let mut stmt = c.prepare("SELECT id, title, author, lang FROM work ORDER BY lang, author, title")?;
+        let mut stmt = c.prepare("SELECT id, slug, title, author, lang FROM work ORDER BY lang, author, title")?;
         let v = stmt
-            .query_map([], |r| Ok(WorkFacet { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, lang: r.get(3)? }))?
+            .query_map([], |r| Ok(WorkFacet { id: r.get(0)?, slug: r.get(1)?, title: r.get(2)?, author: r.get(3)?, lang: r.get(4)? }))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(v)
     })

@@ -6,16 +6,26 @@
 //! stored as plain text, only as an [`Anchor`]; they are displayed through
 //! `commands::user::user_resolve_quotes`, which uses the read throttle.
 
+pub mod autobackup;
 pub mod backup;
+pub mod bookmarks;
+pub mod custom_plans;
+pub mod bookbuilder;
 pub mod doc;
 pub mod drill;
+pub mod highlights;
+pub mod fullbackup;
+pub mod memory;
 pub mod mobile;
 pub mod model;
 pub mod pack;
 pub mod plans;
+pub mod prayer;
 pub mod safety;
 pub mod schema;
+pub mod searches;
 pub mod structured;
+pub mod undo;
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,7 +76,7 @@ pub fn now_ms() -> i64 {
 }
 
 /// Reference to a Bible passage or a work passage. Never text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Anchor {
     /// Bible passage as canon IDs; no `version` = applies to every edition; optional word range.
@@ -199,6 +209,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
     safety::configure(&conn)?;
     migrate(&mut conn)?;
+    undo::install(&conn)?;
     Ok(conn)
 }
 
@@ -206,6 +217,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 pub fn open_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     migrate(&mut conn)?;
+    undo::install(&conn)?;
     Ok(conn)
 }
 

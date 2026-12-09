@@ -1,4 +1,8 @@
-# Socinus Studio
+<p align="center">
+  <img src="docs/brand/logo.png" alt="Socinus Studio logo" width="220">
+</p>
+
+<h1 align="center">Socinus Studio</h1>
 
 [Deutsch](README.de.md)
 
@@ -6,7 +10,7 @@ Socinus Studio is a free desktop app for studying the Bible together with the wr
 
 The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-> **Status: preview (0.x).** Version 0.2.0 is the first public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
+> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
 
 ![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
 
@@ -45,6 +49,8 @@ The goal is a study tool that is simpler to use than Logos Bible Software and st
 | Bible study builder | Presenter view (dark) | Reader's edition (PDF) |
 | ![Work reader](docs/screenshots/work-reader-light.png) | ![Cream evening theme](docs/screenshots/reader-parallel-cream.png) | ![Quick lookup](docs/screenshots/quick-lookup.png) |
 | Socinian work with footnotes | Cream evening theme | Quick lookup from any app |
+| ![Bookmarks with categories](docs/screenshots/bookmarks-light.png) | ![Highlights overview](docs/screenshots/highlights-dark.png) | ![Book builder](docs/screenshots/book-builder-light.png) |
+| Bookmarks with categories | Highlights overview (dark) | Book builder |
 
 More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/README.md).
 
@@ -99,7 +105,18 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 - **Sermon editor:** outline with points, passages and illustrations; one click to slides or a handout.
 - Reading plans with progress, the six topic paths of Socinus Bible, and **Persons & history** (life pictures with portraits, timeline, map).
 - Import a Socinus Bible backup (notes, highlights, bookmarks, verse lists, reading plans, history) with a preview before merging.
-- Encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
+- Complete, encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
+
+### New in 0.3.0
+
+- **Undo and redo for everything** (⌘Z / Ctrl+Z): notes, highlights, bookmarks, plans, settings, modules and the workspace itself; a **History** panel returns to any earlier point.
+- **My Books and the Book Builder:** drop Word, ODT, HTML, Markdown, EPUB, PDF or text files (or paste text) to make personal books with recognised, clickable Bible references; compose new books from your own text, Bible passages in several editions and work quotes, and export them as PDF.
+- **Indexed imports:** imported Bibles and books get a full-text index and an outline; a verse shows where it is cited in your imported books.
+- **Complete backup** of your data to a stick or cloud folder, restored on a new computer; optional automatic backup.
+- **Bible memory** with spaced repetition, a **prayer list**, **custom reading plans**, **bookmarks with categories**, a **highlights overview**, **saved searches** and an interactive translation chart in the word study.
+- **Reading comfort:** verse stepping with ↑/↓, verse-exact back/forward history, reading typography, focus mode, read aloud with offline system voices, visual filters for Greek and Hebrew morphology, a Copy Bible Verses dialog.
+- **Automatic updates** from the GitHub releases (signed; switch off in Settings).
+- Planned for 0.4.0: mobile and cloud sync with the Socinus Bible phone app.
 
 ### Slides and presentation
 
@@ -162,11 +179,18 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-| System | File | Notes |
+Current version: **0.3.0** (preview). Direct downloads:
+
+| System | Download | Notes |
 |---|---|---|
-| macOS (Apple silicon and Intel) | `Socinus-Studio-<version>-macOS.dmg` | Universal app |
-| Windows 10/11 (64-bit) | `Socinus-Studio-<version>-Windows-Setup.exe` | Installer |
-| Linux (x86-64) | `Socinus-Studio-<version>-Linux-amd64.AppImage` or `.deb` | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.3.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.3.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.3.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.3.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+
+Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
 The app with all content needs about 1 GB of disk space.
 
@@ -177,11 +201,11 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
 ```
 
-On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-Setup.exe` in PowerShell, then compare with the line in `SHA256SUMS`.
+On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-x64-setup.exe` in PowerShell, then compare with the line in `SHA256SUMS`.
 
 ### macOS
 
-1. Open the `.dmg` and drag **Socinus Studio** into **Applications**.
+1. Download the `.dmg` that matches your Mac (Apple silicon `aarch64` or Intel `x86_64`), open it and drag **Socinus Studio** into **Applications**.
 2. Preview builds are not notarised by Apple, so macOS blocks the first start ("Socinus Studio" Not Opened / cannot be checked for malicious software). Allow it once:
    - **macOS 15 Sequoia and newer:** open the app once and close the message with **Done**. Open **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to Socinus Studio and confirm with your password.
    - **macOS 14 and older:** in Applications, right-click (or Control-click) **Socinus Studio**, choose **Open**, then **Open** again.
@@ -189,21 +213,22 @@ On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-Setup.exe` in Power
 
 ### Windows
 
-1. Run `Socinus-Studio-<version>-Windows-Setup.exe`.
+1. Run `Socinus-Studio-<version>-Windows-x64-setup.exe`.
 2. Preview installers are not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. The installer needs Microsoft Edge WebView2. Windows 11 has it; on Windows 10 the installer downloads it if it is missing (this needs an internet connection once).
 
 ### Linux
 
-- **AppImage:** make it executable and start it:
+- **AppImage (ARM64 only for now):** make it executable and start it:
   ```sh
-  chmod +x Socinus-Studio-<version>-Linux-amd64.AppImage
-  ./Socinus-Studio-<version>-Linux-amd64.AppImage
+  chmod +x Socinus-Studio-<version>-Linux-aarch64.AppImage
+  ./Socinus-Studio-<version>-Linux-aarch64.AppImage
   ```
   If it does not start, install FUSE 2 (`sudo apt install libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
 - **Debian/Ubuntu package:**
   ```sh
-  sudo apt install ./Socinus-Studio-<version>-Linux-amd64.deb
+  sudo apt install ./Socinus-Studio-<version>-Linux-amd64.deb     # x86-64
+  sudo apt install ./Socinus-Studio-<version>-Linux-arm64.deb     # ARM64
   ```
 
 ### Where your data lives
@@ -219,7 +244,7 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 ## Privacy
 
 - **No telemetry, no tracking, no account.** Socinus Studio sends nothing about you or your use anywhere.
-- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app opens no network connections of its own; there is no automatic update check yet.
+- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app's only network connection is the update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates (details: [`docs/UPDATER.md`](docs/UPDATER.md)).
 - **Your data stays yours.** Notes, highlights and history are kept in the app data folder above. Backups and study packs are files you create and pass on yourself; backups can be password-protected.
 - Things leave your computer only when you do it: a link you click opens in your browser, an errata report opens your mail program, a study pack or PDF is a file you share. The AI access (MCP) is off by default and, when on, answers only AI clients on the same computer.
 
@@ -293,6 +318,6 @@ Key material (`src-tauri/src/keys/material.generated.rs`) and content (`content/
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each version (also in the app under Help › What's New).
 - [`docs/FEATURES.md`](docs/FEATURES.md): feature analysis against Logos and the roadmap to 1.0.
 - [`docs/PLAN.md`](docs/PLAN.md): overall plan (German).
-- [`docs/adr/`](docs/adr/): architecture decisions (export rule, dispute dossiers).
+- [`docs/adr/`](docs/adr/): architecture decisions (export rule, dispute dossiers, undo and redo, full backup).
 - [`docs/MCP.md`](docs/MCP.md), [`docs/study-pack.md`](docs/study-pack.md), [`docs/UPDATER.md`](docs/UPDATER.md).
 - [`SECURITY.md`](SECURITY.md): how to report a security problem. [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).

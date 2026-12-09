@@ -1,14 +1,14 @@
 /** Helpers shared by the context-menu contributions of the panels. */
 import { create } from 'zustand';
-import { formatReference, type Lang } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import type { Testament } from '../../ipc/api';
 import { translate } from '../i18n';
 import { LINK_GROUPS, useLinks, useSettings, type LinkGroup, type Passage } from '../store';
 import { getDockApi, openPanel } from '../workspaceApi';
 import type { DynamicChild, MenuNode, ReaderHost } from './types';
 
-export function refLang(): Lang {
-  return useSettings.getState().uiLang === 'en' ? 'en' : 'de';
+export function refLang(): DisplayLang {
+  return useSettings.getState().uiLang;
 }
 
 /** "Joh 3,16–18" / "John 3:16–18". */

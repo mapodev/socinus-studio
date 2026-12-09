@@ -1,5 +1,5 @@
 /** Pure helpers of the start page (tested in home.test.ts). */
-import { formatReference, type Lang } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import type { HistoryEntry, NoteDocumentSummary, WorkInfo } from '../../ipc/api';
 import type { Passage } from '../../app/store';
 import type { RecentWork } from '../../app/recent';
@@ -45,7 +45,7 @@ export interface ContinueItem {
  * at least one of each kind when available so one busy kind cannot hide the others.
  */
 export function continueItems(
-  src: { history: HistoryEntry[]; docs: NoteDocumentSummary[]; works: WorkInfo[]; recentWorks: RecentWork[]; lang: Lang },
+  src: { history: HistoryEntry[]; docs: NoteDocumentSummary[]; works: WorkInfo[]; recentWorks: RecentWork[]; lang: DisplayLang },
   limit: number,
 ): ContinueItem[] {
   const passages: ContinueItem[] = [];

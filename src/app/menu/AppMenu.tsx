@@ -7,7 +7,9 @@ import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../../package.json';
 import { api, inTauri, openAppLink, type ContentStatus } from '../../ipc/api';
 import { BackupDialog } from '../../panels/notes/BackupDialog';
+import { useBackupAgent } from '../../panels/notes/backupAgent';
 import { PackDialog } from '../studypack/PackDialog';
+import { CopyVersesDialog } from '../copyverses/CopyVersesDialog';
 import { useT } from '../i18n';
 import { PLATFORM } from '../platform';
 import { useSettings } from '../store';
@@ -171,6 +173,8 @@ function NoticeToast() {
 export function MenuDialogs() {
   const backup = useUi((s) => s.backup);
   const openBackup = useUi((s) => s.openBackup);
+  // Automatic backups and reload after a restore (F19).
+  useBackupAgent();
   return (
     <>
       <Prompt />
@@ -178,6 +182,7 @@ export function MenuDialogs() {
       <NoticeToast />
       {backup && <BackupDialog mode={backup} onClose={() => openBackup(null)} />}
       <PackDialog />
+      <CopyVersesDialog />
     </>
   );
 }

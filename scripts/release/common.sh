@@ -35,6 +35,61 @@ preflight() {
   mkdir -p "$OUT_DIR"
 }
 
+# Updater signing (docs/UPDATER.md). The build never sees the private key: this removes every
+# TAURI_SIGNING_* variable from the environment of the build (Tauri CLI, build.rs, Docker) and only
+# remembers where the key is; `sign_update` signs the finished artifacts afterwards, on this Mac.
+# Key: TAURI_SIGNING_PRIVATE_KEY (content), TAURI_SIGNING_PRIVATE_KEY_PATH or
+# ~/.config/socinus-studio/updater.key; password: TAURI_SIGNING_PRIVATE_KEY_PASSWORD or the file
+# <key>.password. Key and password files must be readable by their owner only (chmod 600).
+# Sets UPDATER_ARTIFACTS (true/false); without a key the installers are built but cannot be offered
+# as an update.
+updater_signing() {
+  UPDATER_KEY_CONTENT=${TAURI_SIGNING_PRIVATE_KEY:-}
+  UPDATER_KEY=${TAURI_SIGNING_PRIVATE_KEY_PATH:-"$HOME/.config/socinus-studio/updater.key"}
+  UPDATER_PASSWORD=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}
+  unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  if [ -z "$UPDATER_KEY_CONTENT" ] && [ -f "$UPDATER_KEY" ]; then
+    owner_only "$UPDATER_KEY"
+    if [ -z "$UPDATER_PASSWORD" ] && [ -f "$UPDATER_KEY.password" ]; then
+      owner_only "$UPDATER_KEY.password"
+      UPDATER_PASSWORD=$(cat "$UPDATER_KEY.password")
+    fi
+  elif [ -z "$UPDATER_KEY_CONTENT" ]; then
+    UPDATER_ARTIFACTS=false
+    echo "warning: no updater key (~/.config/socinus-studio/updater.key) – this build cannot be offered as an update"
+    return 0
+  fi
+  UPDATER_ARTIFACTS=true
+  log "updater artifacts: signed after the build"
+}
+
+# Dies unless only the owner may read and write the file (mode 600).
+owner_only() {
+  [ "$(ls -ln "$1" | cut -c2-10)" = "rw-------" ] || die "$1 must be readable by its owner only: chmod 600 '$1'"
+}
+
+# With updater signing on, signs an artifact for this version (`<file>.sig`, the version bound into
+# the signed trusted comment for `requireSignedVersion`) and copies the signature into OUT_DIR as
+# `<name>.sig` (call before `publish <file> <name>`, so SHA256SUMS lists it). The key and password
+# reach only the signer process. The stable names are the ones make-latest-json.mjs expects.
+# The password stays in the signer's environment: `tauri signer sign` (2.x) reads it only from
+# `-p` (visible in the process list) or TAURI_SIGNING_PRIVATE_KEY_PASSWORD, not from a file or stdin.
+sign_update() {
+  [ "$UPDATER_ARTIFACTS" = true ] || return 0
+  rm -f "$1.sig"
+  if [ -n "$UPDATER_KEY_CONTENT" ]; then
+    (cd "$ROOT" && TAURI_SIGNING_PRIVATE_KEY=$UPDATER_KEY_CONTENT TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_PASSWORD \
+      npx tauri signer sign --app-version "$VERSION" "$1" >/dev/null)
+  else
+    (cd "$ROOT" && TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_PASSWORD \
+      npx tauri signer sign -f "$UPDATER_KEY" --app-version "$VERSION" "$1" >/dev/null)
+  fi
+  [ -s "$1.sig" ] || die "updater signature missing: $1.sig"
+  node -e 'const [f, v] = process.argv.slice(1); const c = Buffer.from(require("fs").readFileSync(f, "utf8"), "base64").toString().split("\n").find((l) => l.startsWith("trusted comment:")) ?? ""; if (!c.split("\t").includes(`version:${v}`)) { console.error(`no version:${v} in ${f}`); process.exit(1); }' "$1.sig" "$VERSION" \
+    || die "signature of $1 is not bound to version $VERSION"
+  cp "$1.sig" "$OUT_DIR/$2.sig"
+}
+
 # Copies an artifact into OUT_DIR under its release name and refreshes SHA256SUMS.
 publish() {
   cp "$1" "$OUT_DIR/$2"

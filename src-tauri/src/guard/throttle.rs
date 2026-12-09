@@ -117,6 +117,12 @@ impl Bucket {
         }
     }
 
+    /// All recorded units (tests: how much a call was charged).
+    #[cfg(test)]
+    pub fn recorded(&self) -> u32 {
+        self.stamps.iter().map(|&(_, u)| u).sum()
+    }
+
     /// Records `units` units at `now`.
     pub fn record(&mut self, now: Instant, units: u32) {
         let cap = self.windows.iter().map(|w| w.limit).max().unwrap_or(1);

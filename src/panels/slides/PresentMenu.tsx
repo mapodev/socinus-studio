@@ -10,6 +10,7 @@ import { Presentation } from 'lucide-react';
 import { formatReference, type Lang } from '../../core/bibleref';
 import { translate, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import { pointRect, useFloatingPosition } from '../../app/floating';
 import type { Testament } from '../../ipc/api';
 import { dossiersAt } from './dossiers';
 import { canonRuns, presentFrom, type PresentSource } from './gather';
@@ -130,14 +131,11 @@ function Menu({ x, y, entries, extras, onClose }: { x: number; y: number; entrie
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pos, setPos] = useState({ x, y });
+  // Shared placement (F14): below the point, or above it when there is no room, inside the window.
+  useFloatingPosition(ref, pointRect(x, y), { gap: 0 });
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
-    el.querySelector<HTMLButtonElement>('button')?.focus();
+    ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
   }, [x, y]);
 
   useEffect(() => {
@@ -165,7 +163,7 @@ function Menu({ x, y, entries, extras, onClose }: { x: number; y: number; entrie
   };
 
   return (
-    <div ref={ref} className="slides-popmenu" role="menu" style={{ left: pos.x, top: pos.y }}>
+    <div ref={ref} className="slides-popmenu" role="menu">
       <div className="slides-popmenu-head">
         <Presentation size={13} aria-hidden /> {t('slides.menu.title')}
       </div>

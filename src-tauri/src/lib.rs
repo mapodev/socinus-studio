@@ -48,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
@@ -68,6 +70,7 @@ pub fn run() {
     let mut app = builder
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
+        .manage(commands::updates::UpdateState::default())
         .setup(|app| {
             commands::perf::mark("setup-start");
             if cfg!(debug_assertions) {
@@ -85,6 +88,10 @@ pub fn run() {
                     }
                     app.manage(user::UserStore::open(&dir.join("user.db")));
                     commands::perf::mark("user-db-ready");
+                    // Undo of module files and session windows; trashed modules nobody can undo go.
+                    commands::undo_custom::install(app.handle());
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
                 }
                 Err(e) => {
                     app.manage(user::UserStore::unavailable(e.to_string()));
@@ -105,6 +112,7 @@ pub fn run() {
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
             }
             commands::perf::mark("content-ready");
+            commands::modindex::start_pending(app.handle());
             // The windows of the last session (bounds of the main window, the other windows).
             windows::restore(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
@@ -134,8 +142,9 @@ pub fn run() {
     shots::prepare(&mut app);
     app.run(|app, event| match event {
         // macOS: closing the last window keeps the app running, like a browser.
+        // The automatic backup "on quit" (F19) holds the exit for a bounded time, then quits.
         tauri::RunEvent::ExitRequested { code, api, .. } => {
-            if !windows::on_exit_requested(app, code) {
+            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) {
                 api.prevent_exit();
             }
         }

@@ -265,15 +265,47 @@ fn duplicate_import_is_reported_and_manager_actions_work() {
     assert!(!off.enabled);
     assert!(env.store.with(m.id, |_| Ok(())).is_err());
     env.store.set_enabled(m.id, true).unwrap();
-    let re = env.store.reindex(m.id).unwrap();
+    let re = crate::modules::indexer::index_one(&env.store, m.id, Some(&[]), true, &std::sync::atomic::AtomicBool::new(false)).unwrap();
     assert_eq!(re.stats.verses, 67);
-    env.store.delete(m.id).unwrap();
+    let rec = env.store.delete(m.id).unwrap();
     assert!(env.store.list().is_empty());
+    // Undo of the deletion: the same module (id, code, title, position) is back and readable.
+    let back = env.store.restore(&rec).unwrap();
+    assert_eq!((back.id, back.code.as_str(), back.title.as_str()), (m.id, m.code.as_str(), "Meine Testbibel"));
+    assert_eq!(env.store.record(m.id).unwrap(), rec);
+    assert!(env.store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM verse", [], |r| r.get::<_, i64>(0))?)).unwrap() > 0);
+    assert!(env.store.restore(&rec).is_err(), "already installed");
+    // Redo: trashed again; a purge keeps what the journal still needs.
+    env.store.trash(&rec).unwrap();
+    assert!(env.store.list().is_empty());
+    let trash = env.dir.join("modules").join(super::TRASH_DIR);
+    assert!(trash.join(&rec.file).exists());
+    // Another module took the code meanwhile: the restore fails and the file stays in the trash.
+    env.store
+        .index
+        .lock()
+        .execute(
+            "INSERT INTO module (id, code, kind, format, title, short, lang, license, description, author, file, source_name, source_sha, size, enabled, sort, imported_at, stats_json)
+             VALUES (?1, ?2, 'bible', 'mybible', 'X', 'X', 'de', '', '', '', 'u_clash.db', 'x', 'clash', 1, 1, 9, 1, '{}')",
+            params![rec.id + 100, rec.code],
+        )
+        .unwrap();
+    assert!(env.store.restore(&rec).is_err(), "code taken");
+    assert!(trash.join(&rec.file).exists(), "the file is not orphaned");
+    assert!(!env.dir.join("modules").join(&rec.file).exists());
+    assert!(env.store.record(rec.id).is_err(), "no half-restored row");
+    env.store.index.lock().execute("DELETE FROM module WHERE id = ?1", [rec.id + 100]).unwrap();
+    assert_eq!(env.store.purge_trash(&[rec.file.clone()].into()), 0);
+    assert_eq!(env.store.purge_trash(&Default::default()), 1);
+    assert!(env.store.restore(&rec).is_err(), "file purged: cannot come back");
+    // A tampered record never leaves the module folder.
+    let evil = super::ModuleRecord { file: "../x.db".into(), ..rec.clone() };
+    assert!(env.store.restore(&evil).is_err() && env.store.trash(&evil).is_err());
     // Re-opening the directory leaves no stray files.
     drop(env.store);
     let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
     assert!(store.list().is_empty());
-    let leftovers: Vec<_> = std::fs::read_dir(&env.dir.join("modules")).unwrap().flatten().map(|e| e.file_name()).filter(|n| !n.to_string_lossy().starts_with("index.db")).collect();
+    let leftovers: Vec<_> = std::fs::read_dir(&env.dir.join("modules")).unwrap().flatten().map(|e| e.file_name()).filter(|n| !n.to_string_lossy().starts_with("index.db") && n != super::TRASH_DIR).collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
 
@@ -729,6 +761,23 @@ fn zip_with_several_mybible_modules_stages_each() {
     assert!(std::fs::read_dir(&env.store.dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".part")));
 }
 
+#[test]
+fn an_installed_module_never_remembers_a_source_file() {
+    let env = env("nosource");
+    let md = env.file("Buch.md", b"# Kapitel\n\nText mit Joh 3,16.\n");
+    let r = env.stage(&md).unwrap();
+    // A file that claims a source (as a crafted module could) loses the claim on install.
+    let staged = env.store.dir.join(format!("staged-{}-{}.part", r.token, r.items[0].index));
+    let c = Connection::open(&staged).unwrap();
+    for (k, v) in [("source_path", "/etc/passwd"), ("source_mtime", "1"), ("source_size", "1"), ("source_seal", "00")] {
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![k, v]).unwrap();
+    }
+    drop(c);
+    let m = import::commit(&env.store, &env.pending, &r.token, r.items[0].index, None, None).unwrap();
+    let left: i64 = env.store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM meta WHERE key LIKE 'source_%'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(left, 0);
+}
+
 // ---------------------------------------------------------------------------------------------
 // PDF, Markdown, text
 
@@ -822,3 +871,7 @@ fn global_store_serves_bible_commands() {
     assert!(text.starts_with("Also hat Gott"));
     assert!(super::with_module(0, |_| Ok(())).is_err());
 }
+
+// F18 tests (batch import, indexes, outlines, reference index, upgrade).
+#[path = "tests_index.rs"]
+mod index;

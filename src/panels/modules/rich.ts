@@ -3,6 +3,7 @@
  * devotionals) become links, so a sentence like "wie Joh 3,16 lehrt" opens the reader.
  */
 import { bookAbbr, parseReferences } from '../../core/bibleref';
+import { parseReferenceHits } from '../../core/bibleref/query';
 import { refLabel } from '../work/refs';
 import type { RichBlock, RichSpan } from '../../ipc/modules';
 
@@ -16,11 +17,37 @@ export interface TextPart {
 }
 
 /**
- * Splits plain text into text and reference parts. `lang` picks the alias table: German texts
- * use German book names, everything else the English table (it also covers Latin-style forms).
+ * A book word with chapter and verse in Polish running text ("J 3,16", "Jana 1,1-3",
+ * "1 Kor 13,4", "Rz 3,23; 6,23" gives its first part): candidates for the reference interpreter.
+ */
+const PL_CANDIDATE = /(?<![\p{L}\d])(?:[1-3]\s?)?\p{Lu}[\p{L}]*\.?\s?\d{1,3},\s?\d{1,3}(?:\s?[-–]\s?\d{1,3})?(?![\d\p{L}])/gu;
+
+/** Polish references: candidates confirmed by the shared interpreter (`parseReferenceHits`, F11). */
+function linkRefsPl(text: string): TextPart[] {
+  const out: TextPart[] = [];
+  let at = 0;
+  for (const m of text.matchAll(PL_CANDIDATE)) {
+    const hits = parseReferenceHits(m[0], 'pl');
+    // Only an unambiguous reading becomes a link ("J" alone could be several books).
+    if (hits.length !== 1 || m.index == null) continue;
+    const r = hits[0]!.ref;
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    out.push({ text: m[0], ref: [r.canonFrom, r.canonTo] });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out.length > 0 ? out : [{ text }];
+}
+
+/**
+ * Splits plain text into text and reference parts (books imported before references were linked
+ * at import, commentaries, devotionals). `lang` picks the alias table: Polish texts use the
+ * multilingual interpreter, German texts German book names, everything else the English table
+ * (it also covers Latin-style forms).
  */
 export function linkRefs(text: string, lang: string): TextPart[] {
   if (!/\d/.test(text)) return [{ text }];
+  if (lang === 'pl') return linkRefsPl(text);
   let refs: ReturnType<typeof parseReferences> = [];
   try {
     refs = parseReferences(text, { lang: lang === 'de' ? 'de' : 'en', minConfidence: REF_MIN_CONFIDENCE });

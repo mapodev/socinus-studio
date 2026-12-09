@@ -12,6 +12,9 @@ import { translate, type UiLang } from '../i18n';
 import { useLinks, useSettings } from '../store';
 import { openPanel } from '../workspaceApi';
 import { parseIntent } from './intents';
+import { parsePassages } from '../copyverses/passages';
+import { openCopyVerses } from '../copyverses/store';
+import '../copyverses/texts';
 import { isDeepLink, openLinkText } from '../deeplinks';
 import type { PaletteItem } from './sources';
 import '../texts';
@@ -25,6 +28,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   search: 'search suche szukaj find concordance konkordanz',
   share: 'share teilen udostępnij image card bild karte',
   library: 'library bibliothek biblioteka works werke dzieła books bücher',
+  mybooks: 'my books eigene bücher moje książki personal books persönliche bücher own documents word docx odt markdown compile',
   work: 'work werk dzieło book buch read',
   guide: 'passage guide stellenführer przewodnik exegesis exegese',
   notes: 'notes notizen notatki documents dokumente',
@@ -41,11 +45,17 @@ const PANEL_KEYWORDS: Record<string, string> = {
   dossier: 'dispute dossiers streitstellen streitfragen miejsca sporne spory trinity trinität trójca apologetics apologetik',
   drill: 'objection trainer einwand trainer trening zarzutów drill practise üben ćwicz flashcards karteikarten apologetics',
   rebuttal: 'rebuttal builder antwort baukasten kreator odpowiedzi response proof texts belegstellen verse list stellenliste',
+  bookmarks: 'bookmarks lesezeichen zakładki favourites favoriten categories kategorien kategorie recently visited zuletzt besucht ostatnio odwiedzone',
+  prayer: 'prayer list gebetsliste lista modlitewna gebet pray beten modlitwa intercession fürbitte anliegen requests pray today heute beten',
+  highlights: 'highlights markierungen zakreślenia colours farben kolory marked markiert underline unterstrichen categories kategorien',
+  history: 'verlauf history historia undo rückgängig cofnij redo wiederholen ponów',
+  memory: 'memorize memorise memory verses auswendiglernen lernverse nauka na pamięć wersety scripture memory flashcards spaced repetition',
+  bookbuilder: 'book builder buch baukasten kreator książki own book eigenes buch moja książka compose zusammenstellen pdf print drucken',
   refaudit: 'reference auditor stellenprüfung bibelstellen prüfen manuskript manuscript kontrola odnośników scripture index register indeks proofread korrektur',
 };
 
 function refLabel(ref: Ref, lang: UiLang): string {
-  const l = lang === 'en' ? 'en' : 'de';
+  const l = lang;
   if (ref.verseFrom == null) {
     const last = ref.chapterTo ?? ref.chapter;
     const from = canonId({ book: ref.book, chapter: ref.chapter, verse: 0 });
@@ -142,6 +152,12 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
             fixedScore: 2000,
             run: () => void newNote(ref),
           });
+        }
+        break;
+      case 'copy':
+        if (!intent.rest || parsePassages(intent.rest, lang).ranges.length > 0) {
+          const passage = intent.rest || label;
+          items.push({ id: 'intent-copy', label: tr('intent.copy', { ref: passage }), hint: tr('menu.copy-verses'), section: 'command', fixedScore: 2000, run: () => openCopyVerses({ passage }) });
         }
         break;
       case 'study': {

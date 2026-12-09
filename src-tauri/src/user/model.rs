@@ -67,7 +67,7 @@ fn check_mark(color: &str, style: &str) -> Result<()> {
     Ok(())
 }
 
-fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
+pub(super) fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
     Ok(Highlight {
         id: r.get(0)?,
         color: r.get(1)?,
@@ -78,7 +78,7 @@ fn highlight_row(r: &Row<'_>) -> rusqlite::Result<Highlight> {
     })
 }
 
-const HIGHLIGHT_SELECT: &str = "SELECT id, color, style, created_at, updated_at, ";
+pub(super) const HIGHLIGHT_SELECT: &str = "SELECT id, color, style, created_at, updated_at, ";
 
 pub fn add_highlight(c: &Connection, anchor: &Anchor, color: &str, style: &str) -> Result<Highlight> {
     anchor.validate()?;
@@ -167,12 +167,20 @@ pub fn normalize_tags(names: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn set_tags(c: &Connection, owner: &str, owner_id: i64, names: &[String]) -> Result<Vec<String>> {
     let names = normalize_tags(names)?;
-    c.execute("DELETE FROM tag_link WHERE owner = ?1 AND owner_id = ?2", params![owner, owner_id])?;
+    // Only the links that differ are written: an unchanged tag list writes no row (the undo
+    // journal then holds just the document change of an autosave).
+    let mut keep: Vec<i64> = Vec::with_capacity(names.len());
     for n in &names {
         c.execute("INSERT OR IGNORE INTO tag (name, created_at) VALUES (?1, ?2)", params![n, now_ms()])?;
         let tag_id: i64 = c.query_row("SELECT id FROM tag WHERE name = ?1", [n], |r| r.get(0))?;
         c.execute("INSERT OR IGNORE INTO tag_link (tag_id, owner, owner_id) VALUES (?1, ?2, ?3)", params![tag_id, owner, owner_id])?;
+        keep.push(tag_id);
     }
+    let keep = serde_json::to_string(&keep).map_err(|e| UserError::Invalid(e.to_string()))?;
+    c.execute(
+        "DELETE FROM tag_link WHERE owner = ?1 AND owner_id = ?2 AND tag_id NOT IN (SELECT value FROM json_each(?3))",
+        params![owner, owner_id, keep],
+    )?;
     remove_orphan_tags(c)?;
     Ok(names)
 }
@@ -818,14 +826,35 @@ pub struct Bookmark {
     pub anchor: Anchor,
     pub label: String,
     pub created_at: i64,
+    /// Category (`user::bookmarks`); `None` = no category. Absent in older backups.
+    #[serde(default)]
+    pub category_id: Option<i64>,
+    /// Manual order (ascending).
+    #[serde(default)]
+    pub position: i64,
+    #[serde(default)]
+    pub note: String,
 }
 
-fn bookmark_row(r: &Row<'_>) -> rusqlite::Result<Bookmark> {
-    Ok(Bookmark { id: r.get(0)?, label: r.get(1)?, created_at: r.get(2)?, anchor: Anchor::from_row(r, 3)? })
+pub(super) fn bookmark_row(r: &Row<'_>) -> rusqlite::Result<Bookmark> {
+    Ok(Bookmark {
+        id: r.get(0)?,
+        label: r.get(1)?,
+        created_at: r.get(2)?,
+        anchor: Anchor::from_row(r, 3)?,
+        category_id: r.get(14)?,
+        position: r.get(15)?,
+        note: r.get(16)?,
+    })
+}
+
+/// Columns read by [`bookmark_row`].
+pub(super) fn bookmark_columns() -> String {
+    format!("id, label, created_at, {ANCHOR_COLUMNS}, category_id, position, note")
 }
 
 pub fn list_bookmarks(c: &Connection) -> Result<Vec<Bookmark>> {
-    let mut stmt = c.prepare(&format!("SELECT id, label, created_at, {ANCHOR_COLUMNS} FROM bookmark ORDER BY created_at DESC, id DESC"))?;
+    let mut stmt = c.prepare(&format!("SELECT {} FROM bookmark ORDER BY created_at DESC, id DESC", bookmark_columns()))?;
     let rows = stmt.query_map([], bookmark_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -837,14 +866,26 @@ pub fn add_bookmark(c: &Connection, anchor: &Anchor, label: &str) -> Result<Book
     if let Some(existing) = list_bookmarks(c)?.into_iter().find(|b| &b.anchor == anchor) {
         return Ok(existing);
     }
+    insert_bookmark(c, anchor, label)
+}
+
+/// Inserts a bookmark without looking for one of the same anchor (the caller knows there is none).
+pub(super) fn insert_bookmark(c: &Connection, anchor: &Anchor, label: &str) -> Result<Bookmark> {
+    anchor.validate()?;
+    check_len("label", label, MAX_NAME)?;
     let mut values: Vec<rusqlite::types::Value> = anchor.values().to_vec();
     values.extend([label.to_string().into(), now_ms().into()]);
+    // A new bookmark comes last in the manual order.
     c.execute(
-        &format!("INSERT INTO bookmark ({ANCHOR_COLUMNS}, label, created_at) VALUES ({}, ?, ?)", anchor_placeholders()),
+        &format!(
+            "INSERT INTO bookmark ({ANCHOR_COLUMNS}, label, created_at, position)
+             VALUES ({}, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM bookmark))",
+            anchor_placeholders()
+        ),
         params_from_iter(values),
     )?;
     let id = c.last_insert_rowid();
-    c.query_row(&format!("SELECT id, label, created_at, {ANCHOR_COLUMNS} FROM bookmark WHERE id = ?1"), [id], bookmark_row)
+    c.query_row(&format!("SELECT {} FROM bookmark WHERE id = ?1", bookmark_columns()), [id], bookmark_row)
         .map_err(Into::into)
 }
 

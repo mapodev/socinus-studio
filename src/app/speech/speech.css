@@ -1,0 +1,30 @@
+/* Read aloud (V030 F3): the verse being read and the mini player bar of the reader. */
+.rd-verse.is-speaking {
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 16%, transparent);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.rd-il-verse.is-speaking { background: color-mix(in srgb, var(--c-accent) 12%, transparent); border-radius: 6px; }
+
+.sp-bar {
+  display: flex; align-items: center; gap: 2px; flex-shrink: 0; min-height: 38px; padding: 3px 10px;
+  border-top: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text);
+  font-family: var(--font-small); font-size: 12.5px;
+}
+.sp-bar .icon-btn:disabled { opacity: 0.4; }
+.sp-bar .sp-main { color: var(--c-accent); }
+.sp-where { margin-left: 8px; color: var(--c-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sp-spacer { flex: 1; }
+.sp-bar select {
+  max-width: 180px; margin-left: 6px; padding: 3px 6px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text); font: inherit;
+}
+.sp-bar .sp-rate { max-width: 70px; }
+
+/* Unavailable (reason in the tooltip and for screen readers): focusable, but dimmed. */
+.rd-panel .icon-btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+
+/* Settings › Reading › Read Aloud */
+.sp-settings-test { margin-left: 8px; }

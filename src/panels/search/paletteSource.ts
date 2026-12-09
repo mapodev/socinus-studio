@@ -7,6 +7,7 @@ import { openPanel, openWork } from '../../app/workspaceApi';
 import { parseQuery } from './query';
 import { lexiconSuggestions } from './paletteLexicon';
 import './texts';
+import './saved/palette';
 
 let latest = 0;
 const bookNames = new Map<string, Map<number, string>>();

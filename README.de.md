@@ -1,4 +1,8 @@
-# Sozzini Studio
+<p align="center">
+  <img src="docs/brand/logo.png" alt="Socinus-Studio-Logo" width="220">
+</p>
+
+<h1 align="center">Sozzini Studio</h1>
 
 [English](README.md)
 
@@ -6,7 +10,7 @@ Sozzini Studio (international: **Socinus Studio**) ist ein kostenloses Programm 
 
 Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort stärker, wo es für dieses Gebiet zählt: Beim ersten Start ist alles installiert, jedes Ergebnis lässt sich öffnen. Die Bibliothek der übersetzten sozinianischen Werke (217 Werke in acht Sprachen) und das Rakower Neue Testament von 1630 gehören zum Programm.
 
-> **Stand: Vorabfassung (0.x).** 0.2.0 ist die erste öffentliche Vorabfassung. Sie taugt für echtes Studium, hat aber noch Ecken und Kanten. Bitte Notizen sichern (Datei › Datensicherung erstellen …) und Fehler im [Issue-Tracker](https://github.com/mapodev/socinus-studio/issues) melden.
+> **Stand: Vorabfassung (0.x).** 0.3.0 ist die zweite öffentliche Vorabfassung. Sie taugt für echtes Studium, hat aber noch Ecken und Kanten. Bitte Notizen sichern (Datei › Datensicherung erstellen …) und Fehler im [Issue-Tracker](https://github.com/mapodev/socinus-studio/issues) melden.
 
 ![Bibel-Leser mit Parallelansicht und Kontextleiste](docs/screenshots/reader-parallel-de-light.png)
 
@@ -38,6 +42,8 @@ Ziel ist ein Studienprogramm, das einfacher zu bedienen ist als Logos und dort s
 | Startseite: ein Feld für Stelle, Wort, Werk oder Befehl | Wortstudium (dunkles Thema) |
 | ![Streitstellen-Dossier](docs/screenshots/dossier-light.png) | ![Sozinianisches Werk mit Fußnoten](docs/screenshots/work-reader-light.png) |
 | Streitstellen-Dossier | Sozinianisches Werk mit Fußnoten |
+| ![Lesezeichen mit Kategorien](docs/screenshots/bookmarks-light.png) | ![Buchbauer](docs/screenshots/book-builder-light.png) |
+| Lesezeichen mit Kategorien | Buchbauer: eigenes Buch aus Bibelstellen, Zitaten und Text |
 
 Bis auf die Startseite zeigen die Bilder die englische Oberfläche. Weitere Bilder: [README.md](README.md#screenshots).
 
@@ -59,6 +65,15 @@ Bis auf die Startseite zeigen die Bilder die englische Oberfläche. Weitere Bild
 - **Darstellungen:** hell, **Creme** (warme Abendpalette), dunkel, schwarz; automatisch nach System oder Uhrzeit.
 - **Eigene Module:** MyBible, Zefania, e-Sword, theWord, OSIS, USFM, SWORD, EPUB, PDF, Markdown, Text.
 - **KI-Zugriff (MCP):** lokale Schnittstelle für KI-Programme wie Claude Desktop, standardmäßig aus (Einstellungen › KI-Zugriff).
+- **Neu in 0.3.0:**
+  - **Rückgängig und Wiederholen für alles** (⌘Z / Strg+Z): Notizen, Markierungen, Lesezeichen, Pläne, Einstellungen, Module und die Arbeitsfläche selbst; das Fenster **Verlauf** springt zu jedem früheren Stand zurück.
+  - **Eigene Bücher und Buch-Baukasten:** Word-, ODT-, HTML-, Markdown-, EPUB-, PDF- und Textdateien (oder eingefügten Text) hineinziehen, daraus werden persönliche Bücher mit erkannten, anklickbaren Bibelstellen; neue Bücher aus eigenem Text, Bibelstellen in mehreren Ausgaben und Werkzitaten zusammenstellen und als PDF ausgeben.
+  - **Indizierte Importe:** importierte Bibeln und Bücher erhalten einen Volltextindex und eine Gliederung; zu jedem Vers zeigt das Programm, wo er in den importierten Büchern zitiert wird.
+  - **Vollständige Datensicherung** auf einen Stick oder in einen Cloud-Ordner, Wiederherstellung auf einem neuen Computer; auf Wunsch automatisch.
+  - **Bibelverse auswendig lernen** mit verteilter Wiederholung, **Gebetsliste**, **eigene Lesepläne**, **Lesezeichen mit Kategorien**, **Markierungsübersicht**, **gespeicherte Suchen** und eine interaktive Übersetzungsübersicht im Wortstudium.
+  - **Lesekomfort:** Versweises Weiterschalten mit ↑/↓, versgenauer Verlauf zurück/vor, Lese-Typografie, Fokusmodus, Vorlesen mit den Offline-Stimmen des Systems, Farbfilter für griechische und hebräische Morphologie, Dialog „Bibelverse kopieren“.
+  - **Automatische Aktualisierung** über die GitHub-Veröffentlichungen (signiert, in den Einstellungen abschaltbar).
+  - Geplant für 0.4.0: Synchronisierung mit der Socinus-Bible-App auf dem Telefon und über die Cloud.
 - **Barrierefreiheit:** Bildschirmleser-Beschriftungen, Tastaturbedienung, AA-Kontrast in allen Darstellungen, 200 % Zoom.
 
 Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
@@ -67,15 +82,28 @@ Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
 
 Die Installationsdateien stehen auf der **[GitHub-Release-Seite](https://github.com/mapodev/socinus-studio/releases)**, zusammen mit `SHA256SUMS` zum Prüfen. Platzbedarf mit allen Inhalten: etwa 1 GB.
 
-- **macOS** (Apple Silicon und Intel): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Vorabfassungen sind nicht von Apple beglaubigt, daher blockiert macOS den ersten Start:
+Aktuelle Fassung **0.3.0** (Vorabfassung), direkte Downloads:
+
+| System | Download |
+|---|---|
+| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.3.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-aarch64.dmg) |
+| macOS mit Intel-Prozessor | [`Socinus-Studio-0.3.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-macOS-x86_64.dmg) |
+| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.3.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Windows-x64-setup.exe) |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-amd64.deb) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-arm64.deb) |
+| Linux ARM64 (AppImage) | [`Socinus-Studio-0.3.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.0/Socinus-Studio-0.3.0-Linux-aarch64.AppImage) |
+
+Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M…“ oder „Prozessor: … Intel …“).
+
+- **macOS** (Apple Silicon und Intel, je eigene Datei): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Vorabfassungen sind nicht von Apple beglaubigt, daher blockiert macOS den ersten Start:
   - **ab macOS 15:** Programm einmal öffnen, Meldung mit **Fertig** schließen, dann **Systemeinstellungen › Datenschutz & Sicherheit**, unter **Sicherheit** auf **Trotzdem öffnen** klicken und mit dem Passwort bestätigen;
   - **bis macOS 14:** im Ordner Programme Rechtsklick auf **Socinus Studio › Öffnen**, dann erneut **Öffnen**.
-- **Windows 10/11:** `…-Windows-Setup.exe` starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
-- **Linux:** AppImage ausführbar machen (`chmod +x …AppImage`) und starten (bei Bedarf `libfuse2` installieren) oder das Debian-Paket mit `sudo apt install ./….deb` installieren. Voraussetzung glibc 2.35 (z. B. Ubuntu 22.04, Debian 12).
+- **Windows 10/11:** `…-Windows-x64-setup.exe` starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
+- **Linux:** AppImage (vorerst nur ARM64) ausführbar machen (`chmod +x …AppImage`) und starten (bei Bedarf `libfuse2` installieren) oder das Debian-Paket mit `sudo apt install ./….deb` installieren. Voraussetzung glibc 2.35 (z. B. Ubuntu 22.04, Debian 12).
 
 ## Datenschutz
 
-Keine Telemetrie, kein Konto, keine Verbindungen ins Netz. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
+Keine Telemetrie, kein Konto. Die einzige Verbindung ins Netz ist die Updatesuche (ab 0.3.0): höchstens einmal am Tag lädt das Programm die kleine Datei `latest.json` aus den GitHub-Releases dieses Projekts; die Anfrage enthält keine Version, keine Kennung und keine Daten über Sie. Ein Update wird nur geladen und installiert, wenn Sie „Installieren und neu starten“ wählen; abschalten lässt sich die Suche unter Einstellungen › Über › Aktualisierungen. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
 
 ## Schutz der Inhalte
 

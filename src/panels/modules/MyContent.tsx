@@ -5,48 +5,58 @@
 import './modules.css';
 import './texts';
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { inTauri } from '../../ipc/api';
-import { modulesApi, parseRich, type Devotion, type ModuleInfo } from '../../ipc/modules';
+import { BOOK_FORMATS_LABEL } from '../../ipc/books';
+import { modulesApi, parseRich, type Devotion, type EntryHit } from '../../ipc/modules';
+import { filterShelf } from '../mybooks/model';
+import '../mybooks/texts';
+import { useShelf } from '../mybooks/useShelf';
 import { useModuleImport } from './importStore';
 import { RichText } from './RichText';
 import { dayOfYear, opensWithTitle } from './rich';
 
-/** Case- and accent-insensitive form for the library filter. */
-function folded(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
-
-/** "My books" section of the library: imported EPUB/PDF/Markdown/text books, plus "add". */
+/**
+ * "My books" shelf at the top of the library (F13): the user's own books, "new book", the way to
+ * the shelf panel, and — while filtering — hits in the text of the books.
+ */
 export function MyBooks({ query }: { query: string }) {
   const t = useT();
-  const revision = useModuleImport((s) => s.revision);
-  const [books, setBooks] = useState<ModuleInfo[]>([]);
+  const { books } = useShelf();
+  const [hits, setHits] = useState<EntryHit[]>([]);
+  const q = query.trim();
   useEffect(() => {
-    if (!inTauri()) return;
-    modulesApi
-      .list()
-      .then((l) => setBooks(l.filter((m) => m.kind === 'book' && m.enabled)))
-      .catch(() => setBooks([]));
-  }, [revision]);
+    if (!inTauri() || q.length < 2 || books.length === 0) {
+      setHits([]);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      modulesApi
+        .search(q, { kinds: ['book'], limit: 12 })
+        .then((h) => live && setHits(h))
+        .catch(() => live && setHits([]));
+    }, 220);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [q, books.length]);
 
-  const q = folded(query.trim());
-  const shown = q ? books.filter((b) => folded(`${b.title} ${b.author}`).includes(q)) : books;
-  if (!inTauri() || (q && shown.length === 0)) return null;
-
-  const add = async () => {
-    const paths = await modulesApi.pickFiles();
-    if (!paths || paths.length === 0) return;
-    useModuleImport.getState().enqueue(paths);
-    openPanel('modules', {}, { reuse: true });
-  };
+  const shown = q ? filterShelf(books, q) : books;
+  if (!inTauri() || (q && shown.length === 0 && hits.length === 0)) return null;
 
   return (
-    <section className="lib-group">
-      <h2 className="lib-author">{t('book.mine')}</h2>
+    <section className="lib-group my-books">
+      <h2 className="lib-author my-books-head">
+        <span>{t('book.mine')}</span>
+        <button type="button" className="my-books-all" onClick={() => openPanel('mybooks', {}, { reuse: true })}>
+          {t('panel.mybooks')} <ArrowRight size={13} aria-hidden />
+        </button>
+      </h2>
       <div className="lib-grid">
         {shown.map((b) => (
           <button key={b.id} type="button" className="lib-card" onClick={() => openPanel('book', { moduleId: b.id, nav: Date.now() }, { reuse: true })} lang={b.lang || undefined}>
@@ -54,18 +64,33 @@ export function MyBooks({ query }: { query: string }) {
             <span className="lib-meta">
               <span className="lib-lang">{b.format.toUpperCase()}</span>
               {b.author && <span>{b.author}</span>}
+              {b.bookType && <span>{t(`books.type.${b.bookType}`)}</span>}
             </span>
           </button>
         ))}
         {!q && (
-          <button type="button" className="lib-card my-book-add" onClick={() => void add()}>
+          <button type="button" className="lib-card my-book-add" onClick={() => openPanel('mybooks', { add: Date.now() }, { reuse: true })}>
             <span className="lib-title">
               <Plus size={14} aria-hidden /> {t('book.add')}
             </span>
-            <span className="lib-meta">EPUB · PDF · Markdown · TXT</span>
+            <span className="lib-meta">{BOOK_FORMATS_LABEL}</span>
           </button>
         )}
       </div>
+      {hits.length > 0 && (
+        <ul className="my-books-hits" aria-label={t('books.textHits')}>
+          {hits.map((h) => (
+            <li key={`${h.module.id}-${h.id}`}>
+              <button type="button" onClick={() => openPanel('book', { moduleId: h.module.id, sectionId: h.id, nav: Date.now() }, { reuse: true })}>
+                <span className="my-books-hit-book">
+                  {h.module.title} · {h.title}
+                </span>
+                <span className="my-books-hit-snippet">{h.snippet}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

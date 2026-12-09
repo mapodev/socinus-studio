@@ -3,7 +3,7 @@
  * illustrations, notes) and its two outputs from one source — a slide deck (through the outline
  * builder of the slides module) and the handout PDF (template "sermon"). Pure: no React, no IPC.
  */
-import { formatReference, parseReferences, type Lang } from '../../core/bibleref';
+import { formatReference, parseReferences, type DisplayLang } from '../../core/bibleref';
 import type { ExportedQuote, PdfData, Anchor } from '../../ipc/api';
 import type { UiLang } from '../../app/i18n';
 import { rangeLabel, type CanonRange } from '../../app/docTitle';
@@ -106,8 +106,9 @@ export function moveItem(doc: SermonDoc, id: string, delta: -1 | 1): SermonDoc {
 }
 
 /** Passages written in a text ("Röm 8,28; Joh 3,16") as canon ranges. */
-export function parseChips(text: string, lang: Lang): CanonRange[] {
-  return parseReferences(text, { lang })
+export function parseChips(text: string, lang: DisplayLang): CanonRange[] {
+  // Polish references are written the German way ("J 3,16"); the strict parser has no Polish table.
+  return parseReferences(text, { lang: lang === 'en' ? 'en' : 'de' })
     .filter((r) => r.confidence >= 0.5)
     .map((r) => ({ canonFrom: r.canonFrom, canonTo: r.canonTo }));
 }
@@ -150,7 +151,7 @@ export function itemNumbers(items: readonly SermonItem[]): string[] {
  * are speaker material and stay off the slides. Passage queries are written in `refLang`, the
  * reference language of the edition the slides load.
  */
-export function sermonOutline(doc: SermonDoc, title: string, refLang: Lang): OutlineDoc {
+export function sermonOutline(doc: SermonDoc, title: string, refLang: DisplayLang): OutlineDoc {
   const ref = (r: CanonRange) => formatReference(r.canonFrom, r.canonTo, refLang, 'short');
   const sections: OutlineSection[] = [];
   if (doc.passage) sections.push({ heading: '', entries: [{ kind: 'passage', query: ref(doc.passage) }] });

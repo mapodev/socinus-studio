@@ -4,7 +4,66 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
-## [0.2.0] – unreleased
+## [0.3.0] – 2026-12-09
+
+Second public preview. The big themes are one undo for everything you change, your own books and a book builder, a complete backup you can carry to a new computer, and automatic updates. Installations of 0.2.0 and older have no updater: install 0.3.0 by hand once; from then on the app updates itself.
+
+### Highlights
+
+- **Undo and redo everywhere** (⌘Z / ⇧⌘Z, Ctrl+Z / Ctrl+Shift+Z, Edit menu and toolbar): notes, highlights, bookmarks, verse lists, plans, prayers, studies, sermons, settings, modules and the workspace itself (closed panels and windows, layouts, link groups, session names). The new **History** panel lists every step, newest first, and returns to any point.
+- **Your own books and a book builder:** bring in your articles, lectures and books and compose new ones from Bible passages, work quotes and your own text.
+- **Complete backup and move to a new computer**, optionally to a stick or a cloud folder.
+- **Automatic updates** from the GitHub releases: signed, checked once a day, switchable in Settings, never installed without your click.
+
+### Study
+
+- **Bible memory:** memorise verses with spaced repetition (read and reveal, first letters, cloze, type-it with a diff).
+- **Prayer list** with answered requests, a schedule and a daily log.
+- **Custom reading plans:** whole Bible, Old or New Testament, chosen books or typed passages, by number of days, end date or chapters per day; days are balanced by verse count.
+- **Bookmarks with categories** and a list of recently visited places.
+- **Highlights overview** with your own names for the five colours, bulk actions and tooltips for colour-blind use.
+- **Interactive translation chart** for original words in the word study.
+- **Visual filters for Greek and Hebrew morphology:** colour words by tense, mood, case and more, with a plain-language legend.
+
+### Reading
+
+- **Verse stepping:** ↑/↓ (and ⌥⌘↑/↓ in the Go menu) move the selected verse across chapter and book edges in all reader modes.
+- **Read aloud** with the offline voices of your system (nothing leaves the computer); verse marking, speed, voice and next chapter.
+- **Reading typography** (typeface, size, line spacing, line length) and a **focus mode** with one calm column.
+- **Copy Bible Verses** dialog with templates and citation (Edit › Copy Bible Verses…, ⌥⌘C).
+- **Reference lookup in more languages**, including Polish book names.
+
+### Library and books
+
+- **My Books:** drop Word, ODT, HTML, Markdown, EPUB, PDF or text files anywhere, or paste text and web pages, and they become books in your library, searchable in full text.
+- **Bible references in your books are recognised** (German, English, Polish, Latin forms) and open a hover preview and the passage on click.
+- **Book builder:** headings, your own text, Bible passages in one or more editions (one after another or side by side, up to four), work quotes within the usual limits, page breaks; A4, A5, 6×9″ and 5×8″, contents and cover page; PDF export and Markdown (public-domain text only); add to the book from verse, chapter, search and work menus; save the result as a book in your library.
+- **Indexed imports:** imported Bibles and books get a full-text index, an outline, and Bible references that are indexed in both directions, so the context panel of a verse shows where it is cited in your imported books.
+
+### Backup
+
+- **Complete backup:** your notes and settings, layouts and sessions, personal books, book-builder projects and, if you wish, imported modules in one file; restore on the first start of a new computer (“Take over from the old computer”). Backups from 0.2.0 still open.
+- Optional **automatic backup** to a folder (a stick, iCloud, Dropbox or OneDrive folder).
+- Bundled content and keys are never part of a backup.
+
+### Search
+
+- **Saved searches** for every search tab.
+
+### Fixes
+
+- Tooltips, hover cards and popovers are never clipped at panel edges any more.
+- [#6](https://github.com/mapodev/socinus-studio/issues/6): in narrow panels and at higher zoom, the header buttons stay grouped (← →, ‹ › and the font-size buttons wrap together and never overlap), selects shrink with an ellipsis and show the full name as a tooltip, panel titles are shortened, and the A/B/C link chips always stay visible.
+- [#7](https://github.com/mapodev/socinus-studio/issues/7): moving forward and backward by verse works: with a verse selected, ↑/↓ step verse by verse across chapter and book boundaries in reading, interlinear and parallel view; Go › Previous/Next verse (⌥⌘↑/↓ on macOS, Alt+Shift+↑/↓ on Windows and Linux); the tooltips now separate ‹ › (chapter) from ← → (back/forward).
+- [#8](https://github.com/mapodev/socinus-studio/issues/8): back and forward (← →) return to the exact verse or scroll position, highlighted; right-click, long press, ⌥/Alt-click or the new ▾ button list the last 15 places; jumps from search, cross references, bookmarks and the command box are recorded.
+- [#9](https://github.com/mapodev/socinus-studio/issues/9): create your own books and articles (My Books, Book Builder) with Bible references indexed automatically (hover popup, click to jump), and a library for all your articles, books and lectures.
+- The first-steps strip disappears for good once dismissed.
+
+### Coming next
+
+- 0.4.0 plans mobile and cloud sync: highlights, notes and bookmarks between computers and with the Socinus Bible phone app.
+
+## [0.2.0] – 2026-12-08
 
 First public preview for macOS, Windows and Linux. Everything below is new in this version; it is grouped by area.
 

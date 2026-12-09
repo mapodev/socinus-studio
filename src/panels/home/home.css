@@ -24,7 +24,7 @@
 .home-box input::placeholder { color: var(--c-text-secondary); opacity: 0.8; }
 .home-box input:focus-visible { outline: none; }
 .home-results {
-  position: absolute; left: 0; right: 0; top: 60px; z-index: 20; list-style: none; margin: 0; padding: 6px;
+  list-style: none; margin: 0; padding: 6px;
   background: var(--c-sheet); border-radius: 12px; max-height: 360px; overflow: auto;
   box-shadow: 0 0 0 1px var(--c-separator), 0 18px 48px color-mix(in srgb, var(--c-shadow) 16%, transparent);
 }
@@ -96,7 +96,7 @@
 @keyframes home-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 .home-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
-@container (min-width: 900px) { .home-tiles { grid-template-columns: repeat(7, 1fr); } }
+@container (min-width: 900px) { .home-tiles { grid-template-columns: repeat(8, 1fr); } }
 .home-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; min-width: 0;
   padding: 16px 8px 13px; border-radius: 12px; border: none; cursor: pointer;

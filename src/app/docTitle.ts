@@ -2,7 +2,7 @@
  * Automatic titles of documents (FEATURES L65): passage + kind + date, so that no study ends up as
  * one of "193 untitled Bible studies". Pure; the kind label comes from the caller (localized).
  */
-import { formatReference } from '../core/bibleref';
+import { formatReference, type DisplayLang } from '../core/bibleref';
 import type { UiLang } from './i18n';
 
 export interface CanonRange {
@@ -12,9 +12,9 @@ export interface CanonRange {
 
 const LOCALE: Record<UiLang, string> = { de: 'de-DE', en: 'en-GB', pl: 'pl-PL' };
 
-/** Reference language of the reference formatter (Polish uses the German short forms). */
-export function refLangOf(lang: UiLang): 'de' | 'en' {
-  return lang === 'en' ? 'en' : 'de';
+/** Reference language of the reference formatter: Polish has its own short forms ("J 3,16"). */
+export function refLangOf(lang: UiLang): DisplayLang {
+  return lang;
 }
 
 /** "Jak 1,19–27" / "Jas 1:19–27"; a whole chapter (verse 0 … 999) as "Jak 1". */

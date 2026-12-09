@@ -24,6 +24,7 @@ macro_rules! anchor_cols {
          char_end    INTEGER"
     };
 }
+pub(crate) use anchor_cols;
 
 /// Table constraint for the anchor columns (must follow all column definitions).
 macro_rules! anchor_check {
@@ -33,6 +34,7 @@ macro_rules! anchor_check {
                  AND char_start IS NOT NULL AND char_end IS NOT NULL AND char_end > char_start))"
     };
 }
+pub(crate) use anchor_check;
 
 /// Step 1: all user data tables.
 const V1: &[&str] = &[
@@ -178,8 +180,23 @@ const V5: &[&str] = &["CREATE TABLE drill_card (
        last_grade    INTEGER NOT NULL CHECK (last_grade BETWEEN 0 AND 3),
        updated_at    INTEGER NOT NULL)"];
 
-/// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&[&str]] = &[V1, V2, V3, V4, V5];
+/// The `history` table with ids that are never reused (`AUTOINCREMENT`), so an undo journal entry
+/// cannot meet a newer visit under the same id. Used by the F1 rebuild (`bookmarks::MIGRATION`).
+pub(super) const HISTORY_AUTOINCREMENT: &str =
+    concat!("CREATE TABLE history_new (id INTEGER PRIMARY KEY AUTOINCREMENT, ", anchor_cols!(), ", visited_at INTEGER NOT NULL, ", anchor_check!(), ")");
+
+/// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`. V6: undo journal (`user::undo`).
+pub const MIGRATIONS: &[&[&str]] = &[
+    V1, V2, V3, V4, V5,
+    super::undo::MIGRATION,         // V6 undo journal (U1)
+    super::custom_plans::MIGRATION, // V7 custom reading plans (F7)
+    super::prayer::MIGRATION,       // V8 prayer list (F6)
+    super::memory::MIGRATION,       // V9 memory verses (F5)
+    super::bookmarks::MIGRATION,    // V10 bookmark categories + history AUTOINCREMENT (F1)
+    super::highlights::MIGRATION,   // V11 highlight colour names (F2)
+    super::searches::MIGRATION,     // V12 saved searches (F10)
+    super::bookbuilder::MIGRATION,  // V13 book builder (F17)
+];
 
 /// Current schema version.
 pub fn current_version() -> i64 {

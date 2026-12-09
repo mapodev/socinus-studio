@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
 use super::plans::PlanProgress;
-use super::{Result, UserError};
+use super::{Anchor, Result, UserError};
 
 pub const FORMAT: &str = "socinus-studio-backup";
 pub const VERSION: u32 = 1;
@@ -61,6 +61,30 @@ pub struct BackupData {
     /// Objection trainer cards; absent in older backups (then `Replace` leaves them untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drill: Option<Vec<super::drill::DrillCard>>,
+    /// Bookmark categories; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bookmark_categories: Option<Vec<super::bookmarks::BookmarkCategory>>,
+    /// Custom reading plans (specs; their progress is in `plans`); absent in older backups. Kept as
+    /// JSON values so one plan this version cannot read is skipped instead of failing the import.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_plans: Option<Vec<serde_json::Value>>,
+    /// Prayer lists with items, verses and log; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prayer: Option<Vec<super::prayer::BackupList>>,
+    /// Memory verses; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Vec<super::memory::MemoryVerse>>,
+    /// Names of the highlight colours; absent in older backups (then `Replace` keeps them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight_labels: Option<Vec<super::highlights::Label>>,
+    /// Saved searches (`user::searches::SavedSearch`); absent in older backups (then `Replace`
+    /// leaves them untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub searches: Option<Vec<serde_json::Value>>,
+    /// Own books of the book builder (references only); absent in older backups (then `Replace`
+    /// leaves them untouched). JSON values, so one book this version cannot read is skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub books: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -76,6 +100,23 @@ pub struct Counts {
     pub history: usize,
     pub plans: usize,
     pub drill: usize,
+    pub bookmark_categories: usize,
+    /// Categories of the backup not taken over (empty name, limit reached); their bookmarks come without.
+    pub categories_skipped: usize,
+    pub custom_plans: usize,
+    /// Custom plans of the backup that were not imported (unreadable or invalid spec).
+    pub custom_plans_skipped: usize,
+    /// Prayer items.
+    pub prayer: usize,
+    pub memory: usize,
+    pub highlight_labels: usize,
+    pub searches: usize,
+    /// Saved searches of the backup that were not imported (unreadable, invalid or no room).
+    pub searches_skipped: usize,
+    /// Book builder books.
+    pub books: usize,
+    /// Books of the backup that were not imported (unreadable or invalid).
+    pub books_skipped: usize,
 }
 
 impl BackupData {
@@ -90,6 +131,17 @@ impl BackupData {
             history: self.history.len(),
             plans: self.plans.as_ref().map_or(0, Vec::len),
             drill: self.drill.as_ref().map_or(0, Vec::len),
+            bookmark_categories: self.bookmark_categories.as_ref().map_or(0, Vec::len),
+            categories_skipped: 0,
+            custom_plans: self.custom_plans.as_ref().map_or(0, Vec::len),
+            custom_plans_skipped: 0,
+            prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
+            memory: self.memory.as_ref().map_or(0, Vec::len),
+            highlight_labels: self.highlight_labels.as_ref().map_or(0, Vec::len),
+            searches: self.searches.as_ref().map_or(0, Vec::len),
+            searches_skipped: 0,
+            books: self.books.as_ref().map_or(0, Vec::len),
+            books_skipped: 0,
         }
     }
 }
@@ -131,10 +183,35 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         history: model::list_history(c, model::HISTORY_KEEP)?,
         plans: Some(super::plans::list(c)?),
         drill: Some(super::drill::list(c)?),
+        bookmark_categories: Some(super::bookmarks::categories(c)?),
+        custom_plans: Some(
+            super::custom_plans::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        prayer: Some(super::prayer::export(c)?),
+        memory: Some(super::memory::list(c, None)?),
+        books: Some(
+            super::bookbuilder::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        highlight_labels: Some(super::highlights::labels(c)?),
+        searches: Some(
+            super::searches::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
     })
 }
 
-fn derive_key(password: &str, salt: &[u8], p: KdfParams) -> Result<[u8; 32]> {
+pub(super) fn derive_key(password: &str, salt: &[u8], p: KdfParams) -> Result<[u8; 32]> {
     // Bounds against deliberately expensive files.
     if p.m < 8 || p.m > 1024 * 1024 || p.t == 0 || p.t > 10 || p.p == 0 || p.p > 8 {
         return Err(UserError::Format("invalid key derivation parameters".into()));
@@ -239,6 +316,30 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.drill.is_some() {
             tx.execute_batch("DELETE FROM drill_card;")?;
         }
+        if data.bookmark_categories.is_some() {
+            tx.execute_batch("DELETE FROM bookmark_category;")?;
+        }
+        if data.custom_plans.is_some() {
+            // Before the plans are merged: the trigger also deletes the progress of each plan.
+            tx.execute_batch("DELETE FROM custom_plan;")?;
+        }
+        if data.prayer.is_some() {
+            tx.execute_batch("DELETE FROM prayer_list; DELETE FROM prayer_item; DELETE FROM prayer_ref; DELETE FROM prayer_log;")?;
+        }
+        if data.memory.is_some() {
+            tx.execute_batch("DELETE FROM memory_verse;")?;
+        }
+        if data.books.is_some() {
+            tx.execute_batch("DELETE FROM book_project; DELETE FROM book_block;")?;
+        }
+        if data.highlight_labels.is_some() {
+            tx.execute_batch("DELETE FROM highlight_label;")?;
+        }
+        if data.searches.is_some() {
+            // Searches of tabs this version does not know (from a newer version) stay.
+            let known = super::searches::KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", ");
+            tx.execute_batch(&format!("DELETE FROM saved_search WHERE kind IN ({known});"))?;
+        }
     }
     let mut n = Counts::default();
     let existing_h = model::all_highlights(&tx)?;
@@ -296,23 +397,80 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             n.collection_items += 1;
         }
     }
-    for b in &data.bookmarks {
-        let before = model::list_bookmarks(&tx)?.len();
-        let added = model::add_bookmark(&tx, &b.anchor, &b.label)?;
-        if model::list_bookmarks(&tx)?.len() > before {
-            // Keep the original time of the bookmark.
-            tx.execute("UPDATE bookmark SET created_at = ?2 WHERE id = ?1", rusqlite::params![added.id, b.created_at])?;
-            n.bookmarks += 1;
+    // Bookmark categories merge by name; bookmarks keep category, note and manual order.
+    // Categories that cannot be placed (empty name, limit reached) are skipped; their bookmarks come without.
+    let merged = super::bookmarks::merge_categories(&tx, data.bookmark_categories.as_deref().unwrap_or_default())?;
+    n.bookmark_categories = merged.created;
+    n.categories_skipped = merged.skipped;
+    let mut bookmarks: Vec<&Bookmark> = data.bookmarks.iter().collect();
+    bookmarks.sort_by_key(|b| (b.position, b.created_at, b.id));
+    let mut present: std::collections::HashSet<Anchor> = model::list_bookmarks(&tx)?.into_iter().map(|b| b.anchor).collect();
+    for b in bookmarks {
+        if !present.insert(b.anchor.clone()) {
+            continue;
         }
+        let added = model::insert_bookmark(&tx, &b.anchor, &b.label)?;
+        // Keep the original time of the bookmark.
+        let category = b.category_id.and_then(|old| merged.map.get(&old).copied());
+        tx.execute(
+            "UPDATE bookmark SET created_at = ?2, category_id = ?3, note = ?4 WHERE id = ?1",
+            rusqlite::params![added.id, b.created_at, category, b.note],
+        )?;
+        n.bookmarks += 1;
     }
     for p in data.plans.iter().flatten() {
         if super::plans::merge(&tx, p)? {
             n.plans += 1;
         }
     }
+    for value in data.custom_plans.iter().flatten() {
+        // A plan this version cannot read or that fails the bounds is skipped (and counted).
+        let Ok(p) = serde_json::from_value::<super::custom_plans::CustomPlan>(value.clone()) else {
+            n.custom_plans_skipped += 1;
+            continue;
+        };
+        match super::custom_plans::merge(&tx, &p) {
+            Ok(true) => n.custom_plans += 1,
+            Ok(false) => {}
+            Err(UserError::Invalid(_)) => n.custom_plans_skipped += 1,
+            Err(e) => return Err(e),
+        }
+    }
     for card in data.drill.iter().flatten() {
         if super::drill::merge(&tx, card)? {
             n.drill += 1;
+        }
+    }
+    for list in data.prayer.iter().flatten() {
+        n.prayer += super::prayer::merge(&tx, list)?;
+    }
+    for v in data.memory.iter().flatten() {
+        if super::memory::merge(&tx, v)? {
+            n.memory += 1;
+        }
+    }
+    let mut books = super::bookbuilder::Merger::new(&tx)?;
+    for value in data.books.iter().flatten() {
+        match books.add_value(&tx, value)? {
+            super::bookbuilder::Merged::Added => n.books += 1,
+            super::bookbuilder::Merged::Duplicate => {}
+            super::bookbuilder::Merged::Skipped => n.books_skipped += 1,
+        }
+    }
+    for l in data.highlight_labels.iter().flatten() {
+        if super::highlights::merge_label(&tx, l)? {
+            n.highlight_labels += 1;
+        }
+    }
+    for value in data.searches.iter().flatten() {
+        let Ok(search) = serde_json::from_value::<super::searches::SavedSearch>(value.clone()) else {
+            n.searches_skipped += 1;
+            continue;
+        };
+        match super::searches::merge(&tx, &search)? {
+            super::searches::Merged::Added => n.searches += 1,
+            super::searches::Merged::Same => {}
+            super::searches::Merged::Skipped => n.searches_skipped += 1,
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
@@ -412,6 +570,7 @@ mod tests {
         model::add_item(&c, col.id, &v, "").unwrap();
         model::add_bookmark(&c, &v, "").unwrap();
         model::add_history(&c, &v).unwrap();
+        crate::user::highlights::set_label(&c, "green", "Liebe").unwrap();
         c
     }
 
@@ -430,6 +589,8 @@ mod tests {
         let mut fresh = open_memory().unwrap();
         let n = restore(&mut fresh, &back, ImportMode::Merge).unwrap();
         assert_eq!(n.highlights, 1);
+        assert_eq!(n.highlight_labels, 1);
+        assert_eq!(crate::user::highlights::labels(&fresh).unwrap()[0].name, "Liebe");
         assert_eq!(n.collection_items, 1);
         assert_eq!(n.documents, 2);
         assert_eq!(model::all_notes(&fresh).unwrap()[0].tags, vec!["Liebe"]);
@@ -497,6 +658,119 @@ mod tests {
         restore(&mut c, &data, ImportMode::Merge).unwrap();
         let raw: String = c.query_row("SELECT doc_json FROM note_document", [], |r| r.get(0)).unwrap();
         assert!(!raw.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn bookmark_categories_travel_with_the_backup() {
+        use crate::user::bookmarks;
+        let c = open_memory().unwrap();
+        let v = |id| Anchor::Bible { version: None, canon_from: id, canon_to: id, word_from: None, word_to: None };
+        let k = bookmarks::create_category(&c, "Predigt", "violet").unwrap();
+        let a = bookmarks::add_to(&c, &v(43_003_016), "Joh", Some(Some(k.id))).unwrap().bookmark;
+        let b = bookmarks::add_to(&c, &v(1_001_001), "", None).unwrap().bookmark;
+        bookmarks::update(&c, a.id, "Joh", "Sonntag", Some(k.id)).unwrap();
+        bookmarks::reorder(&c, &[b.id, a.id]).unwrap();
+        let data = open(&seal(&collect(&c).unwrap(), None, FAST).unwrap(), None).unwrap();
+        assert_eq!(data.counts().bookmark_categories, 1);
+
+        let mut fresh = open_memory().unwrap();
+        bookmarks::create_category(&fresh, "predigt", "green").unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.bookmarks, n.bookmark_categories), (2, 0), "merged by name");
+        let cats = bookmarks::categories(&fresh).unwrap();
+        let list = bookmarks::list(&fresh, &Default::default(), bookmarks::BookmarkSort::Manual).unwrap();
+        assert_eq!(list.iter().map(|b| b.anchor.clone()).collect::<Vec<_>>(), vec![v(1_001_001), v(43_003_016)]);
+        assert_eq!((list[1].category_id, list[1].note.as_str()), (Some(cats[0].id), "Sonntag"));
+
+        // Older backups without categories: bookmarks come without category.
+        let mut old = data.clone();
+        old.bookmark_categories = None;
+        let mut other = open_memory().unwrap();
+        restore(&mut other, &old, ImportMode::Replace).unwrap();
+        assert!(bookmarks::list(&other, &Default::default(), bookmarks::BookmarkSort::Date).unwrap().iter().all(|b| b.category_id.is_none()));
+
+        // Bad category data never stops the restore: long names are cut, empty ones and those
+        // beyond the limit are skipped (their bookmarks come without category).
+        let mut bad = data.clone();
+        let cat = |id: i64, name: String| bookmarks::BookmarkCategory {
+            id,
+            name,
+            color: "red".into(),
+            position: id,
+            created_at: 0,
+            updated_at: 0,
+            count: 0,
+        };
+        let mut cats = vec![cat(k.id, "x".repeat(80)), cat(1000, "   ".into())];
+        cats.extend((0..bookmarks::MAX_CATEGORIES).map(|i| cat(2000 + i, format!("k{i}"))));
+        bad.bookmark_categories = Some(cats);
+        let mut third = open_memory().unwrap();
+        let n = restore(&mut third, &bad, ImportMode::Merge).unwrap();
+        assert_eq!((n.bookmarks, n.bookmark_categories, n.categories_skipped), (2, 200, 2));
+        let cats = bookmarks::categories(&third).unwrap();
+        assert_eq!((cats[0].name.chars().count(), cats[0].color.as_str()), (bookmarks::MAX_CATEGORY_NAME, "yellow"));
+        let list = bookmarks::list(&third, &Default::default(), bookmarks::BookmarkSort::Manual).unwrap();
+        assert_eq!(list[1].category_id, Some(cats[0].id));
+    }
+
+    #[test]
+    fn custom_plans_travel_with_their_progress() {
+        use crate::user::custom_plans::{self, PlanPace, PlanScope, PlanSpec};
+        use crate::user::plans;
+        let mut c = open_memory().unwrap();
+        let spec = PlanSpec { v: 1, scope: PlanScope::Nt, pace: PlanPace::Days { days: 90 }, weekdays: 31, start_day: 20_822, split_long: false, keep: None };
+        let p = custom_plans::create(&c, "NT", &spec, true).unwrap();
+        plans::set_day(&c, &p.id, 1, true).unwrap();
+        let data = collect(&c).unwrap();
+        assert_eq!(data.counts().custom_plans, 1);
+        let mut fresh = open_memory().unwrap();
+        assert_eq!(restore(&mut fresh, &data, ImportMode::Merge).unwrap().custom_plans, 1);
+        assert_eq!(custom_plans::list(&fresh).unwrap(), vec![p.clone()]);
+        assert_eq!(plans::get(&fresh, &p.id).unwrap().completed.len(), 1);
+        // Replace keeps the backup's plans and their progress.
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        assert_eq!(collect(&c).unwrap().counts(), data.counts());
+        assert_eq!(plans::get(&c, &p.id).unwrap().completed.len(), 1);
+    }
+
+    #[test]
+    fn an_invalid_custom_plan_is_skipped() {
+        use crate::user::custom_plans::{self, PlanPace, PlanScope, PlanSpec};
+        let c = open_memory().unwrap();
+        let spec = PlanSpec { v: 1, scope: PlanScope::Nt, pace: PlanPace::Days { days: 90 }, weekdays: 31, start_day: 20_822, split_long: false, keep: None };
+        let p = custom_plans::create(&c, "NT", &spec, false).unwrap();
+        let mut data = collect(&c).unwrap();
+        let list = data.custom_plans.as_mut().unwrap();
+        let mut future = list[0].clone();
+        future["id"] = "u-future".into();
+        future["spec"]["v"] = 2.into();
+        let mut bad = list[0].clone();
+        bad["id"] = "u-bad".into();
+        bad["spec"]["weekdays"] = 0.into();
+        list.extend([future, bad]);
+        let mut fresh = open_memory().unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.custom_plans, n.custom_plans_skipped, n.notes), (1, 2, data.notes.len()));
+        assert_eq!(custom_plans::list(&fresh).unwrap(), vec![p]);
+    }
+
+    /// Book builder: an unreadable or invalid book is skipped and counted; the rest of the
+    /// restore goes on.
+    #[test]
+    fn an_invalid_book_is_skipped() {
+        use crate::user::bookbuilder::{self, BlockData, ProjectInput};
+        let c = open_memory().unwrap();
+        let p = bookbuilder::create_project(&c, ProjectInput { title: "Buch".into(), ..ProjectInput::default() }).unwrap();
+        bookbuilder::add_blocks(&c, p.id, None, vec![BlockData::PageBreak]).unwrap();
+        let mut data = collect(&c).unwrap();
+        let list = data.books.as_mut().unwrap();
+        let mut bad = list[0].clone();
+        bad["pageSize"] = "a3".into();
+        list.extend([bad, serde_json::json!({ "title": 7 })]);
+        let mut fresh = open_memory().unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.books, n.books_skipped, n.notes), (1, 2, data.notes.len()));
+        assert_eq!(bookbuilder::projects(&fresh).unwrap().len(), 1);
     }
 
     #[test]

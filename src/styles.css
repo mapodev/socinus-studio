@@ -154,8 +154,17 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
   border-bottom: 1px solid var(--c-separator); min-height: 40px;
 }
 .panel-header-main { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; flex-wrap: wrap; }
-.panel-title { font-weight: 600; }
-.link-chips { display: flex; gap: 3px; }
+/* Narrow panels (#6): header controls wrap, but related buttons (back/forward, previous/next) sit in
+   a `.toolbar-group` and wrap as one unit; selects shrink to the line with an ellipsis (full name in
+   their `title`), titles too; the A/B/C chips keep their own space and stay on top (opaque, with a
+   band over the gap) even where a control cannot shrink any further. */
+.panel-header-main > select { flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.toolbar-group { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.panel-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-chips {
+  display: flex; gap: 3px; flex-shrink: 0; position: relative; z-index: 1;
+  background: var(--c-background); box-shadow: -8px 0 0 var(--c-background);
+}
 .link-chip {
   width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--c-separator);
   background: transparent; font-family: var(--font-small); font-size: 11px; font-weight: 600;

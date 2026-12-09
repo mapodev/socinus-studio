@@ -1,14 +1,20 @@
 /**
- * Dialog for backing up and restoring all user data (`.szbackup`, optional password); restoring
- * also reads a backup of the Socinus Bible app (`.json`) with a preview of what it brings.
+ * Dialog for backing up and restoring. Backing up offers the complete backup (FEATURES F19,
+ * `FullBackup.tsx`: everything incl. settings, sessions, books, modules, to a USB stick or cloud
+ * folder, plus automatic backups) or the small user-data file of before (`.szbackup` version 1).
+ * Restoring reads all of them and backups of the Socinus Bible app (`.json`), with a preview.
  */
 import { useRef, useState } from 'react';
-import { userApi, type BackupCounts, type ImportMode, type MobileImportReport, type PickedBackup } from '../../ipc/api';
+import { userApi, type MobileImportReport } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { useDialogFocus } from '../../app/focusTrap';
+import { FullExport, Restore } from './FullBackup';
+import './backupTexts';
+// The dialog frame (`.backup-dialog`) lives in notes.css; the menu opens it without the panel.
+import './notes.css';
 
-const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry'];
+const REASONS = ['workNotInContent', 'collectionEntryMissing', 'dictionaryVisit', 'invalidEntry', 'editionMissing', 'tooMany'];
 
 /** What a Socinus Bible backup brings that Studio cannot take over. */
 function MobileReport({ report }: { report: MobileImportReport }) {
@@ -28,119 +34,29 @@ function MobileReport({ report }: { report: MobileImportReport }) {
 
 export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onClose: () => void }) {
   const t = useT();
-  const [password, setPassword] = useState('');
-  const [repeat, setRepeat] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<PickedBackup | null>(null);
-  const [importMode, setImportMode] = useState<ImportMode>('merge');
+  const [kind, setKind] = useState<'full' | 'data'>('full');
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog, true, { onClose, modal: true });
-
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError(errorText(e, t));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const doExport = () =>
-    run(async () => {
-      if (password !== repeat) {
-        setError(t('backup.passwordMismatch'));
-        return;
-      }
-      const path = await userApi.exportBackup(password || null);
-      if (path) setMessage(t('backup.savedTo', { path }));
-    });
-
-  const choose = () =>
-    run(async () => {
-      setMessage(null);
-      const p = await userApi.pickBackup();
-      if (p) setPicked(p);
-    });
-
-  const doImport = () =>
-    run(async () => {
-      const c: BackupCounts = await userApi.importBackup(importMode, picked?.encrypted ? password : null);
-      setMessage(t('backup.done', { ...c }));
-      setPicked(null);
-      setPassword('');
-    });
+  const title = t(mode === 'export' ? 'fullBackup.title' : 'fullBackup.restoreTitle');
 
   return (
     <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialog} className="backup-dialog" role="dialog" aria-modal="true" aria-label={t(mode === 'export' ? 'backup.exportTitle' : 'backup.importTitle')}>
-        <h2>{t(mode === 'export' ? 'backup.exportTitle' : 'backup.importTitle')}</h2>
+      <div ref={dialog} className="backup-dialog fb-dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
         {mode === 'export' ? (
           <>
-            <label>
-              {t('backup.password')}
-              <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
-            </label>
-            {password && (
-              <label>
-                {t('backup.passwordRepeat')}
-                <input type="password" value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.target.value)} />
-              </label>
-            )}
-            <p className="muted small">{t('backup.passwordHint')}</p>
-            <div className="backup-actions">
-              <button type="button" className="primary" disabled={busy} onClick={() => void doExport()}>
-                {t('backup.save')}
-              </button>
+            <div className="fb-kinds" role="radiogroup">
+              {(['full', 'data'] as const).map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={kind === k} className={`fb-target${kind === k ? ' on' : ''}`} onClick={() => setKind(k)}>
+                  {t(`fullBackup.kind.${k}`)}
+                </button>
+              ))}
             </div>
+            {kind === 'full' ? <FullExport /> : <DataExport />}
           </>
         ) : (
-          <>
-            <div className="backup-actions">
-              <button type="button" disabled={busy} onClick={() => void choose()}>
-                {t('backup.choose')}
-              </button>
-              {picked && <span className="backup-file">{picked.name}</span>}
-            </div>
-            {picked?.source === 'socinusBible' && <p className="small">{t('backup.fromMobile')}</p>}
-            {picked?.counts && (
-              <p className="muted small">{t(picked.source === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...picked.counts })}</p>
-            )}
-            {picked?.report && <MobileReport report={picked.report} />}
-            {picked?.encrypted && (
-              <>
-                <p className="small">{t('backup.encrypted')}</p>
-                <label>
-                  {t('backup.passwordEnter')}
-                  <input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
-                </label>
-              </>
-            )}
-            {picked && (
-              <fieldset className="backup-mode">
-                <label>
-                  <input type="radio" checked={importMode === 'merge'} onChange={() => setImportMode('merge')} /> {t('backup.merge')}
-                </label>
-                <label>
-                  <input type="radio" checked={importMode === 'replace'} onChange={() => setImportMode('replace')} /> {t('backup.replace')}
-                </label>
-              </fieldset>
-            )}
-            {picked && (
-              <div className="backup-actions">
-                <button type="button" className="primary" disabled={busy || (picked.encrypted && !password)} onClick={() => void doImport()}>
-                  {t('backup.run')}
-                </button>
-              </div>
-            )}
-          </>
+          <Restore report={(r) => <MobileReport report={r} />} />
         )}
-        {message && <p className="success small">{message}</p>}
-        {error && <p className="error small">{error}</p>}
         <div className="backup-actions end">
           <button type="button" onClick={onClose}>
             {t('backup.close')}
@@ -148,5 +64,55 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
         </div>
       </div>
     </div>
+  );
+}
+
+/** The small backup of user data only (version 1 file), as before. */
+function DataExport() {
+  const t = useT();
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const doExport = async () => {
+    if (password !== repeat) {
+      setError(t('backup.passwordMismatch'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const path = await userApi.exportBackup(password || null);
+      if (path) setMessage(t('backup.savedTo', { path }));
+    } catch (e) {
+      setError(errorText(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <label>
+        {t('backup.password')}
+        <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      {password && (
+        <label>
+          {t('backup.passwordRepeat')}
+          <input type="password" value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.target.value)} />
+        </label>
+      )}
+      <p className="muted small">{t('backup.passwordHint')}</p>
+      <div className="backup-actions">
+        <button type="button" className="primary" disabled={busy} onClick={() => void doExport()}>
+          {t('backup.save')}
+        </button>
+      </div>
+      {message && <p className="success small">{message}</p>}
+      {error && <p className="error small">{error}</p>}
+    </>
   );
 }

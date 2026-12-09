@@ -22,6 +22,8 @@ interface Props {
   handlers: Pick<VerseHandlers, 'onVerseNumber' | 'onWordClick'>;
   /** Extra class of an original-language word by its `src_word.id` (text-witness mark, N11). */
   srcClass?: (srcWordId: number | null) => string | undefined;
+  /** Visual-filter slot of an original-language word (`data-vf`, visualFilters/). */
+  srcVf?: (srcWordId: number | null) => string | undefined;
 }
 
 interface Cell {
@@ -32,7 +34,7 @@ interface Cell {
   entries: WordEntry[];
 }
 
-export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers, srcClass }: Props) {
+export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers, srcClass, srcVf }: Props) {
   const t = useT();
 
   const rows = useMemo(() => {
@@ -86,7 +88,7 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
           </button>
           {lead && <span className="rd-il-lead">{lead}</span>}
           {cells.map((c) => (
-            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} t={t} srcClass={srcClass} />
+            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} t={t} srcClass={srcClass} srcVf={srcVf} />
           ))}
         </div>
       ))}
@@ -100,12 +102,14 @@ function IlCell({
   onClick,
   t,
   srcClass,
+  srcVf,
 }: {
   cell: Cell;
   row: ReaderVerse;
   onClick: VerseHandlers['onWordClick'];
   t: (k: string, v?: Record<string, string | number>) => string;
   srcClass?: Props['srcClass'];
+  srcVf?: Props['srcVf'];
 }) {
   const { token } = cell;
   return (
@@ -126,7 +130,7 @@ function IlCell({
           className={`rd-il-src${e.kind && e.kind !== 'sicher' ? ' cand' : ''}`}
           title={e.confidence != null && e.kind ? t('reader.candidate', { p: Math.round(e.confidence * 100) }) : undefined}
         >
-          <span className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
+          <span data-vf={srcVf?.(e.srcWordId)} className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
           <span className="rd-il-translit">{e.translit ?? ''}</span>
           <span className="rd-il-strong">{e.strong != null ? strongLabel(e.testament, e.strong) : ''}</span>
           <span className="rd-il-morph" title={e.morphLabel?.text}>

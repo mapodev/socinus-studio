@@ -15,7 +15,7 @@ import type { AliasEntry } from './alias-types';
 import { MAX_VERSE_IN_CANON, bookAbbr, chapterCount, getBook } from './books';
 import { MAX_VERSE_SLOT, canonId } from './canon';
 import { foldForLookup, normalizeWithMap } from './normalize';
-import type { Lang, ParseOptions, QueryOptions, Ref, RefKind } from './types';
+import type { DisplayLang, Lang, ParseOptions, QueryOptions, Ref, RefKind } from './types';
 
 /** Untergrenze, unterhalb derer eine Stelle gar nicht erst gemeldet wird. */
 export const DEFAULT_MIN_CONFIDENCE = 0.2;
@@ -1463,7 +1463,9 @@ interface QueryNumber {
  * geprüft, und `canonFrom`/`canonTo` kodieren dann die eingegebenen Nummern, keine Kanon-Stelle.
  * Ob es die Stelle gibt, entscheidet der Aufrufer an seiner Ausgabe (ADR 0005).
  */
-export function parseQuery(input: string, lang: Lang, options: QueryOptions = {}): Ref | null {
+export function parseQuery(input: string, queryLang: DisplayLang, options: QueryOptions = {}): Ref | null {
+  // Polish has no table here (see `query.ts`) but writes references the German way ("J 3,16").
+  const lang: Lang = queryLang === 'en' ? 'en' : 'de';
   const primary = parseQueryInLang(input, lang, options);
   if (primary !== null) {
     return primary;

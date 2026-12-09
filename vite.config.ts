@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => ({
         present: 'present.html',
         // Third entry: the quick-lookup popup (FEATURES N44).
         quick: 'quick.html',
+        // Progress window of the automatic backup on quit (FEATURES F19).
+        backupQuit: 'backup-quit.html',
       },
     },
   },

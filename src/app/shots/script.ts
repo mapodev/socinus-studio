@@ -41,6 +41,8 @@ export type Step =
   | { action: string }
   /** DOM click on the first element matching `click` (optionally containing `text`). */
   | { click: string; text?: string; nth?: number }
+  /** Moves the pointer over the first matching element (hover cards, tooltips). */
+  | { hover: string; text?: string; nth?: number }
   /** Types a value into an input or textarea (React-compatible input event). */
   | { input: string; value: string; nth?: number }
   /** Dispatches a key event on an element (`Enter`, `ArrowDown` …). */

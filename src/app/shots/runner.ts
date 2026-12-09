@@ -10,7 +10,14 @@ import { useLinks, useSettings, type LinkGroup } from '../store';
 import { getDockApi } from '../workspaceApi';
 import { panelDef } from '../../panels/registry';
 import { runAction } from '../actions';
+import { setHtmlMenus } from '../contextmenu/open';
 import * as ipc from '../../ipc/api';
+import { modulesApi } from '../../ipc/modules';
+import { bookmarksApi } from '../../ipc/bookmarks';
+import { searchesApi } from '../../ipc/searches';
+import { highlightsApi } from '../../ipc/highlights';
+import { booksApi } from '../../ipc/books';
+import * as bookbuilder from '../../ipc/bookbuilder';
 import { currentLabel } from '../../ipc/windows';
 import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
 import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
@@ -146,7 +153,10 @@ const STORES: Record<string, () => Promise<unknown>> = {
 };
 
 function ipcFunction(path: string): (...args: unknown[]) => Promise<unknown> {
-  let target: unknown = ipc;
+  // `modulesApi` lives outside api.ts; scripts import demo modules with it (`modulesApi.stage`).
+  // Like every `call`, only reachable in development builds run with `SOZZINI_SHOTS` (main.tsx
+  // loads this module under `import.meta.env.DEV`; release bundles do not contain it).
+  let target: unknown = { ...ipc, modulesApi, bookmarksApi, searchesApi, highlightsApi, booksApi, ...bookbuilder };
   for (const key of path.split('.')) {
     target = target != null && typeof target === 'object' ? (target as Record<string, unknown>)[key] : undefined;
   }
@@ -181,6 +191,7 @@ async function runStep(raw: Step, vars: Record<string, unknown>): Promise<void> 
     }
   } else if ('action' in step) runAction(step.action);
   else if ('click' in step) find(step.click, step.text, step.nth).click();
+  else if ('hover' in step) find(step.hover, step.text, step.nth).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
   else if ('input' in step) setValue(find(step.input, undefined, step.nth), step.value);
   else if ('key' in step) find(step.on).dispatchEvent(new KeyboardEvent('keydown', { key: step.key, bubbles: true, cancelable: true }));
   else if ('scroll' in step) find(step.scroll, step.text, step.nth).scrollIntoView({ block: step.block ?? 'start' });
@@ -228,6 +239,8 @@ export async function startShots(): Promise<void> {
   const raw = await shotsScript().catch(() => null);
   if (raw == null) return;
   document.documentElement.classList.add('shots');
+  // Native menus are not part of a window snapshot (and would wait for input): use the HTML menu.
+  setHtmlMenus(true);
   // Other workspace windows only get the window buttons; the main window runs the script.
   if (currentLabel() !== 'main') return;
   const failures: string[] = [];

@@ -19,6 +19,7 @@ use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ExportKind, ExportRequest, ExportSource, ReadKind};
 use crate::user::Anchor;
 
+pub mod book;
 mod reader;
 pub use reader::{Placement, ReaderOptions};
 
@@ -180,6 +181,10 @@ pub struct PdfData {
     pub blocks: Vec<DocBlock>,
     /// Reader's edition (N12).
     pub reader: Option<ReaderOptions>,
+    /// Own book of the book builder (F17). Never from the UI: the book commands read it from
+    /// user.db (`commands::bookbuilder`), the PDF panel commands refuse the book template.
+    #[serde(skip)]
+    pub book: Option<book::BookData>,
 }
 
 // ------------------------------------------------------------------ canon IDs, names
@@ -364,8 +369,11 @@ struct Gate {
     bible: BTreeMap<String, Vec<i64>>,
     works: BTreeMap<i64, Vec<(i64, Option<(u32, u32)>)>>,
     granted_bible: HashMap<String, HashSet<i64>>,
-    granted_works: HashMap<(i64, i64), Option<(u32, u32)>>,
+    /// Per work block every granted range (two quotes of one block keep both).
+    granted_works: HashMap<(i64, i64), Vec<Option<(u32, u32)>>>,
     truncated: bool,
+    /// The caller has charged the read throttle itself (book preview, `guard::check_read_seen`).
+    precharged: bool,
 }
 
 impl Gate {
@@ -393,6 +401,7 @@ impl Gate {
         }
         let granted = match mode {
             // On screen only: protected text counts as reading (reading brake), not as export.
+            Mode::Preview if self.precharged => sources,
             Mode::Preview => {
                 for s in &sources {
                     match s {
@@ -417,7 +426,7 @@ impl Gate {
                 ExportSource::Bible { version, canon_ids } => self.granted_bible.entry(version).or_default().extend(canon_ids),
                 ExportSource::Work { work_id, blocks } => {
                     for (block, range) in blocks {
-                        self.granted_works.insert((work_id, block), range);
+                        self.granted_works.entry((work_id, block)).or_default().push(range);
                     }
                 }
             }
@@ -436,13 +445,21 @@ impl Gate {
 
     /// Granted character range of a work quote (`None`: not granted).
     fn work_range(&mut self, work_id: i64, block_id: i64, asked: (u32, u32)) -> Option<(u32, u32)> {
-        match self.granted_works.get(&(work_id, block_id)) {
-            Some(Some((s, e))) => {
-                let (s, e) = ((*s).max(asked.0), (*e).min(asked.1));
+        // The granted range that overlaps the asked one most (a block may be quoted twice).
+        let best = self.granted_works.get(&(work_id, block_id)).and_then(|ranges| {
+            ranges
+                .iter()
+                .map(|r| match r {
+                    Some((s, e)) => ((*s).max(asked.0), (*e).min(asked.1)),
+                    None => asked,
+                })
+                .max_by_key(|(s, e)| e.saturating_sub(*s))
+        });
+        match best {
+            Some((s, e)) => {
                 self.truncated |= (s, e) != asked;
                 (s < e).then_some((s, e))
             }
-            Some(None) => Some(asked),
             None => {
                 self.truncated = true;
                 None
@@ -707,6 +724,7 @@ pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: 
         Template::Sermon => handout(&mut cx, data, mode, true)?,
         Template::Document => document(&mut cx, data, mode)?,
         Template::ReaderEdition => reader::reader_edition(&mut cx, data, mode)?,
+        Template::Book => book::book(&mut cx, data, mode)?,
     };
     let labels = labels::labels(lang);
     let kind = labels[template.label_key()].as_str().unwrap_or_default().to_string();

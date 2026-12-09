@@ -5,6 +5,8 @@ import { actionDef, formatKeys } from '../actions';
 import { installMenuActions, syncModelKeys } from './menuActions';
 import { MENUS, actionOf, allEntries, keysFor, labelText, mnemonic, nativeMenuJson, shownOn, tauriAccelerator, walk, type Plat } from './model';
 import { EMPTY_CONTEXT, nativeState, resolveMenus, type MenuEnv, type RNode } from './state';
+// Feature modules register their menu actions themselves (App imports them before the menus).
+import '../appearance/focusMode';
 
 const JSON_PATH = fileURLToPath(new URL('../../../src-tauri/menu.json', import.meta.url));
 const PLATS: Plat[] = ['mac', 'other'];
