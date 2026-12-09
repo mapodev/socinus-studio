@@ -1,0 +1,74 @@
+/* Copy Bible Verses dialog (F4). Colors only via --c-* variables. */
+.cv-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh;
+  background: color-mix(in srgb, var(--c-shadow) 25%, transparent);
+}
+.cv-dialog {
+  width: min(720px, 94vw); max-height: 86vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px;
+  background: var(--c-sheet); color: var(--c-text); border-radius: 12px;
+  box-shadow: 0 20px 60px color-mix(in srgb, var(--c-shadow) 35%, transparent);
+}
+.cv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cv-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-family: var(--font-display); font-size: 18px; }
+.cv-head h2 svg { color: var(--c-accent); }
+
+.cv-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; }
+.cv-field > span, .cv-label { font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-text-secondary); }
+.cv-dialog input:not([type]), .cv-dialog select {
+  font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text); min-width: 0;
+}
+.cv-dialog input:not([type]):focus, .cv-dialog select:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
+.cv-dialog select:disabled { opacity: 0.5; }
+
+.cv-editions, .cv-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cv-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: var(--c-accent-surface); color: var(--c-text); border: 1px solid var(--c-separator);
+}
+.cv-chip.protected { border-color: var(--c-reference); }
+.cv-chip.small { font-weight: 400; font-size: 12px; padding: 1px 4px 1px 8px; background: var(--c-grouped-background); }
+.cv-chip button {
+  display: inline-flex; border: none; background: none; padding: 2px; border-radius: 999px; color: var(--c-text-secondary); cursor: pointer;
+}
+.cv-chip button:hover { color: var(--c-text); background: var(--c-surface); }
+
+.cv-radios, .cv-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.cv-radios label, .cv-checks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.cv-checks { flex-direction: column; justify-content: flex-end; padding-bottom: 2px; }
+.cv-radios input, .cv-checks input { accent-color: var(--c-accent); }
+
+.cv-grid { display: grid; grid-template-columns: minmax(200px, 1.5fr) minmax(110px, 1fr) minmax(150px, 1.2fr) auto; gap: 10px 12px; align-items: end; }
+@media (max-width: 720px) { .cv-grid { grid-template-columns: 1fr 1fr; } }
+
+.cv-name { display: inline-flex; gap: 4px; }
+.cv-name button, .cv-actions button:not(.primary) {
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 5px 12px; background: var(--c-background); color: var(--c-text); cursor: pointer;
+}
+.cv-link { border: none; background: none; padding: 2px 4px; color: var(--c-accent); font-size: 12.5px; cursor: pointer; }
+
+.cv-preview-wrap { display: flex; flex-direction: column; gap: 4px; }
+.cv-preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cv-preview {
+  min-height: 90px; max-height: 260px; overflow-y: auto; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--c-separator);
+  background: var(--c-background); font-family: var(--font-text); font-size: 14.5px; line-height: 1.55; user-select: text;
+}
+.cv-preview.protected, .cv-preview.protected * { user-select: none; -webkit-user-select: none; }
+.cv-preview p { margin: 0 0 2px; }
+.cv-preview p:empty { height: 0.8em; }
+.cv-preview b { color: var(--c-verse-number); font-weight: 600; }
+.cv-preview sup { color: var(--c-verse-number); font-size: 0.7em; }
+.cv-preview p.heading b { color: var(--c-text); font-family: var(--font-display); }
+
+.cv-muted { color: var(--c-text-secondary); font-size: 12px; }
+.cv-limit { margin: 0; }
+.cv-dialog p { margin: 0; font-size: 12.5px; }
+.cv-warn { color: var(--c-reference); }
+.cv-error { color: var(--c-danger); }
+.cv-status { color: var(--c-accent); font-size: 12.5px; margin-right: auto; }
+
+.cv-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cv-actions button.primary {
+  border: none; border-radius: 6px; padding: 6px 14px; background: var(--c-accent); color: var(--c-on-accent); cursor: pointer; font-weight: 600;
+}
+.cv-actions button.primary:disabled { opacity: 0.5; cursor: default; }

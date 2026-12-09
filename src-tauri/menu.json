@@ -478,6 +478,16 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "copy-verses",
+     "label": [
+      "Bibelverse kopieren …",
+      "Copy Bible Verses…",
+      "Kopiuj wersety…"
+     ],
+     "accel": "CmdOrCtrl+Alt+C"
+    },
+    {
      "kind": "role",
      "id": "select-all",
      "label": [

@@ -185,6 +185,7 @@ export const MENUS: readonly TopMenu[] = [
       role('paste', 'paste', ['Einsetzen', 'Paste', 'Wklej'], 'edit-paste', { keys: 'mod+v', native: true }),
       item('copy-cited', ['Mit Quellenangabe kopieren', 'Copy with Citation', 'Kopiuj z odnośnikiem'], { keys: 'mod+shift+c', enabled: 'selection' }),
       item('copy-footnote', ['Als Fußnote kopieren', 'Copy as Footnote', 'Kopiuj jako przypis'], { enabled: 'selection' }),
+      item('copy-verses', ['Bibelverse kopieren …', 'Copy Bible Verses…', 'Kopiuj wersety…'], { keys: 'mod+alt+c' }),
       role('select-all', 'selectAll', ['Alles auswählen', 'Select All', 'Zaznacz wszystko'], 'edit-select-all', { keys: 'mod+a', native: true }),
       SEP,
       item('find-in-panel', ['Im Panel suchen …', 'Find in Panel…', 'Znajdź w panelu…'], { action: 'search', keys: 'mod+f' }),

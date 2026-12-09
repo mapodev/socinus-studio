@@ -12,6 +12,9 @@ import { translate, type UiLang } from '../i18n';
 import { useLinks, useSettings } from '../store';
 import { openPanel } from '../workspaceApi';
 import { parseIntent } from './intents';
+import { parsePassages } from '../copyverses/passages';
+import { openCopyVerses } from '../copyverses/store';
+import '../copyverses/texts';
 import { isDeepLink, openLinkText } from '../deeplinks';
 import type { PaletteItem } from './sources';
 import '../texts';
@@ -142,6 +145,12 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
             fixedScore: 2000,
             run: () => void newNote(ref),
           });
+        }
+        break;
+      case 'copy':
+        if (!intent.rest || parsePassages(intent.rest, lang).ranges.length > 0) {
+          const passage = intent.rest || label;
+          items.push({ id: 'intent-copy', label: tr('intent.copy', { ref: passage }), hint: tr('menu.copy-verses'), section: 'command', fixedScore: 2000, run: () => openCopyVerses({ passage }) });
         }
         break;
       case 'study': {

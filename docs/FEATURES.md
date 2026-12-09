@@ -166,7 +166,7 @@ Observations from the video A tail: Logos frames success as engagement ("you're 
 | Topic Guide / Theology Guide | entity pages (L48) + dispute maps (B09) |
 | Sermon Editor / sermon manager | in plan (§5.10) |
 | Workflows (guided step lists) | new — add as guided tasks behind L05 (0.5) |
-| Visual Copy / Copy Bible Verses | share cards (§5.11, on develop) + copy with citation (L17) |
+| Visual Copy / Copy Bible Verses | share cards (§5.11, on develop) + copy with citation (L17); **0.3.0 (F4): Copy Bible Verses dialog** — Edit › Copy Bible Verses… (⌥⌘C), verse menu "Copy as… › Copy Bible Verses…", one box `copy`/`kopiere`/`kopiuj …`; several passages (`;`), 1–3 editions (one after another or verse by verse), five templates (running text, one verse per line, superscript numbers, no numbers, slide paragraphs), reference before/after/none (short, long or the citation style), quotation marks per language, headings, live preview, plain+HTML(+RTF on macOS), named templates; free editions ≤ 10 chapters / 1,000 verses and the clipboard cap; RNT 1630 only through `user_export_quotes` (guard) on copy, never for the preview (`src/app/copyverses/`) |
 | Visual Filters (highlight words/morph in text) | new — add: "highlight this lemma everywhere in the reader" (B20) |
 | Text Comparison | in plan (§5.2 verse-by-verse compare) |
 | Information panel | in plan as hover tooltip (L34) |

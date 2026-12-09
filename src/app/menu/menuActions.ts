@@ -21,6 +21,7 @@ import { exportDeck } from '../../panels/slides/exporter';
 import { slideLabels, startPresentation } from '../../panels/slides/presentation';
 import { useSlides } from '../../panels/slides/store';
 import { usePack } from '../studypack/store';
+import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
 import { bumpMenuData, currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
