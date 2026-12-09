@@ -13,11 +13,14 @@
 
 pub mod books;
 pub mod canon;
+pub mod explore;
 pub mod import;
+pub mod indexer;
 pub mod markup;
 pub mod query;
 pub mod personal;
 pub mod readers;
+pub mod refindex;
 pub mod reflink;
 pub mod rich;
 pub mod schema;
@@ -219,8 +222,10 @@ impl Loaded {
 pub fn open_read(path: &Path) -> Result<Connection> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.execute_batch("PRAGMA query_only = 1; PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -8000;")?;
+    // The background indexer writes into module files; readers wait for its short commits.
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     let format: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'format_version'", [], |r| r.get(0)).optional()?;
-    if format.as_deref() != Some(schema::FORMAT_VERSION) {
+    if !format.as_deref().is_some_and(schema::readable_format) {
         return Err(ModuleError::new("corrupt", "module file of another format version"));
     }
     Ok(conn)
@@ -781,19 +786,6 @@ impl ModuleStore {
         }
         n
     }
-
-    /// Rebuilds the full-text index of a module.
-    pub fn reindex(&self, id: i64) -> Result<ModuleInfo> {
-        let _w = self.write_lock.lock();
-        let path = self.path_of(id)?;
-        self.loaded.write().remove(&id);
-        {
-            let conn = Connection::open(&path)?;
-            writer::rebuild_fts(&conn)?;
-        }
-        self.reload()?;
-        self.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
-    }
 }
 
 /// Index data of a module from a full backup, bounded like an import (labels, licence texts).
@@ -860,8 +852,10 @@ fn sqlite_own(kind: &str, name: &str) -> bool {
     }
 }
 
-/// The schema a module of `info`'s kind is written with, in an in-memory database.
-fn reference_schema(info: &ModuleInfo) -> Result<Connection> {
+/// The schema a module of `info`'s kind is written with, in an in-memory database. Non-Bible
+/// files written since F18 also carry the reverse reference index (`with_refs`); older ones and
+/// files not indexed yet do not.
+fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(schema::META_DDL)?;
     if info.kind == ModuleKind::Bible {
@@ -869,6 +863,9 @@ fn reference_schema(info: &ModuleInfo) -> Result<Connection> {
         reference.execute_batch(&schema::bible_fts_ddl(&info.code))?;
     } else {
         reference.execute_batch(schema::ENTRY_DDL)?;
+        if with_refs {
+            reference.execute_batch(refindex::DDL)?;
+        }
     }
     Ok(reference)
 }
@@ -890,7 +887,9 @@ fn check_backup_module(path: &Path, info: &ModuleInfo) -> Result<Connection> {
     if meta("kind")?.as_deref() != Some(info.kind.as_str()) || meta("code")?.as_deref() != Some(info.code.as_str()) {
         return Err(bad());
     }
-    let reference = reference_schema(info)?;
+    let with_refs = info.kind != ModuleKind::Bible
+        && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ref_index'", [], |_| Ok(())).optional()?.is_some();
+    let reference = reference_schema(info, with_refs)?;
     let fts = if info.kind == ModuleKind::Bible { format!("fts_bible_{}", info.code.to_ascii_lowercase()) } else { "fts_entry".to_string() };
     let shadow = |name: &str| name.strip_prefix(fts.as_str()).is_some_and(|r| r.starts_with('_'));
     let objects = schema_objects(&c)?;

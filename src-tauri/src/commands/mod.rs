@@ -34,6 +34,7 @@ pub mod undo;
 pub mod fullbackup;
 pub mod undo_custom;
 pub mod lookup;
+pub mod modindex;
 pub mod personal;
 pub mod prayer;
 pub mod updates;
@@ -88,7 +89,6 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         modules::modules_rename,
         modules::modules_delete,
         modules::modules_reorder,
-        modules::modules_reindex,
         modules::module_commentary_verse,
         modules::module_commentary_chapter,
         modules::module_commentary_marks,
@@ -247,6 +247,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         undo::undo_record_ui, undo::undo_mark, undo::undo_record_info, undo::undo_clear, undo::undo_skip, undo::undo_seal, undo::undo_entry,
         // U2: window closes that are not undo steps (panels moved elsewhere)
         windows::window_close_quiet,
+        // Imported modules: index, outline, search, references (F18)
+        modindex::modules_index_start, modindex::modules_index_cancel, modindex::modules_index_status, modindex::modules_index_one,
+        modindex::modules_outline, modindex::modules_search_all, modindex::modules_concordance, modindex::modules_cited_in,
         // Custom reading plans (V030-PLAN F7)
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Personal books (F13)

@@ -6,6 +6,7 @@ import './crossrefs.css';
 import '../reader/texts';
 import '../modules/texts';
 import { versionOption } from '../../ipc/modules';
+import { CitedInBooks } from '../modules/CitedIn';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
@@ -117,6 +118,7 @@ export function CrossrefsPanel(props: PanelProps) {
             ))}
           </div>
         ))}
+        <CitedInBooks canonId={canon} className="xr-cited" />
       </div>
     </div>
   );

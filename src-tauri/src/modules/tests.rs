@@ -265,7 +265,7 @@ fn duplicate_import_is_reported_and_manager_actions_work() {
     assert!(!off.enabled);
     assert!(env.store.with(m.id, |_| Ok(())).is_err());
     env.store.set_enabled(m.id, true).unwrap();
-    let re = env.store.reindex(m.id).unwrap();
+    let re = crate::modules::indexer::index_one(&env.store, m.id, Some(&[]), true, &std::sync::atomic::AtomicBool::new(false)).unwrap();
     assert_eq!(re.stats.verses, 67);
     let rec = env.store.delete(m.id).unwrap();
     assert!(env.store.list().is_empty());
@@ -854,3 +854,7 @@ fn global_store_serves_bible_commands() {
     assert!(text.starts_with("Also hat Gott"));
     assert!(super::with_module(0, |_| Ok(())).is_err());
 }
+
+// F18 tests (batch import, indexes, outlines, reference index, upgrade).
+#[path = "tests_index.rs"]
+mod index;

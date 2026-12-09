@@ -198,7 +198,6 @@ export const modulesApi = {
   rename: (id: number, title: string, short: string) => invoke<ModuleInfo>('modules_rename', { id, title, short }),
   remove: (id: number) => invoke<void>('modules_delete', { id }),
   reorder: (ids: number[]) => invoke<void>('modules_reorder', { ids }),
-  reindex: (id: number) => invoke<ModuleInfo>('modules_reindex', { id }),
   commentaryVerse: (canonId: number) => invoke<CommentaryGroup[]>('module_commentary_verse', { canonId }),
   commentaryChapter: (id: number, book: number, chapter: number) => invoke<CommentaryGroup>('module_commentary_chapter', { id, book, chapter }),
   commentaryMarks: (book: number, chapter: number) => invoke<number[]>('module_commentary_marks', { book, chapter }),

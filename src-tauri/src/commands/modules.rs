@@ -26,6 +26,11 @@ fn me(e: modules::ModuleError) -> ContentError {
     e.into()
 }
 
+/// Runs a store write off the main thread (it may wait for the module write lock).
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
+}
+
 #[tauri::command]
 pub fn modules_list() -> Result<Vec<ModuleInfo>> {
     Ok(modules::store()?.list())
@@ -50,13 +55,17 @@ pub async fn modules_stage(app: tauri::AppHandle, state: State<'_, AppState>, mo
 }
 
 #[tauri::command]
-pub fn modules_commit(app: tauri::AppHandle, modules_state: State<'_, ModulesState>, token: String, index: usize, title: Option<String>, short: Option<String>) -> Result<ModuleInfo> {
+pub async fn modules_commit(app: tauri::AppHandle, modules_state: State<'_, ModulesState>, token: String, index: usize, title: Option<String>, short: Option<String>) -> Result<ModuleInfo> {
     let store = modules::store()?;
-    let info = import::commit(&store, &modules_state.pending, &token, index, title.as_deref(), short.as_deref()).map_err(me)?;
-    if let Ok(record) = store.record(info.id) {
-        undo_custom::record_module_import(&app, record);
-    }
-    Ok(info)
+    let pending = modules_state.pending.clone();
+    blocking(move || {
+        let info = import::commit(&store, &pending, &token, index, title.as_deref(), short.as_deref()).map_err(me)?;
+        if let Ok(record) = store.record(info.id) {
+            undo_custom::record_module_import(&app, record);
+        }
+        Ok(info)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -76,22 +85,29 @@ pub fn modules_set_enabled(app: tauri::AppHandle, id: i64, enabled: bool) -> Res
 }
 
 #[tauri::command]
-pub fn modules_rename(app: tauri::AppHandle, id: i64, title: String, short: String) -> Result<ModuleInfo> {
+pub async fn modules_rename(app: tauri::AppHandle, id: i64, title: String, short: String) -> Result<ModuleInfo> {
     let store = modules::store()?;
-    let old = store.info(id).map(|m| ModuleLabel { title: m.title, short: m.short });
-    let info = store.rename(id, &title, &short).map_err(me)?;
-    if let Some(old) = old {
-        undo_custom::record_module_rename(&app, id, old, ModuleLabel { title: info.title.clone(), short: info.short.clone() });
-    }
-    Ok(info)
+    blocking(move || {
+        let old = store.info(id).map(|m| ModuleLabel { title: m.title, short: m.short });
+        let info = store.rename(id, &title, &short).map_err(me)?;
+        if let Some(old) = old {
+            undo_custom::record_module_rename(&app, id, old, ModuleLabel { title: info.title.clone(), short: info.short.clone() });
+        }
+        Ok(info)
+    })
+    .await
 }
 
 /// Deletes a module; its file waits in the trash, so the deletion can be undone.
 #[tauri::command]
-pub fn modules_delete(app: tauri::AppHandle, id: i64) -> Result<()> {
-    let record = modules::store()?.delete(id).map_err(me)?;
-    undo_custom::record_module_delete(&app, record);
-    Ok(())
+pub async fn modules_delete(app: tauri::AppHandle, id: i64) -> Result<()> {
+    let store = modules::store()?;
+    blocking(move || {
+        let record = store.delete(id).map_err(me)?;
+        undo_custom::record_module_delete(&app, record);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -100,12 +116,6 @@ pub fn modules_reorder(ids: Vec<i64>) -> Result<()> {
         return Err(ContentError::Other("[module:limit] too many ids".into()));
     }
     modules::store()?.reorder(&ids).map_err(me)
-}
-
-#[tauri::command]
-pub async fn modules_reindex(id: i64) -> Result<ModuleInfo> {
-    let store = modules::store()?;
-    tauri::async_runtime::spawn_blocking(move || store.reindex(id).map_err(me)).await.map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
 }
 
 // ---------------------------------------------------------------------------------------------

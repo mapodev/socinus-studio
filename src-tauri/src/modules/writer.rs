@@ -132,6 +132,7 @@ impl Writer {
             )?;
         } else {
             conn.execute_batch(schema::ENTRY_DDL)?;
+            conn.execute_batch(super::refindex::DDL)?;
         }
         let put = |k: &str, v: &str| conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![k, v]);
         put("kind", kind.as_str())?;
@@ -209,6 +210,11 @@ impl Writer {
                 self.conn.execute("UPDATE dict_entry SET testament = NULL, strong = NULL", [])?;
             }
         }
+        if self.kind == ModuleKind::Book {
+            // `stats.refs` = rows of the reverse index (as after a re-index).
+            self.stats.refs = super::refindex::build(&self.conn)?;
+        }
+        self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('index_version', ?1)", [super::indexer::INDEX_VERSION.to_string()])?;
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('stats', ?1)", [serde_json::to_string(&self.stats).unwrap_or_default()])?;
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('format_version', ?1)", [schema::FORMAT_VERSION])?;
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('complete', '1')", [])?;

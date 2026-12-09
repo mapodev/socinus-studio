@@ -112,6 +112,7 @@ pub fn run() {
                 None => *state.content_error.write() = Some("Inhaltspaket nicht gefunden".into()),
             }
             commands::perf::mark("content-ready");
+            commands::modindex::start_pending(app.handle());
             // The windows of the last session (bounds of the main window, the other windows).
             windows::restore(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.

@@ -31,6 +31,7 @@ import { VirtualList } from '../../app/virtual/VirtualList';
 import { LangBadge } from '../lexicon/LangBadge';
 import { MeaningTab } from './MeaningTab';
 import { DidYouMean } from './DidYouMean';
+import { ImportedTab } from './ImportedTab';
 import './texts';
 import './search.css';
 import { versionLabel } from '../../ipc/modules';
@@ -46,7 +47,7 @@ import { Floating } from '../../app/floating';
 import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from './saved/SavedSearches';
 
 const PAGE = 50;
-type Tab = 'bible' | 'works' | 'strong' | 'meaning';
+type Tab = 'bible' | 'works' | 'strong' | 'meaning' | 'imported';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -699,7 +700,7 @@ export function SearchPanel(props: PanelProps) {
     <div className="panel search-panel">
       <PanelHeader props={props}>
         <div className="search-tabs" role="tablist">
-          {(['bible', 'works', 'strong', 'meaning'] as Tab[]).map((k) => (
+          {(['bible', 'works', 'strong', 'meaning', 'imported'] as Tab[]).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {t(`search.tab.${k}`)}
             </button>
@@ -712,6 +713,8 @@ export function SearchPanel(props: PanelProps) {
           <WorksTab key="works" props={props} />
         ) : tab === 'meaning' ? (
           <MeaningTab key="meaning" props={props} />
+        ) : tab === 'imported' ? (
+          <ImportedTab key="imported" props={props} />
         ) : (
           <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />
         )}

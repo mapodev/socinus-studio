@@ -5,7 +5,16 @@
 //! kinds keep their entries as rich-text JSON (`body`, see [`super::rich`]) plus folded plain text
 //! for the full-text index `fts_entry` (contentless; `rowid` = entry id).
 
+/// Format of new module files. Additions that older versions can ignore (new tables such as the
+/// reverse reference index of books, new `meta` keys such as `index_version`) keep the format; the
+/// indexes carry their own version (`indexer::INDEX_VERSION`). Readers accept every format ≥ 1
+/// ([`readable_format`]), so a file stays usable after an update and after a downgrade.
 pub const FORMAT_VERSION: &str = "1";
+
+/// Whether `open_read` accepts a file of this `meta.format_version` (any whole number ≥ 1).
+pub fn readable_format(format: &str) -> bool {
+    format.trim().parse::<u32>().is_ok_and(|v| v >= 1)
+}
 
 /// Common to every module file.
 pub const META_DDL: &str = "
