@@ -138,6 +138,11 @@ impl RichBuilder {
         let s = hygiene(s);
         let mut piece = String::new();
         for c in s.chars() {
+            // Soft hyphens and word joiners are invisible break hints; inside a word they would
+            // split it for search and reference detection ("Rö\u{ad}mer 8,28").
+            if matches!(c, '\u{ad}' | '\u{2060}') {
+                continue;
+            }
             if c.is_whitespace() {
                 self.space = true;
                 continue;
@@ -234,6 +239,11 @@ impl RichBuilder {
         self.style("red", on)
     }
 
+    /// Blocks completed so far (the block in progress is not counted).
+    pub fn blocks_done(&self) -> usize {
+        self.blocks.len()
+    }
+
     pub fn finish(mut self) -> Vec<Block> {
         self.flush();
         self.blocks
@@ -250,6 +260,51 @@ pub fn plain(blocks: &[Block]) -> String {
                 out.push('\n');
             }
             out.push_str(&line);
+        }
+    }
+    out
+}
+
+/// A footnote or endnote marker: superscript and short, made of digits or note signs ("1", "12",
+/// "*", "†", "1,2") or one letter ("a"). Its text is glued to the word before it ("Kol 2,16¹"),
+/// so reference detection and the full-text index read it as a separator, not as part of the word.
+pub fn is_note_marker(s: &Span) -> bool {
+    let t = s.t.trim();
+    let n = t.chars().count();
+    s.sup
+        && (1..=6).contains(&n)
+        && (t.chars().all(|c| c.is_ascii_digit() || matches!(c, '*' | '†' | '‡' | ',' | '-' | '–' | '[' | ']' | '(' | ')')) || (n == 1 && t.chars().all(char::is_alphabetic)))
+}
+
+/// Plain text for the full-text index and snippets: like [`plain`], but note markers stand apart
+/// from the word they follow ("Einleitung¹" is indexed as "Einleitung 1", so "Einleitung" finds it).
+pub fn plain_for_index(blocks: &[Block]) -> String {
+    let mut out = String::new();
+    for b in blocks {
+        let mut line = String::new();
+        let mut after_marker = false;
+        for s in &b.s {
+            let glued = |line: &str, next: &str| line.ends_with(char::is_alphanumeric) && next.starts_with(char::is_alphanumeric);
+            if is_note_marker(s) {
+                if glued(&line, s.t.trim_start()) {
+                    line.push(' ');
+                }
+                line.push_str(&s.t);
+                after_marker = true;
+                continue;
+            }
+            if after_marker && glued(&line, &s.t) {
+                line.push(' ');
+            }
+            after_marker = false;
+            line.push_str(&s.t);
+        }
+        let line = line.trim();
+        if !line.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(line);
         }
     }
     out

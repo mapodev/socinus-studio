@@ -150,7 +150,7 @@ impl Source {
 pub fn file_stem(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut stem = base.to_string();
-    for ext in [".SQLite3", ".sqlite3", ".commentaries", ".dictionary", ".crossreferences", ".devotions", ".twm", ".cmt", ".dct", ".bblx", ".cmtx", ".dctx", ".topx", ".xml", ".zip", ".epub", ".pdf", ".md", ".txt", ".docx", ".odt", ".html", ".htm", ".ont", ".ot", ".nt", ".usfm", ".sfm", ".osis"] {
+    for ext in [".SQLite3", ".sqlite3", ".commentaries", ".dictionary", ".crossreferences", ".devotions", ".twm", ".cmt", ".dct", ".bblx", ".cmtx", ".dctx", ".topx", ".xml", ".zip", ".epub", ".pdf", ".md", ".txt", ".docx", ".docm", ".dotx", ".dotm", ".odt", ".html", ".htm", ".ont", ".ot", ".nt", ".usfm", ".sfm", ".osis"] {
         if stem.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase()) {
             stem.truncate(stem.len() - ext.len());
         }

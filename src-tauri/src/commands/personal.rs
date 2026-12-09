@@ -46,8 +46,12 @@ pub fn approve_paths(paths: &[PathBuf]) {
     APPROVED.approve(paths, is_book_file);
 }
 
-/// The path, if it was approved in this run.
+/// The path, if it was approved in this run (screenshot scripts of debug builds add their demo
+/// documents directly, as in `commands/modules.rs`; `crate::shots`).
 fn approved(path: &str) -> Result<PathBuf> {
+    if crate::shots::enabled() {
+        return Ok(PathBuf::from(path));
+    }
     APPROVED.get(path).ok_or_else(|| ContentError::Other("[module:pick] choose the document again (open it or drop it onto the window)".into()))
 }
 

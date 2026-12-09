@@ -20,7 +20,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::modules::readers::xml::{self, Ev};
-use crate::modules::rich::{plain, Block, RichBuilder, Span, MAX_BODY_CHARS, MAX_DOCUMENT_CHARS};
+use crate::modules::rich::{is_note_marker, plain, Block, Link, RichBuilder, Span, MAX_BODY_CHARS, MAX_DOCUMENT_CHARS};
 use crate::modules::sniff::Detected;
 use crate::modules::writer::{Meta, SectionEntry, Sink};
 use crate::modules::{ModuleError, Result};
@@ -40,27 +40,122 @@ pub fn zip_kind(path: &Path) -> Option<Detected> {
             return Some(Detected::Odt);
         }
     }
-    if a.by_name("word/document.xml").is_ok() {
+    if docx_main_part(&mut a).is_some() {
         return Some(Detected::Docx);
     }
     None
 }
 
+type Archive = zip::ZipArchive<std::fs::File>;
+
+/// One part of the archive (bounded); `None` if it is missing.
+fn part(a: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    let Ok(file) = a.by_name(name) else { return Ok(None) };
+    if file.size() > MAX_PART {
+        return Err(ModuleError::new("too-large", "document part too large"));
+    }
+    let mut buf = Vec::with_capacity(file.size() as usize);
+    file.take(MAX_PART).read_to_end(&mut buf)?;
+    Ok(Some(buf))
+}
+
 /// The named parts of a document (the archive is opened once); a missing part is `None`.
 fn parts<const N: usize>(path: &Path, names: [&str; N]) -> Result<[Option<Vec<u8>>; N]> {
-    let f = std::fs::File::open(path)?;
-    let mut a = zip::ZipArchive::new(f).map_err(|_| ModuleError::new("corrupt", "the document cannot be read"))?;
+    let mut a = open_archive(path)?;
     let mut out: [Option<Vec<u8>>; N] = std::array::from_fn(|_| None);
     for (slot, name) in out.iter_mut().zip(names) {
-        let Ok(file) = a.by_name(name) else { continue };
-        if file.size() > MAX_PART {
-            return Err(ModuleError::new("too-large", "document part too large"));
-        }
-        let mut buf = Vec::with_capacity(file.size() as usize);
-        file.take(MAX_PART).read_to_end(&mut buf)?;
-        *slot = Some(buf);
+        *slot = part(&mut a, name)?;
     }
     Ok(out)
+}
+
+fn open_archive(path: &Path) -> Result<Archive> {
+    let f = std::fs::File::open(path)?;
+    zip::ZipArchive::new(f).map_err(|_| ModuleError::new("corrupt", "the document cannot be read"))
+}
+
+/// Relationships of an OPC part (`_rels/….rels`): (type suffix after the last `/`, target).
+/// Transitional and Strict relationship types end the same way (`/officeDocument`, `/styles` …).
+fn rels(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut pull = xml::from_bytes(bytes.to_vec());
+    while let Ok(Some(ev)) = pull.next() {
+        if let Ev::Start { name, .. } | Ev::Empty { name, .. } = &ev {
+            if name == "Relationship" && ev.attr("TargetMode").is_none_or(|m| !m.eq_ignore_ascii_case("External")) {
+                let kind = ev.attr("Type").unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+                out.push((kind, ev.attr("Target").unwrap_or("").to_string()));
+            }
+        }
+        if out.len() > 4096 {
+            break;
+        }
+    }
+    out
+}
+
+/// Archive name of a relationship target: absolute (`/word/x.xml`) or relative to `base_dir`
+/// (`word`), with `..` resolved; `None` if it leaves the archive.
+fn resolve_target(base_dir: &str, target: &str) -> Option<String> {
+    let target = target.split(['#', '?']).next().unwrap_or("");
+    let joined = if let Some(abs) = target.strip_prefix('/') { abs.to_string() } else if base_dir.is_empty() { target.to_string() } else { format!("{base_dir}/{target}") };
+    let mut segs: Vec<&str> = Vec::new();
+    for s in joined.split('/') {
+        match s {
+            "" | "." => {}
+            ".." => {
+                segs.pop()?;
+            }
+            s => segs.push(s),
+        }
+    }
+    (!segs.is_empty()).then(|| segs.join("/"))
+}
+
+/// Name of the main document part: `word/document.xml` as Word, LibreOffice, Google Docs and
+/// pandoc write it, else the `officeDocument` relationship of the package (Word for the web and
+/// some converters write `word/document2.xml`).
+fn docx_main_part(a: &mut Archive) -> Option<String> {
+    if a.by_name("word/document.xml").is_ok() {
+        return Some("word/document.xml".into());
+    }
+    let root = part(a, "_rels/.rels").ok()??;
+    let target = rels(&root).into_iter().find(|(k, _)| k == "officeDocument").map(|(_, t)| t)?;
+    let name = resolve_target("", &target)?;
+    // Only WordprocessingML: a spreadsheet or presentation names `xl/…` or `ppt/…`.
+    let xml = part(a, &name).ok()??;
+    let root_el = crate::modules::sniff::xml_root(&crate::modules::sniff::decode_text(&xml[..xml.len().min(4096)]));
+    (root_el.as_deref() == Some("document")).then_some(name)
+}
+
+/// The parts of a DOCX: main document, styles, footnotes, endnotes and core properties, found
+/// through the package relationships (fixed names as fallback).
+struct DocxParts {
+    document: Vec<u8>,
+    styles: Option<Vec<u8>>,
+    footnotes: Option<Vec<u8>>,
+    endnotes: Option<Vec<u8>>,
+}
+
+fn docx_parts(path: &Path) -> Result<DocxParts> {
+    let mut a = open_archive(path)?;
+    let main = docx_main_part(&mut a).ok_or_else(|| missing("word/document.xml"))?;
+    let (dir, file) = main.rsplit_once('/').unwrap_or(("", main.as_str()));
+    let rels_name = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
+    let doc_rels = part(&mut a, &rels_name)?.map(|b| rels(&b)).unwrap_or_default();
+    let mut named = |kind: &str, fallback: &str| -> Result<Option<Vec<u8>>> {
+        let by_rel = doc_rels.iter().find(|(k, _)| k == kind).and_then(|(_, t)| resolve_target(dir, t));
+        if let Some(name) = by_rel {
+            if let Some(b) = part(&mut a, &name)? {
+                return Ok(Some(b));
+            }
+        }
+        part(&mut a, fallback)
+    };
+    let styles = named("styles", "word/styles.xml")?;
+    let footnotes = named("footnotes", "word/footnotes.xml")?;
+    let endnotes = named("endnotes", "word/endnotes.xml")?;
+    let document = part(&mut a, &main)?.ok_or_else(|| missing("word/document.xml"))?;
+    Ok(DocxParts { document, styles, footnotes, endnotes })
 }
 
 fn missing(name: &str) -> ModuleError {
@@ -100,8 +195,15 @@ fn dc_meta(bytes: &[u8]) -> Result<Meta> {
 }
 
 pub fn probe_docx(path: &Path) -> Result<Meta> {
-    let [document, core] = parts(path, ["word/document.xml", "docProps/core.xml"])?;
-    document.ok_or_else(|| missing("word/document.xml"))?;
+    let mut a = open_archive(path)?;
+    docx_main_part(&mut a).ok_or_else(|| missing("word/document.xml"))?;
+    let core_name = part(&mut a, "_rels/.rels")?
+        .and_then(|b| rels(&b).into_iter().find(|(k, _)| k == "core-properties").and_then(|(_, t)| resolve_target("", &t)))
+        .unwrap_or_else(|| "docProps/core.xml".into());
+    let core = match part(&mut a, &core_name)? {
+        Some(c) => Some(c),
+        None => part(&mut a, "docProps/core.xml")?,
+    };
     match core {
         Some(core) => dc_meta(&core),
         None => Ok(Meta::default()),
@@ -125,6 +227,8 @@ struct Sec {
     title: String,
     body: Vec<Block>,
     sub: Vec<(String, String)>,
+    /// Anchors of the heading that opened the section (its block is not in the body).
+    head_ids: Vec<String>,
 }
 
 /// Collects sections; a section that would exceed [`MAX_BODY_CHARS`] continues in the next one
@@ -141,7 +245,7 @@ struct Sections {
 
 impl Sections {
     fn start(&mut self, level: i64, title: String) {
-        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new() };
+        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
         let prev = std::mem::replace(&mut self.cur, next);
         if !prev.body.is_empty() || !prev.sub.is_empty() || (!self.fresh && !prev.title.trim().is_empty()) {
             self.done.push(prev);
@@ -157,7 +261,7 @@ impl Sections {
         if self.chars + n > MAX_BODY_CHARS && !self.cur.body.is_empty() {
             self.part += 1;
             let title = format!("{} ({})", self.base, self.part);
-            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new() };
+            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
             self.done.push(std::mem::replace(&mut self.cur, next));
             self.chars = 0;
         }
@@ -243,13 +347,14 @@ fn split_long_block(b: Block, max: usize) -> Vec<Block> {
 /// continue in numbered sections, so nothing is cut.
 pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>, notes_title: &str, sink: &mut dyn Sink) -> Result<()> {
     let headed = blocks.iter().any(|b| b.k == "h1" || b.k == "h2");
-    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
+    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
     let mut anchor_n = 0;
     for mut b in blocks {
         let text = plain(std::slice::from_ref(&b));
         let n = text.chars().count();
         if (b.k == "h1" || b.k == "h2") && !text.trim().is_empty() {
-            secs.start(if b.k == "h1" { 1 } else { 2 }, text.trim().to_string());
+            secs.start(if b.k == "h1" { 1 } else { 2 }, heading_title(&b));
+            secs.cur.head_ids = b.ids;
             continue;
         }
         if !headed && secs.cur.body.len() >= BLOCKS_PER_SECTION && b.k != "h3" {
@@ -267,7 +372,7 @@ pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>
                 anchor_n += 1;
                 b.ids.push(format!("h-{anchor_n}"));
             }
-            secs.cur.sub.push((text.trim().to_string(), b.ids[0].clone()));
+            secs.cur.sub.push((heading_title(&b), b.ids[0].clone()));
         }
         secs.push(b, n);
     }
@@ -280,13 +385,19 @@ pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>
     }
     let Sections { mut done, cur, .. } = secs;
     done.push(cur);
+    // A document without any text (an empty template) is no book.
+    if done.iter().all(|s| s.body.is_empty() && s.sub.is_empty()) && done.len() < 2 {
+        return Err(ModuleError::new("empty", "no text"));
+    }
+    let linked = resolve_links(&mut done);
     let total = done.len() as u64;
     let mut any = false;
     for (i, s) in done.into_iter().enumerate() {
         if s.body.is_empty() && s.sub.is_empty() && s.title.trim().is_empty() {
             continue;
         }
-        let id = sink.section(SectionEntry { level: s.level, title: s.title.clone(), anchor: None, page: None, body: s.body })?;
+        let anchor = linked.then(|| section_anchor(i));
+        let id = sink.section(SectionEntry { level: s.level, title: s.title.clone(), anchor, page: None, body: s.body })?;
         sink.toc(s.level, &s.title, id, None);
         for (title, anchor) in &s.sub {
             sink.toc(3, title, id, Some(anchor));
@@ -298,6 +409,64 @@ pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>
         return Err(ModuleError::new("empty", "no text"));
     }
     Ok(())
+}
+
+/// Text of a heading for titles and the TOC: a note marker ("Einleitung¹") is left out.
+fn heading_title(b: &Block) -> String {
+    let title: String = b.s.iter().filter(|s| !is_note_marker(s)).map(|s| s.t.as_str()).collect();
+    if title.trim().is_empty() {
+        plain(std::slice::from_ref(b)).trim().to_string()
+    } else {
+        title.trim().to_string()
+    }
+}
+
+/// Anchor of the `i`-th section of a flat document (link targets name it: `s3#fn1`).
+fn section_anchor(i: usize) -> String {
+    format!("s{i}")
+}
+
+/// Turns links inside the document (`#id`, from note markers and note numbers) into links to the
+/// section that holds the target (`s3#id`), so the reader opens that section and scrolls there; a
+/// link whose target is gone loses its link (the text stays). Returns whether any link is left
+/// (then every section gets its [`section_anchor`]).
+fn resolve_links(secs: &mut [Sec]) -> bool {
+    let local = |s: &Span| s.a.as_deref().is_some_and(|a| a.starts_with('#'));
+    if !secs.iter().any(|s| s.body.iter().any(|b| b.s.iter().any(local))) {
+        return false;
+    }
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (i, s) in secs.iter().enumerate() {
+        for id in s.head_ids.iter().chain(s.body.iter().flat_map(|b| b.ids.iter())) {
+            at.entry(id.clone()).or_insert(i);
+        }
+    }
+    let mut any = false;
+    for s in secs.iter_mut() {
+        for span in s.body.iter_mut().flat_map(|b| b.s.iter_mut()) {
+            let Some(id) = span.a.as_deref().and_then(|a| a.strip_prefix('#')) else { continue };
+            span.a = at.get(id).map(|i| format!("{}#{id}", section_anchor(*i)));
+            any |= span.a.is_some();
+        }
+    }
+    any
+}
+
+/// The book's language: the declared one, else guessed from the text (Word keeps no language in
+/// the document properties), for the title of the notes section.
+fn book_lang(declared: &str, blocks: &[Block]) -> String {
+    if !declared.trim().is_empty() {
+        return declared.to_string();
+    }
+    let sample = plain(&blocks[..blocks.len().min(400)]);
+    match crate::modules::reflink::doc_lang("", &sample) {
+        crate::audit::DocLang::De => "de",
+        crate::audit::DocLang::Pl => "pl",
+        crate::audit::DocLang::La => "la",
+        crate::audit::DocLang::En => "en",
+        crate::audit::DocLang::Auto => "",
+    }
+    .to_string()
 }
 
 /// Title of the closing footnote section in the book's language.
@@ -340,23 +509,25 @@ fn apply(rb: &mut RichBuilder, f: Fmt, on: bool) {
     }
 }
 
-/// Block kind of a style by its (English, built-in) name.
+/// Block kind of a style by its name: the English built-in names Word, LibreOffice, Google Docs
+/// and pandoc write, and the German and Polish display names some converters keep.
 fn kind_by_name(name: &str) -> Option<&'static str> {
-    let n = name.to_ascii_lowercase().replace("_20_", " ");
-    if n == "title" {
+    let n = name.to_lowercase().replace("_20_", " ");
+    if matches!(n.as_str(), "title" | "titel" | "tytuł") {
         return Some("h1");
     }
-    if let Some(level) = n.strip_prefix("heading").map(str::trim).and_then(|d| d.parse::<u8>().ok()) {
+    let level = ["heading", "überschrift", "nagłówek"].iter().find_map(|p| n.strip_prefix(p)).map(str::trim).and_then(|d| d.parse::<u8>().ok());
+    if let Some(level) = level {
         return Some(match level {
             1 => "h1",
             2 => "h2",
             _ => "h3",
         });
     }
-    if n == "quote" || n == "intense quote" || n == "quotations" {
+    if matches!(n.as_str(), "quote" | "intense quote" | "quotations" | "zitat" | "intensives zitat" | "cytat" | "cytat intensywny") {
         return Some("q");
     }
-    if n.starts_with("list") {
+    if n.starts_with("list") || n.starts_with("akapit z listą") {
         return Some("li");
     }
     None
@@ -384,23 +555,72 @@ struct DocxStyle {
     outline: Option<u8>,
     numbered: bool,
     fmt: Fmt,
+    /// Font size in half points (`w:sz`).
+    sz: Option<u32>,
 }
 
-fn docx_styles(bytes: &[u8]) -> Result<HashMap<String, DocxStyle>> {
-    let mut out = HashMap::new();
+/// `styles.xml`: the styles by id, the default paragraph style and the default font size.
+#[derive(Debug, Default)]
+struct DocxStyles {
+    by_id: HashMap<String, DocxStyle>,
+    default_para: Option<String>,
+    default_sz: Option<u32>,
+}
+
+impl DocxStyles {
+    /// Font size of a paragraph style (follows `basedOn`, then the document default).
+    fn para_sz(&self, id: Option<&str>) -> Option<u32> {
+        let mut at = id.map(str::to_string).or_else(|| self.default_para.clone());
+        for _ in 0..10 {
+            let Some(s) = at.as_ref().and_then(|i| self.by_id.get(i)) else { break };
+            if s.sz.is_some() {
+                return s.sz;
+            }
+            at = s.based_on.clone();
+        }
+        self.default_sz
+    }
+
+    /// Font size set by a character style (follows `basedOn`).
+    fn char_sz(&self, id: &str) -> Option<u32> {
+        let mut at = Some(id.to_string());
+        for _ in 0..10 {
+            let Some(s) = at.as_ref().and_then(|i| self.by_id.get(i)) else { break };
+            if s.sz.is_some() {
+                return s.sz;
+            }
+            at = s.based_on.clone();
+        }
+        None
+    }
+}
+
+fn docx_styles(bytes: &[u8]) -> Result<DocxStyles> {
+    let mut out = DocxStyles::default();
     let mut pull = xml::from_bytes(bytes.to_vec());
     let mut cur: Option<(String, DocxStyle)> = None;
     let mut in_rpr = false;
+    let mut in_defaults = false;
     while let Some(ev) = pull.next()? {
         match &ev {
-            Ev::Start { name, .. } if name == "style" => cur = ev.attr("styleId").map(|id| (id.to_string(), DocxStyle::default())),
-            Ev::End { name } if name == "style" => {
-                if let Some((id, s)) = cur.take() {
-                    out.insert(id, s);
+            Ev::Start { name, .. } if name == "style" => {
+                cur = ev.attr("styleId").map(|id| (id.to_string(), DocxStyle::default()));
+                if ev.attr("type") == Some("paragraph") && ev.attr("default").is_some_and(|d| on(Some(d))) {
+                    out.default_para = ev.attr("styleId").map(str::to_string);
                 }
             }
+            Ev::End { name } if name == "style" => {
+                if let Some((id, s)) = cur.take() {
+                    out.by_id.insert(id, s);
+                }
+            }
+            Ev::Start { name, .. } if name == "docDefaults" => in_defaults = true,
+            Ev::End { name } if name == "docDefaults" => in_defaults = false,
             Ev::Start { name, .. } if name == "rPr" => in_rpr = true,
             Ev::End { name } if name == "rPr" => in_rpr = false,
+            Ev::Start { name, .. } | Ev::Empty { name, .. } if in_defaults && in_rpr && name == "sz" => {
+                out.default_sz = ev.attr("val").and_then(|v| v.parse().ok());
+            }
             Ev::Start { name, .. } | Ev::Empty { name, .. } => {
                 let Some((_, s)) = cur.as_mut() else { continue };
                 let val = ev.attr("val");
@@ -413,6 +633,7 @@ fn docx_styles(bytes: &[u8]) -> Result<HashMap<String, DocxStyle>> {
                     "i" if in_rpr => s.fmt.i = on(val),
                     "u" if in_rpr => s.fmt.u = on(val),
                     "vertAlign" if in_rpr => s.fmt.sup = val == Some("superscript"),
+                    "sz" if in_rpr => s.sz = val.and_then(|v| v.parse().ok()),
                     _ => {}
                 }
             }
@@ -467,15 +688,16 @@ fn docx_char_fmt(styles: &HashMap<String, DocxStyle>, id: &str) -> Fmt {
 pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u8]>, endnotes: Option<&[u8]>) -> Result<(Vec<Block>, Vec<Block>, bool)> {
     let styles = match styles {
         Some(s) => docx_styles(s)?,
-        None => HashMap::new(),
+        None => DocxStyles::default(),
     };
     // Keyed by kind and id ("footnote:2", "endnote:2"): both parts number their notes from 1.
     let mut note_numbers: HashMap<String, usize> = HashMap::new();
-    let (blocks, mut truncated) = docx_walk(document, &styles, &mut note_numbers, false)?;
+    let (mut blocks, mut truncated, paras) = docx_walk(document, &styles, &mut note_numbers, false)?;
+    promote_manual_headings(&mut blocks, &paras);
     let mut notes = Vec::new();
     if !note_numbers.is_empty() {
         for part in [footnotes, endnotes].into_iter().flatten() {
-            let (n, cut) = docx_walk(part, &styles, &mut note_numbers, true)?;
+            let (n, cut, _) = docx_walk(part, &styles, &mut note_numbers, true)?;
             notes.extend(n);
             truncated |= cut;
         }
@@ -483,9 +705,106 @@ pub fn docx_blocks(document: &[u8], styles: Option<&[u8]>, footnotes: Option<&[u
     Ok((blocks, notes, truncated))
 }
 
+/// Look of one body paragraph, for [`promote_manual_headings`].
+#[derive(Debug, Clone, Copy)]
+struct ParaLook {
+    /// Index of its block.
+    block: usize,
+    /// Visible characters (no spaces).
+    chars: usize,
+    /// Every character is bold.
+    bold: bool,
+    /// Smallest font size of its text (half points; 0 = unknown).
+    sz: u32,
+    /// Inside a table.
+    table: bool,
+}
+
+/// Headings typed as formatted paragraphs (no heading style: many documents set a larger, bold
+/// font by hand, and TextEdit, Pages and older converters write no styles at all) become
+/// headings, so the book gets a table of contents. Only for documents without any styled
+/// heading. A short line (at most 16 words, not ending like a sentence) is a heading when its
+/// type is larger than the body text, or bold throughout while such lines stay rare (at most a
+/// third of the paragraphs). The largest size is level 1, the next level 2, the rest level 3; a
+/// title over consecutive lines of one size becomes one heading.
+fn promote_manual_headings(blocks: &mut Vec<Block>, paras: &[ParaLook]) {
+    if blocks.iter().any(|b| b.k.starts_with('h')) {
+        return;
+    }
+    // The body size carries the most characters.
+    let mut by_size: HashMap<u32, usize> = HashMap::new();
+    for p in paras {
+        *by_size.entry(p.sz).or_default() += p.chars;
+    }
+    let Some(body) = by_size.into_iter().max_by_key(|&(sz, n)| (n, std::cmp::Reverse(sz))).map(|(sz, _)| sz) else { return };
+    let larger = |sz: u32| body > 0 && sz >= body + 2;
+    let mut cands: Vec<(usize, u32)> = paras
+        .iter()
+        .filter(|p| !p.table && p.block < blocks.len() && blocks[p.block].k == "p" && (larger(p.sz) || (p.bold && p.sz >= body)))
+        .filter(|p| {
+            let text = plain(std::slice::from_ref(&blocks[p.block]));
+            let t = text.trim();
+            let n = t.chars().count();
+            let sentence_end = t.ends_with(['.', ',', ';', ':']) && !t.ends_with("...");
+            (2..=150).contains(&n) && t.split_whitespace().count() <= 16 && t.chars().any(char::is_alphabetic) && !sentence_end
+        })
+        .map(|p| (p.block, p.sz))
+        .collect();
+    let body_paras = paras.iter().filter(|p| !p.table && p.block < blocks.len() && blocks[p.block].k == "p").count();
+    // Bold lines everywhere mark emphasis, not structure: then only larger type counts.
+    if cands.len() * 3 > body_paras {
+        cands.retain(|c| larger(c.1));
+    }
+    // Lines of one size that open the document form its title (bold body type included).
+    let all = cands.clone();
+    let opening = |i: usize, sz: u32| (0..=i).all(|k| all.iter().any(|&(j, jsz)| j == k && jsz == sz));
+    let strong = |i: usize, sz: u32| larger(sz) || opening(i, sz);
+    // Elsewhere two bold lines of body size in a row are a table head or a list of terms.
+    cands.retain(|&(i, sz)| strong(i, sz) || !all.iter().any(|&(j, jsz)| jsz == sz && (j + 1 == i || i + 1 == j)));
+    if cands.is_empty() || cands.len() * 3 > body_paras || (cands.len() < 2 && !strong(cands[0].0, cands[0].1)) {
+        return;
+    }
+    let mut sizes: Vec<u32> = cands.iter().map(|c| c.1).collect();
+    sizes.sort_unstable_by(|a, b| b.cmp(a));
+    sizes.dedup();
+    // The largest size used once, for the first line, is the document title: the next size is
+    // level 1 as well.
+    let title_size = sizes.len() > 1 && cands.iter().filter(|c| c.1 == sizes[0]).count() == 1 && cands[0].1 == sizes[0];
+    let kind_of = |sz: u32| match sizes.iter().position(|s| *s == sz).map(|r| if title_size && r > 0 { r - 1 } else { r }) {
+        Some(0) => "h1",
+        Some(1) => "h2",
+        _ => "h3",
+    };
+    // (heading block, last line merged into it, size)
+    let mut last: Option<(usize, usize, u32)> = None;
+    let mut merged: Vec<usize> = Vec::new();
+    for &(i, sz) in &cands {
+        if let Some((head, line, lsz)) = last {
+            if line + 1 == i && lsz == sz && strong(i, sz) {
+                let spans = std::mem::take(&mut blocks[i].s);
+                let ids = std::mem::take(&mut blocks[i].ids);
+                blocks[head].s.push(Span { t: " ".into(), ..Span::default() });
+                blocks[head].s.extend(spans);
+                blocks[head].ids.extend(ids);
+                merged.push(i);
+                last = Some((head, i, sz));
+                continue;
+            }
+        }
+        blocks[i].k = kind_of(sz).to_string();
+        last = Some((i, i, sz));
+    }
+    for i in merged.into_iter().rev() {
+        blocks.remove(i);
+    }
+}
+
+/// Elements whose content is not part of the visible text (see `docx_walk`).
+const SKIPPED: [&str; 10] = ["Fallback", "del", "moveFrom", "pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "trPrChange", "tcPrChange", "numberingChange"];
+
 /// One pass over a DOCX part. `notes_pass`: the part is `footnotes.xml`; only footnotes with a
 /// number from the body pass are kept, each opening with its number.
-fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut HashMap<String, usize>, notes_pass: bool) -> Result<(Vec<Block>, bool)> {
+fn docx_walk(bytes: &[u8], styles: &DocxStyles, notes: &mut HashMap<String, usize>, notes_pass: bool) -> Result<(Vec<Block>, bool, Vec<ParaLook>)> {
     let mut rb = RichBuilder::with_limit(MAX_DOCUMENT_CHARS);
     let mut pull = xml::from_bytes(bytes.to_vec());
     let mut in_ppr = false;
@@ -502,12 +821,20 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
     let mut note_number: Option<usize> = None;
     let mut first_in_note = false;
     let mut hidden = false;
-    // Inside `mc:Fallback`: the same content again for old readers (the `mc:Choice` is read).
+    // The look of each paragraph (body pass): style, size and bold characters.
+    let mut paras: Vec<ParaLook> = Vec::new();
+    let mut para_style: Option<String> = None;
+    let mut run_sz: Option<u32> = None;
+    let (mut para_chars, mut para_bold, mut para_sz) = (0usize, 0usize, u32::MAX);
+    let mut in_table = 0usize;
+    // Inside `mc:Fallback` (the same content again for old readers; the `mc:Choice` is read), or
+    // inside text Word does not show: deleted and moved-away text of tracked changes, and the
+    // previous formatting kept by a tracked formatting change.
     let mut fallback = 0usize;
     while let Some(ev) = pull.next()? {
         match &ev {
-            Ev::Start { name, .. } if name == "Fallback" => fallback += 1,
-            Ev::End { name } if name == "Fallback" => fallback = fallback.saturating_sub(1),
+            Ev::Start { name, .. } if SKIPPED.contains(&name.as_str()) => fallback += 1,
+            Ev::End { name } if SKIPPED.contains(&name.as_str()) => fallback = fallback.saturating_sub(1),
             _ if fallback > 0 => {}
             Ev::Start { name, .. } if notes_pass && (name == "footnote" || name == "endnote") => {
                 note_number = ev.attr("id").and_then(|id| notes.get(&format!("{name}:{id}")).copied());
@@ -516,7 +843,11 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
             }
             Ev::End { name } if notes_pass && (name == "footnote" || name == "endnote") => keep_note = false,
             _ if !keep_note => {}
+            Ev::Start { name, .. } if name == "tbl" => in_table += 1,
+            Ev::End { name } if name == "tbl" => in_table = in_table.saturating_sub(1),
             Ev::Start { name, .. } if name == "p" => {
+                para_style = None;
+                (para_chars, para_bold, para_sz) = (0, 0, u32::MAX);
                 para_kind = None;
                 para_numbered = false;
                 para_fmt = Fmt::default();
@@ -527,11 +858,12 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
             Ev::End { name } if name == "pPr" => in_ppr = false,
             Ev::Start { name, .. } | Ev::Empty { name, .. } if in_ppr && !in_rpr => match name.as_str() {
                 "pStyle" => {
-                    let (k, numbered, toc) = docx_para_kind(styles, ev.attr("val").unwrap_or(""));
+                    para_style = ev.attr("val").map(str::to_string);
+                    let (k, numbered, toc) = docx_para_kind(&styles.by_id, ev.attr("val").unwrap_or(""));
                     para_kind = k.or(para_kind);
                     para_numbered |= numbered;
                     skip_para |= toc;
-                    if let Some(s) = ev.attr("val").and_then(|v| styles.get(v)) {
+                    if let Some(s) = ev.attr("val").and_then(|v| styles.by_id.get(v)) {
                         para_fmt = s.fmt;
                     }
                 }
@@ -541,19 +873,26 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
                         para_kind = Some(heading_kind(l + 1));
                     }
                 }
-                "rPr" => in_rpr = true,
+                // Properties of the paragraph mark (an empty `<w:rPr/>` has no end to wait for).
+                "rPr" if matches!(ev, Ev::Start { .. }) => in_rpr = true,
                 _ => {}
             },
             Ev::End { name } if name == "p" => {
                 if para_open {
                     apply(&mut rb, para_fmt, false);
+                    let at = rb.blocks_done();
                     rb.block("p");
+                    if !notes_pass && rb.blocks_done() > at {
+                        let sz = if para_sz == u32::MAX { 0 } else { para_sz };
+                        paras.push(ParaLook { block: at, chars: para_chars, bold: para_chars > 0 && para_bold == para_chars, sz, table: in_table > 0 });
+                    }
                 }
                 para_open = false;
             }
             Ev::Start { name, .. } if name == "r" => {
                 run_fmt = Fmt::default();
                 run_applied = Fmt::default();
+                run_sz = None;
                 hidden = false;
             }
             Ev::Start { name, .. } if name == "rPr" => in_rpr = true,
@@ -565,7 +904,11 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
                     "i" => run_fmt.i = on(val),
                     "u" => run_fmt.u = on(val),
                     "vertAlign" => run_fmt.sup = val == Some("superscript"),
-                    "rStyle" => run_fmt = run_fmt.or(docx_char_fmt(styles, val.unwrap_or(""))),
+                    "rStyle" => {
+                        run_fmt = run_fmt.or(docx_char_fmt(&styles.by_id, val.unwrap_or("")));
+                        run_sz = run_sz.or_else(|| styles.char_sz(val.unwrap_or("")));
+                    }
+                    "sz" => run_sz = val.and_then(|v| v.parse().ok()).or(run_sz),
                     // Hidden text (`w:vanish`) is not shown in Word either.
                     "vanish" => hidden = on(val),
                     _ => {}
@@ -588,25 +931,39 @@ fn docx_walk(bytes: &[u8], styles: &HashMap<String, DocxStyle>, notes: &mut Hash
                     apply(&mut rb, run_fmt, true);
                     run_applied = run_fmt;
                 }
+                // Note markers (superscript) are smaller and do not count for the paragraph's look.
+                let n = if run_fmt.sup { 0 } else { t.chars().filter(|c| !c.is_whitespace()).count() };
+                if n > 0 {
+                    para_chars += n;
+                    if run_fmt.b || para_fmt.b {
+                        para_bold += n;
+                    }
+                    para_sz = para_sz.min(run_sz.or_else(|| styles.para_sz(para_style.as_deref())).unwrap_or(0));
+                }
                 rb.text(t);
             }
             Ev::Empty { name, .. } if (name == "tab" || name == "br" || name == "cr") && para_open => rb.text(" "),
+            // A non-breaking hyphen ("Röm 8,28‑30" typed with Ctrl+Shift+-) is a hyphen.
+            Ev::Empty { name, .. } if name == "noBreakHyphen" && !skip_para && !hidden => {
+                open_para(&mut rb, &mut para_open, para_kind, para_numbered, para_fmt);
+                rb.text("-");
+            }
             Ev::Empty { name, .. } if (name == "footnoteReference" || name == "endnoteReference") && !notes_pass && !skip_para => {
                 if let Some(id) = ev.attr("id") {
                     let kind = if name == "footnoteReference" { "footnote" } else { "endnote" };
                     let n = notes.len() + 1;
                     let n = *notes.entry(format!("{kind}:{id}")).or_insert(n);
                     open_para(&mut rb, &mut para_open, para_kind, para_numbered, para_fmt);
-                    rb.sup(true);
-                    rb.text(&n.to_string());
-                    rb.sup(false);
+                    // The marker links to its note; the note's number links back here.
+                    rb.anchor(&format!("{NOTE_REF_ANCHOR}{n}"));
+                    note_link(&mut rb, n, NOTE_ANCHOR);
                 }
             }
             _ => {}
         }
     }
     let truncated = rb.truncated;
-    Ok((rb.finish(), truncated))
+    Ok((rb.finish(), truncated, paras))
 }
 
 fn open_para(rb: &mut RichBuilder, open: &mut bool, kind: Option<&'static str>, numbered: bool, fmt: Fmt) {
@@ -622,23 +979,36 @@ fn open_para(rb: &mut RichBuilder, open: &mut bool, kind: Option<&'static str>, 
     *open = true;
 }
 
+/// Element id of note `n` (its block in the notes section) and of its marker's block in the text.
+const NOTE_ANCHOR: &str = "fn";
+const NOTE_REF_ANCHOR: &str = "fnref";
+
+/// Superscript number `n` linking to the element `{target}{n}` of the same book (`#…`: the
+/// section is filled in by [`emit_sections`]).
+fn note_link(rb: &mut RichBuilder, n: usize, target: &str) {
+    rb.sup(true);
+    rb.set_link(Some(Link::Anchor(format!("#{target}{n}"))));
+    rb.text(&n.to_string());
+    rb.set_link(None);
+    rb.sup(false);
+}
+
 fn note_marker(rb: &mut RichBuilder, n: Option<usize>) {
     if let Some(n) = n {
-        rb.sup(true);
-        rb.text(&n.to_string());
-        rb.sup(false);
+        rb.anchor(&format!("{NOTE_ANCHOR}{n}"));
+        note_link(rb, n, NOTE_REF_ANCHOR);
         rb.text(" ");
     }
 }
 
 pub fn read_docx(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
-    let [document, styles, footnotes, endnotes] = parts(path, ["word/document.xml", "word/styles.xml", "word/footnotes.xml", "word/endnotes.xml"])?;
-    let document = document.ok_or_else(|| missing("word/document.xml"))?;
+    let DocxParts { document, styles, footnotes, endnotes } = docx_parts(path)?;
     let (blocks, notes, truncated) = docx_blocks(&document, styles.as_deref(), footnotes.as_deref(), endnotes.as_deref())?;
     if truncated {
         sink.truncated();
     }
-    emit_sections(blocks, &meta.title, notes, notes_title(&meta.lang), sink)
+    let lang = book_lang(&meta.lang, &blocks);
+    emit_sections(blocks, &meta.title, notes, notes_title(&lang), sink)
 }
 
 // ---- ODT ------------------------------------------------------------------------------------
@@ -823,7 +1193,8 @@ pub fn read_odt(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     if truncated {
         sink.truncated();
     }
-    emit_sections(blocks, &meta.title, notes, notes_title(&meta.lang), sink)
+    let lang = book_lang(&meta.lang, &blocks);
+    emit_sections(blocks, &meta.title, notes, notes_title(&lang), sink)
 }
 
 #[cfg(test)]
@@ -868,6 +1239,32 @@ mod tests {
         assert!(p.iter().any(|s| s.t == "1" && s.sup), "{p:?}");
         assert!(blocks[3].s[0].b, "character style Strong is bold");
         assert_eq!(spans(&foot), vec![("p".into(), "1 Vgl. Gal 4,10.".into())]);
+    }
+
+    /// Word markup that used to lose or garble text: an empty `<w:rPr/>` of the paragraph mark
+    /// (the rest of the document was dropped), soft and no-break hyphens inside a reference, the
+    /// old style of a tracked formatting change, moved-away text.
+    #[test]
+    fn docx_empty_mark_properties_hyphens_and_tracked_changes() {
+        let doc = "<w:document xmlns:w=\"w\"><w:body>\
+<w:p><w:pPr><w:rPr/></w:pPr><w:r><w:t xml:space=\"preserve\">Rö\u{ad}mer 8,28</w:t></w:r><w:r><w:noBreakHyphen/></w:r><w:r><w:t>30</w:t></w:r></w:p>\
+<w:p><w:pPr><w:pStyle w:val=\"Standard\"/><w:pPrChange w:id=\"1\"><w:pPr><w:pStyle w:val=\"berschrift1\"/></w:pPr></w:pPrChange></w:pPr><w:r><w:rPr><w:b/><w:rPrChange w:id=\"2\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>Text</w:t></w:r></w:p>\
+<w:p><w:moveFrom w:id=\"3\"><w:r><w:t>weg</w:t></w:r></w:moveFrom><w:moveTo w:id=\"4\"><w:r><w:t>hier</w:t></w:r></w:moveTo></w:p>\
+</w:body></w:document>";
+        let (blocks, _, _) = docx_blocks(doc.as_bytes(), Some(DOCX_STYLES), None, None).unwrap();
+        assert_eq!(spans(&blocks), vec![("p".into(), "Römer 8,28-30".into()), ("p".into(), "Text".into()), ("p".into(), "hier".into())]);
+        assert!(blocks[1].s[0].b && !blocks[1].s[0].i, "{:?}", blocks[1].s);
+    }
+
+    #[test]
+    fn index_text_keeps_note_markers_apart() {
+        let b = Block {
+            k: "p".into(),
+            s: vec![Span { t: "Einleitung".into(), ..Span::default() }, Span { t: "1".into(), sup: true, ..Span::default() }, Span { t: " und Kol 2,16".into(), ..Span::default() }, Span { t: "2".into(), sup: true, ..Span::default() }, Span { t: ", dass".into(), ..Span::default() }],
+            ids: vec![],
+        };
+        assert_eq!(crate::modules::rich::plain_for_index(std::slice::from_ref(&b)), "Einleitung 1 und Kol 2,16 2, dass");
+        assert_eq!(heading_title(&b), "Einleitung und Kol 2,16, dass");
     }
 
     #[test]

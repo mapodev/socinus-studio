@@ -16,6 +16,22 @@ Planned for 0.3.1.
 - A panel that fails now shows a short notice with "Show Log" and "Try Again" instead of taking the window down.
 - New GitHub issue forms for bug reports and feature requests.
 
+### Fixed
+
+- **Word documents become real books** (My Books and the module manager alike):
+  - A footnote mark right after a Bible reference ("Kol 2,16¹") no longer hides the reference or merges into it. It is no longer glued to the word before it in search and in "Cited in your books".
+  - A footnote mark in a heading no longer ends up in the table of contents ("Einleitung1").
+  - Footnote marks now jump to their note, and the note number jumps back.
+  - References split by a soft hyphen ("Rö-mer") or a no-break hyphen ("8,28‑30") are now linked, and found by search.
+  - Documents with hand-formatted headings (larger or bold lines, as TextEdit, Pages and many Word files have them) now get a table of contents instead of one long chapter.
+  - German and Polish style names are recognised, and German documents get a German notes section.
+  - Documents whose main part is not `word/document.xml` now open.
+  - Moved-away text and the old state of tracked formatting changes no longer appear in the book.
+  - Empty templates are now refused instead of becoming an empty book.
+  - Macro documents and templates (.docm, .dotx, .dotm) are now accepted.
+  - Books already imported are linked once more in the background.
+- A book added on the shelf now appears at once in open book panels and in "Cited in your books", without reopening them.
+
 ## [0.3.0] – 2026-12-09
 
 Second public preview. The big themes are one undo for everything you change, your own books and a book builder, a complete backup you can carry to a new computer, and automatic updates. Installations of 0.2.0 and older have no updater: install 0.3.0 by hand once; from then on the app updates itself.

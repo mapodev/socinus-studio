@@ -37,8 +37,9 @@ use serde::Serialize;
 use super::canon::RefEdition;
 use super::{writer, ModuleError, ModuleInfo, ModuleKind, ModuleStore, Result};
 
-/// Version of the indexes a module file carries (`meta.index_version`).
-pub const INDEX_VERSION: i64 = 1;
+/// Version of the indexes a module file carries (`meta.index_version`). 2 (0.3.1): note markers
+/// glued to a reference ("Kol 2,16¹") no longer hide it, so books are linked once more.
+pub const INDEX_VERSION: i64 = 2;
 
 /// Module files whose indexing failed, with the index version it failed for (in `index.db`).
 /// Keyed by id and file, so a new module that reuses a deleted module's id is not affected.

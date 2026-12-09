@@ -13,7 +13,7 @@ use crate::audit::extract::{Document, Format, Line, PageNumbering, Part};
 use crate::audit::{detect_lang, scan, DocLang, PsalmNumbering};
 use crate::mcp::refs::Lang;
 use crate::modules::canon::RefEdition;
-use crate::modules::rich::{plain, Block, Span};
+use crate::modules::rich::{is_note_marker, plain, Block, Span};
 use crate::modules::Result;
 
 /// Document language for the alias tables: the book's language if it is one we know, else
@@ -77,12 +77,15 @@ pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::re
     if block.s.is_empty() || !block.s.iter().any(|s| s.t.bytes().any(|b| b.is_ascii_digit())) {
         return 0;
     }
-    let text: String = block.s.iter().map(|s| s.t.as_str()).collect();
-    // Byte ranges of already linked spans.
+    // Note markers read as spaces (same byte length, so positions stay): "Kol 2,16¹ dass" is
+    // "Kol 2,16", not chapter 2 verse 161.
+    let text: String = block.s.iter().map(|s| if is_note_marker(s) { " ".repeat(s.t.len()) } else { s.t.clone() }).collect();
+    // Byte ranges of already linked spans (note markers are masked above, so a reference right
+    // before a linked marker is still found).
     let mut linked = Vec::new();
     let mut at = 0;
     for s in &block.s {
-        if s.r.is_some() || s.g.is_some() || s.a.is_some() {
+        if (s.r.is_some() || s.g.is_some() || s.a.is_some()) && !is_note_marker(s) {
             linked.push((at, at + s.t.len()));
         }
         at += s.t.len();
@@ -261,6 +264,18 @@ mod tests {
         assert!(ranges.contains(&[45_006_023, 45_006_023]), "continuation without book: {list:?}");
         assert!(ranges.contains(&[43_001_001, 43_001_003]), "{list:?}");
         assert_eq!(refs("cf. Ioan. 3, 16", DocLang::La).len(), 1);
+    }
+
+    /// A footnote marker right after a reference ("Kol 2,16¹", "20,8-11.³") is no verse number.
+    #[test]
+    fn note_markers_do_not_hide_or_join_references() {
+        let marker = |n: &str| Span { t: n.into(), sup: true, a: Some(format!("s3#fn{n}")), ..Span::default() };
+        let (b, n) = link(vec![span("Paulus schreibt in Kol 2,16"), marker("1"), span(", dass. Manche: 2. Mose 20,8-11."), marker("3")], DocLang::De);
+        assert_eq!(n, 2, "{:?}", b.s);
+        let refs: Vec<(&str, [i64; 2])> = b.s.iter().filter_map(|s| s.r.map(|r| (s.t.as_str(), r))).collect();
+        assert_eq!(refs, vec![("Kol 2,16", [51_002_016, 51_002_016]), ("2. Mose 20,8-11", [2_020_008, 2_020_011])]);
+        assert!(b.s.iter().any(|s| s.t == "3" && s.sup && s.r.is_none() && s.a.is_some()), "the marker keeps its own link: {:?}", b.s);
+        assert_eq!(plain(std::slice::from_ref(&b)), "Paulus schreibt in Kol 2,161, dass. Manche: 2. Mose 20,8-11.3");
     }
 
     #[test]

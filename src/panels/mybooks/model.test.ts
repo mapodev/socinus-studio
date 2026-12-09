@@ -56,7 +56,7 @@ describe('personal books shelf model', () => {
   });
 
   it('sends documents to the shelf and everything else to the module manager', () => {
-    for (const f of ['a.docx', 'B.ODT', 'c.md', 'd.txt', 'e.html', 'f.htm', 'g.pdf', 'h.epub', '/x/y z.markdown']) expect(isBookFile(f), f).toBe(true);
+    for (const f of ['a.docx', 'A.DOCX', 'm.docm', 'v.dotx', 'B.ODT', 'c.md', 'd.txt', 'e.html', 'f.htm', 'g.pdf', 'h.epub', '/x/y z.markdown']) expect(isBookFile(f), f).toBe(true);
     for (const f of ['bible.SQLite3', 'zefania.xml', 'mod.zip', 'study.sstudy', 'noext']) expect(isBookFile(f), f).toBe(false);
   });
 

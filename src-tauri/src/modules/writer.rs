@@ -528,7 +528,8 @@ impl Sink for Writer {
         self.expect(ModuleKind::Book)?;
         self.entry_limit()?;
         self.section_ordinal += 1;
-        let plain = rich::plain(&e.body);
+        // Note markers apart from their word, so the word is found ("Einleitung¹").
+        let plain = rich::plain_for_index(&e.body);
         let title = super::clean_label(&e.title, 300);
         self.conn.execute(
             "INSERT INTO section (parent, ordinal, level, title, anchor, page, body, plain) VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",

@@ -38,7 +38,7 @@ export const BOOKS_CHANGED_EVENT = 'books-changed';
 export const BOOK_FORMATS_LABEL = 'DOCX · ODT · Markdown · TXT · HTML · PDF · EPUB';
 
 /** File types the "new book" dialog offers (the content decides, not the extension). */
-export const BOOK_EXTENSIONS = ['docx', 'odt', 'md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'epub'];
+export const BOOK_EXTENSIONS = ['docx', 'docm', 'dotx', 'dotm', 'odt', 'md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'epub'];
 
 export const booksApi = {
   list: () => invoke<PersonalBook[]>('books_list'),
