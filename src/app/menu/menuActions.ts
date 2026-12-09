@@ -20,6 +20,7 @@ import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
 import { slideLabels, startPresentation } from '../../panels/slides/presentation';
 import { useSlides } from '../../panels/slides/store';
+import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
@@ -218,6 +219,8 @@ export function installMenuActions(): void {
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });
   menuAction('reader-mode-interlinear-toggle', () => undefined, { item: 'view-interlinear', hidden: true });
   menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
+  // Read aloud (V030 F3): runs in the active reader (`panels/reader/ReadAloud.tsx`).
+  menuAction('read-aloud', runReadAloud, { item: 'view-read-aloud', keywords: 'read aloud tts speech vorlesen sprechen czytaj na głos mowa' });
 
   // Go
   menuAction('goto-passage', () => {

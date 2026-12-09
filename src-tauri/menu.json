@@ -862,6 +862,16 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "view-read-aloud",
+     "label": [
+      "Vorlesen",
+      "Read Aloud",
+      "Czytaj na głos"
+     ],
+     "accel": "CmdOrCtrl+Alt+R"
+    },
+    {
      "kind": "sep"
     },
     {

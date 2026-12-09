@@ -15,7 +15,7 @@ This document turns two Logos training videos into a concrete feature list for S
 
 | # | Decision | Effect in this document |
 |---|---|---|
-| D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4) |
+| D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4). **Amended 2026-12-08:** read aloud (offline OS voices) ships in 0.3.0 |
 | D2 | No generative AI in 1.0 — extractive cited answers only; an optional local model is a post-1.0 idea | L15, L16, B21, principle 6 |
 | D3 | Excerpt budget per answer: **max 3 excerpts × 300 characters**, more only on click | B21, L14, 0.3 exit criteria; each further excerpt passes `guard` and counts against the read brake. Applies to on-screen answers only; exported documents follow export rule v2 (`docs/adr/0001-export-rule-v2.md`, 2026-12-07: many verbatim quotes per document, up to 40 chapters/sections, 30,000 characters and 25 % of a work per export, one citation per quote) |
 | D4 | PLAN §5.7 "Sammlungen" are renamed **"Verse lists"** (DE "Verslisten", PL "Listy wersetów") | L27, 0.5; PLAN.md updated (§5.7, §6). The menus say "New Verse List"; the panel title (`panel.collections`) still reads "Sammlungen" / "Collections" / "Zbiory" |
@@ -179,7 +179,7 @@ Observations from the video A tail: Logos frames success as engagement ("you're 
 | Sentence diagramming / Canvas | in plan as idea (§5.13 text-structure editor), post-1.0 |
 | Clause / syntax search | n/a — no syntax database |
 | Proclaim (church presentation) | in plan: live mode (§5.9) |
-| Read aloud | in plan (§5.2, 1.1) |
+| Read aloud | **shipped 0.3.0**: reader button, View menu (⌥⌘R), player bar (verse marking, speed, voice, next chapter); offline OS voices only (`localService`), no audio output; Bible editions only, works not read |
 | Community notes, personal books | out of scope |
 
 ---
@@ -486,7 +486,7 @@ Data facts checked for this round (2026-12-07):
 
 | ID | Feature | User value | Beats competitors because | Data | Size | Risk / licence | Milestone |
 |---|---|---|---|---|---|---|---|
-| N50 | **Neural offline voices (optional download)** | Small offline voices for DE/EN/PL (Piper class, ~60 MB per voice) instead of robotic OS voices, especially on Windows/Linux | Natural read-aloud without the cloud | missing: voice selection | M | Only commercially usable voice licences (e.g. Thorsten DE, CC0). **Not** Fish or OmniVoice (non-commercial weights). Reading works aloud counts against the read brake; no audio export of protected works. Read aloud itself is post-1.0 (D1) | post-1.0 |
+| N50 | **Neural offline voices (optional download)** | Small offline voices for DE/EN/PL (Piper class, ~60 MB per voice) instead of robotic OS voices, especially on Windows/Linux | Natural read-aloud without the cloud | missing: voice selection | M | Only commercially usable voice licences (e.g. Thorsten DE, CC0). **Not** Fish or OmniVoice (non-commercial weights). Reading works aloud counts against the read brake; no audio export of protected works. Read aloud itself shipped in 0.3.0 with offline OS voices (D1 amended) | post-1.0 |
 | N51 | **Audiobook bridge** | From a work section → "listen" opens the user's purchased M4B at the matching chapter | Uses the audiobooks Marcin already sells; chapter-level, so far simpler than sentence sync (B38) | partial: M4B chapters exist; chapter↔section table missing (small per book) | M | Files stay the user's; no bundling of paid audio | post-1.0 |
 | N52 | **Public-domain audio Bibles** | LibriVox-type recordings (KJV, others where available) with chapter playback and verse follow | Free audio Bible offline | missing: recordings + offline forced alignment in the pipeline | L | Check public-domain status per recording (LibriVox: public domain in the US) | post-1.0 |
 

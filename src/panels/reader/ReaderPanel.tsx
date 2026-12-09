@@ -60,6 +60,7 @@ import '../textcrit/marks.css';
 import { textcritApi, type WordMark } from '../../ipc/textcrit';
 import { markedClasses, witnessClassName, type WitnessKind } from '../textcrit/model';
 import { WitnessLegend } from '../textcrit/shared';
+import { useReadAloud } from './ReadAloud';
 
 type Mode = 'read' | 'parallel' | 'interlinear';
 
@@ -534,6 +535,12 @@ export function ReaderPanel(props: PanelProps) {
 
   /** Arrow up/down: move a single selected verse through the chapter. */
   const [announce, setAnnounce] = useState('');
+  // Read aloud (V030 F3): header button and player bar.
+  const aloud = useReadAloud({
+    panelId: props.api.id, isActive: () => props.api.isActive, data: mode === 'parallel' ? null : shownData, lang: versionLang, version, book: passage.book, chapter: passage.chapter,
+    scrollRef, selected: selectedVerses, announce: setAnnounce, goTo: (p) => go(p, false),
+    next: !book ? null : passage.chapter < book.chapterCount ? { book: book.book, chapter: passage.chapter + 1 } : books[books.indexOf(book) + 1] ? { book: books[books.indexOf(book) + 1]!.book, chapter: 1 } : null,
+  });
   const moveSelection = (delta: number) => {
     const units: number[][] =
       mode === 'parallel'
@@ -963,6 +970,7 @@ export function ReaderPanel(props: PanelProps) {
             <ScrollText size={16} />
           </button>
         )}
+        {aloud.button}
         <span className="rd-sep" />
         <button
           type="button"
@@ -1128,6 +1136,7 @@ export function ReaderPanel(props: PanelProps) {
         </aside>
       )}
       </div>
+      {aloud.bar}
       {copyHint && <div className="rd-protected-hint" role="status">{t('reader.protected')}</div>}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announce}

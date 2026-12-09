@@ -233,6 +233,7 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-hebrewAccents', ['Hebräisch: Akzente', 'Hebrew: Cantillation', 'Hebrajski: akcenty'], { check: 'set:hebrewAccents' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
+      item('view-read-aloud', ['Vorlesen', 'Read Aloud', 'Czytaj na głos'], { action: 'read-aloud', enabled: 'reader', keys: 'mod+alt+r' }),
       SEP,
       item('context-rail', ['Kontextleiste', 'Context Rail', 'Panel kontekstu'], { keys: 'mod+\\', check: 'rail' }),
       item('hint-strip', ['Hinweisleiste', 'Hint Strip', 'Pasek wskazówek'], { action: 'toggle-hints', check: 'hints' }),

@@ -16,6 +16,7 @@ import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
 import { QuickSettingsSection } from '../quick/QuickSettings';
 import { CiteSettings } from './cite/CiteSettings';
+import { SpeechSettings } from './speech/SpeechSettings';
 import { UpdateSettings } from './updates/UpdateSettings';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
@@ -323,6 +324,7 @@ function Reader() {
         {t('settings.preview')}
       </div>
       <CiteSettings />
+      <SpeechSettings />
     </>
   );
 }
