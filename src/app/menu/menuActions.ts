@@ -17,6 +17,7 @@ import { duplicateSession, promptRename } from '../sessions/sessions';
 import { passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
+import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
 import { slideLabels, startPresentation } from '../../panels/slides/presentation';
@@ -140,8 +141,9 @@ async function addBookmark(): Promise<void> {
   if (!inTauri()) return;
   const p = useLinks.getState().passage.A;
   const anchor = passageAnchor({ book: p.book, chapter: p.chapter, verse: p.verse ?? 1, verseTo: p.verseTo }, null);
-  await userApi.addBookmark(anchor, '');
-  notice(tr('menu.bookmarked', { ref: anchorLabel(anchor, lang()) }));
+  const b = await userApi.addBookmark(anchor, '');
+  // F1: ⌘D files without category; the toast offers to choose one.
+  useUi.getState().showNotice({ text: tr('menu.bookmarked', { ref: anchorLabel(anchor, lang()) }), action: { label: tr('bookmarks.chooseCategory'), run: () => editBookmark(b.id) } });
 }
 
 function presentCurrent(kind: 'range' | 'compare' | 'guide'): void {
@@ -230,6 +232,7 @@ export function installMenuActions(): void {
   });
   for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book', 'prev-verse', 'next-verse'] as const) menuAction(id, () => undefined, { hidden: true });
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
+  installBookmarkActions(); // all-bookmarks, all-visited
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });

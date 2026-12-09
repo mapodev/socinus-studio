@@ -77,7 +77,9 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
     run(async () => {
       const c: BackupCounts = await userApi.importBackup(importMode, picked?.encrypted ? password : null);
       const skipped = c.customPlansSkipped ?? 0;
-      setMessage(t('backup.done', { ...c }) + (skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : '') + memoryNote(c, t));
+      const plans = skipped > 0 ? ` ${t('backup.plansSkipped', { n: skipped })}` : '';
+      const categories = c.categoriesSkipped ? ` ${t('bookmarks.categoriesSkipped', { n: c.categoriesSkipped })}` : '';
+      setMessage(t('backup.done', { ...c }) + plans + categories + memoryNote(c, t));
       setPicked(null);
       setPassword('');
     });

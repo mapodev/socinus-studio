@@ -180,6 +180,11 @@ const V5: &[&str] = &["CREATE TABLE drill_card (
        last_grade    INTEGER NOT NULL CHECK (last_grade BETWEEN 0 AND 3),
        updated_at    INTEGER NOT NULL)"];
 
+/// The `history` table with ids that are never reused (`AUTOINCREMENT`), so an undo journal entry
+/// cannot meet a newer visit under the same id. Used by the F1 rebuild (`bookmarks::MIGRATION`).
+pub(super) const HISTORY_AUTOINCREMENT: &str =
+    concat!("CREATE TABLE history_new (id INTEGER PRIMARY KEY AUTOINCREMENT, ", anchor_cols!(), ", visited_at INTEGER NOT NULL, ", anchor_check!(), ")");
+
 /// All steps in order; step n (1-based) = `MIGRATIONS[n - 1]`. V6: undo journal (`user::undo`).
 pub const MIGRATIONS: &[&[&str]] = &[
     V1, V2, V3, V4, V5,
@@ -187,6 +192,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::custom_plans::MIGRATION, // V7 custom reading plans (F7)
     super::prayer::MIGRATION,       // V8 prayer list (F6)
     super::memory::MIGRATION,       // V9 memory verses (F5)
+    super::bookmarks::MIGRATION,    // V10 bookmark categories + history AUTOINCREMENT (F1)
 ];
 
 /// Current schema version.

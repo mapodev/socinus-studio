@@ -2,7 +2,7 @@
  * What "Continue" on the start page shows: passages read (user history in `user.db`, recorded
  * here from link group A), works opened (local list) and recently edited notes.
  */
-import { inTauri, userApi } from '../ipc/api';
+import { api, inTauri, userApi } from '../ipc/api';
 import { passageAnchor } from './userData';
 import { useLinks, useSettings } from './store';
 
@@ -31,6 +31,16 @@ export function recordWork(workId: number, blockId: number | null): void {
   } catch {
     // A convenience list only.
   }
+  // A work opened at a block is also a visited place (Bookmarks ▸ Recently visited); the anchor
+  // names the block only (first character), never text.
+  if (blockId == null || !inTauri()) return;
+  void api
+    .listWorks()
+    .then((works) => {
+      const w = works.find((x) => x.id === workId);
+      if (w) return userApi.addHistory({ type: 'work', workSlug: w.slug, lang: w.lang, blockId, charStart: 0, charEnd: 1 });
+    })
+    .catch(() => undefined);
 }
 
 /**

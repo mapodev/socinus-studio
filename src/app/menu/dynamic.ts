@@ -7,7 +7,8 @@
 import { create } from 'zustand';
 import { canonId } from '../../core/bibleref';
 import { groupByLanguage, languageName } from '../../core/editions';
-import { api, inTauri, listenUserDataChanged, userApi, type Bookmark, type HistoryEntry, type NoteDocumentSummary, type VersionInfo, type WorkInfo } from '../../ipc/api';
+import { api, inTauri, listenUserDataChanged, userApi, type HistoryEntry, type NoteDocumentSummary, type VersionInfo, type WorkInfo } from '../../ipc/api';
+import { bookmarksApi, type BookmarkCategory, type BookmarkEntry } from '../../ipc/bookmarks';
 import { PANELS, panelDef } from '../../panels/registry';
 import { dossierById, dossierGroups } from '../../panels/slides/dossiers';
 import { translate, type UiLang } from '../i18n';
@@ -26,19 +27,22 @@ import { changeSaved, recordLayoutChange } from '../undo/handlers/layout';
 
 const RECENT_DOCS = 12;
 const BOOKMARKS = 25;
+/** Category submenus in Go ▸ Bookmarks; beyond that "All Bookmarks…" opens the panel. */
+const BOOKMARK_GROUPS = 30;
 const HISTORY = 15;
 
 export interface MenuData {
   versions: VersionInfo[];
   works: WorkInfo[];
   docs: NoteDocumentSummary[];
-  bookmarks: Bookmark[];
+  bookmarks: BookmarkEntry[];
+  bookmarkCategories: BookmarkCategory[];
   history: HistoryEntry[];
   /** Bumped when saved layouts or the dock change (both live outside zustand). */
   tick: number;
 }
 
-export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], history: [], tick: 0 }));
+export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], bookmarkCategories: [], history: [], tick: 0 }));
 
 export function bumpMenuData(): void {
   useMenuData.setState((s) => ({ tick: s.tick + 1 }));
@@ -56,12 +60,13 @@ export async function refreshMenuData(): Promise<void> {
     useMenuData.setState({ versions, works });
     loadingStatic = false;
   }
-  const [docs, bookmarks, history] = await Promise.all([
+  const [docs, bookmarks, bookmarkCategories, history] = await Promise.all([
     userApi.listDocuments().catch(() => [] as NoteDocumentSummary[]),
-    userApi.listBookmarks().catch(() => [] as Bookmark[]),
+    bookmarksApi.list({}, 'date').catch(() => [] as BookmarkEntry[]),
+    bookmarksApi.categories().catch(() => [] as BookmarkCategory[]),
     userApi.listHistory(HISTORY * 3).catch(() => [] as HistoryEntry[]),
   ]);
-  useMenuData.setState({ docs, bookmarks, history });
+  useMenuData.setState({ docs, bookmarks, bookmarkCategories, history });
 }
 
 /** Keeps the lists current while the app runs; returns the cleanup. */
@@ -103,13 +108,33 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
       return listSaved().map((l) => ({ id: `layout:${l.name}`, label: l.name }));
     case 'deleteLayouts':
       return listSaved().map((l) => ({ id: `layout-delete:${l.name}`, label: l.name }));
-    case 'bookmarks':
-      return data.bookmarks.slice(0, BOOKMARKS).map((b) => ({ id: `bookmark:${b.id}`, label: b.label.trim() || anchorLabel(b.anchor, lang) }));
+    case 'bookmarks': {
+      // One submenu per category (newest first in each), then the bookmarks without category.
+      const entry = (b: BookmarkEntry): DynEntry => ({ id: `bookmark:${b.id}`, label: b.label.trim() || anchorLabel(b.anchor, lang) });
+      const byCategory = new Map<number | null, BookmarkEntry[]>();
+      const known = new Set(data.bookmarkCategories.map((c) => c.id));
+      for (const b of data.bookmarks) {
+        const k = b.categoryId != null && known.has(b.categoryId) ? b.categoryId : null;
+        byCategory.set(k, [...(byCategory.get(k) ?? []), b]);
+      }
+      const filled = data.bookmarkCategories.filter((c) => byCategory.has(c.id));
+      const groups: DynEntry[] = filled.slice(0, BOOKMARK_GROUPS).map((c) => ({
+        id: `bookmark-category:${c.id}`,
+        label: c.name,
+        items: byCategory.get(c.id)!.slice(0, BOOKMARKS).map(entry),
+      }));
+      const loose = byCategory.get(null) ?? [];
+      const more = filled.length > BOOKMARK_GROUPS || loose.length > BOOKMARKS;
+      const all: DynEntry[] = more ? [{ id: 'bookmarks-all:', label: `${tr(lang, 'menu.all-bookmarks')}${lang === 'de' ? ' …' : '…'}` }] : [];
+      return [...groups, ...loose.slice(0, BOOKMARKS).map(entry), ...all];
+    }
     case 'history': {
       const seen = new Set<string>();
       const out: DynEntry[] = [];
       for (const h of data.history) {
-        const label = anchorLabel(h.anchor, lang);
+        const a = h.anchor;
+        const work = a.type === 'work' ? data.works.find((w) => w.slug === a.workSlug && w.lang === a.lang) : undefined;
+        const label = work?.title ?? anchorLabel(a, lang);
         if (seen.has(label)) continue;
         seen.add(label);
         out.push({ id: `history:${h.id}`, label });
@@ -203,6 +228,9 @@ export function runDynamic(id: string): void {
     }
     case 'layout-delete':
       changeSaved(key, null);
+      return;
+    case 'bookmarks-all':
+      openPanel('bookmarks', { tab: 'bookmarks', nav: Date.now() }, { reuse: true });
       return;
     case 'bookmark':
     case 'history': {

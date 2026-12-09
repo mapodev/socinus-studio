@@ -182,7 +182,16 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
                 if let Some(id) = int(b, "id") {
                     by_id.insert(("bookmark", id), anchor.clone());
                 }
-                data.bookmarks.push(Bookmark { id: i as i64 + 1, anchor, label: String::new(), created_at: ms(int(b, "createdAt")) });
+                // Socinus Bible bookmarks have no categories (checked against the fixture).
+                data.bookmarks.push(Bookmark {
+                    id: i as i64 + 1,
+                    anchor,
+                    label: String::new(),
+                    created_at: ms(int(b, "createdAt")),
+                    category_id: None,
+                    position: i as i64 + 1,
+                    note: String::new(),
+                });
             }
             Err(reason) => cv.report.skip(reason),
         }

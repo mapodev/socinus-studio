@@ -36,6 +36,7 @@ pub mod lookup;
 pub mod prayer;
 pub mod updates;
 pub mod memory;
+pub mod bookmarks;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -229,6 +230,12 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
+        // Bookmarks with categories and visited places (V030-PLAN F1)
+        bookmarks::bookmarks_list, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
+        bookmarks::bookmarks_reorder, bookmarks::bookmarks_delete, bookmarks::bookmark_categories,
+        bookmarks::bookmark_category_create, bookmarks::bookmark_category_rename, bookmarks::bookmark_category_recolor,
+        bookmarks::bookmark_category_delete, bookmarks::bookmark_category_reorder,
+        bookmarks::history_list, bookmarks::history_delete,
         // Prayer list (V030 F6; private, not exposed through MCP)
         prayer::prayer_lists, prayer::prayer_list_create, prayer::prayer_list_rename, prayer::prayer_list_delete,
         prayer::prayer_lists_reorder, prayer::prayer_items, prayer::prayer_item_create, prayer::prayer_item_update,

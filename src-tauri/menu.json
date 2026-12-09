@@ -1165,12 +1165,21 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "all-bookmarks",
+     "label": [
+      "Alle Lesezeichen …",
+      "All Bookmarks…",
+      "Wszystkie zakładki…"
+     ]
+    },
+    {
      "kind": "submenu",
      "id": "history",
      "label": [
-      "Verlauf",
-      "History",
-      "Historia"
+      "Zuletzt besucht",
+      "Recently Visited",
+      "Ostatnio odwiedzone"
      ],
      "items": [
       {
@@ -1182,6 +1191,15 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "all-visited",
+     "label": [
+      "Alle besuchten Stellen …",
+      "All Visited Places…",
+      "Wszystkie odwiedzone miejsca…"
      ]
     },
     {

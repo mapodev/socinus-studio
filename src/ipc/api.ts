@@ -993,6 +993,9 @@ export interface BackupCounts {
   history: number;
   plans: number;
   drill?: number;
+  bookmarkCategories?: number;
+  /** Bookmark categories of the backup not taken over (empty name, limit reached). */
+  categoriesSkipped?: number;
   customPlans?: number;
   /** Custom plans of the backup that could not be imported (unreadable or invalid). */
   customPlansSkipped?: number;

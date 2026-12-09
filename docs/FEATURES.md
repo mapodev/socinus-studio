@@ -279,6 +279,8 @@ Already on `develop` (0.2.0 line): workspace with panels, link groups, command p
 
 Lexicon DE/PL completion (2026-12-07): `studio-pack --lexicon-overlay <C5-studio run folder>` packs the completed German and Polish lexicon (gloss and definition ≥ 99.6 % in the interface language, interlinear context glosses DE/PL); English stays only where the run left a passage untranslated (`<i>…</i>`), and the `EN` badge marks only fields without any German/Polish text. The Polish article G3588 shows no gloss (decision P-E1).
 
+Bookmarks with categories (0.3.0, V030-PLAN F1, MyBible): panel “Lesezeichen” with a category column (palette colour dots, counts, rename/recolour/delete/reorder), list with label, note, free-text preview (protected anchors show the reference only), date; sort by Bible order, date or own order (drag); drag onto a category, multi-select move/delete, search. Tab “Zuletzt besucht” groups visits by local day, removes one entry or clears all. Verse/chapter context menu “Add Bookmark to ▸”; ⌘D still files without category and its toast offers “Choose category…”; Go menu renamed “Verlauf” → “Zuletzt besucht”, with “All Bookmarks…”/“All Visited Places…” and the Bookmarks submenu grouped by category. All changes undoable; categories travel in `.szbackup` (user.db step V7).
+
 ### 0.2 — Core study: "reads better than Logos"
 - Reader complete: all editions incl. RNT 1630 and LXX, parallel view, verse-by-verse compare, interlinear/reverse interlinear, TSK cross refs (§5.2) · L28, L29, L34, L57
 - RNT 1630 comparison highlighting (B13)

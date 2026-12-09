@@ -7,6 +7,7 @@
 //! `commands::user::user_resolve_quotes`, which uses the read throttle.
 
 pub mod backup;
+pub mod bookmarks;
 pub mod custom_plans;
 pub mod doc;
 pub mod drill;
@@ -70,7 +71,7 @@ pub fn now_ms() -> i64 {
 }
 
 /// Reference to a Bible passage or a work passage. Never text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Anchor {
     /// Bible passage as canon IDs; no `version` = applies to every edition; optional word range.

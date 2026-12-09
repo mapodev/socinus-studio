@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
 use super::plans::PlanProgress;
-use super::{Result, UserError};
+use super::{Anchor, Result, UserError};
 
 pub const FORMAT: &str = "socinus-studio-backup";
 pub const VERSION: u32 = 1;
@@ -61,6 +61,9 @@ pub struct BackupData {
     /// Objection trainer cards; absent in older backups (then `Replace` leaves them untouched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drill: Option<Vec<super::drill::DrillCard>>,
+    /// Bookmark categories; absent in older backups (then `Replace` leaves them untouched).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bookmark_categories: Option<Vec<super::bookmarks::BookmarkCategory>>,
     /// Custom reading plans (specs; their progress is in `plans`); absent in older backups. Kept as
     /// JSON values so one plan this version cannot read is skipped instead of failing the import.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,6 +89,9 @@ pub struct Counts {
     pub history: usize,
     pub plans: usize,
     pub drill: usize,
+    pub bookmark_categories: usize,
+    /// Categories of the backup not taken over (empty name, limit reached); their bookmarks come without.
+    pub categories_skipped: usize,
     pub custom_plans: usize,
     /// Custom plans of the backup that were not imported (unreadable or invalid spec).
     pub custom_plans_skipped: usize,
@@ -106,6 +112,8 @@ impl BackupData {
             history: self.history.len(),
             plans: self.plans.as_ref().map_or(0, Vec::len),
             drill: self.drill.as_ref().map_or(0, Vec::len),
+            bookmark_categories: self.bookmark_categories.as_ref().map_or(0, Vec::len),
+            categories_skipped: 0,
             custom_plans: self.custom_plans.as_ref().map_or(0, Vec::len),
             custom_plans_skipped: 0,
             prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
@@ -151,6 +159,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         history: model::list_history(c, model::HISTORY_KEEP)?,
         plans: Some(super::plans::list(c)?),
         drill: Some(super::drill::list(c)?),
+        bookmark_categories: Some(super::bookmarks::categories(c)?),
         custom_plans: Some(
             super::custom_plans::list(c)?
                 .iter()
@@ -268,6 +277,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.drill.is_some() {
             tx.execute_batch("DELETE FROM drill_card;")?;
         }
+        if data.bookmark_categories.is_some() {
+            tx.execute_batch("DELETE FROM bookmark_category;")?;
+        }
         if data.custom_plans.is_some() {
             // Before the plans are merged: the trigger also deletes the progress of each plan.
             tx.execute_batch("DELETE FROM custom_plan;")?;
@@ -335,14 +347,26 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             n.collection_items += 1;
         }
     }
-    for b in &data.bookmarks {
-        let before = model::list_bookmarks(&tx)?.len();
-        let added = model::add_bookmark(&tx, &b.anchor, &b.label)?;
-        if model::list_bookmarks(&tx)?.len() > before {
-            // Keep the original time of the bookmark.
-            tx.execute("UPDATE bookmark SET created_at = ?2 WHERE id = ?1", rusqlite::params![added.id, b.created_at])?;
-            n.bookmarks += 1;
+    // Bookmark categories merge by name; bookmarks keep category, note and manual order.
+    // Categories that cannot be placed (empty name, limit reached) are skipped; their bookmarks come without.
+    let merged = super::bookmarks::merge_categories(&tx, data.bookmark_categories.as_deref().unwrap_or_default())?;
+    n.bookmark_categories = merged.created;
+    n.categories_skipped = merged.skipped;
+    let mut bookmarks: Vec<&Bookmark> = data.bookmarks.iter().collect();
+    bookmarks.sort_by_key(|b| (b.position, b.created_at, b.id));
+    let mut present: std::collections::HashSet<Anchor> = model::list_bookmarks(&tx)?.into_iter().map(|b| b.anchor).collect();
+    for b in bookmarks {
+        if !present.insert(b.anchor.clone()) {
+            continue;
         }
+        let added = model::insert_bookmark(&tx, &b.anchor, &b.label)?;
+        // Keep the original time of the bookmark.
+        let category = b.category_id.and_then(|old| merged.map.get(&old).copied());
+        tx.execute(
+            "UPDATE bookmark SET created_at = ?2, category_id = ?3, note = ?4 WHERE id = ?1",
+            rusqlite::params![added.id, b.created_at, category, b.note],
+        )?;
+        n.bookmarks += 1;
     }
     for p in data.plans.iter().flatten() {
         if super::plans::merge(&tx, p)? {
@@ -557,6 +581,59 @@ mod tests {
         restore(&mut c, &data, ImportMode::Merge).unwrap();
         let raw: String = c.query_row("SELECT doc_json FROM note_document", [], |r| r.get(0)).unwrap();
         assert!(!raw.contains("GEHEIM"));
+    }
+
+    #[test]
+    fn bookmark_categories_travel_with_the_backup() {
+        use crate::user::bookmarks;
+        let c = open_memory().unwrap();
+        let v = |id| Anchor::Bible { version: None, canon_from: id, canon_to: id, word_from: None, word_to: None };
+        let k = bookmarks::create_category(&c, "Predigt", "violet").unwrap();
+        let a = bookmarks::add_to(&c, &v(43_003_016), "Joh", Some(Some(k.id))).unwrap().bookmark;
+        let b = bookmarks::add_to(&c, &v(1_001_001), "", None).unwrap().bookmark;
+        bookmarks::update(&c, a.id, "Joh", "Sonntag", Some(k.id)).unwrap();
+        bookmarks::reorder(&c, &[b.id, a.id]).unwrap();
+        let data = open(&seal(&collect(&c).unwrap(), None, FAST).unwrap(), None).unwrap();
+        assert_eq!(data.counts().bookmark_categories, 1);
+
+        let mut fresh = open_memory().unwrap();
+        bookmarks::create_category(&fresh, "predigt", "green").unwrap();
+        let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.bookmarks, n.bookmark_categories), (2, 0), "merged by name");
+        let cats = bookmarks::categories(&fresh).unwrap();
+        let list = bookmarks::list(&fresh, &Default::default(), bookmarks::BookmarkSort::Manual).unwrap();
+        assert_eq!(list.iter().map(|b| b.anchor.clone()).collect::<Vec<_>>(), vec![v(1_001_001), v(43_003_016)]);
+        assert_eq!((list[1].category_id, list[1].note.as_str()), (Some(cats[0].id), "Sonntag"));
+
+        // Older backups without categories: bookmarks come without category.
+        let mut old = data.clone();
+        old.bookmark_categories = None;
+        let mut other = open_memory().unwrap();
+        restore(&mut other, &old, ImportMode::Replace).unwrap();
+        assert!(bookmarks::list(&other, &Default::default(), bookmarks::BookmarkSort::Date).unwrap().iter().all(|b| b.category_id.is_none()));
+
+        // Bad category data never stops the restore: long names are cut, empty ones and those
+        // beyond the limit are skipped (their bookmarks come without category).
+        let mut bad = data.clone();
+        let cat = |id: i64, name: String| bookmarks::BookmarkCategory {
+            id,
+            name,
+            color: "red".into(),
+            position: id,
+            created_at: 0,
+            updated_at: 0,
+            count: 0,
+        };
+        let mut cats = vec![cat(k.id, "x".repeat(80)), cat(1000, "   ".into())];
+        cats.extend((0..bookmarks::MAX_CATEGORIES).map(|i| cat(2000 + i, format!("k{i}"))));
+        bad.bookmark_categories = Some(cats);
+        let mut third = open_memory().unwrap();
+        let n = restore(&mut third, &bad, ImportMode::Merge).unwrap();
+        assert_eq!((n.bookmarks, n.bookmark_categories, n.categories_skipped), (2, 200, 2));
+        let cats = bookmarks::categories(&third).unwrap();
+        assert_eq!((cats[0].name.chars().count(), cats[0].color.as_str()), (bookmarks::MAX_CATEGORY_NAME, "yellow"));
+        let list = bookmarks::list(&third, &Default::default(), bookmarks::BookmarkSort::Manual).unwrap();
+        assert_eq!(list[1].category_id, Some(cats[0].id));
     }
 
     #[test]
