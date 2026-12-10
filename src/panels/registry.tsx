@@ -39,6 +39,7 @@ import './bookmarks/ctxItems'; // texts + "Add Bookmark to" context-menu items
 import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
 import './highlights/texts';
 import './wordlist/texts';
+import './instant/texts'; // Instant Details panel + corresponding-word highlighting (V040)
 import './history/texts';
 import './memory/ctxItems'; // memory verses: texts + verse context menu item
 import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
@@ -87,6 +88,7 @@ const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m
 const BookmarksPanel = lazyPanel(() => import('./bookmarks/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
 const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => ({ default: m.PrayerPanel })));
 const WordListPanel = lazyPanel(() => import('./wordlist/WordListPanel').then((m) => ({ default: m.WordListPanel })));
+const InstantPanel = lazyPanel(() => import('./instant/InstantPanel').then((m) => ({ default: m.InstantPanel })));
 const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').then((m) => ({ default: m.HighlightsPanel })));
 const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) => ({ default: m.HistoryPanel })));
 const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
@@ -132,6 +134,7 @@ export const PANELS: PanelDef[] = [
   { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
   { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
   { id: 'wordlist', titleKey: 'panel.wordlist', component: WordListPanel, icon: 'BookA', linkable: true },
+  { id: 'instant', titleKey: 'panel.instant', component: InstantPanel, icon: 'ScanSearch', linkable: true },
   { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
   ...MODULE_PANELS,
   { id: 'study', titleKey: 'panel.study', component: StudyPanel, icon: 'BookMarked', linkable: true },

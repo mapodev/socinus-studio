@@ -141,6 +141,8 @@ export interface MappedVerse {
   tokensJson: string;
   /** `[tokenIndex, srcWordId]`, nur im Vergleich für RNT1630/LUT1912. */
   aligns: [number, number][];
+  /** Parallel mode: `[tokenIndex, strong, 1 = Hebrew / 0 = Greek]` per tagged token. */
+  strongs?: [number, number, number][];
 }
 
 export interface VersionColumn {

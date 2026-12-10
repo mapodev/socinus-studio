@@ -592,6 +592,10 @@ pub struct MappedVerse {
     pub tokens_json: String,
     /// Alignments `[token_index, src_word_id]` (compare only, for RNT1630/LUT1912).
     pub aligns: Vec<[i64; 2]>,
+    /// Parallel mode: Strong numbers per token `[token_index, number, 1 = Hebrew (OT) / 0 = Greek]`
+    /// from the reliable token links and the editions' own tagging (corresponding-word highlighting).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub strongs: Vec<[i64; 3]>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -628,6 +632,7 @@ pub(super) fn mapped_verses(c: &Connection, vid: i64, lo: i64, hi: i64, with_ali
                 tokens_json: r.get(4)?,
                 canon_ids: parse_ids(r.get(5)?),
                 aligns: vec![],
+                strongs: vec![],
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -687,7 +692,81 @@ pub fn load_parallel(store: &ContentStore, versions: &[String], book: i64, chapt
         }
     }
     let (lo, hi) = bounds.unwrap_or((book * BOOK_SPAN + chapter * 1000, book * BOOK_SPAN + chapter * 1000 + 999));
-    versions.iter().map(|code| column(store, code, lo, hi, false)).collect()
+    let mut cols = versions.iter().map(|code| column(store, code, lo, hi, false)).collect::<Result<Vec<_>>>()?;
+    for col in &mut cols {
+        fill_strongs(store, col, lo, hi)?;
+    }
+    Ok(cols)
+}
+
+/// Source-word ids per token of `tokens_json` (ADR 0004), like `decodeTokens` in `src/core/tokens.ts`.
+pub fn token_word_ids_each(tokens_json: &str) -> Vec<Vec<i64>> {
+    let Ok(rows) = serde_json::from_str::<Vec<Vec<i64>>>(tokens_json) else {
+        return Vec::new();
+    };
+    let mut last = 0i64;
+    rows.into_iter()
+        .map(|row| {
+            let mut ids = Vec::new();
+            for &value in row.iter().skip(2) {
+                if value == 0 {
+                    break;
+                }
+                last += if value > 0 { value - 1 } else { value };
+                ids.push(last);
+            }
+            ids
+        })
+        .collect()
+}
+
+/// Strong numbers per token of a parallel column: reliable links to source words (tokens) first,
+/// else the edition's own tagging (KJV/BSB/imported). Editions without either stay without.
+fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64) -> Result<()> {
+    let per_verse: Vec<Vec<Vec<i64>>> = col.verses.iter().map(|v| token_word_ids_each(&v.tokens_json)).collect();
+    let ids: BTreeSet<i64> = per_verse.iter().flatten().flatten().copied().collect();
+    let mut by_id: HashMap<i64, (i64, i64)> = HashMap::new();
+    if !ids.is_empty() {
+        store.with(Db::Bible, |c| {
+            let mut stmt = c.prepare_cached("SELECT id, testament, strong FROM src_word WHERE id BETWEEN ?1 AND ?2 AND strong IS NOT NULL")?;
+            for (a, b) in id_runs(&ids) {
+                let mut rows = stmt.query(params![a, b])?;
+                while let Some(r) = rows.next()? {
+                    let id: i64 = r.get(0)?;
+                    if ids.contains(&id) {
+                        by_id.insert(id, (r.get(2)?, i64::from(r.get::<_, String>(1)? == "OT")));
+                    }
+                }
+            }
+            Ok(())
+        })?;
+    }
+    let db = locate_version(&col.version);
+    let own: Vec<TokenStrong> = if lo >= 67 * BOOK_SPAN {
+        vec![]
+    } else if matches!(db, Db::Module(_)) {
+        store.with(db, |c| load_token_strongs(c, &col.version, lo, hi))?
+    } else {
+        store.with(Db::Bible, |c| load_token_strongs(c, &col.version, lo, hi))?
+    };
+    let mut own_by: HashMap<(i64, i64), Vec<[i64; 2]>> = HashMap::new();
+    for t in &own {
+        own_by.entry((t.canon_id, t.token_index)).or_default().push([t.strong, i64::from(t.testament == "OT")]);
+    }
+    for (v, tokens) in col.verses.iter_mut().zip(per_verse) {
+        let canon = v.canon_ids.first().copied().unwrap_or(0);
+        for (i, word_ids) in tokens.iter().enumerate() {
+            let mut seen: Vec<[i64; 2]> = word_ids.iter().filter_map(|id| by_id.get(id)).map(|&(n, ot)| [n, ot]).collect();
+            if seen.is_empty() {
+                seen = own_by.get(&(canon, i as i64)).cloned().unwrap_or_default();
+            }
+            seen.dedup();
+            for [n, ot] in seen {
+                v.strongs.push([i as i64, n, ot]);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -985,6 +1064,29 @@ mod tests {
         assert!(!il.words.is_empty());
         let kjv = load_interlinear(&s, "KJV", 43, 1, Lang::De).unwrap();
         assert!(!kjv.has_alignments);
+    }
+
+    #[test]
+    fn parallel_columns_carry_strongs_per_token() {
+        let Some(s) = store() else { return };
+        let cols = load_parallel(&s, &["KJV".into(), "LUT1912".into()], 43, 1).unwrap();
+        let kjv = &cols[0].verses[0];
+        // John 1:1 KJV "Word" = G3056.
+        assert!(kjv.strongs.iter().any(|t| t[1] == 3056 && t[2] == 0), "{:?}", kjv.strongs);
+        // Luther 1912 links only its reliable words (none in John 1:1, many in the chapter).
+        assert!(cols[1].verses.iter().filter(|v| !v.strongs.is_empty()).count() > 40);
+        let ot = load_parallel(&s, &["KJV".into()], 1, 1).unwrap();
+        assert!(ot[0].verses[0].strongs.iter().any(|t| t[1] == 430 && t[2] == 1));
+    }
+
+    #[test]
+    fn token_ids_per_token_match_the_set() {
+        let json = "[[0,2,5],[1,3],[1,4,3,2],[1,-2,2,0,80]]";
+        assert_eq!(token_word_ids_each(json), vec![vec![4], vec![], vec![6, 7], vec![8]]);
+        let mut all = BTreeSet::new();
+        token_word_ids(json, &mut all);
+        assert_eq!(all.into_iter().collect::<Vec<_>>(), vec![4, 6, 7, 8]);
+        assert!(token_word_ids_each("not json").is_empty());
     }
 
     #[test]

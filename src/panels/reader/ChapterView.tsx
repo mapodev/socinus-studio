@@ -25,6 +25,8 @@ export interface VerseHandlers {
   onWordEnter: (row: ReaderVerse, token: VerseToken, el: HTMLElement) => void;
   onWordLeave: () => void;
   onWordClick: (row: ReaderVerse, token: VerseToken) => void;
+  /** Hover without the tooltip (interlinear cells show their words already); `null` = left. */
+  onWordHover?: (row: ReaderVerse, token: VerseToken | null) => void;
   onNote: (note: VerseNote, el: HTMLElement) => void;
   onXref: (row: ReaderVerse) => void;
   onRef: (canonFrom: number) => void;

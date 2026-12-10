@@ -326,6 +326,9 @@ function Reader() {
       <Row label={t('settings.redLetters')}>
         <Toggle label={t('settings.redLetters')} checked={s.redLetters} onChange={(v) => s.setReaderOption('redLetters', v)} />
       </Row>
+      <Row label={t('settings.sympathetic')} hint={t('settings.sympatheticHint')}>
+        <Toggle label={t('settings.sympathetic')} checked={s.sympathetic} onChange={(v) => s.setReaderOption('sympathetic', v)} />
+      </Row>
       <Row label={t('settings.paragraphs')} hint={t('settings.paragraphsHint')}>
         <Toggle label={t('settings.paragraphs')} checked={s.paragraphs} onChange={(v) => s.setReaderOption('paragraphs', v)} />
       </Row>

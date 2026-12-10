@@ -19,7 +19,7 @@ interface Props {
   title: string;
   selected: ReadonlySet<number>;
   focused: ReadonlySet<number>;
-  handlers: Pick<VerseHandlers, 'onVerseNumber' | 'onWordClick'>;
+  handlers: Pick<VerseHandlers, 'onVerseNumber' | 'onWordClick' | 'onWordHover'>;
   /** Extra class of an original-language word by its `src_word.id` (text-witness mark, N11). */
   srcClass?: (srcWordId: number | null) => string | undefined;
   /** Visual-filter slot of an original-language word (`data-vf`, visualFilters/). */
@@ -88,7 +88,7 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
           </button>
           {lead && <span className="rd-il-lead">{lead}</span>}
           {cells.map((c) => (
-            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} t={t} srcClass={srcClass} srcVf={srcVf} />
+            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} onHover={handlers.onWordHover} t={t} srcClass={srcClass} srcVf={srcVf} />
           ))}
         </div>
       ))}
@@ -100,6 +100,7 @@ function IlCell({
   cell,
   row,
   onClick,
+  onHover,
   t,
   srcClass,
   srcVf,
@@ -107,6 +108,7 @@ function IlCell({
   cell: Cell;
   row: ReaderVerse;
   onClick: VerseHandlers['onWordClick'];
+  onHover?: VerseHandlers['onWordHover'];
   t: (k: string, v?: Record<string, string | number>) => string;
   srcClass?: Props['srcClass'];
   srcVf?: Props['srcVf'];
@@ -119,6 +121,8 @@ function IlCell({
       data-tok={token.index}
       className={`rd-il-cell${cell.entries.length ? ' linked' : ''}`}
       onClick={cell.entries.length ? () => onClick(row, token) : undefined}
+      onMouseEnter={cell.entries.length && onHover ? () => onHover(row, token) : undefined}
+      onMouseLeave={cell.entries.length && onHover ? () => onHover(row, null) : undefined}
     >
       <span className="rd-il-word">
         {cell.text}

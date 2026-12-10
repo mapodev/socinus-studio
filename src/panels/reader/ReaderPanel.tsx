@@ -33,7 +33,8 @@ import { ContextRail } from '../context/ContextRail';
 import { canonOfPassage, heatByVerse, railMode } from '../context/rail';
 import { useRail } from '../context/railStore';
 import { InterlinearView } from './InterlinearView';
-import { ParallelView } from './ParallelView';
+import { ParallelView, type ParallelWord } from './ParallelView';
+import { clickWord, hoverKeys, hoverWord, leaveWord, parallelLemmas, parallelMatches, reliableLemmas, sharesVerse, useWordHover, type HoverWord } from './hover';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { EditionSwitch } from './EditionSwitch';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
@@ -514,17 +515,40 @@ export function ReaderPanel(props: PanelProps) {
     return e ? [e] : [];
   }, []);
 
+  /** The word for Instant Details and corresponding-word highlighting (reliable links only). */
+  const panelId = props.api.id;
+  const hoverOf = useCallback(
+    (row: ReaderVerse, entries: WordEntry[]): HoverWord | null => {
+      const words = reliableLemmas(entries);
+      return words.length > 0 ? { source: panelId, version: latest.current.version, canonIds: row.canonIds, words } : null;
+    },
+    [panelId],
+  );
+
   const handlers = useMemo<VerseHandlers>(() => {
     return {
       onVerseNumber: (row, e) => latest.current.toggleVerse(row.canonIds, e),
       onWordEnter: (row, token, el) => {
         const entries = entriesOf(row, token);
         if (entries.length > 0) setTooltip({ anchor: anchorOf(el), entries });
+        const w = hoverOf(row, entries);
+        if (w) hoverWord(w);
       },
-      onWordLeave: () => setTooltip(null),
+      onWordLeave: () => {
+        setTooltip(null);
+        leaveWord();
+      },
+      onWordHover: (row, token) => {
+        const w = token ? hoverOf(row, entriesOf(row, token)) : null;
+        if (w) hoverWord(w);
+        else leaveWord();
+      },
       onWordClick: (row, token) => {
         const { group: g, setWord: sw } = latest.current;
-        const e = entriesOf(row, token).find((x) => x.strong != null);
+        const all = entriesOf(row, token);
+        const hw = hoverOf(row, all);
+        if (hw) clickWord(hw);
+        const e = all.find((x) => x.strong != null);
         if (!g || !e || e.strong == null) return;
         sw(g, { testament: e.testament, strong: e.strong, srcWordId: e.srcWordId ?? undefined, canonId: row.canonId });
       },
@@ -545,7 +569,24 @@ export function ReaderPanel(props: PanelProps) {
       },
       isLinked: (row, token) => token.srcWordIds.length > 0 || latest.current.lookups.tokenStrongs.has(`${row.canonId}:${token.index}`),
     };
-  }, [entriesOf]);
+  }, [entriesOf, hoverOf]);
+
+  /** Parallel mode: a tagged word of a column hovered or clicked. */
+  const onParallelWord = useCallback(
+    (hit: ParallelWord | null, click: boolean) => {
+      if (!hit) return leaveWord();
+      const tok = safeTokens(hit.verse.tokensJson)[hit.token];
+      const words = parallelLemmas(hit.verse.strongs, hit.token, tok?.srcWordIds);
+      if (words.length === 0) return leaveWord();
+      const w: HoverWord = { source: `${panelId}|${hit.version}`, version: hit.version, canonIds: hit.verse.canonIds, words };
+      if (!click) return hoverWord(w);
+      clickWord(w);
+      const { group: g, setWord: sw } = latest.current;
+      const first = words[0]!;
+      if (g) sw(g, { testament: first.testament, strong: first.strong, srcWordId: first.srcWordId ?? undefined, canonId: hit.verse.canonIds[0] });
+    },
+    [panelId],
+  );
 
   const onParallelVerse = useCallback((v: MappedVerse, e: ReactMouseEvent) => toggleVerse(v.canonIds, e), [toggleVerse]);
 
@@ -819,6 +860,66 @@ export function ReaderPanel(props: PanelProps) {
       if (v && token && entriesOf(v.row, token).some((e) => e.testament === lemma.testament && e.strong === lemma.strong)) el.classList.add('lemma-hl');
     }
   }, [lemma, mode, data, interlinear, versePerLine, entriesOf]);
+
+  // Corresponding-word highlighting (V040, Accordance "sympathetic highlighting"): a word hovered
+  // in another reader, or in another column of this one, marks the words with the same Strong number
+  // in the same verse here. Applied straight to the DOM from the store subscription, so hovering
+  // never re-renders the reader; the work is bounded to the verse(s) of the hovered word.
+  const sympathetic = useSettings((s) => s.sympathetic);
+  const symState = useRef({ mode, data, columns, entriesOf });
+  symState.current = { mode, data, columns, entriesOf };
+  useEffect(() => {
+    if (!sympathetic) return;
+    let marked: Element[] = [];
+    const clear = () => {
+      for (const el of marked) el.classList.remove('sym-hl');
+      marked = [];
+    };
+    const mark = (el: Element | null | undefined) => {
+      if (!el) return;
+      el.classList.add('sym-hl');
+      marked.push(el);
+    };
+    const apply = (w: HoverWord | null) => {
+      clear();
+      const root = scrollRef.current;
+      if (!w || !root || w.words.length === 0) return;
+      const keys = hoverKeys(w);
+      const { mode: m, data: d, columns: cols, entriesOf: entries } = symState.current;
+      if (m === 'parallel') {
+        for (const col of cols) {
+          if (w.source === `${panelId}|${col.version}`) continue;
+          for (const v of col.verses) {
+            if (!v.strongs?.length || !sharesVerse(v.canonIds, w.canonIds)) continue;
+            const toks = parallelMatches(v.strongs, keys);
+            if (toks.length === 0) continue;
+            const verseEl = root.querySelector(`.rd-par-cell[data-version="${CSS.escape(col.version)}"] [data-ctx="verse"][data-canon="${v.canonIds[0]}"]`);
+            for (const tok of toks) mark(verseEl?.querySelector(`[data-tok="${tok}"]`));
+          }
+        }
+        return;
+      }
+      if (w.source === panelId || !d) return;
+      for (const row of d.verses) {
+        if (!sharesVerse(row.canonIds, w.canonIds)) continue;
+        const byIndex = new Map(safeTokens(row.tokensJson).map((tk) => [tk.index, tk]));
+        for (const verseEl of root.querySelectorAll(`[data-ctx="verse"][data-verse="${row.verse}"]`)) {
+          for (const el of verseEl.querySelectorAll<HTMLElement>('[data-ctx="word"].linked')) {
+            const token = byIndex.get(Number(el.dataset.tok));
+            if (token && reliableLemmas(entries(row, token)).some((x) => keys.has(`${x.testament}:${x.strong}`))) mark(el);
+          }
+        }
+      }
+    };
+    apply(useWordHover.getState().current);
+    const unsub = useWordHover.subscribe((s, prev) => {
+      if (s.current !== prev.current) apply(s.current);
+    });
+    return () => {
+      unsub();
+      clear();
+    };
+  }, [sympathetic, panelId, mode, data, columns, versePerLine]);
 
   const stepBook = (delta: 1 | -1) => {
     const idx = book ? books.indexOf(book) : -1;
@@ -1187,6 +1288,7 @@ export function ReaderPanel(props: PanelProps) {
             onVerse={onParallelVerse}
             highlights={highlights}
             onMark={onParallelMark}
+            onWord={onParallelWord}
           />
         )}
       </div>

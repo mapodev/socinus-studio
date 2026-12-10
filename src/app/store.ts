@@ -52,6 +52,8 @@ export interface ReaderOptions {
   hebrewAccents: boolean;
   /** Hebrew editions (WLC): show the vowel points (off = consonantal text). */
   hebrewVowels: boolean;
+  /** Hovering a word marks the words with the same Strong number in the other open editions (V040). */
+  sympathetic: boolean;
 }
 
 export const FONT_SIZE_DEFAULT = 18;
@@ -150,6 +152,7 @@ export const useSettings = create<Settings>()(
       notes: true,
       hebrewAccents: true,
       hebrewVowels: true,
+      sympathetic: true,
       hintsDismissed: false,
       targetEdition: '',
       ...APPEARANCE_DEFAULTS,

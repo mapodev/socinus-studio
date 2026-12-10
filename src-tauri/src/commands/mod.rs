@@ -57,6 +57,7 @@ pub mod approved;
 pub mod applog;
 pub mod sync;
 pub mod timeline;
+pub mod instant;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -185,6 +186,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sync::sync_devices, sync::sync_forget_device, sync::sync_resolve_held, sync::sync_resolve_deletes, sync::sync_conflicts,
         sync::sync_conflict_dismiss, sync::sync_repair, sync::sync_start_over, sync::sync_set_passphrase,
         study::study_sources,
+        instant::instant_word,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         // Multilingual passage lookup (F11)
         lookup::lookup_book_names, lookup::lookup_verses,

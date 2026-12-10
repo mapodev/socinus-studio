@@ -245,6 +245,7 @@ for (const [key, labelKey] of [
   ['notes', 'action.toggle.notes'],
   ['hebrewAccents', 'action.toggle.hebrewAccents'],
   ['hebrewVowels', 'action.toggle.hebrewVowels'],
+  ['sympathetic', 'action.toggle.sympathetic'],
 ] as const) {
   registerAction(`toggle-${key}`, {
     labelKey,

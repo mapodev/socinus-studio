@@ -95,3 +95,13 @@ html.ro-no-hl .wb.wk-block.ul { cursor: auto; }
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, transparent);
   border-radius: 3px;
 }
+
+/* Corresponding words (V040 "sympathetic highlighting"): the word hovered in another edition or
+   column has this Strong number in the same verse. Subtle, below the lemma highlight. */
+.w.sym-hl, .rd-il-cell.sym-hl {
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--c-accent) 55%, transparent);
+  border-radius: 3px;
+}
+.rd-par-cell .w.linked { cursor: pointer; border-radius: 3px; }
+.rd-par-cell .w.linked:hover { background: var(--c-accent-surface); }

@@ -255,6 +255,7 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-showHighlights', ['Markierungen', 'Highlights', 'Zakreślenia'], { action: 'toggle-showHighlights', check: 'set:showHighlights' }),
       item('toggle-hebrewVowels', ['Hebräisch: Vokalzeichen', 'Hebrew: Vowel Points', 'Hebrajski: samogłoski'], { check: 'set:hebrewVowels' }),
       item('toggle-hebrewAccents', ['Hebräisch: Akzente', 'Hebrew: Cantillation', 'Hebrajski: akcenty'], { check: 'set:hebrewAccents' }),
+      item('toggle-sympathetic', ['Entsprechende Wörter hervorheben', 'Highlight Corresponding Words', 'Podświetlaj odpowiadające słowa'], { check: 'set:sympathetic' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
       item('view-read-aloud', ['Vorlesen', 'Read Aloud', 'Czytaj na głos'], { action: 'read-aloud', enabled: 'reader', keys: 'mod+alt+r' }),
@@ -329,6 +330,7 @@ export const MENUS: readonly TopMenu[] = [
     items: [
       item('word-study', ['Wortstudie', 'Word Study', 'Studium słowa'], { keys: 'mod+shift+u' }),
       item('word-list', ['Wortliste', 'Word List', 'Lista słów'], { action: 'panel-wordlist', requires: ['wordlist'] }),
+      item('instant-details', ['Sofortdetails', 'Instant Details', 'Szczegóły od razu'], { action: 'panel-instant', requires: ['instant'] }),
       item('lexicon', ['Lexikon', 'Lexicon', 'Leksykon']),
       item('word-page', ['Nachschlageseite des Wortes', 'Word Entry Page', 'Strona hasła słowa'], { enabled: 'word' }),
       item('commentaries', ['Kommentare', 'Commentaries', 'Komentarze'], { action: 'panel-commentary', requires: ['commentary'] }),

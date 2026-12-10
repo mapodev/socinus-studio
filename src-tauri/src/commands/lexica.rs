@@ -233,7 +233,7 @@ fn entry(id: i64, dataset: String, headword: String, translit: Option<String>, h
 
 /// Title, licence and attribution as compiled into the program (the plain package's `license`
 /// table could be edited).
-fn licence(dataset: &str) -> (String, String, String) {
+pub(crate) fn licence(dataset: &str) -> (String, String, String) {
     let d = open::builtin_datasets().into_iter().find(|d| d.dataset == dataset);
     d.map_or_else(|| (dataset.to_string(), String::new(), String::new()), |d| (d.title, d.license, d.attribution))
 }

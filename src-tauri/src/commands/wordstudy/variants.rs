@@ -568,7 +568,7 @@ pub fn related_in(store: &ContentStore, testament: &str, number: i64, lang: Lang
 }
 
 /// Occurrences per Strong number (`ws_book_count`; zero without the study index).
-fn occurrence_counts(store: &ContentStore, testament: &str, ids: &[i64]) -> Result<HashMap<i64, i64>> {
+pub(crate) fn occurrence_counts(store: &ContentStore, testament: &str, ids: &[i64]) -> Result<HashMap<i64, i64>> {
     if ids.is_empty() || !store.has(Db::Studio) {
         return Ok(HashMap::new());
     }

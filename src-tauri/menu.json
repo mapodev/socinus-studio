@@ -964,6 +964,16 @@
     },
     {
      "kind": "item",
+     "id": "toggle-sympathetic",
+     "label": [
+      "Entsprechende Wörter hervorheben",
+      "Highlight Corresponding Words",
+      "Podświetlaj odpowiadające słowa"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
      "id": "view-interlinear",
      "label": [
       "Interlinear",
@@ -1494,6 +1504,16 @@
       "Wortliste",
       "Word List",
       "Lista słów"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "instant-details",
+     "label": [
+      "Sofortdetails",
+      "Instant Details",
+      "Szczegóły od razu"
      ],
      "requires": true
     },
