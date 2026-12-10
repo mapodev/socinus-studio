@@ -288,6 +288,12 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let mut order: Vec<(i64, String)> = Vec::new();
     let mut section_of: HashMap<String, i64> = HashMap::new();
     let total = pkg.spine.len() as u64;
+    // Title of each document: its first TOC entry (looked up once per document, not by scanning
+    // the whole TOC for every document of the reading order).
+    let mut toc_title: HashMap<&str, &str> = HashMap::new();
+    for t in &toc {
+        toc_title.entry(t.doc.as_str()).or_insert(t.title.as_str());
+    }
     for (n, idref) in pkg.spine.iter().enumerate() {
         let Some((href, media, _)) = pkg.manifest.get(idref) else {
             sink.skip(1);
@@ -319,10 +325,9 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         if body.is_empty() {
             continue;
         }
-        let title = toc
-            .iter()
-            .find(|t| &t.doc == href)
-            .map(|t| t.title.clone())
+        let title = toc_title
+            .get(href.as_str())
+            .map(|t| t.to_string())
             .or_else(|| body.iter().find(|b| b.k.starts_with('h')).map(|b| collapse(&b.s.iter().map(|s| s.t.as_str()).collect::<String>())))
             .unwrap_or_else(|| format!("{}", n + 1));
         let id = sink.section(SectionEntry { level: 1, title: title.clone(), anchor: Some(href.clone()), page: None, body })?;

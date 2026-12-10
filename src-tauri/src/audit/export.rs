@@ -47,11 +47,24 @@ fn tr(lang: Lang, de: &'static str, en: &'static str, pl: &'static str) -> &'sta
     }
 }
 
+/// A text cell of the CSV: always quoted (a `;` or tab, the separator of many spreadsheet
+/// locales, never splits it) and defused when a spreadsheet would run it as a formula (`=`, `+`,
+/// `-`, `@` as its first visible character, or a leading tab or carriage return): the found and
+/// corrected forms come from the audited document. Empty cells stay empty.
 fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n', ';']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
+    if s.is_empty() {
+        return String::new();
+    }
+    let formula = s.starts_with(['\t', '\r']) || s.trim_start().starts_with(['=', '+', '-', '@']);
+    format!("\"{}{}\"", if formula { "'" } else { "" }, s.replace('"', "\"\""))
+}
+
+/// A number cell (page, line): bare, so spreadsheets sort it as a number.
+fn csv_number(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
         s.to_string()
+    } else {
+        csv_field(s)
     }
 }
 
@@ -105,7 +118,7 @@ pub fn csv(report: &Report, lang: Lang) -> String {
             h.flags.iter().map(|f| f.flag.code()).collect::<Vec<_>>().join(" "),
             h.flags.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join(" | "),
         ];
-        out.push_str(&row.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(","));
+        out.push_str(&row.iter().enumerate().map(|(i, f)| if i == 1 || i == 2 { csv_number(f) } else { csv_field(f) }).collect::<Vec<_>>().join(","));
         out.push('\n');
     }
     out
@@ -305,4 +318,25 @@ pub fn index(report: &Report, format: ExportFormat, lang: Lang) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::{csv_field, csv_number};
+
+    #[test]
+    fn csv_cells_are_quoted_and_defused() {
+        assert_eq!(csv_field("Joh 3,16"), "\"Joh 3,16\"");
+        assert_eq!(csv_field("a;b"), "\"a;b\"");
+        assert_eq!(csv_field(""), "");
+        assert_eq!(csv_field("=HYPERLINK(\"http://e\")"), "\"'=HYPERLINK(\"\"http://e\"\")\"");
+        assert_eq!(csv_field("x;=HYPERLINK(\"http://e\")"), "\"x;=HYPERLINK(\"\"http://e\"\")\"");
+        assert_eq!(csv_field("  +1"), "\"'  +1\"");
+        assert_eq!(csv_field("-1"), "\"'-1\"");
+        assert_eq!(csv_field("@x"), "\"'@x\"");
+        assert_eq!(csv_field("\tx"), "\"'\tx\"");
+        assert_eq!(csv_number("7"), "7");
+        assert_eq!(csv_number(""), "");
+        assert_eq!(csv_number("=7"), "\"'=7\"");
+    }
 }

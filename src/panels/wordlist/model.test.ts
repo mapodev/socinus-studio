@@ -57,7 +57,11 @@ describe('export', () => {
     const csv = csvTable([{ ...logos, gloss: { text: 'Wort, Rede', lang: 'de', fallback: false } }], labels);
     const [head, row] = csv.split('\r\n');
     expect(head).toBe('﻿lemma,translit,gloss,strong,count,total,first,first_canon_id');
-    expect(row).toBe('λόγος,,"Wort, Rede",G3056,7,330,"Joh 1,1",43001001');
+    expect(row).toBe('"λόγος",,"Wort, Rede","G3056",7,330,"Joh 1,1",43001001');
+  });
+  it('defuses formulas from imported glosses in CSV', () => {
+    const csv = csvTable([{ ...logos, gloss: { text: '  =HYPERLINK("http://e")', lang: 'de', fallback: false } }], labels);
+    expect(csv.split('\r\n')[1]).toContain(',"\'  =HYPERLINK(""http://e"")",');
   });
 });
 

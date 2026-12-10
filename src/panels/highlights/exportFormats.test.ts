@@ -45,14 +45,14 @@ describe('highlight export records', () => {
   });
 
   it('quotes CSV fields with separators, quotes and line breaks', () => {
-    expect(csvField('plain')).toBe('plain');
+    expect(csvField('plain')).toBe('"plain"');
     expect(csvField('a,b')).toBe('"a,b"');
     expect(csvField('er sprach "Licht"')).toBe('"er sprach ""Licht"""');
     expect(csvField('a\nb')).toBe('"a\nb"');
     expect(csvField(null)).toBe('');
     const csv = csvList(exportRecords([bible(45_008_028)], { yellow: 'Verheißungen, Trost' }, 'de', t));
     expect(csv.startsWith('﻿reference,kind,')).toBe(true);
-    expect(csv).toContain('"Röm 8,28",bible,Römer,8,28,8,28,,,,"Gelb – Verheißungen, Trost",yellow,fill,');
+    expect(csv).toContain('"Röm 8,28","bible","Römer",8,28,8,28,,,,"Gelb – Verheißungen, Trost","yellow","fill",');
     expect(csv.trimEnd().split('\r\n')).toHaveLength(2);
   });
 

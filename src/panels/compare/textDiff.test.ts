@@ -92,7 +92,7 @@ describe('report export', () => {
     const csv = reportCsv(rows, held);
     expect(csv).not.toContain('Dieses');
     expect(csv.split('\r\n')[0]).toBe('﻿reference,canon_id,kind,only_LUT1912,only_ELB1905,text_LUT1912,text_ELB1905');
-    expect(csv).toContain('"Joh 1,2",43001002,changed,Dasselbe,(geschützt),Dasselbe war im Anfang bei Gott.,(geschützt)');
+    expect(csv).toContain('"Joh 1,2",43001002,"changed","Dasselbe","(geschützt)","Dasselbe war im Anfang bei Gott.","(geschützt)"');
   });
 });
 

@@ -280,6 +280,8 @@ fn literal_prefix(pattern: &str) -> &str {
 /// words of the index matching a pattern, at most `WILD_MAX_TERMS + 1`). `None`: a required
 /// group can match nothing, so there are no hits.
 pub fn expand_wild(q: &SearchQuery, fold: Fold, vocab: &mut dyn FnMut(&str) -> Result<Vec<String>>) -> Result<Option<SearchQuery>> {
+    // The typed query is checked before any pattern is looked up in the index.
+    check_size(q, MAX_TERMS)?;
     let mut expand = |a: &Alt| -> Result<Vec<Alt>> {
         if a.kind != AltKind::Wild {
             return Ok(vec![a.clone()]);
@@ -372,12 +374,34 @@ pub struct Prepared {
     near: Vec<(Clean, Clean, u32)>,
 }
 
-pub fn prepare(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
-    // Expanded wildcards (`expand_wild`) may bring up to `WILD_MAX_TERMS` words into a group.
-    let cap = 24 + WILD_MAX_TERMS;
-    if q.all.len() > 24 || q.near.len() > 8 || q.not.len() > cap || q.all.iter().any(|g| g.len() > cap) {
+/// Most groups (and excluded words) of a query and most alternatives in one group, as typed.
+const MAX_TERMS: usize = 24;
+/// Most NEAR pairs of a query.
+const MAX_NEAR: usize = 8;
+
+/// A query within the limits: `per_group` alternatives at most in a group and among the excluded
+/// words ([`MAX_TERMS`] as typed, more only after [`expand_wild`]).
+fn check_size(q: &SearchQuery, per_group: usize) -> Result<()> {
+    if q.all.len() > MAX_TERMS || q.near.len() > MAX_NEAR || q.not.len() > per_group || q.all.iter().any(|g| g.len() > per_group) {
         return Err(err("Die Suchanfrage ist zu lang."));
     }
+    Ok(())
+}
+
+/// A typed query, ready to search ([`MAX_TERMS`] alternatives per group).
+pub fn prepare(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
+    check_size(q, MAX_TERMS)?;
+    prepare_sized(q, fold)
+}
+
+/// A query after [`expand_wild`] (which checked it as typed): the expanded wildcards may bring up
+/// to [`WILD_MAX_TERMS`] more words into a group.
+pub fn prepare_expanded(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
+    check_size(q, MAX_TERMS + WILD_MAX_TERMS)?;
+    prepare_sized(q, fold)
+}
+
+fn prepare_sized(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
     let all: Vec<Vec<Clean>> = q
         .all
         .iter()
@@ -742,7 +766,7 @@ pub fn bible_search(
     store.with(locate_version(version), |c| {
         let prepared = if has_wild(query) {
             match expand_wild(query, fold, &mut |p| fts_vocab(c, &table, p))? {
-                Some(q) => prepare(&q, fold)?,
+                Some(q) => prepare_expanded(&q, fold)?,
                 None => return Ok(empty_page()),
             }
         } else {
@@ -1045,19 +1069,14 @@ fn filter_ids(store: &ContentStore, f: &WorkFilter) -> Result<Option<Vec<i64>>> 
 pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilter, offset: i64, limit: i64) -> Result<WorkSearchPage> {
     let t0 = Instant::now();
     let (offset, limit) = clamp_page(offset, limit.min(50));
-    let expanded;
-    let query = if has_wild(query) {
+    let prepared = if has_wild(query) {
         match store.with(Db::Studio, |c| expand_wild(query, Fold::Works, &mut |p| fts_vocab(c, "work_fts", p)))? {
-            Some(q) => {
-                expanded = q;
-                &expanded
-            }
+            Some(q) => prepare_expanded(&q, Fold::Works)?,
             None => return Ok(WorkSearchPage { total: 0, works: Vec::new(), hits: Vec::new(), more: false, ms: 0 }),
         }
     } else {
-        query
+        prepare(query, Fold::Works)?
     };
-    let prepared = prepare(query, Fold::Works)?;
     let expr = fts_expr(&prepared);
     let ids = filter_ids(store, filter)?;
     let empty = WorkSearchPage { total: 0, works: Vec::new(), hits: Vec::new(), more: false, ms: 0 };
@@ -1348,6 +1367,44 @@ mod unit {
         assert!(expand_wild(&SearchQuery { all: vec![vec![wild("g*")]], ..Default::default() }, Fold::Bible, &mut vocab).is_err());
         let many = |_: &str| -> Result<Vec<String>> { Ok(vec!["a".to_string(); WILD_MAX_TERMS + 1]) };
         assert!(expand_wild(&SearchQuery { all: vec![vec![wild("ab*")]], ..Default::default() }, Fold::Bible, &mut { many }).is_err());
+    }
+
+    /// Security review 0.4.0: the typed query keeps its limit of 24 alternatives per group (and
+    /// excluded words) before any wildcard is looked up; only expanded wildcards may bring a group
+    /// up to 24 + 300 words.
+    #[test]
+    fn typed_query_limit_is_checked_before_wildcards_expand() {
+        let wild = |t: &str| Alt { kind: AltKind::Wild, text: t.into() };
+        let terms = |n: usize| (0..n).map(|i| term(&format!("wort{i}"))).collect::<Vec<_>>();
+        // As typed: 24 alternatives pass, 25 do not, whether in a group or excluded.
+        assert!(prepare(&SearchQuery { all: vec![terms(24)], ..Default::default() }, Fold::Bible).is_ok());
+        assert!(prepare(&SearchQuery { all: vec![terms(25)], ..Default::default() }, Fold::Bible).is_err());
+        assert!(prepare(&SearchQuery { all: vec![terms(1)], not: terms(25), ..Default::default() }, Fold::Bible).is_err());
+        assert!(prepare(&SearchQuery { all: vec![terms(1); 25], ..Default::default() }, Fold::Bible).is_err());
+        // Too many typed wildcards are refused before the index is asked at all.
+        let mut asked = 0;
+        let mut vocab = |_: &str| -> Result<Vec<String>> {
+            asked += 1;
+            Ok(vec!["wort".into()])
+        };
+        let typed: Vec<Alt> = (0..25).map(|i| wild(&format!("ab{i}*"))).collect();
+        assert!(expand_wild(&SearchQuery { all: vec![typed.clone()], ..Default::default() }, Fold::Bible, &mut vocab).is_err());
+        assert!(expand_wild(&SearchQuery { all: vec![vec![wild("ab*")]], not: typed, ..Default::default() }, Fold::Bible, &mut vocab).is_err());
+        assert_eq!(asked, 0, "no pattern looked up for a query over the limit");
+        // Expanded: a wildcard bringing 300 words into a group of 24 passes, one more does not.
+        let full = |n: usize| (0..n).map(|i| term(&format!("w{i}"))).collect::<Vec<_>>();
+        assert!(prepare_expanded(&SearchQuery { all: vec![full(24 + WILD_MAX_TERMS)], ..Default::default() }, Fold::Bible).is_ok());
+        assert!(prepare_expanded(&SearchQuery { all: vec![full(25 + WILD_MAX_TERMS)], ..Default::default() }, Fold::Bible).is_err());
+        assert!(prepare_expanded(&SearchQuery { all: vec![full(1); 25], ..Default::default() }, Fold::Bible).is_err());
+        // The typed path never takes the expanded allowance.
+        assert!(prepare(&SearchQuery { all: vec![full(24 + WILD_MAX_TERMS)], ..Default::default() }, Fold::Bible).is_err());
+        // A typed group of 24 with one wildcard expanding to 300 words searches.
+        let mut group = terms(23);
+        group.push(wild("ab*"));
+        let mut wide = |_: &str| -> Result<Vec<String>> { Ok((0..WILD_MAX_TERMS).map(|i| format!("ab{i}")).collect()) };
+        let e = expand_wild(&SearchQuery { all: vec![group], ..Default::default() }, Fold::Bible, &mut wide).unwrap().unwrap();
+        assert_eq!(e.all[0].len(), 23 + WILD_MAX_TERMS);
+        assert!(prepare_expanded(&e, Fold::Bible).is_ok());
     }
 
     #[test]

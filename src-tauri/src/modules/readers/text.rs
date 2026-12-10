@@ -192,15 +192,23 @@ pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     let text = load(path)?;
     let paras = text_paragraphs(&text);
     let marked = paras.iter().filter(|p| !p.contains('\n') && chapter_line(p)).count() >= 2;
-    // Underlined headings, in order: (level, text).
-    let mut heads: Vec<(i64, String)> = Vec::new();
+    // Underlined headings, in order: (level, index of their block). The block is remembered as
+    // it is written, not looked up by its text afterwards: the builder drops invisible characters
+    // (soft hyphens) that the text keeps, and a search for a heading that is never found would
+    // scan the rest of the document once per heading.
+    let mut heads: Vec<(i64, usize)> = Vec::new();
     let mut rb = RichBuilder::with_limit(MAX_DOCUMENT_CHARS);
     for p in paras.iter().take(MAX_LINES) {
         rb.block("p");
         match underlined(p) {
             Some((level, title)) => {
+                let at = rb.blocks_done();
                 rb.text(title);
-                heads.push((level, collapse(title)));
+                // Close the heading's block now: it is kept only when it holds visible text.
+                rb.block("p");
+                if rb.blocks_done() > at {
+                    heads.push((level, at));
+                }
             }
             None => rb.text(p),
         }
@@ -219,15 +227,16 @@ pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     // headings is split at them like a Word document.
     if !marked || !heads.is_empty() {
         let looks = looks_of(&blocks);
+        let written = blocks.len();
         infer_headings(&mut blocks, &looks);
         // Underlined headings are headings whatever else the text has (outline lines below them).
-        let mut from = 0;
-        for (level, head) in &heads {
-            if let Some(i) = (from..blocks.len()).find(|&i| collapse(&plain(std::slice::from_ref(&blocks[i]))) == *head) {
+        // Plain-text blocks carry no bold or sizes, so `infer_headings` merges none of them and the
+        // remembered indices stay valid; should it ever merge, they are not trusted.
+        if blocks.len() == written {
+            for &(level, i) in &heads {
                 if blocks[i].k == "p" {
-                    blocks[i].k = if *level == 1 { "h1" } else { "h2" }.into();
+                    blocks[i].k = if level == 1 { "h1" } else { "h2" }.into();
                 }
-                from = i + 1;
             }
         }
         if blocks.iter().any(|b| b.k == "h1" || b.k == "h2") {
@@ -325,5 +334,75 @@ mod tests {
         assert!(chapter_line("LUKE 2"));
         assert!(!chapter_line("ISBN 978-83-288-7205-9"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Collects the sections a reader writes (level and title).
+    #[derive(Default)]
+    struct Sections(Vec<(i64, String)>);
+
+    impl Sink for Sections {
+        fn verse(&mut self, _: i64, _: i64, _: i64, _: crate::modules::markup::VerseOut) -> Result<()> {
+            Ok(())
+        }
+        fn book_name(&mut self, _: i64, _: &str, _: &str) {}
+        fn commentary(&mut self, _: crate::modules::writer::CommentaryEntry) -> Result<()> {
+            Ok(())
+        }
+        fn dict(&mut self, _: crate::modules::writer::DictEntry) -> Result<()> {
+            Ok(())
+        }
+        fn xref(&mut self, _: crate::modules::writer::XrefEntry) -> Result<()> {
+            Ok(())
+        }
+        fn devotion(&mut self, _: crate::modules::writer::DevotionEntry) -> Result<()> {
+            Ok(())
+        }
+        fn section(&mut self, e: SectionEntry) -> Result<i64> {
+            self.0.push((e.level, e.title));
+            Ok(self.0.len() as i64)
+        }
+        fn toc(&mut self, _: i64, _: &str, _: i64, _: Option<&str>) {}
+        fn skip(&mut self, _: i64) {}
+        fn truncated(&mut self) {}
+        fn progress(&mut self, _: u64, _: u64) {}
+    }
+
+    fn read_temp(name: &str, text: &str) -> Vec<(i64, String)> {
+        let dir = std::env::temp_dir().join(format!("sz-txt-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.txt"));
+        std::fs::write(&path, text).unwrap();
+        let mut sink = Sections::default();
+        read_text(&path, &Meta::default(), &mut sink).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        sink.0
+    }
+
+    /// Underlined headings become sections, each at its own place (an earlier paragraph with the
+    /// same words stays a paragraph).
+    #[test]
+    fn underlined_headings_mark_their_own_block() {
+        let text = "Opening line\n\nPart\n\nPart\n=====\n\nBody one.\n\nSub\u{ad}part\n-----\n\nBody two.\n";
+        let sections = read_temp("under", text);
+        let titles: Vec<(i64, &str)> = sections.iter().map(|(l, t)| (*l, t.as_str())).collect();
+        assert_eq!(titles, vec![(1, "Opening line"), (1, "Part"), (2, "Subpart")], "{sections:?}");
+    }
+
+    /// Security review 0.4.0: a crafted text of many underlined headings whose text the builder
+    /// changes (a soft hyphen it drops) made the heading lookup quadratic (hours of CPU). The
+    /// headings are now remembered by block, so the work grows linearly.
+    #[test]
+    fn many_soft_hyphen_headings_parse_in_linear_time() {
+        let n = 100_000;
+        let text = "a\u{ad}b\n===\n\n".repeat(n);
+        let started = std::time::Instant::now();
+        let sections = read_temp("shy", &text);
+        let took = started.elapsed();
+        // Release builds take well under a second; debug builds and a loaded machine get room,
+        // still far below the quadratic lookup (billions of block comparisons).
+        let bound = if cfg!(debug_assertions) { 30 } else { 1 };
+        assert!(took < std::time::Duration::from_secs(bound), "{n} headings took {took:?}");
+        assert_eq!(sections.len(), n, "every underlined heading opens a section");
+        assert!(sections.iter().all(|(l, t)| *l == 1 && t == "ab"), "{:?}", &sections[..3]);
     }
 }
