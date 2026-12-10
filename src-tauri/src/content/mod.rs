@@ -364,7 +364,7 @@ fn open_hash_cache() -> Option<PathBuf> {
     let dir = match std::env::var("SOZZINI_CACHE_DIR") {
         Ok(d) => PathBuf::from(d),
         Err(_) if cfg!(test) => return None,
-        Err(_) => dirs::cache_dir()?.join("de.mapodev.socinusstudio"),
+        Err(_) => dirs::cache_dir()?.join(crate::run_identifier(crate::RELEASE_IDENTIFIER, cfg!(debug_assertions))),
     };
     Some(dir.join("open-sha256.json"))
 }

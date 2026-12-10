@@ -578,6 +578,41 @@ fn an_editor_saving_over_a_synced_text_makes_a_conflict_copy() {
     assert!(matches!(bookbuilder::update_block_from(&a.c, 1, mine, Some(block.data)), Err(crate::user::UserError::ChangedElsewhere)));
 }
 
+#[test]
+fn redo_brings_the_conflict_copy_back_with_its_mark() {
+    use crate::user::model;
+    let dir = Folder::new("redocopy");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    let para = |s: &str| json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": s}]}]});
+    let shown = model::get_document(&a.c, 1).unwrap();
+    b.c.execute("UPDATE note_document SET doc_json = ?1, plain_text = 'vom Handy', updated_at = ?2", rusqlite::params![para("vom Handy").to_string(), T0 + 3000]).unwrap();
+    sync(&mut b, &f, T0 + 3000);
+    sync(&mut a, &f, T0 + 4000);
+    // the stale save makes a conflict copy inside one undo entry, as the editor's command does
+    let (_, copy) = undo::action_mut(&mut a.c, undo::Act::new("undo.doc.edit"), |c| model::save_document(c, 1, "Entwurf", &para("vom Mac"), &[], Some(shown.updated_at))).unwrap();
+    let copy = copy.expect("conflict copy");
+    let marked = |c: &Connection| count(c, &format!("SELECT count(*) FROM sync_conflict WHERE entity = 'document' AND lkey = '{}'", copy.id));
+    assert_eq!(marked(&a.c), 1);
+    undo::undo_step(&mut a.c, None).unwrap();
+    assert_eq!(count(&a.c, &format!("SELECT count(*) FROM note_document WHERE id = {}", copy.id)), 0, "undo removes the copy");
+    assert_eq!(marked(&a.c), 0);
+    undo::redo_step(&mut a.c, None).unwrap();
+    assert!(text(&a.c, &format!("SELECT doc_json FROM note_document WHERE id = {}", copy.id)).contains("vom Mac"));
+    assert_eq!(marked(&a.c), 1, "redo brings the copy back as a conflict copy, not as a plain document");
+    // undoing the deletion of the copy keeps its mark as well
+    undo::action(&mut a.c, undo::Act::new("undo.doc.delete"), |tx| model::delete_document(tx, copy.id)).unwrap();
+    assert_eq!(marked(&a.c), 0);
+    undo::undo_step(&mut a.c, None).unwrap();
+    assert_eq!(marked(&a.c), 1, "undo of the deletion restores the mark");
+    sync(&mut a, &f, T0 + 5000);
+    sync(&mut b, &f, T0 + 6000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM sync_conflict WHERE entity = 'document'"), 1, "the copy is marked on B");
+}
+
 /// Plan §2.7 heavy user in `user.db`: link, idle cycle, one edit, join of a second device.
 /// `cargo test --lib heavy_user_db -- --ignored --nocapture` (timings on stderr).
 #[test]

@@ -9,8 +9,8 @@
 //! (`plugins.updater.pubkey`) before it is installed, and its URL must point at the release
 //! downloads of the repository ([`allowed_download`]).
 //!
-//! Installs where the updater cannot replace the program (a `.deb` package, debug builds) get a
-//! notice with the download page instead ([`Mode::Notice`]).
+//! Installs where the updater cannot replace the program (a `.deb` package) get a notice with the
+//! download page instead ([`Mode::Notice`]). Debug builds never check (`update_check` answers `None`).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,6 +153,10 @@ fn info(release: &RemoteRelease, current: &str, mode: Mode) -> UpdateInfo {
 /// platform (e.g. no x86_64 AppImage) still yields a notice, so nobody misses a version.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<Option<UpdateInfo>, String> {
+    // The updater is off in debug builds: never a network request, never a pending package.
+    if cfg!(debug_assertions) {
+        return Ok(None);
+    }
     let mode = current_mode();
     let current = app.package_info().version.clone();
     let seen: Arc<Mutex<Option<RemoteRelease>>> = Arc::default();

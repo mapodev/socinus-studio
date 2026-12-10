@@ -27,6 +27,25 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use tauri::{Emitter, Manager};
 
+/// Identifier of release builds (`tauri.conf.json`): their data lives in `<data dir>/<this>`.
+pub const RELEASE_IDENTIFIER: &str = "de.mapodev.socinusstudio";
+/// Appended to the release identifier by debug builds.
+pub const DEV_SUFFIX: &str = ".dev";
+
+/// The identifier a build runs under. Tauri derives the app data, log and cache directories from
+/// it, and so do the keychain service (`sync::machine`) and the single-instance id. A debug build
+/// never runs under the release identifier: a dev build once migrated the owner's real `user.db`
+/// to a newer schema (2026-12-10). Other identifiers (`--config`, e.g. `.p1420`, `.shots`) are
+/// already separate and stay as they are. Web storage is apart anyway: dev builds load from the dev
+/// server's origin, release builds from `tauri://localhost`.
+pub fn run_identifier(configured: &str, debug: bool) -> String {
+    if debug && configured == RELEASE_IDENTIFIER {
+        format!("{configured}{DEV_SUFFIX}")
+    } else {
+        configured.to_string()
+    }
+}
+
 /// Zustand des Programms: geöffnete Inhaltspakete oder der Grund, warum sie fehlen.
 pub struct AppState {
     pub content: RwLock<Option<Arc<content::ContentStore>>>,
@@ -40,6 +59,14 @@ impl AppState {
             .clone()
             .ok_or_else(|| content::ContentError::Other(self.content_error.read().clone().unwrap_or_else(|| "Inhalte nicht geladen".into())))
     }
+}
+
+/// The generated context with the identifier of this build ([`run_identifier`]).
+fn context() -> tauri::Context {
+    let mut context = tauri::generate_context!();
+    let identifier = run_identifier(&context.config().identifier, cfg!(debug_assertions));
+    context.config_mut().identifier = identifier;
+    context
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -179,7 +206,7 @@ pub fn run() {
         })
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("Sozzini Studio konnte nicht starten");
     shots::prepare(&mut app);
     app.run(|app, event| match event {
@@ -225,6 +252,32 @@ mod tests {
             for key in ["label", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
                 assert_eq!(win[key], mac[key], "{key} differs from tauri.conf.json");
             }
+        }
+    }
+
+    /// Dev builds never touch the owner's real data (incident 2026-12-10): the identifier, and so the
+    /// data, log and cache directories, keychain service and single-instance id, differ in debug.
+    #[test]
+    fn debug_builds_never_use_the_release_data_dir() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let configured = conf["identifier"].as_str().unwrap();
+        assert_eq!(configured, super::RELEASE_IDENTIFIER, "keep RELEASE_IDENTIFIER in step with tauri.conf.json");
+        let base = dirs::data_dir().unwrap();
+        let real = base.join(super::RELEASE_IDENTIFIER);
+        // Release builds keep the directory existing users have.
+        assert_eq!(base.join(super::run_identifier(configured, false)), real);
+        let dev = base.join(super::run_identifier(configured, true));
+        assert_ne!(dev, real);
+        assert_eq!(dev, base.join("de.mapodev.socinusstudio.dev"));
+        // This test binary is a debug build: what it would resolve is never the real directory.
+        assert!(cfg!(debug_assertions));
+        assert_ne!(base.join(super::run_identifier(configured, cfg!(debug_assertions))), real);
+        // Identifiers given with `--config` (dev ports, screenshot and budget runs) stay as they are.
+        assert_eq!(super::run_identifier("de.mapodev.socinusstudio.p1420", true), "de.mapodev.socinusstudio.p1420");
+        assert_eq!(crate::sync::machine::keyring_service(&super::run_identifier(configured, true)), "de.mapodev.socinusstudio.dev.sync");
+        // The headless MCP server of a debug build resolves the same separate directory.
+        if std::env::var_os("SOZZINI_DATA_DIR").is_none() {
+            assert_eq!(crate::mcp::settings::app_data_dir().unwrap(), dev);
         }
     }
 }
