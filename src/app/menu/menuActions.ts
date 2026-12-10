@@ -32,6 +32,7 @@ import { isEnabled } from './state';
 import { menuEnv } from './env';
 import { reportProblem, showLog } from '../log/report';
 import './texts';
+import { MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_UNDERLINE_ID } from './markKeys';
 // Actions of menu entries that live in their own feature modules.
 import '../updates/actions';
 
@@ -215,6 +216,7 @@ export function installMenuActions(): void {
   menuAction('edit-paste', paste, { item: 'paste', hidden: true });
   menuAction('edit-select-all', () => exec('selectAll'), { item: 'select-all', hidden: true });
   for (const id of ['copy-cited', 'copy-footnote'] as const) menuAction(id, () => undefined, { hidden: true }); // the active reader copies its selection
+  for (const id of [...MARK_COLOR_IDS, MARK_UNDERLINE_ID, MARK_CLEAR_ID]) menuAction(id, () => undefined, { hidden: true }); // the active reader highlights its selection
   menuAction('find-everywhere', () => useUi.getState().openPalette(), { keywords: 'find everywhere überall suchen szukaj wszędzie' });
 
   // View

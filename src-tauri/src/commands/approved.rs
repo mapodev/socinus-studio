@@ -95,7 +95,13 @@ impl SaveTickets {
 pub static SAVE_TICKETS: SaveTickets = SaveTickets::new();
 
 /// File kinds a save ticket can be issued for: (kind, extension, filter label).
-const SAVE_KINDS: [(&str, &str, &str); 3] = [("pdf", "pdf", "PDF"), ("md", "md", "Markdown"), ("png", "png", "PNG")];
+const SAVE_KINDS: [(&str, &str, &str); 5] =
+    [("pdf", "pdf", "PDF"), ("md", "md", "Markdown"), ("png", "png", "PNG"), ("csv", "csv", "CSV"), ("json", "json", "JSON")];
+
+/// Text file kinds [`save_text_file`] writes.
+const TEXT_KINDS: [&str; 3] = ["md", "csv", "json"];
+/// Largest text file [`save_text_file`] writes.
+pub const MAX_TEXT_FILE_BYTES: usize = 8 * 1024 * 1024;
 
 /// A file the user chose to save to: the ticket for the writing command, the path for the status.
 #[derive(serde::Serialize)]
@@ -104,7 +110,7 @@ pub struct SaveTarget {
     pub path: String,
 }
 
-/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`) named `name`; returns a ticket
+/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`) named `name`; returns a ticket
 /// for that file, `None` if the dialog was cancelled.
 #[tauri::command]
 pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> Result<Option<SaveTarget>, String> {
@@ -120,6 +126,44 @@ pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> R
     }
     let shown = path.to_string_lossy().into_owned();
     Ok(Some(SaveTarget { ticket: SAVE_TICKETS.issue(kind, path), path: shown }))
+}
+
+/// The path a text export of `kind` is written to: the file of a valid ticket for that kind, with
+/// the kind's extension. An extension the dialog dropped is added; a file of that new name is never
+/// replaced (the dialog confirmed overwriting the chosen file only).
+/// The second value says the file must be new (an extension was added).
+fn text_target(ticket: &str, kind: &str, content_len: usize) -> Result<(PathBuf, bool), String> {
+    if !TEXT_KINDS.contains(&kind) {
+        return Err(format!("unknown text file kind {kind}"));
+    }
+    if content_len > MAX_TEXT_FILE_BYTES {
+        return Err("[export-too-large] the export is too large".into());
+    }
+    let mut path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
+    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(kind)) != Some(true);
+    if fresh {
+        path.set_extension(kind);
+    }
+    Ok((path, fresh))
+}
+
+/// Writes a text export (Markdown, CSV, JSON) to the file of a save ticket ([`save_target`]); a
+/// path from the UI is never written to. The caller built `content` from references and from
+/// texts the export guard granted (`user_export_quotes`); returns the written path.
+#[tauri::command]
+pub fn save_text_file(ticket: String, kind: String, content: String) -> Result<String, String> {
+    use std::io::Write;
+    let (path, fresh) = text_target(&ticket, &kind, content.len())?;
+    // A name the dialog did not confirm is created, never replaced (no check-then-write race).
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(!fresh)
+        .create_new(fresh)
+        .open(&path)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
+    file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -146,6 +190,29 @@ mod tests {
         let rest: Vec<String> = (1..=MAX_TICKETS).map(|i| tickets.issue_at("png", dir.join(format!("{i}.png")), t0)).collect();
         assert!(tickets.redeem_at(&first, "png", t0).is_none());
         assert!(rest.iter().all(|t| tickets.redeem_at(t, "png", t0).is_some()));
+    }
+
+    #[test]
+    fn a_text_export_needs_a_ticket_of_its_kind_and_a_text_kind() {
+        let dir = std::env::temp_dir().join(format!("ss-text-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let csv = SAVE_TICKETS.issue("csv", dir.join("list.csv"));
+        assert!(save_text_file(csv.clone(), "json".into(), "x".into()).is_err(), "other kind");
+        assert_eq!(save_text_file(csv.clone(), "csv".into(), "a;b\n".into()).unwrap(), dir.join("list.csv").to_string_lossy());
+        assert_eq!(std::fs::read_to_string(dir.join("list.csv")).unwrap(), "a;b\n");
+        assert!(save_text_file(csv, "csv".into(), "again".into()).is_err(), "used once");
+        let png = SAVE_TICKETS.issue("png", dir.join("x.png"));
+        assert!(save_text_file(png, "png".into(), "x".into()).is_err(), "no text kind");
+        let big = SAVE_TICKETS.issue("md", dir.join("big.md"));
+        assert!(save_text_file(big, "md".into(), "x".repeat(MAX_TEXT_FILE_BYTES + 1)).is_err(), "too large");
+        // A dropped extension is added, but an existing file of that name is not replaced.
+        std::fs::write(dir.join("taken.json"), "keep").unwrap();
+        let json = SAVE_TICKETS.issue("json", dir.join("taken"));
+        assert!(save_text_file(json, "json".into(), "{}".into()).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("taken.json")).unwrap(), "keep");
+        let fresh = SAVE_TICKETS.issue("json", dir.join("fresh"));
+        assert_eq!(save_text_file(fresh, "json".into(), "{}".into()).unwrap(), dir.join("fresh.json").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

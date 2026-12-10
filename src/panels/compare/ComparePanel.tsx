@@ -7,7 +7,9 @@
 import './compare.css';
 import '../reader/texts';
 import './texts';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ListTree } from 'lucide-react';
+import './reportTexts';
 import { readerApi, type MappedVerse, type VersionColumn } from '../../ipc/reader';
 import { decodeTokens } from '../../core/tokens';
 import { sortByLanguage } from '../../core/editions';
@@ -18,6 +20,9 @@ import type { PanelProps } from '../registry';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { buildTokens, diffTokens } from './rntDiff';
 import { diffAgainstBase, hebrewDisplay, isGreek, isHebrew, markedPieces } from '../../core/originalText';
+
+/** The text differences report loads only when opened. */
+const DiffReport = lazy(() => import('./DiffReport'));
 
 const ORDER = ['LUT1912', 'RNT1630', 'ELB1905', 'KJV', 'BSB', 'PLBG', 'M_LXXG', 'M_LXXE'];
 
@@ -55,6 +60,7 @@ export function ComparePanel(props: PanelProps) {
   const [columns, setColumns] = useState<VersionColumn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [greekBase, setGreekBase] = useState<string | null>(null);
+  const [report, setReport] = useState(false);
   const hebrewAccents = useSettings((s) => s.hebrewAccents);
   const hebrewVowels = useSettings((s) => s.hebrewVowels);
 
@@ -94,7 +100,18 @@ export function ComparePanel(props: PanelProps) {
         <span className="panel-title">{t('panel.compare')}</span>
       </PanelHeader>
       <div className="cmp-body">
-        <div className="cmp-head">{refLabel(from, to, lang)}</div>
+        <div className="cmp-tools">
+          <div className="cmp-head">{refLabel(from, to, lang)}</div>
+          <span className="cmp-rep-grow" />
+          <button type="button" className="cmp-rep-btn" aria-pressed={report} aria-expanded={report} disabled={!columns || columns.length < 2} onClick={() => setReport(!report)}>
+            <ListTree size={14} aria-hidden /> {t('cmpReport.open')}
+          </button>
+        </div>
+        {report && columns && columns.length >= 2 && (
+          <Suspense fallback={<p className="muted">…</p>}>
+            <DiffReport editions={columns} book={Math.floor(from / 1_000_000)} chapter={Math.floor(from / 1000) % 1000} from={from} to={to} />
+          </Suspense>
+        )}
         {diff && diff.count > 0 && (
           <div className="cmp-legend">
             <span className="cmp-swatch" />

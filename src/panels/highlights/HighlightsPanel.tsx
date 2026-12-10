@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, Highlighter, Palette, Trash2, Underline, X } from 'lucide-react';
-import { inTauri, MARK_COLORS, parseGuardError, userApi, type Anchor, type MarkColor, type MarkStyle, type ResolvedQuote } from '../../ipc/api';
+import { api, inTauri, MARK_COLORS, parseGuardError, userApi, type Anchor, type MarkColor, type MarkStyle, type ResolvedQuote } from '../../ipc/api';
 import { HIGHLIGHT_LABEL_MAX, HIGHLIGHTS_MAX_IDS, HIGHLIGHTS_PAGE, highlightsApi, type HighlightFilter, type HighlightRow } from '../../ipc/highlights';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
@@ -27,7 +27,6 @@ import {
   groupRows,
   headCount,
   isProtectedAnchor,
-  markdownList,
   nextItem,
   rowRef,
   scopeFilter,
@@ -36,6 +35,7 @@ import {
   type Scope,
 } from './model';
 import { useColorNames } from './labels';
+import { collectTexts, EXPORT_FORMATS, exportContent, type ExportFormat } from './exportFormats';
 import { useHighlightPages } from './pages';
 import './texts';
 import '../reader/marks.css';
@@ -225,8 +225,15 @@ export function HighlightsPanel(props: PanelProps) {
     }
   };
 
+  const [exporting, setExporting] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('md');
+  const [withText, setWithText] = useState(false);
   const exportList = () =>
     run(async () => {
+      const format = exportFormat;
+      const title = t('highlights.exportTitle');
+      const target = await api.pickSaveTarget(format, `${title}.${format}`);
+      if (!target) return null;
       const all: HighlightRow[] = [];
       let found = 0;
       for (let p = 0; p < EXPORT_PAGES; p++) {
@@ -235,10 +242,14 @@ export function HighlightsPanel(props: PanelProps) {
         all.push(...page.items);
         if (all.length >= page.total || page.items.length === 0) break;
       }
-      const path = await userApi.saveMarkdown(t('highlights.exportTitle'), markdownList(all, names, uiLang, t));
-      if (!path) return null;
+      // Texts only through the export guard (`exportQuotes`); protected ones it holds back stay references.
+      const texts = withText ? await collectTexts(all, defaultVersion, { exportQuotes: (a, v) => userApi.exportQuotes(a, v) }) : undefined;
+      const path = await api.saveTextFile(target.ticket, format, exportContent(format, all, names, uiLang, t, texts));
       recordInfo('undo.highlights.export', { n: all.length });
-      return all.length < found ? t('highlights.exportedPart', { n: all.length, total: found }) : t('highlights.exported');
+      setExporting(false);
+      const parts = [all.length < found ? t('highlights.exportedPart', { n: all.length, total: found }) : t('highlights.exportedTo', { path })];
+      if (texts && texts.withheld > 0) parts.push(t('highlights.textsWithheld', { n: texts.withheld }));
+      return parts.join(' ');
     });
 
   const toggleColor = (c: MarkColor) => setColors((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : MARK_COLORS.filter((x) => x === c || cs.includes(x))));
@@ -265,10 +276,34 @@ export function HighlightsPanel(props: PanelProps) {
         <button type="button" className="hl-tool" onClick={() => setNaming(!naming)} aria-pressed={naming}>
           <Palette size={14} aria-hidden /> {t('highlights.name')}
         </button>
-        <button type="button" className="hl-tool" onClick={() => void exportList()} disabled={!total}>
+        <button type="button" className="hl-tool" onClick={() => setExporting(!exporting)} aria-pressed={exporting} aria-expanded={exporting} disabled={!total}>
           <Download size={14} aria-hidden /> {t('highlights.export')}
         </button>
       </PanelHeader>
+
+      {exporting && (
+        <div className="hl-export" role="group" aria-label={t('highlights.export')}>
+          <label>
+            {t('highlights.exportFormat')}{' '}
+            <select value={exportFormat} onChange={(e) => setExportFormat(e.target.value as ExportFormat)}>
+              {EXPORT_FORMATS.map((f) => (
+                <option key={f} value={f}>
+                  {t(`highlights.format.${f}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label title={t('highlights.withTextHint')}>
+            <input type="checkbox" checked={withText} onChange={(e) => setWithText(e.target.checked)} /> {t('highlights.withText')}
+          </label>
+          <button type="button" className="hl-tool primary" onClick={() => void exportList()}>
+            {t('highlights.exportSave')}
+          </button>
+          <button type="button" className="hl-tool" onClick={() => setExporting(false)} aria-label={t('highlights.exportCancel')} title={t('highlights.exportCancel')}>
+            <X size={14} aria-hidden />
+          </button>
+        </div>
+      )}
 
       {naming && <ColorNamesEditor names={names} onDone={() => setNaming(false)} onError={(text) => setMessage({ text, error: true })} />}
 

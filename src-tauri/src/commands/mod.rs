@@ -12,6 +12,7 @@ pub mod xref_anchor;
 pub mod slides;
 pub mod today;
 pub mod wordstudy;
+pub mod wordlist;
 pub mod lexica;
 pub mod openviews;
 pub mod pdf;
@@ -139,6 +140,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         cite::errata_context,
         cite::cite_save_file,
         approved::save_target,
+        approved::save_text_file,
         cite::errata_open_mail,
         clipboard::clipboard_write,
         library::list_works,
@@ -208,6 +210,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         applog::log_report_issue,
         wordstudy::lexicon_entry,
         wordstudy::word_study,
+        wordlist::word_list,
         wordstudy::word_concordance,
         wordstudy::word_works,
         wordstudy::chart::word_chart,

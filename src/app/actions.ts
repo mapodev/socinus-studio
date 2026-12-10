@@ -288,6 +288,8 @@ export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' 
   if (byCode[key] && e.code === byCode[key]) return true;
   // ⌥ on macOS turns letters into other characters (⌥⌘P gives "π"): match the physical key.
   if (mac && e.altKey && /^[a-z]$/.test(key) && e.code === `Key${key.toUpperCase()}`) return true;
+  // ⌥1 gives "¡" on macOS, Alt+digit other characters on some layouts: match the digit key.
+  if (e.altKey && /^[0-9]$/.test(key) && (e.code === `Digit${key}` || e.code === `Numpad${key}`)) return true;
   return key === '=' && k === '+';
 }
 

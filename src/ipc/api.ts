@@ -838,7 +838,9 @@ export const api = {
    * The save dialog, shown by Rust: a one-time ticket for the chosen file (the writing commands take
    * only tickets, never paths) and the path for the status line; null when cancelled.
    */
-  pickSaveTarget: (kind: 'pdf' | 'md' | 'png', defaultName: string) => invoke<SaveTarget | null>('save_target', { kind, name: defaultName }),
+  pickSaveTarget: (kind: 'pdf' | 'md' | 'png' | 'csv' | 'json', defaultName: string) => invoke<SaveTarget | null>('save_target', { kind, name: defaultName }),
+  /** Writes a text export to the file of a save ticket of the same kind; resolves to the path. */
+  saveTextFile: (ticket: string, kind: 'md' | 'csv' | 'json', content: string) => invoke<string>('save_text_file', { ticket, kind, content }),
 };
 
 export interface TodayVerse {

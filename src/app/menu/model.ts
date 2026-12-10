@@ -14,6 +14,8 @@
  * platform is written `{ mac, other }`. Top-level labels carry their Alt mnemonic as `&`.
  */
 
+import { CLEAR_MARK_KEYS, MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_KEYS, MARK_UNDERLINE_ID, UNDERLINE_KEYS } from './markKeys';
+
 /** Label in German, English and Polish. */
 export type Label = readonly [de: string, en: string, pl: string];
 export type Plat = 'mac' | 'other';
@@ -193,6 +195,22 @@ export const MENUS: readonly TopMenu[] = [
       item('copy-footnote', ['Als Fußnote kopieren', 'Copy as Footnote', 'Kopiuj jako przypis'], { enabled: 'selection' }),
       item('copy-verses', ['Bibelverse kopieren …', 'Copy Bible Verses…', 'Kopiuj wersety…'], { keys: 'mod+alt+c' }),
       role('select-all', 'selectAll', ['Alles auswählen', 'Select All', 'Zaznacz wszystko'], 'edit-select-all', { keys: 'mod+a', native: true }),
+      // Highlight the selected verses of the active reader (keys: `markKeys.ts`).
+      sub(
+        'mark',
+        ['Markieren', 'Highlight', 'Zaznacz'],
+        [
+          item(MARK_COLOR_IDS[0], ['Gelb markieren', 'Highlight Yellow', 'Zaznacz na żółto'], { keys: MARK_KEYS[0], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[1], ['Grün markieren', 'Highlight Green', 'Zaznacz na zielono'], { keys: MARK_KEYS[1], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[2], ['Türkis markieren', 'Highlight Teal', 'Zaznacz na turkusowo'], { keys: MARK_KEYS[2], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[3], ['Blau markieren', 'Highlight Blue', 'Zaznacz na niebiesko'], { keys: MARK_KEYS[3], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[4], ['Violett markieren', 'Highlight Violet', 'Zaznacz na fioletowo'], { keys: MARK_KEYS[4], enabled: 'selection' }),
+          item(MARK_UNDERLINE_ID, ['Unterstreichen', 'Underline', 'Podkreśl'], { keys: UNDERLINE_KEYS, enabled: 'selection' }),
+          SEP,
+          item(MARK_CLEAR_ID, ['Markierungen entfernen', 'Remove Highlights', 'Usuń zaznaczenia'], { keys: CLEAR_MARK_KEYS, enabled: 'selection' }),
+        ],
+        { enabled: 'selection' },
+      ),
       SEP,
       item('find-in-panel', ['Im Panel suchen …', 'Find in Panel…', 'Znajdź w panelu…'], { action: 'search', keys: 'mod+f' }),
       item('find-everywhere', ['Überall suchen …', 'Find Everywhere…', 'Szukaj wszędzie…'], { keys: 'mod+shift+f' }),
@@ -309,6 +327,7 @@ export const MENUS: readonly TopMenu[] = [
     label: ['&Studium', '&Study', '&Studium'],
     items: [
       item('word-study', ['Wortstudie', 'Word Study', 'Studium słowa'], { keys: 'mod+shift+u' }),
+      item('word-list', ['Wortliste', 'Word List', 'Lista słów'], { action: 'panel-wordlist', requires: ['wordlist'] }),
       item('lexicon', ['Lexikon', 'Lexicon', 'Leksykon']),
       item('word-page', ['Nachschlageseite des Wortes', 'Word Entry Page', 'Strona hasła słowa'], { enabled: 'word' }),
       item('commentaries', ['Kommentare', 'Commentaries', 'Komentarze'], { action: 'panel-commentary', requires: ['commentary'] }),

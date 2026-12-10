@@ -18,7 +18,9 @@ import { openShare } from '../share/openShare';
 import { CopyLinkButton } from '../../app/CopyLinkButton';
 import { Floating } from '../../app/floating';
 import { refLink } from '../../core/deeplink';
-import { replacedBy, runsOf, selectionAnchors } from './marks';
+import { replacedBy, runsOf, selectionAnchors, touching } from './marks';
+import { highlightsApi } from '../../ipc/highlights';
+import { MARK_KEYS, UNDERLINE_KEYS, ariaKeys, withKeys } from './markKeys';
 import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import './markTexts';
@@ -48,6 +50,32 @@ interface Props {
 
 const LAST_COLOR_KEY = 'sozzini.markColor';
 
+/** The colour the underline button uses: the last fill colour chosen. */
+export function lastMarkColor(): MarkColor {
+  const c = localStorage.getItem(LAST_COLOR_KEY) as MarkColor | null;
+  return c && MARK_COLORS.includes(c) ? c : 'blue';
+}
+
+/**
+ * Highlights the selected verses in `color` and `style` (toolbar and the ⌥1–⌥6 shortcuts): older
+ * highlights of that style inside the selection are replaced, not piled up.
+ */
+export async function markSelection(selection: ReadonlySet<number>, highlights: readonly Highlight[], color: MarkColor, style: MarkStyle): Promise<void> {
+  const runs = runsOf(selection);
+  await Promise.all(replacedBy(highlights, runs, style).map((h) => userApi.deleteHighlight(h.id)));
+  for (const a of selectionAnchors(selection)) await userApi.addHighlight(a, color, style);
+  if (style === 'fill') localStorage.setItem(LAST_COLOR_KEY, color);
+}
+
+/**
+ * Removes the shown highlights (both styles) that touch the selected verses, as one undoable action
+ * (Edit › Undo); resolves to their number.
+ */
+export async function clearSelectionMarks(selection: ReadonlySet<number>, highlights: readonly Highlight[]): Promise<number> {
+  const ids = touching(highlights, selection).map((h) => h.id);
+  return ids.length > 0 ? highlightsApi.remove(ids) : 0;
+}
+
 /**
  * Copies selected verses with their citation in the default style: `cited` for the toolbar and
  * Edit › Copy with Citation, the footnote format of the settings for Edit › Copy as Footnote.
@@ -69,7 +97,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
   useEffect(() => {
     if (request) setPopup(request.tool);
   }, [request]);
-  const [lastColor, setLastColor] = useState<MarkColor>(() => (localStorage.getItem(LAST_COLOR_KEY) as MarkColor | null) ?? 'blue');
+  const [lastColor, setLastColor] = useState<MarkColor>(lastMarkColor);
   const sorted = [...selection].sort((a, b) => a - b);
   const first = sorted[0]!;
   const last = sorted.at(-1)!;
@@ -87,13 +115,8 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
 
   const mark = (color: MarkColor, style: MarkStyle) =>
     run(async () => {
-      const runs = runsOf(selection);
-      await Promise.all(replacedBy(highlights, runs, style).map((h) => userApi.deleteHighlight(h.id)));
-      for (const a of selectionAnchors(selection)) await userApi.addHighlight(a, color, style);
-      if (style === 'fill') {
-        setLastColor(color);
-        localStorage.setItem(LAST_COLOR_KEY, color);
-      }
+      await markSelection(selection, highlights, color, style);
+      if (style === 'fill') setLastColor(color);
       onClear();
       return null;
     });
@@ -109,10 +132,25 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
   return (
     <div ref={bar} className="rd-marktools" role="toolbar" aria-label={t('mark.toolbar')}>
       <span className="rd-marktools-ref">{ref}</span>
-      {MARK_COLORS.map((c) => (
-        <button key={c} type="button" className={`rd-swatch sw-${c}`} title={markTitle(t, c, names)} aria-label={markTitle(t, c, names)} onClick={() => void mark(c, 'fill')} />
+      {MARK_COLORS.map((c, i) => (
+        <button
+          key={c}
+          type="button"
+          className={`rd-swatch sw-${c}`}
+          title={withKeys(markTitle(t, c, names), MARK_KEYS[i])}
+          aria-label={markTitle(t, c, names)}
+          aria-keyshortcuts={ariaKeys(MARK_KEYS[i])}
+          onClick={() => void mark(c, 'fill')}
+        />
       ))}
-      <button type="button" className={`rd-mt ul-btn ul-${lastColor}`} title={underlineTitle(t, lastColor, names)} aria-label={underlineTitle(t, lastColor, names)} onClick={() => void mark(lastColor, 'underline')}>
+      <button
+        type="button"
+        className={`rd-mt ul-btn ul-${lastColor}`}
+        title={withKeys(underlineTitle(t, lastColor, names), UNDERLINE_KEYS)}
+        aria-label={underlineTitle(t, lastColor, names)}
+        aria-keyshortcuts={ariaKeys(UNDERLINE_KEYS)}
+        onClick={() => void mark(lastColor, 'underline')}
+      >
         <Underline size={15} />
       </button>
       <span className="rd-mt-sep" />

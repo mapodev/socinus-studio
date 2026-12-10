@@ -45,7 +45,8 @@ import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
 import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, topMark, type VerseMark } from './marks';
-import { MarkToolbar, copySelectedVerses, type SelectedVerse } from './MarkToolbar';
+import { MarkToolbar, clearSelectionMarks, copySelectedVerses, lastMarkColor, markSelection, type SelectedVerse } from './MarkToolbar';
+import { markActionOf, type MarkAction } from '../../app/menu/markKeys';
 import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
@@ -673,6 +674,26 @@ export function ReaderPanel(props: PanelProps) {
       .then((truncated) => setToast({ text: truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied') }))
       .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
   };
+  // Edit › Highlight (Alt/⌃⌥ 1–6, 0) on the selected verses, like the toolbar buttons; one at a time
+  // (a repeated key would act on highlights that are about to change).
+  const markBusy = useRef(false);
+  const markShortcut = (a: MarkAction) => {
+    if (selection.size === 0 || mode === 'interlinear' || markBusy.current) return;
+    markBusy.current = true;
+    const done =
+      a.kind === 'clear'
+        ? clearSelectionMarks(selection, highlights).then((n) => (n > 0 ? t('mark.cleared', { n }) : t('mark.noneToClear')))
+        : markSelection(selection, highlights, a.kind === 'fill' ? a.color : lastMarkColor(), a.kind === 'fill' ? 'fill' : 'underline').then(() => null);
+    done
+      .then((text) => {
+        if (text) setToast({ text });
+        if (a.kind !== 'clear') setSelection(new Set());
+      })
+      .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }))
+      .finally(() => {
+        markBusy.current = false;
+      });
+  };
   // Context menus on words, verses and the chapter (right-click, Shift+F10, context-menu key).
   const [toolRequest, setToolRequest] = useState<{ tool: 'note' | 'list'; n: number } | null>(null);
   const kbOpened = useRef(0);
@@ -802,6 +823,11 @@ export function ReaderPanel(props: PanelProps) {
     if (next) go({ book: next.book, chapter: 1 });
   };
   menuActionRef.current = (id) => {
+    const markAction = markActionOf(id);
+    if (markAction) {
+      markShortcut(markAction);
+      return;
+    }
     if (id.startsWith('edition:')) {
       const code = id.slice('edition:'.length);
       if (mode === 'parallel') setParams({ parallel: [code, ...parallelVersions.filter((c) => c !== code)].slice(0, MAX_PARALLEL) });

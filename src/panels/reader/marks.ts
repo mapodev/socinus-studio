@@ -80,6 +80,15 @@ export function replacedBy(highlights: readonly Highlight[], runs: readonly [num
   });
 }
 
+/** Bible highlights covering at least one of the selected canon IDs (any edition, both styles). */
+export function touching(highlights: readonly Highlight[], selection: ReadonlySet<number>): Highlight[] {
+  const ids = [...selection];
+  return highlights.filter((h) => {
+    const a = bibleRange(h);
+    return a != null && ids.some((id) => id >= a.canonFrom && id <= a.canonTo);
+  });
+}
+
 /** What Undo needs to restore a removed highlight. */
 export interface RemovedMark {
   anchor: Anchor;
