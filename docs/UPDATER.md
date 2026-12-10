@@ -143,10 +143,17 @@ the user clicks "Update list" or "Download" – never on start, on a timer or in
 | When | daily check (switchable) or "Check for Updates…" | only on "Update list" / "Download" |
 | Who fetches | Rust (updater plugin) | Rust (`catalog::net::Http`, reqwest) |
 | Redirects | followed by the plugin | not followed by the client; every hop checked against the allow-list, at most 5 |
-| Limits | 30 s connect, 60 s read | 15 s connect, 30 s read, 15 min total; 8 MB per index, 256 MB per module |
+| Limits | 30 s connect, 60 s read | 15 s connect, 30 s read, 15 min total; 8 MB per index, 256 MB per module, unpacked at most 16 × the download (64 MiB–1 GiB) |
 | Sent | GET without ids | GET without ids, no cookies, no referrer, user agent `SocinusStudio/<version>` |
 | Checked | minisign signature | free licence, ZIP, the import's archive limits, expected format |
 
 The web view still has no network access: the CSP stays `'self'` + IPC, no capability is added
 (tested in `commands/catalog.rs`). The UI sends only a catalogue id; Rust builds and checks the URL.
+
+**Proxies.** Updater and catalogue both use the system proxy settings (reqwest feature
+`system-proxy`, also `HTTPS_PROXY`/`ALL_PROXY`), so they work in networks that require a proxy. A
+configured proxy sees which host is contacted (`github.com`, `www.crosswire.org`, `ebible.org`) and
+when, but not the path or the content: HTTPS runs end to end through the proxy (`CONNECT`), and
+the certificate is checked against the real host. The allow-list applies to the target host, not
+to the proxy.
 

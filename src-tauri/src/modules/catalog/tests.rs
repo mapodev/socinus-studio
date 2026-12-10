@@ -148,7 +148,8 @@ fn only_free_licences_are_offered() {
     for (text, want) in [
         ("Public Domain", "Public Domain"),
         ("Public Domain ", "Public Domain"),
-        ("public domain; text from …", "Public Domain"),
+        ("public domain.", "Public Domain"),
+        ("PUBLIC DOMAIN;", "Public Domain"),
         ("GPL", "GPL"),
         ("GFDL", "GFDL"),
         ("Creative Commons: BY-SA 4.0", "CC BY-SA 4.0"),
@@ -170,6 +171,9 @@ fn only_free_licences_are_offered() {
         "Creative Commons: BY-SA 4.0 with exceptions",
         "CC BY-NC 4.0",
         "See README file",
+        "Public Domain in the USA only",
+        "public domain; text from a copyrighted edition",
+        "Public Domain (except the notes)",
         "Copyrighted",
         "",
     ] {
@@ -261,6 +265,7 @@ const EBIBLE_CSV: &str = "\u{FEFF}\"languageCode\",\"translationId\",\"languageN
 \"aai\",\"aai\",\"Miniafia\",\"NT\",\"x\",\"True\",\"Copyright © 2009 Wycliffe\",\"2026-03-09\",\"True\",\"\"\n\
 \"xyz\",\"locked\",\"X\",\"T\",\"x\",\"False\",\"public domain\",\"2026-03-09\",\"True\",\"\"\n\
 \"xyz\",\"nodl\",\"X\",\"T\",\"x\",\"True\",\"public domain\",\"2026-03-09\",\"False\",\"\"\n\
+\"xyz\",\"pdusa\",\"X\",\"T\",\"x\",\"True\",\"public domain in the USA\",\"2026-03-09\",\"True\",\"\"\n\
 \"xyz\",\"../bad\",\"X\",\"T\",\"x\",\"True\",\"public domain\",\"2026-03-09\",\"True\",\"\"\n";
 
 #[test]
@@ -351,6 +356,21 @@ fn a_tampered_cache_cannot_offer_other_addresses_or_licences() {
     assert_eq!(v.entries.len(), 2, "both tampered entries are dropped");
     std::fs::write(&path, "garbage").unwrap();
     assert!(!view(&dir).refreshed, "unreadable cache → snapshot");
+}
+
+#[test]
+fn oversized_fields_in_the_cache_are_dropped() {
+    let dir = tmp("fields");
+    refresh(&dir, &mock_sources(), 1).unwrap();
+    let path = dir.join(CACHE_FILE);
+    let mut c: Catalog = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let long = "x".repeat(100);
+    c.entries[0].lang = long.clone();
+    c.entries[1].short = long.clone();
+    c.entries[2].version = long.clone();
+    c.entries[3].lang_name = long.repeat(2);
+    std::fs::write(&path, serde_json::to_vec(&c).unwrap()).unwrap();
+    assert!(view(&dir).entries.is_empty(), "every entry with an oversized field is dropped");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -483,6 +503,24 @@ fn hostile_downloads_are_refused_and_leave_nothing_behind() {
     // Redirected off the allow-list.
     let m = Mock::default().with(url, Reply::Redirect("https://mirror.example.org/deu1912_usfm.zip"));
     assert_eq!(code(env.download(&m, "ebible:deu1912")), "blocked");
+    env.clean();
+}
+
+#[test]
+fn a_download_may_unpack_to_sixteen_times_its_size_at_most() {
+    assert_eq!(unpack_limit(1_000), 64 * 1024 * 1024, "floor for small modules");
+    assert_eq!(unpack_limit(10 * 1024 * 1024), 160 * 1024 * 1024);
+    assert_eq!(unpack_limit(200 * 1024 * 1024), 1024 * 1024 * 1024, "never above 1 GiB");
+    let env = env("dl-limit");
+    // 80 members of 1 MB zeros: each below the per-member ratio check (the general import would
+    // unpack them), together above the 64 MiB a ~100 KB download may unpack to.
+    let zeros = vec![0u8; 1024 * 1024];
+    let names: Vec<String> = (0..80).map(|i| format!("{i:02}-JHN.usfm")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), zeros.as_slice())).collect();
+    let body = env.zip("wide.zip", &files);
+    assert!(unpack_limit(body.len() as u64) < 80 * 1024 * 1024);
+    let m = Mock::default().with("https://ebible.org/Scriptures/deu1912_usfm.zip", Reply::Body(body));
+    assert_eq!(code(env.download(&m, "ebible:deu1912")), "too-large");
     env.clean();
 }
 

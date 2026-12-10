@@ -34,12 +34,18 @@ pub fn plain_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// "Public domain" exactly, apart from case, surrounding spaces and trailing punctuation
+/// ("public domain." yes; "public domain in the USA only" or "public domain; notes" no).
+pub fn is_public_domain(text: &str) -> bool {
+    text.trim().trim_end_matches(['.', ',', ';', ':', '!']).trim().eq_ignore_ascii_case("public domain")
+}
+
 /// The normalised name of a free licence, or `None` if the text names anything else (copyrighted,
 /// permission required, non-commercial, no derivatives, "see README" …).
 pub fn free_license(text: &str) -> Option<String> {
     let t = text.trim().trim_end_matches('.').trim();
     let lower = t.to_ascii_lowercase();
-    if lower.starts_with("public domain") {
+    if is_public_domain(t) {
         return Some("Public Domain".into());
     }
     match lower.as_str() {
@@ -216,7 +222,7 @@ pub fn ebible(csv: &[u8]) -> Result<Vec<Entry>> {
     for r in body {
         let key = cell(r, Some(id));
         let copyright = cell(r, Some(copy));
-        if !plain_key(&key) || cell(r, Some(redist)) != "True" || cell(r, Some(down)) != "True" || !copyright.to_ascii_lowercase().starts_with("public domain") {
+        if !plain_key(&key) || cell(r, Some(redist)) != "True" || cell(r, Some(down)) != "True" || !is_public_domain(&copyright) {
             continue;
         }
         let t = clean_label(&cell(r, title), MAX_TITLE);

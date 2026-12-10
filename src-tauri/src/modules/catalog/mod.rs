@@ -14,8 +14,8 @@
 //!   are left out.
 //! - **Downloads** land in `modules/download-<token>.part/` (removed afterwards, and on the next
 //!   start if the app quit midway), must be a ZIP, and go through the normal import
-//!   ([`import::stage`]: archive limits, zip-slip and zip-bomb checks, conversion, indexing). The
-//!   staged modules carry the catalogue source and licence ([`import::relabel`]).
+//!   ([`import::stage_limited`]: archive limits with a total of 16 × the download, zip-slip and
+//!   zip-bomb checks, conversion, indexing). The staged modules carry the catalogue source and licence ([`import::relabel`]).
 
 pub mod net;
 pub mod sources;
@@ -187,6 +187,10 @@ fn sane(e: &Entry) -> bool {
         && sources::free_license(&e.license).is_some_and(|l| l == e.license)
         && matches!(e.kind, ModuleKind::Bible | ModuleKind::Commentary)
         && e.title.chars().count() <= 200
+        && e.short.chars().count() <= 16
+        && e.lang.chars().count() <= 16
+        && e.lang_name.chars().count() <= 80
+        && e.version.chars().count() <= 32
         && e.copyright.chars().count() <= 2_000
         && e.description.chars().count() <= 2_000
 }
@@ -268,6 +272,13 @@ pub fn refresh(dir: &Path, fetcher: &dyn Fetch, now: i64) -> Result<CatalogView>
     Ok(CatalogView { refreshed, sources: c.sources, entries: c.entries, errors })
 }
 
+/// Most a catalogue download may unpack to: 16 × its size, but at least 64 MiB and at most 1 GiB
+/// (the general import allows 4 GiB). Real Bibles unpack to about 1–5 × their ZIP; the floor is for
+/// small New Testaments, whose SWORD verse indexes are sparse and pack very tightly.
+pub fn unpack_limit(download: u64) -> u64 {
+    download.saturating_mul(16).clamp(64 * 1024 * 1024, 1024 * 1024 * 1024)
+}
+
 fn is_zip(path: &Path) -> Result<bool> {
     let mut magic = [0u8; 4];
     let n = std::fs::File::open(path)?.read(&mut magic)?;
@@ -307,13 +318,13 @@ pub fn download(
     let result = (|| -> Result<StageResult> {
         let file = tmp.join(format!("{}.zip", entry.key));
         let mut w = BufWriter::new(std::fs::File::create(&file)?);
-        net::fetch(fetcher, &url, MAX_DOWNLOAD, &mut w, progress)?;
+        let size = net::fetch(fetcher, &url, MAX_DOWNLOAD, &mut w, progress)?;
         w.flush()?;
         drop(w);
         if !is_zip(&file)? {
             return Err(ModuleError::new("unexpected", "the download is not a ZIP archive"));
         }
-        let staged = import::stage(store, pending, &file, refs, stage_progress)?;
+        let staged = import::stage_limited(store, pending, &file, refs, stage_progress, unpack_limit(size))?;
         let origin = format!("{} · {}", entry.source.label(), entry.key);
         let format = entry.source.format();
         // Only the module itself: eBible archives also carry a copyright page, keys and styles.

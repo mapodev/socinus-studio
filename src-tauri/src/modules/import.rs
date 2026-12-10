@@ -116,6 +116,12 @@ pub(crate) fn new_token() -> String {
 
 /// Unpacks a ZIP archive into `dest` with the limits above. Returns the extracted files.
 pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
+    unpack_limited(zip_path, dest, MAX_UNPACKED)
+}
+
+/// [`unpack`] with a lower total for the unpacked contents (catalogue downloads).
+fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
+    let max_unpacked = max_unpacked.min(MAX_UNPACKED);
     let mut a = zip::ZipArchive::new(File::open(zip_path)?).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
     if a.len() > MAX_ARCHIVE_MEMBERS {
         return Err(ModuleError::new("unsafe-archive", "archive with too many files"));
@@ -147,7 +153,7 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
             return Err(ModuleError::new("unsafe-archive", "archive member expands implausibly (zip bomb?)"));
         }
         total += declared;
-        if total > MAX_UNPACKED {
+        if total > max_unpacked {
             return Err(ModuleError::new("too-large", "archive contents too large"));
         }
         let target = dest.join(&rel);
@@ -310,6 +316,12 @@ fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
 
 /// Detects and converts everything in `path` (file, archive or folder).
 pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn) -> Result<StageResult> {
+    stage_limited(store, pending, path, refs, progress, MAX_UNPACKED)
+}
+
+/// [`stage`] with a lower total for unpacked archive contents (catalogue downloads, whose size is
+/// known: `catalog::unpack_limit`).
+pub fn stage_limited(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn, max_unpacked: u64) -> Result<StageResult> {
     let meta = std::fs::metadata(path).map_err(|_| ModuleError::new("not-found", "the file cannot be opened"))?;
     let tok = new_token();
     let display = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -345,7 +357,7 @@ pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdi
                 }
                 Detected::Zip => {
                     report("unpacking", 1, 1, &display, 0);
-                    let files = unpack(path, &work)?;
+                    let files = unpack_limited(path, &work, max_unpacked)?;
                     archive_sources(&work, &files, &display, &file_sha)?
                 }
                 Detected::Unsupported(what) => return Err(ModuleError::new("unsupported", what)),
