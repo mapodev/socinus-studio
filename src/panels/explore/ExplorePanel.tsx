@@ -48,8 +48,8 @@ const activate = (fn: () => void) => ({
   },
 });
 
-const abbr = (book: number, ui: UiLang) => bookAbbr(book, ui === 'de' ? 'de' : 'en') ?? String(book);
-const name = (book: number, ui: UiLang) => bookName(book, ui === 'de' ? 'de' : 'en') ?? String(book);
+const abbr = (book: number, ui: UiLang) => bookAbbr(book, ui) ?? String(book);
+const name = (book: number, ui: UiLang) => bookName(book, ui) ?? String(book);
 const GROUP_SLOT = new Map(CANON_BOOK_GROUPS.map((g, i) => [g.id, i % 5]));
 
 export function ExplorePanel(props: PanelProps) {

@@ -1,4 +1,4 @@
-//! Sozzini Studio – Rust-Kern.
+//! Socinus Studio – Rust core.
 
 #[cfg(test)]
 mod budget;
@@ -182,8 +182,8 @@ pub fn run() {
             commands::perf::mark("content-ready");
             commands::modindex::start_pending(app.handle());
             sync::runtime::start(app.handle());
-            // The windows of the last session (bounds of the main window, the other windows).
-            windows::restore(app.handle());
+            // The windows of the last session, the main window included (or a fresh main window).
+            windows::reopen(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
             quick::init(app.handle());
             commands::perf::mark("setup-done");
@@ -207,7 +207,7 @@ pub fn run() {
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
         .build(context())
-        .expect("Sozzini Studio konnte nicht starten");
+        .expect("Socinus Studio could not start");
     shots::prepare(&mut app);
     app.run(|app, event| match event {
         // macOS: closing the last window keeps the app running, like a browser.
@@ -246,10 +246,12 @@ mod tests {
         assert_eq!(mac["label"], "main");
         assert_eq!(mac["titleBarStyle"], "Overlay");
         assert_eq!(mac["hiddenTitle"], true);
+        // Built in `windows::open` (new-window lock), never created by Tauri from the config.
+        assert_eq!(mac["create"], false);
         for other in [include_str!("../tauri.windows.conf.json"), include_str!("../tauri.linux.conf.json")] {
             let win = main_window(other);
             assert_eq!(win["decorations"], false);
-            for key in ["label", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
+            for key in ["label", "create", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
                 assert_eq!(win[key], mac[key], "{key} differs from tauri.conf.json");
             }
         }

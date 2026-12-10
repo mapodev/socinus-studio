@@ -613,6 +613,14 @@ fn the_hash_cache_does_not_depend_on_the_install_path() {
     // cache must not name the path, or every start hashes the whole package again.
     let text = std::fs::read_to_string(&cache).unwrap();
     assert!(!text.contains(&*s.dir.to_string_lossy()), "{text}");
+    // Nor the device: each new mount (AppImage, translocation) gets a new device number.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let md = std::fs::metadata(&pkg).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["id"], md.ino().to_string(), "{text}");
+    }
     let _ = std::fs::remove_dir_all(&s.dir);
     let _ = std::fs::remove_dir_all(cache.parent().unwrap());
 }

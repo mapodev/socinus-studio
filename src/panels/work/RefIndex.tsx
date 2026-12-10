@@ -49,7 +49,6 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
 
   const groups = useMemo(() => groupByBook(entries ?? []), [entries]);
   const max = Math.max(1, ...groups.map((g) => g.places));
-  const nameLang = uiLang === 'de' ? 'de' : 'en';
 
   if (error) return <p className="error ri-pad">{error}</p>;
   if (!entries) return null;
@@ -88,7 +87,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
               onClick={() => showBook(g.book)}
             >
               <title>
-                {bookName(g.book, nameLang) ?? g.book}: {g.places}
+                {bookName(g.book, uiLang) ?? g.book}: {g.places}
               </title>
             </rect>
           );
@@ -114,7 +113,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
           return (
             <>
               <h3>
-                {bookName(g.book, nameLang)} <span className="ri-count">{g.places}</span>
+                {bookName(g.book, uiLang)} <span className="ri-count">{g.places}</span>
               </h3>
               <div className="ri-chips">
                 {g.entries.map((e) => (

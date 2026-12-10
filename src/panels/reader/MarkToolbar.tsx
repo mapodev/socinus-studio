@@ -73,7 +73,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
   const sorted = [...selection].sort((a, b) => a - b);
   const first = sorted[0]!;
   const last = sorted.at(-1)!;
-  const ref = formatReference(first, last, uiLang === 'en' ? 'en' : 'de', 'short');
+  const ref = formatReference(first, last, uiLang, 'short');
   const passageAnchor: Anchor = { type: 'bible', version: null, canonFrom: first, canonTo: last };
 
   const run = async (job: () => Promise<string | null>) => {

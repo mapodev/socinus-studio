@@ -37,7 +37,7 @@ function item(id: string, label: string, source: PresentSource): PaletteItem {
 }
 
 function refLabel(from: number, to: number): string {
-  return formatReference(from, to === from ? undefined : to, refLang(), 'short').replace(/(\d)-(\d)/g, '$1–$2');
+  return formatReference(from, to === from ? undefined : to, lang(), 'short').replace(/(\d)-(\d)/g, '$1–$2');
 }
 
 function passageItems(text: string, only?: Sub): PaletteItem[] {

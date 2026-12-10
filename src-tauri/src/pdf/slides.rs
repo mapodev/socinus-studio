@@ -253,7 +253,7 @@ mod tests {
             op_text("Also hat Gott die Welt geliebt", "display", "l"),
             op_text("Joh 3,16", "text", "c"),
             op_text("אָהַב", "hebrew", "r"),
-            serde_json::json!({ "t": "t", "x": 1880, "y": 976, "s": "Sozzini Studio", "f": "display", "w": 600, "z": 22, "c": "#FFFFFF", "a": "l", "rot": -90 }),
+            serde_json::json!({ "t": "t", "x": 1880, "y": 976, "s": "Socinus Studio", "f": "display", "w": 600, "z": 22, "c": "#FFFFFF", "a": "l", "rot": -90 }),
         ];
         let (pdf, pages) = render(&deck(ops.clone(), 0)).unwrap();
         assert_eq!(pages, 2);

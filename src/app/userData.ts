@@ -28,6 +28,7 @@ addTexts({
     'userdata.keepMine': 'Meine behalten',
     'userdata.takeCurrent': 'Aktuelle übernehmen',
     'userdata.changedElsewhere': 'Inzwischen anderswo geändert (anderes Gerät, anderes Fenster oder Rückgängig). Nichts wurde überschrieben; bitte die aktuelle Fassung ansehen und erneut ändern.',
+    'userdata.saveTicket': 'Die gewählte Datei ist nicht mehr zum Speichern freigegeben. Bitte die Datei noch einmal auswählen.',
   },
   en: {
     'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
@@ -41,6 +42,7 @@ addTexts({
     'userdata.keepMine': 'Keep mine',
     'userdata.takeCurrent': 'Take the current one',
     'userdata.changedElsewhere': 'Changed elsewhere in the meantime (another device, another window or undo). Nothing was overwritten; please look at the current version and edit again.',
+    'userdata.saveTicket': 'The chosen file is no longer approved for saving. Please choose the file again.',
   },
   pl: {
     'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
@@ -54,6 +56,7 @@ addTexts({
     'userdata.keepMine': 'Zachowaj moją',
     'userdata.takeCurrent': 'Weź aktualną',
     'userdata.changedElsewhere': 'W międzyczasie zmieniono gdzie indziej (inne urządzenie, inne okno lub cofnięcie). Nic nie zostało nadpisane; sprawdź aktualną wersję i zmień ponownie.',
+    'userdata.saveTicket': 'Wybrany plik nie jest już zatwierdzony do zapisu. Wybierz plik ponownie.',
   },
 });
 
@@ -142,6 +145,8 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   if (g?.kind === 'blocked') return t('guard.blocked');
   if (g?.kind === 'unsaved') return t('guard.unsaved');
   if (String(error) === 'changed elsewhere') return t('userdata.changedElsewhere');
+  // Save tickets expire or are used once (`commands::approved`): the file has to be chosen again.
+  if ((error instanceof Error ? error.message : String(error)).includes('[save-ticket]')) return t('userdata.saveTicket');
   return String(error);
 }
 

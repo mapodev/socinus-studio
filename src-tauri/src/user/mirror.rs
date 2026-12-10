@@ -528,17 +528,26 @@ pub fn render(row: &DocRow, body: &Value, ctx: &Ctx<'_>) -> String {
     out
 }
 
-/// `<` becomes `&lt;` except inside fenced code blocks, which viewers show verbatim (an `&lt;`
-/// would appear as such). Fences are found as CommonMark does at the top level: a line of three or
-/// more backticks indented at most three spaces opens one, a line of only as many or more backticks
-/// closes it. Fences inside quotes or deeper lists count as text, so there `<` is escaped too.
+/// `<` becomes `&lt;` except where viewers show text verbatim (an `&lt;` would appear as such):
+/// fenced and indented code blocks and inline code spans. Each is only kept when a CommonMark
+/// viewer is sure to read it as code; in any doubt `<` is escaped (shown as `&lt;`, never as HTML).
+/// - Fences at the top level: a line of three or more backticks indented at most three spaces
+///   opens one, a line of only as many or more backticks closes it. Fences inside quotes or deeper
+///   lists count as text.
+/// - Indented code: four spaces after a blank line (or after more indented code), never while a
+///   list may still be open (there the indent can be the item's content).
+/// - Code spans: only in a run of lines whose backtick strings all pair up within their own line
+///   (so no span of a viewer can start on another line), without table pipes or wiki links.
 fn escape_html_outside_code(md: &str) -> String {
     let mut out = String::with_capacity(md.len() + 16);
     let mut fence: Option<usize> = None;
+    let mut chunk: Vec<&str> = Vec::new();
+    let (mut prev_blank, mut in_code, mut in_list) = (true, false, false);
     for line in md.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let indent = content.len() - content.trim_start_matches(' ').len();
         let ticks = content[indent..].bytes().take_while(|&b| b == b'`').count();
+        let blank = content.trim().is_empty();
         match fence {
             Some(open) if indent <= 3 && ticks >= open && content[indent + ticks..].trim().is_empty() => {
                 fence = None;
@@ -546,13 +555,101 @@ fn escape_html_outside_code(md: &str) -> String {
             }
             Some(_) => out.push_str(line),
             None if indent <= 3 && ticks >= 3 && !content[indent + ticks..].contains('`') => {
+                escape_chunk(&mut chunk, &mut out);
                 fence = Some(ticks);
                 out.push_str(&line.replace('<', "&lt;"));
             }
-            None => out.push_str(&line.replace('<', "&lt;")),
+            None if !blank && !in_list && indent >= 4 && (prev_blank || in_code) => {
+                escape_chunk(&mut chunk, &mut out);
+                in_code = true;
+                out.push_str(line);
+            }
+            None if blank => {
+                escape_chunk(&mut chunk, &mut out);
+                out.push_str(line);
+            }
+            None => {
+                in_code = false;
+                if indent <= 3 && is_list_item(&content[indent..]) {
+                    in_list = true;
+                } else if indent == 0 && prev_blank {
+                    in_list = false;
+                }
+                chunk.push(line);
+            }
+        }
+        if fence.is_some() {
+            in_code = false;
+        }
+        prev_blank = blank;
+    }
+    escape_chunk(&mut chunk, &mut out);
+    out
+}
+
+/// A CommonMark list item start (`- `, `* `, `+ `, `1. `, `1) `).
+fn is_list_item(s: &str) -> bool {
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = match s.as_bytes().first() {
+        Some(b'-' | b'*' | b'+') => &s[1..],
+        _ if (1..=9).contains(&digits) && matches!(s.as_bytes().get(digits), Some(b'.' | b')')) => &s[digits + 1..],
+        _ => return false,
+    };
+    rest.is_empty() || rest.starts_with([' ', '\t'])
+}
+
+/// Escapes a run of text lines, keeping `<` inside code spans when every backtick string of every
+/// line pairs up on that line (see [`escape_html_outside_code`]).
+fn escape_chunk(chunk: &mut Vec<&str>, out: &mut String) {
+    let spans: Option<Vec<Vec<(usize, usize)>>> = if chunk.iter().any(|l| l.contains('|') || l.contains("[[")) {
+        None
+    } else {
+        chunk.iter().map(|l| code_spans(l)).collect()
+    };
+    for (i, line) in chunk.drain(..).enumerate() {
+        let mut at = 0;
+        for &(from, to) in spans.as_ref().map_or(&[][..], |s| &s[i][..]) {
+            out.push_str(&line[at..from].replace('<', "&lt;"));
+            out.push_str(&line[from..to]);
+            at = to;
+        }
+        out.push_str(&line[at..].replace('<', "&lt;"));
+    }
+}
+
+/// The byte ranges of the code spans of one line (CommonMark backtick strings, backslash escapes
+/// outside spans); `None` when a backtick string has no partner on the line.
+fn code_spans(line: &str) -> Option<Vec<(usize, usize)>> {
+    let b = line.as_bytes();
+    let run = |i: usize| b[i..].iter().take_while(|&&c| c == b'`').count();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' if b.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
+            b'`' => {
+                let n = run(i);
+                let mut j = i + n;
+                let close = loop {
+                    match b[j..].iter().position(|&c| c == b'`') {
+                        None => break None,
+                        Some(k) => {
+                            let m = run(j + k);
+                            if m == n {
+                                break Some(j + k + m);
+                            }
+                            j += k + m;
+                        }
+                    }
+                };
+                let end = close?;
+                spans.push((i, end));
+                i = end;
+            }
+            _ => i += 1,
         }
     }
-    out
+    Some(spans)
 }
 
 // ---- sync ---------------------------------------------------------------------------------------
@@ -892,6 +989,28 @@ mod tests {
         assert!(md.contains("```\nif a < b {\n  <iframe>\n}\n```"), "{md}");
         assert!(md.contains("after &lt;iframe>"), "{md}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// QA 0.4.0 R3-6: inline code and indented code blocks are shown verbatim too; wherever a
+    /// viewer might read the text as anything but code, `<` is still escaped.
+    #[test]
+    fn inline_and_indented_code_keep_angle_brackets() {
+        let e = escape_html_outside_code;
+        assert_eq!(e("use `a<b` or ``x ` <y>`` but <i>"), "use `a<b` or ``x ` <y>`` but &lt;i>");
+        assert_eq!(e("text\n\n    if a < b {\n\n    <iframe>\n\nafter <b>"), "text\n\n    if a < b {\n\n    <iframe>\n\nafter &lt;b>");
+        // an unpaired backtick: no span at all
+        assert_eq!(e("`a <x>"), "`a &lt;x>");
+        // a span a viewer could open on the line before (one paragraph): escaped
+        assert_eq!(e("a ` b\nc `<x>` d"), "a ` b\nc `&lt;x>` d");
+        // an escaped backtick does not open a span
+        assert_eq!(e("\\``a`<x>`"), "\\``a`&lt;x>`");
+        // table pipes split cells before code spans; wiki links are the viewer's own syntax
+        assert_eq!(e("| `a|<x>` |"), "| `a|&lt;x>` |");
+        assert_eq!(e("[[`<x>`]]"), "[[`&lt;x>`]]");
+        // indented lines continuing a paragraph or inside a list are no code block
+        assert_eq!(e("text\n    <x>"), "text\n    &lt;x>");
+        assert_eq!(e("- a\n\n    <x>"), "- a\n\n    &lt;x>");
+        assert_eq!(e("1. a\n\nb\n\n    <x>"), "1. a\n\nb\n\n    <x>");
     }
 
     /// QA 0.4.0 R2b-N6: temporary files a failed write or a crash left behind are removed by the

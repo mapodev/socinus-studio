@@ -32,7 +32,7 @@ export function shareItems(query: string): PaletteItem[] {
   const parsed = rest === '' ? null : parseQuery(rest, refLang, { allowTrailingText: false });
   if (parsed && parsed.verseFrom !== undefined && parsed.chapterTo === undefined) {
     const to = parsed.canonTo === parsed.canonFrom ? undefined : parsed.canonTo;
-    const label = formatReference(parsed.canonFrom, to, refLang, 'short');
+    const label = formatReference(parsed.canonFrom, to, lang, 'short');
     items.push(item('share-ref', translate(lang, 'share.cmd', { ref: label }), hint, parsed.book, parsed.chapter, versesOf(parsed.verseFrom, parsed.verseTo)));
   }
   if (keyword && rest === '') {
@@ -40,7 +40,7 @@ export function shareItems(query: string): PaletteItem[] {
     if (p.verse !== undefined) {
       const from = canonId({ book: p.book, chapter: p.chapter, verse: p.verse });
       const to = p.verseTo !== undefined ? canonId({ book: p.book, chapter: p.chapter, verse: p.verseTo }) : undefined;
-      const label = formatReference(from, to, refLang, 'short');
+      const label = formatReference(from, to, lang, 'short');
       items.push(item('share-current', translate(lang, 'share.cmd.current', { ref: label }), hint, p.book, p.chapter, versesOf(p.verse, p.verseTo)));
     }
   }

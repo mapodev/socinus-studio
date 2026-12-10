@@ -49,4 +49,9 @@ describe('guard errors', () => {
     expect(errorText('[guard-unsaved] …', t)).toBe('guard.unsaved:');
     expect(errorText('not found', t)).toBe('not found');
   });
+
+  it('localizes an expired save ticket', () => {
+    expect(errorText('[save-ticket] choose the file again', t)).toBe('userdata.saveTicket:');
+    expect(errorText(new Error('[save-ticket] choose the file again'), t)).toBe('userdata.saveTicket:');
+  });
 });

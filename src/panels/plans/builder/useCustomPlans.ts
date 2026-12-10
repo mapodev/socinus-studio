@@ -20,7 +20,7 @@ export function scopeLabel(scope: PlanScope, t: T, lang: UiLang): string {
     case 'nt':
       return t(`plans.builder.scope.${scope.kind}`);
     case 'books':
-      return scope.books.length <= 3 ? scope.books.map((b) => bookAbbr(b, lang === 'en' ? 'en' : 'de') ?? b).join('; ') : t('plans.builder.booksN', { n: scope.books.length });
+      return scope.books.length <= 3 ? scope.books.map((b) => bookAbbr(b, lang) ?? b).join('; ') : t('plans.builder.booksN', { n: scope.books.length });
     case 'ranges':
       return scope.ranges.length <= 2 ? scope.ranges.map((r) => readingLabel(r, lang)).join('; ') : t('plans.builder.rangesN', { n: scope.ranges.length });
   }

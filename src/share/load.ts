@@ -92,9 +92,8 @@ const TRANSLATED_DEF: Partial<Record<ShareLang, string[]>> = {
 async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: ShareLang): Promise<LoadedShare> {
   const entry = await api.getStrong(params.testament, params.strong, uiLang);
   if (entry === null) throw new Error('Strong-Eintrag unbekannt');
-  const german = uiLang === 'de';
   const word = params.srcWordId === undefined ? undefined : (await api.getSrcWords([params.srcWordId], uiLang))[0];
-  const reference = params.canonId === undefined ? null : formatReference(params.canonId, undefined, german ? 'de' : 'en', 'long');
+  const reference = params.canonId === undefined ? null : formatReference(params.canonId, undefined, uiLang, 'long');
   const quote = wordQuote({
     lang: uiLang,
     testament: params.testament,

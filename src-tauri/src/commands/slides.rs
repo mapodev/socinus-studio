@@ -29,6 +29,8 @@ use crate::AppState;
 
 /// Kennung des Präsentationsfensters (Capability `capabilities/present.json`).
 pub const PRESENT_LABEL: &str = "present";
+/// Title of the presentation window: the product name, the same in every UI language.
+const PRESENT_TITLE: &str = "Socinus Studio";
 
 /// The workspace window that opened the presentation window (gets its keys and the close event).
 fn present_owner() -> &'static Mutex<String> {
@@ -545,7 +547,7 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
 
     let window = WebviewWindowBuilder::new(&app, PRESENT_LABEL, WebviewUrl::App(format!("present.html?owner={owner}").into()))
         .on_new_window(crate::navlock::deny_new_window)
-        .title("Sozzini Studio – Vortrag")
+        .title(PRESENT_TITLE)
         .decorations(false)
         .position(pos.x, pos.y)
         .inner_size(size.width, size.height)
@@ -712,6 +714,12 @@ pub async fn slides_export_pdf(webview: Webview, doc: crate::pdf::slides::Slides
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_presentation_window_carries_the_product_name() {
+        assert_eq!(PRESENT_TITLE, "Socinus Studio");
+        assert!(include_str!("../../../present.html").contains("<title>Socinus Studio</title>"));
+    }
 
     #[test]
     fn deck_ids_are_strict() {

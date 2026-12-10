@@ -977,7 +977,11 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
                 let dest = staging.join(format!("module-{n}.db.part"));
                 staged.push(dest.clone());
                 let mut out = BufWriter::with_capacity(1 << 20, File::create(&dest)?);
-                io::copy(data, &mut out).map_err(io_err)?;
+                // Bounded by the entry size itself (the module's own limit), not only by the
+                // container read around it: a module never writes more to disk than it declared.
+                if io::copy(&mut data.take(me.size.saturating_add(1)), &mut out).map_err(io_err)? > me.size {
+                    return Err(damaged("module entry too large"));
+                }
                 out.flush().map_err(io_err)?;
                 x.modules.push((me.clone(), dest));
             }

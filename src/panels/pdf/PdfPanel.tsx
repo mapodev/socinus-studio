@@ -9,6 +9,7 @@ import { api, inTauri, type PdfOptions, type PdfPreview, type PdfTemplate, type 
 import { groupByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import {
@@ -160,7 +161,7 @@ export function PdfPanel(props: PanelProps) {
       const saved = await api.pdfSave(form.template, data, options, target.ticket);
       setStatus(t('pdf.saved', { path: saved.path, pages: saved.pageCount }));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e, t));
     } finally {
       setBusy(false);
     }

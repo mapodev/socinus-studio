@@ -13,7 +13,7 @@ import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { passageOf } from '../../app/contextmenu/common';
 import { refAttrs } from '../../app/RefHoverCard';
-import { formatReference } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import { inTauri } from '../../ipc/api';
 import { modulesApi, type EntryHit, type ModuleInfo } from '../../ipc/modules';
 import { modIndexApi, type Concordance, type ImportedHits, type VerseHit } from '../../ipc/modindex';
@@ -30,9 +30,12 @@ export function concordanceWord(q: string): string | null {
   return /^[\p{L}\p{M}]{2,60}$/u.test(w) ? w : null;
 }
 
+/** Book labels have Polish forms; anything else shows in English. */
+const refLang = (lang: string): DisplayLang => (lang === 'de' || lang === 'pl' ? lang : 'en');
+
 function bookLabel(book: number, lang: string): string {
   try {
-    return formatReference(book * 1_000_000 + 1001, undefined, lang === 'en' ? 'en' : 'de', 'short').replace(/\s*\d+[,:]\d+$/, '');
+    return formatReference(book * 1_000_000 + 1001, undefined, refLang(lang), 'short').replace(/\s*\d+[,:]\d+$/, '');
   } catch {
     return String(book);
   }
@@ -40,7 +43,7 @@ function bookLabel(book: number, lang: string): string {
 
 function verseLabel(h: VerseHit, lang: string): string {
   try {
-    return formatReference(h.canonId, undefined, lang === 'en' ? 'en' : 'de', 'short');
+    return formatReference(h.canonId, undefined, refLang(lang), 'short');
   } catch {
     return `${h.book} ${h.chapter}:${h.verse}`;
   }
@@ -210,7 +213,7 @@ export function ImportedTab({ props }: { props: PanelProps }) {
                 {hits.entries.map((h) => (
                   <button key={`${h.module.id}-${h.id}`} type="button" className="search-hit" onClick={() => openEntry(h)}>
                     <span className="ref">
-                      {h.title || (h.canonFrom != null ? formatReference(h.canonFrom, h.canonTo ?? undefined, lang === 'en' ? 'en' : 'de', 'short') : '')}
+                      {h.title || (h.canonFrom != null ? formatReference(h.canonFrom, h.canonTo ?? undefined, refLang(lang), 'short') : '')}
                       {` · ${h.module.short || h.module.title}`}
                     </span>
                     <span className="txt" lang={h.module.lang || undefined}>

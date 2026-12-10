@@ -105,7 +105,7 @@ export function formatSize(bytes: number, lang: string): string {
  */
 export function commentaryRange(from: number, to: number, lang: string, bookWord: string): string {
   const book = Math.floor(from / 1_000_000);
-  const abbr = bookAbbr(book, lang === 'de' ? 'de' : 'en') ?? String(book);
+  const abbr = bookAbbr(book, lang === 'de' || lang === 'pl' ? lang : 'en') ?? String(book);
   if (from % 1_000_000 === 0) return `${abbr} – ${bookWord}`;
   if (from % 1000 === 0) return `${abbr} ${Math.floor(from / 1000) % 1000}`;
   return refLabel(from, to, lang);

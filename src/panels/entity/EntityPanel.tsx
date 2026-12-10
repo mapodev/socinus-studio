@@ -210,7 +210,7 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
         <div className="en-chips">
           {topBooks.map((b) => (
             <button key={b.book} type="button" className="en-chip" onClick={() => openEntity('book', b.book)}>
-              {bookName(b.book, uiLang === 'de' ? 'de' : 'en')} <span className="en-chip-n">{b.n}</span>
+              {bookName(b.book, uiLang)} <span className="en-chip-n">{b.n}</span>
             </button>
           ))}
         </div>
@@ -396,7 +396,7 @@ function BookView({ book, props }: { book: number; props: PanelProps }) {
   const page = useLoad<BookPage>(() => entityApi.book(book, lang, bibleVersionForLang(uiLang)), [book, lang, uiLang]);
   if (!page.data) return <Status error={page.error} />;
   const b = page.data;
-  const name = bookName(book, uiLang === 'de' ? 'de' : 'en') ?? String(book);
+  const name = bookName(book, uiLang) ?? String(book);
   const g = bookGroupOf(book);
   const outline = b.outline.items.filter((i) => i.level === 1);
   const go = (canonId: number) => setPassage(group ?? 'A', passageOf(canonId, canonId));

@@ -7,6 +7,7 @@ import { Copy, Image as ImageIcon, Save } from 'lucide-react';
 import { api, inTauri } from '../../ipc/api';
 import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { isDarkScheme } from '../../theme/colors';
 import { brandFor, CARD_STYLES, cardColors, FORMAT_SIZE, SHARE_FORMATS, type CardStyle, type ShareFormat } from '../../share/cardTheme';
 import { defaultImageTemplate, IMAGE_TEMPLATES, type ImageTemplateId, imageTemplate } from '../../share/imageTheme';
@@ -121,7 +122,7 @@ export function SharePanel(props: PanelProps) {
   const text = loaded ? shareText(loaded.quote, citeStyle, brand) : '';
   const canImage = rendered !== null && rendered.fitted;
   const stem = loaded ? `${safeName(loaded.fileStem)}-${format}` : 'share';
-  const fail = (e: unknown) => setStatus(t('share.error', { message: String(e instanceof Error ? e.message : e) }));
+  const fail = (e: unknown) => setStatus(t('share.error', { message: errorText(e instanceof Error ? e.message : e, t) }));
 
   const save = async () => {
     if (!rendered) return;

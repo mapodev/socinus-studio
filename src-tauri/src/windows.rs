@@ -479,32 +479,6 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
     }
 }
 
-/// Opens the windows of the saved session at start: the main window (from the configuration)
-/// takes the first record's bounds, the others are created.
-pub fn restore<R: Runtime>(app: &AppHandle<R>) {
-    let records = app.state::<Windows>().session.lock().windows.clone();
-    let monitors = monitor_rects(app);
-    for rec in records {
-        if rec.label == MAIN_LABEL {
-            let Some(main) = app.get_webview_window(MAIN_LABEL) else { continue };
-            match rec.bounds.and_then(|b| fit_bounds(b, &monitors)) {
-                Some(b) => {
-                    let _ = main.set_position(tauri::LogicalPosition::new(b.x, b.y));
-                    let _ = main.set_size(tauri::LogicalSize::new(b.width, b.height));
-                    if b.maximized {
-                        let _ = main.maximize();
-                    }
-                }
-                None => {
-                    let _ = main.center();
-                }
-            }
-        } else if let Err(e) = open(app, Some(rec.label.clone()), rec.bounds, Vec::new(), SessionChoice::of(&rec)) {
-            log::warn!("window {} not restored: {e}", rec.label);
-        }
-    }
-}
-
 /// A new window next to the focused one (or centered when there is none).
 pub fn open_new<R: Runtime>(app: &AppHandle<R>, session: SessionChoice) -> tauri::Result<String> {
     let from = app.state::<Windows>().focused().and_then(|l| app.get_webview_window(&l)).or_else(|| workspace_windows(app).into_iter().next());
@@ -526,7 +500,9 @@ pub fn focus_any<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// No workspace window left (macOS, Dock click): reopen the last session's windows, or a fresh one.
+/// No workspace window left (start, macOS Dock click): reopen the last session's windows, or a
+/// fresh one. The main window is created here like every other (`"create": false` in the
+/// configuration), so it gets the same new-window lock (`navlock::deny_new_window`) and bounds.
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
     if !workspace_windows(app).is_empty() {
         return;

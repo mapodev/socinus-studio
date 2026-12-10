@@ -11,6 +11,7 @@ import { X } from 'lucide-react';
 import { api, type ChartDim, type LexiconEntry, type OccFilter, type Testament, type WordChart, type WordStudy } from '../../ipc/api';
 import { useT, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import { errorText } from '../../app/userData';
 import { bookName } from '../../core/bibleref';
 import { LangBadge } from '../lexicon/LangBadge';
 import { parseMorph } from '../lexicon/morph';
@@ -259,7 +260,7 @@ export function WordCharts({
       await api.shareWritePng(target.ticket, await svgToPng(svg, width, height));
       setStatus(t('wordstudy.chart.export.saved', { path: target.path }));
     } catch (e) {
-      setStatus(t('wordstudy.chart.export.error', { message: String(e instanceof Error ? e.message : e) }));
+      setStatus(t('wordstudy.chart.export.error', { message: errorText(e instanceof Error ? e.message : e, t) }));
     }
   };
 

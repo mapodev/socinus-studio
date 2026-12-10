@@ -711,10 +711,11 @@ fn sealed_hash(bible: &Connection) -> Result<String> {
 }
 
 /// What identifies a verified package file without hashing all of it (about 1 MiB read): size,
-/// modification and change time and file id where the system has them, and the SHA-256 of
+/// modification and change time and inode number where the system has them, and the SHA-256 of
 /// [`SAMPLES`] samples spread over the file, so a file swapped for another of the same size and
-/// time does not pass. Never the path: an AppImage mounts at a new path on every start and macOS
-/// App Translocation moves the bundle, which made every start hash the whole file again.
+/// time does not pass. Never the path nor the device number: an AppImage mounts at a new path
+/// (and device) on every start and macOS App Translocation moves the bundle onto its own mount,
+/// which made every start hash the whole file again.
 fn fingerprint(path: &Path, sealed: &str) -> Result<serde_json::Value> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Seek, SeekFrom};
@@ -726,7 +727,7 @@ fn fingerprint(path: &Path, sealed: &str) -> Result<serde_json::Value> {
     #[cfg(unix)]
     let (changed, id) = {
         use std::os::unix::fs::MetadataExt;
-        (md.ctime() as i128 * 1_000_000_000 + md.ctime_nsec() as i128, format!("{}:{}", md.dev(), md.ino()))
+        (md.ctime() as i128 * 1_000_000_000 + md.ctime_nsec() as i128, md.ino().to_string())
     };
     #[cfg(windows)]
     let (changed, id) = {

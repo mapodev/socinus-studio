@@ -36,7 +36,7 @@ export interface ActionDef {
 
 const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
-const refLang = () => (lang() === 'en' ? 'en' : 'de');
+const refLang = () => (lang() === 'en' ? 'en' : 'de'); // de/en: parsed back by the palette (`parseQuery`)
 
 /** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16"). */
 export function currentPassageText(): string {
@@ -53,7 +53,7 @@ export async function newNote(ref?: Ref | null): Promise<void> {
     openPanel('notes', {}, { reuse: true });
     return;
   }
-  const title = ref ? formatReference(ref.canonFrom, ref.canonTo, refLang(), 'short') : tr('notes.untitled');
+  const title = ref ? formatReference(ref.canonFrom, ref.canonTo, lang(), 'short') : tr('notes.untitled');
   const doc = await userApi.createDocument(title, { type: 'doc', content: [{ type: 'paragraph' }] });
   openPanel('notes', { documentId: doc.id }, { reuse: true });
 }

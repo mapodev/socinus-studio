@@ -28,7 +28,6 @@ export function BookStrip({ books, uiLang, onBook }: { books: BookCount[]; uiLan
   const axis = bookAxis(width, 8, 14);
   const step = (axis.get(2) ?? 0) - (axis.get(1) ?? 0);
   const barW = Math.max(2, step - 2);
-  const lang = uiLang === 'de' ? 'de' : 'en';
   const top = [...books].sort((a, b) => b.n - a.n).slice(0, 5).map((b) => b.book);
 
   const onKey = (e: KeyboardEvent, book: number) => {
@@ -53,7 +52,7 @@ export function BookStrip({ books, uiLang, onBook }: { books: BookCount[]; uiLan
           if (n === 0) return null;
           const x = (axis.get(book) ?? 0) - barW / 2;
           const h = Math.max(2, Math.sqrt(n / max) * (H - 6));
-          const label = t('entity.chart.bar', { book: bookAbbr(book, lang) ?? String(book), n });
+          const label = t('entity.chart.bar', { book: bookAbbr(book, uiLang) ?? String(book), n });
           return (
             <g key={book} className={`en-strip-bar ${book >= 40 ? 'nt' : 'ot'}`} role="button" tabIndex={0} aria-label={label} onClick={() => onBook(book)} onKeyDown={(e) => onKey(e, book)}>
               <title>{label}</title>
@@ -61,7 +60,7 @@ export function BookStrip({ books, uiLang, onBook }: { books: BookCount[]; uiLan
               <rect className="en-strip-fill" x={x} y={H - h} width={barW} height={h} rx={1.5} />
               {top.includes(book) && (
                 <text className="en-strip-label" x={x + barW / 2} y={H + 13} textAnchor="middle">
-                  {bookAbbr(book, lang)}
+                  {bookAbbr(book, uiLang)}
                 </text>
               )}
             </g>
