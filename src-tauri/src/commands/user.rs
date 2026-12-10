@@ -248,6 +248,12 @@ pub fn user_create_collection(app: AppHandle, store: State<'_, UserStore>, name:
     undoable(&app, &store, "collections", Act::new("undo.list.create").arg("name", name.trim()), |c| model::create_collection(c, &name, &description))
 }
 
+/// A new verse list with passages (search result → verse list): one undo step.
+#[tauri::command]
+pub fn user_create_collection_with_items(app: AppHandle, store: State<'_, UserStore>, name: String, description: String, anchors: Vec<Anchor>) -> Result<Collection> {
+    undoable(&app, &store, "collections", Act::new("undo.list.create").arg("name", name.trim()), |c| model::create_collection_with_items(c, &name, &description, &anchors))
+}
+
 #[tauri::command]
 pub fn user_update_collection(app: AppHandle, store: State<'_, UserStore>, id: i64, name: String, description: String) -> Result<Collection> {
     undoable(&app, &store, "collections", Act::new("undo.list.edit").arg("name", name.trim()), |c| model::update_collection(c, id, &name, &description))

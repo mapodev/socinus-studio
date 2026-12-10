@@ -5,7 +5,7 @@
  * matched words marked, hits per book as a small bar chart, click → reader, export as Markdown/PDF.
  * Loaded lazily with the tab.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Plus, RotateCcw, X } from 'lucide-react';
 import { api, inTauri, userApi, type BookInfo, type StrongHit, type VersionInfo } from '../../../ipc/api';
 import { grammarApi, grammarErrorKey, type GrammarBasis, type GrammarDim, type GrammarFacets, type GrammarLink, type GrammarPage, type GrammarTestament } from '../../../ipc/grammar';
@@ -30,6 +30,8 @@ import { RangeSelect, spansOfKey, useSavedRanges } from '../RangeSelect';
 import { builtinName, BUILTIN_RANGES, parseRangeKey } from '../ranges';
 import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot, type Vocabulary } from './model';
 import { EXPORT_MAX, exportBlocks, exportMarkdown, type ExportInput } from './export';
+import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from '../analysis/ViewSwitch';
+import { useTabResults } from '../analysis/results';
 import './texts';
 import './grammar.css';
 
@@ -427,6 +429,15 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const altVerses = useVersesIn(hitsTarget?.code ?? null, hitIds);
   const readerVersion = hitsTarget?.code ?? defaultVersion;
 
+  const [view, setView] = useState<HitView>('list');
+  const publish = useTabResults((s) => s.publish);
+  useEffect(() => {
+    if (loading) return;
+    publish('grammar', query && page && page.total > 0 ? { label: text, source: { kind: 'grammar', query: JSON.parse(query) }, total: page.total } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, page?.total, loading]);
+  const freeVersion = versions.find((v) => v.code === readerVersion && !v.protected) ? readerVersion : 'LUT1912';
+
   const go = (h: GrammarPage['hits'][number]) => {
     setPassage(group ?? 'A', { book: h.book, chapter: h.chapter, verse: h.verse });
     const dock = getDockApi();
@@ -575,6 +586,7 @@ export function GrammarTab({ props }: { props: PanelProps }) {
                 </button>
               </span>
             )}
+            {page.total > 0 && <ViewSwitch value={view} onChange={setView} kwic />}
           </>
         ) : empty ? (
           <span className="muted">{t('grammar.hint')}</span>
@@ -586,6 +598,28 @@ export function GrammarTab({ props }: { props: PanelProps }) {
           {status}
         </p>
       )}
+      {view === 'analysis' && query && page && page.total > 0 ? (
+        <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
+          <HitAnalysisView
+            source={{ kind: 'grammar', query: JSON.parse(query) }}
+            tab="grammar"
+            label={text}
+            bookName={(b) => {
+              const x = books.find((k) => k.book === b);
+              return x ? bookLabel(x) : String(b);
+            }}
+            textVersion={freeVersion}
+            textLang={versions.find((v) => v.code === freeVersion)?.lang}
+            edition={state.testament === 'OT' ? 'TAHOT' : 'TAGNT'}
+            onOpen={(id) => openVerse(group, id, readerVersion)}
+          />
+        </Suspense>
+      ) : view === 'kwic' && page && page.total > 0 ? (
+        <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
+          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={false} textLang={textLang} />
+        </Suspense>
+      ) : (
+      <>
       {page && page.byBook.length > 0 && bookList.length > 0 && (
         <div className="search-chart-box" title={t('search.chart')}>
           <BookChart
@@ -639,6 +673,8 @@ export function GrammarTab({ props }: { props: PanelProps }) {
           );
         }}
       />
+      </>
+      )}
       <p className="muted gram-attr">{t('grammar.attribution')}</p>
     </div>
   );

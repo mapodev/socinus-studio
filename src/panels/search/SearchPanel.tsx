@@ -48,6 +48,9 @@ import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from
 import { errorText } from '../../app/userData';
 import { backendNote } from './backendNote';
 import { RangeSelect, spansOfKey, useSavedRanges } from './RangeSelect';
+import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from './analysis/ViewSwitch';
+import { useTabResults } from './analysis/results';
+import type { HitSource } from '../../ipc/hits';
 
 const GrammarTab = lazy(() => import('./grammar/GrammarTab').then((m) => ({ default: m.GrammarTab })));
 
@@ -231,6 +234,21 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     [strongTarget, version, effScope, parsed],
   );
 
+  const [view, setView] = useState<HitView>('list');
+  /** The search as a hit source (analysis, set operations), null while nothing runs. */
+  const hitSource = useMemo<HitSource | null>(() => {
+    if (strongTarget) return { kind: 'strong', version, testament: strongTarget.testament, number: strongTarget.number, scope: effScope };
+    if (textMode && parsed.error == null && debounced.trim()) return { kind: 'bible', version, query: parsed.query, scope: effScope };
+    return null;
+  }, [strongTarget, textMode, parsed, debounced, version, effScope]);
+  const hitLabel = strongTarget ? `${strongTarget.testament === 'OT' ? 'H' : 'G'}${strongTarget.number}` : debounced.trim();
+  const publish = useTabResults((s) => s.publish);
+  useEffect(() => {
+    if (loading || error) return;
+    publish(mode, hitSource && page.total > 0 ? { label: hitLabel, source: hitSource, total: page.total } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hitSource, page.total, loading, error, mode]);
+
   // Neue Suche bei Änderung von Eingabe, Ausgabe oder Bereich.
   useEffect(() => {
     const id = ++seq.current;
@@ -314,6 +332,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       return n;
     });
   const rnt = versions.find((v) => v.code === version)?.protected ?? false;
+  /** A free edition for verse text where the searched one is protected (analysis list). */
+  const freeVersion = versions.some((v) => v.code === defaultVersion && !v.protected) ? defaultVersion : 'LUT1912';
   const chapterCount = single ? (books.find((b) => b.book === scope.bookFrom)?.chapterCount ?? 0) : 0;
 
   return (
@@ -423,10 +443,33 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
                 }
               />
             </span>
+            {page.total > 0 && <ViewSwitch value={view === 'kwic' && !textMode ? 'list' : view} onChange={setView} kwic={textMode} />}
           </>
         ) : null}
       </div>
 
+      {view === 'analysis' && hitSource && page.total > 0 ? (
+        <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
+          <HitAnalysisView
+            source={hitSource}
+            tab={mode}
+            label={hitLabel}
+            bookName={bookName}
+            textVersion={rnt ? freeVersion : version}
+            textLang={rnt ? versions.find((v) => v.code === freeVersion)?.lang : versionLang}
+            edition={(() => { const v = versions.find((x) => x.code === version); return v ? versionLabel(v) : version; })()}
+            onOpen={(id) => {
+              commit();
+              openVerse(group, id, version);
+            }}
+          />
+        </Suspense>
+      ) : view === 'kwic' && textMode && page.total > 0 ? (
+        <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
+          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={rnt} textLang={versionLang} />
+        </Suspense>
+      ) : (
+      <>
       {page.byBook.length > 0 && books.length > 0 && (
         <div className="search-chart-box" title={t('search.chart')}>
           <BookChart
@@ -484,6 +527,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
           );
         }}
       />
+      </>
+      )}
     </>
   );
 }

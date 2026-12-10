@@ -50,6 +50,7 @@ pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
 pub mod searches;
+pub mod hits;
 pub mod bookbuilder;
 pub mod speech;
 pub mod approved;
@@ -162,7 +163,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         user::user_get_note, user::user_add_note, user::user_update_note, user::user_delete_note,
         user::user_list_documents, user::user_get_document, user::user_create_document, user::user_update_document,
         user::user_delete_document, user::user_search_notes, user::user_list_tags, user::user_rename_tag,
-        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_update_collection,
+        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_create_collection_with_items, user::user_update_collection,
         user::user_delete_collection, user::user_reorder_collections, user::user_collection_items,
         user::user_add_collection_item, user::user_update_collection_item, user::user_remove_collection_item,
         user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
@@ -234,6 +235,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         textcrit::construction_run,
         // Grammar search (0.4.0, V040-ACCORDANCE #1)
         grammar::grammar_search, grammar::grammar_facets,
+        hits::search_hit_analysis,
         // Visual filters: source words for morphology colouring (V030 F9)
         visual_filters::vf_source_words,
         entity::entity_word,

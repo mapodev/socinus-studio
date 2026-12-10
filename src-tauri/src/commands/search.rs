@@ -764,29 +764,11 @@ pub fn bible_search(
     if is_protected(version) {
         return rnt_search(store, version, &prepared, scope, offset, limit, with_stats);
     }
-    if !FTS_VERSIONS.contains(&version)
-        && crate::content::editions::edition(version).is_none()
-        && crate::modules::bible_slot(version).is_none()
-    {
+    if !has_fts(version) {
         return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
     }
-    let table = format!("fts_bible_{}", version.to_lowercase());
     store.with(locate_version(version), |c| {
-        let prepared = if has_wild(query) {
-            match expand_wild(query, fold, &mut |p| fts_vocab(c, &table, p))? {
-                Some(q) => prepare_expanded(&q, fold)?,
-                None => return Ok(empty_page()),
-            }
-        } else {
-            prepared.clone()
-        };
-        let expr = format!("text_norm : ({})", fts_expr(&prepared));
-        let vid = version_id(c, version)?;
-        let src = VerseSource {
-            base: format!("FROM {table} JOIN verse v ON v.rowid = {table}.rowid WHERE {table} MATCH ? AND v.version_id = ?"),
-            params: vec![Value::Text(expr.clone()), Value::Integer(vid)],
-            order: format!("{table}.rowid"),
-        };
+        let Some((src, prepared)) = bible_source(c, version, query, fold, &prepared)? else { return Ok(empty_page()) };
         let hl = |text: &str| {
             let toks = tokenize(text, fold);
             let marks = eval(&prepared, &toks).unwrap_or_default();
@@ -794,6 +776,33 @@ pub fn bible_search(
         };
         verse_page(c, &src, scope, offset, limit, with_stats, &hl).map_err(friendly_fts)
     })
+}
+
+/// Whether `version` has a full-text index (bundled FTS edition, optional edition or imported Bible).
+fn has_fts(version: &str) -> bool {
+    FTS_VERSIONS.contains(&version) || crate::content::editions::edition(version).is_some() || crate::modules::bible_slot(version).is_some()
+}
+
+/// The verse source of a text search in an FTS edition, with the prepared query after wildcard
+/// expansion (`None`: a wildcard that matches no word of the edition).
+fn bible_source(c: &Connection, version: &str, query: &SearchQuery, fold: Fold, prepared: &Prepared) -> Result<Option<(VerseSource, Prepared)>> {
+    let table = format!("fts_bible_{}", version.to_lowercase());
+    let prepared = if has_wild(query) {
+        match expand_wild(query, fold, &mut |p| fts_vocab(c, &table, p))? {
+            Some(q) => prepare_expanded(&q, fold)?,
+            None => return Ok(None),
+        }
+    } else {
+        prepared.clone()
+    };
+    let expr = format!("text_norm : ({})", fts_expr(&prepared));
+    let vid = version_id(c, version)?;
+    let src = VerseSource {
+        base: format!("FROM {table} JOIN verse v ON v.rowid = {table}.rowid WHERE {table} MATCH ? AND v.version_id = ?"),
+        params: vec![Value::Text(expr), Value::Integer(vid)],
+        order: format!("{table}.rowid"),
+    };
+    Ok(Some((src, prepared)))
 }
 
 fn has_wild(q: &SearchQuery) -> bool {
@@ -824,9 +833,8 @@ struct RntVerse {
 /// In-memory token index of the Rakow NT (built on first search, lives only in this process).
 static RNT_INDEX: std::sync::OnceLock<Vec<RntVerse>> = std::sync::OnceLock::new();
 
-/// Rakow NT: no FTS index; verses are checked in Rust. Only reference and a short excerpt leave this function.
-fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, offset: i64, limit: i64, with_stats: bool) -> Result<BibleSearchPage> {
-    let t0 = Instant::now();
+/// The token index of the Rakow NT, built on first use.
+fn rnt_index(store: &ContentStore, version: &str) -> Result<&'static [RntVerse]> {
     let fold = Fold::Bible;
     if RNT_INDEX.get().is_none() {
         let rows = store.with(Db::Library, |c| {
@@ -846,7 +854,13 @@ fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, 
             .collect();
         let _ = RNT_INDEX.set(built);
     }
-    let rows = RNT_INDEX.get().map(Vec::as_slice).unwrap_or(&[]);
+    Ok(RNT_INDEX.get().map(Vec::as_slice).unwrap_or(&[]))
+}
+
+/// Rakow NT: no FTS index; verses are checked in Rust. Only reference and a short excerpt leave this function.
+fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, offset: i64, limit: i64, with_stats: bool) -> Result<BibleSearchPage> {
+    let t0 = Instant::now();
+    let rows = rnt_index(store, version)?;
     let testament_books: Vec<i64> = if let Some(t) = scope.testament.as_deref() {
         store.with(Db::Library, |c| {
             let mut s = c.prepare("SELECT id FROM book WHERE testament = ?")?;
@@ -909,42 +923,146 @@ pub fn strong_search(
         return Err(err("Für das Rakower NT gibt es keine Strong-Zuordnung."));
     }
     let (offset, limit) = clamp_page(offset, limit);
+    store.with(locate_version(version), |c| {
+        let src = strong_source(c, version, testament, number)?;
+        let plain = |text: &str| vec![Seg { t: text.to_string(), h: false }];
+        verse_page(c, &src, scope, offset, limit, with_stats, &plain)
+    })
+}
+
+/// Verses of `version` that carry Strong number `number` (original-language words of the verse or
+/// the edition's own tags).
+fn strong_source(c: &Connection, version: &str, testament: &str, number: i64) -> Result<VerseSource> {
     let testament = if testament == "OT" { "OT" } else { "NT" };
+    let vid = version_id(c, version)?;
+    // Imported Bibles carry no original-language words: only their own Strong tags count.
+    let module = crate::modules::is_module_code(version);
+    let mut sources = if module {
+        String::from("SELECT canon_id FROM token_strong WHERE version_id = ? AND testament = ? AND strong = ?")
+    } else {
+        String::from("SELECT canon_id FROM src_word WHERE testament = ? AND strong = ? UNION SELECT canon_id FROM token_strong WHERE version_id = ? AND testament = ? AND strong = ?")
+    };
+    if version == "KJV" {
+        sources.push_str(" UNION SELECT canon_id FROM kjv_token_strong WHERE testament = ? AND strong = ?");
+    }
+    // Positional parameters in order of appearance: edition, (testament, number,) edition, testament, number (, testament, number).
+    let mut params = vec![Value::Integer(vid)];
+    if !module {
+        params.extend([Value::Text(testament.into()), Value::Integer(number)]);
+    }
+    params.extend([Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)]);
+    if version == "KJV" {
+        params.extend([Value::Text(testament.into()), Value::Integer(number)]);
+    }
+    Ok(VerseSource { base: format!("FROM verse v WHERE v.version_id = ? AND v.canon_id IN ({sources})"), params, order: "v.rowid".into() })
+}
+
+// --- Hit lists (references only, V040-ACCORDANCE #6) ---------------------------------------
+
+/// One verse of a hit list: canon ID, book and chapter in the edition's own numbering. References
+/// only, never text, so a whole list may leave the backend (bounded by `max`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerseRef(pub i64, pub i64, pub i64);
+
+#[derive(Debug, Default)]
+pub struct RefList {
+    pub refs: Vec<VerseRef>,
+    /// More verses matched than `max`.
+    pub truncated: bool,
+}
+
+fn verse_refs(c: &Connection, src: &VerseSource, scope: &Scope, max: usize) -> Result<RefList> {
+    let mut params = src.params.clone();
+    let sc = scope.sql(&mut params);
+    params.push(Value::Integer(max as i64 + 1));
+    let sql = format!("SELECT v.canon_id, v.local_book, v.local_chapter {}{} ORDER BY {} LIMIT ?", src.base, sc, src.order);
+    let mut stmt = c.prepare(&sql)?;
+    let mut refs = stmt
+        .query_map(params_from_iter(params.iter()), |r| Ok(VerseRef(r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let truncated = refs.len() > max;
+    refs.truncate(max);
+    Ok(RefList { refs, truncated })
+}
+
+/// Every verse a Bible text search finds inside `scope` (at most `max`), as references.
+pub fn bible_refs(store: &ContentStore, version: &str, query: &SearchQuery, scope: &Scope, max: usize) -> Result<RefList> {
+    let fold = fold_of(version);
+    let prepared = prepare(query, fold)?;
+    if is_protected(version) {
+        let rows = rnt_index(store, version)?;
+        let testament_books: Vec<i64> = match scope.testament.as_deref() {
+            Some(t) => store.with(Db::Library, |c| {
+                let mut s = c.prepare("SELECT id FROM book WHERE testament = ?")?;
+                let v = s.query_map([t], |r| r.get(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(v)
+            })?,
+            None => Vec::new(),
+        };
+        let mut out = RefList::default();
+        for v in rows {
+            let in_scope = (scope.testament.is_none() || testament_books.contains(&v.book))
+                && scope.book_from.is_none_or(|b| v.book >= b)
+                && scope.book_to.is_none_or(|b| v.book <= b)
+                && scope.chapter_from.is_none_or(|c| v.chapter >= c)
+                && scope.chapter_to.is_none_or(|c| v.chapter <= c)
+                && scope.in_spans(v.canon);
+            if !in_scope || eval(&prepared, &v.toks).is_none() {
+                continue;
+            }
+            if out.refs.len() == max {
+                out.truncated = true;
+                break;
+            }
+            out.refs.push(VerseRef(v.canon, v.book, v.chapter));
+        }
+        return Ok(out);
+    }
+    if !has_fts(version) {
+        return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
+    }
+    store.with(locate_version(version), |c| match bible_source(c, version, query, fold, &prepared)? {
+        Some((src, _)) => verse_refs(c, &src, scope, max).map_err(friendly_fts),
+        None => Ok(RefList::default()),
+    })
+}
+
+/// Every verse of `version` with Strong number `number` inside `scope` (at most `max`).
+pub fn strong_refs(store: &ContentStore, version: &str, testament: &str, number: i64, scope: &Scope, max: usize) -> Result<RefList> {
+    if is_protected(version) {
+        return Err(err("Für das Rakower NT gibt es keine Strong-Zuordnung."));
+    }
+    store.with(locate_version(version), |c| {
+        let src = strong_source(c, version, testament, number)?;
+        verse_refs(c, &src, scope, max)
+    })
+}
+
+/// Words per chapter of `version`: `(book, chapter, words)` in the edition's numbering, counted
+/// like the search tokenizer counts them. Numbers only.
+pub fn chapter_words(store: &ContentStore, version: &str) -> Result<Vec<(i64, i64, u32)>> {
+    let mut out: Vec<(i64, i64, u32)> = Vec::new();
+    let mut add = |book: i64, chapter: i64, n: u32| match out.last_mut() {
+        Some(x) if x.0 == book && x.1 == chapter => x.2 += n,
+        _ => out.push((book, chapter, n)),
+    };
+    if is_protected(version) {
+        for v in rnt_index(store, version)? {
+            add(v.book, v.chapter, v.toks.len() as u32);
+        }
+        return Ok(out);
+    }
     store.with(locate_version(version), |c| {
         let vid = version_id(c, version)?;
-        // Imported Bibles carry no original-language words: only their own Strong tags count.
-        let module = crate::modules::is_module_code(version);
-        let mut sources = if module {
-            String::from("SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3")
-        } else {
-            String::from("SELECT canon_id FROM src_word WHERE testament = ?2 AND strong = ?3 UNION SELECT canon_id FROM token_strong WHERE version_id = ?1 AND testament = ?2 AND strong = ?3")
-        };
-        if version == "KJV" {
-            sources.push_str(" UNION SELECT canon_id FROM kjv_token_strong WHERE testament = ?2 AND strong = ?3");
+        let mut stmt = c.prepare("SELECT local_book, local_chapter, text FROM verse WHERE version_id = ? ORDER BY local_book, local_chapter, local_verse")?;
+        let mut rows = stmt.query([vid])?;
+        while let Some(r) = rows.next()? {
+            let text: String = r.get(2)?;
+            add(r.get(0)?, r.get(1)?, words_of(&text).count() as u32);
         }
-        // Nummerierte Parameter gelten auch für die Hauptabfrage (?1 = Ausgabe).
-        let base = format!("FROM verse v WHERE v.version_id = ?1 AND v.canon_id IN ({sources})");
-        let page = {
-            let src = VerseSource {
-                base: base.replace("?1", "?").replace("?2", "?").replace("?3", "?"),
-                params: Vec::new(),
-                order: "v.rowid".into(),
-            };
-            // Positionsparameter in Reihenfolge des Auftretens: Ausgabe, Testament, Nummer, Ausgabe, Testament, Nummer (, Testament, Nummer).
-            let mut params = vec![Value::Integer(vid)];
-            if !module {
-                params.extend([Value::Text(testament.into()), Value::Integer(number)]);
-            }
-            params.extend([Value::Integer(vid), Value::Text(testament.into()), Value::Integer(number)]);
-            if version == "KJV" {
-                params.extend([Value::Text(testament.into()), Value::Integer(number)]);
-            }
-            let src = VerseSource { params, ..src };
-            let plain = |text: &str| vec![Seg { t: text.to_string(), h: false }];
-            verse_page(c, &src, scope, offset, limit, with_stats, &plain)?
-        };
-        Ok(page)
-    })
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 // --- Lexikon ----------------------------------------------------------------------------

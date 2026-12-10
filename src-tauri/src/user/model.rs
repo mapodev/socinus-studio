@@ -723,6 +723,21 @@ pub fn create_collection(c: &Connection, name: &str, description: &str) -> Resul
     get_collection(c, c.last_insert_rowid())
 }
 
+/// Most passages one call may put into a new verse list (search results, V040-ACCORDANCE #6).
+pub const MAX_BULK_ITEMS: usize = 2000;
+
+/// A new verse list filled with `anchors` in order (one action: search result → verse list).
+pub fn create_collection_with_items(c: &Connection, name: &str, description: &str, anchors: &[Anchor]) -> Result<Collection> {
+    if anchors.len() > MAX_BULK_ITEMS {
+        return Err(UserError::Invalid(format!("at most {MAX_BULK_ITEMS} passages")));
+    }
+    let list = create_collection(c, name, description)?;
+    for a in anchors {
+        add_item(c, list.id, a, "")?;
+    }
+    get_collection(c, list.id)
+}
+
 pub fn update_collection(c: &Connection, id: i64, name: &str, description: &str) -> Result<Collection> {
     check_collection(name, description)?;
     ensure_changed(c.execute(
@@ -1079,6 +1094,18 @@ mod tests {
         delete_folder(&c, folder.id).unwrap();
         assert_eq!(get_document(&c, study.id).unwrap().folder_id, None, "documents survive their folder");
         assert!(search(&c, "jeder Mensch").unwrap().iter().any(|h| h.id == study.id));
+    }
+
+    #[test]
+    fn collection_with_items_is_one_bounded_call() {
+        let c = open_memory().unwrap();
+        let list = create_collection_with_items(&c, "Liebe ∩ Glaube", "", &[verse(43_003_016, 43_003_016), verse(45_005_001, 45_005_002)]).unwrap();
+        assert_eq!(list.item_count, 2);
+        let items = list_items(&c, list.id).unwrap();
+        assert_eq!(items[1].anchor, verse(45_005_001, 45_005_002));
+        let too_many = vec![verse(43_003_016, 43_003_016); MAX_BULK_ITEMS + 1];
+        assert!(create_collection_with_items(&c, "zu viel", "", &too_many).is_err());
+        assert_eq!(list_collections(&c).unwrap().len(), 1);
     }
 
     #[test]
