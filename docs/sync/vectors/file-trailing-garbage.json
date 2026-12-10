@@ -1,0 +1,169 @@
+{
+  "vector": "file-trailing-garbage",
+  "kind": "file",
+  "spec": "§6.1",
+  "description": "Bytes after the end mark are ignored (SAF mode \"w\" does not truncate).",
+  "file": "file-trailing-garbage.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "append",
+        "latin1": "SSCLOUD\u0001 old tail of a longer file",
+        "zeros": 300
+      }
+    ]
+  },
+  "expect": {
+    "state": {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "label": {
+              "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+              "v": "Gnade"
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000009",
+          "del": {
+            "h": "1796774401500.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "bbbbbbbbbbbbbbbb"
+          ]
+        }
+      ],
+      "note": [
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+              "v": {
+                "k": "w",
+                "work": "ueber-jesus-christus-den-retter",
+                "lang": "de",
+                "sec": "k01",
+                "ord": 4,
+                "r": [
+                  10,
+                  250
+                ],
+                "tc": "395990ff9e3b5823"
+              }
+            },
+            "body": {
+              "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+              "v": "Zeile 1\nZeile 2 — «Zitat»"
+            },
+            "createdAt": {
+              "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+              "v": 1796774402000
+            }
+          }
+        }
+      ],
+      "device": [
+        {
+          "id": "device:aaaaaaaaaaaaaaaa",
+          "del": {
+            "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "name": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": "Mac mini"
+            },
+            "platform": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": "macos"
+            },
+            "app": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": "studio"
+            },
+            "appVersion": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": "0.4.0"
+            },
+            "formatVersion": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "major": 1,
+                "minor": 0
+              }
+            },
+            "instance": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": "0000000000000000000000000000004d"
+            },
+            "ackRev": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": 6
+            },
+            "lastSyncAt": {
+              "h": "1796774403000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774403000
+            }
+          }
+        }
+      ],
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "day": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "2026-12-09"
+            },
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "chapter": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 3
+            },
+            "listenedMs": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 1000,
+              "m": "max"
+            }
+          }
+        }
+      ]
+    },
+    "stateHash": "ec75c26ef959c38f04fda3cb713fbf98bae7f6fd687365082c023e2c8115f84b"
+  }
+}

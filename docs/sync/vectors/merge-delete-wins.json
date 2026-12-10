@@ -1,0 +1,89 @@
+{
+  "vector": "merge-delete-wins",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "A delete with a newer stamp than a concurrent edit wins; the tombstone keeps no field values.",
+  "inputs": [
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774402000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "label": {
+              "h": "1796774402000.0000.aaaaaaaaaaaaaaaa",
+              "v": "neu"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {}
+      }
+    ]
+  },
+  "stateHash": "e2e5637d546d0b50cfcaec93dd4cb10e3903676c2cdaba0374976d6234354c45"
+}

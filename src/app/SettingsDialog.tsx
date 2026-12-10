@@ -3,7 +3,7 @@
  * layout reset, keyboard shortcuts and the About box (version, content build, licences).
  * Every change applies at once and persists in the settings store; there is no "Save".
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
@@ -43,6 +43,7 @@ addTexts({
     'settings.tab.general': 'Allgemein',
     'settings.tab.reader': 'Lesen',
     'settings.tab.shortcuts': 'Tastenkürzel',
+    'settings.tab.sync': 'Synchronisierung',
     'settings.tab.about': 'Über',
     'settings.language': 'Sprache der Oberfläche',
     'settings.theme': 'Darstellung',
@@ -84,6 +85,7 @@ addTexts({
     'settings.tab.general': 'General',
     'settings.tab.reader': 'Reading',
     'settings.tab.shortcuts': 'Shortcuts',
+    'settings.tab.sync': 'Sync',
     'settings.tab.about': 'About',
     'settings.language': 'Interface language',
     'settings.theme': 'Appearance',
@@ -125,6 +127,7 @@ addTexts({
     'settings.tab.general': 'Ogólne',
     'settings.tab.reader': 'Czytanie',
     'settings.tab.shortcuts': 'Skróty',
+    'settings.tab.sync': 'Synchronizacja',
     'settings.tab.about': 'O programie',
     'settings.language': 'Język interfejsu',
     'settings.theme': 'Wygląd',
@@ -164,7 +167,9 @@ addTexts({
 });
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
-const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'ai', 'news', 'about'];
+const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'sync', 'ai', 'news', 'about'];
+/** Settings › Sync, loaded on first open (0.4.0). */
+const SyncSettings = lazy(() => import('./sync/SyncSettings'));
 const FALLBACK_BIBLES = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -526,6 +531,11 @@ export function SettingsDialog() {
             {tab === 'general' && <General versions={versions} />}
             {tab === 'reader' && <Reader />}
             {tab === 'shortcuts' && <Shortcuts />}
+            {tab === 'sync' && (
+              <Suspense fallback={null}>
+                <SyncSettings />
+              </Suspense>
+            )}
             {tab === 'ai' && <McpSettings />}
             {tab === 'news' && <Markdown source={changelog} />}
             {tab === 'about' && <About versions={versions} />}

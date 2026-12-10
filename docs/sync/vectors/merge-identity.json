@@ -1,0 +1,122 @@
+{
+  "vector": "merge-identity",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Merging with an empty state or with itself changes nothing.",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "one"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000003",
+          "del": {
+            "h": "1796774400009.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "aaaaaaaaaaaaaaaa"
+          ]
+        }
+      ]
+    },
+    {},
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "one"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "body": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": "one"
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000003",
+        "del": {
+          "h": "1796774400009.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ]
+      }
+    ]
+  },
+  "stateHash": "2016842bf5cc6ad007be6ba62509d3ac6e1a29c1c1b275df712dab043bb5c528"
+}

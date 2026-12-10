@@ -1,0 +1,114 @@
+{
+  "vector": "scenario-protect-local",
+  "kind": "scenario",
+  "spec": "§11.3",
+  "description": "K2: a local edit that would put protected text into the file is not folded (the UI shows \"not synced\"); the other device keeps the last synced version.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "document",
+      "id": "00000000000000000000000000000020",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "verseEmbed",
+              "attrs": {
+                "anchor": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "text": "Also hat Gott die Welt geliebt"
+              }
+            }
+          ]
+        },
+        "title": "Predigt",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "document",
+      "id": "00000000000000000000000000000020",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "verseEmbed",
+              "attrs": {
+                "anchor": {
+                  "k": "v",
+                  "ed": "RNT1630",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "text": "Protected sample"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774700000,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774760000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "99dd59cccf29609e6a1eeff9a6a366d4d9db994481d49c35211578737a3d4831",
+    "liveOn": {
+      "B": [
+        "document 00000000000000000000000000000020"
+      ]
+    }
+  }
+}

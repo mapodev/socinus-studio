@@ -1,0 +1,625 @@
+{
+  "vector": "scenario-retired-retention",
+  "kind": "scenario",
+  "spec": "§9.2",
+  "description": "Retention of retired siblings: 19 siblings are merged and retired in one cycle; the two written more than 30 days before the desktop's clock are deleted, and of the other 17 only the 16 newest by writtenAt are kept. Their content stays in the main file.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "66666666666666666666666666666666",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "66666666666666666666666666666666",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000020",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003048,
+          "to": 43003048
+        },
+        "body": "Notiz 32",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774470000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000021",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003049,
+          "to": 43003049
+        },
+        "body": "Notiz 33",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774530000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000022",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003050,
+          "to": 43003050
+        },
+        "body": "Notiz 34",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799452860000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000023",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003051,
+          "to": 43003051
+        },
+        "body": "Notiz 35",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799452920000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000024",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003052,
+          "to": 43003052
+        },
+        "body": "Notiz 36",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799452980000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000025",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003053,
+          "to": 43003053
+        },
+        "body": "Notiz 37",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453040000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000026",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003054,
+          "to": 43003054
+        },
+        "body": "Notiz 38",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453100000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000027",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003055,
+          "to": 43003055
+        },
+        "body": "Notiz 39",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453160000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000028",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003056,
+          "to": 43003056
+        },
+        "body": "Notiz 40",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453220000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000029",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003057,
+          "to": 43003057
+        },
+        "body": "Notiz 41",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453280000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002a",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003058,
+          "to": 43003058
+        },
+        "body": "Notiz 42",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453340000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002b",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003059,
+          "to": 43003059
+        },
+        "body": "Notiz 43",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453400000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002c",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003060,
+          "to": 43003060
+        },
+        "body": "Notiz 44",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453460000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002d",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003061,
+          "to": 43003061
+        },
+        "body": "Notiz 45",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453520000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002e",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003062,
+          "to": 43003062
+        },
+        "body": "Notiz 46",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453580000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000002f",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003063,
+          "to": 43003063
+        },
+        "body": "Notiz 47",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453640000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000030",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003064,
+          "to": 43003064
+        },
+        "body": "Notiz 48",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453700000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000031",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003065,
+          "to": 43003065
+        },
+        "body": "Notiz 49",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453760000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000032",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003066,
+          "to": 43003066
+        },
+        "body": "Notiz 50",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1799453820000,
+      "expectWrite": true
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 1).sscloud",
+      "from": 2
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 2).sscloud",
+      "from": 3
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 3).sscloud",
+      "from": 4
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 4).sscloud",
+      "from": 5
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 5).sscloud",
+      "from": 6
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 6).sscloud",
+      "from": 7
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 7).sscloud",
+      "from": 8
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 8).sscloud",
+      "from": 9
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 9).sscloud",
+      "from": 10
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 10).sscloud",
+      "from": 11
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 11).sscloud",
+      "from": 12
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 12).sscloud",
+      "from": 13
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 13).sscloud",
+      "from": 14
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 14).sscloud",
+      "from": 15
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 15).sscloud",
+      "from": 16
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 16).sscloud",
+      "from": 17
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 17).sscloud",
+      "from": 18
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 18).sscloud",
+      "from": 19
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (conflicted copy 19).sscloud",
+      "from": 20
+    },
+    {
+      "op": "provider",
+      "action": "rollback",
+      "to": 1
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1799456400000,
+      "expectWrite": true,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 16
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1799456401000,
+      "expectWrite": false,
+      "expectRetired": 16
+    },
+    {
+      "op": "quiesce",
+      "at": 1799456402000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "82bbadf9835d1237b23c1d655130c9e0ba3a8faefbe62e34b8c88f3295ae65a1",
+    "siblingsLeft": 0,
+    "retired": 16,
+    "count": {
+      "note": 19
+    }
+  }
+}

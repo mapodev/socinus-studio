@@ -1,7 +1,7 @@
 /** Transient UI state of the shell: command palette, settings and small dialogs (not persisted). */
 import { create } from 'zustand';
 
-export type SettingsTab = 'general' | 'reader' | 'shortcuts' | 'ai' | 'news' | 'about';
+export type SettingsTab = 'general' | 'reader' | 'shortcuts' | 'sync' | 'ai' | 'news' | 'about';
 
 /** A one-line text question (name of a layout, a verse list …). */
 export interface PromptRequest {

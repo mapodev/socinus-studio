@@ -197,6 +197,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::searches::MIGRATION,     // V12 saved searches (F10)
     super::bookbuilder::MIGRATION,  // V13 book builder (F17)
     super::links::MIGRATION,        // V14 derived link index of documents (0.4.0, never journaled or synced)
+    crate::sync::db::MIGRATION,     // V15 sync mirror and capture (0.4.0)
 ];
 
 /// Current schema version.

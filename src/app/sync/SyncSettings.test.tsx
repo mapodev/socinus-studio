@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => undefined }));
+vi.mock('../../ipc/api', async (original) => ({ ...(await original<typeof import('../../ipc/api')>()), listenSyncStatus: async () => () => undefined }));
+Object.assign(window, { __TAURI_INTERNALS__: {} });
+
+const { default: SyncSettings } = await import('./SyncSettings');
+const { useSettings } = await import('../store');
+
+const UNLINKED = { linked: false, state: 'unlinked', deviceName: '', deviceId: '', encrypted: false, warnings: [] };
+const LINKED = {
+  linked: true, state: 'synced', error: null, file: '/Users/x/Dropbox/Socinus Sync.sscloud', deviceName: 'Mac', deviceId: 'aaaaaaaaaaaaaaaa',
+  encrypted: true, lastSyncAt: 1_796_774_400_000, lastCycleMs: 40, rev: 7, pendingChanges: 2, unplaced: 1, notSynced: 0, refused: 0,
+  conflicts: 1, held: 0, readOnly: false, repairOffered: false, rejoin: false, warnings: [], lastForeign: ['iPhone', 1_796_774_300_000],
+};
+
+function answer(map: Record<string, unknown>) {
+  invoke.mockImplementation(async (cmd: string) => map[cmd]);
+}
+
+beforeEach(() => {
+  invoke.mockReset();
+  useSettings.setState({ uiLang: 'en' });
+});
+afterEach(cleanup);
+
+describe('Settings › Sync', () => {
+  it('creates a file in a detected cloud folder, encryption needs the passphrase twice', async () => {
+    answer({ sync_status: UNLINKED, sync_targets: [{ name: 'Dropbox', path: '/Users/x/Dropbox', existing: null }], sync_create: LINKED });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText('Create a new sync file'));
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: /Dropbox/ }));
+    const start = screen.getByRole('button', { name: 'Start syncing' }) as HTMLButtonElement;
+    expect(start.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('switch', { name: 'Encrypt the file' }));
+    expect(start.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Passphrase'), { target: { value: 'eine lange Passphrase' } });
+    fireEvent.change(screen.getByLabelText('Repeat passphrase'), { target: { value: 'eine lange Passphras' } });
+    expect(screen.getByText('The two entries differ.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Repeat passphrase'), { target: { value: 'eine lange Passphrase' } });
+    expect(start.disabled).toBe(false);
+    await act(async () => void fireEvent.click(start));
+    expect(invoke).toHaveBeenCalledWith('sync_create', { folder: '/Users/x/Dropbox', deviceName: expect.any(String), passphrase: 'eine lange Passphrase' });
+    expect(await screen.findByText('Synced')).toBeTruthy();
+  });
+
+  it('opens an existing file with a preview of the merge', async () => {
+    answer({
+      sync_status: UNLINKED,
+      sync_targets: [{ name: 'iCloud Drive', path: '/Users/x/iCloud', existing: '/Users/x/iCloud/Socinus Sync.sscloud' }],
+      sync_inspect: { valid: true, error: null, encrypted: false, devices: ['iPhone'], preview: { toHere: { note: 4 }, toFile: { highlight: 2 }, matched: { tag: 1 } } },
+      sync_join: LINKED,
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText('Open an existing sync file'));
+    await act(async () => undefined);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /iCloud Drive/ })));
+    expect(screen.getByText('4 entries come here, 2 go into the file, 1 already exist on both sides. Nothing is deleted.')).toBeTruthy();
+    expect(screen.getByText('Devices in the file: iPhone')).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Start syncing' })));
+    expect(invoke).toHaveBeenCalledWith('sync_join', { file: '/Users/x/iCloud/Socinus Sync.sscloud', deviceName: expect.any(String), passphrase: null });
+  });
+
+  it('shows status, devices and conflicts when linked', async () => {
+    answer({
+      sync_status: LINKED,
+      sync_devices: [
+        { id: 'aaaaaaaaaaaaaaaa', name: 'Mac', platform: 'macos', app: 'studio', appVersion: '0.4.0', lastSyncAt: 1, own: true, clockAhead: false },
+        { id: 'bbbbbbbbbbbbbbbb', name: 'iPhone', platform: 'ios', app: 'bible', appVersion: '1.1.0', lastSyncAt: 1, own: false, clockAhead: true },
+      ],
+      sync_conflicts: [{ entity: 'note', id: '3', title: 'Römer 8', createdAt: 1 }],
+      sync_conflict_dismiss: true,
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText('Synced')).toBeTruthy();
+    expect(screen.getByText('2 changes waiting')).toBeTruthy();
+    expect(screen.getByText(/Last change from "iPhone"/)).toBeTruthy();
+    expect(screen.getByText('clock ahead')).toBeTruthy();
+    expect(screen.getByText('Römer 8')).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Keep as a normal entry' })));
+    expect(invoke).toHaveBeenCalledWith('sync_conflict_dismiss', { entity: 'note', id: '3' });
+  });
+});

@@ -1,0 +1,153 @@
+{
+  "vector": "scenario-stale-text-delete",
+  "kind": "scenario",
+  "spec": "§5.5",
+  "description": "R9: A writes a draft and replaces it by a final text; B sees the final text and deletes the note; C was offline and still holds the draft. The tombstone records the seen text with its base ({o, pb}); an older text of the same author was superseded by that author, so no copy brings the deleted draft back.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "v1 draft",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774406500
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774407000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "v2 final"
+      },
+      "at": 1796774410000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "at": 1796774412000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774412000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774413000,
+      "expectCopies": 0
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774414000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "7c3ff193794939a7e719e02b6119a77c9549c68a58eecc75fe7b3861685f7e68",
+    "count": {
+      "note": 0
+    },
+    "gone": [
+      "note 00000000000000000000000000000002"
+    ]
+  }
+}

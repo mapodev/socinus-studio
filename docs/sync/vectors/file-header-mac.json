@@ -1,0 +1,23 @@
+{
+  "vector": "file-header-mac",
+  "kind": "file",
+  "spec": "§10.2",
+  "description": "A changed header of an encrypted file (here rev) fails the header MAC.",
+  "file": "file-header-mac.sscloud",
+  "generate": {
+    "from": "file-enc.sscloud",
+    "transforms": [
+      {
+        "op": "replaceHeader",
+        "set": {
+          "rev": 99
+        }
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_MAC",
+    "class": "waiting"
+  },
+  "passphrase": "correct horse battery staple"
+}

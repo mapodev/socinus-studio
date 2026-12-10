@@ -1,0 +1,144 @@
+{
+  "vector": "scenario-text-conflict",
+  "kind": "scenario",
+  "spec": "§5.5",
+  "description": "Both apps edit one note body before syncing; the newer edit wins everywhere and the other survives as one conflict copy.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "Grundtext",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "Fassung Studio"
+      },
+      "at": 1796774409000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "Fassung Handy"
+      },
+      "at": 1796774409500
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "expectCopies": 0
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "expectCopies": 1
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774412000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "8db30e04d3e7df1ca356ffc67e13adf2143425e3dae50eb6270ebf74efd0a9e5",
+    "count": {
+      "note": 2
+    },
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "Fassung Handy"
+        },
+        "32be481aaf358bd5dc4166b4daa438c8": {
+          "body": "Fassung Studio",
+          "conflictOf": {
+            "field": "body",
+            "h": "1796774409000.0000.aaaaaaaaaaaaaaaa",
+            "id": "00000000000000000000000000000002"
+          }
+        }
+      }
+    }
+  }
+}

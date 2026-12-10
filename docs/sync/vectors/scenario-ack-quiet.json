@@ -1,0 +1,114 @@
+{
+  "vector": "scenario-ack-quiet",
+  "kind": "scenario",
+  "spec": "§5.7",
+  "description": "R5: a delete does not make every other device write just to add its acknowledgement; acknowledgements ride on writes that are needed anyway (far below the hard cap).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774404000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774405000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774406000
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774460000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774461000,
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774462000,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774463000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "52ce444c88c2d3e29ea835975d3ec6a87c5ce00e0501cc864d722b48389b7332",
+    "count": {
+      "bookmark": 0
+    }
+  }
+}

@@ -21,18 +21,36 @@ addTexts({
     'guard.exportPause': 'Ausgabepause: In kurzer Zeit wurde viel geschützter Text kopiert oder geteilt. Bitte in {n} Min. erneut versuchen.',
     'guard.blocked': 'Geschützte Inhalte sind gesperrt, weil Entwicklerwerkzeuge oder fremder Code erkannt wurden. Bitte das Programm normal neu starten.',
     'userdata.unavailable': 'Nutzerdaten nicht verfügbar',
+    'userdata.conflict': 'Während du bearbeitest, wurde dies anderswo geändert (anderes Gerät, Fenster oder Rückgängig). Nichts wurde überschrieben.',
+    'userdata.conflictCurrent': 'Aktuell:',
+    'userdata.conflictMine': 'Deine Fassung:',
+    'userdata.keepMine': 'Meine behalten',
+    'userdata.takeCurrent': 'Aktuelle übernehmen',
+    'userdata.changedElsewhere': 'Inzwischen anderswo geändert (anderes Gerät, anderes Fenster oder Rückgängig). Nichts wurde überschrieben; bitte die aktuelle Fassung ansehen und erneut ändern.',
   },
   en: {
     'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
     'guard.exportPause': 'Export pause: a lot of protected text was copied or shared in a short time. Please try again in {n} min.',
     'guard.blocked': 'Protected content is locked because developer tools or injected code were detected. Please restart the program normally.',
     'userdata.unavailable': 'User data unavailable',
+    'userdata.conflict': 'This was changed elsewhere while you were editing (another device, window or undo). Nothing was overwritten.',
+    'userdata.conflictCurrent': 'Current:',
+    'userdata.conflictMine': 'Yours:',
+    'userdata.keepMine': 'Keep mine',
+    'userdata.takeCurrent': 'Take the current one',
+    'userdata.changedElsewhere': 'Changed elsewhere in the meantime (another device, another window or undo). Nothing was overwritten; please look at the current version and edit again.',
   },
   pl: {
     'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
     'guard.exportPause': 'Przerwa w eksporcie: w krótkim czasie skopiowano lub udostępniono dużo chronionego tekstu. Spróbuj ponownie za {n} min.',
     'guard.blocked': 'Chronione treści są zablokowane, ponieważ wykryto narzędzia deweloperskie lub obcy kod. Uruchom program ponownie w zwykły sposób.',
     'userdata.unavailable': 'Dane użytkownika niedostępne',
+    'userdata.conflict': 'Podczas edycji zmieniono to gdzie indziej (inne urządzenie, okno lub cofnięcie). Nic nie zostało nadpisane.',
+    'userdata.conflictCurrent': 'Aktualnie:',
+    'userdata.conflictMine': 'Twoja wersja:',
+    'userdata.keepMine': 'Zachowaj moją',
+    'userdata.takeCurrent': 'Weź aktualną',
+    'userdata.changedElsewhere': 'W międzyczasie zmieniono gdzie indziej (inne urządzenie, inne okno lub cofnięcie). Nic nie zostało nadpisane; sprawdź aktualną wersję i zmień ponownie.',
   },
 });
 
@@ -119,6 +137,7 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   if (g?.kind === 'readPause') return t('guard.readPause', { n: g.minutes });
   if (g?.kind === 'exportPause') return t('guard.exportPause', { n: g.minutes });
   if (g?.kind === 'blocked') return t('guard.blocked');
+  if (String(error) === 'changed elsewhere') return t('userdata.changedElsewhere');
   return String(error);
 }
 

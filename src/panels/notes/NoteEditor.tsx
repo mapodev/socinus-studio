@@ -106,7 +106,21 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
             setTitle(auto);
           }
         }
-        const saved = await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current));
+        const target = targetOf(id);
+        const base = baseRef.current.id === target ? baseRef.current.at : null;
+        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base);
+        const copy = saved.conflictCopy;
+        if (copy) {
+          // the document changed while this edit waited (e.g. on another device): the edit is a
+          // conflict copy now and the editor goes on in it; the other text stays untouched
+          redirect.current = { from: id, to: copy.id };
+          baseRef.current = { id: copy.id, at: copy.updatedAt };
+          knownDoc.current = JSON.stringify(copy.doc);
+          setStatus('saved');
+          setError(t('notes.savedAsCopy'));
+          return;
+        }
+        baseRef.current = { id: target, at: saved.updatedAt };
         knownDoc.current = JSON.stringify(saved.doc);
         setStatus('saved');
         setError(null);
@@ -124,6 +138,11 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
   const editorReady = useRef(false);
+  /** The version the editor shows (`updatedAt`): saves are written on top of it. */
+  const baseRef = useRef<{ id: number; at: number | null }>({ id, at: null });
+  /** After a conflict copy, the editor of `from` edits the copy `to`. */
+  const redirect = useRef<{ from: number; to: number } | null>(null);
+  const targetOf = (doc: number) => (redirect.current?.from === doc ? redirect.current.to : doc);
   const titleRef = useRef(title);
   titleRef.current = title;
   const tagsRef = useRef(tags);
@@ -137,6 +156,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
     if (!editor) return;
     let alive = true;
     editorReady.current = false;
+    redirect.current = null;
     setLoaded(false);
     userApi
       .getDocument(id)
@@ -149,6 +169,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         // Not in the typing history: ⌘Z in the editor never steps back into another state.
         editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
         knownDoc.current = JSON.stringify(d.doc);
+        baseRef.current = { id, at: d.updatedAt };
         editorReady.current = true;
         setLoaded(true);
         setStatus('idle');
@@ -175,11 +196,14 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   // stale text over the undone state. Undoing its creation closes it.
   useUserDataChanged(['documents'], () => {
     if (!editor || !editorReady.current || autosave.pending()) return;
+    const target = targetOf(id);
     userApi
-      .getDocument(id)
+      .getDocument(target)
       .then((d) => {
         const json = JSON.stringify(d.doc);
-        if (autosave.pending() || json === knownDoc.current) return;
+        if (autosave.pending() || targetOf(id) !== target) return;
+        baseRef.current = { id: target, at: d.updatedAt };
+        if (json === knownDoc.current) return;
         knownDoc.current = json;
         // Not in the typing history: ⌘Z in the editor never steps back into another state.
         editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();

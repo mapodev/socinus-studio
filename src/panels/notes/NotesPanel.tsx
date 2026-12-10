@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
-import { userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
+import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
@@ -38,6 +38,14 @@ export function NotesPanel(props: PanelProps) {
   const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder]);
   const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
+  // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
+  const conflicts = useUserData(
+    () => (inTauri() ? syncApi.conflicts(200).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
+    ['documents', 'notes'],
+    [],
+  );
+  const conflictMark = (entity: string, id: number) =>
+    conflicts.data?.has(`${entity}:${id}`) ? <span className="notes-item-conflict" title={t('notes.syncConflictHint')}>{t('notes.syncConflict')}</span> : null;
 
   // Follow a document opened from outside (new note from the menu or the one box).
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
@@ -232,6 +240,7 @@ export function NotesPanel(props: PanelProps) {
                   <button type="button" className={`notes-item${h.kind === 'document' && h.id === selected ? ' active' : ''}`} onClick={() => openHit(h)}>
                     <span className="notes-item-title">{h.kind === 'document' ? h.title || t('notes.untitled') : h.anchor ? anchorLabel(h.anchor, uiLang) : t('notes.passageNote')}</span>
                     {h.kind === 'note' && <span className="notes-item-kind">{t('notes.passageNote')}</span>}
+                    {conflictMark(h.kind, h.id)}
                     <span className="notes-item-snippet">{h.snippet}</span>
                   </button>
                 );
@@ -251,6 +260,7 @@ export function NotesPanel(props: PanelProps) {
                   <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => openDoc(d.id, d.kind)}>
                     <span className="notes-item-title">{d.title || t('notes.untitled')}</span>
                     {d.kind !== 'note' && <span className="notes-item-kind">{t(`doc.kind.${d.kind}`)}</span>}
+                    {conflictMark('document', d.id)}
                     {d.snippet && <span className="notes-item-snippet">{d.snippet}</span>}
                     {d.tags.length > 0 && <span className="notes-item-tags">{d.tags.join(' · ')}</span>}
                   </button>

@@ -1,0 +1,130 @@
+{
+  "vector": "absence-in-sync",
+  "kind": "absence",
+  "spec": "§9.1",
+  "description": "When the mirror holds nothing the file lacks, no write is needed.",
+  "mirror": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      }
+    ]
+  },
+  "file": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      }
+    ]
+  },
+  "needsWrite": false,
+  "stateHash": "21330edd2d881ff9dff53c3b3ee72ca223d918c10611d7f2abe193b9c47a7764"
+}

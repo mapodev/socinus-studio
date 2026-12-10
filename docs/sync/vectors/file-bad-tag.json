@@ -1,0 +1,23 @@
+{
+  "vector": "file-bad-tag",
+  "kind": "file",
+  "spec": "§10.2",
+  "description": "A changed ciphertext with a re-computed hash and MAC (only possible with the key) fails the GCM tag.",
+  "file": "file-bad-tag.sscloud",
+  "generate": {
+    "from": "file-enc.sscloud",
+    "transforms": [
+      {
+        "op": "corruptChunk",
+        "index": 0,
+        "at": 3,
+        "passphrase": "correct horse battery staple"
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_CHUNK_TAG",
+    "class": "waiting"
+  },
+  "passphrase": "correct horse battery staple"
+}

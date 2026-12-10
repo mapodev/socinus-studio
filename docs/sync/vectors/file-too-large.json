@@ -1,0 +1,25 @@
+{
+  "vector": "file-too-large",
+  "kind": "file",
+  "spec": "§6.5",
+  "description": "A file whose content would exceed 50 MiB is refused (status shows a size breakdown).",
+  "file": "file-too-large.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "replaceHeader",
+        "chunk": {
+          "index": 3,
+          "set": {
+            "len": 52428800
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_TOO_LARGE",
+    "class": "tooLarge"
+  }
+}

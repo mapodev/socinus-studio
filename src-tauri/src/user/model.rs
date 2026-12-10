@@ -445,6 +445,22 @@ pub fn update_document(c: &mut Connection, id: i64, title: &str, doc_value: &Val
     get_document(c, id)
 }
 
+/// Saves an editor's state written on top of the version it loaded (`base` = that version's
+/// `updated_at`). When the document changed meanwhile (sync, another window, undo) and the edit
+/// differs from it, the edit does not overwrite it: it becomes a conflict copy beside it (sync
+/// §5.5). Returns the current document and the copy.
+pub fn save_document(c: &mut Connection, id: i64, title: &str, doc_value: &Value, tags: &[String], base: Option<i64>) -> Result<(NoteDocument, Option<NoteDocument>)> {
+    if let Some(base) = base {
+        let cur = get_document(c, id)?;
+        if cur.updated_at != base && structured::sanitize(&cur.kind, doc_value)?.0 != cur.doc {
+            let copy = create_document(c, &cur.kind, cur.folder_id, title, doc_value, tags)?;
+            crate::sync::db::mark_conflict_copy(c, "document", id, copy.id, "doc")?;
+            return Ok((cur, Some(copy)));
+        }
+    }
+    Ok((update_document(c, id, title, doc_value, tags)?, None))
+}
+
 /// Moves a document into a folder (`None`: out of every folder).
 pub fn move_document(c: &Connection, id: i64, folder_id: Option<i64>) -> Result<()> {
     check_folder(c, folder_id)?;

@@ -1,0 +1,260 @@
+{
+  "vector": "merge-max-min",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Counters: max/min of the values, newest stamp; null means unset; counters are never covered by a delete.",
+  "inputs": [
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "day": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "2026-12-09"
+            },
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "chapter": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 3
+            },
+            "listenedMs": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 1000,
+              "m": "max"
+            },
+            "contentMs": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 1500,
+              "m": "max"
+            }
+          }
+        },
+        {
+          "id": "listeningDay:2",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "day": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "2026-12-09"
+            },
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "chapter": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 3
+            },
+            "listenedMs": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 70,
+              "m": "max"
+            }
+          }
+        }
+      ],
+      "listeningBook": [
+        {
+          "id": "listeningBook:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "title": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "X"
+            },
+            "finishedAt": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": null,
+              "m": "min"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "day": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "2026-12-09"
+            },
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "chapter": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 3
+            },
+            "listenedMs": {
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+              "v": 800,
+              "m": "max"
+            },
+            "contentMs": {
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+              "v": 2000,
+              "m": "max"
+            }
+          }
+        },
+        {
+          "id": "listeningDay:2",
+          "del": {
+            "h": "1796774400300.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {}
+        }
+      ],
+      "listeningBook": [
+        {
+          "id": "listeningBook:1",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "title": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "X"
+            },
+            "finishedAt": {
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+              "v": 1796774500000,
+              "m": "min"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "listeningBook": [
+        {
+          "id": "listeningBook:1",
+          "del": {
+            "h": "1796774400150.0000.cccccccccccccccc",
+            "v": false
+          },
+          "f": {
+            "bookKey": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "catalog:x:de"
+            },
+            "title": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "X"
+            },
+            "finishedAt": {
+              "h": "1796774400150.0000.cccccccccccccccc",
+              "v": 1796774450000,
+              "m": "min"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "listeningDay": [
+      {
+        "id": "listeningDay:1",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "day": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": "2026-12-09"
+          },
+          "bookKey": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": "catalog:x:de"
+          },
+          "chapter": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 3
+          },
+          "listenedMs": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": 1000,
+            "m": "max"
+          },
+          "contentMs": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": 2000,
+            "m": "max"
+          }
+        }
+      },
+      {
+        "id": "listeningDay:2",
+        "del": {
+          "h": "1796774400300.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {
+          "listenedMs": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": 70,
+            "m": "max"
+          }
+        }
+      }
+    ],
+    "listeningBook": [
+      {
+        "id": "listeningBook:1",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "bookKey": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": "catalog:x:de"
+          },
+          "title": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": "X"
+          },
+          "finishedAt": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774450000,
+            "m": "min"
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "6e1368f46b357955d8a1ce69f063dcbaf3d4531983c3671f5b48f019601eea92"
+}

@@ -1,0 +1,191 @@
+{
+  "vector": "scenario-trailing-garbage",
+  "kind": "scenario",
+  "spec": "§6.1",
+  "description": "SAF mode \"w\" without truncation leaves the tail of the old, longer file; readers ignore bytes after the end mark.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000000a",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "ac72368a586a18c19088393573ce03074b8e8a4d8c21add8729af1890a407e52 ef134f2a180ba05de91ab32d2976f51de13b68d823ea784171b1b0dafee67be4 9328a9dc66caf8eb870451eb1879730a4281b7693a3dcb87cb2d58d7cfb5bad3 76d3c2eeff0f7e9320cd69f952486c44d7cb4ec9903e2df44a772a3be0fb3b45 48f03bc9419d2b283c9d08b0c81861d2a9274e92a062b1597b0874fe098ebd2f cc0c07a725b8917c06a2497f510ae1555952dc35d9f4dcde5da1ca13102ad8ce a79a44cee0ffc19bf7c4146a5cf631dc68015b6dbceca0a0cec5a5a8cc9fc7a3 2bef8ffb8bc03ce37956fe29e166c74c73554db769e2c83740f55105d74469b4",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000000b",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "a6685f3b62d57bfc4935263140bae87fcd48088975c238c1c8455fa2c716659d d6b5915c46057bcb005f46f6433df65609dd3a7a57af75ac1a5a4a7c299ebffb 673aeeb08cfbb00b91e5e3c60b5ba31896d55b522b1be2dccb0645a59bae8775 85f2ef987b76f4c3fc081acef84e0a730f5df8a2488a5bb7ddae4f7dee721ed8 492ab00bbe71db09cc80c473346ab2119a8573638cf8c433e3d91a1a450522fc 6669b8482999dfdcef11e5e9a07caffabe2509d25d14904f74ef47054de3af1b 62325dfc1fc675255519674da6e2c4aad5f51cc6c3217ed3c6fbf6cabe0d86b0 3d5f0fd838606f1f7c5b2a7cf3cfaa325e5552bc8f28ff26559445531a30fa60",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000000c",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003018,
+          "to": 43003018
+        },
+        "body": "e6b190f6cd6fa4b87b2a657937257a5712116f79f8a07baeeb24c25bba8aef81 70a37d8f972f2494837f9dba8364cbb418b203558cbe0166f69ae925bb544f2d 13113e084fdad32897173cbbfd37d75b63dace3524fe974909286fae455dad30 8e0375adfc1f456327247b91b11520cf9c2616e04503a43a71873485a07a6542 fa70b304f0b46892fd67eb02f862d07a6ce74b35b57584e2f0688d08f897bceb 2946226f577b7bbbad587ff512f6f0843dacec223c35e957de6ec5c6c08ec6b6 4526fb2d82c604413eccf98545cc6fa5e6b201e5506530dcf86898a13c33d432 7bcddfc2024dd9347260a4fa5ecac2bd4da9c4dca0a189f63196eb9f7f3b4bc0",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000000d",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003019,
+          "to": 43003019
+        },
+        "body": "eab817087de37b4d5920b194489c5b7f9a0b4d44e9519c08d1aaab7ed53a5b69 59a5a0c7c39734d9c3359438fe114555c618f012aea84f3e4933246f7795575d 749ce3286f349c682572e2edf21c2ad589232dfb50db31f3c07144fc5f338a86 bb352f840be2060216924d6f1f04994eb50075c2f98ec9b0be85e780089aa53a 3adf4e63cc74037434c465d9c496622f3ce0032a18a0fa328857858c33933dbb 0e1db62f5d2596b75c94e66db15f7644535c2fb893a19138c25628cb0c892455 e6baaa69fe5dfadb0695270c96ec569a8c47a53f9c23f57bcdfd8434afba0534 cde46093ade92bd501aa6fb381385c17dac03e35b71769911d45f4f1520f92d6",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000000e",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003020,
+          "to": 43003020
+        },
+        "body": "592506cf9dae29d0e663bd7d908d8b44438ee417fa151b25d22c079b61f29630 d4803e17ed18d3d41de0582d5192eca3b1fe8bc09e1361c9f8cc7ecced38b020 d29b9bf02d7daea9b978633edbd91ab81309827e24e16e46f0f2b93f904573f1 3be52504bc3601514c8eb1a050a3ccdba6326a46d4f1c7d3c051e64c4c750b1f e766f727391d5682ddf4e8cf6a44c182c314a6f4fe8a2766b8a84bcdb62be2c3 5a23e96a12312c41555013ed2a5b40cbce5cb9ba180ec0a2d1cc77cbe0e39f72 61cd361d4686529f189c701d4eb43f79e44547517909b26c4fe5c40b59b67f38 b132cc41439f6e781bced7a36cb06f11cb2944540217125b8ff808a5d46db0fe",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000000a"
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000000b"
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000000c"
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "0000000000000000000000000000000d"
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774404000,
+      "mode": {
+        "write": "noTruncate"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "provider",
+      "action": "garbage",
+      "bytes": "XXXXXXXX"
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774407000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "fef1fa48b2e1487f4c1777096ffbcd29b06172794eec2f5950afdeb0f8728461",
+    "count": {
+      "note": 1
+    },
+    "gone": [
+      "note 0000000000000000000000000000000a",
+      "note 0000000000000000000000000000000d"
+    ],
+    "live": {
+      "note": {
+        "0000000000000000000000000000000e": {}
+      }
+    }
+  }
+}

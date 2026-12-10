@@ -1,0 +1,128 @@
+{
+  "vector": "scenario-seed-two-sets",
+  "kind": "scenario",
+  "spec": "§8.2",
+  "description": "M4a: two devices with the same pre-existing bookmark create two sync sets at once; seed uids do not depend on the syncId, so merging the sets yields one bookmark.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "99999999999999999999999999999999",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "seed": {
+        "key": [
+          {
+            "ed": "LUT1912",
+            "from": 43003016,
+            "k": "v",
+            "to": 43003016
+          },
+          0
+        ]
+      },
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1700000000000
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "22222222222222222222222222222222",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "seed": {
+        "key": [
+          {
+            "ed": "LUT1912",
+            "from": 43003016,
+            "k": "v",
+            "to": 43003016
+          },
+          0
+        ]
+      },
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1700000000000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774520000,
+      "mode": {
+        "create": true,
+        "read": "missing",
+        "write": "conflict"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774580000,
+      "expectError": "E_OTHER_SET",
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000,
+      "mode": {
+        "acceptOther": true
+      }
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774700000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "8e628f33a6be5c568d7fc6c9aa8f15adb52da37957a5641ec428c14789561fcd",
+    "count": {
+      "bookmark": 1
+    },
+    "syncId": "22222222222222222222222222222222",
+    "aliases": [
+      "99999999999999999999999999999999"
+    ]
+  }
+}

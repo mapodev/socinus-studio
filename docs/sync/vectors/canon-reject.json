@@ -1,0 +1,74 @@
+{
+  "vector": "canon-reject",
+  "kind": "canon",
+  "spec": "§3.2",
+  "description": "Lines that are not byte-identical to their canonical encoding, and values that have none, are rejected.",
+  "cases": [
+    {
+      "raw": "{\"a\":1}"
+    },
+    {
+      "raw": "{\"a\": 1}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"b\":1,\"a\":2}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":1,\"a\":2}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":1.0}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":1e3}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":-0}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":1.5}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":9007199254740992}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":\"\\ud800\"}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":\"\\u00e9\"}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":\"\\/\"}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":\"\\u001F\"}",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":\"x\"}\n",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "{\"a\":",
+      "error": "E_CANON"
+    },
+    {
+      "raw": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    },
+    {
+      "raw": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "error": "E_CANON"
+    }
+  ]
+}

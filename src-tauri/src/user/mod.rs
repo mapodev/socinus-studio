@@ -57,6 +57,10 @@ pub enum UserError {
     Unavailable(String),
     #[error("{0}")]
     Content(String),
+    /// An editor saved over a version it had not seen (sync, another window, undo); nothing was
+    /// overwritten.
+    #[error("changed elsewhere")]
+    ChangedElsewhere,
 }
 
 impl Serialize for UserError {
@@ -212,6 +216,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     safety::configure(&conn)?;
     migrate(&mut conn)?;
     undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
     Ok(conn)
 }
 
@@ -220,6 +225,7 @@ pub fn open_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     migrate(&mut conn)?;
     undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
     Ok(conn)
 }
 

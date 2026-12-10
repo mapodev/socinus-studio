@@ -1,0 +1,26 @@
+{
+  "vector": "file-noncanonical-record",
+  "kind": "file",
+  "spec": "§6.3",
+  "description": "A record line that is not canonical makes the file invalid.",
+  "file": "file-noncanonical-record.sscloud",
+  "generate": {
+    "rawChunks": {
+      "bookmark": [
+        "{\"del\":{\"v\": false},\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}\n"
+      ]
+    },
+    "opts": {
+      "syncId": "55555555555555555555555555555555",
+      "aliases": [],
+      "rev": 7,
+      "dropEpoch": 0,
+      "writtenBy": "aaaaaaaaaaaaaaaa",
+      "writtenAt": 1796774403000
+    }
+  },
+  "expect": {
+    "error": "E_RECORD",
+    "class": "waiting"
+  }
+}

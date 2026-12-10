@@ -1,0 +1,177 @@
+{
+  "vector": "scenario-stale-repair",
+  "kind": "scenario",
+  "spec": "§5.4",
+  "description": "H1: three devices, stale reads and a lost write: a delete covers the newest label, a stale device holds an older one. Repair restores values from the pre-merge mirror at stamp dh with their original stamp o, so the newest value wins everywhere (not the stale one). A note edit revives the record (a position edit would not: noRevive).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "label": "old",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774700000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774760000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774820000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774880000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774940000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "label": "new"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775000000,
+      "expectWrite": true
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775060000,
+      "mode": {
+        "read": "stale"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "note": "Randnotiz"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775120000,
+      "mode": {
+        "read": "stale",
+        "write": "lost"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775180000,
+      "mode": {
+        "read": "stale:2"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775240000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796775300000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775360000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "67a8af38f4ce7e745ef8e0bfeaf4b86773ee397376aaf3620f3dc365423fdbff",
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000001": {
+          "label": "new",
+          "note": "Randnotiz",
+          "anchor": {
+            "k": "v",
+            "ed": "LUT1912",
+            "from": 43003016,
+            "to": 43003016
+          }
+        }
+      }
+    }
+  }
+}

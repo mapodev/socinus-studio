@@ -184,9 +184,29 @@ pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) 
     undoable_entry(&app, &store, "documents", Act::new("undo.folder.delete").arg("name", label_of(&store, FOLDER_NAME, id)), |c| model::delete_folder(c, id))
 }
 
+/// A saved document; `conflict_copy` when the edit went into a conflict copy because the document
+/// had changed since `base` (see `model::save_document`).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedDocument {
+    #[serde(flatten)]
+    document: NoteDocument,
+    conflict_copy: Option<NoteDocument>,
+}
+
 #[tauri::command]
-pub fn user_update_document(app: AppHandle, store: State<'_, UserStore>, id: i64, title: String, doc: Value, tags: Vec<String>) -> Result<NoteDocument> {
-    undoable_mut(&app, &store, "documents", Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}")), |c| model::update_document(c, id, &title, &doc, &tags))
+pub fn user_update_document(
+    app: AppHandle,
+    store: State<'_, UserStore>,
+    id: i64,
+    title: String,
+    doc: Value,
+    tags: Vec<String>,
+    base: Option<i64>,
+) -> Result<SavedDocument> {
+    let act = Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}"));
+    let (document, conflict_copy) = undoable_mut(&app, &store, "documents", act, |c| model::save_document(c, id, &title, &doc, &tags, base))?;
+    Ok(SavedDocument { document, conflict_copy })
 }
 
 #[tauri::command]

@@ -82,6 +82,9 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 time = { version = "0.3", features = ["formatting"] }
 # The updater's HTTP client, named for its timeouts (`configure_client`); the plugin's version.
 reqwest = { version = "0.13", default-features = false }
+# Sync file (src/sync, docs/sync/SPEC.md): key derivation of encrypted .sscloud files, catalogue patterns.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+regex = "1"
 
 [target.'cfg(unix)'.dependencies]
 # Free space of backup targets (F19, statvfs).
@@ -95,10 +98,18 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 # Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
 block2 = "0.6"
+# Sync passphrase in the login keychain (`sync::machine`); a 0600 file only as fallback.
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+# Sync passphrase in the Windows Credential Manager (`sync::machine`).
+keyring = { version = "3", features = ["windows-native"] }
 
 [dev-dependencies]
 # The crypto provider the updater plugin installs before its first request (updater timeout test).
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Sync core properties (merge laws, convergence over the simulated provider).
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [profile.release]
 codegen-units = 1

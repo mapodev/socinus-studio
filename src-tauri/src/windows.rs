@@ -580,6 +580,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             crate::commands::modules::approve_paths(paths);
         }
         WindowEvent::Focused(true) => {
+            if let Some(s) = app.try_state::<crate::sync::runtime::SyncState>() {
+                s.focused();
+            }
             *state.focused.lock() = Some(label.clone());
             if let Some(menu) = state.menus.lock().get(&label) {
                 apply_menu(app, menu);

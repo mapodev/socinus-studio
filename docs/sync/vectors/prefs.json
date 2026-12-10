@@ -1,0 +1,97 @@
+{
+  "vector": "prefs",
+  "kind": "prefs",
+  "spec": "§7.4",
+  "description": "Preference whitelist: namespaces, value types; unknown keys are never applied (copied through only).",
+  "cases": [
+    {
+      "key": "shared.redLetters",
+      "value": true,
+      "expect": "accept"
+    },
+    {
+      "key": "shared.redLetters",
+      "value": "yes",
+      "expect": "reject"
+    },
+    {
+      "key": "shared.bibleByLang.de",
+      "value": "LUT1912",
+      "expect": "accept"
+    },
+    {
+      "key": "shared.bibleByLang.de",
+      "value": "lut",
+      "expect": "reject"
+    },
+    {
+      "key": "shared.bibleByLang.pl",
+      "value": "PLBG",
+      "expect": "accept"
+    },
+    {
+      "key": "shared.markColor",
+      "value": "violet",
+      "expect": "accept"
+    },
+    {
+      "key": "shared.markColor",
+      "value": "#ff0000",
+      "expect": "reject"
+    },
+    {
+      "key": "shared.markStyle",
+      "value": "underline",
+      "expect": "accept"
+    },
+    {
+      "key": "studio.reader.verseNumbers",
+      "value": false,
+      "expect": "accept"
+    },
+    {
+      "key": "studio.editionOrder",
+      "value": [
+        "KJV",
+        "LUT1912"
+      ],
+      "expect": "accept"
+    },
+    {
+      "key": "studio.copyverses",
+      "value": {
+        "options": {
+          "layout": "inline"
+        },
+        "templates": []
+      },
+      "expect": "accept"
+    },
+    {
+      "key": "studio.speech",
+      "value": {
+        "rateMilli": 1100,
+        "voices": {
+          "de": "Anna"
+        },
+        "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": "reject"
+    },
+    {
+      "key": "app.mechanicalStrongs",
+      "value": false,
+      "expect": "accept"
+    },
+    {
+      "key": "studio.theme",
+      "value": "dark",
+      "expect": "unknown"
+    },
+    {
+      "key": "app.fontScale",
+      "value": 1,
+      "expect": "unknown"
+    }
+  ]
+}

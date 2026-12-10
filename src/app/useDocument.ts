@@ -38,12 +38,30 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
   const flush = useCallback(() => autosave.flush(), [autosave]);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const known = useRef('');
+  /** The version shown (`updatedAt`): saves are written on top of it. */
+  const base = useRef<{ id: number | null; at: number | null }>({ id: null, at: null });
+  /** After a conflict copy, edits of `from` go to the copy `to` (the other text stays untouched). */
+  const redirect = useRef<{ from: number; to: number } | null>(null);
+  const targetOf = (doc: number) => (redirect.current?.from === doc ? redirect.current.to : doc);
 
   /** Writes the state `c` (taken when the edit was made, so a document switch cannot redirect it). */
   const write = async (c: typeof current.current) => {
     if (c.id == null || !c.doc) return;
     try {
-      const saved = await userApi.updateDocument(c.id, c.title.trim() || t('notes.untitled'), c.doc, c.tags);
+      const target = targetOf(c.id);
+      const saved = await userApi.updateDocument(target, c.title.trim() || t('notes.untitled'), c.doc, c.tags, base.current.id === target ? base.current.at : null);
+      const copy = saved.conflictCopy;
+      if (copy) {
+        // changed meanwhile (sync, undo, another window): the edit is a conflict copy and editing
+        // goes on there
+        redirect.current = { from: c.id, to: copy.id };
+        base.current = { id: copy.id, at: copy.updatedAt };
+        known.current = JSON.stringify(copy.doc);
+        setStatus('saved');
+        setError(t('notes.savedAsCopy'));
+        return;
+      }
+      base.current = { id: target, at: saved.updatedAt };
       known.current = JSON.stringify(saved.doc);
       setStatus('saved');
       setError(null);
@@ -63,6 +81,7 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
 
   useEffect(() => {
     current.current = { id, title: '', doc: null, tags: [] };
+    redirect.current = null;
     setDocState(null);
     setError(null);
     setStatus('idle');
@@ -79,6 +98,7 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
         }
         current.current = { id, title: d.title, doc: parsed, tags: d.tags };
         known.current = JSON.stringify(d.doc);
+        base.current = { id, at: d.updatedAt };
         setTitleState(d.title);
         setDocState(parsed);
         setFolderId(d.folderId);
@@ -95,12 +115,15 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
   useUserDataChanged(['documents'], () => {
     const at = current.current.id;
     if (at == null || autosave.pending()) return;
+    const target = targetOf(at);
     userApi
-      .getDocument(at)
+      .getDocument(target)
       .then((d) => {
         const json = JSON.stringify(d.doc);
         const parsed = parse(d.doc);
-        if (current.current.id !== at || autosave.pending() || json === known.current || !parsed) return;
+        if (current.current.id !== at || targetOf(at) !== target || autosave.pending()) return;
+        base.current = { id: target, at: d.updatedAt };
+        if (json === known.current || !parsed) return;
         known.current = json;
         current.current = { id: at, title: d.title, doc: parsed, tags: d.tags };
         setTitleState(d.title);

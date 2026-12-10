@@ -1,0 +1,391 @@
+{
+  "vector": "protect-anchor-text",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Attack: protected text smuggled into anchors is refused (record dropped, never merged or written back).",
+  "cases": [
+    {
+      "entity": "highlight",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "yellow"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "highlight",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "RNT1630",
+              "from": 43003016,
+              "to": 43003016,
+              "tc": "54945bec31329693"
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "yellow"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "highlight",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "RNT1630",
+              "from": 43003016,
+              "to": 43003016,
+              "tc": "54945bec31329693",
+              "snippet": "Synthetic sample"
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "yellow"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "snippet"
+    },
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "w",
+              "work": "ueber-jesus-christus-den-retter",
+              "lang": "de",
+              "sec": "k01",
+              "ord": 4,
+              "text": "Werktext"
+            }
+          },
+          "body": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": ""
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "keys"
+    },
+    {
+      "entity": "bookmark",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016,
+              "fingerprint": {
+                "length": 4,
+                "hash": "0"
+              }
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "fingerprint"
+    },
+    {
+      "entity": "collectionItem",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "collection": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "w",
+              "work": "ueber-jesus-christus-den-retter",
+              "lang": "de",
+              "sec": "k01",
+              "ord": 4,
+              "quote": "Werktext"
+            }
+          },
+          "addedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "keys"
+    },
+    {
+      "entity": "prayerItem",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "list": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "title": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "Für"
+          },
+          "refs": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": [
+              {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 45008028,
+                "to": 45008028,
+                "r": [
+                  0,
+                  20
+                ]
+              }
+            ]
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "r on a reference"
+    },
+    {
+      "entity": "history",
+      "record": {
+        "id": "history:x",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "target": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "x",
+              "t": "G",
+              "n": 26
+            }
+          },
+          "visitedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "history",
+      "record": {
+        "id": "history:x",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "target": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "x",
+              "t": "G",
+              "n": 26,
+              "gloss": "Liebe"
+            }
+          },
+          "visitedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "keys"
+    },
+    {
+      "entity": "readingPlace",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "w",
+              "work": "ueber-jesus-christus-den-retter",
+              "lang": "de",
+              "sec": "k01",
+              "ord": 4,
+              "r": [
+                0,
+                5
+              ],
+              "snippet": "x"
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "blue"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "snippet"
+    },
+    {
+      "entity": "memoryVerse",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "ed": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "RNT1630"
+          },
+          "from": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003016
+          },
+          "to": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003016
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "snippet": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "Synthetic"
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "snippet"
+    },
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "RNT1630",
+              "from": 43003016,
+              "to": 43003016,
+              "tc": "g123456789abcdef"
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "tc"
+    }
+  ]
+}

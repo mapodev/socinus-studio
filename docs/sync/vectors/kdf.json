@@ -1,0 +1,44 @@
+{
+  "vector": "kdf",
+  "kind": "kdf",
+  "spec": "§10.1",
+  "description": "PBKDF2-HMAC-SHA256 over the NFC passphrase, subkeys and keyCheck; expected values computed with an independent implementation (Python hashlib). The last two cases differ only in Unicode normalization.",
+  "cases": [
+    {
+      "passphrase": "correct horse battery staple",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "iter": 600000,
+      "master": "ef177144eec9420cbc1093d2a8b344a92bc506d0d4ec9c028dd19f8324d8c1e6",
+      "encKey": "735b2017b435f519af7e19575c2cde94dc05998e5a666fca17e1722497069474",
+      "macKey": "300b655350598f585f96d26c2ae2ca3ec35b9107785adef45715b3828dad3f26",
+      "keyCheck": "d955bff58a0f78bb"
+    },
+    {
+      "passphrase": "Zażółć gęślą jaźń",
+      "salt": "ffeeddccbbaa99887766554433221100",
+      "iter": 100000,
+      "master": "4ee0d846b27b4be14ace4d99cf26b8930f544d0a0f2a7ff41832b0e401d69da3",
+      "encKey": "93d4921999db576055b57308b3bde0cc02cefea7c12a5c7a4ea3606ffc5ff455",
+      "macKey": "dd0a3fdca5bd78dda626965597feb089cd2cd6d4e602bc8faaa7448f536e1854",
+      "keyCheck": "a8e20b0b66e17f34"
+    },
+    {
+      "passphrase": "Über alles",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "iter": 100000,
+      "master": "48c9742e0cb53a3a841009f258bc6863594fbbe040f10f51dbf46d047b86144b",
+      "encKey": "092bd77df593153a676654ab8865b9ce2214aba42f0ceacd72d01719bd3b4e23",
+      "macKey": "f47b9a9ab1296706fe205af5f7bbd8edf5db7a60e02c897f4bf2350399bc9037",
+      "keyCheck": "949eda3c363e1fa2"
+    },
+    {
+      "passphrase": "Über alles",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "iter": 100000,
+      "master": "48c9742e0cb53a3a841009f258bc6863594fbbe040f10f51dbf46d047b86144b",
+      "encKey": "092bd77df593153a676654ab8865b9ce2214aba42f0ceacd72d01719bd3b4e23",
+      "macKey": "f47b9a9ab1296706fe205af5f7bbd8edf5db7a60e02c897f4bf2350399bc9037",
+      "keyCheck": "949eda3c363e1fa2"
+    }
+  ]
+}

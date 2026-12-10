@@ -50,6 +50,7 @@ pub mod bookbuilder;
 pub mod speech;
 pub mod approved;
 pub mod applog;
+pub mod sync;
 pub mod timeline;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
@@ -167,6 +168,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
         fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
         fullbackup::backup_auto_run_now,
+        sync::sync_status, sync::sync_targets, sync::sync_pick_folder, sync::sync_pick_file, sync::sync_inspect,
+        sync::sync_create, sync::sync_join, sync::sync_unlink, sync::sync_now, sync::sync_rename_device,
+        sync::sync_devices, sync::sync_forget_device, sync::sync_resolve_held, sync::sync_conflicts,
+        sync::sync_conflict_dismiss, sync::sync_repair, sync::sync_start_over, sync::sync_set_passphrase,
         study::study_sources,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         // Multilingual passage lookup (F11)

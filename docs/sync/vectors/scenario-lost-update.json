@@ -1,0 +1,136 @@
+{
+  "vector": "scenario-lost-update",
+  "kind": "scenario",
+  "spec": "§9.4",
+  "description": "Provider lost update: B writes from a stale copy over A's write; A re-adds its note on the next sync (D2).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "A",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "highlight",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 19023001,
+          "to": 19023001
+        },
+        "color": "green",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "mode": {
+        "read": "stale"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774412000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774420000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "fe12ab29cdaf288dc03f74a64194222da334edbe85b783c2407f6408a8199809",
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000001": {}
+      },
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "A"
+        }
+      },
+      "highlight": {
+        "00000000000000000000000000000003": {
+          "color": "green"
+        }
+      }
+    }
+  }
+}

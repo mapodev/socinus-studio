@@ -1,0 +1,137 @@
+{
+  "vector": "textconflict-basic",
+  "kind": "textconflict",
+  "spec": "§5.5",
+  "description": "Two concurrent edits of a note body: the newer wins, the older becomes a conflict copy with a deterministic id.",
+  "local": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "from A",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "incoming": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "from B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "from B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      {
+        "id": "e6e0c59040964433df8b6224b3d4897b",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "from A"
+          },
+          "conflictOf": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "field": "body",
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "id": "00000000000000000000000000000001"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "copies": [
+    "e6e0c59040964433df8b6224b3d4897b"
+  ],
+  "stateHash": "b540bb264f786f1399c5ee762834c8ebf86be62eef8d26b839268ba9b9c1b3c1"
+}

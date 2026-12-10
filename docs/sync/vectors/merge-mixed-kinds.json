@@ -1,0 +1,98 @@
+{
+  "vector": "merge-mixed-kinds",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "A field whose kind differs between writers (forbidden, but possible with faulty writers) still merges deterministically: the counter class orders first (min > max > plain), then the stamp.",
+  "inputs": [
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "listenedMs": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": 5,
+              "m": "max"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "listenedMs": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": 3,
+              "m": "max"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "listenedMs": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": 9
+            }
+          }
+        }
+      ]
+    },
+    {
+      "listeningDay": [
+        {
+          "id": "listeningDay:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "listenedMs": {
+              "h": "1796774400002.0000.bbbbbbbbbbbbbbbb",
+              "v": 1,
+              "m": "min"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "listeningDay": [
+      {
+        "id": "listeningDay:1",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "listenedMs": {
+            "h": "1796774400002.0000.bbbbbbbbbbbbbbbb",
+            "v": 1,
+            "m": "min"
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "e8deb3df413319f9f30e85e1295e4feab9609c6a825463ed4ae1dfac04e9b47d"
+}

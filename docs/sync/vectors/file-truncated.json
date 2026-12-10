@@ -1,0 +1,20 @@
+{
+  "vector": "file-truncated",
+  "kind": "file",
+  "spec": "§6.5",
+  "description": "A file cut short (download or upload in progress) is invalid: wait, never write.",
+  "file": "file-truncated.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "truncate",
+        "length": -30
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_TRUNCATED",
+    "class": "waiting"
+  }
+}

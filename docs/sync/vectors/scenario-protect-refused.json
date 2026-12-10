@@ -1,0 +1,138 @@
+{
+  "vector": "scenario-protect-refused",
+  "kind": "scenario",
+  "spec": "§11.3",
+  "description": "K2: a faulty writer (E) emits a document with protected text; Y refuses it and an older minor (O, without the document entity) keeps it. Refused records do not count for the write decision, so the devices reach quiescence instead of overwriting each other forever.",
+  "devices": {
+    "E": {
+      "deviceId": "ffffffffffffffff",
+      "app": "studio",
+      "noProtect": true
+    },
+    "Y": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    },
+    "O": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible",
+      "catalogueWithout": [
+        "document"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "E",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "E",
+      "entity": "document",
+      "id": "0000000000000000000000000000001e",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "verseEmbed",
+              "attrs": {
+                "anchor": {
+                  "k": "v",
+                  "ed": "RNT1630",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "text": "Protected sample"
+              }
+            }
+          ]
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "E",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "Y",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774640000,
+      "expectRefused": 1,
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "O",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774700000
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774760000
+    },
+    {
+      "op": "put",
+      "dev": "Y",
+      "entity": "bookmark",
+      "id": "0000000000000000000000000000001f",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774820000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774880000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "25a7d600554f9092affc3f98646fb8d949d7f707b3930ce7a8a1d26b6135e4b0",
+    "devices": [
+      "E",
+      "O"
+    ],
+    "goneOn": {
+      "Y": [
+        "document 0000000000000000000000000000001e"
+      ]
+    },
+    "liveOn": {
+      "E": [
+        "document 0000000000000000000000000000001e"
+      ],
+      "Y": [
+        "bookmark 0000000000000000000000000000001f"
+      ]
+    },
+    "mirrorFields": [
+      "document 0000000000000000000000000000001e doc"
+    ]
+  }
+}

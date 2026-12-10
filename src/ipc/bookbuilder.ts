@@ -87,7 +87,8 @@ export const bookApi = {
       at: at ?? null,
       blocks,
     }),
-  updateBlock: (id: number, data: BlockData) => invoke<BookBlock>('book_block_update', { id, data }),
+  /** `base`: the data the edit started from; refused ("changed elsewhere") if the block holds other data by now. */
+  updateBlock: (id: number, data: BlockData, base: BlockData | null = null) => invoke<BookBlock>('book_block_update', { id, data, base }),
   removeBlock: (id: number) => invoke<void>('book_block_delete', { id }),
   reorder: (projectId: number, ids: number[]) => invoke<void>('book_blocks_reorder', { projectId, ids }),
   /** Preview pages; `null` when a newer request overtook this one. */

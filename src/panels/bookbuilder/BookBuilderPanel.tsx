@@ -183,8 +183,13 @@ function Blocks({ project, versions, onError }: { project: BookProject; versions
   // A draft saved while its block unmounts (deleted here, by undo or elsewhere) is dropped.
   const present = useRef(new Set<number>());
   present.current = new Set(shown.map((b) => b.id));
-  const saveBlock = (id: number, data: BlockData) => {
-    if (present.current.has(id)) bookApi.updateBlock(id, data).catch(onError);
+  /** Rejects only when the block changed elsewhere (the row offers keep mine / take current). */
+  const saveBlock = (id: number, data: BlockData, base: BlockData): Promise<unknown> => {
+    if (!present.current.has(id)) return Promise.resolve();
+    return bookApi.updateBlock(id, data, base).catch((e: unknown) => {
+      if (String(e) === 'changed elsewhere') throw e;
+      onError(e);
+    });
   };
 
   const move = (from: number, to: number) => {

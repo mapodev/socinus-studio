@@ -1,0 +1,137 @@
+{
+  "vector": "merge-tie-break",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Equal stamps (only clones produce them): the larger canonical JSON of the value wins; a delete beats an upsert with the same stamp.",
+  "inputs": [
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "label": {
+              "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+              "v": "alpha"
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400400.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400400.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "label": {
+              "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+              "v": "beta"
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": "beta"
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {}
+      }
+    ]
+  },
+  "stateHash": "aba666428b809e855df1b4cbbc86a0fdfd8c909f937dd93120b3d34fd1eea9a3"
+}

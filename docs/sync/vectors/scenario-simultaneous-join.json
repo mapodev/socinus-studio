@@ -1,0 +1,136 @@
+{
+  "vector": "scenario-simultaneous-join",
+  "kind": "scenario",
+  "spec": "§8.2",
+  "description": "H6a: two devices with the same imported bookmark join at once; seed uids make it one record, not two.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "seed": {
+        "key": [
+          {
+            "ed": "LUT1912",
+            "from": 43003016,
+            "k": "v",
+            "to": 43003016
+          },
+          0
+        ]
+      },
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "C",
+      "entity": "bookmark",
+      "seed": {
+        "key": [
+          {
+            "ed": "LUT1912",
+            "from": 43003016,
+            "k": "v",
+            "to": 43003016
+          },
+          0
+        ]
+      },
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774403000,
+      "mode": {
+        "read": "stale"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774404000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "6e412b7eba59321aac3ac16871739e36c2588d29a0681a0eb5ba3fe6aeb40697",
+    "count": {
+      "bookmark": 1
+    },
+    "live": {
+      "bookmark": {
+        "0eb5701ff46b934ecc8223fe997dc76f": {
+          "anchor": {
+            "k": "v",
+            "ed": "LUT1912",
+            "from": 43003016,
+            "to": 43003016
+          }
+        }
+      }
+    }
+  }
+}

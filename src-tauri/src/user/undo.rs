@@ -124,8 +124,12 @@ pub const CONFLICT: &str = "undo.conflict";
 /// Error of a step that failed otherwise (custom op, unreadable journal, ...): `undo.failed:<id>`.
 pub const FAILED: &str = "undo.failed";
 /// Tables never journaled. `doc_link*` is the derived link index (`user::links`): it follows the
-/// documents by itself, so undo must not replay it.
-const EXCLUDED: &[&str] = &["schema_version", "undo_action", "undo_change", "doc_link", "doc_link_src"];
+/// documents by itself, so undo must not replay it. `sync_*` is the sync bookkeeping (`sync::db`):
+/// never undone; projections of the sync run outside any action.
+const EXCLUDED: &[&str] = &[
+    "schema_version", "undo_action", "undo_change", "doc_link", "doc_link_src",
+    "sync_record", "sync_map", "sync_capture", "sync_dirty", "sync_snap", "sync_conflict", "sync_local", "sync_ctx", "sync_meta",
+];
 
 /// Most entries one `list` call returns.
 pub const MAX_LIST: u32 = 200;

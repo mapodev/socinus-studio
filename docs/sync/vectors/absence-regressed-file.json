@@ -1,0 +1,164 @@
+{
+  "vector": "absence-regressed-file",
+  "kind": "absence",
+  "spec": "§5.6",
+  "description": "A rolled-back file (rev below maxRevSeen) is merged normally; its missing records and old values change nothing.",
+  "mirror": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": "neu"
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000003",
+        "del": {
+          "h": "1796774400600.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ]
+      }
+    ]
+  },
+  "file": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "alt"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": "neu"
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400010.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000003",
+        "del": {
+          "h": "1796774400600.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ]
+      }
+    ]
+  },
+  "needsWrite": true,
+  "stateHash": "ba876bbd35b52f25e9b2d208e2be17332b2dbf956257d0208638fc76f2b37c34"
+}

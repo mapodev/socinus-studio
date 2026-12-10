@@ -1,0 +1,80 @@
+/**
+ * Pure helpers of Settings › Sync: passphrase rule, status line, preview totals, provider of a
+ * detected cloud folder, conflict marks.
+ */
+import type { SyncConflict, SyncPreview, SyncStatus } from '../../ipc/api';
+
+export const PROVIDERS = ['dropbox', 'onedrive', 'icloud', 'gdrive', 'nextcloud', 'syncthing'] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+/** The provider of a cloud folder found on this computer (`sync_targets` names). */
+export function providerOf(name: string): Provider | null {
+  const n = name.toLowerCase().replace(/\s+/g, '');
+  if (n.startsWith('dropbox')) return 'dropbox';
+  if (n.startsWith('onedrive')) return 'onedrive';
+  if (n.startsWith('icloud')) return 'icloud';
+  if (n.startsWith('googledrive')) return 'gdrive';
+  if (n.startsWith('nextcloud')) return 'nextcloud';
+  if (n.startsWith('syncthing') || n === 'sync') return 'syncthing';
+  return null;
+}
+
+export type PassphraseProblem = 'short' | 'repeat' | 'mismatch' | 'long';
+
+/** Spec §10.1: at least 10 characters (after NFC), not one repeated character; typed twice. */
+export function passphraseProblem(p: string, again: string): PassphraseProblem | null {
+  const chars = [...p.normalize('NFC')];
+  if (chars.length < 10) return 'short';
+  if (chars.length > 256) return 'long';
+  if (chars.every((c) => c === chars[0])) return 'repeat';
+  if (p !== again) return 'mismatch';
+  return null;
+}
+
+/** Totals of a join preview: entries added here, sent to the file, and matched. */
+export function previewTotals(p: SyncPreview | null): { toHere: number; toFile: number; matched: number } {
+  const sum = (m: Record<string, number> | undefined) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
+  return { toHere: sum(p?.toHere), toFile: sum(p?.toFile), matched: sum(p?.matched) };
+}
+
+/** States that need the user (shown as a warning, not a progress line). */
+export function needsAttention(s: SyncStatus): boolean {
+  return ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) || s.held > 0 || s.repairOffered || s.rejoin;
+}
+
+/** Keys `entity:id` of the conflict copies, for markers in lists. */
+export function conflictKeys(list: readonly SyncConflict[]): Set<string> {
+  return new Set(list.map((c) => `${c.entity}:${c.id}`));
+}
+
+/** A default device name from the platform (the user can change it). */
+export function defaultDeviceName(platform: string): string {
+  const p = platform.toLowerCase();
+  if (p.includes('mac')) return 'Mac';
+  if (p.includes('win')) return 'Windows PC';
+  if (p.includes('linux')) return 'Linux PC';
+  return 'Computer';
+}
+
+/** The file name shown for a path (the folder is shown separately). */
+export function fileName(path: string | null): string {
+  if (!path) return '';
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** The folder of a path. */
+export function folderOf(path: string | null): string {
+  if (!path) return '';
+  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return i > 0 ? path.slice(0, i) : path;
+}
+
+/** The text key (and code) for an error of a sync command. */
+export function errorKey(error: unknown): { key: string; code: string } {
+  const code = String(error instanceof Error ? error.message : error);
+  if (/^sync\.err\.\w+$/.test(code)) return { key: code, code };
+  if (code === 'E_WRONG_KEY') return { key: 'sync.err.wrongKey', code };
+  if (code === 'E_NEED_KEY') return { key: 'sync.err.needKey', code };
+  return { key: 'sync.err.generic', code: code.slice(0, 80) };
+}

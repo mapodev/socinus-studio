@@ -1,0 +1,156 @@
+{
+  "vector": "ids",
+  "kind": "ids",
+  "spec": "§8",
+  "description": "Seed uids, derived ids and conflict-copy ids (expected values computed with Python hashlib).",
+  "cases": [
+    {
+      "op": "seed",
+      "entity": "bookmark",
+      "key": [
+        {
+          "ed": "LUT1912",
+          "from": 43003016,
+          "k": "v",
+          "to": 43003016
+        },
+        0
+      ],
+      "expect": "0eb5701ff46b934ecc8223fe997dc76f"
+    },
+    {
+      "op": "seed",
+      "entity": "note",
+      "key": [
+        {
+          "ed": "LUT1912",
+          "from": 43003016,
+          "k": "v",
+          "to": 43003016
+        },
+        1796774400000,
+        1
+      ],
+      "expect": "c6c217b56aa88c6b5bd4361d6538b356"
+    },
+    {
+      "op": "seed",
+      "entity": "collection",
+      "key": [
+        "gnade",
+        0
+      ],
+      "expect": "59a8dfd64ceb71bd97f1dc3b7527b2f4"
+    },
+    {
+      "op": "derived",
+      "entity": "tagLink",
+      "parts": [
+        "00000000000000000000000000000014",
+        "note",
+        "00000000000000000000000000000015"
+      ],
+      "expect": "df04c2769563f07d3389f747a29df1b8"
+    },
+    {
+      "op": "derived",
+      "entity": "collectionItem",
+      "parts": [
+        "00000000000000000000000000000005",
+        "highlight",
+        "00000000000000000000000000000006"
+      ],
+      "expect": "adf5b81de41d84a631db8b3eb27e1b2e"
+    },
+    {
+      "op": "derived",
+      "entity": "history",
+      "parts": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016,
+          "r": [
+            0,
+            4
+          ]
+        }
+      ],
+      "expect": "history:6add2f5b27d8601c9d072e714baa7bd5"
+    },
+    {
+      "op": "derived",
+      "entity": "history",
+      "parts": [
+        {
+          "k": "x",
+          "t": "H",
+          "n": 430
+        }
+      ],
+      "expect": "history:2618005e06fa47b829c67c5cb0c7c970"
+    },
+    {
+      "op": "derived",
+      "entity": "readSection",
+      "parts": [
+        "ueber-jesus-christus-den-retter",
+        "de",
+        "k01"
+      ],
+      "expect": "readSection:659270c5693994ca7c0ad65511e40eeb"
+    },
+    {
+      "op": "derived",
+      "entity": "audiobookState",
+      "parts": [
+        "catalog:x:de"
+      ],
+      "expect": "audiobookState:c5a411479c6fdc4f5897de9e48f60008"
+    },
+    {
+      "op": "derived",
+      "entity": "listeningDay",
+      "parts": [
+        "2026-12-09",
+        "catalog:x:de",
+        3
+      ],
+      "expect": "listeningDay:518153df79ab99db857a13b2c5639dc0"
+    },
+    {
+      "op": "conflict",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "field": "body",
+      "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+      "expect": "e6e0c59040964433df8b6224b3d4897b"
+    },
+    {
+      "op": "valid",
+      "id": "planDay:nt-90:12",
+      "expect": true
+    },
+    {
+      "op": "valid",
+      "id": "pref:shared.redLetters",
+      "expect": true
+    },
+    {
+      "op": "valid",
+      "id": "planDay:nt 90",
+      "expect": false
+    },
+    {
+      "op": "valid",
+      "id": ":x",
+      "expect": false
+    },
+    {
+      "op": "valid",
+      "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expect": false
+    }
+  ]
+}

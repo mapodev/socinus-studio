@@ -1,0 +1,166 @@
+{
+  "vector": "scenario-offline-capture",
+  "kind": "scenario",
+  "spec": "§9.3",
+  "description": "R1: the phone edits a bookmark on Monday and deletes another while every read fails (placeholder, half download); the desktop edits the first on Wednesday and edits the second. On Friday the phone folds its Monday changes with their Monday stamps: the newer desktop label wins, and the later desktop edit revives the bookmark the phone deleted earlier.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000,
+        "label": "old"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774700000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "label": "Monday (phone)"
+      },
+      "at": 1796775000000
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "at": 1796775060000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775120000,
+      "mode": {
+        "read": "placeholder"
+      },
+      "expectError": "E_EMPTY",
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775180000,
+      "mode": {
+        "read": "partial"
+      },
+      "expectError": "E_TRUNCATED",
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "label": "Wednesday (desktop)"
+      },
+      "at": 1796947200000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "note": "still needed"
+      },
+      "at": 1796947201000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796947202000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1797120000000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1797120001000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "3c38b896d9987a20a75d34ffe8a0ef4fc3217e58a13502e4ba97e51f11fe4e79",
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000001": {
+          "label": "Wednesday (desktop)"
+        },
+        "00000000000000000000000000000002": {
+          "note": "still needed"
+        }
+      }
+    }
+  }
+}

@@ -31,6 +31,7 @@
 .notes-item.active { background: var(--c-sheet); box-shadow: inset 2px 0 0 var(--c-accent); }
 .notes-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-item-kind { font-family: var(--font-small); font-size: 11px; color: var(--c-reference); }
+.notes-item-conflict { align-self: flex-start; font-family: var(--font-small); font-size: 11px; padding: 0 6px; border-radius: 999px; color: var(--c-danger); background: color-mix(in srgb, var(--c-danger) 12%, transparent); }
 .notes-item-snippet { font-size: 12px; color: var(--c-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .notes-item-tags { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
 .notes-panel .small { font-size: 12px; }

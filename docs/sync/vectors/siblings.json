@@ -1,0 +1,133 @@
+{
+  "vector": "siblings",
+  "kind": "siblings",
+  "spec": "§9.2",
+  "description": "31 real name variants (merged siblings are retired to <main stem>.merged-<sha256>, see siblings-retired): which files a desktop treats as sibling copies of the main file (validity and syncId are checked afterwards).",
+  "main": "Socinus Sync.sscloud",
+  "cases": [
+    [
+      "Socinus Sync (conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (Marcin's conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (Kopie mit Konflikt von Marcin 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09 101500).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (Конфликтующая копия).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync-MacBook-Pro.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (1).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (12).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (1) (2).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync 2.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync 3.SSCLOUD",
+      true
+    ],
+    [
+      "Socinus Sync_conflict-20261209.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync_conflict-20261209-101500.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync backup.sscloud",
+      false
+    ],
+    [
+      "Socinus Syncing.sscloud",
+      false
+    ],
+    [
+      ".Socinus Sync.sscloud.icloud",
+      false
+    ],
+    [
+      ".Socinus Sync.sscloud.tmp-1a2b3c",
+      false
+    ],
+    [
+      "Socinus Sync (1).json",
+      false
+    ],
+    [
+      "Socinus Sync 12345.sscloud",
+      false
+    ],
+    [
+      "socinus sync (1).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync ().sscloud",
+      false
+    ],
+    [
+      "Other.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync_conflict-.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sscloud.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync 2 backup.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-12.sscloud",
+      false
+    ]
+  ]
+}

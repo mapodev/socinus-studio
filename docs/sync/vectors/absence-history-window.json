@@ -1,0 +1,203 @@
+{
+  "vector": "absence-history-window",
+  "kind": "scenario",
+  "spec": "§5.6",
+  "description": "History is ephemeral: only the newest records (window 3 here, 500 in production) are kept, older ones are evicted without tombstones on every device.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "history",
+      "derived": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001001,
+          "to": 1001001
+        }
+      ],
+      "fields": {
+        "target": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001001,
+          "to": 1001001
+        },
+        "visitedAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "history",
+      "derived": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001002,
+          "to": 1001002
+        }
+      ],
+      "fields": {
+        "target": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001002,
+          "to": 1001002
+        },
+        "visitedAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "history",
+      "derived": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001003,
+          "to": 1001003
+        }
+      ],
+      "fields": {
+        "target": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001003,
+          "to": 1001003
+        },
+        "visitedAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "history",
+      "derived": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001004,
+          "to": 1001004
+        }
+      ],
+      "fields": {
+        "target": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001004,
+          "to": 1001004
+        },
+        "visitedAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "history",
+      "derived": [
+        {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001005,
+          "to": 1001005
+        }
+      ],
+      "fields": {
+        "target": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001005,
+          "to": 1001005
+        },
+        "visitedAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774407000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "43f1858e1907a1cbaf06c1f839822bfb7ed6abe81506ccd0b7e71145d0f1f7f5",
+    "count": {
+      "history": 3
+    },
+    "gone": [
+      "history history:a92cbdf0a20dc9a226bf69b252726a0f",
+      "history history:24527d96d202e05d08ea5dd598e85b36"
+    ],
+    "live": {
+      "history": {
+        "history:34203f6e2735fe752eb82489a441ae83": {}
+      }
+    }
+  },
+  "params": {
+    "historyWindow": 3
+  }
+}

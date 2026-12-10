@@ -1,0 +1,93 @@
+{
+  "vector": "protect-unknown",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Attack: forbidden keys are refused anywhere, also in unknown entities and fields that would otherwise be copied through.",
+  "cases": [
+    {
+      "entity": "futureThing",
+      "record": {
+        "id": "futureThing:1",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "payload": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "items": [
+                {
+                  "anchor": {
+                    "k": "v"
+                  },
+                  "snippet": "Synthetic sample"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "snippet"
+    },
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "extra": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "fingerprint": {
+                "length": 9
+              }
+            }
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "fingerprint"
+    },
+    {
+      "entity": "futureThing",
+      "record": {
+        "id": "futureThing:1",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "payload": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "items": [
+                1,
+                2,
+                3
+              ]
+            }
+          }
+        }
+      },
+      "expect": "accept"
+    }
+  ]
+}

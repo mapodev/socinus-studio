@@ -1,0 +1,31 @@
+{
+  "vector": "file-oversized-line",
+  "kind": "file",
+  "spec": "§6.3",
+  "description": "A record line over 2 MiB makes the file invalid (attack: oversized field).",
+  "file": "file-oversized-line.sscloud",
+  "generate": {
+    "rawChunks": {
+      "note": [
+        "{\"del\":{\"v\":false},\"f\":{\"body\":{\"v\":\"",
+        {
+          "repeat": "x",
+          "count": 2200000
+        },
+        "\"}},\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}\n"
+      ]
+    },
+    "opts": {
+      "syncId": "55555555555555555555555555555555",
+      "aliases": [],
+      "rev": 7,
+      "dropEpoch": 0,
+      "writtenBy": "aaaaaaaaaaaaaaaa",
+      "writtenAt": 1796774403000
+    }
+  },
+  "expect": {
+    "error": "E_RECORD",
+    "class": "waiting"
+  }
+}

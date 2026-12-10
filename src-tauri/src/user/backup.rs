@@ -305,6 +305,9 @@ pub enum ImportMode {
 pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Result<Counts> {
     let tx = c.transaction()?;
     if mode == ImportMode::Replace {
+        // Sync (plan D12): a replacing restore must not send its deletions to every device. Capture
+        // stops here; the sync joins the file again with merge on its next cycle.
+        crate::sync::db::suspend_for_restore(&tx)?;
         tx.execute_batch(
             "DELETE FROM highlight; DELETE FROM note; DELETE FROM note_document; DELETE FROM folder; DELETE FROM tag;
              DELETE FROM tag_link; DELETE FROM collection; DELETE FROM collection_item;

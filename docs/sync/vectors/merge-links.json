@@ -1,0 +1,138 @@
+{
+  "vector": "merge-links",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Link records model sets: add, remove (tombstone), add again; a later untick of a plan day wins.",
+  "inputs": [
+    {
+      "tagLink": [
+        {
+          "id": "df04c2769563f07d3389f747a29df1b8",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "tag": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": "00000000000000000000000000000014"
+            },
+            "owner": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "type": "note",
+                "uid": "00000000000000000000000000000015"
+              }
+            }
+          }
+        }
+      ],
+      "planDay": [
+        {
+          "id": "planDay:nt-90:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "planId": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": "nt-90"
+            },
+            "day": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 1
+            },
+            "completedAt": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400100
+            }
+          }
+        }
+      ]
+    },
+    {
+      "tagLink": [
+        {
+          "id": "df04c2769563f07d3389f747a29df1b8",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {}
+        }
+      ],
+      "planDay": [
+        {
+          "id": "planDay:nt-90:1",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    },
+    {
+      "tagLink": [
+        {
+          "id": "df04c2769563f07d3389f747a29df1b8",
+          "del": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "tag": {
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+              "v": "00000000000000000000000000000014"
+            },
+            "owner": {
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "type": "note",
+                "uid": "00000000000000000000000000000015"
+              }
+            }
+          },
+          "dh": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "tagLink": [
+      {
+        "id": "df04c2769563f07d3389f747a29df1b8",
+        "del": {
+          "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "tag": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000014"
+          },
+          "owner": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "note",
+              "uid": "00000000000000000000000000000015"
+            }
+          }
+        },
+        "dh": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+      }
+    ],
+    "planDay": [
+      {
+        "id": "planDay:nt-90:1",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {}
+      }
+    ]
+  },
+  "stateHash": "331c4cf1ae8f99744a68075f137cf359a39f9e819f0ae44551f352c600bb60ba"
+}

@@ -1,0 +1,132 @@
+{
+  "vector": "scenario-protect-refused-edit",
+  "kind": "scenario",
+  "spec": "§11.3",
+  "description": "R4: a faulty writer replaces an accepted document by a version the other device refuses. The refused id leaves both sides of the write decision, so the devices stop writing instead of alternating.",
+  "devices": {
+    "X": {
+      "deviceId": "ffffffffffffffff",
+      "app": "studio",
+      "noProtect": true
+    },
+    "Y": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "X",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "X",
+      "entity": "document",
+      "id": "00000000000000000000000000000021",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "v1"
+                }
+              ]
+            }
+          ]
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "Y",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774640000
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774700000
+    },
+    {
+      "op": "put",
+      "dev": "X",
+      "entity": "document",
+      "id": "00000000000000000000000000000021",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "quote",
+              "attrs": {
+                "anchor": {
+                  "k": "w",
+                  "work": "sample-work",
+                  "lang": "de",
+                  "sec": "s1",
+                  "ord": 1
+                }
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Protected sample"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774760000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774820000,
+      "expectRefused": 1,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774880000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "c13718cb62b328178be79a0af3cb617f40a6723acf9a1f59542f01587e274278",
+    "devices": [
+      "X"
+    ],
+    "liveOn": {
+      "Y": [
+        "document 00000000000000000000000000000021"
+      ]
+    }
+  }
+}

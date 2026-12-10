@@ -1,0 +1,21 @@
+{
+  "vector": "file-bad-endmark",
+  "kind": "file",
+  "spec": "§6.5",
+  "description": "A wrong end mark makes the file invalid.",
+  "file": "file-bad-endmark.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "xor",
+        "offset": -1,
+        "mask": 255
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_ENDMARK",
+    "class": "waiting"
+  }
+}

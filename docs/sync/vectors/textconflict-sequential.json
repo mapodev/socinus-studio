@@ -1,0 +1,100 @@
+{
+  "vector": "textconflict-sequential",
+  "kind": "textconflict",
+  "spec": "§5.5",
+  "description": "An edit built on the other value (pb equals its stamp) is no conflict.",
+  "local": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "v1"
+          }
+        }
+      }
+    ]
+  },
+  "incoming": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "v2",
+            "pb": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "v2",
+            "pb": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "copies": [],
+  "stateHash": "dcf562aee9fd3b0626327404fa9983781df9957d2fe18b6cbc1930d1b5e30f11"
+}

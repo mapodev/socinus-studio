@@ -1134,8 +1134,14 @@ export const userApi = {
   getDocument: (id: number) => invoke<NoteDocument>('user_get_document', { id }),
   createDocument: (title: string, doc: DocJson | object, tags: string[] = [], kind: DocumentKind = 'note', folderId: number | null = null) =>
     invoke<NoteDocument>('user_create_document', { title, doc, tags, kind, folderId }),
-  updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[]) =>
-    invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
+  /**
+   * Saves an editor's state written on top of the version it loaded (`base` = its `updatedAt`).
+   * If the document changed meanwhile (sync, undo, another window), the edit is kept as a
+   * conflict copy (`conflictCopy`, holding the edit) and the result is the current document. The
+   * editor goes on in the copy, so nothing overwrites the other text.
+   */
+  updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[], base: number | null = null) =>
+    invoke<NoteDocument & { conflictCopy: NoteDocument | null }>('user_update_document', { id, title, doc, tags, base }),
   deleteDocument: (id: number) => invoke<number | null>('user_delete_document', { id }),
   moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
   listFolders: () => invoke<Folder[]>('user_list_folders'),
@@ -1287,6 +1293,107 @@ export const mcpApi = {
   /** Adds or replaces the `socinus-studio` entry in Claude Desktop's configuration (backup first). */
   installClaudeDesktop: () => invoke<McpInstallResult>('mcp_install_claude_desktop'),
 };
+
+/** Sync through a `.sscloud` file in a cloud folder (0.4.0, `commands/sync.rs`). */
+export type SyncState =
+  | 'unlinked' | 'syncing' | 'synced' | 'waiting' | 'missing' | 'key' | 'newer' | 'foreign' | 'otherSet'
+  | 'security' | 'tooLarge' | 'removed' | 'readOnly' | 'error';
+
+export interface SyncStatus {
+  linked: boolean;
+  state: SyncState;
+  error: string | null;
+  file: string | null;
+  deviceName: string;
+  deviceId: string;
+  encrypted: boolean;
+  lastSyncAt: number | null;
+  lastCycleMs: number | null;
+  rev: number;
+  /** Changed entries not yet in the file. */
+  pendingChanges: number;
+  /** Entries this device keeps but cannot place (missing works, editions). */
+  unplaced: number;
+  notSynced: number;
+  refused: number;
+  conflicts: number;
+  /** Returning-device prompt: entries that may have been deleted elsewhere. */
+  held: number;
+  readOnly: boolean;
+  repairOffered: boolean;
+  /** A replacing restore waits for the re-join with the sync file (nothing is synced meanwhile). */
+  rejoin: boolean;
+  warnings: string[];
+  /** Newest write of another device: name and time. */
+  lastForeign: [string, number] | null;
+}
+
+export interface SyncTarget {
+  name: string;
+  path: string;
+  /** A sync file already in that folder. */
+  existing: string | null;
+}
+
+export interface SyncPreview {
+  toFile: Record<string, number>;
+  toHere: Record<string, number>;
+  matched: Record<string, number>;
+}
+
+export interface SyncInspect {
+  valid: boolean;
+  error: string | null;
+  encrypted: boolean;
+  devices: string[];
+  preview: SyncPreview | null;
+}
+
+export interface SyncDevice {
+  id: string;
+  name: string;
+  platform: string;
+  app: string;
+  appVersion: string;
+  lastSyncAt: number;
+  own: boolean;
+  clockAhead: boolean;
+}
+
+export interface SyncConflict {
+  entity: string;
+  id: string;
+  title: string;
+  createdAt: number;
+}
+
+export const syncApi = {
+  status: () => invoke<SyncStatus>('sync_status'),
+  targets: () => invoke<SyncTarget[]>('sync_targets'),
+  /** Native folder dialog, opened by the user's click; `null` if cancelled. */
+  pickFolder: () => invoke<string | null>('sync_pick_folder'),
+  pickFile: () => invoke<string | null>('sync_pick_file'),
+  inspect: (file: string, passphrase?: string | null) => invoke<SyncInspect>('sync_inspect', { file, passphrase: passphrase || null }),
+  create: (folder: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_create', { folder, deviceName, passphrase: passphrase || null }),
+  join: (file: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_join', { file, deviceName, passphrase: passphrase || null }),
+  unlink: () => invoke<SyncStatus>('sync_unlink'),
+  now: () => invoke<void>('sync_now'),
+  renameDevice: (name: string) => invoke<void>('sync_rename_device', { name }),
+  devices: () => invoke<SyncDevice[]>('sync_devices'),
+  forgetDevice: (deviceId: string) => invoke<void>('sync_forget_device', { deviceId }),
+  resolveHeld: (keep: boolean) => invoke<void>('sync_resolve_held', { keep }),
+  conflicts: (limit?: number) => invoke<SyncConflict[]>('sync_conflicts', { limit }),
+  keepConflict: (entity: string, id: string) => invoke<boolean>('sync_conflict_dismiss', { entity, id }),
+  repair: () => invoke<SyncStatus>('sync_repair'),
+  startOver: (passphrase?: string | null) => invoke<SyncStatus>('sync_start_over', { passphrase: passphrase || null }),
+  setPassphrase: (passphrase: string) => invoke<void>('sync_set_passphrase', { passphrase }),
+};
+
+/** Subscribes to `sync-status-changed`; resolves to the unsubscribe function. */
+export async function listenSyncStatus(cb: (s: SyncStatus) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<SyncStatus>('sync-status-changed', (e) => cb(e.payload));
+}
 
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
 export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {

@@ -87,3 +87,38 @@ describe('PrayerPanel keyboard use', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: tr('prayer.deleteConfirm') }));
   });
 });
+
+describe('PrayerPanel item editor', () => {
+  it('saves on top of the version it opened and shows a change from elsewhere', async () => {
+    const { ItemEditor } = await import('./PrayerPanel');
+    useSettings.setState({ uiLang: 'en' });
+    const saves: [unknown, number | null][] = [];
+    const onSave = (input: unknown, base: number | null) => {
+      saves.push([input, base]);
+      return Promise.resolve();
+    };
+    const v1 = { ...item(1, 'Anna', 'open'), body: 'alt', updatedAt: 100 };
+    const view = render(<ItemEditor initial={v1} group={null} onSave={onSave} onCancel={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(translate('en', 'prayer.body')), { target: { value: 'meins' } });
+    // the phone changes the item while the form is open
+    const v2 = { ...v1, body: 'vom Handy', updatedAt: 200 };
+    view.rerender(<ItemEditor initial={v2} group={null} onSave={onSave} onCancel={() => undefined} />);
+    expect(screen.getByRole('alert').textContent).toContain('vom Handy');
+    fireEvent.click(screen.getByText(translate('en', 'prayer.save')));
+    expect(saves[0]![1]).toBe(100); // the opened version: the backend refuses, nothing is overwritten
+    fireEvent.click(screen.getByText(translate('en', 'userdata.keepMine')));
+    fireEvent.click(screen.getByText(translate('en', 'prayer.save')));
+    expect(saves[1]).toEqual([expect.objectContaining({ body: 'meins' }), 200]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the current version on request', async () => {
+    const { ItemEditor } = await import('./PrayerPanel');
+    const v1 = { ...item(1, 'Anna', 'open'), body: 'alt', updatedAt: 100 };
+    const view = render(<ItemEditor initial={v1} group={null} onSave={() => Promise.resolve()} onCancel={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(translate('en', 'prayer.body')), { target: { value: 'meins' } });
+    view.rerender(<ItemEditor initial={{ ...v1, body: 'vom Handy', updatedAt: 200 }} group={null} onSave={() => Promise.resolve()} onCancel={() => undefined} />);
+    fireEvent.click(screen.getByText(translate('en', 'userdata.takeCurrent')));
+    expect((screen.getByLabelText(translate('en', 'prayer.body')) as HTMLTextAreaElement).value).toBe('vom Handy');
+  });
+});

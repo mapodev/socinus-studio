@@ -1,0 +1,153 @@
+{
+  "vector": "scenario-edit-move-delete",
+  "kind": "scenario",
+  "spec": "§5.5",
+  "description": "R2: the desktop rewrites a note (write lost); the phone, without that text, moves the note to another verse and then deletes it. The tombstone records which text the phone had seen (bt), so the unseen text survives as a conflict copy although the delete is newer than it.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "v1",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "v2, an hour of writing"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "mode": {
+        "write": "lost"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        }
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002"
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774412000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774413000,
+      "expectCopies": 1
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774414000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "95042d9f7c753e1ce56eae6d63467faa0b399590f603c86e869463e9720bd5a2",
+    "count": {
+      "note": 1
+    },
+    "gone": [
+      "note 00000000000000000000000000000002"
+    ]
+  }
+}

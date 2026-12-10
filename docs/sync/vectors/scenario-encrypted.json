@@ -1,0 +1,119 @@
+{
+  "vector": "scenario-encrypted",
+  "kind": "scenario",
+  "spec": "§10",
+  "description": "An encrypted sync set: two devices with the passphrase converge; a device with a wrong passphrase never writes.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio",
+      "passphrase": "correct horse battery staple",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "iter": 100000
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible",
+      "passphrase": "correct horse battery staple"
+    },
+    "X": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible",
+      "passphrase": "wrong passphrase"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "geheim",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774402500
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "body": "geheim, ergänzt"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectCopies": 0
+    },
+    {
+      "op": "link",
+      "dev": "X",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774404000
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774405000,
+      "expectError": "E_WRONG_KEY",
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774406000,
+      "order": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "4c03a812c345d7279430fcff65323b01750be1b59a7176ade189bee3e10d3d44",
+    "devices": [
+      "A",
+      "B"
+    ],
+    "live": {
+      "note": {
+        "00000000000000000000000000000001": {
+          "body": "geheim, ergänzt"
+        }
+      }
+    }
+  }
+}

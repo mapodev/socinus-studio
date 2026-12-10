@@ -1,0 +1,462 @@
+{
+  "vector": "file-parts-enc",
+  "kind": "file",
+  "spec": "§10.2",
+  "description": "Parts of an encrypted entity are sealed with the part number in the AAD.",
+  "file": "file-parts-enc.sscloud",
+  "passphrase": "correct horse battery staple",
+  "generate": {
+    "state": {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 1"
+            },
+            "createdAt": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 2"
+            },
+            "createdAt": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000003",
+          "del": {
+            "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 3"
+            },
+            "createdAt": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000004",
+          "del": {
+            "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 4"
+            },
+            "createdAt": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000005",
+          "del": {
+            "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 5"
+            },
+            "createdAt": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000006",
+          "del": {
+            "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 6"
+            },
+            "createdAt": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000007",
+          "del": {
+            "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 7"
+            },
+            "createdAt": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000008",
+          "del": {
+            "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 8"
+            },
+            "createdAt": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    "opts": {
+      "syncId": "55555555555555555555555555555555",
+      "aliases": [],
+      "rev": 7,
+      "dropEpoch": 0,
+      "writtenBy": "aaaaaaaaaaaaaaaa",
+      "writtenAt": 1796774403000,
+      "partRaw": 600,
+      "enc": {
+        "passphrase": "correct horse battery staple",
+        "salt": "000102030405060708090a0b0c0d0e0f",
+        "iter": 600000
+      },
+      "nonces": {
+        "note": "000000000000000000000001",
+        "note.1": "000000000000000000000002",
+        "note.2": "000000000000000000000003",
+        "note.3": "000000000000000000000004",
+        "note.4": "000000000000000000000005",
+        "note.5": "000000000000000000000006",
+        "note.6": "000000000000000000000007",
+        "note.7": "000000000000000000000008"
+      }
+    }
+  },
+  "expect": {
+    "state": {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 1"
+            },
+            "createdAt": {
+              "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 2"
+            },
+            "createdAt": {
+              "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000003",
+          "del": {
+            "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 3"
+            },
+            "createdAt": {
+              "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000004",
+          "del": {
+            "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 4"
+            },
+            "createdAt": {
+              "h": "1796774400004.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000005",
+          "del": {
+            "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 5"
+            },
+            "createdAt": {
+              "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000006",
+          "del": {
+            "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 6"
+            },
+            "createdAt": {
+              "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000007",
+          "del": {
+            "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 7"
+            },
+            "createdAt": {
+              "h": "1796774400007.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000008",
+          "del": {
+            "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": "Synthetic sample note 8"
+            },
+            "createdAt": {
+              "h": "1796774400008.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    "stateHash": "206baffc3aa0ef4dcc660d42bbce79656a10007ec689e4980b6a230e71a93188",
+    "chunks": 4
+  }
+}

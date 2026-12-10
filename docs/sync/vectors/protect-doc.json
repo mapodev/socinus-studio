@@ -1,0 +1,550 @@
+{
+  "vector": "protect-doc",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Attack: documents with protected text in embeds are refused; free verses may carry their text.",
+  "cases": [
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "LUT1912",
+                      "from": 43003016,
+                      "to": 43003016
+                    },
+                    "text": "Also hat Gott die Welt geliebt"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "RNT1630",
+                      "from": 43003016,
+                      "to": 43003016,
+                      "tc": "54945bec31329693"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "ASV",
+                      "from": 43003016,
+                      "to": 43003016
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "For God so loved the world"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "TR1550",
+                      "from": 40001001,
+                      "to": 40001001
+                    },
+                    "text": "Sample source text"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "M_LXXG",
+                      "from": 19022001,
+                      "to": 19022001
+                    },
+                    "text": "Sample module text"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "U_A1B2C3D4E5",
+                      "from": 43003016,
+                      "to": 43003016
+                    },
+                    "text": "Own imported Bible"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "NEW2030",
+                      "from": 43003016,
+                      "to": 43003016
+                    },
+                    "text": "Sample"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "protected embed attr text"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": "RNT1630",
+                      "from": 43003016,
+                      "to": 43003016,
+                      "tc": "54945bec31329693"
+                    },
+                    "text": "Synthetic sample"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "protected embed attr text"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "w",
+                      "work": "ueber-jesus-christus-den-retter",
+                      "lang": "de",
+                      "sec": "k01",
+                      "ord": 4
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Werktext"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "protected embed with content"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "k": "v",
+                      "ed": null,
+                      "from": 43003016,
+                      "to": 43003016
+                    },
+                    "html": "<p>x</p>"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "html"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "verseEmbed",
+                  "attrs": {
+                    "anchor": {
+                      "anchor_type": "work",
+                      "block_id": 7
+                    },
+                    "text": "x"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "embedded anchor"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "dossierEmbed",
+                  "attrs": {
+                    "dossierId": "d1",
+                    "lang": "de"
+                  }
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "dossierEmbed",
+                  "attrs": {
+                    "dossierId": "d1",
+                    "lang": "de"
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Dossiertext"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "dossier"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "blockquote",
+                      "content": [
+                        {
+                          "type": "verseEmbed",
+                          "attrs": {
+                            "anchor": {
+                              "k": "w",
+                              "work": "ueber-jesus-christus-den-retter",
+                              "lang": "de",
+                              "sec": "k01",
+                              "ord": 4
+                            },
+                            "quote": "Werktext"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "quote"
+    }
+  ]
+}

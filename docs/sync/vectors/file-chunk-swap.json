@@ -1,0 +1,23 @@
+{
+  "vector": "file-chunk-swap",
+  "kind": "file",
+  "spec": "§10.2",
+  "description": "A chunk moved under another entity name (hash and MAC re-computed with the key) fails the GCM tag through its AAD.",
+  "file": "file-chunk-swap.sscloud",
+  "generate": {
+    "from": "file-enc.sscloud",
+    "transforms": [
+      {
+        "op": "renameChunk",
+        "index": 0,
+        "entity": "aaaa",
+        "passphrase": "correct horse battery staple"
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_CHUNK_TAG",
+    "class": "waiting"
+  },
+  "passphrase": "correct horse battery staple"
+}

@@ -124,10 +124,10 @@ pub fn book_blocks_add(
 
 /// New content of a block; typing in one block within a short time becomes one undo entry.
 #[tauri::command]
-pub fn book_block_update(app: AppHandle, store: State<'_, UserStore>, id: i64, data: BlockData) -> Result<BookBlock> {
+pub fn book_block_update(app: AppHandle, store: State<'_, UserStore>, id: i64, data: BlockData, base: Option<BlockData>) -> Result<BookBlock> {
     let project = store.with(|c| model::get_block(c, id))?.project_id;
     let act = Act::new("undo.book.edit-block").arg("title", title_of(&store, project)?).coalesce(format!("book-block:{id}"));
-    undoable(&app, &store, AREA, act, |tx| model::update_block(tx, id, data))
+    undoable(&app, &store, AREA, act, |tx| model::update_block_from(tx, id, data, base))
 }
 
 #[tauri::command]

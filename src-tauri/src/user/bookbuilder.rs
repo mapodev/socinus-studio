@@ -397,10 +397,19 @@ pub fn add_blocks(c: &Connection, project_id: i64, at: Option<usize>, data: Vec<
 
 /// Replaces the content of a block (its kind may change too).
 pub fn update_block(c: &Connection, id: i64, data: BlockData) -> Result<BookBlock> {
+    update_block_from(c, id, data, None)
+}
+
+/// `update_block` for an editor whose edit started from `base`: refused when the block holds
+/// something else by now (sync, undo, another window), so that is never overwritten unseen.
+pub fn update_block_from(c: &Connection, id: i64, data: BlockData, base: Option<BlockData>) -> Result<BookBlock> {
     let d = data.validated()?;
     let b = get_block(c, id)?;
     if b.data == d {
         return Ok(b);
+    }
+    if base.is_some_and(|x| x != b.data) {
+        return Err(UserError::ChangedElsewhere);
     }
     c.execute("UPDATE book_block SET kind = ?2, data = ?3, updated_at = ?4 WHERE id = ?1", params![id, d.kind(), encode(&d)?, now_ms()])?;
     touch(c, b.project_id)?;

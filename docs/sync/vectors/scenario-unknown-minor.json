@@ -1,0 +1,103 @@
+{
+  "vector": "scenario-unknown-minor",
+  "kind": "scenario",
+  "spec": "§12.2",
+  "description": "H9: a newer app writes an unknown entity and an unknown field; an older app edits the same note and copies both through unchanged.",
+  "devices": {
+    "N": {
+      "deviceId": "0123456789abcdef",
+      "app": "bible"
+    },
+    "O": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "N",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "N",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "alt",
+        "createdAt": 1796774400000,
+        "mood": "joy"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "N",
+      "entity": "studyGroup",
+      "id": "studyGroup:1",
+      "fields": {
+        "name": "Hauskreis"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "N",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "O",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774403000
+    },
+    {
+      "op": "put",
+      "dev": "O",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "body": "von der alten App"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774404000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774405000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "be5fbda7137925420c9987f52e3e3ae0c69fa1ed0c80f00b31383448cbb63a24",
+    "live": {
+      "note": {
+        "00000000000000000000000000000001": {
+          "body": "von der alten App"
+        }
+      }
+    },
+    "mirrorFields": [
+      "note 00000000000000000000000000000001 mood",
+      "studyGroup studyGroup:1 name"
+    ]
+  }
+}

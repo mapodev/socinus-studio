@@ -3,7 +3,7 @@
  * content. Typing is kept in a local draft and saved shortly after (one coalesced undo entry per
  * block in Rust), so a reload never overwrites what is being typed.
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Bold, GripVertical, Italic, List, ListOrdered, Trash2 } from 'lucide-react';
 import type { VersionInfo } from '../../ipc/api';
 import { MAX_PARALLEL, MAX_VERSIONS, type BlockData, type BookBlock } from '../../ipc/bookbuilder';
@@ -15,6 +15,12 @@ import { isStorable, parseBookPassages, passagesLabel, setLayout, toggleList, to
 
 const SAVE_DELAY_MS = 500;
 
+/** Told when typing starts in a draft (the block's edit base is frozen from then on). */
+const BeginEdit = createContext<() => void>(() => undefined);
+
+/** Edits refused because the block changed elsewhere, by block id: kept until the user decides. */
+const refused = new Map<number, BlockData>();
+
 /** A local copy of a server value: edits are saved after a pause, on blur and on unmount. */
 function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => void] {
   const [draft, setDraftState] = useState(value);
@@ -23,6 +29,7 @@ function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveRef = useRef(save);
   saveRef.current = save;
+  const begin = useContext(BeginEdit);
   const key = JSON.stringify(value);
   useEffect(() => {
     if (!dirty.current) {
@@ -39,13 +46,14 @@ function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => 
   }, []);
   const setDraft = useCallback(
     (v: T) => {
+      if (!dirty.current) begin();
       latest.current = v;
       dirty.current = true;
       setDraftState(v);
       clearTimeout(timer.current);
       timer.current = setTimeout(flush, SAVE_DELAY_MS);
     },
-    [flush],
+    [flush, begin],
   );
   useEffect(() => flush, [flush]);
   return [draft, setDraft, flush];
@@ -206,7 +214,8 @@ export interface BlockRowProps {
   count: number;
   versions: readonly VersionInfo[];
   dropMark: 'before' | 'after' | null;
-  onSave: (id: number, data: BlockData) => void;
+  /** `base`: the data this edit started from (the block as shown, or the previous save). */
+  onSave: (id: number, data: BlockData, base: BlockData) => Promise<unknown>;
   onMove: (from: number, to: number) => void;
   onRemove: (id: number) => void;
   onDragStart: (index: number) => void;
@@ -219,7 +228,73 @@ export function BlockRow(p: BlockRowProps) {
   const t = useT();
   const { block, index } = p;
   const d = block.data;
-  const save = (data: BlockData) => p.onSave(block.id, data);
+  // Saves are written on top of `base`: the data shown when the edit began, then the own saves.
+  // Data from elsewhere (sync, undo) becomes the base only while nothing is being edited; during
+  // an edit it is a conflict the user resolves (keep mine / take the current version).
+  const base = useRef(block.data);
+  const editing = useRef(false);
+  const edits = useRef(0);
+  const inFlight = useRef(0);
+  const echoes = useRef<string[]>([]);
+  const dropping = useRef(false);
+  const [mine, setMine] = useState<BlockData | null>(() => refused.get(block.id) ?? null);
+  const [stale, setStale] = useState(() => refused.has(block.id));
+  const [gen, setGen] = useState(0);
+  useEffect(() => {
+    if (!editing.current && inFlight.current === 0 && !refused.has(block.id)) {
+      base.current = block.data;
+      return;
+    }
+    const json = JSON.stringify(block.data);
+    if (json !== JSON.stringify(base.current) && !echoes.current.includes(json)) setStale(true);
+  }, [block.id, block.data]);
+  useEffect(() => {
+    dropping.current = false;
+  }, [gen]);
+  const begin = useCallback(() => {
+    editing.current = true;
+    edits.current += 1;
+  }, []);
+  const save = (data: BlockData, on: BlockData = base.current) => {
+    if (dropping.current) return;
+    editing.current = true;
+    base.current = data;
+    echoes.current = [...echoes.current.slice(-7), JSON.stringify(data)];
+    inFlight.current += 1;
+    const at = edits.current;
+    p.onSave(block.id, data, on).then(
+      () => {
+        inFlight.current -= 1;
+        if (inFlight.current === 0 && edits.current === at && !refused.has(block.id)) editing.current = false;
+      },
+      () => {
+        // changed elsewhere: nothing was written; keep the edit until the user decides
+        inFlight.current -= 1;
+        base.current = on;
+        refused.set(block.id, data);
+        setMine(data);
+        setStale(true);
+      },
+    );
+  };
+  const keepMine = () => {
+    const data = refused.get(block.id);
+    refused.delete(block.id);
+    setMine(null);
+    setStale(false);
+    base.current = block.data;
+    if (data) save(data, block.data);
+  };
+  const takeCurrent = () => {
+    refused.delete(block.id);
+    setMine(null);
+    setStale(false);
+    editing.current = false;
+    base.current = block.data;
+    // the editors restart from the current data; their pending drafts are dropped
+    dropping.current = true;
+    setGen((g) => g + 1);
+  };
   const after = (e: DragEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return e.clientY > r.top + r.height / 2;
@@ -263,11 +338,40 @@ export function BlockRow(p: BlockRowProps) {
           <Trash2 size={14} />
         </button>
       </div>
-      {d.kind === 'heading' && <HeadingBlock data={d} save={save} />}
-      {d.kind === 'text' && <TextBlock data={d} save={save} />}
-      {d.kind === 'bible' && <BibleBlock data={d} versions={p.versions} save={save} />}
-      {d.kind === 'quote' && <QuoteBlock data={d} save={save} />}
+      {stale && (
+        <div className="bb-conflict" role="alert">
+          <p>{t('userdata.conflict')}</p>
+          <p className="muted small">
+            {t('userdata.conflictCurrent')} {blockSummary(d, t)}
+          </p>
+          {mine && (
+            <p className="muted small">
+              {t('userdata.conflictMine')} {blockSummary(mine, t)}
+            </p>
+          )}
+          <div className="bb-conflict-actions">
+            <button type="button" className="bb-button" onClick={keepMine}>
+              {t('userdata.keepMine')}
+            </button>
+            <button type="button" className="bb-button" onClick={takeCurrent}>
+              {t('userdata.takeCurrent')}
+            </button>
+          </div>
+        </div>
+      )}
+      <BeginEdit.Provider value={begin} key={gen}>
+        {d.kind === 'heading' && <HeadingBlock data={d} save={save} />}
+        {d.kind === 'text' && <TextBlock data={d} save={save} />}
+        {d.kind === 'bible' && <BibleBlock data={d} versions={p.versions} save={save} />}
+        {d.kind === 'quote' && <QuoteBlock data={d} save={save} />}
+      </BeginEdit.Provider>
       {d.kind === 'pageBreak' && <hr className="bb-pagebreak" aria-label={t('book.kind.pageBreak')} />}
     </li>
   );
+}
+
+/** A short line for the conflict notice. */
+function blockSummary(d: BlockData, t: (key: string) => string): string {
+  const s = 'text' in d ? d.text : 'note' in d ? d.note : '';
+  return s.trim() ? (s.length > 160 ? `${s.slice(0, 160)}…` : s) : t(`book.kind.${d.kind}`);
 }

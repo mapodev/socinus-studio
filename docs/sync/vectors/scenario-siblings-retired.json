@@ -1,0 +1,210 @@
+{
+  "vector": "scenario-siblings-retired",
+  "kind": "scenario",
+  "spec": "§9.2",
+  "description": "Three siblings of three provider patterns (OneDrive tag, iCloud number, Syncthing) carry B's notes while the main file was rolled back; the desktop merges and retires all three in one cycle under distinct names, and the next cycle writes nothing (a sibling-based name like '-DESKTOP-ABC.merged-<rev>' would match again and be rewritten every cycle). A Google Drive copy with the same bytes as a retired sibling is merged once, then removed instead of retired again: the number of retired files does not grow.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "66666666666666666666666666666666",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "66666666666666666666666666666666",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000010",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003032,
+          "to": 43003032
+        },
+        "body": "Notiz 16",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000011",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003033,
+          "to": 43003033
+        },
+        "body": "Notiz 17",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774412000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000012",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003034,
+          "to": 43003034
+        },
+        "body": "Notiz 18",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774413000,
+      "expectWrite": true
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync-DESKTOP-ABC.sscloud",
+      "from": 2
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync 2.sscloud",
+      "from": 3
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      "from": 4
+    },
+    {
+      "op": "provider",
+      "action": "rollback",
+      "to": 1
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774420000,
+      "expectWrite": true,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774421000,
+      "expectWrite": false,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (1).sscloud",
+      "from": 2
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774422000,
+      "expectWrite": true,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774423000,
+      "expectWrite": false,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774424000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "e54d8d2dac735b278ed0de145fec58a3a7db40973d7d1c8e3d69dce14907fe32",
+    "siblingsLeft": 0,
+    "retired": 3,
+    "live": {
+      "note": {
+        "00000000000000000000000000000010": {
+          "body": "Notiz 16"
+        },
+        "00000000000000000000000000000011": {
+          "body": "Notiz 17"
+        },
+        "00000000000000000000000000000012": {
+          "body": "Notiz 18"
+        }
+      }
+    }
+  }
+}

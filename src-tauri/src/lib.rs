@@ -16,6 +16,7 @@ pub mod user;
 pub mod pdf;
 pub mod sessions;
 pub mod shots;
+pub mod sync;
 pub mod quick;
 pub mod windows;
 
@@ -87,6 +88,7 @@ pub fn run() {
             log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
+            app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));
             deeplink::install(app);
             match app.path().app_data_dir() {
                 Ok(dir) => {
@@ -124,6 +126,7 @@ pub fn run() {
             }
             commands::perf::mark("content-ready");
             commands::modindex::start_pending(app.handle());
+            sync::runtime::start(app.handle());
             // The windows of the last session (bounds of the main window, the other windows).
             windows::restore(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
@@ -159,7 +162,12 @@ pub fn run() {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => windows::save_all(app),
+        tauri::RunEvent::Exit => {
+            if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
+                s.flush();
+            }
+            windows::save_all(app)
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
         _ => {}

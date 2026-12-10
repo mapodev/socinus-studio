@@ -1,0 +1,149 @@
+{
+  "vector": "scenario-edit-vs-delete",
+  "kind": "scenario",
+  "spec": "§5.5",
+  "description": "M3: the phone deletes a note while the desktop edits its text (write lost); the delete wins, but the text the deleter never saw (newer than its b) survives as a conflict copy.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "Grundtext",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "Fassung Studio"
+      },
+      "at": 1796774410000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "mode": {
+        "write": "lost"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002"
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774412000,
+      "expectCopies": 1
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774413000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "d0832ef650a8ec25b113d4b31a87cf4d2adc721577ee840a0d28a3c05f3c417e",
+    "count": {
+      "note": 1
+    },
+    "gone": [
+      "note 00000000000000000000000000000002"
+    ],
+    "live": {
+      "note": {
+        "2ee166698ae0c7fb0b389c84d9fd069a": {
+          "body": "Fassung Studio",
+          "conflictOf": {
+            "field": "body",
+            "h": "1796774410000.0000.aaaaaaaaaaaaaaaa",
+            "id": "00000000000000000000000000000002"
+          }
+        }
+      }
+    }
+  }
+}

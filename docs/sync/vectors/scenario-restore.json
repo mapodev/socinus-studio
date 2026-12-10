@@ -1,0 +1,138 @@
+{
+  "vector": "scenario-restore",
+  "kind": "scenario",
+  "spec": "§9.5",
+  "description": "M5, N2: the desktop restores a database backup older than its last sync. The restore generation in the mirror lags behind the counter outside the backup, so the device takes a new deviceId (its old stamps cannot be reused) and merges the file, which brings back the newer entries.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774404000
+    },
+    {
+      "op": "backup",
+      "dev": "A"
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000028",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "after the backup",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774460000,
+      "expectWrite": true
+    },
+    {
+      "op": "restoreBackup",
+      "dev": "A"
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000029",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "after the restore",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "expectIdentity": "restored",
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774521000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "93f1167d4f9422756e31c5b2909e662c6a4bef641d47913fe2036ab9110944d8",
+    "live": {
+      "note": {
+        "00000000000000000000000000000028": {
+          "body": "after the backup"
+        },
+        "00000000000000000000000000000029": {
+          "body": "after the restore"
+        }
+      }
+    },
+    "count": {
+      "device": 3
+    }
+  }
+}

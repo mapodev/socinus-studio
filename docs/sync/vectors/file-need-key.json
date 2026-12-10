@@ -1,0 +1,15 @@
+{
+  "vector": "file-need-key",
+  "kind": "file",
+  "spec": "§10.3",
+  "description": "An encrypted file without a passphrase: ask for it.",
+  "file": "file-need-key.sscloud",
+  "generate": {
+    "from": "file-enc.sscloud",
+    "transforms": []
+  },
+  "expect": {
+    "error": "E_NEED_KEY",
+    "class": "key"
+  }
+}
