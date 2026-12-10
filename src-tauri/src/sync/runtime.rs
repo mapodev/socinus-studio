@@ -198,6 +198,11 @@ impl SyncState {
             no_protect: false,
         };
         let mut e = Engine::new(&cfg, global().clone(), &Value::Null);
+        // A new link starts at the installation's restore generation: otherwise a machine that
+        // synced before would see `gen != gen_outside` in its first cycle, take itself for a
+        // restored backup and rotate the fresh deviceId (a ghost device in every list). Loading a
+        // link overwrites `gen` from user.db.
+        e.gen = gen;
         e.gen_outside = gen;
         e
     }
@@ -973,6 +978,19 @@ pub fn changed(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_link_on_a_machine_that_synced_before_keeps_its_device_id() {
+        let dir = std::env::temp_dir().join(format!("sync-gen-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = super::SyncState::new(Some(dir.clone()));
+        let (instance, _) = st.instance();
+        st.save_gen(&instance, 9);
+        let e = st.new_engine("0123456789abcdef", "Mac", None, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(e.gen_outside, 9);
+        assert_eq!(e.gen, e.gen_outside, "a fresh link is no restored backup");
+    }
+
     #[test]
     fn days_format_as_calendar_dates() {
         assert_eq!(super::chrono_day(0), "1970-01-01");

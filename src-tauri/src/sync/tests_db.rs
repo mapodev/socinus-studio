@@ -954,3 +954,25 @@ fn a_mass_deletion_arriving_in_the_file_waits_for_the_user() {
     assert_eq!(count(&b.c, "SELECT count(*) FROM note"), 0);
     assert!(!sync(&mut b, &f, T0 + 11_000).wrote);
 }
+
+#[test]
+fn a_device_that_synced_before_joins_without_a_ghost_of_itself() {
+    // The machine synced an earlier set (restore generation 9, kept outside user.db). A new link
+    // starts at that generation (runtime::SyncState::new_engine), so its first cycle keeps the
+    // deviceId and the file lists each device once.
+    let dir = Folder::new("ghost");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    b.e.gen_outside = 9;
+    b.e.gen = 9;
+    let id = b.e.device_id.clone();
+    join(&mut b, &f, T0 + 2000);
+    sync(&mut b, &f, T0 + 3000);
+    sync(&mut a, &f, T0 + 4000);
+    assert_eq!(b.e.device_id, id, "no rotation on a fresh link");
+    let dec = a.e.decode(&f.read().unwrap().unwrap()).unwrap();
+    let live = dec.state.get("device").map_or(0, |d| d.values().filter(|r| !r.del.v).count());
+    assert_eq!(live, 2, "one record per device");
+}
