@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WordListEntry } from '../../ipc/wordlist';
-import { csvTable, DECK_MAX, deckAnchors, labelBounds, deckVersion, markdownTable, scopeRange, sortEntries, strongLabel, type ExportLabels } from './model';
+import { csvTable, DECK_MAX, deckAnchors, filterNumber, labelBounds, deckVersion, markdownTable, scopeRange, sortEntries, strongLabel, type ExportLabels } from './model';
 
 function entry(strong: number, count: number, total: number, first: number, lemma: string, testament: 'NT' | 'OT' = 'NT'): WordListEntry {
   return { testament, strong, lemma, translit: null, gloss: { text: `g${strong}`, lang: 'de', fallback: false }, count, total, first };
@@ -86,5 +86,13 @@ describe('range label', () => {
     const { refLabel } = await import('../work/refs');
     expect(refLabel(...labelBounds({ canonFrom: 43_001_001, canonTo: 43_001_999 }), 'de')).toBe('Joh 1');
     expect(refLabel(...labelBounds({ canonFrom: 45_008_001, canonTo: 45_008_017 }), 'de')).toBe('Röm 8,1-17');
+  });
+});
+
+describe('filter fields', () => {
+  it('reports 0, negative and broken numbers instead of ignoring them', () => {
+    expect(filterNumber('')).toEqual({ value: null, invalid: false });
+    expect(filterNumber(' 12 ')).toEqual({ value: 12, invalid: false });
+    for (const bad of ['0', '-3', '1.5', 'x', '00']) expect(filterNumber(bad)).toEqual({ value: null, invalid: true });
   });
 });

@@ -16,6 +16,7 @@ import { memoryApi } from '../../ipc/memory';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
+import { confirmStep } from '../../app/confirm';
 import { openPanel } from '../../app/workspaceApi';
 import { parseReferenceHits } from '../../core/bibleref/query';
 import { bookName } from '../../core/bibleref';
@@ -23,15 +24,10 @@ import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { dayNumber } from '../plans/plans';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { csvTable, deckAnchors, labelBounds, deckVersion, markdownTable, SCOPES, scopeRange, sortEntries, SORT_KEYS, strongLabel, type Scope, type SortKey } from './model';
+import { csvTable, deckAnchors, filterNumber, labelBounds, deckVersion, markdownTable, SCOPES, scopeRange, sortEntries, SORT_KEYS, strongLabel, type Scope, type SortKey } from './model';
 
 /** Rows rendered at once (the list can hold thousands; the export takes all). */
 const SHOWN = 500;
-
-const num = (s: string): number | null => {
-  const n = Number.parseInt(s, 10);
-  return Number.isFinite(n) && n > 0 ? n : null;
-};
 
 export function WordListPanel(props: PanelProps) {
   const t = useT();
@@ -58,8 +54,10 @@ export function WordListPanel(props: PanelProps) {
   }, [custom, lang]);
   const range = scopeRange(scope, passage, customRange);
   const rangeKey = range ? `${range.canonFrom}-${range.canonTo}` : '';
-  const max = num(maxTotal);
-  const min = num(minCount);
+  const maxField = filterNumber(maxTotal);
+  const minField = filterNumber(minCount);
+  const max = maxField.value;
+  const min = minField.value;
 
   useEffect(() => {
     if (!range || !inTauri()) {
@@ -127,6 +125,8 @@ export function WordListPanel(props: PanelProps) {
       const version = deckVersion(words, installed, defaultVersion);
       const anchors = deckAnchors(words);
       const deck = t('wordlist.deckName', { range: rangeLabel });
+      // Up to 50 verses at once: asked first (native dialog, never window.confirm).
+      if (!(await confirmStep(t('wordlist.deckConfirm', { n: anchors.length, deck, version }), t('wordlist.deck')))) return;
       const day = dayNumber(new Date());
       let added = 0;
       let failure: unknown = null;
@@ -177,11 +177,11 @@ export function WordListPanel(props: PanelProps) {
         )}
         <label>
           {t('wordlist.filter.max', { t: t(`wordlist.testament.${testament}`) })}
-          <input type="number" min={1} value={maxTotal} onChange={(e) => setMaxTotal(e.target.value)} placeholder="∞" />
+          <input type="number" min={1} value={maxTotal} onChange={(e) => setMaxTotal(e.target.value)} placeholder="∞" aria-invalid={maxField.invalid || undefined} />
         </label>
         <label>
           {t('wordlist.filter.min')}
-          <input type="number" min={1} value={minCount} onChange={(e) => setMinCount(e.target.value)} placeholder="1" />
+          <input type="number" min={1} value={minCount} onChange={(e) => setMinCount(e.target.value)} placeholder="1" aria-invalid={minField.invalid || undefined} />
         </label>
         <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label={t('wordlist.sort')}>
           {SORT_KEYS.map((k) => (
@@ -209,6 +209,11 @@ export function WordListPanel(props: PanelProps) {
           <Brain size={14} aria-hidden /> {t('wordlist.deck')}
         </button>
       </div>
+      {(maxField.invalid || minField.invalid) && (
+        <p className="wl-msg error" role="status">
+          {t('wordlist.filter.invalid')}
+        </p>
+      )}
       {message && (
         <p className={`wl-msg${message.error ? ' error' : ''}`} role="status">
           {message.text}

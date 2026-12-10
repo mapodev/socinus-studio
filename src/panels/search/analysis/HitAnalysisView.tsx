@@ -37,7 +37,7 @@ import {
   type Selection,
   type SetOp,
 } from './model';
-import { listIds, operandKey, parseOperandKey, savedSource, sourceIds, type Operand, type Resolved } from './operands';
+import { listIds, OPERAND_KINDS, operandKey, parseOperandKey, savedSource, sourceIds, type Operand, type Resolved } from './operands';
 import { useTabResults, type ResultTab } from './results';
 import './texts';
 import './analysis.css';
@@ -224,7 +224,7 @@ export function HitAnalysisView({ source, tab, label, bookName, textVersion, tex
   }, [a, sel, label, bookName]);
 
   const otherTabs = (Object.entries(tabResults) as [ResultTab, NonNullable<(typeof tabResults)[ResultTab]>][]).filter(([k]) => k !== tab);
-  const savedUsable = saved.filter((s) => s.kind === 'bible' || s.kind === 'strong');
+  const savedUsable = saved.filter((s) => OPERAND_KINDS.includes(s.kind));
 
   const operandName = (o: Operand): string => {
     if (o.kind === 'tab') return tabResults[o.tab]?.label ?? '';
@@ -245,7 +245,7 @@ export function HitAnalysisView({ source, tab, label, bookName, textVersion, tex
         r = await sourceIds(src);
       } else if (o.kind === 'saved') {
         const s = saved.find((x) => x.id === o.id);
-        const src = s ? savedSource(s, ranges, defaultVersion) : null;
+        const src = s ? savedSource(s, ranges, defaultVersion, lang) : null;
         if (!src) {
           setError(t('hits.combine.badSaved'));
           return;

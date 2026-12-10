@@ -34,6 +34,8 @@
 .search-note { margin-top: 4px; font-size: 12px; color: var(--c-danger); }
 
 .search-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Range typed into the search field (`in:…`): replaces the picked range while it is in the query. */
+.search-inline-range { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--c-accent); background: var(--c-accent-surface); color: var(--c-text); }
 .search-filters select, .search-chapters input {
   background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; max-width: 220px;
 }

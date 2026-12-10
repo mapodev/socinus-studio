@@ -9,6 +9,10 @@ import { chapterPieces } from '../../../app/copyverses/passages';
 import { fromCanonId, kjvVerseCount } from '../../../core/bibleref';
 import { parseQuery, parseStrong } from '../query';
 import { spansOfKey } from '../RangeSelect';
+import { extractInlineRange } from '../inlineRange';
+import type { QueryLang } from '../../../core/bibleref/query';
+import { sanitizeGrammar } from '../saved/model';
+import { toDto } from '../grammar/model';
 import { anchorIds, canonSet } from './model';
 import type { ResultTab } from './results';
 
@@ -29,15 +33,27 @@ export function parseOperandKey(k: string): Operand | null {
   return null;
 }
 
-/** The hit source of a saved Bible or Strong search; null for other kinds or an invalid query. */
-export function savedSource(s: SavedSearch, ranges: readonly SearchRange[], fallbackVersion: string): HitSource | null {
+/** Saved searches that can be an operand (their tab has a hit source). */
+export const OPERAND_KINDS: readonly string[] = ['bible', 'strong', 'grammar'];
+
+/** The hit source of a saved Bible, Strong or grammar search; null for other kinds or an invalid query. */
+export function savedSource(s: SavedSearch, ranges: readonly SearchRange[], fallbackVersion: string, lang: QueryLang = 'en'): HitSource | null {
   const version = s.filters.version ?? fallbackVersion;
-  const spans = s.filters.range ? spansOfKey(s.filters.range, ranges) : undefined;
+  // A range typed into the query (`in:Paulusbriefe`) replaces the picked one, as in the tab.
+  const inline = s.kind === 'grammar' ? null : extractInlineRange(s.query, lang, ranges);
+  if (inline && inline.unknown.length > 0) return null;
+  const query = inline?.rest ?? s.query;
+  const spans = inline?.spans ?? (s.filters.range ? spansOfKey(s.filters.range, ranges) : undefined);
+  if (s.kind === 'grammar') {
+    const g = sanitizeGrammar(s.filters.grammar);
+    const query = g ? toDto(g, s.filters.basis ?? 'na', spans ?? []) : null;
+    return query ? { kind: 'grammar', query } : null;
+  }
   const scope: SearchScope = { ...(s.filters.scope ?? {}), ...(spans ? { ranges: spans } : {}) };
-  const strong = s.kind === 'strong' ? (parseStrong(s.query) ?? s.filters.strong ?? null) : s.kind === 'bible' ? parseStrong(s.query) : null;
+  const strong = s.kind === 'strong' ? (parseStrong(query) ?? s.filters.strong ?? null) : s.kind === 'bible' ? parseStrong(query) : null;
   if (strong) return { kind: 'strong', version, testament: strong.testament, number: strong.number, scope };
   if (s.kind !== 'bible') return null;
-  const p = parseQuery(s.query);
+  const p = parseQuery(query);
   return p.error ? null : { kind: 'bible', version, query: p.query, scope };
 }
 

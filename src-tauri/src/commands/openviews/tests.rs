@@ -221,6 +221,8 @@ fn nave_topic_groups_cross_topics_and_dossiers() {
     assert_eq!(t.groups.len(), 2);
     assert_eq!(t.groups[1].refs.len(), 1, "a reference listed twice under one subtopic shows once");
     assert!(!t.truncated, "a repeated reference does not count as cut off");
+    let shown: usize = t.groups.iter().map(|g| g.refs.len()).sum();
+    assert_eq!(t.total, shown as i64, "the total counts each shown reference once");
     assert_eq!(t.see_also.iter().map(|h| h.topic.as_str()).collect::<Vec<_>>(), vec!["GOD"]);
     assert_eq!(t.see_also_missing, vec!["NOWHERE".to_string()]);
     let ids: Vec<&str> = t.dossiers.iter().map(|d| d.id.as_str()).collect();

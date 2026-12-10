@@ -121,3 +121,14 @@ export function deckVersion(entries: readonly WordListEntry[], installed: readon
   const want = nt * 2 >= entries.length ? ['SCR1894', 'TR1550', 'ELZ1624', 'RP2018'] : ['WLC'];
   return want.find((c) => installed.includes(c)) ?? fallback;
 }
+
+/**
+ * A filter field ("at most n× in the NT", "at least n× here"): empty = no filter; anything but a
+ * whole number from 1 is reported (it used to be ignored without a word).
+ */
+export function filterNumber(raw: string): { value: number | null; invalid: boolean } {
+  const s = raw.trim();
+  if (s === '') return { value: null, invalid: false };
+  if (!/^\d{1,7}$/.test(s) || Number(s) < 1) return { value: null, invalid: true };
+  return { value: Number(s), invalid: false };
+}

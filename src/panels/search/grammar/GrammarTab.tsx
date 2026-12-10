@@ -6,7 +6,7 @@
  * Loaded lazily with the tab.
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileDown, FileText, Plus, RotateCcw, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileDown, FileText, Plus, RotateCcw, X } from 'lucide-react';
 import { api, inTauri, userApi, type BookInfo, type StrongHit, type VersionInfo } from '../../../ipc/api';
 import { grammarApi, grammarErrorKey, type GrammarBasis, type GrammarDim, type GrammarFacets, type GrammarLink, type GrammarPage, type GrammarTestament } from '../../../ipc/grammar';
 import { useLinks, useSettings } from '../../../app/store';
@@ -28,10 +28,13 @@ import { BookChart } from '../BookChart';
 import { HitsInSelect, OpenInButton, useHitsTarget, useVersesIn } from '../HitsIn';
 import { RangeSelect, spansOfKey, useSavedRanges } from '../RangeSelect';
 import { builtinName, BUILTIN_RANGES, parseRangeKey } from '../ranges';
+import { extractInlineRange } from '../inlineRange';
 import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot, type Vocabulary } from './model';
 import { EXPORT_MAX, exportBlocks, exportMarkdown, type ExportInput } from './export';
 import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from '../analysis/ViewSwitch';
 import { useTabResults } from '../analysis/results';
+import { SaveSearchButton, useSavedRun } from '../saved/SavedSearches';
+import { sanitizeGrammar } from '../saved/model';
 import './texts';
 import './grammar.css';
 
@@ -217,15 +220,8 @@ function SlotEditor({
   };
   return (
     <div className="gram-slot" role="group" aria-label={t('grammar.word', { n: index + 1 })}>
-      <div className="gram-slot-head">
-        <span className="gram-slot-no">{t('grammar.word', { n: index + 1 })}</span>
-        <LemmaPicker slot={slot} testament={testament} onChange={onChange} />
-        {onRemove && (
-          <button type="button" className="icon-btn gram-remove" onClick={onRemove} aria-label={t('grammar.removeWord')} title={t('grammar.removeWord')}>
-            <X size={13} />
-          </button>
-        )}
-      </div>
+      <span className="gram-slot-no">{index + 1}</span>
+      <LemmaPicker slot={slot} testament={testament} onChange={onChange} />
       <div className="gram-dims">
         <select aria-label={morphDimensionTitle('pos', lang)} title={morphDimensionTitle('pos', lang)} value={pos} onChange={(e) => setDim('pos', e.target.value)} className={pos ? 'set' : ''}>
           <option value="">{`${morphDimensionTitle('pos', lang)}: ${t('grammar.any')}`}</option>
@@ -250,6 +246,11 @@ function SlotEditor({
           );
         })}
       </div>
+      {onRemove && (
+        <button type="button" className="icon-btn gram-remove" onClick={onRemove} aria-label={t('grammar.removeWord')} title={t('grammar.removeWord')}>
+          <X size={13} />
+        </button>
+      )}
     </div>
   );
 }
@@ -304,6 +305,11 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const [group] = usePanelGroup(props);
 
   const [state, setState] = useState<GrammarState>(() => (props.params.grammar as GrammarState | undefined) ?? EMPTY);
+  /**
+   * The builder is folded to one line once a finished search was handed over (example, text form,
+   * saved search, "Find this lemma"), so the hits get the height; editing a dropdown keeps it open.
+   */
+  const [builderOpen, setBuilderOpen] = useState(() => props.params.grammar == null);
   // "Find this lemma" from the reader: a new request replaces the builder.
   const at = props.params.grammarAt as number | undefined;
   // Optional NT basis of the request (the paradigm explorer counts TR or NA).
@@ -313,6 +319,7 @@ export function GrammarTab({ props }: { props: PanelProps }) {
     if (g && at) {
       setState(g);
       setBook(null);
+      setBuilderOpen(false);
       if (askedBasis === 'na' || askedBasis === 'tr' || askedBasis === 'all') setBasis(askedBasis);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -333,6 +340,16 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const [books, setBooks] = useState<BookInfo[]>([]);
   const seq = useRef(0);
   const loadingMore = useRef(false);
+  const savedNote = useSavedRun(props, ['grammar'], (r) => {
+    const g = sanitizeGrammar(r.filters.grammar);
+    if (!g) return;
+    setState(g);
+    setBook(null);
+    setBasis(r.filters.basis ?? 'na');
+    setRange(r.filters.range ?? '');
+    setTextOpen(false);
+    setBuilderOpen(false);
+  });
 
   const facets = useFacets(state.testament);
   const otherFacets = useFacets(state.testament === 'NT' ? 'OT' : 'NT');
@@ -416,13 +433,26 @@ export function GrammarTab({ props }: { props: PanelProps }) {
     });
   };
   const applyText = () => {
-    const r = parseGrammarText(textDraft, (tt) => (tt === state.testament ? vocab : vocabOf(otherFacets)), state.testament);
+    // `in:Paulusbriefe` at the end: a named range (the tab keeps ranges by key).
+    const inline = extractInlineRange(textDraft, lang, savedRanges);
+    if (inline.unknown.length > 0) {
+      setTextError(t('grammar.text.rangeUnknown', { token: inline.unknown.join(', ') }));
+      return;
+    }
+    if (inline.keys.length > 1 || inline.keys.some((k) => k == null)) {
+      setTextError(t('grammar.text.range', { token: inline.labels.join(', ') }));
+      return;
+    }
+    const r = parseGrammarText(inline.rest, (tt) => (tt === state.testament ? vocab : vocabOf(otherFacets)), state.testament);
     if (r.error || !r.state) {
       setTextError(t(`grammar.text.${r.error?.key ?? 'noSlot'}`, { token: r.error?.token ?? '' }));
       return;
     }
     setTextError(null);
     update(() => r.state!);
+    setRange(inline.keys[0] ?? '');
+    setTextOpen(false);
+    setBuilderOpen(false);
   };
 
   const bookList = useMemo(() => books.filter((b) => b.testament === state.testament && b.book <= 66), [books, state.testament]);
@@ -448,9 +478,13 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   };
   const hitTarget = (h: GrammarPage['hits'][number]): SearchHitTarget => ({ kind: 'searchHit', canonId: h.canonId, version: readerVersion, query: text, group, open: () => go(h) });
 
-  const scopeName = () => {
+  /** Name of the picked range in the UI language, or null. */
+  const rangeName = (): string | null => {
     const r = parseRangeKey(range);
-    const name = r?.kind === 'builtin' ? builtinName(BUILTIN_RANGES.find((b) => b.id === r.id)!, lang) : r?.kind === 'saved' ? savedRanges.find((s) => s.id === r.id)?.name : null;
+    return (r?.kind === 'builtin' ? builtinName(BUILTIN_RANGES.find((b) => b.id === r.id)!, lang) : r?.kind === 'saved' ? savedRanges.find((s) => s.id === r.id)?.name : null) ?? null;
+  };
+  const scopeName = () => {
+    const name = rangeName();
     const picked = book ? bookList.find((b) => b.book === book) : undefined;
     return [t(`grammar.testament.${state.testament}`), state.testament === 'NT' ? basis.toUpperCase() : null, name, picked ? bookLabel(picked) : null].filter(Boolean).join(' · ');
   };
@@ -489,6 +523,8 @@ export function GrammarTab({ props }: { props: PanelProps }) {
 
   const textLang = state.testament === 'OT' ? 'hbo' : 'grc';
   const empty = state.slots.every(slotIsEmpty);
+  /** An empty search always shows the builder (there is nothing to fold). */
+  const showBuilder = builderOpen || empty;
 
   return (
     <div className="gram">
@@ -517,7 +553,24 @@ export function GrammarTab({ props }: { props: PanelProps }) {
               <RotateCcw size={12} aria-hidden /> {t('grammar.reset')}
             </button>
           )}
+          {!empty && (
+            <SaveSearchButton
+              draft={{ kind: 'grammar', query: text, filters: { grammar: state, ...(state.testament === 'NT' ? { basis } : {}), ...(range ? { range } : {}) } }}
+            />
+          )}
+          {!empty && (
+            <button type="button" className="search-link" aria-expanded={showBuilder} aria-controls={`${props.api.id}-gram-slots`} onClick={() => setBuilderOpen((o) => !o)}>
+              {showBuilder ? <ChevronUp size={12} aria-hidden /> : <ChevronDown size={12} aria-hidden />} {t(showBuilder ? 'grammar.fold' : 'grammar.unfold')}
+            </button>
+          )}
         </div>
+        {!showBuilder && (
+          <button type="button" className="gram-summary" onClick={() => setBuilderOpen(true)} title={t('grammar.unfold')}>
+            <code lang={textLang}>{text}</code>
+          </button>
+        )}
+        {showBuilder && (
+        <div className="gram-slots" id={`${props.api.id}-gram-slots`}>
         {state.slots.map((s, i) => (
           <div key={i} className="gram-step">
             {i > 0 && <LinkEditor link={state.links[i - 1] ?? defaultLink()} onChange={(l) => setLink(i - 1, l)} />}
@@ -535,7 +588,7 @@ export function GrammarTab({ props }: { props: PanelProps }) {
             className="search-link"
             aria-expanded={textOpen}
             onClick={() => {
-              setTextDraft(text);
+              setTextDraft(rangeName() ? `${text} in:"${rangeName()}"` : text);
               setTextError(null);
               setTextOpen((o) => !o);
             }}
@@ -546,7 +599,15 @@ export function GrammarTab({ props }: { props: PanelProps }) {
             <span className="gram-examples">
               {t('grammar.examples')}
               {EXAMPLES.map((ex) => (
-                <button key={ex.key} type="button" className="search-link" onClick={() => update(() => ex.state)}>
+                <button
+                  key={ex.key}
+                  type="button"
+                  className="search-link"
+                  onClick={() => {
+                    update(() => ex.state);
+                    setBuilderOpen(false);
+                  }}
+                >
                   {t(`grammar.example.${ex.key}`)}
                 </button>
               ))}
@@ -570,8 +631,11 @@ export function GrammarTab({ props }: { props: PanelProps }) {
             {textError ? <p className="search-note">{textError}</p> : <p className="muted gram-help">{t('grammar.textForm.help')}</p>}
           </form>
         )}
+        </div>
+        )}
       </div>
 
+      {savedNote}
       <div className="search-status">
         {loading ? (
           <span className="muted">{t('search.loading')}</span>

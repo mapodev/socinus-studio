@@ -1,12 +1,20 @@
 /* Grammar tab of the search panel and the search range manager: colours only through --c-*, fonts through --font-*. */
 .gram { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
-.gram-builder { display: flex; flex-direction: column; gap: 6px; max-height: 55%; overflow-y: auto; flex: none; }
-.gram-step { display: flex; flex-direction: column; gap: 4px; }
-.gram-slot { border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-sheet); padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
-.gram-slot-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.gram-slot-no { flex: none; font-family: var(--font-small); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary); }
+/* The builder never takes more than ~45 % of the tab; once a search is handed over it folds to one line. */
+.gram-builder { display: flex; flex-direction: column; gap: 6px; max-height: 45%; overflow-y: auto; flex: none; }
+/* Narrow panels: the counts wrap as a whole instead of word by word. */
+.gram > .search-status { flex-wrap: wrap; row-gap: 4px; }
+.gram > .search-status > strong { white-space: nowrap; }
+.gram-slots { display: flex; flex-direction: column; gap: 4px; }
+.gram-step { display: flex; flex-direction: column; gap: 3px; }
+/* One wrapping row per word: number, lemma, features, remove. */
+.gram-slot { border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-sheet); padding: 4px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.gram-slot-no {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px;
+  font-family: var(--font-small); font-size: 11px; font-weight: 700; color: var(--c-text-secondary); background: var(--c-surface);
+}
 .gram-remove { margin-left: auto; }
-.gram-lemma { position: relative; flex: 1; min-width: 0; display: flex; }
+.gram-lemma { position: relative; flex: 1 1 140px; min-width: 110px; max-width: 260px; display: flex; }
 .gram-lemma input, .gram-dist input, .gram-text input {
   flex: 1; min-width: 0; background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 13px;
 }
@@ -23,12 +31,13 @@
   background: var(--c-accent-surface); color: var(--c-text); font-size: 13px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .gram-chip[lang='hbo'] { font-family: var(--font-hebrew); }
-.gram-dims { display: flex; flex-wrap: wrap; gap: 4px; }
+.gram-dims { display: contents; }
 .gram-dims select, .gram-link select {
-  background: var(--c-surface); color: var(--c-text-secondary); border: 1px solid var(--c-separator); border-radius: 6px; padding: 2px 5px; font: inherit; font-size: 12px; max-width: 190px;
+  background: var(--c-surface); color: var(--c-text-secondary); border: 1px solid var(--c-separator); border-radius: 6px; padding: 2px 5px; font: inherit; font-size: 12px;
+  max-width: min(180px, 100%); min-width: 0; text-overflow: ellipsis;
 }
 .gram-dims select.set { color: var(--c-text); border-color: var(--c-accent); background: var(--c-accent-surface); }
-.gram-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 14px; font-size: 12px; color: var(--c-text-secondary); border-left: 2px solid var(--c-accent-surface); margin-left: 10px; }
+.gram-link { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding-left: 10px; font-size: 12px; color: var(--c-text-secondary); border-left: 2px solid var(--c-accent-surface); margin-left: 10px; }
 .gram-dist { display: inline-flex; align-items: center; gap: 4px; }
 .gram-dist input { width: 52px; flex: none; font-size: 12px; }
 .gram-agree { display: inline-flex; align-items: center; gap: 4px; }
@@ -38,6 +47,13 @@
 .gram-text { display: flex; flex-direction: column; gap: 4px; }
 .gram-text .search-input { padding: 4px 4px 4px 8px; }
 .gram-text .search-input input { font-family: var(--font-small); font-size: 13px; }
+/* Folded builder: the query as its text form, one line; a click opens the builder again. */
+.gram-summary {
+  display: flex; align-items: center; min-width: 0; text-align: left; cursor: pointer; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--c-separator); background: var(--c-sheet); color: var(--c-text); font: inherit;
+}
+.gram-summary:hover { border-color: var(--c-accent); }
+.gram-summary code { font-family: var(--font-small); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .gram-help { margin: 0; font-size: 12px; line-height: 1.45; }
 .gram-attr { margin: 0 0 8px; font-size: 11px; }
 .gram .search-hit .txt[lang='grc'] { font-size: 15px; }

@@ -116,6 +116,8 @@ pub fn topic_in(c: &Connection, id: i64, ui_lang: &str) -> Result<Option<Topic>>
     };
     let mut groups: Vec<RefGroup> = Vec::new();
     let mut read: i64 = 0;
+    // Repeated rows Nave lists twice under one subtopic: not shown, so not counted either.
+    let mut repeats: i64 = 0;
     {
         let mut stmt = c.prepare_cached(&format!("SELECT subtopic, canon_from, canon_to FROM {SCHEMA}.nave_ref WHERE topic_id = ?1 ORDER BY ord LIMIT ?2"))?;
         let rows = stmt.query_map(params![id, MAX_REFS], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
@@ -125,7 +127,9 @@ pub fn topic_in(c: &Connection, id: i64, ui_lang: &str) -> Result<Option<Topic>>
             match groups.last_mut() {
                 // Nave repeats a few references under the same subtopic (Acts 3:23): shown once.
                 Some(g) if g.subtopic == sub => {
-                    if !g.refs.contains(&[from, to]) {
+                    if g.refs.contains(&[from, to]) {
+                        repeats += 1;
+                    } else {
                         g.refs.push([from, to]);
                     }
                 }
@@ -151,7 +155,10 @@ pub fn topic_in(c: &Connection, id: i64, ui_lang: &str) -> Result<Option<Topic>>
         .into_iter()
         .filter(|d| groups.iter().flat_map(|g| g.refs.iter()).any(|[a, b]| *a <= d.canon_to && *b >= d.canon_from))
         .collect();
-    Ok(Some(Topic { id, doctrinal: is_doctrinal(&topic), topic, see_also, see_also_missing, groups, total, truncated: read < total, dossiers }))
+    let truncated = read < total;
+    // `refs` of the topic row counts raw rows; the total shown leaves out the repeats read.
+    let total = total - repeats;
+    Ok(Some(Topic { id, doctrinal: is_doctrinal(&topic), topic, see_also, see_also_missing, groups, total, truncated, dossiers }))
 }
 
 /// Topics whose references overlap [from, to], the most specific (fewest references) first.

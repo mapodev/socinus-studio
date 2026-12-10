@@ -136,6 +136,24 @@ describe('operands', () => {
     expect(savedSource(saved('bible', 'G26'), [], 'KJV')?.kind).toBe('strong');
     expect(savedSource(saved('works', 'Gnade'), [], 'KJV')).toBeNull();
     expect(savedSource(saved('bible', '-Gnade'), [], 'KJV')).toBeNull();
+    // A range typed into the query replaces the picked one; an unknown one makes no operand.
+    const typed = savedSource(saved('bible', 'Gnade in:Joh', { range: 'builtin:gospels' }), [], 'KJV', 'de');
+    expect(typed?.kind === 'bible' && typed.scope.ranges).toEqual([[43_000_000, 43_999_999]]);
+    expect(typed?.kind === 'bible' && typed.query.all).toEqual([[{ kind: 'term', text: 'Gnade' }]]);
+    expect(savedSource(saved('bible', 'Gnade in:Xyz'), [], 'KJV', 'de')).toBeNull();
+  });
+
+  it('turns a saved grammar search into a grammar hit source with its range and basis', () => {
+    const grammar = { testament: 'NT' as const, slots: [{ strongs: [], morph: { pos: ['article'] } }, { strongs: [2316], morph: {} }], links: [{ kind: 'followed' as const, distance: 0, agree: true }] };
+    const g = savedSource(saved('grammar', '[art] +0 agree [G2316]', { grammar, basis: 'tr', range: 'builtin:pauline' }), [], 'KJV');
+    expect(g?.kind).toBe('grammar');
+    if (g?.kind === 'grammar') {
+      expect(g.query.basis).toBe('tr');
+      expect(g.query.slots.map((s) => s.strongs)).toEqual([[], [2316]]);
+      expect(g.query.links).toEqual([{ kind: 'followed', distance: 0, agree: true }]);
+      expect(g.query.ranges).toEqual([[45_000_000, 57_999_999]]);
+    }
+    expect(savedSource(saved('grammar', '[x]', { grammar: { testament: 'NT', slots: [{ strongs: [], morph: {} }], links: [] } }), [], 'KJV')).toBeNull();
   });
 });
 

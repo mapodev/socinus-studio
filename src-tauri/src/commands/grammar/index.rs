@@ -3,7 +3,7 @@
 //! the decoded morphology of every distinct code once, and the folded lemmas of the lexicon.
 //! Loaded per testament on first use (NT ≈ 142,000 words, OT ≈ 305,000) and kept for the process.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use crate::commands::search::{index_fold, Fold};
@@ -53,6 +53,8 @@ pub struct Index {
     pub morphs: Vec<Feats>,
     /// Folded lemma → Strong numbers.
     pub lemmas: HashMap<String, Vec<u32>>,
+    /// Strong numbers that occur in the text (an unknown one is reported instead of "0 hits").
+    pub strongs: HashSet<u32>,
     surfaces: String,
 }
 
@@ -115,7 +117,8 @@ impl Index {
                 lemma_map.entry(f).or_default().push(n);
             }
         }
-        Index { testament, words, verses, morphs, lemmas: lemma_map, surfaces }
+        let strongs = words.iter().map(|w| w.strong).filter(|n| *n != 0).collect();
+        Index { testament, words, verses, morphs, lemmas: lemma_map, strongs, surfaces }
     }
 
     pub fn surface(&self, w: &GWord) -> &str {

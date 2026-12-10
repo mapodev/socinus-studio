@@ -45,6 +45,7 @@ addTexts({
     'settings.tab.shortcuts': 'Tastenkürzel',
     'settings.tab.sync': 'Synchronisierung',
     'settings.tab.about': 'Über',
+    'settings.news.englishOnly': 'Die Änderungsliste wird nur auf Englisch geführt. Kurz zu 0.4.0: Synchronisierung über einen Cloud-Ordner, Grammatiksuche mit Suchbereichen und Trefferanalyse, Wortliste, Bibelatlas, Synopse, Themenkonkordanz, ausführliche Lexika und offene Daten mit Lizenzangaben.',
     'settings.language': 'Sprache der Oberfläche',
     'settings.theme': 'Darstellung',
     'settings.themeAuto': 'Automatisch wechseln',
@@ -87,6 +88,7 @@ addTexts({
     'settings.tab.shortcuts': 'Shortcuts',
     'settings.tab.sync': 'Sync',
     'settings.tab.about': 'About',
+    'settings.news.englishOnly': 'The change log is kept in English.',
     'settings.language': 'Interface language',
     'settings.theme': 'Appearance',
     'settings.themeAuto': 'Switch automatically',
@@ -129,6 +131,7 @@ addTexts({
     'settings.tab.shortcuts': 'Skróty',
     'settings.tab.sync': 'Synchronizacja',
     'settings.tab.about': 'O programie',
+    'settings.news.englishOnly': 'Lista zmian jest prowadzona tylko po angielsku. W skrócie 0.4.0: synchronizacja przez folder w chmurze, wyszukiwanie gramatyczne z zakresami i analizą trafień, lista słów, atlas biblijny, synopsa, konkordancja tematyczna, pełne leksykony i otwarte dane z licencjami.',
     'settings.language': 'Język interfejsu',
     'settings.theme': 'Wygląd',
     'settings.themeAuto': 'Przełączaj automatycznie',
@@ -416,6 +419,24 @@ export function Markdown({ source }: { source: string }) {
   return <div className="set-md">{blocks}</div>;
 }
 
+/** The CHANGELOG is kept in English: in DE/PL a short note in the UI language comes first. */
+export function News() {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  return (
+    <>
+      {uiLang !== 'en' && (
+        <p className="set-hint" role="note">
+          {t('settings.news.englishOnly')}
+        </p>
+      )}
+      <div lang="en">
+        <Markdown source={changelog} />
+      </div>
+    </>
+  );
+}
+
 function About({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -547,7 +568,7 @@ export function SettingsDialog() {
               </Suspense>
             )}
             {tab === 'ai' && <McpSettings />}
-            {tab === 'news' && <Markdown source={changelog} />}
+            {tab === 'news' && <News />}
             {tab === 'about' && <About versions={versions} />}
           </div>
         </section>

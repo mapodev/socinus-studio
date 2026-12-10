@@ -30,7 +30,7 @@ pub const MAX_FILTERS_BYTES: usize = 4096;
 pub const MAX_SAVED: i64 = 500;
 /// Search tabs this version saves and runs (a backup of a newer version may bring others; they
 /// are kept and shown as not available).
-pub const KINDS: &[&str] = &["bible", "works", "strong", "meaning"];
+pub const KINDS: &[&str] = &["bible", "works", "strong", "meaning", "grammar"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -287,6 +287,17 @@ mod tests {
         save(&c, "Liebe KJV", "bible", "liebe", json!({"version": "KJV", "scope": {}}));
         save(&c, "Liebe Werke", "works", "liebe", json!({}));
         assert_eq!(count(&c), 3);
+    }
+
+    #[test]
+    fn grammar_searches_are_saved_with_their_builder_state() {
+        let c = open_memory().unwrap();
+        let g = json!({"grammar": {"testament": "NT", "slots": [{"strongs": [], "morph": {"pos": ["article"]}}, {"strongs": [2316], "lemmaLabel": "θεός", "morph": {}}],
+            "links": [{"kind": "followed", "distance": 0, "agree": true}]}, "basis": "na", "range": "builtin:pauline"});
+        let a = save(&c, "[art] +0 agree [G2316]", "grammar", "[art] +0 agree [G2316]", g.clone());
+        assert_eq!(a.kind, "grammar");
+        assert_eq!(a.filters["grammar"]["slots"][1]["strongs"][0], 2316);
+        assert!(create(&c, &input("other", "grammar", "[art] +0 agree [G2316]", g)).unwrap().existed);
     }
 
     #[test]

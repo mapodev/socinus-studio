@@ -22,6 +22,48 @@ const version = (code: string, lang = 'de', prot = false) => ({ code, lang, prot
 const book = (n: number, testament: 'OT' | 'NT', chapterCount: number) => ({ book: n, testament, chapterCount }) as BookInfo;
 const work = (id: number, slug: string, title: string, author: string, lang = 'de'): WorkFacet => ({ id, slug, title, author, lang });
 
+describe('saved grammar searches', () => {
+  const grammar = {
+    testament: 'NT',
+    slots: [{ strongs: [], morph: { pos: ['article'] } }, { strongs: [], morph: {} }, { strongs: [2316], lemmaLabel: 'θεός', morph: { case: ['dative'] } }],
+    links: [{ kind: 'within', distance: 3, agree: false }, { kind: 'followed', distance: 0, agree: true }],
+  };
+
+  it('keeps the builder state, basis and range; drops empty words with their link', () => {
+    const f = sanitizeFilters('grammar', { grammar, basis: 'tr', range: 'builtin:pauline', version: 'KJV' });
+    expect(f).toEqual({
+      grammar: {
+        testament: 'NT',
+        slots: [{ strongs: [], morph: { pos: ['article'] } }, { strongs: [2316], lemmaLabel: 'θεός', morph: { case: ['dative'] } }],
+        links: [{ kind: 'followed', distance: 0, agree: true }],
+      },
+      basis: 'tr',
+      range: 'builtin:pauline',
+    });
+  });
+
+  it('rejects damaged grammar state from a hand-made backup', () => {
+    expect(sanitizeFilters('grammar', { grammar: { testament: 'XX', slots: [] } })).toEqual({});
+    const bad = sanitizeFilters('grammar', {
+      grammar: { testament: 'OT', slots: [{ strongs: [0, 1254, 'x', 1e9], morph: { stem: ['qal', 'DROP TABLE'], bogus: ['x'] } }], links: [] },
+      basis: 'na',
+    });
+    expect(bad).toEqual({ grammar: { testament: 'OT', slots: [{ strongs: [1254], morph: { stem: ['qal'] } }], links: [] } });
+    const many = { testament: 'NT', slots: Array.from({ length: 9 }, (_, i) => ({ strongs: [i + 1], morph: {} })), links: [{ kind: 'nope', distance: 999 }] };
+    const g = sanitizeFilters('grammar', { grammar: many }).grammar!;
+    expect(g.slots).toHaveLength(6);
+    expect(g.links[0]).toEqual({ kind: 'followed', distance: 0, agree: false });
+  });
+
+  it('can be saved only with a word, runs in the grammar tab', () => {
+    expect(canSave({ kind: 'grammar', query: '', filters: {} })).toBe(false);
+    expect(canSave({ kind: 'grammar', query: '[G2316]', filters: { grammar: { testament: 'NT', slots: [{ strongs: [2316], morph: {} }], links: [] } } })).toBe(true);
+    const p = runParams({ kind: 'grammar', query: '[G2316]', filters: { grammar: { testament: 'NT', slots: [{ strongs: [2316], morph: {} }], links: [] } } }, 5);
+    expect(p?.tab).toBe('grammar');
+    expect(savedRunOf(p!)?.filters.grammar?.slots[0]?.strongs).toEqual([2316]);
+  });
+});
+
 describe('saved searches', () => {
   it('drops empty filter fields so the same search serializes alike', () => {
     expect(cleanFilters({ version: 'KJV', scope: { testament: undefined, bookFrom: 45, bookTo: 45 }, strong: undefined, lang: '', author: '', workId: undefined })).toEqual({

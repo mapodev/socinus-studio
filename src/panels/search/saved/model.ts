@@ -5,7 +5,9 @@
  */
 import { parseRangeKey } from '../ranges';
 import type { BookInfo, SearchScope, Testament, VersionInfo, WorkFacet } from '../../../ipc/api';
-import { SAVED_KINDS, type SavedSearch, type SavedSearchFilters, type SavedSearchInput, type SavedSearchKind } from '../../../ipc/searches';
+import { SAVED_KINDS, type SavedGrammar, type SavedGrammarSlot, type SavedSearch, type SavedSearchFilters, type SavedSearchInput, type SavedSearchKind } from '../../../ipc/searches';
+import type { GrammarDim, GrammarLink } from '../../../ipc/grammar';
+import { DIMS, MAX_DISTANCE, MAX_SLOTS, slotIsEmpty } from '../grammar/model';
 import { meaningVersions, WORK_LANGS } from '../meaning';
 
 /** The state of a search tab that "Save search" stores. */
@@ -45,6 +47,11 @@ export function cleanFilters(f: SavedSearchFilters): SavedSearchFilters {
   if (f.author) out.author = f.author;
   if (f.workId != null) out.workId = f.workId;
   if (f.work) out.work = { slug: f.work.slug, lang: f.work.lang, title: f.work.title };
+  if (f.grammar) {
+    const g = sanitizeGrammar(f.grammar);
+    if (g) out.grammar = g;
+  }
+  if (f.basis) out.basis = f.basis;
   return out;
 }
 
@@ -52,6 +59,42 @@ const str = (v: unknown, max: number): string | undefined => (typeof v === 'stri
 const int = (v: unknown, min: number, max: number): number | undefined => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : undefined);
 const testament = (v: unknown): Testament | undefined => (v === 'OT' || v === 'NT' ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * A grammar search with the right types and limits (the backend's): empty words and their links
+ * dropped, at most six words, known features only. `null` if no word is left.
+ */
+export function sanitizeGrammar(raw: unknown): SavedGrammar | null {
+  const g = obj(raw);
+  const t = testament(g?.testament);
+  if (!g || !t || !Array.isArray(g.slots)) return null;
+  const rawLinks = Array.isArray(g.links) ? g.links : [];
+  const slots: SavedGrammarSlot[] = [];
+  const links: GrammarLink[] = [];
+  g.slots.slice(0, MAX_SLOTS).forEach((x: unknown, i: number) => {
+    const o = obj(x);
+    if (!o) return;
+    const strongs = (Array.isArray(o.strongs) ? o.strongs : []).filter((n): n is number => int(n, 1, 99999) != null).slice(0, 64);
+    const slot: SavedGrammarSlot = { strongs, morph: {} };
+    const lemma = str(o.lemma, 60);
+    const label = str(o.lemmaLabel, 60);
+    if (lemma) slot.lemma = lemma;
+    if (label) slot.lemmaLabel = label;
+    const morph = obj(o.morph) ?? {};
+    for (const d of DIMS) {
+      const vals = Array.isArray(morph[d]) ? (morph[d] as unknown[]).filter((v): v is string => typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v)).slice(0, 32) : [];
+      if (vals.length > 0) slot.morph[d as GrammarDim] = vals;
+    }
+    if (slotIsEmpty(slot)) return;
+    if (slots.length > 0) {
+      const l = obj(rawLinks[i - 1]);
+      const kind = l?.kind === 'any' || l?.kind === 'within' || l?.kind === 'followed' ? l.kind : 'followed';
+      links.push({ kind, distance: int(l?.distance, 0, MAX_DISTANCE) ?? 0, agree: l?.agree === true });
+    }
+    slots.push(slot);
+  });
+  return slots.length > 0 ? { testament: t, slots, links } : null;
+}
 
 /**
  * The filters of `kind` with the right types and ranges; anything else (other tabs' fields, wrong
@@ -106,6 +149,13 @@ export function sanitizeFilters(kind: SavedSearchKind, raw: unknown): SavedSearc
     if (author) out.author = author;
     if (workId != null) out.workId = workId;
     if (slug && wlang && title) out.work = { slug, lang: wlang, title };
+  }
+  if (kind === 'grammar') {
+    const g = sanitizeGrammar(f.grammar);
+    if (g) out.grammar = g;
+    if (g?.testament === 'NT' && (f.basis === 'na' || f.basis === 'tr' || f.basis === 'all')) out.basis = f.basis;
+    const range = str(f.range, 40);
+    if (range && parseRangeKey(range)) out.range = range;
   }
   if (kind === 'meaning') {
     if (version) out.version = version;
@@ -234,6 +284,7 @@ function hasFilter(d: SavedDraft): boolean {
  * a filter alone.
  */
 export function canSave(d: SavedDraft): boolean {
+  if (d.kind === 'grammar') return d.filters.grammar != null && sanitizeGrammar(d.filters.grammar) != null;
   return d.query.trim() !== '' || d.filters.strong != null || hasFilter(d);
 }
 

@@ -121,6 +121,11 @@ pub fn compile(ix: &Index, q: &GrammarQuery) -> Result<Compiled, QueryError> {
         if strongs.len() > 64 {
             return Err(QueryError("tooManyLemmas"));
         }
+        // A typed Strong number that never occurs in this testament (G99999, an OT number in the NT)
+        // gets its own message instead of a bare "0 verses".
+        if !strongs.is_empty() && !strongs.iter().any(|n| ix.strongs.contains(n)) {
+            return Err(QueryError("unknownStrong"));
+        }
         if let Some(l) = s.lemma.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
             if l.chars().count() > 60 {
                 return Err(QueryError("unknownLemma"));
@@ -468,8 +473,11 @@ mod tests {
         let mut s = Slot::default();
         s.lemma = Some("ξξξ".into());
         assert_eq!(compile(&ix, &q(vec![s], vec![])).err(), Some(QueryError("unknownLemma")));
+        assert_eq!(compile(&ix, &q(vec![slot(&[99999], &[])], vec![])).err(), Some(QueryError("unknownStrong")));
+        assert_eq!(compile(&ix, &q(vec![slot(&[2316], &[]), slot(&[99998, 99999], &[("case", "dative")])], vec![])).err(), Some(QueryError("unknownStrong")));
+        assert!(compile(&ix, &q(vec![slot(&[99999, 2316], &[])], vec![])).is_ok(), "one known number is enough");
         assert_eq!(compile(&ix, &q(vec![slot(&[1], &[]); 7], vec![])).err(), Some(QueryError("tooManySlots")));
-        let mut gq = q(vec![slot(&[1], &[])], vec![]);
+        let mut gq = q(vec![slot(&[2316], &[])], vec![]);
         gq.ranges = vec![[5, 1]];
         assert_eq!(compile(&ix, &gq).err(), Some(QueryError("badRange")));
     }

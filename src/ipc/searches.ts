@@ -4,11 +4,29 @@
  */
 import { invoke } from './invoke';
 import type { SearchScope, Testament } from './api';
+import type { GrammarBasis, GrammarDim, GrammarLink, GrammarTestament } from './grammar';
 
 /** Search tabs this version saves and runs. */
-export const SAVED_KINDS = ['bible', 'works', 'strong', 'meaning'] as const;
+export const SAVED_KINDS = ['bible', 'works', 'strong', 'meaning', 'grammar'] as const;
 /** Search tab a saved search belongs to. */
 export type SavedSearchKind = (typeof SAVED_KINDS)[number];
+
+/** One word of a saved grammar search (the builder's slot; 0.4.0). */
+export interface SavedGrammarSlot {
+  strongs: number[];
+  /** Lexicon lemma shown next to the Strong number. */
+  lemmaLabel?: string;
+  /** Lemma typed in Greek/Hebrew letters. */
+  lemma?: string;
+  morph: Partial<Record<GrammarDim, string[]>>;
+}
+
+/** A grammar search as the builder holds it (the text form is the saved query, for reading). */
+export interface SavedGrammar {
+  testament: GrammarTestament;
+  slots: SavedGrammarSlot[];
+  links: GrammarLink[];
+}
 
 /** Filters of the tab; only the fields of its kind are set. */
 export interface SavedSearchFilters {
@@ -16,7 +34,7 @@ export interface SavedSearchFilters {
   version?: string;
   /** Bible and Strong tabs: testament, book and chapter range. */
   scope?: SearchScope;
-  /** Bible and Strong tabs: named search range key (`builtin:gospels`, `saved:3`; 0.4.0). */
+  /** Bible, Strong and Grammar tabs: named search range key (`builtin:gospels`, `saved:3`; 0.4.0). */
   range?: string;
   /** Strong tab: the lexicon entry picked from the candidates (a typed "G26" stays in the query). */
   strong?: { testament: Testament; number: number };
@@ -28,6 +46,9 @@ export interface SavedSearchFilters {
   /** Works tab: the picked work. `workId` changes with content updates; `work` names it stably. */
   workId?: number;
   work?: { slug: string; lang: string; title: string };
+  /** Grammar tab: the builder's words and links, and the NT text basis. */
+  grammar?: SavedGrammar;
+  basis?: GrammarBasis;
 }
 
 export interface SavedSearch {
