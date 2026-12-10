@@ -1,5 +1,5 @@
 {
-  "about": "Allowed schema of the open data package open.sqlite (ADR 0006): every table with exactly these columns, these indexes, the FTS5 table lex_fts. Nothing else (no views, triggers, other virtual tables, own columns). Read by src-tauri/src/content/open.rs (runtime check and package builder) and scripts/check-package.mjs.",
+  "about": "Allowed schema of the open data package open.sqlite (ADR 0006): every table with exactly these columns, these indexes, the FTS5 table lex_fts; since 0.4.0 also the study tables of src-tauri/src/content/open_study.rs (atlas, harmonies, Nave, OT quotations). Nothing else (no views, triggers, other virtual tables, own columns). Read by src-tauri/src/content/open.rs (runtime check and package builder) and scripts/check-package.mjs.",
   "tables": {
     "meta": ["key", "value"],
     "src_word": ["id", "testament", "src_book", "src_chapter", "src_verse", "canon_id", "ordinal", "surface", "strong", "morph", "gloss_en", "text_witness", "editions"],
@@ -12,10 +12,19 @@
     "lex_fts_idx": ["segid", "term", "pgno"],
     "lex_fts_docsize": ["id", "sz"],
     "lex_fts_config": ["k", "v"],
+    "geo_place": ["id", "name", "types", "lon", "lat", "score", "url"],
+    "geo_place_verse": ["place_id", "canon_id"],
+    "geo_socinian": ["id", "lon", "lat", "name_hist", "name_de", "name_en", "name_pl", "note_de", "note_en", "note_pl", "source"],
+    "geo_basemap": ["id", "layer", "name", "path"],
+    "harmony_section": ["id", "harmony", "ord", "no", "part", "title", "notes"],
+    "harmony_ref": ["section_id", "col", "ord", "canon_from", "canon_to"],
+    "nave_topic": ["id", "topic", "see_also", "refs"],
+    "nave_ref": ["topic_id", "ord", "subtopic", "canon_from", "canon_to"],
+    "ot_quote": ["id", "nt_from", "nt_to", "ot_from", "ot_to", "nt_refs", "ot_refs", "ot_mt", "lxx", "source", "swete_page", "notes"],
     "license": ["dataset", "title", "tables", "source", "license", "license_url", "attribution", "changes"],
     "sqlite_stat1": ["tbl", "idx", "stat"],
     "sqlite_stat4": ["tbl", "idx", "neq", "nlt", "ndlt", "sample"]
   },
   "fts5": { "lex_fts": ["headword", "text"] },
-  "indexes": ["src_word_strong_idx", "src_word_canon_idx", "lex_entry_dataset_idx"]
+  "indexes": ["src_word_strong_idx", "src_word_canon_idx", "lex_entry_dataset_idx", "geo_place_verse_canon_idx", "harmony_ref_section_idx", "harmony_ref_canon_idx", "nave_topic_name_idx", "nave_ref_canon_idx", "ot_quote_nt_idx", "ot_quote_ot_idx"]
 }

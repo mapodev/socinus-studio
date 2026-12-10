@@ -41,6 +41,7 @@ import './history/texts';
 import './memory/ctxItems'; // memory verses: texts + verse context menu item
 import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
 import './log/texts'; // Log panel, report hint, panel error notice (V031 P1/P2)
+import './openviews/ctxItems'; // atlas, synopsis, topics, OT quotes: texts + verse context menu (V040 F7–F10)
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -87,6 +88,10 @@ const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) =
 const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
 const BookBuilderPanel = lazyPanel(() => import('./bookbuilder/BookBuilderPanel').then((m) => ({ default: m.BookBuilderPanel })));
 const LogPanel = lazyPanel(() => import('./log/LogPanel').then((m) => ({ default: m.LogPanel })));
+const AtlasPanel = lazyPanel(() => import('./atlas/AtlasPanel').then((m) => ({ default: m.AtlasPanel })));
+const SynopsisPanel = lazyPanel(() => import('./synopsis/SynopsisPanel').then((m) => ({ default: m.SynopsisPanel })));
+const TopicalPanel = lazyPanel(() => import('./topical/TopicalPanel').then((m) => ({ default: m.TopicalPanel })));
+const QuotesPanel = lazyPanel(() => import('./quotes/QuotesPanel').then((m) => ({ default: m.QuotesPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -146,6 +151,10 @@ export const PANELS: PanelDef[] = [
   { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },
   { id: 'bookbuilder', titleKey: 'panel.bookbuilder', component: BookBuilderPanel, icon: 'BookPlus', linkable: false },
   { id: 'log', titleKey: 'panel.log', component: LogPanel, icon: 'Logs', linkable: false },
+  { id: 'atlas', titleKey: 'panel.atlas', component: AtlasPanel, icon: 'MapPin', linkable: true },
+  { id: 'synopsis', titleKey: 'panel.synopsis', component: SynopsisPanel, icon: 'Columns3', linkable: true },
+  { id: 'topical', titleKey: 'panel.topical', component: TopicalPanel, icon: 'Tags', linkable: true },
+  { id: 'quotes', titleKey: 'panel.quotes', component: QuotesPanel, icon: 'Quote', linkable: true },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

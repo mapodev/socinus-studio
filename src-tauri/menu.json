@@ -1452,6 +1452,46 @@
      "requires": true
     },
     {
+     "kind": "item",
+     "id": "atlas",
+     "label": [
+      "Bibelatlas",
+      "Bible Atlas",
+      "Atlas biblijny"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "synopsis",
+     "label": [
+      "Synopse",
+      "Synopsis",
+      "Synopsa"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "topical",
+     "label": [
+      "Themen-Konkordanz (Nave)",
+      "Topical Concordance (Nave)",
+      "Konkordancja tematyczna (Nave)"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "ot-quotes",
+     "label": [
+      "AT-Zitate im NT",
+      "OT Quotations in the NT",
+      "Cytaty ze ST w NT"
+     ],
+     "requires": true
+    },
+    {
      "kind": "sep"
     },
     {

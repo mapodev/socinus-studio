@@ -10,7 +10,7 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
 |---|---|---|
 | **Programmcode** | alles in diesem Repository, sofern nicht anders vermerkt (`src/`, `src-tauri/`, `scripts/`, `docs/`) | **GNU Affero General Public License v3.0 oder später** (`LICENSE`), © mapodev |
 | **Inhalte** | Übersetzungen der Werke von Fausto Sozzini und anderer sozinianischer Autoren, das Rakower NT 1630 samt Anmerkungen, Wortzuordnungen, Lexikon-Übersetzungen, alle Inhaltsdatenbanken und Inhaltspakete (`*.szdb`) | **Alle Rechte vorbehalten** (`CONTENT-LICENSE.de.md`). Nicht Teil der Open-Source-Lizenz. |
-| **Offene Daten** | das unverschlüsselte Paket `open.sqlite`: STEPBible-Wörter, Morphologie-Codes und Kurzlexika, Strongs Wörterbücher, TSK-Querverweise, Abbott-Smith, LSJ, BDB | **Die Lizenzen der Datensätze** (CC BY 4.0, CC BY-SA 4.0, CC0, gemeinfrei), aufgeführt in seiner Tabelle `license`, in der Programminfo und unten. Ausdrücklich von der Inhaltslizenz ausgenommen. |
+| **Offene Daten** | das unverschlüsselte Paket `open.sqlite`: STEPBible-Wörter, Morphologie-Codes und Kurzlexika, Strongs Wörterbücher, TSK-Querverweise, Abbott-Smith, LSJ, BDB, OpenBible.info-Orte, Natural-Earth-Umrisse, sozinianische Orte, die Harmonien von Robertson und Crockett, Nave's Topical Bible, die Tabelle der AT-Zitate nach Swete/Toy | **Die Lizenzen der Datensätze** (CC BY 4.0, CC BY-SA 4.0, CC0, gemeinfrei), aufgeführt in seiner Tabelle `license`, in der Programminfo und unten. Ausdrücklich von der Inhaltslizenz ausgenommen. |
 | **Name und Zeichen** | „Sozzini Studio“, „Socinus Bible“, Logos und App-Symbole | vorbehalten (`TRADEMARKS.de.md`) |
 
 ## Warum AGPL
@@ -36,7 +36,14 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
   - G. Abbott-Smith, A Manual Greek Lexicon of the New Testament (1922), TEI-Fassung von translatable-exegetical-tools: gemeinfrei;
   - Liddell–Scott–Jones Greek-English Lexicon, digitaler Text der Perseus Digital Library (http://www.perseus.tufts.edu/, github.com/PerseusDL/lexica), **CC BY-SA 4.0**; formatiert und mit erweiterten Strong-Nummern verknüpft von STEPBible.org auf Grundlage der Arbeit von Tyndale House Cambridge (TFLSJ), CC BY 4.0; Änderungen: HTML reduziert, Belegstellen-Tooltips im Text gezeigt;
   - Brown–Driver–Briggs Hebrew and English Lexicon, Ausgabe BibleAquifer (github.com/BibleAquifer/BDBHebrewLexicon, BDBAramaicLexicon): CC0 1.0;
-  - gekürzte BDB mit Strong-Index: Open Scriptures Hebrew Bible Project, HebrewLexicon (github.com/openscriptures/HebrewLexicon), CC BY 4.0 – nur für Strong-Nummern, die die vollständige BDB nicht markiert.
+  - gekürzte BDB mit Strong-Index: Open Scriptures Hebrew Bible Project, HebrewLexicon (github.com/openscriptures/HebrewLexicon), CC BY 4.0 – nur für Strong-Nummern, die die vollständige BDB nicht markiert;
+  - biblische Orte: OpenBible.info Bible Geocoding Data (github.com/openbibleinfo/Bible-Geocoding-Data), **CC BY 4.0**; Änderungen: ein Punkt je Ort (die beste Zuordnung der Quelle), Koordinaten aus OpenStreetMap weggelassen (ODbL), keine Bilder;
+  - Grundkarte: Natural Earth 1:50m Land und Küsten, 1:10m Seen und Flüsse (naturalearthdata.com), gemeinfrei; Änderungen: auf 11° W–63° O, 20–60° N zugeschnitten, auf 0,01° gerundet;
+  - sozinianische Orte: eigene Notizen auf Deutsch, Englisch und Polnisch (CC BY 4.0), Koordinaten aus Wikidata (CC0);
+  - A. T. Robertson, A Harmony of the Gospels for Students of the Life of Christ (1922), über Project Gutenberg #36264: gemeinfrei;
+  - W. D. Crockett, A Harmony of the Books of Samuel, Kings, and Chronicles (1897), von Hand aus den Seitenbildern abgeschrieben: gemeinfrei;
+  - Orville J. Nave, Nave's Topical Bible (1896/1903), SWORD-Modul von CrossWire: gemeinfrei;
+  - AT-Zitate im NT: H. B. Swete, An Introduction to the Old Testament in Greek (1900), S. 382–386, von Hand abgeschrieben, und C. H. Toy, Quotations in the New Testament (1884), über den Text des Internet Archive: gemeinfrei.
 - Deutsche und polnische Glossen und Definitionen, Wortzuordnungen, Statistiken und Indizes sind eigene Arbeit und bleiben in den verschlüsselten Paketen (`bible.szdb`, `studio.szdb`), getrennt von den offenen Daten.
 - Schriften Inter, Noto Sans Hebrew und Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - PDF-Schriften (nur Typst-Export, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next als TTF und Libertinus Serif, SIL Open Font License 1.1.

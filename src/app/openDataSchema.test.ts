@@ -27,6 +27,29 @@ describe('open data package schema check', () => {
     expect(schemaFindings(readSchema(db('good', GOOD)))).toEqual([]);
   });
 
+  it('passes the study tables of the atlas, harmonies, Nave and OT quotations (V040 F7–F10)', () => {
+    const study = `CREATE TABLE geo_place (id TEXT PRIMARY KEY, name TEXT, types TEXT, lon REAL, lat REAL, score INTEGER, url TEXT);
+      CREATE TABLE geo_place_verse (place_id TEXT, canon_id INTEGER, PRIMARY KEY (place_id, canon_id)) WITHOUT ROWID;
+      CREATE INDEX geo_place_verse_canon_idx ON geo_place_verse (canon_id, place_id);
+      CREATE TABLE geo_socinian (id TEXT PRIMARY KEY, lon REAL, lat REAL, name_hist TEXT, name_de TEXT, name_en TEXT, name_pl TEXT, note_de TEXT, note_en TEXT, note_pl TEXT, source TEXT);
+      CREATE TABLE geo_basemap (id INTEGER PRIMARY KEY, layer TEXT, name TEXT, path TEXT);
+      CREATE TABLE harmony_section (id INTEGER PRIMARY KEY, harmony TEXT, ord INTEGER, no TEXT, part TEXT, title TEXT, notes TEXT);
+      CREATE TABLE harmony_ref (section_id INTEGER, col TEXT, ord INTEGER, canon_from INTEGER, canon_to INTEGER);
+      CREATE INDEX harmony_ref_section_idx ON harmony_ref (section_id, col, ord);
+      CREATE INDEX harmony_ref_canon_idx ON harmony_ref (canon_from, canon_to, section_id);
+      CREATE TABLE nave_topic (id INTEGER PRIMARY KEY, topic TEXT, see_also TEXT, refs INTEGER);
+      CREATE INDEX nave_topic_name_idx ON nave_topic (topic COLLATE NOCASE);
+      CREATE TABLE nave_ref (topic_id INTEGER, ord INTEGER, subtopic TEXT, canon_from INTEGER, canon_to INTEGER, PRIMARY KEY (topic_id, ord)) WITHOUT ROWID;
+      CREATE INDEX nave_ref_canon_idx ON nave_ref (canon_from, canon_to, topic_id);
+      CREATE TABLE ot_quote (id INTEGER PRIMARY KEY, nt_from INTEGER, nt_to INTEGER, ot_from INTEGER, ot_to INTEGER, nt_refs TEXT, ot_refs TEXT, ot_mt TEXT, lxx TEXT, source TEXT, swete_page TEXT, notes TEXT);
+      CREATE INDEX ot_quote_nt_idx ON ot_quote (nt_from, nt_to);
+      CREATE INDEX ot_quote_ot_idx ON ot_quote (ot_from, ot_to);`;
+    expect(schemaFindings(readSchema(db('study', `${GOOD}\n${study}`)))).toEqual([]);
+    expect(schemaFindings(readSchema(db('study-thumb', `${GOOD}\n${study}\nALTER TABLE geo_place ADD COLUMN thumbnail TEXT;`)))).toContain(
+      'table geo_place: column thumbnail not allowed',
+    );
+  });
+
   it.each([
     ['quoted own table', 'CREATE TABLE "strong_own" ("testament" TEXT, "gloss_de" TEXT);', 'table strong_own not allowed'],
     ['own column', 'ALTER TABLE strong ADD COLUMN "gloss_de" TEXT;', 'table strong: column gloss_de not allowed'],

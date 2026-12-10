@@ -501,6 +501,15 @@ fn build_open(bible: &Path, key: &[u8; 32], dst: &Path, open_data: Option<&Path>
     for (d, n) in &lexica {
         println!("    lexicon {d}: {n} entries");
     }
+    // Study datasets (atlas, harmonies, Nave, OT quotations; `content::open_study`).
+    let study = match open_data {
+        Some(dir) if dir.is_dir() => studio_lib::content::open_study::import(&o, dir)?,
+        _ => Vec::new(),
+    };
+    for (d, n) in &study {
+        println!("    study {d}: {n} rows");
+    }
+    let lexica: Vec<(String, usize)> = lexica.into_iter().chain(study).collect();
     open::finish(&o, build_id, &lexica).map_err(|e| e.to_string())?;
     // The app refuses anything outside the allow-list: fail here, not on the user's machine.
     open::validate(&o, "main").map_err(|e| e.to_string())?;

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Normalises the full open lexica for `studio-pack --open-data <out>` (open.sqlite, ADR 0006).
+"""Normalises the open datasets for `studio-pack --open-data <out>` (open.sqlite, ADR 0006): the full
+lexica and the study datasets of the atlas, the harmonies, Nave and the OT quotations.
 
 Every raw file is pinned in `manifest.json` next to this script (URL at a fixed commit, SHA-256,
 size). Downloads are untrusted data: they land in `--cache` under the manifest's relative path,
@@ -10,7 +11,8 @@ Usage (stdlib only, run isolated):
     python3 -I scripts/open-data/build.py --cache <dir> --out <dir> [--download]
 
 `--cache` may be an existing raw folder with the same layout (`step-lex/`, `abbott-smith/`,
-`bdb-aquifer/`, `bdb-aquifer-aram/`, `bdb/`).
+`bdb-aquifer/`, `bdb-aquifer-aram/`, `bdb/`, `openbible-geo/`, `natural-earth/`, `nave/`, `robertson/`,
+`toy/`).
 
 Output (`<out>/lexika/`), one JSON object per line, Strong numbers without leading zeros:
     abbott-smith.jsonl  {strong, lemma, nt_occurrences, html}
@@ -18,6 +20,15 @@ Output (`<out>/lexika/`), one JSON object per line, Strong numbers without leadi
     bdb.jsonl           {bdb, lang, headword, strong, html}          (BibleAquifer, one root article)
     bdb-oshb.jsonl      {bdb, strong, lang, headword, type, status, html}  (abridged, Strong bridge)
     manifest.json       copy of the manifest with the verified checksums and entry counts
+
+Study datasets (converters in `convert/`, run isolated; hand transcriptions in `handdata/`):
+    atlas/orte.tsv, atlas/ort-verse.tsv   OpenBible.info places (points only, best identification)
+    atlas/grundkarte.geojson              Natural Earth land, coast, lakes, rivers (clipped, 0.01°)
+    atlas/socinian-places.tsv             21 Socinian places (copy of handdata/, Wikidata coordinates)
+    nave/nave.jsonl, nave/nave-stellen.tsv   Nave's Topical Bible (SWORD module, zLD read directly)
+    harmonie/robertson.tsv                Robertson, A Harmony of the Gospels (1922)
+    parallelen/sam-kon-chr.tsv            Crockett, Samuel/Kings ↔ Chronicles (1897), hand transcription
+    zitate/at-im-nt.tsv                   OT quotations in the NT: Swete (1900, hand transcription) + Toy (1884)
 """
 
 from __future__ import annotations
@@ -27,8 +38,12 @@ import hashlib
 import html
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.request
+import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -183,6 +198,40 @@ def bdb_oshb(data: dict[str, bytes]) -> list[dict]:
     return rows
 
 
+def run(script: str, *args: Path) -> None:
+    """Runs a converter of `convert/` isolated (`-I`); its arguments are verified files or outputs."""
+    r = subprocess.run([sys.executable, '-I', str(HERE / 'convert' / script), *map(str, args)], capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f'{script}: {r.stderr.strip()[-2000:]}')
+    for line in r.stdout.strip().splitlines():
+        print(f'  {script}: {line}')
+
+
+def unzip_safe(data: bytes, dest: Path) -> None:
+    """Extracts a verified zip without leaving `dest` (no absolute paths, no `..`)."""
+    import io
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for info in z.infolist():
+            target = (dest / info.filename).resolve()
+            if not str(target).startswith(str(dest.resolve()) + '/') and target != dest.resolve():
+                die(f'zip entry outside the target: {info.filename}')
+        z.extractall(dest)
+
+
+def study(data: dict[str, bytes], sources: list[dict], cache: Path, out: Path) -> None:
+    """The study datasets: atlas, Nave, the two harmonies and the OT quotations."""
+    path = {s['id']: cache / s['file'] for s in sources}
+    run('atlas.py', cache, out / 'atlas')
+    shutil.copyfile(HERE / 'handdata' / 'socinian-places.tsv', out / 'atlas' / 'socinian-places.tsv')
+    with tempfile.TemporaryDirectory() as tmp:
+        unzip_safe(data['nave-sword'], Path(tmp))
+        run('nave.py', Path(tmp), out / 'nave')
+    run('robertson.py', path['robertson-pg36264'], out / 'harmonie' / 'robertson.tsv')
+    run('crockett.py', HERE / 'handdata' / 'crockett_transkription.tsv', out / 'parallelen' / 'sam-kon-chr.tsv')
+    run('zitate.py', HERE / 'handdata' / 'swete_transkription.tsv', path['toy-quotations'], HERE / 'convert' / 'mt_kjv_diff.tsv',
+        out / 'zitate' / 'at-im-nt.tsv')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--cache', type=Path, required=True, help='raw files (manifest paths below it)')
@@ -202,6 +251,7 @@ def main() -> None:
                 f.write(json.dumps(r, ensure_ascii=False) + '\n')
         counts[name] = len(rows)
         print(f'  {name}: {len(rows)} entries')
+    study(data, sources, a.cache, a.out)
     manifest['counts'] = counts
     (a.out / 'manifest.json').write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding='utf-8')
 

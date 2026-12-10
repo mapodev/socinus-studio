@@ -1,5 +1,5 @@
 {
- "_about": "Pinned raw sources of the full lexica in open.sqlite (scripts/open-data/build.py, ADR 0006). SHA-256 checked before parsing. Commits are the abbreviated ids of the source repositories; licences in src-tauri/src/content/open.rs (DATASETS) and LICENSING.md.",
+ "_about": "Pinned raw sources of open.sqlite (scripts/open-data/build.py, ADR 0006): the full lexica and the study datasets (atlas, Nave, harmonies, OT quotations). SHA-256 checked before parsing. Commits are the abbreviated ids of the source repositories; licences in src-tauri/src/content/open.rs (DATASETS) and LICENSING.md. Hand transcriptions and hand data live in handdata/ (committed, not downloaded).",
  "sources": [
   {
    "id": "tflsj-main",
@@ -408,6 +408,78 @@
    "url": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/21c9add1/LexicalIndex.xml",
    "sha256": "8f7a605c58899d2f44430149c143c00903976e1e91232476677972a69e5bc85f",
    "size": 1782592
+  },
+  {
+   "id": "openbible-ancient",
+   "dataset": "openbible-places",
+   "file": "openbible-geo/ancient.jsonl",
+   "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5e/data/ancient.jsonl",
+   "sha256": "b8187aa4737e8517ccc090f765d2be11da4c548cd2a59d3cdcb62e952cb8c0f2",
+   "size": 11550193
+  },
+  {
+   "id": "openbible-modern",
+   "dataset": "openbible-places",
+   "file": "openbible-geo/modern.jsonl",
+   "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5e/data/modern.jsonl",
+   "sha256": "da731f6e110bac4ea66a9f037a0a31cfb11c4f1efc1206aa9e109092b2c60087",
+   "size": 3224520
+  },
+  {
+   "id": "ne-50m-land",
+   "dataset": "natural-earth",
+   "file": "natural-earth/ne_50m_land.geojson",
+   "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a/geojson/ne_50m_land.geojson",
+   "sha256": "e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b",
+   "size": 1636166
+  },
+  {
+   "id": "ne-50m-coastline",
+   "dataset": "natural-earth",
+   "file": "natural-earth/ne_50m_coastline.geojson",
+   "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a/geojson/ne_50m_coastline.geojson",
+   "sha256": "271f1c4c1908312bac6b29d158ea1356544beafc129f260005300913aa5ea283",
+   "size": 1640858
+  },
+  {
+   "id": "ne-10m-lakes",
+   "dataset": "natural-earth",
+   "file": "natural-earth/ne_10m_lakes.geojson",
+   "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a/geojson/ne_10m_lakes.geojson",
+   "sha256": "2d036f53dedec578001c5c30c2959ee7d4eebc1306900fa4367c49929ec8f2d9",
+   "size": 5043554
+  },
+  {
+   "id": "ne-10m-rivers",
+   "dataset": "natural-earth",
+   "file": "natural-earth/ne_10m_rivers_lake_centerlines.geojson",
+   "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a/geojson/ne_10m_rivers_lake_centerlines.geojson",
+   "sha256": "bb854a900ecbd3b408df46d5e16e3e0f974ba55993f9d8b5c26e855273c0905a",
+   "size": 7307743
+  },
+  {
+   "id": "nave-sword",
+   "dataset": "nave",
+   "file": "nave/Nave.zip",
+   "url": "https://crosswire.org/ftpmirror/pub/sword/packages/rawzip/Nave.zip",
+   "sha256": "52d9b7cde04c2abb5187ae804bcb97d93c7344a1358539f50ebc178ac0c945f0",
+   "size": 1300879
+  },
+  {
+   "id": "robertson-pg36264",
+   "dataset": "robertson-harmony",
+   "file": "robertson/pg36264.txt",
+   "url": "https://www.gutenberg.org/cache/epub/36264/pg36264.txt",
+   "sha256": "e4fa605f9b0ecd90146f47a8b9427bb01b35a222d40aa39cd46cd222bdf2fc9d",
+   "size": 1011671
+  },
+  {
+   "id": "toy-quotations",
+   "dataset": "ot-quotations",
+   "file": "toy/quotationsinnewt00toycuoft_djvu.txt",
+   "url": "https://archive.org/download/quotationsinnewt00toycuoft/quotationsinnewt00toycuoft_djvu.txt",
+   "sha256": "786fed89849297b55bbfe8530c831be954e7a97eb39680abb258fc1b0fe78175",
+   "size": 704128
   }
  ]
 }

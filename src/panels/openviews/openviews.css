@@ -1,0 +1,125 @@
+/* Study views over the open data package: atlas, synopsis, topics, OT quotations. Colors via --c-* only. */
+
+.ov-panel { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; }
+.ov-panel .panel-header-main { gap: 8px; }
+.ov-panel .small { font-size: 12px; }
+.ov-select, .ov-search {
+  font: inherit; font-family: var(--font-small); font-size: 12.5px; color: var(--c-text); background: var(--c-surface);
+  border: none; border-radius: 7px; padding: 4px 8px; max-width: 100%; min-width: 0;
+}
+.ov-search { width: 180px; }
+.ov-search.wide { width: auto; margin: 8px 8px 4px; }
+.ov-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 14px; border-bottom: 1px solid var(--c-separator); }
+.ov-spacer { flex: 1; }
+.ov-segmented { display: inline-flex; background: var(--c-surface); border-radius: 8px; padding: 2px; gap: 2px; }
+.ov-segmented button {
+  border: none; background: transparent; border-radius: 6px; padding: 3px 9px; cursor: pointer;
+  font-family: var(--font-small); font-size: 12.5px; color: var(--c-text-secondary); white-space: nowrap;
+}
+.ov-segmented button.active { background: var(--c-sheet); color: var(--c-text); box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 25%, transparent); }
+.ov-check { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-small); font-size: 12.5px; color: var(--c-text); cursor: pointer; }
+.ov-message { padding: 12px 14px; margin: 0; }
+.ov-link {
+  display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; padding: 0; cursor: pointer;
+  color: var(--c-accent); font-family: var(--font-small); font-size: 12.5px; font-weight: 500;
+}
+.ov-link:hover, .ov-ref:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ov-ref {
+  border: none; background: transparent; padding: 0; cursor: pointer; color: var(--c-reference);
+  font-family: var(--font-small); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.ov-refs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+/* List left, detail right; stacked when narrow. */
+.ov-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 270px) 1fr; }
+@container (max-width: 640px) {
+  .ov-split { grid-template-columns: 1fr; grid-template-rows: minmax(140px, 35%) 1fr; }
+  .ov-nav { border-right: none; border-bottom: 1px solid var(--c-separator); }
+}
+.ov-nav { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-right: 1px solid var(--c-separator); background: var(--c-grouped-background); }
+.ov-list { list-style: none; margin: 0; padding: 0 6px 12px; }
+.ov-part {
+  margin: 10px 8px 2px; font-family: var(--font-small); font-size: 11px; font-weight: 600; color: var(--c-text-secondary);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.ov-row {
+  width: 100%; display: flex; align-items: baseline; gap: 8px; border: none; background: transparent; border-radius: 7px;
+  padding: 5px 8px; cursor: pointer; text-align: left; font-family: var(--font-small); font-size: 12.5px; color: var(--c-text);
+}
+.ov-row:hover { background: var(--c-surface); }
+.ov-row.active { background: var(--c-accent-surface); }
+.ov-row-no { min-width: 26px; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.ov-row-main { flex: 1; min-width: 0; }
+.ov-row-meta { color: var(--c-text-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.ov-star { color: var(--c-reference); font-size: 11px; }
+
+.ov-detail { overflow: auto; padding: 16px clamp(14px, 3vw, 28px) 32px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ov-title { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 600; letter-spacing: -0.012em; }
+.ov-columns { display: grid; gap: 12px; overflow-x: auto; }
+.ov-column { min-width: 0; border-radius: 10px; background: var(--c-sheet); box-shadow: 0 0 0 1px var(--c-separator); padding: 10px 12px; }
+.ov-column-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; font-family: var(--font-small); font-size: 12.5px; }
+.ov-column-refs { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+.ov-verses { font-family: var(--font-text); font-size: 15.5px; line-height: 1.7; color: var(--c-text); }
+.ov-verses[dir='rtl'] { font-family: var(--font-hebrew); font-size: 19px; }
+.ov-verse { margin: 0 0 4px; padding: 1px 4px; border-radius: 6px; }
+.ov-verse.emphasis { background: var(--c-accent-surface); }
+.ov-vnum { color: var(--c-verse-number); font-family: var(--font-small); font-size: 10.5px; font-weight: 600; }
+.ov-diff { background: var(--c-highlight); color: inherit; border-radius: 3px; padding: 0 1px; }
+.ov-christology, .ov-notice, .ov-verdict {
+  margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--c-grouped-background); line-height: 1.5; font-size: 13.5px;
+}
+.ov-christology { border-left: 3px solid var(--c-reference); }
+.ov-notice { border-left: 3px solid var(--c-accent); }
+.ov-card { border-radius: 10px; background: var(--c-sheet); box-shadow: 0 0 0 1px var(--c-separator); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin: 8px; }
+.ov-detail .ov-card { margin: 0; }
+.ov-card-title, .ov-group-title { margin: 0; font-family: var(--font-small); font-size: 13px; font-weight: 600; }
+.ov-group { display: flex; flex-direction: column; gap: 4px; }
+.ov-group-title { color: var(--c-text-secondary); font-weight: 500; }
+.ov-note { margin: 0; line-height: 1.5; font-size: 13px; }
+.ov-see { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; font-size: 12.5px; }
+.ov-chip {
+  border: none; border-radius: 10px; padding: 1px 8px; background: var(--c-surface); color: var(--c-text); cursor: pointer;
+  font-family: var(--font-small); font-size: 11.5px;
+}
+.ov-chip:hover { background: var(--c-accent-surface); }
+.ov-dossier {
+  display: flex; align-items: flex-start; gap: 8px; border: none; background: transparent; padding: 4px 0; text-align: left;
+  cursor: pointer; color: var(--c-text); font-family: var(--font-small); font-size: 12.5px; line-height: 1.45;
+}
+.ov-dossier:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.ov-dossier svg { flex: none; margin-top: 2px; color: var(--c-accent); }
+.ov-attribution { margin: 4px 0 0; padding: 0 14px 8px; font-family: var(--font-small); font-size: 11.5px; line-height: 1.5; color: var(--c-text-secondary); }
+.ov-detail .ov-attribution { padding: 0; margin-top: auto; }
+
+/* Atlas */
+.atlas-split { grid-template-columns: 1fr minmax(220px, 300px); }
+@container (max-width: 640px) {
+  .atlas-split { grid-template-columns: 1fr; grid-template-rows: 1fr minmax(140px, 35%); }
+}
+.atlas-map { position: relative; min-height: 0; min-width: 0; overflow: hidden; cursor: grab; touch-action: none; }
+.atlas-map:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.atlas-map svg { display: block; width: 100%; height: 100%; user-select: none; }
+.atlas-split .ov-side { overflow: auto; border-left: 1px solid var(--c-separator); background: var(--c-grouped-background); }
+.ov-map-sea { fill: color-mix(in srgb, var(--c-chart-1) 12%, var(--c-background)); }
+.ov-map-land { fill: color-mix(in srgb, var(--c-text) 3%, var(--c-sheet)); stroke: color-mix(in srgb, var(--c-text) 30%, transparent); stroke-width: 0.6; }
+.ov-map-coast { fill: none; stroke: color-mix(in srgb, var(--c-text) 30%, transparent); stroke-width: 0.6; }
+.ov-map-lake { fill: color-mix(in srgb, var(--c-chart-1) 20%, var(--c-background)); stroke: color-mix(in srgb, var(--c-chart-1) 45%, transparent); stroke-width: 0.5; }
+.ov-map-river { fill: none; stroke: color-mix(in srgb, var(--c-chart-1) 45%, transparent); stroke-width: 0.8; }
+.atlas-place { fill: color-mix(in srgb, var(--c-reference) 55%, transparent); stroke: var(--c-sheet); stroke-width: 0.5; vector-effect: non-scaling-stroke; cursor: pointer; }
+.atlas-place.hit { fill: var(--c-reference); stroke-width: 1.5; }
+.atlas-place.selected { fill: var(--c-accent); stroke: var(--c-text); stroke-width: 1.5; }
+.atlas-socinian { fill: var(--c-chart-4); stroke: var(--c-sheet); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+.atlas-socinian.selected { fill: var(--c-accent); stroke: var(--c-text); }
+.atlas-label {
+  fill: var(--c-text-secondary); font-family: var(--font-small); pointer-events: none;
+  paint-order: stroke; stroke: var(--c-sheet); stroke-width: 3px; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}
+.atlas-label.strong { fill: var(--c-text); font-weight: 600; }
+.atlas-label.socinian { fill: var(--c-text); font-style: italic; }
+.atlas-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: -1px; }
+.atlas-dot.bible { background: var(--c-reference); }
+.atlas-dot.socinian { background: var(--c-chart-4); border-radius: 2px; }
+
+/* Context rail section */
+.ov-rail-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12.5px; }
+.ov-rail-label { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 11.5px; min-width: 70px; }

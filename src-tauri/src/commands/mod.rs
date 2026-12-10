@@ -13,6 +13,7 @@ pub mod slides;
 pub mod today;
 pub mod wordstudy;
 pub mod lexica;
+pub mod openviews;
 pub mod pdf;
 pub mod context;
 pub mod modules;
@@ -114,6 +115,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         bible::get_strong,
         bible::get_src_words,
         lexica::open_lexica, lexica::open_lexicon_entry, lexica::open_lexica_search, lexica::open_data_licenses,
+        // Study views over the open data package (V040 features 7–10).
+        openviews::study_links, openviews::atlas_map, openviews::atlas_place, openviews::atlas_places_at,
+        openviews::harmony_sections, openviews::ot_quotes, openviews::nave_search, openviews::nave_topic, openviews::nave_topics_at,
         search::search_bible,
         search::search_strong,
         search::search_strong_entries,
