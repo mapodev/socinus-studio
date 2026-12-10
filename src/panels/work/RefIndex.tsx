@@ -6,6 +6,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { refLabel } from './refs';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
+import { errorText } from '../../app/userData';
 
 const BOOKS = 66;
 const OT_BOOKS = 39;
@@ -44,7 +45,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
     api
       .getWorkRefIndex(workId)
       .then(setEntries)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorText(e, t)));
   }, [workId]);
 
   const groups = useMemo(() => groupByBook(entries ?? []), [entries]);

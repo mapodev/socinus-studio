@@ -388,7 +388,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const [version, setVersion] = useState(defaultVersion);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const lang = uiLang === 'en' ? 'en' : 'de'; // de/en: the field is parsed back (`parseQuery`)
+  const lang = uiLang; // the field is parsed back (`parseQuery` reads the Polish forms too)
   const box = useRef<HTMLSpanElement>(null);
   const popId = useId();
 

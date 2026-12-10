@@ -7,6 +7,11 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { api, inTauri } from '../../ipc/api';
+import { translate } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { useUi } from '../../app/ui';
+import './texts';
 import {
   deckForStorage,
   newDeck,
@@ -80,6 +85,20 @@ export function shownSlides(s: Pick<SlidesState, 'mode' | 'deck' | 'liveSlides'>
   return s.mode === 'live' ? s.liveSlides : s.deck.slides;
 }
 
+/**
+ * A deck with unsaved changes that another deck replaces (New, Open, „Präsentation aus …“, a
+ * sermon's slides) is saved first, so no work is lost; the user sees where it went.
+ */
+function keepUnsaved(deck: Deck): void {
+  if (!inTauri() || deck.slides.length === 0) return;
+  const lang = useSettings.getState().uiLang;
+  const title = deck.title || translate(lang, 'slides.untitled');
+  api
+    .slidesSave(deck.id, deckForStorage({ ...deck, title, updatedAt: Date.now() }))
+    .then(() => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsaved', { title }) }))
+    .catch((e: unknown) => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsavedFailed', { title, error: String(e) }), error: true }));
+}
+
 export const useSlides = create<SlidesState>()(
   persist(
     (set, get) => ({
@@ -97,7 +116,11 @@ export const useSlides = create<SlidesState>()(
       closingUrl: '',
       handout: 0,
 
-      setDeck: (deck, dirty = false) => set({ deck, dirty, selected: 0, current: 0 }),
+      setDeck: (deck, dirty = false) => {
+        const before = get();
+        if (before.dirty && before.deck.id !== deck.id) keepUnsaved(before.deck);
+        set({ deck, dirty, selected: 0, current: 0 });
+      },
       setSlides: (slides, select) =>
         set((s) => ({
           deck: { ...s.deck, slides, updatedAt: Date.now() },

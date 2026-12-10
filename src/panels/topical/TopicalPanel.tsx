@@ -44,7 +44,7 @@ export function TopicalPanel(props: PanelProps) {
     const timer = setTimeout(() => {
       openViewsApi
         .naveSearch(query, 50)
-        .then((h) => live && setHits(h))
+        .then((h) => live && (setHits(h), setError(null)))
         .catch((e: unknown) => live && setError(errorText(e, t)));
     }, 150);
     return () => {
@@ -64,7 +64,7 @@ export function TopicalPanel(props: PanelProps) {
     let live = true;
     openViewsApi
       .naveTopicsAt(canon, canonTo)
-      .then((h) => live && setAtVerse(h))
+      .then((h) => live && (setAtVerse(h), setError(null)))
       .catch((e: unknown) => live && setError(errorText(e, t)));
     return () => {
       live = false;
@@ -89,7 +89,7 @@ export function TopicalPanel(props: PanelProps) {
     let live = true;
     openViewsApi
       .naveTopic(topicId, lang)
-      .then((x) => live && setTopic(x))
+      .then((x) => live && (setTopic(x), setError(null)))
       .catch((e: unknown) => live && setError(errorText(e, t)));
     return () => {
       live = false;

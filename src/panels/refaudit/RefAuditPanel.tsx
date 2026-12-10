@@ -31,6 +31,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './refaudit.css';
 import './texts';
+import { errorText } from '../../app/userData';
 
 const LANGS: { id: AuditLang; label: string }[] = [
   { id: 'auto', label: '' },
@@ -132,7 +133,7 @@ export function RefAuditPanel(props: PanelProps) {
         setFilter(firstFilter(r.counts));
       } catch (e) {
         setReport(null);
-        setError(String(e));
+        setError(errorText(e, t));
       } finally {
         setBusy(false);
       }
@@ -206,7 +207,7 @@ export function RefAuditPanel(props: PanelProps) {
       const saved = await auditApi.exportTo(source, options, ui, format);
       if (saved) setNote(t('refaudit.saved', { path: saved }));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e, t));
     }
   };
 

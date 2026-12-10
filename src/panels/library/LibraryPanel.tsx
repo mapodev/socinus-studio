@@ -14,6 +14,7 @@ import { WORK_LANGS } from './texts';
 import './library.css';
 import { MyBooks } from '../modules/MyContent';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
+import { errorText } from '../../app/userData';
 
 export interface CatalogFilter {
   query: string;
@@ -70,7 +71,7 @@ export function LibraryPanel(props: PanelProps) {
   }, [props.params.nav, props.params.lang, props.params.author]);
 
   useEffect(() => {
-    api.listWorks().then(setWorks).catch((e) => setError(String(e)));
+    api.listWorks().then(setWorks).catch((e) => setError(errorText(e, t)));
   }, []);
 
   const authors = useMemo(

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Presentation } from 'lucide-react';
-import { formatReference, type Lang } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import { translate, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { pointRect, useFloatingPosition } from '../../app/floating';
@@ -55,8 +55,9 @@ function extrasFor(ctx: PresentContext): ExtraEntry[] {
   });
 }
 
-function refLang(): Lang {
-  return useSettings.getState().uiLang === 'en' ? 'en' : 'de';
+function refLang(): DisplayLang {
+  const ui = useSettings.getState().uiLang;
+  return ui === 'en' || ui === 'pl' ? ui : 'de';
 }
 
 function ref(from: number, to: number): string {

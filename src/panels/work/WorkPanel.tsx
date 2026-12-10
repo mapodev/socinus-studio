@@ -114,7 +114,7 @@ export function WorkPanel(props: PanelProps) {
           setCurrent(sec.section.id);
           setSections([sec]);
         })
-        .catch((e) => gen === genRef.current && setError(String(e)))
+        .catch((e) => gen === genRef.current && setError(errorText(e, t)))
         .finally(() => {
           if (gen === genRef.current) loadingRef.current = false;
         });
@@ -147,7 +147,7 @@ export function WorkPanel(props: PanelProps) {
         setToc(tc);
         props.api.setTitle(tc.work.title);
       })
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };
@@ -185,7 +185,7 @@ export function WorkPanel(props: PanelProps) {
           if (mode === 'prepend') captureAnchor();
           setSections((list) => (mode === 'append' ? [...list, sec] : [sec, ...list]));
         })
-        .catch((e) => gen === genRef.current && setError(String(e)))
+        .catch((e) => gen === genRef.current && setError(errorText(e, t)))
         .finally(() => {
           if (gen === genRef.current) loadingRef.current = false;
         });

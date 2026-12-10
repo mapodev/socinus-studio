@@ -11,7 +11,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { useDialogFocus } from '../../app/focusTrap';
 import { Floating } from '../../app/floating';
-import { errorText } from '../../app/userData';
+import { errorText, useUserDataChanged } from '../../app/userData';
 import { BUILTIN_RANGES, builtinName, builtinSpans, parseRangeKey, parseRangeSpec, rangeKey, type Span } from './ranges';
 import './grammar/texts';
 
@@ -19,7 +19,10 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 let cache: SearchRange[] | null = null;
 
-/** Own ranges, shared by every open search tab; reloaded after each change. */
+/**
+ * Own ranges, shared by every open search tab; reloaded after each change, also after Undo/Redo,
+ * a restored backup or a sync (`user-data-changed` for `searches`).
+ */
 export function useSavedRanges(): [SearchRange[], () => void] {
   const [list, setList] = useState<SearchRange[]>(cache ?? []);
   const reload = useCallback(() => {
@@ -32,6 +35,7 @@ export function useSavedRanges(): [SearchRange[], () => void] {
       })
       .catch(() => undefined);
   }, []);
+  useUserDataChanged(['searches'], reload);
   useEffect(() => {
     const f = () => setList(cache ?? []);
     listeners.add(f);
@@ -139,6 +143,8 @@ function RangeManager({ anchor, saved, reload, onClose, onPick }: ManagerProps) 
       setError(t('range.empty'));
       return;
     }
+    // A part that was not understood would be dropped silently from the saved range.
+    if (parsed.unknown.length > 0) return;
     try {
       const input = { name: name.trim(), spec: spec.trim(), spans: parsed.spans };
       const r = editing != null ? await rangesApi.update(editing, input) : await rangesApi.create(input);
@@ -217,7 +223,7 @@ function RangeManager({ anchor, saved, reload, onClose, onPick }: ManagerProps) 
               {t('range.cancel')}
             </button>
           )}
-          <button type="submit" className="saved-btn primary" disabled={!name.trim() || !spec.trim() || parsed.spans.length === 0}>
+          <button type="submit" className="saved-btn primary" disabled={!name.trim() || !spec.trim() || parsed.spans.length === 0 || parsed.unknown.length > 0}>
             {t('range.save')}
           </button>
         </div>

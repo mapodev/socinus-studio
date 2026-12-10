@@ -22,6 +22,7 @@ import { dayNumber } from '../plans/plans';
 import { dossierById, dossierGroups } from '../slides/dossiers';
 import { ReadingView } from '../dossier/parts';
 import { buildQueue, GRADES, NEW_PER_SESSION, previewIntervals, review, splitCardId, type Direction, type Grade } from './sm2';
+import { confirmStep } from '../../app/confirm';
 
 type DirChoice = Direction | 'both';
 
@@ -70,7 +71,7 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
       .get(parts.dossierId, lang)
       .then((p) => {
         cache.current.set(key, p);
-        if (alive) setPage(p);
+        if (alive) (setPage(p), setError(null));
       })
       .catch((e: unknown) => alive && setError(errorText(e, t)));
     return () => {
@@ -84,7 +85,7 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
     const next = review(cards.get(id) ?? null, id, g, dayNumber(new Date()));
     dossierApi
       .drillSave(next)
-      .then(onSaved)
+      .then((card) => (setError(null), onSaved(card)))
       .catch((e: unknown) => setError(errorText(e, t)));
     setReviewed((n) => n + 1);
     // A forgotten card comes once more at the end of the round.
@@ -201,8 +202,8 @@ export function DrillPanel(props: PanelProps) {
   const learned = [...cards.values()].filter((c) => c.reps > 0 && ids.includes(splitCardId(c.cardId)?.dossierId ?? '')).length;
   const onlyTitle = only ? dossierById(only, lang)?.title : null;
 
-  const reset = () => {
-    if (!window.confirm(t('drill.reset.confirm'))) return;
+  const reset = async () => {
+    if (!(await confirmStep(t('drill.reset.confirm')))) return;
     void dossierApi.drillReset(only).then(reload);
   };
 

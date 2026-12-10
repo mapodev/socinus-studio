@@ -13,6 +13,7 @@ import { mcpSnippets, splitAfterSeparators, type SnippetId } from './mcpSnippets
 import './mcpSettings.css';
 import { useDialogFocus } from './focusTrap';
 import { recordMcp, RUST_SETTINGS_CHANGED } from './undo/handlers/settings';
+import { errorText } from './userData';
 
 addTexts({
   de: {
@@ -224,7 +225,7 @@ export function McpSettings() {
 
   useEffect(() => {
     if (!inTauri()) return;
-    const load = () => void mcpApi.status().then(setStatus).catch((e) => setError(String(e)));
+    const load = () => void mcpApi.status().then(setStatus).catch((e) => setError(errorText(e, t)));
     load();
     refreshLog();
     const id = window.setInterval(refreshLog, LOG_POLL_MS);
@@ -241,7 +242,7 @@ export function McpSettings() {
   const update = (enabled: boolean, userData: boolean) => {
     setError(null);
     if (status) recordMcp({ enabled: status.enabled, userData: status.userData }, { enabled, userData });
-    mcpApi.set(enabled, userData).then(setStatus).catch((e) => setError(String(e)));
+    mcpApi.set(enabled, userData).then(setStatus).catch((e) => setError(errorText(e, t)));
   };
   const install = () => {
     setError(null);
@@ -254,7 +255,7 @@ export function McpSettings() {
       })
       .catch((e) => {
         setConfirming(false);
-        setError(String(e));
+        setError(errorText(e, t));
       });
   };
 

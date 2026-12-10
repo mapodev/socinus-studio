@@ -437,7 +437,8 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const scopeName = () => {
     const r = parseRangeKey(range);
     const name = r?.kind === 'builtin' ? builtinName(BUILTIN_RANGES.find((b) => b.id === r.id)!, lang) : r?.kind === 'saved' ? savedRanges.find((s) => s.id === r.id)?.name : null;
-    return [t(`grammar.testament.${state.testament}`), state.testament === 'NT' ? basis.toUpperCase() : null, name, book ? bookList.find((b) => b.book === book)?.nameEn : null].filter(Boolean).join(' · ');
+    const picked = book ? bookList.find((b) => b.book === book) : undefined;
+    return [t(`grammar.testament.${state.testament}`), state.testament === 'NT' ? basis.toUpperCase() : null, name, picked ? bookLabel(picked) : null].filter(Boolean).join(' · ');
   };
 
   const doExport = async (kind: 'md' | 'pdf') => {

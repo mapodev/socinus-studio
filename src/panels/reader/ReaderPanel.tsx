@@ -223,10 +223,10 @@ export function ReaderPanel(props: PanelProps) {
   const parallelKey = parallelVersions.join(',');
 
   useEffect(() => {
-    api.listVersions().then(setVersions).catch((e) => setError(String(e)));
+    api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
   }, []);
   useEffect(() => {
-    api.listBooks(booksVersion).then(setBooks).catch((e) => setError(String(e)));
+    api.listBooks(booksVersion).then(setBooks).catch((e) => setError(errorText(e, t)));
   }, [booksVersion]);
 
   /** Book and chapter of the rows on screen (`data` / `columns`), set together with them. */
@@ -242,7 +242,7 @@ export function ReaderPanel(props: PanelProps) {
         setData(d);
         setError(null);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -352,7 +352,7 @@ export function ReaderPanel(props: PanelProps) {
     readerApi
       .interlinear(version, passage.book, passage.chapter, uiLang)
       .then((d) => live && setInterlinear(d))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -396,7 +396,7 @@ export function ReaderPanel(props: PanelProps) {
         setError(null);
         if (c.length > 0) markStartup('chapter-ready', true);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

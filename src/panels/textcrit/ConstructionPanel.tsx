@@ -110,7 +110,7 @@ export function ConstructionPanel(props: PanelProps) {
     textcritApi
       .constructionRun(presetId, basis, { broad }, book)
       .then((r) => live && setResult(r))
-      .catch((e) => live && setError(String(e)))
+      .catch((e) => live && setError(errorText(e, t)))
       .finally(() => live && setBusy(false));
     return () => {
       live = false;

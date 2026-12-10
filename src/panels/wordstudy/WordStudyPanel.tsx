@@ -34,6 +34,7 @@ import './texts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
+import { errorText } from '../../app/userData';
 
 /** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
 const FullLexica = lazy(() => import('./FullLexica'));
@@ -43,7 +44,13 @@ const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
 const DEFAULT_KWIC: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: 'KJV', pl: 'PLBG' };
 const VISIBLE_RENDERINGS = 8;
 
-function refLang(ui: UiLang): 'de' | 'en' {
+/** References in the interface language (Polish has its own book forms). */
+function refLang(ui: UiLang): UiLang {
+  return ui;
+}
+
+/** The works exist in German and English only. */
+function worksLang(ui: UiLang): 'de' | 'en' {
   return ui === 'en' ? 'en' : 'de';
 }
 
@@ -84,7 +91,7 @@ export function WordStudyPanel(props: PanelProps) {
     api
       .wordStudy(testament, strong)
       .then((s) => live && setStudy(s))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -423,7 +430,7 @@ function KwicSection(props: {
     if (!aligned) setKind(null);
   }, [aligned]);
   const lang = refLang(uiLang);
-  const sep = lang === 'de' ? ',' : ':';
+  const sep = lang === 'en' ? ':' : ',';
   const refLabel = useCallback(
     (row: KwicRow) => `${bookAbbr(fromCanonId(row.canonId).book, lang) ?? row.book} ${row.chapter}${sep}${row.verse}`,
     [lang, sep],
@@ -492,7 +499,7 @@ function KwicSection(props: {
 function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
-  const [lang, setLang] = useState<'de' | 'en'>(refLang(uiLang));
+  const [lang, setLang] = useState<'de' | 'en'>(worksLang(uiLang));
   const [res, setRes] = useState<WorksResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -501,7 +508,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
     api
       .wordWorks(testament, strong, lang)
       .then((r) => live && (setRes(r), setError(null)))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

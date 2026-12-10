@@ -141,3 +141,12 @@ describe('sermon outputs', () => {
     );
   });
 });
+
+describe('chips in Polish (QA 0.4.0 round 4)', () => {
+  it('reads Polish short forms', () => {
+    expect(parseChips('J 3,16; Rz 8,28', 'pl')).toEqual([
+      { canonFrom: 43003016, canonTo: 43003016 },
+      { canonFrom: 45008028, canonTo: 45008028 },
+    ]);
+  });
+});

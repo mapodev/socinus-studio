@@ -149,9 +149,9 @@ describe('Settings › Sync', () => {
       if (cmd === 'sync_status') return { ...LINKED, state: 'error', error: 'E_WRITE' };
       if (cmd === 'sync_devices') return [{ id: 'bbbbbbbbbbbbbbbb', name: 'iPhone', platform: 'ios', app: 'bible', appVersion: '1.1.0', lastSyncAt: 1, own: false, clockAhead: false }];
       if (cmd === 'sync_conflicts') return [{ entity: 'note', id: '3', title: 'Römer 8', createdAt: 1 }];
+      if (cmd === 'confirm_dialog') return true;
       throw 'sync.err.notLinked';
     });
-    window.confirm = () => true;
     render(<SyncSettings />);
     await act(async () => undefined);
     expect(screen.getByText(/could not be written/)).toBeTruthy();

@@ -104,15 +104,19 @@ export function NotesPanel(props: PanelProps) {
     else openDocument(id, kind);
   };
 
+  /** Enter and the blur that follows (also when the input goes away) both save: an edit is saved once. */
+  const savedEdit = useRef<typeof folderEdit>(null);
   const saveFolder = async () => {
-    if (!folderEdit) return;
+    if (!folderEdit || savedEdit.current === folderEdit) return;
     const name = folderEdit.name.trim();
     if (!name) return setFolderEdit(null);
+    savedEdit.current = folderEdit;
     try {
       const f = folderEdit.id == null ? await userApi.createFolder(name) : await userApi.renameFolder(folderEdit.id, name);
       setFolder(f.id);
       setFolderEdit(null);
     } catch (e) {
+      savedEdit.current = null;
       setError(errorText(e, t));
     }
   };

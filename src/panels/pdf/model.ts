@@ -2,7 +2,7 @@
  * Pure logic of the PDF panel: passage input, outline lines, Strong input and the request that
  * goes to Rust. No React, no IPC — tested in `model.test.ts`.
  */
-import { formatReference, parseReferences, type Lang } from '../../core/bibleref';
+import { formatReference, parsePolishReferences, parseReferences, type DisplayLang, type Lang, type Ref } from '../../core/bibleref';
 import type { PdfData, PdfOptions, PdfPassage, PdfTemplate, Testament } from '../../ipc/api';
 
 export const TEMPLATES: readonly PdfTemplate[] = ['studyFolder', 'comparison', 'interlinear', 'wordStudy', 'handout', 'sermon', 'readerEdition'];
@@ -40,15 +40,22 @@ function refLangs(uiLang: string): Lang[] {
 export function parsePassages(input: string, uiLang: string): ParsedPassage[] {
   const text = input.trim();
   if (!text) return [];
-  for (const lang of refLangs(uiLang)) {
-    const refs = parseReferences(text, { lang, minConfidence: 0.5 });
-    if (refs.length === 0) continue;
-    return refs.map((r) => {
+  const passages = (refs: Ref[], label: DisplayLang) =>
+    refs.map((r) => {
       const chapterOnly = r.verseFrom === undefined;
       const from = chapterOnly ? r.book * 1_000_000 + r.chapter * 1000 : r.canonFrom;
       const to = chapterOnly ? r.book * 1_000_000 + (r.chapterTo ?? r.chapter) * 1000 + 999 : Math.max(r.canonTo, r.canonFrom);
-      return { from, to, label: formatReference(r.canonFrom, r.canonTo, lang, 'short') };
+      return { from, to, label: formatReference(r.canonFrom, r.canonTo, label, 'short') };
     });
+  // Polish short forms („J 3,16“, „Rz 8“) are not in the German/English tables; the Polish
+  // interpreter knows those as well, but only takes the input as a whole.
+  if (uiLang === 'pl') {
+    const pl = parsePolishReferences(text);
+    if (pl.length > 0) return passages(pl, 'pl');
+  }
+  for (const lang of refLangs(uiLang)) {
+    const refs = parseReferences(text, { lang, minConfidence: 0.5 });
+    if (refs.length > 0) return passages(refs, uiLang === 'pl' ? 'pl' : lang);
   }
   return [];
 }

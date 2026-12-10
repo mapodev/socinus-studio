@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { FilePlus, FolderOpen, Play, Radio, Save, Trash2 } from 'lucide-react';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { api, inTauri, type DeckMeta } from '../../ipc/api';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -45,9 +46,12 @@ function useResolvedTexts(): void {
   }, [deck, pending]);
 }
 
-function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
+export function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
   const t = useT();
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
+  /** Deleting is final (no history): the first click arms the button, the second deletes. */
+  const [armed, setArmed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const setDeck = useSlides((s) => s.setDeck);
   const refresh = () => api.slidesList().then(setDecks, () => setDecks([]));
   useEffect(() => {
@@ -58,6 +62,7 @@ function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLD
   return (
     <Floating id={id} anchor={anchor} align="end" floatingRef={ref} className="slides-menu" role="menu">
       {decks?.length === 0 && <p className="slides-hint">{t('slides.noDecks')}</p>}
+      {failed && <p className="slides-hint error">{failed}</p>}
       {decks?.map((d) => (
         <div key={d.id} className="slides-menu-row">
           <button
@@ -75,18 +80,29 @@ function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLD
               {t('slides.slideCount', { n: d.slideCount })} · {new Date(d.updatedAt).toLocaleDateString()}
             </span>
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title={t('slides.delete')}
-            aria-label={t('slides.delete')}
-            onClick={async () => {
-              await api.slidesDelete(d.id);
-              void refresh();
-            }}
-          >
-            <Trash2 size={14} />
-          </button>
+          {armed === d.id ? (
+            <button
+              type="button"
+              className="slides-menu-confirm"
+              onBlur={() => setArmed(null)}
+              onClick={async () => {
+                setArmed(null);
+                setFailed(null);
+                try {
+                  await api.slidesDelete(d.id);
+                } catch (e) {
+                  setFailed(errorText(e, t));
+                }
+                void refresh();
+              }}
+            >
+              {t('slides.deleteConfirm')}
+            </button>
+          ) : (
+            <button type="button" className="icon-btn" title={t('slides.delete')} aria-label={t('slides.delete')} onClick={() => setArmed(d.id)}>
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
       ))}
     </Floating>

@@ -168,6 +168,8 @@
 .slides-menu > .slides-hint { padding: 10px; }
 .slides-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 6px; }
 .slides-menu-row:hover { background: var(--c-accent-surface); }
+.slides-menu-confirm { flex: none; border: none; border-radius: 6px; padding: 4px 8px; background: var(--c-danger); color: var(--c-on-accent); font: inherit; font-size: 12px; cursor: pointer; }
+.slides-hint.error { color: var(--c-danger); padding: 6px 10px 0; }
 .slides-menu-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 10px; border: none; background: transparent; cursor: pointer; text-align: left; }
 .slides-menu-title { font-weight: 600; }
 .slides-menu-meta { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }

@@ -323,10 +323,12 @@ fn mybible_commentary_lookup_for_verse_and_chapter() {
     c.execute("INSERT INTO commentaries VALUES (500, 3, 14, 3, 18, '2', 'Abschnitt über den Glauben')", []).unwrap();
     c.execute("INSERT INTO commentaries VALUES (500, 3, 0, 3, 0, NULL, 'Einleitung zu Kapitel 3')", []).unwrap();
     c.execute("INSERT INTO commentaries VALUES (500, 4, 1, 4, 1, NULL, 'Anderes Kapitel')", []).unwrap();
+    // Hoffnung für Alle writes single-verse notes without an end (chapter_number_to = 0).
+    c.execute("INSERT INTO commentaries VALUES (500, 3, 15, 0, 0, NULL, 'Andere Handschriften')", []).unwrap();
     drop(c);
     let m = env.one(&p);
     assert_eq!(m.kind, ModuleKind::Commentary);
-    assert_eq!(m.stats.entries, 4);
+    assert_eq!(m.stats.entries, 5);
     let groups = query::commentary_for_verse(&env.store, 43_003_016);
     assert_eq!(groups.len(), 1);
     let items = &groups[0].items;
@@ -335,8 +337,10 @@ fn mybible_commentary_lookup_for_verse_and_chapter() {
     assert!(items[0].body.contains("\"b\":true"));
     assert!(items[0].body.contains("45005008"), "Bible link resolved: {}", items[0].body);
     let ch = query::commentary_chapter(&env.store, m.id, 43, 3).unwrap();
-    assert_eq!(ch.items.len(), 3);
-    assert_eq!(query::commentary_marks(&env.store, 43, 3), vec![43_003_014, 43_003_016]);
+    assert_eq!(ch.items.len(), 4);
+    let single = ch.items.iter().find(|i| i.canon_from == 43_003_015).unwrap();
+    assert_eq!(single.canon_to, 43_003_015, "a note without an end covers its own verse only");
+    assert_eq!(query::commentary_marks(&env.store, 43, 3), vec![43_003_014, 43_003_015, 43_003_016]);
     let hits = query::search_entries(&env.store, "Liebe", None, &[], 10);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].canon_from, Some(43_003_016));

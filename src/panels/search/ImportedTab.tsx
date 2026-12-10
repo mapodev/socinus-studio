@@ -20,6 +20,7 @@ import { modIndexApi, type Concordance, type ImportedHits, type VerseHit } from 
 import { goToRange, goToStrong } from '../modules/RichText';
 import { usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
+import { errorText } from '../../app/userData';
 
 /**
  * One word (letters only; no operators, hyphens or apostrophes, which the index splits into
@@ -93,13 +94,13 @@ export function ImportedTab({ props }: { props: PanelProps }) {
       modIndexApi
         .concordance(picked.id, word, 200)
         .then((c) => live && setConc(c))
-        .catch((e) => live && setError(String(e)));
+        .catch((e) => live && setError(errorText(e, t)));
     } else {
       setConc(null);
       modIndexApi
         .searchAll(query, moduleId, 80)
         .then((h) => live && setHits(h))
-        .catch((e) => live && setError(String(e)));
+        .catch((e) => live && setError(errorText(e, t)));
     }
     return () => {
       live = false;

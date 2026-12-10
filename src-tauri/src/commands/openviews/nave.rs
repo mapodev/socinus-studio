@@ -115,13 +115,20 @@ pub fn topic_in(c: &Connection, id: i64, ui_lang: &str) -> Result<Option<Topic>>
         return Ok(None);
     };
     let mut groups: Vec<RefGroup> = Vec::new();
+    let mut read: i64 = 0;
     {
         let mut stmt = c.prepare_cached(&format!("SELECT subtopic, canon_from, canon_to FROM {SCHEMA}.nave_ref WHERE topic_id = ?1 ORDER BY ord LIMIT ?2"))?;
         let rows = stmt.query_map(params![id, MAX_REFS], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
         for row in rows {
             let (sub, from, to) = row?;
+            read += 1;
             match groups.last_mut() {
-                Some(g) if g.subtopic == sub => g.refs.push([from, to]),
+                // Nave repeats a few references under the same subtopic (Acts 3:23): shown once.
+                Some(g) if g.subtopic == sub => {
+                    if !g.refs.contains(&[from, to]) {
+                        g.refs.push([from, to]);
+                    }
+                }
                 _ => groups.push(RefGroup { subtopic: sub, refs: vec![[from, to]] }),
             }
         }
@@ -133,18 +140,18 @@ pub fn topic_in(c: &Connection, id: i64, ui_lang: &str) -> Result<Option<Topic>>
         let mut stmt = c.prepare_cached(&format!("SELECT id, topic, refs FROM {SCHEMA}.nave_topic WHERE topic = ?1 COLLATE NOCASE ORDER BY id LIMIT 1"))?;
         for n in names.iter().take(60) {
             match stmt.query_row([n.trim()], |r| Ok(TopicHit { id: r.get(0)?, topic: r.get(1)?, refs: r.get(2)? })).optional()? {
-                Some(h) if h.id != id => see_also.push(h),
+                // Nave spells some cross references twice ("FAITH", "Faith"): one chip per topic.
+                Some(h) if h.id != id && !see_also.iter().any(|s: &TopicHit| s.id == h.id) => see_also.push(h),
                 Some(_) => {}
                 None => see_also_missing.push(n.clone()),
             }
         }
     }
-    let shown: i64 = groups.iter().map(|g| g.refs.len() as i64).sum();
     let dossiers = all_dossiers(ui_lang)
         .into_iter()
         .filter(|d| groups.iter().flat_map(|g| g.refs.iter()).any(|[a, b]| *a <= d.canon_to && *b >= d.canon_from))
         .collect();
-    Ok(Some(Topic { id, doctrinal: is_doctrinal(&topic), topic, see_also, see_also_missing, groups, total, truncated: shown < total, dossiers }))
+    Ok(Some(Topic { id, doctrinal: is_doctrinal(&topic), topic, see_also, see_also_missing, groups, total, truncated: read < total, dossiers }))
 }
 
 /// Topics whose references overlap [from, to], the most specific (fewest references) first.

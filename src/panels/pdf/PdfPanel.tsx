@@ -82,7 +82,7 @@ export function PdfPanel(props: PanelProps) {
   const request = useRef(0);
 
   useEffect(() => {
-    api.listVersions().then(setVersions).catch((e) => setError(String(e)));
+    api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
   }, []);
 
   // Passages handed over by other panels (context menu "Print / PDF"): `passages`, `version`, `nav`.
@@ -117,7 +117,7 @@ export function PdfPanel(props: PanelProps) {
           setPreview(p);
           setError(null);
         })
-        .catch((e) => id === request.current && setError(String(e)))
+        .catch((e) => id === request.current && setError(errorText(e, t)))
         .finally(() => id === request.current && setBusy(false));
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
@@ -174,7 +174,7 @@ export function PdfPanel(props: PanelProps) {
       await api.pdfOpen(form.template, { ...data, title: data.title ?? fileName().replace(/\.pdf$/, '') }, options);
       setStatus(t('pdf.opened'));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e, t));
     } finally {
       setBusy(false);
     }

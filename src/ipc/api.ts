@@ -836,6 +836,8 @@ export const api = {
   pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, ticket: string) =>
     invoke<PdfSaved>('pdf_save', { template, data, options, ticket }),
   pdfOpen: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
+  /** Native confirmation (`commands/confirm.rs`); use `confirmStep` (`src/app/confirm.ts`). */
+  confirmDialog: (message: string, ok: string, cancel: string) => invoke<boolean>('confirm_dialog', { message, ok, cancel }),
   /**
    * The save dialog, shown by Rust: a one-time ticket for the chosen file (the writing commands take
    * only tickets, never paths) and the path for the status line; null when cancelled.

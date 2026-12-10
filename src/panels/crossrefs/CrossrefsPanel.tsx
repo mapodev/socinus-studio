@@ -16,6 +16,7 @@ import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
+import { errorText } from '../../app/userData';
 
 export function refLabel(from: number, to: number, lang: string): string {
   try {
@@ -53,7 +54,7 @@ export function CrossrefsPanel(props: PanelProps) {
         setRefs(r);
         setError(null);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

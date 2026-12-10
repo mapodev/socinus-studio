@@ -34,6 +34,15 @@ export function scopeRange(scope: Scope, p: Passage, custom: { canonFrom: number
   }
 }
 
+/**
+ * Range bounds for the label: a whole chapter (verse 1 … 999) as verse 0 … 999, which
+ * `formatReference` writes as "Joh 1" instead of "Joh 1,1-999".
+ */
+export function labelBounds(r: { canonFrom: number; canonTo: number }): [number, number] {
+  const wholeChapter = r.canonFrom % 1000 === 1 && r.canonTo % 1000 === 999;
+  return [wholeChapter ? r.canonFrom - 1 : r.canonFrom, r.canonTo];
+}
+
 export type SortKey = 'count' | 'total' | 'lemma' | 'first' | 'strong';
 export const SORT_KEYS: readonly SortKey[] = ['count', 'total', 'lemma', 'first', 'strong'];
 

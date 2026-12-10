@@ -563,7 +563,7 @@ export function ItemEditor({
 
   const addRef = (r: PrayerRef) => setRefs((rs) => (rs.some((x) => x.canonFrom === r.canonFrom && x.canonTo === r.canonTo) || rs.length >= 30 ? rs : [...rs, r]));
   const addTyped = () => {
-    const parsed = parseQuery(ref, uiLang === 'en' ? 'en' : 'de');
+    const parsed = parseQuery(ref, uiLang);
     if (!parsed) {
       setRefError(true);
       return;

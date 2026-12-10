@@ -23,7 +23,7 @@ import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { dayNumber } from '../plans/plans';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { csvTable, deckAnchors, deckVersion, markdownTable, SCOPES, scopeRange, sortEntries, SORT_KEYS, strongLabel, type Scope, type SortKey } from './model';
+import { csvTable, deckAnchors, labelBounds, deckVersion, markdownTable, SCOPES, scopeRange, sortEntries, SORT_KEYS, strongLabel, type Scope, type SortKey } from './model';
 
 /** Rows rendered at once (the list can hold thousands; the export takes all). */
 const SHOWN = 500;
@@ -90,7 +90,7 @@ export function WordListPanel(props: PanelProps) {
   const sorted = useMemo(() => (list ? sortEntries(list.entries, sort) : []), [list, sort]);
   const testament = sorted.length > 0 && sorted.filter((e) => e.testament === 'NT').length * 2 >= sorted.length ? 'NT' : 'OT';
   const bookTitle = bookName(passage.book, lang) ?? String(passage.book);
-  const rangeLabel = !range ? '' : scope === 'book' ? bookTitle : scope === 'chapter' ? `${bookTitle} ${passage.chapter}` : refLabel(range.canonFrom, range.canonTo, lang);
+  const rangeLabel = !range ? '' : scope === 'book' ? bookTitle : scope === 'chapter' ? `${bookTitle} ${passage.chapter}` : refLabel(...labelBounds(range), lang);
   const filterText = [max != null && t('wordlist.filter.maxText', { n: max, t: t(`wordlist.testament.${testament}`) }), min != null && t('wordlist.filter.minText', { n: min })].filter(Boolean).join(' · ');
   const ref = (id: number) => refLabel(id, id, lang);
 

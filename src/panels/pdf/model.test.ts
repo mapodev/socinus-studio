@@ -19,6 +19,12 @@ const form = (over: Partial<PdfForm>): PdfForm => ({
 
 describe('parsePassages', () => {
   it('reads several passages', () => {
+    const pl = parsePassages('J 3,16–21; Rz 8', 'pl');
+    expect(pl.map((x) => [x.from, x.to])).toEqual([
+      [43003016, 43003021],
+      [45008000, 45008999],
+    ]);
+    expect(pl[0]?.label).toMatch(/^J 3,16.21$/);
     const p = parsePassages('Joh 3,16–21; Röm 3,21–28', 'de');
     expect(p.map(({ from, to }) => [from, to])).toEqual([
       [43003016, 43003021],

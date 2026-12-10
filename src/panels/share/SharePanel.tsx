@@ -13,7 +13,7 @@ import { brandFor, CARD_STYLES, cardColors, FORMAT_SIZE, SHARE_FORMATS, type Car
 import { defaultImageTemplate, IMAGE_TEMPLATES, type ImageTemplateId, imageTemplate } from '../../share/imageTheme';
 import { CITE_STYLES, shareText, type CiteStyle } from '../../share/citeStyles';
 import { cardFits, imageFits } from '../../share/layout';
-import { loadShare, type LoadedShare, type ShareParams } from '../../share/load';
+import { loadShare, ShareMissingError, type LoadedShare, type ShareParams } from '../../share/load';
 import { cardTextOf, type ShareLang } from '../../share/quote';
 import { renderCard, type Rendered } from '../../share/renderCard';
 import { canNumber, citationText, renderVerseImage, segmentsText } from '../../share/renderImage';
@@ -65,7 +65,7 @@ export function SharePanel(props: PanelProps) {
         setLoaded(l);
         if ('denied' in l.image) setMode('card');
       })
-      .catch((e) => alive && setError(String(e instanceof Error ? e.message : e)));
+      .catch((e) => alive && setError(e instanceof ShareMissingError ? t(`share.missing.${e.missing}`) : errorText(e instanceof Error ? e.message : e, t)));
     return () => {
       alive = false;
     };
@@ -104,7 +104,7 @@ export function SharePanel(props: PanelProps) {
         setRendered(r);
         setPreviewUrl(urlRef.current);
       })
-      .catch((e) => alive && setError(String(e instanceof Error ? e.message : e)));
+      .catch((e) => alive && setError(errorText(e instanceof Error ? e.message : e, t)));
     return () => {
       alive = false;
     };

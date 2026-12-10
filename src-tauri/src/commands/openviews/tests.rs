@@ -126,14 +126,14 @@ fn fixture() -> PathBuf {
     write(
         &d,
         "nave/nave.jsonl",
-        "{\"topic\": \"TRINITY\", \"see_also\": [\"GOD\", \"NOWHERE\"], \"html\": \"x\"}\n\
+        "{\"topic\": \"TRINITY\", \"see_also\": [\"GOD\", \"God\", \"NOWHERE\"], \"html\": \"x\"}\n\
          {\"topic\": \"GOD\", \"see_also\": [], \"html\": \"x\"}\n\
          {\"topic\": \"SHEPHERD\", \"see_also\": [], \"html\": \"x\"}\n",
     );
     write(
         &d,
         "nave/nave-stellen.tsv",
-        "topic\tsubtopic\tosis\nTRINITY\t\tMatt.28.19\nTRINITY\tBaptism\tJohn.1.1\nGOD\tOne\tDeut.6.4\nSHEPHERD\t\tMic.5.2-Mic.5.4\nSHEPHERD\t\tJudg.5\n",
+        "topic\tsubtopic\tosis\nTRINITY\t\tMatt.28.19\nTRINITY\tBaptism\tJohn.1.1\nTRINITY\tBaptism\tJohn.1.1\nGOD\tOne\tDeut.6.4\nSHEPHERD\t\tMic.5.2-Mic.5.4\nSHEPHERD\t\tJudg.5\n",
     );
     let cite = |author: &str, year: i64| {
         format!(
@@ -219,6 +219,8 @@ fn nave_topic_groups_cross_topics_and_dossiers() {
     assert_eq!(t.topic, "TRINITY");
     assert!(t.doctrinal);
     assert_eq!(t.groups.len(), 2);
+    assert_eq!(t.groups[1].refs.len(), 1, "a reference listed twice under one subtopic shows once");
+    assert!(!t.truncated, "a repeated reference does not count as cut off");
     assert_eq!(t.see_also.iter().map(|h| h.topic.as_str()).collect::<Vec<_>>(), vec!["GOD"]);
     assert_eq!(t.see_also_missing, vec!["NOWHERE".to_string()]);
     let ids: Vec<&str> = t.dossiers.iter().map(|d| d.id.as_str()).collect();

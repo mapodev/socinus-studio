@@ -20,6 +20,7 @@ import type { PanelProps } from '../registry';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { buildTokens, diffTokens } from './rntDiff';
 import { diffAgainstBase, hebrewDisplay, isGreek, isHebrew, markedPieces } from '../../core/originalText';
+import { errorText } from '../../app/userData';
 
 /** The text differences report loads only when opened. */
 const DiffReport = lazy(() => import('./DiffReport'));
@@ -73,7 +74,7 @@ export function ComparePanel(props: PanelProps) {
         setColumns(orderColumns(c, lang));
         setError(null);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

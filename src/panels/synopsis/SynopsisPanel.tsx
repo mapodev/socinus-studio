@@ -6,7 +6,7 @@
  */
 import '../openviews/texts';
 import '../openviews/openviews.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Columns3 } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
 import { openViewsApi, type HarmonyId, type HarmonySection } from '../../ipc/openviews';
@@ -55,11 +55,16 @@ export function SynopsisPanel(props: PanelProps) {
 
   // The reader's verse selects its section (the other harmony when the book belongs there).
   const canon = linked?.verse ? linked.book * 1_000_000 + linked.chapter * 1000 + linked.verse : null;
+  // The harmony follows the verse only when the verse changes: a harmony the user picked stays
+  // (its sections loading must not switch back to the one of the linked verse).
+  const followed = useRef<number | null>(null);
   useEffect(() => {
     if (canon == null) return;
     const book = Math.floor(canon / 1_000_000);
     const want: HarmonyId | null = book >= 40 && book <= 43 ? 'robertson-harmony' : book >= 9 && book <= 14 ? 'crockett-harmony' : null;
-    if (want && want !== harmony) {
+    const moved = followed.current !== canon;
+    followed.current = canon;
+    if (moved && want && want !== harmony) {
       setParams({ harmony: want, section: null });
       return;
     }

@@ -22,6 +22,7 @@ import { BookStrip } from './BookStrip';
 import { parseEntity, type EntityRef } from './entityRef';
 import './texts';
 import './entity.css';
+import { errorText } from '../../app/userData';
 
 const HISTORY_MAX = 30;
 
@@ -77,6 +78,7 @@ export function EntityPanel(props: PanelProps) {
 // Shared pieces
 
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null } {
+  const t = useT();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -85,7 +87,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
     setError(null);
     load()
       .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };

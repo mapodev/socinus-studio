@@ -20,6 +20,7 @@ import { filterVerses, witnessClassName, type WitnessKind } from './model';
 import { KEY_PASSAGES, keyPassageFor, keyPassageStats, keyPassagesInChapter } from './keyPassages';
 import { KeyPassageCard } from './KeyPassageCard';
 import { Attribution, NT_BOOKS, WitnessLegend, ntBookName, openVerse } from './shared';
+import { errorText } from '../../app/userData';
 
 const KINDS: WitnessKind[] = ['all', 'tr', 'na', 'diff'];
 
@@ -82,7 +83,7 @@ export function WitnessPanel(props: PanelProps) {
     textcritApi
       .witnessBooks()
       .then(setBooks)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorText(e, t)));
   }, []);
   useEffect(() => {
     if (!inTauri()) return;
@@ -91,7 +92,7 @@ export function WitnessPanel(props: PanelProps) {
     textcritApi
       .witnessVerses(book)
       .then((v) => live && setVerses(v))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -107,7 +108,7 @@ export function WitnessPanel(props: PanelProps) {
     textcritApi
       .witnessChapter(book, chapterNo)
       .then((c) => live && setChapter(c))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

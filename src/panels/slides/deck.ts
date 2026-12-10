@@ -11,7 +11,7 @@
  * - a work quote: stored only as a reference (work, block, char range); its text is fetched by
  *   Rust through the export guard (`slides_quote`) and never saved.
  */
-import { canonId, formatReference, fromCanonId, parseQuery, parseReferences, type Lang } from '../../core/bibleref';
+import { canonId, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type Lang, type Ref } from '../../core/bibleref';
 import type { ExportGrant, ExportSource } from '../../ipc/api';
 import { isThemeId, type ThemeId } from './themes';
 
@@ -288,7 +288,7 @@ function rangeFromCanon(from: number, to: number): PassageRange {
 export function parsePassages(input: string, lang: Lang): PassageRange[] {
   const text = input.trim();
   if (!text) return [];
-  const refs = parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5);
+  const refs = withPolish(text, parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5));
   if (refs.length > 0) return refs.map((r) => rangeFromCanon(r.canonFrom, r.canonTo));
   const single = parseQuery(text, lang, { checkChapterCount: false });
   return single ? [rangeFromCanon(single.canonFrom, single.canonTo)] : [];
@@ -299,10 +299,19 @@ export function parseCanonRanges(input: string, lang: Lang): { from: number; to:
   const text = input.trim();
   if (!text) return [];
   const fix = (from: number, to: number) => ({ from, to: to % 1000 === 0 ? to + CHAPTER_END : to });
-  const refs = parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5);
+  const refs = withPolish(text, parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5));
   if (refs.length > 0) return refs.map((r) => fix(r.canonFrom, r.canonTo));
   const single = parseQuery(text, lang, { checkChapterCount: false });
   return single ? [fix(single.canonFrom, single.canonTo)] : [];
+}
+
+/**
+ * Polish short forms („J 3,16“, „Rz 8“) are not in the German/English tables: the Polish reading
+ * wins when it understands more of the input (it takes the input only as a whole).
+ */
+function withPolish(text: string, refs: Ref[]): Ref[] {
+  const pl = parsePolishReferences(text);
+  return pl.length > refs.length ? pl : refs;
 }
 
 /** Chapters a range needs to load (at most 30). */

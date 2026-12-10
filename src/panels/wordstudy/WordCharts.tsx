@@ -47,8 +47,9 @@ interface Selection {
   keys?: string[];
 }
 
-function refLang(ui: UiLang): 'de' | 'en' {
-  return ui === 'en' ? 'en' : 'de';
+/** Book names in the interface language (Polish has its own). */
+function refLang(ui: UiLang): UiLang {
+  return ui;
 }
 
 function parseStrong(text: string): { testament: Testament; number: number } | null {
@@ -153,7 +154,7 @@ export function WordCharts({
     api
       .wordChart(testament, strong, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null, with: extra })
       .then((c) => live && setChart(c))
-      .catch((e) => live && (setChart(null), setError(String(e))));
+      .catch((e) => live && (setChart(null), setError(errorText(e, t))));
     return () => {
       live = false;
     };
@@ -459,7 +460,7 @@ function CompareChart({ word, dim, edition, sub, onClose }: { word: { testament:
     api
       .wordChart(word.testament, word.number, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null })
       .then((c) => live && setChart(c))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     api
       .lexiconEntry(word.testament, word.number, uiLang)
       .then((e) => live && setLemma(e?.lemma ?? null))

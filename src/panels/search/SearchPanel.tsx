@@ -45,6 +45,8 @@ import { HitsInSelect, OpenInButton, ReferenceCard, useHitsTarget, useTypedRefer
 import { bookNameLabel } from '../reader/bookLabels';
 import { Floating } from '../../app/floating';
 import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from './saved/SavedSearches';
+import { errorText } from '../../app/userData';
+import { backendNote } from './backendNote';
 import { RangeSelect, spansOfKey, useSavedRanges } from './RangeSelect';
 
 const GrammarTab = lazy(() => import('./grammar/GrammarTab').then((m) => ({ default: m.GrammarTab })));
@@ -156,10 +158,6 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
   );
 }
 
-/** `[search:wildShort]` etc. of a wildcard error from the backend. */
-function wildKey(error: string): string | null {
-  return /\[search:(wild[A-Za-z]+)\]/.exec(error)?.[1] ?? null;
-}
 
 const EMPTY_PAGE: BibleSearchPage = { total: 0, byBook: [], hits: [], more: false, protected: false, ms: 0 };
 
@@ -251,7 +249,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         setPage(p);
         setError(null);
       })
-      .catch((e) => id === seq.current && setError(String(e)))
+      .catch((e) => id === seq.current && setError(errorText(e, t)))
       .finally(() => id === seq.current && setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchPage]);
@@ -281,7 +279,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         if (id !== seq.current) return;
         setPage((old) => ({ ...old, hits: [...old.hits, ...p.hits], more: p.more, ms: p.ms }));
       })
-      .catch((e) => id === seq.current && setError(String(e)))
+      .catch((e) => id === seq.current && setError(errorText(e, t)))
       .finally(() => {
         loadingMore.current = false;
       });
@@ -300,7 +298,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const notes = [
     ...(debounced.trim() && textMode && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
     ...(textMode ? parsed.warnings.map((w) => t(`search.warn.${w}`)) : []),
-    ...(error ? [wildKey(error) ? t(`search.wild.${wildKey(error)}`) : t('search.err.backend', { msg: error })] : []),
+    ...(error ? [backendNote(error, t)] : []),
   ];
 
   const nt = books.some((b) => b.testament === 'NT');
@@ -564,7 +562,7 @@ function WorksTab({ props }: { props: PanelProps }) {
         setMs(p.ms);
         setError(null);
       })
-      .catch((e) => id === seq.current && setError(String(e)))
+      .catch((e) => id === seq.current && setError(errorText(e, t)))
       .finally(() => id === seq.current && setLoading(false));
   }, [run, parsed.error]);
 
@@ -578,7 +576,7 @@ function WorksTab({ props }: { props: PanelProps }) {
         setHits((old) => [...old, ...p.hits]);
         setMore(p.more);
       })
-      .catch((e) => id === seq.current && setError(String(e)))
+      .catch((e) => id === seq.current && setError(errorText(e, t)))
       .finally(() => {
         loadingMore.current = false;
       });
@@ -603,7 +601,7 @@ function WorksTab({ props }: { props: PanelProps }) {
   const notes = [
     ...(debounced.trim() && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
     ...parsed.warnings.map((w) => t(`search.warn.${w}`)),
-    ...(error ? [t('search.err.backend', { msg: error })] : []),
+    ...(error ? [backendNote(error, t)] : []),
   ];
 
   return (

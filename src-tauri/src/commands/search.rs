@@ -279,6 +279,8 @@ fn literal_prefix(pattern: &str) -> &str {
 /// Replaces every wildcard word of the query by the index words it matches (`vocab` lists the
 /// words of the index matching a pattern, at most `WILD_MAX_TERMS + 1`). `None`: a required
 /// group can match nothing, so there are no hits.
+const WILD_SHORT: &str = "[search:wildShort] Ein Platzhalterwort braucht mindestens zwei Buchstaben.";
+
 pub fn expand_wild(q: &SearchQuery, fold: Fold, vocab: &mut dyn FnMut(&str) -> Result<Vec<String>>) -> Result<Option<SearchQuery>> {
     // The typed query is checked before any pattern is looked up in the index.
     check_size(q, MAX_TERMS)?;
@@ -287,7 +289,7 @@ pub fn expand_wild(q: &SearchQuery, fold: Fold, vocab: &mut dyn FnMut(&str) -> R
             return Ok(vec![a.clone()]);
         }
         let Some(c) = clean_wild(&a.text, fold) else {
-            return Err(err("[search:wildShort] Ein Platzhalterwort braucht mindestens zwei Buchstaben."));
+            return Err(err(WILD_SHORT));
         };
         if c.kind == AltKind::Term {
             return Ok(vec![Alt { kind: AltKind::Term, text: c.idx[0].clone() }]);
@@ -402,6 +404,12 @@ pub fn prepare_expanded(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
 }
 
 fn prepare_sized(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
+    // A wildcard word with too few letters is dropped by `clean_alt`; say why instead of
+    // reporting an empty query (Bible and RNT prepare before `expand_wild`).
+    let mut alts = q.all.iter().flatten().chain(q.not.iter()).chain(q.near.iter().flat_map(|n| [&n.a, &n.b]));
+    if alts.any(|a| a.kind == AltKind::Wild && clean_wild(&a.text, fold).is_none()) {
+        return Err(err(WILD_SHORT));
+    }
     let all: Vec<Vec<Clean>> = q
         .all
         .iter()
@@ -1365,6 +1373,9 @@ mod unit {
         assert_eq!((e.near[0].a.kind, e.near[0].a.text.as_str()), (AltKind::Prefix, "gla"));
         assert!(expand_wild(&SearchQuery { all: vec![vec![wild("xy*z")]], ..Default::default() }, Fold::Bible, &mut vocab).unwrap().is_none());
         assert!(expand_wild(&SearchQuery { all: vec![vec![wild("g*")]], ..Default::default() }, Fold::Bible, &mut vocab).is_err());
+        // The Bible search prepares before expanding: a too short wildcard says so, not "no search word".
+        let short = prepare(&SearchQuery { all: vec![vec![wild("*t")]], ..Default::default() }, Fold::Bible).err().unwrap();
+        assert!(short.to_string().contains("[search:wildShort]"), "{short}");
         let many = |_: &str| -> Result<Vec<String>> { Ok(vec!["a".to_string(); WILD_MAX_TERMS + 1]) };
         assert!(expand_wild(&SearchQuery { all: vec![vec![wild("ab*")]], ..Default::default() }, Fold::Bible, &mut { many }).is_err());
     }

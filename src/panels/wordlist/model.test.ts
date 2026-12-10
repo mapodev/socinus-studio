@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WordListEntry } from '../../ipc/wordlist';
-import { csvTable, DECK_MAX, deckAnchors, deckVersion, markdownTable, scopeRange, sortEntries, strongLabel, type ExportLabels } from './model';
+import { csvTable, DECK_MAX, deckAnchors, labelBounds, deckVersion, markdownTable, scopeRange, sortEntries, strongLabel, type ExportLabels } from './model';
 
 function entry(strong: number, count: number, total: number, first: number, lemma: string, testament: 'NT' | 'OT' = 'NT'): WordListEntry {
   return { testament, strong, lemma, translit: null, gloss: { text: `g${strong}`, lang: 'de', fallback: false }, count, total, first };
@@ -78,5 +78,13 @@ describe('memory deck', () => {
     expect(deckVersion([logos], ['LUT1912', 'SCR1894', 'WLC'], 'LUT1912')).toBe('SCR1894');
     expect(deckVersion([entry(430, 1, 2600, 1_001_001, 'אֱלֹהִים', 'OT')], ['LUT1912', 'WLC'], 'LUT1912')).toBe('WLC');
     expect(deckVersion([logos], ['LUT1912'], 'LUT1912')).toBe('LUT1912');
+  });
+});
+
+describe('range label', () => {
+  it('writes a whole chapter as the chapter, not as verse 1 to 999', async () => {
+    const { refLabel } = await import('../work/refs');
+    expect(refLabel(...labelBounds({ canonFrom: 43_001_001, canonTo: 43_001_999 }), 'de')).toBe('Joh 1');
+    expect(refLabel(...labelBounds({ canonFrom: 45_008_001, canonTo: 45_008_017 }), 'de')).toBe('Röm 8,1-17');
   });
 });

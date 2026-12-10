@@ -15,6 +15,15 @@ export type ShareParams =
   | { kind: 'work'; workId: number; blocks: { blockId: number; start?: number; end?: number }[] }
   | { kind: 'word'; testament: 'OT' | 'NT'; strong: number; srcWordId?: number; canonId?: number };
 
+/** What a share request points at that does not exist (any more): shown translated by the panel. */
+export type ShareMissing = 'version' | 'book' | 'work' | 'word';
+
+export class ShareMissingError extends Error {
+  constructor(readonly missing: ShareMissing) {
+    super(`share source missing: ${missing}`);
+  }
+}
+
 /** Why there is no verse image. */
 export type ImageDenial = 'notVerses' | 'protected' | 'empty' | 'tooManyVerses' | 'tooLong';
 
@@ -43,10 +52,10 @@ function namesOf(book: BookInfo): BookNames {
 async function loadBible(params: Extract<ShareParams, { kind: 'bible' }>): Promise<LoadedShare> {
   const versions: VersionInfo[] = await api.listVersions();
   const version = versions.find((v) => v.code === params.version);
-  if (version === undefined) throw new Error(`Ausgabe ${params.version} unbekannt`);
+  if (version === undefined) throw new ShareMissingError('version');
   const books = await api.listBooks(params.version);
   const book = books.find((b) => b.book === params.book);
-  if (book === undefined) throw new Error('Buch unbekannt');
+  if (book === undefined) throw new ShareMissingError('book');
   const lang = refLangOf(version.lang);
   const chapter = await api.getChapter(params.version, params.book, params.chapter);
   let verses: PassageVerse[];
@@ -73,7 +82,7 @@ async function loadBible(params: Extract<ShareParams, { kind: 'bible' }>): Promi
 
 async function loadWork(params: Extract<ShareParams, { kind: 'work' }>): Promise<LoadedShare> {
   const got = await api.shareProtected({ kind: 'work', workId: params.workId, blocks: params.blocks });
-  if (got.work === null) throw new Error('Werk unbekannt');
+  if (got.work === null) throw new ShareMissingError('work');
   const lang: ShareLang = workLanguage(got.work.lang);
   const quote = workQuote(
     { author: got.work.author, title: got.work.title, section: got.work.section, lang },
@@ -91,7 +100,7 @@ const TRANSLATED_DEF: Partial<Record<ShareLang, string[]>> = {
 
 async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: ShareLang): Promise<LoadedShare> {
   const entry = await api.getStrong(params.testament, params.strong, uiLang);
-  if (entry === null) throw new Error('Strong-Eintrag unbekannt');
+  if (entry === null) throw new ShareMissingError('word');
   const word = params.srcWordId === undefined ? undefined : (await api.getSrcWords([params.srcWordId], uiLang))[0];
   const reference = params.canonId === undefined ? null : formatReference(params.canonId, undefined, uiLang, 'long');
   const quote = wordQuote({

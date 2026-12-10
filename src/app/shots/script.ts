@@ -61,7 +61,13 @@ export type Step =
    * Snapshot of a window (`window` default `main`) into `<out>/<capture>`; `crop` = selector of the
    * element to cut out (main window only). Names starting with `_` are intermediates for `compose`.
    */
-  | { capture: string; window?: string; crop?: string };
+  | { capture: string; window?: string; crop?: string }
+  /** Logs the visible text of all elements matching `text`, each cut at `max` (audit aid). */
+  | { text: string; max?: number }
+  /** Dispatches a DOM event (`contextmenu`, `dblclick`, `mousedown`, `keydown` with `k` …) on an element (audit aid). */
+  | { fire: string; type: string; has?: string; nth?: number; k?: string; soft?: boolean }
+  /** Fails the shot unless an element matching `expect` (optionally containing `has`) appears. */
+  | { expect: string; has?: string; timeout?: number };
 
 export interface Shot {
   name: string;

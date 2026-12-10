@@ -29,6 +29,7 @@ pub mod quick;
 pub mod pack;
 pub mod cite;
 pub mod clipboard;
+pub mod confirm;
 pub mod perf;
 pub mod dossier;
 pub mod textcrit;
@@ -144,6 +145,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         approved::save_text_file,
         cite::errata_open_mail,
         clipboard::clipboard_write,
+        confirm::confirm_dialog,
         library::list_works,
         library::get_work_toc,
         library::get_work_section,

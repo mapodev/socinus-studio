@@ -21,6 +21,7 @@ import { useUserDataChanged } from '../userData';
 import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
 import './texts';
 import './sync.css';
+import { confirmStep } from '../confirm';
 
 type T = ReturnType<typeof useT>;
 
@@ -339,7 +340,9 @@ function Devices({ own }: { own: string }) {
                 className="set-button"
                 onClick={() => {
                   setError(null);
-                  if (window.confirm(t('sync.forgetConfirm', { name: d.name }))) void syncApi.forgetDevice(d.id).then(load).catch(fail);
+                  void confirmStep(t('sync.forgetConfirm', { name: d.name })).then((yes) => {
+                    if (yes) void syncApi.forgetDevice(d.id).then(load).catch(fail);
+                  });
                 }}
               >
                 {t('sync.forget')}
@@ -442,10 +445,14 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
         <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing'} onClick={() => run(syncApi.now())}>
           <RefreshCw size={14} aria-hidden /> {t('sync.now')}
         </button>
-        <button type="button" className="set-button" onClick={() => { if (window.confirm(t('sync.unlinkConfirm'))) run(syncApi.unlink()); }}>
+        <button type="button" className="set-button" onClick={() => void confirmStep(t('sync.unlinkConfirm')).then((yes) => {
+            if (yes) run(syncApi.unlink());
+          })}>
           {t('sync.unlink')}
         </button>
-        <button type="button" className="set-button" title={t('sync.startOverHint')} onClick={() => { if (window.confirm(t('sync.startOverConfirm'))) run(syncApi.startOver(null)); }}>
+        <button type="button" className="set-button" title={t('sync.startOverHint')} onClick={() => void confirmStep(t('sync.startOverConfirm')).then((yes) => {
+            if (yes) run(syncApi.startOver(null));
+          })}>
           {t('sync.startOver')}
         </button>
       </div>

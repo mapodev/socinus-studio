@@ -29,6 +29,14 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 /** IPC calls still running (the page has not settled while any is open). */
 let pending = 0;
+/** Names of the IPC calls still running (logged when a page does not settle). */
+const running = new Map<string, number>();
+const begin = (cmd: string) => running.set(cmd, (running.get(cmd) ?? 0) + 1);
+const end = (cmd: string) => {
+  const n = (running.get(cmd) ?? 1) - 1;
+  if (n > 0) running.set(cmd, n);
+  else running.delete(cmd);
+};
 
 /** Counts running IPC calls; false if the Tauri bridge cannot be wrapped (then DOM quiet only). */
 function trackInvokes(): boolean {
@@ -36,9 +44,12 @@ function trackInvokes(): boolean {
   if (!internals) return false;
   const original = internals.invoke.bind(internals);
   const wrapped = (...args: unknown[]) => {
+    const cmd = String(args[0]);
     pending += 1;
+    begin(cmd);
     return original(...args).finally(() => {
       pending -= 1;
+      end(cmd);
     });
   };
   try {
@@ -52,9 +63,12 @@ function trackInvokes(): boolean {
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!/^(ipc:|http:\/\/ipc\.localhost)/.test(url)) return fetchOriginal(input, init);
+    const cmd = url.replace(/^(ipc:\/\/localhost|http:\/\/ipc\.localhost)\//, '');
     pending += 1;
+    begin(cmd);
     return fetchOriginal(input, init).finally(() => {
       pending -= 1;
+      end(cmd);
     });
   };
   return false;
@@ -208,6 +222,17 @@ async function runStep(raw: Step, vars: Record<string, unknown>): Promise<void> 
   else if ('sleep' in step) await sleep(step.sleep);
   else if ('quick' in step) await shotsQuick(step.quick);
   else if ('capture' in step) await capture(step.capture, step.window ?? 'main', step.crop);
+  else if ('text' in step) {
+    const els = [...document.querySelectorAll<HTMLElement>(step.text)];
+    const text = els.map((el) => el.innerText.replace(/\n{2,}/g, '\n').slice(0, step.max ?? 1500)).join('\n---\n');
+    await shotsLog(`text ${step.text} (${els.length}): ${text}`);
+  } else if ('fire' in step) {
+    if (step.soft && !document.querySelector(step.fire)) return;
+    const el = find(step.fire, step.has, step.nth);
+    const r = el.getBoundingClientRect();
+    const init = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: step.type === 'contextmenu' ? 2 : 0 };
+    el.dispatchEvent(step.type.startsWith('key') ? new KeyboardEvent(step.type, { bubbles: true, cancelable: true, key: step.k ?? '' }) : new MouseEvent(step.type, init));
+  } else if ('expect' in step) await waitFor(step.expect, step.has, step.timeout ?? 4000);
   else throw new Error(`unknown step ${stepKind(step)}`);
   // Settle after every state change (captures settle before they snap).
   if (!('capture' in step) && !('sleep' in step) && !('wait' in step)) await settle();
@@ -217,7 +242,11 @@ async function runStep(raw: Step, vars: Record<string, unknown>): Promise<void> 
 const MIN_SPREAD = 4;
 
 async function capture(name: string, label: string, crop?: string): Promise<void> {
-  if (label === 'main' && !(await settle())) void shotsLog(`${name}: page did not settle, capturing anyway`);
+  if (label === 'main' && !(await settle())) {
+    const busy = document.querySelector('[aria-busy="true"], .panel-loading');
+    const why = [running.size ? `IPC ${[...running.keys()].join(', ')}` : '', busy ? `busy ${busy.className}` : ''].filter(Boolean).join('; ') || 'DOM kept changing';
+    void shotsLog(`${name}: page did not settle (${why}), capturing anyway`);
+  }
   let rect: [number, number, number, number] | null = null;
   if (crop) {
     const r = find(crop).getBoundingClientRect();
@@ -239,7 +268,28 @@ async function capture(name: string, label: string, crop?: string): Promise<void
 }
 
 async function runShot(shot: Shot, vars: Record<string, unknown>): Promise<void> {
-  for (const step of shot.steps) await runStep(step, vars);
+  for (const step of shot.steps) {
+    const t0 = performance.now();
+    await runStep(step, vars);
+    // Audit aid: a step that kept the page busy noticeably longer than the settle quiet time.
+    const ms = performance.now() - t0 - 700;
+    if (ms > 1000 && !('sleep' in step) && !('capture' in step)) await shotsLog(`slow ${Math.round(ms)} ms: ${JSON.stringify(step).slice(0, 120)}`);
+  }
+}
+
+/** Audit aid: page errors and console errors/warnings go to the shots log. */
+function trackErrors(): void {
+  const log = (kind: string, args: unknown[]) =>
+    void shotsLog(`! ${kind}: ${args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ').slice(0, 600)}`).catch(() => {});
+  for (const level of ['error', 'warn'] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      original(...args);
+      log(`console.${level}`, args);
+    };
+  }
+  window.addEventListener('error', (e) => log('error', [e.error ?? e.message]));
+  window.addEventListener('unhandledrejection', (e) => log('unhandledrejection', [e.reason]));
 }
 
 /** Starts the mode if Rust handed over a script; otherwise does nothing. */
@@ -254,6 +304,7 @@ export async function startShots(): Promise<void> {
   // Other workspace windows only get the window buttons; the main window runs the script.
   if (currentLabel() !== 'main') return;
   const failures: string[] = [];
+  trackErrors();
   try {
     const tracked = trackInvokes();
     await shotsLog(tracked ? 'IPC calls tracked' : 'IPC calls tracked through fetch');

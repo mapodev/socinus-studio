@@ -9,6 +9,7 @@ import { useSettings } from '../../app/store';
 import { parseMorph } from '../lexicon/morph';
 import { describeMorph } from '../lexicon/morphLabels';
 import { kwicParts } from './kwic';
+import { errorText } from '../../app/userData';
 
 const ROW_H = 30;
 const PAGE = 100;
@@ -69,7 +70,7 @@ export function Concordance({
           setPages((prev) => new Map(prev).set(page, res.rows));
           setError(null);
         })
-        .catch((e) => gen === generation.current && setError(String(e)))
+        .catch((e) => gen === generation.current && setError(errorText(e, t)))
         .finally(() => gen === generation.current && loading.current.delete(page));
     },
     [query.testament, query.strong, query.version, query.book, query.kind, filterKey],

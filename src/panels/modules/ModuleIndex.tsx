@@ -3,6 +3,7 @@
  * index (progress, stop, rebuild all) and the outline tree of a module (book TOC or Bible books →
  * chapters) that opens the book panel or the reader.
  */
+import { confirmStep } from '../../app/confirm';
 import './indexTexts';
 import './moduleIndex.css';
 import { useEffect, useState } from 'react';
@@ -113,7 +114,9 @@ export function IndexStatus({ onDone }: { onDone: () => void }) {
             className="mm-btn"
             disabled={!inTauri()}
             onClick={() => {
-              if (window.confirm(t('modules.index.allConfirm'))) modIndexApi.start(true).catch(() => undefined);
+              void confirmStep(t('modules.index.allConfirm')).then((yes) => {
+                if (yes) modIndexApi.start(true).catch(() => undefined);
+              });
             }}
           >
             <RefreshCw size={14} /> {t('modules.index.all')}
