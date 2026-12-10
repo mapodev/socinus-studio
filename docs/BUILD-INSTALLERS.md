@@ -7,7 +7,8 @@ stay there and in `scripts/release.mjs`.
 
 | Script | Result |
 |---|---|
-| `build-macos.sh` | `.app` + `.dmg` for the host architecture (aarch64 on Apple silicon), ad-hoc signed unless `APPLE_SIGNING_IDENTITY` is set |
+| `build-macos.sh [aarch64\|x86_64]` | `.app` + `.dmg` for one architecture (default: the host's), ad-hoc signed, or Developer ID signed and notarised with the Apple variables below |
+| `notarize-macos.sh` | sourced by `build-macos.sh`: decides ad-hoc vs. notarised from the environment (`apple_signing_mode`) and notarises + staples the `.dmg` (`notarize_and_staple`); tested by `notarize-macos.test.mjs` |
 | `build-linux.sh [arm64\|amd64]` | `.AppImage` + `.deb`, built in Docker (`linux.Dockerfile`, official `rust:1-bookworm` image) |
 | `build-windows.sh [gnu\|msvc]` | NSIS setup `.exe` for x64, cross-built in Docker (`windows.Dockerfile`) |
 | `check-bundle.sh <file>` | unpacks a `.app`/`.dmg`/`.deb`/`.AppImage`/`.exe` and runs `scripts/check-package.mjs` on the tree |
@@ -75,7 +76,8 @@ Homebrew rustc> --target x86_64-apple-darwin` and `rustup default <version>`). T
 the Intel build under Rosetta. A separate file instead of a universal app keeps each download
 ~950 MB (the content package dominates; the binary is small).
 
-Not built: macOS universal, Windows ARM64, notarised/Authenticode-signed builds (no certificates).
+Not built: macOS universal, Windows ARM64, Authenticode-signed builds (no certificate). Notarised
+macOS builds: see "macOS: signing, notarisation, Gatekeeper" below.
 
 ## Windows cross-build: what works and what does not
 
@@ -145,7 +147,46 @@ prints the content keys. Both tools therefore need the Cargo feature `tools`
 the `.dmg` is mounted read-only, the `.deb` is unpacked with `ar` + `tar`. Symlinks are not
 followed (the `.dmg` links to `/Applications`).
 
-## macOS: signing, Gatekeeper, icon
+## macOS: signing, notarisation, Gatekeeper, icon
+
+Release builds are Developer ID signed and notarised when these variables are set (the names Tauri's
+bundler reads itself; nothing of them is stored in the repo):
+
+| Variable | Value |
+|---|---|
+| `APPLE_SIGNING_IDENTITY` | `Developer ID Application: <name> (<team id>)`, in the login keychain (`security find-identity -v -p codesigning`) |
+| `APPLE_API_KEY` | key id of the App Store Connect API key (Users and Access › Integrations › Team Keys) |
+| `APPLE_API_ISSUER` | issuer id shown above that key list |
+| `APPLE_API_KEY_PATH` | path of the downloaded `AuthKey_<key id>.p8` (keep it outside the repo, mode `600`) |
+
+```sh
+export APPLE_SIGNING_IDENTITY="Developer ID Application: <name> (<team id>)" \
+  APPLE_API_KEY=<key id> APPLE_API_ISSUER=<issuer id> APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_<key id>.p8
+sh scripts/release/build-macos.sh aarch64
+PATH=/opt/homebrew/opt/rustup/bin:$PATH sh scripts/release/build-macos.sh x86_64
+```
+
+Per architecture `build-macos.sh` then does, and stops on the first failure:
+
+1. Tauri signs the binary and the `.app` with the hardened runtime (`bundle.macOS.hardenedRuntime`,
+   default `true`; no entitlements file: WKWebView needs none, and the `--pdf-text` reader is the
+   same binary), submits the `.app` to Apple's notary service, waits and staples the ticket
+   (tauri-bundler `macos/app.rs`, before the `.dmg` is made). The `.dmg` is signed with the same
+   identity.
+2. The script checks the `runtime` flag (`codesign -dv`), `xcrun stapler validate` and
+   `spctl -a -vv` (`source=Notarized Developer ID`) on the `.app`.
+3. It notarises the `.dmg` (`xcrun notarytool submit … --wait`; anything but `Accepted` prints the
+   notary log and stops), staples it, and checks `xcrun stapler validate` and
+   `spctl -a -t open --context context:primary-signature -vv`.
+4. Only then are the `.dmg` and the updater tarball published; the tarball packs the stapled `.app`.
+
+`APPLE_SIGNING_IDENTITY` without all three `APPLE_API_*` variables (or with an unreadable key file)
+stops the build, so a release can never be signed but not notarised. Without
+`APPLE_SIGNING_IDENTITY` (or with `-`) the build is ad-hoc signed as before; the script then removes
+the `APPLE_API_*` variables from Tauri's environment, because Tauri would otherwise try to notarise
+the ad-hoc bundle. `APPLE_ID`/`APPLE_PASSWORD`/`APPLE_TEAM_ID` are always removed (API key only).
+`node scripts/release.mjs mac` requires all four variables and runs `build-macos.sh` for both
+architectures into `dist-release/`. Each notarisation takes a few minutes (~1 GB upload per file).
 
 - Without a "Developer ID Application" certificate the app is **ad-hoc signed**
   (`signingIdentity: "-"`) and not notarised. `codesign --verify --deep --strict` passes, the app
@@ -153,7 +194,6 @@ followed (the `.dmg` links to `/Applications`).
   Gatekeeper refuses it ("cannot be opened because the developer cannot be verified" / "damaged").
   Testers open it once with right-click › Open, or System Settings › Privacy & Security › "Open
   Anyway", or remove the flag: `xattr -dr com.apple.quarantine "/Applications/Socinus Studio.app"`.
-- Notarised builds: `APPLE_SIGNING_IDENTITY="Developer ID Application: …" node scripts/release.mjs mac`.
 - macOS 26 icon: `src-tauri/icons/Assets.car` (from `scripts/build-macos-icon.sh`) is copied to
   `Contents/Resources/Assets.car` and `CFBundleIconName = AppIcon` is merged from
   `src-tauri/Info.plist`; `build-macos.sh` checks both.

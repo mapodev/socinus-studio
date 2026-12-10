@@ -18,7 +18,7 @@ These are open for v0.2.0 and block the steps named in brackets.
 
 - [ ] **Repository visibility** [§7]: `mapodev/socinus-studio` is private. Release assets of a private repository cannot be downloaded by the public. Either make the repository public with this release (the "Go" of PLAN §8: then switch `LICENSING.md` from "draft" to final and set `license = "AGPL-3.0-or-later"` in `src-tauri/Cargo.toml`), or publish the installers somewhere else.
 - [ ] **Key material** [§2]: `--reuse` keeps the current key material; `scripts/release.mjs` refuses reused material, and PLAN §4.2 asks for fresh material per release. Decide: fresh material (drop `--reuse`, ~same command) or reuse for this preview.
-- [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs the Apple credentials) and an Authenticode certificate.
+- [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs `APPLE_SIGNING_IDENTITY` and the App Store Connect API key in `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`, see `docs/BUILD-INSTALLERS.md`) and an Authenticode certificate.
 - [ ] **Platforms** [§3]: proposal for 0.2.0: macOS universal, Windows x64, Linux x64 (AppImage + deb). ARM64 for Windows and Linux later.
 - [ ] **`main` branch** [§6]: `origin` has no `main` yet (checked 2026-12-07; the default branch is `develop`). Proposal: create it once at the root commit so that the release PR shows all of 0.2.0: `git push origin f18a081:refs/heads/main`.
 
@@ -94,7 +94,7 @@ codesign --verify --deep --strict "$B/macos/Socinus Studio.app" && codesign -dv 
 cp "$B"/dmg/*.dmg dist-release/Socinus-Studio-$VERSION-macOS.dmg
 ```
 
-`Signature=adhoc` is expected. With Developer ID and notarisation instead: `APPLE_SIGNING_IDENTITY=… node scripts/release.mjs mac` (it also staples and runs `spctl`; `--allow-reused-material` lets it accept a package packed with `--reuse`).
+`Signature=adhoc` is expected. With Developer ID and notarisation instead: set `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH` and run `node scripts/release.mjs mac`, or `sh scripts/release/build-macos.sh <arch>` per architecture: separate aarch64 and x86_64 `.dmg`s, each `.app` and `.dmg` notarised, stapled and checked with `spctl` (`docs/BUILD-INSTALLERS.md`, "macOS: signing, notarisation"); `--allow-reused-material` lets `release.mjs` accept a package packed with `--reuse`.
 
 Host architecture only (no `rustup`, e.g. Homebrew Rust): `sh scripts/release/build-macos.sh` builds, verifies and checks the `.app`/`.dmg`; `sh scripts/release/smoke-macos.sh <dmg>` launches it headless-safe (`docs/BUILD-INSTALLERS.md`).
 

@@ -7,15 +7,18 @@
 # which Homebrew's Rust lacks: `brew install rustup`, put /opt/homebrew/opt/rustup/bin first in
 # PATH, `rustup target add x86_64-apple-darwin`. Rosetta runs the result for the smoke test.
 #
-# Signing: with APPLE_SIGNING_IDENTITY set (a "Developer ID Application" certificate) Tauri signs
-# with it; otherwise the bundle is ad-hoc signed ("-") and NOT notarised – Gatekeeper then blocks a
-# downloaded copy until the user allows it (docs/BUILD-INSTALLERS.md). Notarisation stays in
-# scripts/release.mjs mac.
+# Signing (notarize-macos.sh): with APPLE_SIGNING_IDENTITY ("Developer ID Application: …") and the
+# App Store Connect API key in APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH, Tauri signs with
+# the hardened runtime, notarises and staples the .app; this script then notarises and staples the
+# .dmg and checks both with stapler and spctl. Any failure stops the build. Without
+# APPLE_SIGNING_IDENTITY the bundle is ad-hoc signed ("-") and NOT notarised – Gatekeeper then blocks
+# a downloaded copy until the user allows it (docs/BUILD-INSTALLERS.md).
 # Updater: with the updater key (common.sh `updater_signing`) the checked .app is packed into
 # `Socinus Studio.app.tar.gz` and signed after the build (the build itself never sees the key),
 # published as Socinus-Studio-<version>-macOS-<arch>.app.tar.gz + .sig.
 # Env: CARGO_TARGET_DIR (default src-tauri/target), SOZZINI_RELEASE_DIR, SOZZINI_LIBRARY_DB.
 . "$(dirname "$0")/common.sh"
+. "$(dirname "$0")/notarize-macos.sh"
 preflight
 updater_signing
 
@@ -26,7 +29,16 @@ case "$arch" in
   aarch64|x86_64) ;;
   *) die "arch must be aarch64 or x86_64" ;;
 esac
-identity=${APPLE_SIGNING_IDENTITY:--}
+mode=$(apple_signing_mode)
+# Only the API key route: Tauri would prefer an Apple ID login if one were in the environment.
+unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+if [ "$mode" = notarize ]; then
+  identity=$APPLE_SIGNING_IDENTITY
+else
+  identity=-
+  # Tauri notarises whenever API credentials are present, even for an ad-hoc signature.
+  unset APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
+fi
 target_dir=${CARGO_TARGET_DIR:-"$ROOT/src-tauri/target"}
 if [ "$arch" = "$host" ]; then
   target_args=""
@@ -39,7 +51,7 @@ else
   bundle="$target_dir/$arch-apple-darwin/release/bundle"
 fi
 
-log "tauri build (app, dmg) – macOS $arch, signing identity '$identity'"
+log "tauri build (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
 rm -rf "$bundle/macos" "$bundle/dmg"
 # Stale tool binaries from `--features tools` runs must not be picked up by the bundler.
 rm -f "$target_dir/release/key-probe" "$target_dir/release/studio-pack" \
@@ -65,6 +77,21 @@ exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS/" | head -1)"
 lipo_arch=$arch
 [ "$arch" = aarch64 ] && lipo_arch=arm64   # lipo names Apple silicon "arm64"
 lipo -archs "$exe" | grep -qw "$lipo_arch" || die "binary is $(lipo -archs "$exe"), expected $lipo_arch"
+
+if [ "$mode" = notarize ]; then
+  # Tauri signed the .app with the hardened runtime, notarised and stapled it before it built the
+  # .dmg; check that, so the updater tarball below carries the ticket too.
+  log "notarisation (.app by Tauri, .dmg here)"
+  codesign -dv --verbose=2 "$app" 2>&1 | grep -q '^CodeDirectory .*flags=.*runtime' \
+    || die "the .app is not signed with the hardened runtime"
+  xcrun stapler validate "$app" || die "no stapled notarisation ticket on the .app"
+  spctl -a -vv "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID' \
+    || die "Gatekeeper does not accept the .app as notarised"
+  notarize_and_staple "$dmg"
+  xcrun stapler validate "$dmg" || die "no stapled notarisation ticket on the .dmg"
+  spctl -a -t open --context context:primary-signature -vv "$dmg" 2>&1 | tee /dev/stderr \
+    | grep -q 'source=Notarized Developer ID' || die "Gatekeeper does not accept the .dmg as notarised"
+fi
 
 log "package check (.app and .dmg)"
 sh "$ROOT/scripts/release/check-bundle.sh" "$app"
