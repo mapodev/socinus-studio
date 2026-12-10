@@ -606,8 +606,33 @@ fn build_dossiers(checkout: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
     Ok(())
 }
 
+/// `studio-pack catalog-snapshot <mods.d.tar.gz> <translations.csv> <fetched-ms> <out.json>`: the
+/// bundled module catalogue (ADR 0007) from upstream index files that `scripts/catalog/snapshot.mjs`
+/// downloaded and checked against its pinned SHA-256. Same parser as the app's refresh.
+fn catalog_snapshot(args: &[String]) {
+    use studio_lib::modules::catalog::{self, Catalog, SourceId, FORMAT};
+    let [crosswire, ebible, fetched, out] = args else {
+        eprintln!("usage: studio-pack catalog-snapshot <mods.d.tar.gz> <translations.csv> <fetched-ms> <out.json>");
+        std::process::exit(2);
+    };
+    let fetched: i64 = fetched.parse().expect("fetched-ms");
+    let mut c = Catalog { format: FORMAT, sources: vec![], entries: vec![] };
+    for (source, path) in [(SourceId::CrossWire, crosswire), (SourceId::EBible, ebible)] {
+        let bytes = fs::read(path).expect("index file");
+        let (state, entries) = catalog::from_index(source, &bytes, fetched).expect("index parses");
+        println!("{}: {} modules (sha256 {})", source.as_str(), state.count, state.sha256);
+        catalog::merge(&mut c, state, entries);
+    }
+    let mut json = serde_json::to_string_pretty(&c).expect("json");
+    json.push('\n');
+    fs::write(out, json).expect("write snapshot");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "catalog-snapshot") {
+        return catalog_snapshot(&args[2..]);
+    }
     let mut from: Option<PathBuf> = None;
     let mut overlay: Option<PathBuf> = None;
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");

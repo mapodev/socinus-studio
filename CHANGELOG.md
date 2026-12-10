@@ -19,6 +19,8 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 - **OT quotations in the NT** (Study › OT Quotations in the NT): the 321 quotations of Swete's table (1900, with Toy 1884) in three columns — Hebrew (WLC), Septuagint, Greek NT (edition to choose) — or, with one switch, in your Bible and Brenton's LXX. Words the LXX and the NT do not share are marked, and a short line estimates whether the NT wording follows the Septuagint (shared word stems; an estimate, not a text-critical finding).
 - The panel beside the reader and the verse context menu show what the four views have on a verse ("Atlas, synopsis, topics"). All four datasets are in the open data package with their licences; each view names its source.
 - **Content licence:** it explicitly excepts the open data package; your own German and Polish lexicon work, alignments and indices stay in the encrypted packages. Reading, word study and cross references show exactly the same results as before.
+- **Module catalogue** (Module Manager › Catalogue): free Bibles and commentaries from CrossWire and eBible.org — 230 in the list shipped with the app — searchable and filterable by language, type and licence, each with its licence and copyright notes. One click downloads a module and adds it through the normal import (indexed, undoable, marked "From the catalogue" with its source and licence). Only public-domain and freely licensed modules are offered. The list works offline; the app connects to crosswire.org or ebible.org only when you click "Update list" or "Download", never by itself (ADR 0007).
+- A zipped USFM Bible added by hand now gets the archive's name and is recognised when it is already installed.
 
 ## [0.3.1] – 2026-12-09
 

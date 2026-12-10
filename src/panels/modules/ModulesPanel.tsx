@@ -2,10 +2,11 @@
  * Module manager: add modules (file/folder dialog or drag-and-drop anywhere on the window), see a
  * preview with real counts before installing, then enable/disable, rename, re-index or delete.
  * Errors are explained in plain language (DE/EN/PL) by their `[module:<code>]` code.
+ * The "Catalogue" tab (lazy, `CatalogTab`) downloads free modules on click (ADR 0007).
  */
 import './modules.css';
 import './texts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, FolderOpen, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -18,6 +19,9 @@ import { useModuleImport } from './importStore';
 import { formatSize } from './rich';
 import { BatchResults, IndexStatus, ModuleExtras } from './ModuleIndex';
 import { modIndexApi } from '../../ipc/modindex';
+import { catalogOrigin, SOURCE_NAMES } from './catalog';
+
+const CatalogTab = lazy(() => import('./CatalogTab'));
 
 /** Plain-language text of a module error (falls back to the raw message). */
 export function useModuleError(): (e: unknown) => string {
@@ -223,6 +227,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
       .catch((e) => setError(explain(e)))
       .finally(() => setBusy(false));
   };
+  const origin = catalogOrigin(m.sourceName);
   const date = new Date(m.importedAt).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'pl' ? 'pl-PL' : 'de-DE');
   return (
     <div className={`mm-card${m.enabled ? '' : ' off'}`}>
@@ -273,6 +278,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
       {m.author && <div className="mm-author">{m.author}</div>}
       <StatsLine kind={m.kind} stats={m.stats} />
       <div className="mm-meta">
+        {origin && <span className="mm-badge mc-origin">{t('catalog.fromCatalogue', { source: SOURCE_NAMES[origin.source] })}</span>}
         <span>{t('modules.imported', { date })}</span>
         <span>{formatSize(m.size, lang)}</span>
         <span title={m.sourceName}>{m.sourceName}</span>
@@ -313,6 +319,9 @@ export function ModulesPanel(props: PanelProps) {
   const { queue, busy, progress, staged, failures, revision, enqueue, discard, dismissFailure, bump } = useModuleImport();
   const [mods, setMods] = useState<ModuleInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'installed' | 'catalog'>('installed');
+  /** The catalogue stays mounted once opened (download state survives a tab switch). */
+  const [catalogOpened, setCatalogOpened] = useState(false);
 
   const load = useCallback(() => {
     modulesApi
@@ -338,89 +347,113 @@ export function ModulesPanel(props: PanelProps) {
         <span className="panel-title">{t('panel.modules')}</span>
       </PanelHeader>
       <div className="mm-body">
-        <p className="mm-intro">{t('modules.intro')}</p>
-        <div className="mm-drop" aria-label={t('modules.drop')}>
-          <Upload size={22} aria-hidden="true" />
-          <div>
-            <div className="mm-drop-title">{t('modules.drop')}</div>
-            <div className="mm-drop-formats">{t('modules.formats')}</div>
-          </div>
-          <div className="mm-drop-buttons">
-            <button type="button" className="mm-btn primary" disabled={!tauri} onClick={() => modulesApi.pickFiles().then((p) => p && enqueue(p))}>
-              <Plus size={14} /> {t('modules.addFiles')}
+        <span className="mc-tabs mm-tabs" role="tablist">
+          {(['installed', 'catalog'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              className={tab === k ? 'on' : ''}
+              onClick={() => {
+                setTab(k);
+                if (k === 'catalog') setCatalogOpened(true);
+              }}
+            >
+              {t(k === 'installed' ? 'catalog.tabInstalled' : 'catalog.tab')}
             </button>
-            <button type="button" className="mm-btn" disabled={!tauri} onClick={() => modulesApi.pickFolder().then((p) => p && enqueue([p]))}>
-              <FolderOpen size={14} /> {t('modules.addFolder')}
-            </button>
-          </div>
-        </div>
-
-        {busy && progress && (
-          <div className="mm-progress" role="status">
-            <div className="mm-progress-text">
-              <span>{phaseText}</span>
-              {progress.items > 1 && <span>{t('modules.item', { item: progress.item, items: progress.items })}</span>}
-              {queue.length > 0 && <span>+{queue.length}</span>}
-            </div>
-            <div className="mm-bar">
-              <span style={{ width: `${Math.max(3, Math.min(100, progress.percent))}%` }} />
-            </div>
-          </div>
+          ))}
+        </span>
+        {catalogOpened && (
+          <Suspense fallback={<p className="mm-empty">{t('catalog.loading')}</p>}>
+            <CatalogTab hidden={tab !== 'catalog'} />
+          </Suspense>
         )}
-
-        <BatchResults explain={explain} />
-
-        {failures.map((f, i) => (
-          <div key={i} className="mm-card failed">
-            <div className="mm-card-head">
-              <span className="mm-source">{f.name}</span>
-              <button type="button" className="mm-btn" onClick={() => dismissFailure(i)}>
-                ×
-              </button>
+        <div className="mm-installed" hidden={tab !== 'installed'}>
+          <p className="mm-intro">{t('modules.intro')}</p>
+          <div className="mm-drop" aria-label={t('modules.drop')}>
+            <Upload size={22} aria-hidden="true" />
+            <div>
+              <div className="mm-drop-title">{t('modules.drop')}</div>
+              <div className="mm-drop-formats">{t('modules.formats')}</div>
             </div>
-            <div className="mm-error">
-              <p>{explain(f.error)}</p>
-              <details>
-                <summary>{t('modules.err.detail')}</summary>
-                <code>{errorDetail(f.error)}</code>
-              </details>
+            <div className="mm-drop-buttons">
+              <button type="button" className="mm-btn primary" disabled={!tauri} onClick={() => modulesApi.pickFiles().then((p) => p && enqueue(p))}>
+                <Plus size={14} /> {t('modules.addFiles')}
+              </button>
+              <button type="button" className="mm-btn" disabled={!tauri} onClick={() => modulesApi.pickFolder().then((p) => p && enqueue([p]))}>
+                <FolderOpen size={14} /> {t('modules.addFolder')}
+              </button>
             </div>
           </div>
-        ))}
 
-        {staged.map((r) => (
-          <section key={r.token} className="mm-section">
-            <div className="mm-section-head">
-              <h3>{t('modules.preview')}</h3>
-              <button type="button" className="mm-btn" onClick={() => discard(r.token)}>
-                {t('modules.cancel')}
-              </button>
+          {busy && progress && (
+            <div className="mm-progress" role="status">
+              <div className="mm-progress-text">
+                <span>{phaseText}</span>
+                {progress.items > 1 && <span>{t('modules.item', { item: progress.item, items: progress.items })}</span>}
+                {queue.length > 0 && <span>+{queue.length}</span>}
+              </div>
+              <div className="mm-bar">
+                <span style={{ width: `${Math.max(3, Math.min(100, progress.percent))}%` }} />
+              </div>
             </div>
-            {r.items.map((it) => (
-              <StagedCard key={`${r.token}-${it.index}`} token={r.token} item={it} />
-            ))}
-          </section>
-        ))}
+          )}
 
-        {error && <p className="mm-error">{error}</p>}
-        {mods && mods.length > 0 && <IndexStatus onDone={load} />}
-        {mods && mods.length === 0 && staged.length === 0 && <p className="mm-empty">{t('modules.empty')}</p>}
-        {grouped.map((g) => (
-          <section key={g.kind} className="mm-section">
-            <h3>{t(`modules.kind.${g.kind}`)}</h3>
-            {g.items.map((m) => (
-              <InstalledCard
-                key={m.id}
-                m={m}
-                onChange={(n) => {
-                  setMods((list) => (n ? (list ?? []).map((x) => (x.id === n.id ? n : x)) : (list ?? []).filter((x) => x.id !== m.id)));
-                  bump();
-                }}
-              />
-            ))}
-          </section>
-        ))}
-        <p className="mm-own">{t('modules.own')}</p>
+          <BatchResults explain={explain} />
+
+          {failures.map((f, i) => (
+            <div key={i} className="mm-card failed">
+              <div className="mm-card-head">
+                <span className="mm-source">{f.name}</span>
+                <button type="button" className="mm-btn" onClick={() => dismissFailure(i)}>
+                  ×
+                </button>
+              </div>
+              <div className="mm-error">
+                <p>{explain(f.error)}</p>
+                <details>
+                  <summary>{t('modules.err.detail')}</summary>
+                  <code>{errorDetail(f.error)}</code>
+                </details>
+              </div>
+            </div>
+          ))}
+
+          {staged.map((r) => (
+            <section key={r.token} className="mm-section">
+              <div className="mm-section-head">
+                <h3>{t('modules.preview')}</h3>
+                <button type="button" className="mm-btn" onClick={() => discard(r.token)}>
+                  {t('modules.cancel')}
+                </button>
+              </div>
+              {r.items.map((it) => (
+                <StagedCard key={`${r.token}-${it.index}`} token={r.token} item={it} />
+              ))}
+            </section>
+          ))}
+
+          {error && <p className="mm-error">{error}</p>}
+          {mods && mods.length > 0 && <IndexStatus onDone={load} />}
+          {mods && mods.length === 0 && staged.length === 0 && <p className="mm-empty">{t('modules.empty')}</p>}
+          {grouped.map((g) => (
+            <section key={g.kind} className="mm-section">
+              <h3>{t(`modules.kind.${g.kind}`)}</h3>
+              {g.items.map((m) => (
+                <InstalledCard
+                  key={m.id}
+                  m={m}
+                  onChange={(n) => {
+                    setMods((list) => (n ? (list ?? []).map((x) => (x.id === n.id ? n : x)) : (list ?? []).filter((x) => x.id !== m.id)));
+                    bump();
+                  }}
+                />
+              ))}
+            </section>
+          ))}
+          <p className="mm-own">{t('modules.own')}</p>
+        </div>
       </div>
     </div>
   );

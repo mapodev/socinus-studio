@@ -1,0 +1,13 @@
+{
+  "fetched": 1796879026000,
+  "sources": {
+    "crosswire": {
+      "url": "https://www.crosswire.org/ftpmirror/pub/sword/raw/mods.d.tar.gz",
+      "sha256": "7f3403dcb6dab5495b9e188e21f24ced6ff841d5b89aaefcc89dd6c257a0d8a1"
+    },
+    "ebible": {
+      "url": "https://ebible.org/Scriptures/translations.csv",
+      "sha256": "fb53c359a574aeebc9dab71fcc74cec8a1a1b8b3063fafc94483625eb13e01e0"
+    }
+  }
+}

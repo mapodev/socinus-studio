@@ -2,7 +2,8 @@
 
 Since 0.3.0 Socinus Studio updates itself from the GitHub releases of `mapodev/socinus-studio`
 (V030-PLAN §14; owner decision of 2026-12-08: "automatic updating via GitHub shall and may happen").
-This is the app's **one network exception**; everything else stays offline. Installations of 0.2.0
+This was the app's first network exception; since 0.4.0 the module catalogue is the second
+(§6, ADR 0007). Everything else stays offline. Installations of 0.2.0
 and older have no updater: those users install 0.3.0 by hand once.
 
 ## 1. What the app does
@@ -129,3 +130,23 @@ releases (`npm run pack -- --reuse`).
 - macOS: the replaced `.app` keeps working although it is only ad-hoc signed (the package is
   downloaded by the app, not by a browser, so it carries no quarantine flag) – confirm on a clean Mac.
 - Windows: the passive NSIS update keeps the user data (`%APPDATA%\de.mapodev.socinusstudio`).
+
+## 6. The second exception: module catalogue (0.4.0)
+
+Module Manager › Catalogue (ADR 0007, `src-tauri/src/modules/catalog/`) lists free Bibles and
+commentaries of CrossWire and eBible.org from a snapshot bundled with the app. It connects only when
+the user clicks "Update list" or "Download" – never on start, on a timer or in the background.
+
+| | Updater (§1) | Module catalogue |
+|---|---|---|
+| Hosts | `github.com` (+ GitHub's asset host after its redirect) | exactly `www.crosswire.org`, `ebible.org` |
+| When | daily check (switchable) or "Check for Updates…" | only on "Update list" / "Download" |
+| Who fetches | Rust (updater plugin) | Rust (`catalog::net::Http`, reqwest) |
+| Redirects | followed by the plugin | not followed by the client; every hop checked against the allow-list, at most 5 |
+| Limits | 30 s connect, 60 s read | 15 s connect, 30 s read, 15 min total; 8 MB per index, 256 MB per module |
+| Sent | GET without ids | GET without ids, no cookies, no referrer, user agent `SocinusStudio/<version>` |
+| Checked | minisign signature | free licence, ZIP, the import's archive limits, expected format |
+
+The web view still has no network access: the CSP stays `'self'` + IPC, no capability is added
+(tested in `commands/catalog.rs`). The UI sends only a catalogue id; Rust builds and checks the URL.
+

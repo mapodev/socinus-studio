@@ -45,6 +45,7 @@ Sozzini Studio consists of three parts with different rights:
   - W. D. Crockett, A Harmony of the Books of Samuel, Kings, and Chronicles (1897), transcribed by hand from the page images: public domain;
   - Orville J. Nave, Nave's Topical Bible (1896/1903), CrossWire SWORD module: public domain;
   - OT quotations in the NT: H. B. Swete, An Introduction to the Old Testament in Greek (1900), pp. 382–386, transcribed by hand, and C. H. Toy, Quotations in the New Testament (1884), via the Internet Archive text: public domain.
+- Module catalogue list (`src-tauri/src/modules/catalog/snapshot.json`, since 0.4.0, ADR 0007): titles, descriptions and copyright notes of freely licensed modules taken from the public indexes of CrossWire (`mods.d`) and eBible.org (`translations.csv`); each entry carries its module's licence. Downloaded modules are the user's own imports under their own licences, shown in Module Manager and the About dialog.
 - German and Polish glosses and definitions, word alignments, statistics and indices are our own work and stay in the encrypted packages (`bible.szdb`, `studio.szdb`), separate from the open data.
 - Fonts Inter, Noto Sans Hebrew and Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - PDF fonts (Typst export only, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next as TTF and Libertinus Serif, SIL Open Font License 1.1.

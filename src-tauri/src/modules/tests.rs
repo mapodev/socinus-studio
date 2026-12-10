@@ -565,7 +565,7 @@ fn theword_nt_bible_and_commentary() {
 // ---------------------------------------------------------------------------------------------
 // Archives: SWORD, EPUB, safety
 
-fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
+pub(crate) fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
     let f = std::fs::File::create(path).unwrap();
     let mut z = zip::ZipWriter::new(f);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -577,7 +577,7 @@ fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
 }
 
 /// RawText (or zText) NT data for John 3:16 and Romans 5:8.
-fn sword_nt(z: bool) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn sword_nt(z: bool) -> Vec<(String, Vec<u8>)> {
     let verses = [(43, 3, 16, "<w lemma=\"strong:G2316\">God</w> so loved the world"), (45, 5, 8, "But God commendeth his love")];
     let max = super::readers::sword::kjv_index(66, 22, 21) + 1;
     if !z {

@@ -13,6 +13,7 @@
 
 pub mod books;
 pub mod canon;
+pub mod catalog;
 pub mod explore;
 pub mod import;
 pub mod indexer;

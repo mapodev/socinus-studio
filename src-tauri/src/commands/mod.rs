@@ -17,6 +17,7 @@ pub mod openviews;
 pub mod pdf;
 pub mod context;
 pub mod modules;
+pub mod catalog;
 pub mod study;
 pub mod entity;
 pub mod semantic;
@@ -99,6 +100,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         modules::modules_rename,
         modules::modules_delete,
         modules::modules_reorder,
+        // Module catalogue (ADR 0007): refresh and download only on the user's click
+        catalog::catalog_list,
+        catalog::catalog_refresh,
+        catalog::catalog_download,
         modules::module_commentary_verse,
         modules::module_commentary_chapter,
         modules::module_commentary_marks,

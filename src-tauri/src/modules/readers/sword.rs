@@ -58,7 +58,7 @@ fn conf(path: &Path) -> Result<HashMap<String, String>> {
     Ok(parse_conf(&crate::modules::sniff::decode_text(&bytes)))
 }
 
-fn rtf_like(s: &str) -> String {
+pub(crate) fn rtf_like(s: &str) -> String {
     // About= uses \par and RTF escapes.
     plain_of(&s.replace("\\par", "\n").replace("\\pard", ""))
 }

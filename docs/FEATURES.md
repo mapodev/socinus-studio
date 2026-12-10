@@ -246,7 +246,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | B31 | **Book-quality PDF** | Typst typesetting with hyphenation DE/EN/PL; study sheet, word study, comparison table, interlinear sheet, handout | L (in plan) |
 | B32 | **Sermon → slides + handout in one click** | Same source, two outputs | M (in plan) |
 | B33 | **Share cards** | Verse/quote/word cards in four styles and four formats | — (on develop) |
-| B34 | **Offline and private** | No account, no telemetry, no network except an allow-list (updates, livestream, shop) | S |
+| B34 | **Offline and private** | No account, no telemetry, no network except an allow-list (updates, livestream, shop). **0.4.0:** module catalogue (crosswire.org, ebible.org) on click only, ADR 0007 | S |
 | B35 | **Plain-file export** | Notes and studies as Markdown/PDF; user data in one portable file | S |
 | B36 | **Accessibility** | Screen-reader support (VoiceOver/NVDA/Orca), full keyboard, black high-contrast theme, 200 % text | M |
 | B37 | **Help inside the app** | Offline task pages found from the one box; no webinars needed | S |
@@ -379,6 +379,15 @@ Bookmarks with categories (0.3.0, V030-PLAN F1, MyBible): panel “Lesezeichen�
 - **OT quotations** (F10): three columns WLC | M_LXXG | Greek NT (choice), or the user's Bible | Brenton | the user's Bible; NT↔LXX words not shared marked; an agreement line from shared word stems (≥ 60 % close, ≥ 35 % partly), labelled as an estimate.
 - Reader integration: context rail section "Atlas, synopsis, topics" and the verse context menu submenu of the same name; the panels follow their link group.
 - Open: no historical boundaries, routes or relief on the map; no translation of Nave topics or harmony titles; the agreement line is lexical, not text-critical.
+
+### 0.4.0 — Module catalogue (V040 F6, ADR 0007) — on `v040/module-catalog`
+- **Module Manager › Catalogue** (tab beside "Installed", lazy chunk): free Bibles and commentaries from CrossWire's SWORD repository and eBible.org — 230 entries in the bundled list of 2026-12-10 (113 CrossWire, 117 eBible; 206 Bibles, 24 commentaries), with search (title, abbreviation, language, description; accents ignored), language filter (names in the UI language), type filter (Bible / commentary / dictionary / book) and licence filter; each entry shows language, licence, size (CrossWire's installed size), source, description and the source's copyright notes before "Download". The UI language is listed first.
+- **Only free modules:** public domain, CC0, CC BY, CC BY-SA, GPL, GFDL; no NC/ND, no "permission granted to CrossWire", no enciphered (`CipherKey`) modules. eBible.org rows only when marked public domain (its index names no licence for the others). Modules the importer cannot read are not listed (SWORD lexicons and general books, other versifications than KJV, LZSS) — so the dictionary and book filters are empty for now.
+- **Network only on click** ("Update list", "Download"); the list is offline (bundled snapshot or last refresh, with its date). Rust fetches over HTTPS from exactly `www.crosswire.org` and `ebible.org`, checks every redirect hop, caps size and time, sends no cookies or ids; the web view has no network access (CSP unchanged). Details: `docs/UPDATER.md` §6.
+- **Download → normal import:** the ZIP lands in a temp folder in the module folder, goes through `import::stage` (archive limits, zip-slip and zip-bomb checks), only the expected module is kept (eBible's copyright page, keys and CSS are dropped), and the UI installs it with the normal commit (undoable, indexed and linked like a manual import). Installed catalogue modules carry source (`ebible.org · deu1912`) and licence; Module Manager shows "From the catalogue"; the entry shows "Installed".
+- **Snapshot:** `node scripts/catalog/snapshot.mjs` (`--pin` to adopt new upstream indexes) builds `src-tauri/src/modules/catalog/snapshot.json` with the app's own parser from SHA-256-pinned index files (`scripts/catalog/pins.json`).
+- Also fixed: a zipped USFM Bible imported by hand was named after the temporary work folder and not recognised as already installed.
+- Open: SWORD lexicons/general books and non-KJV versifications (144 free CrossWire modules not listed); eBible licences beyond public domain.
 
 ### Post-1.0 (not scheduled)
 Generative features under D2: optional local model, section summaries (L16). From the trimmed parity (D1): devotionals, audiobooks (M4B, chapters) and audiobook sync (B38), read aloud, memorisation, MyBible/Zefania import. Full doctrinal dispute maps (B09) and the proof-text inspector (B15) follow in 1.1; a light version ships in 0.3 (decision D6). Also: OS pronunciation (B28), guided courses from topic paths (L09 equivalent), file-based sync between computers (L02), Psalms by author (L76), LXX ↔ Hebrew correspondences, text-structure editor, citation network between works, PPTX/DOCX export. (Multi-window landed early, in 0.x.)

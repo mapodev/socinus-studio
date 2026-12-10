@@ -106,7 +106,8 @@ fn sha_str(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
-fn token() -> String {
+/// A fresh random token (staged imports, catalogue downloads).
+pub(crate) fn new_token() -> String {
     use rand::RngCore;
     let mut b = [0u8; 8];
     rand::thread_rng().fill_bytes(&mut b);
@@ -202,11 +203,15 @@ fn archive_sources(work: &Path, files: &[PathBuf], archive: &str, archive_sha: &
     sources_in(work, files)?
         .into_iter()
         .map(|(mut s, key)| {
-            if super::readers::file_stem(&s.name).is_empty() {
+            // A USFM set is named after its folder, here the random work folder: use the archive.
+            let usfm_set = matches!(s.input, Input::UsfmSet(_));
+            if usfm_set || super::readers::file_stem(&s.name).is_empty() {
                 s.name = archive_inner_name(archive);
             }
             let sha = match &s.input {
                 Input::File(p) => sha_file(p)?,
+                // The same archive is the same module (duplicate check), whatever the work folder.
+                _ if usfm_set => sha_str(&format!("{archive_sha}:usfm")),
                 _ => sha_str(&format!("{archive_sha}:{key}")),
             };
             Ok((s, key, sha))
@@ -306,7 +311,7 @@ fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
 /// Detects and converts everything in `path` (file, archive or folder).
 pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn) -> Result<StageResult> {
     let meta = std::fs::metadata(path).map_err(|_| ModuleError::new("not-found", "the file cannot be opened"))?;
-    let tok = token();
+    let tok = new_token();
     let display = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let report = |phase: &str, item: usize, items: usize, name: &str, percent: u64| {
         progress(Progress { token: tok.clone(), phase: phase.into(), item, items, name: name.into(), percent });
@@ -554,6 +559,29 @@ pub fn commit(store: &ModuleStore, pending: &Pending, tok: &str, index: usize, t
         return store.rename(id, &title, &short);
     }
     store.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+}
+
+/// Rewrites or drops the staged items of an import (catalogue downloads: origin and licence, and
+/// members that are not the module); dropped items lose their files. Returns what is left.
+pub fn relabel(pending: &Pending, tok: &str, mut f: impl FnMut(&mut Staged) -> bool) -> StageResult {
+    let mut map = pending.map.lock();
+    let mut items = Vec::new();
+    if let Some(list) = map.get_mut(tok) {
+        list.retain_mut(|s| {
+            let keep = f(&mut s.preview);
+            if !keep {
+                if let Some(p) = &s.path {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            keep
+        });
+        items = list.iter().map(|s| s.preview.clone()).collect();
+        if list.is_empty() {
+            map.remove(tok);
+        }
+    }
+    StageResult { token: tok.to_string(), items }
 }
 
 /// Removes the staged files of an import (all items still waiting).
