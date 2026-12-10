@@ -68,8 +68,8 @@ rmcp = { version = "3.12", default-features = false, features = ["server", "tran
 tokio = { version = "1", features = ["rt-multi-thread", "io-std", "io-util", "macros", "sync"] }
 dirs = "7"
 # User modules (src/modules): archives, streaming XML, zText/zCom, PDF text of personal books.
-zip = { version = "2", default-features = false, features = ["deflate"] }
-quick-xml = "0.38"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
 flate2 = "1"
 hayro-syntax = "0.7"
 hayro-interpret = "0.7"

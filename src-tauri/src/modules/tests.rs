@@ -420,6 +420,21 @@ fn zefania_bible_with_strongs_styles_notes_captions() {
 }
 
 #[test]
+fn zefania_with_invalid_utf8_falls_back_to_cp1252() {
+    // quick-xml only reads valid UTF-8: a stray single-byte character must not fail the import.
+    let env = env("zefania-cp1252");
+    let mut xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<XMLBIBLE biblename="Zef Latin1"><INFORMATION><title>Zef Latin1</title><language>GER</language></INFORMATION>
+<BIBLEBOOK bnumber="1"><CHAPTER cnumber="1"><VERS vnumber="1">H"#
+        .to_vec();
+    xml.push(0xE4); // 'ä' in Windows-1252
+    xml.extend_from_slice(b"user &amp; Hof</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>");
+    let m = env.one(&env.file("zef1252.xml", &xml));
+    assert_eq!(m.format, "zefania");
+    assert_eq!(env.verse_text(&m, 1, 1, 1), "H\u{e4}user & Hof");
+}
+
+#[test]
 fn zefania_dictionary_imports() {
     let env = env("zefania-dict");
     let xml = r#"<?xml version="1.0"?><dictionary dictionaryname="Zef Lexikon"><INFORMATION><title>Zef Lexikon</title></INFORMATION>
