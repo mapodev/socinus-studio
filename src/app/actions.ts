@@ -21,6 +21,8 @@ import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
 import { closePanel } from './undo/handlers/panels';
 import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
+import { openFindInActivePanel } from './find/registry';
+import './find/texts';
 
 export interface ActionDef {
   /** i18n key of the label. */
@@ -166,7 +168,17 @@ registerAction('share', {
   keywords: 'share teilen udostępnij image bild',
   run: () => useUi.getState().openPalette(`${tr('intent.share.prefix')} ${currentPassageText()}`),
 });
-registerAction('search', { labelKey: 'action.search', keys: 'mod+f', keywords: 'search find suche szukaj', run: () => openPanel('search', {}, { reuse: true }) });
+// ⌘F / Ctrl+F: find on page in the active reader or work panel, elsewhere the search panel;
+// the search panel itself has ⇧⌘S / Ctrl+Shift+S.
+registerAction('search', { labelKey: 'action.search', keys: 'mod+shift+s', keywords: 'search find suche szukaj', run: () => openPanel('search', {}, { reuse: true }) });
+registerAction('find-in-panel', {
+  labelKey: 'action.findInPanel',
+  keys: 'mod+f',
+  keywords: 'find on page in panel chapter auf der seite im panel suchen znajdź na stronie w panelu',
+  run: () => {
+    if (!openFindInActivePanel()) openPanel('search', {}, { reuse: true });
+  },
+});
 registerAction('home', { labelKey: 'action.home', keys: 'mod+shift+h', keywords: 'home start startseite', run: () => openPanel('home', {}, { reuse: true }) });
 registerAction('context-rail', { labelKey: 'action.contextRail', keys: 'mod+\\', hidden: true, run: () => undefined });
 registerAction('close-panel', {

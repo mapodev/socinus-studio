@@ -38,6 +38,7 @@ import '../library/texts';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
 import './ctxItems';
+import { useFindBar } from '../../app/find/FindBar';
 
 type Pop =
   | { kind: 'footnote'; anchor: PopoverAnchor; note: WorkFootnote; number: number }
@@ -65,6 +66,8 @@ export function WorkPanel(props: PanelProps) {
   const [errata, setErrata] = useState<ErrataTarget | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Find on page in the rendered sections (⌘F / Ctrl+F while this panel is active).
+  const find = useFindBar(props.api.id, scrollRef, { enabled: tab === 'text' });
   const sectionsRef = useRef<WorkSection[]>([]);
   sectionsRef.current = sections;
   const loadingRef = useRef(false);
@@ -397,6 +400,7 @@ export function WorkPanel(props: PanelProps) {
             }} />
           </div>
         )}
+        {find.bar}
         {tab === 'text' ? (
           <div
             className="work-scroll"

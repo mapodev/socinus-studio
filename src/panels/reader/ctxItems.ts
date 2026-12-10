@@ -40,6 +40,7 @@ import '../slides/ctxItems';
 import './markTexts';
 import { grammarFromWord } from '../search/grammar/fromWord';
 import '../search/grammar/texts';
+import '../wordstudy/paradigmTexts';
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
 const groupOf = (t: { host?: { group: LinkGroup | null } }): LinkGroup => t.host?.group ?? 'A';
@@ -149,6 +150,15 @@ const wordItems: CtxItem<'word'>[] = [
     visible: (t) => mainWord(t)?.morph != null,
     label: 'grammar.ctx.form',
     run: (t) => openGrammar(mainWord(t)!, true),
+  },
+  {
+    id: 'word.paradigm',
+    kinds: ['word'],
+    group: 'study',
+    order: 38,
+    visible: tagged,
+    label: 'paradigm.ctx',
+    run: (t) => focusWord(t, groupOf(t)) && openInGroup('wordstudy', groupOf(t), { section: 'paradigm', sectionAt: Date.now() }),
   },
   {
     id: 'word.highlightLemma',

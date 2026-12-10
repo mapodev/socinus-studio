@@ -57,7 +57,27 @@ export interface GrammarFacets {
   words: number;
 }
 
+/** One parsing of a lemma in the paradigm explorer (`commands/grammar/paradigm.rs`). */
+export interface ParadigmCellDto {
+  /** [dimension, value] pairs of the dimensions the parsing fills. */
+  feats: [GrammarDim, string][];
+  count: number;
+  /** Surface forms (accent-normalised) with counts, most frequent first (at most 8). */
+  forms: [string, number][];
+  moreForms: number;
+}
+
+export interface ParadigmDto {
+  testament: GrammarTestament;
+  strong: number;
+  total: number;
+  formCount: number;
+  cells: ParadigmCellDto[];
+  truncated: boolean;
+}
+
 export const grammarApi = {
+  paradigm: (testament: GrammarTestament, strong: number, basis: GrammarBasis) => invoke<ParadigmDto>('grammar_paradigm', { testament, strong, basis }),
   search: (query: GrammarQueryDto, book: number | null, offset: number, limit: number) =>
     invoke<GrammarPage>('grammar_search', { query, book, offset, limit }),
   facets: (testament: GrammarTestament) => invoke<GrammarFacets>('grammar_facets', { testament }),

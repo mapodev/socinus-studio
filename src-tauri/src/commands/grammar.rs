@@ -8,6 +8,7 @@
 
 pub mod engine;
 pub mod index;
+pub mod paradigm;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -153,6 +154,18 @@ pub async fn grammar_facets(state: State<'_, AppState>, testament: String) -> Re
     blocking(move || facets(&store, &testament)).await
 }
 
+/// Every attested form of one lemma, grouped by parsing (`paradigm.rs`, V040-ACCORDANCE #10).
+#[tauri::command]
+pub async fn grammar_paradigm(state: State<'_, AppState>, testament: String, strong: u32, basis: Option<String>) -> Result<paradigm::Paradigm> {
+    let store = state.store()?;
+    blocking(move || {
+        let t = if testament == "OT" { "OT" } else { "NT" };
+        let ix = index::get(&store, t)?;
+        Ok(paradigm::paradigm(&ix, strong, paradigm::basis_flag(t, basis.as_deref().unwrap_or("all"))))
+    })
+    .await
+}
+
 #[cfg(all(test, has_material))]
 mod real {
     use super::engine::{Basis, GrammarQuery, Link, LinkKind, Slot};
@@ -236,6 +249,11 @@ mod real {
         assert!(p.by_book.iter().all(|b| (40..=43).contains(&b.book)));
         let p2 = search(&s, &q, Some(43), 0, 10).unwrap();
         assert!(p2.total < p.total && p2.hits.iter().all(|h| h.book == 43));
+        // Paradigm of λόγος (G3056, ~330 times): nominative/genitive/... singular and plural.
+        let ix = index::get(&s, "NT").unwrap();
+        let p = paradigm::paradigm(&ix, 3056, paradigm::basis_flag("NT", "tr"));
+        eprintln!("G3056 paradigm: {} occurrences, {} parsings, {} forms", p.total, p.cells.len(), p.form_count);
+        assert!((300..=360).contains(&p.total) && p.cells.len() >= 8, "{} {}", p.total, p.cells.len());
         let f = facets(&s, "OT").unwrap();
         assert!(f.by_pos["verb"]["stem"].iter().any(|(v, _)| v == "hiphil"));
     }

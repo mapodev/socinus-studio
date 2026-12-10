@@ -633,6 +633,16 @@
     },
     {
      "kind": "item",
+     "id": "open-search",
+     "label": [
+      "Suche öffnen …",
+      "Open Search…",
+      "Otwórz wyszukiwanie…"
+     ],
+     "accel": "CmdOrCtrl+Shift+S"
+    },
+    {
+     "kind": "item",
      "id": "find-everywhere",
      "label": [
       "Überall suchen …",

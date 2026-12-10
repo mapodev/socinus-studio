@@ -306,15 +306,18 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const [state, setState] = useState<GrammarState>(() => (props.params.grammar as GrammarState | undefined) ?? EMPTY);
   // "Find this lemma" from the reader: a new request replaces the builder.
   const at = props.params.grammarAt as number | undefined;
+  // Optional NT basis of the request (the paradigm explorer counts TR or NA).
+  const askedBasis = props.params.grammarBasis as GrammarBasis | undefined;
   useEffect(() => {
     const g = props.params.grammar as GrammarState | undefined;
     if (g && at) {
       setState(g);
       setBook(null);
+      if (askedBasis === 'na' || askedBasis === 'tr' || askedBasis === 'all') setBasis(askedBasis);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at]);
-  const [basis, setBasis] = useState<GrammarBasis>('na');
+  const [basis, setBasis] = useState<GrammarBasis>(askedBasis === 'tr' || askedBasis === 'all' ? askedBasis : 'na');
   const [range, setRange] = useState('');
   const [savedRanges] = useSavedRanges();
   const [book, setBook] = useState<number | null>(null);

@@ -58,7 +58,7 @@ installMenuActions();
 /** Shortcuts that also work while typing in a text field. */
 const GLOBAL_IN_INPUTS = new Set([
   'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
-  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
 ]);
 
 export function App() {

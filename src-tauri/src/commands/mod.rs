@@ -234,7 +234,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,
         // Grammar search (0.4.0, V040-ACCORDANCE #1)
-        grammar::grammar_search, grammar::grammar_facets,
+        grammar::grammar_search, grammar::grammar_facets, grammar::grammar_paradigm,
         hits::search_hit_analysis,
         // Visual filters: source words for morphology colouring (V030 F9)
         visual_filters::vf_source_words,

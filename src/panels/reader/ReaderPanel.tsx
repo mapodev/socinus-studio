@@ -13,6 +13,7 @@ import './texts';
 import './markTexts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useFindBar } from '../../app/find/FindBar';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
 import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { undoEntry } from '../../app/undo';
@@ -129,6 +130,8 @@ export function ReaderPanel(props: PanelProps) {
   const hebrewVowels = useSettings((s) => s.hebrewVowels);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Find on page (⌘F / Ctrl+F while the reader is the active panel).
+  const find = useFindBar(props.api.id, scrollRef);
 
   // Context rail: remembered open state, panel width (auto-collapse), overlay in narrow panels,
   // verse peeked with ⌥ while hovering.
@@ -1187,6 +1190,7 @@ export function ReaderPanel(props: PanelProps) {
           />
         )}
       </div>
+      {find.bar}
       <ScrollMarks scrollRef={scrollRef} marks={stripMarks} layoutKey={`${fontSize}-${versePerLine}`} />
       {toolVerses.length > 0 && (
         <MarkToolbar

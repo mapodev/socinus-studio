@@ -3,7 +3,7 @@
  * translations per version with alignment level, morphology distribution, concordance (KWIC) and
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   api,
@@ -31,6 +31,7 @@ import { WordCharts, type ChartFilter } from './WordCharts';
 import { RelatedWords, SeptuagintSection } from './RelatedWords';
 import { toggleIncluded } from './variantModel';
 import './texts';
+import './paradigmTexts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
@@ -38,6 +39,7 @@ import { errorText } from '../../app/userData';
 
 /** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
 const FullLexica = lazy(() => import('./FullLexica'));
+const Paradigm = lazy(() => import('./Paradigm'));
 
 /** Free versions offered in the concordance (the protected RNT never is). */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
@@ -213,6 +215,12 @@ export function WordStudyPanel(props: PanelProps) {
               <MorphDistribution study={study} />
             </Section>
 
+            <Section id="paradigm" title={t('wordstudy.section.paradigm')} closed reveal={revealAt(props.params, 'paradigm')}>
+              <Suspense fallback={<p className="muted">{t('wordstudy.loading')}</p>}>
+                <Paradigm testament={testament} strong={strong} lemma={entry?.lemma} />
+              </Suspense>
+            </Section>
+
             <Section id="kwic" title={t('wordstudy.section.concordance')}>
               <KwicSection
                 testament={testament}
@@ -241,6 +249,12 @@ export function WordStudyPanel(props: PanelProps) {
   );
 }
 
+/** Time stamp of a recent "show section" request (a few seconds old at most, so later word changes do not jump). */
+function revealAt(params: Record<string, unknown>, id: string): number | undefined {
+  const at = params.sectionAt;
+  return params.section === id && typeof at === 'number' && Date.now() - at < 5000 ? at : undefined;
+}
+
 function Figure({ label, value }: { label: string; value: number | string }) {
   const uiLang = useSettings((s) => s.uiLang);
   return (
@@ -252,11 +266,18 @@ function Figure({ label, value }: { label: string; value: number | string }) {
 }
 
 /** Foldable section with a heading button (mouse and keyboard). */
-function Section({ id, title, closed = false, children }: { id: string; title: string; closed?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(!closed);
+function Section({ id, title, closed = false, reveal, children }: { id: string; title: string; closed?: boolean; reveal?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(!closed || reveal != null);
   const bodyId = `ws-sec-${id}-${useId()}`;
+  const ref = useRef<HTMLElement>(null);
+  // `reveal` (a time stamp from the opener, e.g. the reader's "Paradigm" menu item): open and show.
+  useEffect(() => {
+    if (reveal == null) return;
+    setOpen(true);
+    ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [reveal]);
   return (
-    <section className={`ws-section${open ? '' : ' closed'}`}>
+    <section ref={ref} className={`ws-section${open ? '' : ' closed'}`}>
       <h3 className="ws-section-head">
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}

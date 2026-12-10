@@ -12,6 +12,7 @@ import { menuEnv, useMenuVersion } from '../../app/menu/env';
 import { resolveMenus, type RNode } from '../../app/menu/state';
 import type { PanelProps } from '../registry';
 import '../../app/menu/texts';
+import '../../app/find/texts';
 import './shortcuts.css';
 
 export interface ShortcutGroup {
@@ -56,6 +57,9 @@ export function ShortcutList({ filter = '' }: { filter?: string }) {
         { id: 'r-arrows', label: t('shortcuts.reader.arrows'), keys: '← →' },
         { id: 'r-updown', label: t('shortcuts.reader.updown'), keys: '↑ ↓' },
         { id: 'r-esc', label: t('shortcuts.reader.esc'), keys: 'Esc' },
+        { id: 'r-find', label: t('action.findInPanel'), keys: formatKeys('mod+f', mac) },
+        { id: 'r-find-step', label: t('shortcuts.find.enter'), keys: mac ? '↩ · ⇧↩' : 'Enter · Shift+Enter' },
+        { id: 'r-find-esc', label: t('shortcuts.find.esc'), keys: 'Esc' },
       ],
     },
     ...(mac ? [] : [{ id: 'menubar', title: t('shortcuts.menubar'), rows: [{ id: 'm-alt', label: t('shortcuts.menubar.alt'), keys: 'Alt · F10' }] }]),

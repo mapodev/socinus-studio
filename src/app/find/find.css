@@ -1,0 +1,42 @@
+/* Find bar (find on page) — floats at the top right of the panel's text area. */
+.find-bar {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 28px);
+  padding: 3px 4px 3px 6px;
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  background: var(--c-sheet, var(--c-background));
+  box-shadow: 0 4px 14px var(--c-shadow);
+  font-family: var(--font-small);
+  font-size: 12px;
+  color: var(--c-text);
+}
+.find-input {
+  flex: 1 1 160px;
+  min-width: 90px;
+  width: 190px;
+  padding: 3px 6px;
+  border: 1px solid var(--c-separator);
+  border-radius: 5px;
+  background: var(--c-background);
+  color: var(--c-text);
+  font: inherit;
+  font-size: 13px;
+}
+.find-input:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
+.find-count { min-width: 58px; padding: 0 4px; text-align: right; white-space: nowrap; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.find-count.none { color: var(--c-danger); }
+.find-bar .icon-btn { width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.find-bar .icon-btn:disabled { opacity: 0.4; }
+.find-toggle { font-size: 12px; font-weight: 600; border-radius: 4px; }
+.find-toggle.active { background: var(--c-accent-surface); color: var(--c-accent); }
+.find-word { text-decoration: underline; text-underline-offset: 2px; }
+
+::highlight(sz-find) { background-color: var(--c-highlight); color: var(--c-on-highlight); }
+::highlight(sz-find-current) { background-color: var(--c-accent); color: var(--c-on-accent); }

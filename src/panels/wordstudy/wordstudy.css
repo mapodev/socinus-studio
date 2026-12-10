@@ -310,3 +310,28 @@ span.ws-sense-n { cursor: default; color: var(--c-text-secondary); }
 .ws-lex-hit .hebrew { font-family: var(--font-hebrew); }
 .ws-lex-hit-src { font: 500 11px var(--font-small); color: var(--c-text-secondary); }
 .ws-lex-found { margin-top: 6px; }
+
+/* Paradigm explorer */
+.ws-par-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.ws-par-summary { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.ws-par-basis { display: inline-flex; margin-left: auto; border: 1px solid var(--c-separator); border-radius: 6px; overflow: hidden; }
+.ws-par-basis button { border: none; background: transparent; color: var(--c-text-secondary); font-family: var(--font-small); font-size: 11px; padding: 2px 9px; cursor: pointer; }
+.ws-par-basis button.active { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.ws-par-table { margin: 10px 0 4px; }
+.ws-par-table h4 { margin: 0 0 4px; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-text); }
+.ws-par-n { font-weight: 400; color: var(--c-text-secondary); margin-left: 4px; }
+.ws-par-scroll { overflow-x: auto; }
+.ws-par-table table { border-collapse: collapse; font-size: 13px; }
+.ws-par-table th { font-family: var(--font-small); font-size: 11px; font-weight: 600; color: var(--c-text-secondary); text-align: left; padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
+.ws-par-table thead th { border-bottom: 1px solid var(--c-separator); }
+.ws-par-table tbody th { font-weight: 500; max-width: 230px; white-space: normal; }
+.ws-par-table td { padding: 2px 4px 2px 0; vertical-align: top; border-bottom: 1px solid var(--c-separator); }
+.ws-par-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 64px; width: 100%; padding: 3px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--c-text); text-align: left; cursor: pointer; font: inherit; }
+.ws-par-cell:hover, .ws-par-cell:focus-visible { background: var(--c-surface); border-color: var(--c-separator); }
+.ws-par-count { font-family: var(--font-small); font-size: 11px; font-weight: 700; color: var(--c-accent); font-variant-numeric: tabular-nums; }
+.ws-par-form { font-size: 14px; line-height: 1.35; white-space: nowrap; }
+.ws-par-form.hebrew { font-family: var(--font-hebrew); font-size: 16px; align-self: flex-end; }
+.ws-par-form small { font-family: var(--font-small); font-size: 10px; color: var(--c-text-secondary); }
+.ws-par-more { font-family: var(--font-small); font-size: 10px; color: var(--c-text-secondary); }
+.ws-par-sum { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+.ws-par-source { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); margin-top: 8px; }
