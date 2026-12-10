@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, emptyMeta, filterShelf, folded, isBookFile, langOptions, metaChanged, metaOf, sortShelf } from './model';
+import { baseName, emptyMeta, filterShelf, folded, isBookFile, langOptions, metaChanged, metaOf, shelfErrorKey, sortShelf } from './model';
 
 const books = [
   { title: 'Sabbat, Debatte, alles', author: 'Jan Kowalski', bookType: 'study' as const, sourceFile: 'sabbat.docx' },
@@ -64,5 +64,13 @@ describe('personal books shelf model', () => {
     expect(baseName('/Users/x/Sabbat Debatte.docx')).toBe('Sabbat Debatte.docx');
     expect(baseName('C:\\Docs\\a.odt')).toBe('a.odt');
     expect(folded('Łódź Über')).toBe('lodz uber');
+  });
+});
+
+describe('shelfErrorKey', () => {
+  it('words a duplicate as a book, other module errors keep their text', () => {
+    expect(shelfErrorKey('[module:duplicate] this file is already installed as another book')).toBe('books.err.duplicate');
+    expect(shelfErrorKey('[module:pick] choose the document again')).toBeNull();
+    expect(shelfErrorKey(new Error('boom'))).toBeNull();
   });
 });

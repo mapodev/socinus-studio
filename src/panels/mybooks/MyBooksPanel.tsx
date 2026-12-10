@@ -23,7 +23,7 @@ import { moduleErrorCode, modulesApi, type EntryHit, type ImportProgress } from 
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useModuleError } from '../modules/ModulesPanel';
-import { baseName, emptyMeta, filterShelf, langOptions, metaChanged, metaOf, SHELF_SORTS, sortShelf, type ShelfSort } from './model';
+import { baseName, emptyMeta, filterShelf, langOptions, metaChanged, metaOf, SHELF_SORTS, shelfErrorKey, sortShelf, type ShelfSort } from './model';
 import { useShelf } from './useShelf';
 import { useShelfRequests, withChosenFile } from './requests';
 
@@ -37,6 +37,17 @@ export function openBook(id: number, sectionId?: number): void {
 
 type Mode = { kind: 'none' } | { kind: 'new' } | { kind: 'book'; id: number };
 
+
+/** Module error texts, with the shelf's own wording where the module manager's would mislead. */
+function useShelfError(): (e: unknown) => string {
+  const t = useT();
+  const explain = useModuleError();
+  return (e) => {
+    const key = shelfErrorKey(e);
+    return key ? t(key) : explain(e);
+  };
+}
+
 export function MyBooksPanel(props: PanelProps) {
   const t = useT();
   const { books, loaded } = useShelf();
@@ -48,7 +59,7 @@ export function MyBooksPanel(props: PanelProps) {
   const [typeFilter, setTypeFilter] = useState('');
   const [job, setJob] = useState<{ done: number; total: number } | null>(null);
   const [jobErrors, setJobErrors] = useState<string[]>([]);
-  const explain = useModuleError();
+  const explain = useShelfError();
   const select = props.params.select as number | undefined;
   const create = props.params.create as number | undefined;
   /** Files Rust no longer knows as chosen or dropped (see `addFiles`): the user can choose them again. */
@@ -458,7 +469,7 @@ function MetaFields({ meta, set, placeholders }: { meta: BookMeta; set: (m: Book
 
 function NewBook({ onDone, onCancel }: { onDone: (id: number) => void; onCancel?: () => void }) {
   const t = useT();
-  const explain = useModuleError();
+  const explain = useShelfError();
   const [meta, setMeta] = useState<BookMeta>(emptyMeta());
   const [path, setPath] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -535,7 +546,7 @@ function NewBook({ onDone, onCancel }: { onDone: (id: number) => void; onCancel?
 
 function BookDetail({ book, onDeleted }: { book: PersonalBook; onDeleted: (title: string, entry: number | null) => void }) {
   const t = useT();
-  const explain = useModuleError();
+  const explain = useShelfError();
   const lang = useSettings((s) => s.uiLang);
   const [meta, setMeta] = useState<BookMeta>(() => metaOf(book));
   const [busy, setBusy] = useState(false);

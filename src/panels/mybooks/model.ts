@@ -1,5 +1,6 @@
 /** Pure helpers of the personal books shelf (tested without the app). */
 import { BOOK_EXTENSIONS, type BookMeta, type PersonalBook } from '../../ipc/books';
+import { moduleErrorCode } from '../../ipc/modules';
 
 /** Languages the form offers first (the reference detection knows their book names). */
 export const BOOK_LANGS = ['de', 'en', 'pl', 'la'] as const;
@@ -70,4 +71,12 @@ export function langOptions(current: string): string[] {
 /** File name of a path (both separators). */
 export function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/**
+ * Text key of a shelf error that reads differently on the shelf than in the module manager
+ * ("this module is already installed" means "this file is already a book" here); null for the rest.
+ */
+export function shelfErrorKey(e: unknown): string | null {
+  return moduleErrorCode(e) === 'duplicate' ? 'books.err.duplicate' : null;
 }

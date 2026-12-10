@@ -192,6 +192,10 @@ export const useSettings = create<Settings>()(
         if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
         Object.assign(merged, sanitizeAppearance(merged));
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };
+        // A language this version does not know (a newer version, a damaged entry) would leave the
+        // window blank: every text lookup needs a known language. (`DEFAULT_BIBLE` has one entry per
+        // UI language; `i18n` imports this module, so its list is not ready while settings load.)
+        if (typeof merged.uiLang !== 'string' || !Object.hasOwn(DEFAULT_BIBLE, merged.uiLang)) merged.uiLang = current.uiLang;
         return merged;
       },
     },
