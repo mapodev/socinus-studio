@@ -14,6 +14,20 @@ addTexts({
   pl: { 'confirm.ok': 'OK', 'confirm.cancel': 'Anuluj' },
 });
 
+/** Longest piece of user or third-party text (module title, device name) inside a confirm message. */
+export const CONFIRM_PART_MAX = 120;
+
+/**
+ * User or third-party text for a native confirm message: one line (whitespace and line breaks
+ * collapsed) and at most `CONFIRM_PART_MAX` characters, so an imported module's title cannot fill
+ * or reshape the dialog.
+ */
+export function confirmPart(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const chars = [...line];
+  return chars.length > CONFIRM_PART_MAX ? `${chars.slice(0, CONFIRM_PART_MAX - 1).join('').trimEnd()}…` : line;
+}
+
 /** True if the user confirms `message`; false on cancel or when the dialog fails. */
 export async function confirmStep(message: string, okLabel?: string): Promise<boolean> {
   if (!inTauri()) return window.confirm(message);

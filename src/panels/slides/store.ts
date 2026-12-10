@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { api, inTauri } from '../../ipc/api';
 import { translate } from '../../app/i18n';
+import { errorTextNow } from '../../app/userData';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
 import './texts';
@@ -96,7 +97,7 @@ function keepUnsaved(deck: Deck): void {
   api
     .slidesSave(deck.id, deckForStorage({ ...deck, title, updatedAt: Date.now() }))
     .then(() => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsaved', { title }) }))
-    .catch((e: unknown) => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsavedFailed', { title, error: String(e) }), error: true }));
+    .catch((e: unknown) => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsavedFailed', { title, error: errorTextNow(e) }), error: true }));
 }
 
 export const useSlides = create<SlidesState>()(

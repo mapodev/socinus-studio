@@ -9,7 +9,7 @@ import type { ChapterTarget, DynamicChild, Tr, VerseTarget } from '../../app/con
 import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
-import { anchorLabel } from '../../app/userData';
+import { anchorLabel, errorTextNow } from '../../app/userData';
 import { openPanel } from '../../app/workspaceApi';
 import { MARK_COLORS, type Anchor } from '../../ipc/api';
 import { bookmarksApi, MAX_CATEGORY_NAME } from '../../ipc/bookmarks';
@@ -74,7 +74,7 @@ async function categoryChildren(anchor: Anchor, trl: Tr, message?: (text: string
             : name ? 'bookmarks.alreadyIn' : 'bookmarks.alreadyNone';
       message?.(trl(key, { ref, category }));
     } catch (e) {
-      message?.(String(e), true);
+      message?.(errorTextNow(e), true);
     }
   };
   return [
@@ -83,7 +83,7 @@ async function categoryChildren(anchor: Anchor, trl: Tr, message?: (text: string
     'separator',
     {
       label: trl('ctx.bookmark.newCategory'),
-      run: () => promptNewCategory((id, name) => void add(id, name)(), (e) => message?.(String(e), true)),
+      run: () => promptNewCategory((id, name) => void add(id, name)(), (e) => message?.(errorTextNow(e), true)),
     },
   ];
 }

@@ -21,7 +21,7 @@ import { useUserDataChanged } from '../userData';
 import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
 import './texts';
 import './sync.css';
-import { confirmStep } from '../confirm';
+import { confirmPart, confirmStep } from '../confirm';
 
 type T = ReturnType<typeof useT>;
 
@@ -340,7 +340,7 @@ function Devices({ own }: { own: string }) {
                 className="set-button"
                 onClick={() => {
                   setError(null);
-                  void confirmStep(t('sync.forgetConfirm', { name: d.name })).then((yes) => {
+                  void confirmStep(t('sync.forgetConfirm', { name: confirmPart(d.name) })).then((yes) => {
                     if (yes) void syncApi.forgetDevice(d.id).then(load).catch(fail);
                   });
                 }}

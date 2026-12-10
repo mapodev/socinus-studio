@@ -15,6 +15,7 @@ import { api, DEEPLINK_OPEN, inTauri, linksApi, listenHere } from '../ipc/api';
 import { dossierById } from '../panels/slides/dossiers';
 
 import { addTexts, translate } from './i18n';
+import { errorTextNow } from './userData';
 import { useLinks, useSettings, type Passage } from './store';
 import { useUi } from './ui';
 import { openDocument, openDossier, openPanel, openWork } from './workspaceApi';
@@ -73,7 +74,7 @@ export async function copyLink(link: DeepLink): Promise<void> {
     await navigator.clipboard.writeText(text);
     notice(tr('link.copied', { link: text }));
   } catch (e) {
-    notice(String(e), true);
+    notice(errorTextNow(e), true);
   }
 }
 
@@ -139,7 +140,7 @@ export async function openLinkText(text: string): Promise<boolean> {
   try {
     await openLink(link);
   } catch (e) {
-    notice(String(e), true);
+    notice(errorTextNow(e), true);
   }
   return true;
 }

@@ -139,7 +139,7 @@ export function SlidesPanel(props: PanelProps) {
       markSaved();
       setSaveState(t('slides.saved'));
     } catch (e) {
-      setSaveState(String(e));
+      setSaveState(errorText(e, t));
     }
   };
 

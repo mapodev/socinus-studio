@@ -18,12 +18,25 @@ function sources(dir: string): string[] {
   });
 }
 
+/**
+ * `window.confirm(`, `globalThis.confirm(`, `self.confirm(` and a bare `confirm(` call (not a method
+ * like `api.confirm(` or a declaration like `function confirm(`).
+ */
+const RAW_CONFIRM = /(?:\b(?:window|globalThis|self)\s*\.\s*confirm|(?<!\.\s*|[\w$]|function\s+)confirm)\s*\(/;
+
 describe('confirmations', () => {
   it('go through confirmStep, never window.confirm', () => {
     const own = join(SRC, 'app', 'confirm.ts');
     const raw = sources(SRC)
-      .filter((f) => f !== own && /\bwindow\.confirm\s*\(/.test(readFileSync(f, 'utf8')))
+      .filter((f) => f !== own && RAW_CONFIRM.test(readFileSync(f, 'utf8')))
       .map((f) => relative(SRC, f));
     expect(raw).toEqual([]);
+  });
+
+  it('the pattern catches every global confirm and nothing else', () => {
+    for (const bad of ['if (window.confirm(m))', 'globalThis.confirm(m)', 'if (confirm(m)) go();', '!confirm(m)', 'self.confirm(m)', 'return confirm(m);', 'ok = await confirm(m)'])
+      expect(RAW_CONFIRM.test(bad), bad).toBe(true);
+    for (const ok of ['api.confirmDialog(m)', 'confirmStep(m)', 'store.confirm(m)', 'function confirm(m) {', 'onConfirm(m)', 'reconfirm(m)'])
+      expect(RAW_CONFIRM.test(ok), ok).toBe(false);
   });
 });

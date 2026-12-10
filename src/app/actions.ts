@@ -64,7 +64,7 @@ export async function newNote(ref?: Ref | null): Promise<void> {
  */
 export async function newSlideDeck(passage?: string): Promise<void> {
   const text = passage?.trim() ?? '';
-  const ranges = text ? parseCanonRanges(text, refLang()) : [];
+  const ranges = text ? parseCanonRanges(text, refLang(), lang()) : [];
   const first = ranges[0];
   if (first && inTauri()) {
     const source: PresentSource =

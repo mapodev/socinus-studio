@@ -4,7 +4,7 @@
  * Errors are explained in plain language (DE/EN/PL) by their `[module:<code>]` code.
  * The "Catalogue" tab (lazy, `CatalogTab`) downloads free modules on click (ADR 0007).
  */
-import { confirmStep } from '../../app/confirm';
+import { confirmPart, confirmStep } from '../../app/confirm';
 import './modules.css';
 import './texts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -303,7 +303,7 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
           className="mm-btn danger"
           disabled={busy}
           onClick={() => {
-            void confirmStep(t('modules.deleteConfirm', { title: m.title })).then((yes) => {
+            void confirmStep(t('modules.deleteConfirm', { title: confirmPart(m.title) })).then((yes) => {
               if (yes) act(modulesApi.remove(m.id), () => onChange(null));
             });
           }}

@@ -285,33 +285,35 @@ function rangeFromCanon(from: number, to: number): PassageRange {
  * Parses „Röm 8,28–39“, „Joh 3“, „Röm 8,28–9,5“ or several passages separated by „;“. Tolerant
  * input („joh 3 16“, English names) falls back to the query parser.
  */
-export function parsePassages(input: string, lang: Lang): PassageRange[] {
-  const text = input.trim();
-  if (!text) return [];
-  const refs = withPolish(text, parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5));
-  if (refs.length > 0) return refs.map((r) => rangeFromCanon(r.canonFrom, r.canonTo));
-  const single = parseQuery(text, lang, { checkChapterCount: false });
-  return single ? [rangeFromCanon(single.canonFrom, single.canonTo)] : [];
+export function parsePassages(input: string, lang: Lang, uiLang: string): PassageRange[] {
+  return typedRefs(input, lang, uiLang).map((r) => rangeFromCanon(r.canonFrom, r.canonTo));
 }
 
 /** Like `parsePassages`, as canon ID ranges (whole chapters end in verse 999). */
-export function parseCanonRanges(input: string, lang: Lang): { from: number; to: number }[] {
-  const text = input.trim();
-  if (!text) return [];
-  const fix = (from: number, to: number) => ({ from, to: to % 1000 === 0 ? to + CHAPTER_END : to });
-  const refs = withPolish(text, parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5));
-  if (refs.length > 0) return refs.map((r) => fix(r.canonFrom, r.canonTo));
-  const single = parseQuery(text, lang, { checkChapterCount: false });
-  return single ? [fix(single.canonFrom, single.canonTo)] : [];
+export function parseCanonRanges(input: string, lang: Lang, uiLang: string): { from: number; to: number }[] {
+  return typedRefs(input, lang, uiLang).map((r) => ({ from: r.canonFrom, to: r.canonTo % 1000 === 0 ? r.canonTo + CHAPTER_END : r.canonTo }));
 }
 
 /**
- * Polish short forms („J 3,16“, „Rz 8“) are not in the German/English tables: the Polish reading
- * wins when it understands more of the input (it takes the input only as a whole).
+ * The passages of a typed input, read in the edition's table `lang`. Polish short forms („J 3,16“,
+ * „Rz 8“, „So 2“ = Zephaniah) are not in the German/English tables:
+ * - Polish UI: the Polish reading first (all parts or nothing, no ambiguous part), then the tables.
+ * - German/English UI: the tables decide. The Polish reading is only a last resort when they find
+ *   nothing at all, so it never replaces or extends a German/English result („Joh 3,16; So 2“ is
+ *   John 3:16 only — „So“ is no German or English book).
  */
-function withPolish(text: string, refs: Ref[]): Ref[] {
-  const pl = parsePolishReferences(text);
-  return pl.length > refs.length ? pl : refs;
+function typedRefs(input: string, lang: Lang, uiLang: string): Ref[] {
+  const text = input.trim();
+  if (!text) return [];
+  if (uiLang === 'pl') {
+    const pl = parsePolishReferences(text);
+    if (pl.length > 0) return pl;
+  }
+  const refs = parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5);
+  if (refs.length > 0) return refs;
+  const single = parseQuery(text, lang, { checkChapterCount: false });
+  if (single) return [single];
+  return uiLang === 'pl' ? [] : parsePolishReferences(text);
 }
 
 /** Chapters a range needs to load (at most 30). */

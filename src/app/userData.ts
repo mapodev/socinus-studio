@@ -12,8 +12,8 @@ import { useCallback, useEffect, useRef, useState, type DependencyList } from 'r
 import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
 import { bookAbbr, formatReference, fromCanonIdExtended } from '../core/bibleref';
 import { extendedBookOf } from '../core/bibleref/books.extended';
-import type { Passage } from './store';
-import { addTexts, type UiLang } from './i18n';
+import { useSettings, type Passage } from './store';
+import { addTexts, translate, type UiLang } from './i18n';
 
 addTexts({
   de: {
@@ -148,6 +148,11 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   // Save tickets expire or are used once (`commands::approved`): the file has to be chosen again.
   if ((error instanceof Error ? error.message : String(error)).includes('[save-ticket]')) return t('userdata.saveTicket');
   return String(error);
+}
+
+/** `errorText` in the current UI language, for code outside components (stores, actions, effects). */
+export function errorTextNow(error: unknown): string {
+  return errorText(error, (key, vars) => translate(useSettings.getState().uiLang, key, vars));
 }
 
 /** Bible anchor for a passage of a link group (whole chapter if no verse). */

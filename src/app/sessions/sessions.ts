@@ -18,6 +18,7 @@ import { listenAll, SESSIONS_CHANGED, WINDOWS_CHANGED, sessionsApi, windowsApi, 
 import { panelDef } from '../../panels/registry';
 import { trackSave } from '../autosave';
 import { translate } from '../i18n';
+import { errorTextNow } from '../userData';
 import { FIRST_PASSAGE } from '../firstRun';
 import { LEGACY_LINKS_KEY, useLinks, useSettings, type Passage, type WordFocus } from '../store';
 import { useUi } from '../ui';
@@ -28,7 +29,7 @@ import { autoName, channelOf, linksAt, nextParts, parseLinks, parseMeta, passage
 import './texts';
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
-const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('session.failed', { error: String(e) }), error: true });
+const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('session.failed', { error: errorTextNow(e) }), error: true });
 
 export interface SessionState {
   /** Session id; `local` outside Tauri (browser preview). */

@@ -12,6 +12,7 @@ import {
   outlineQueries,
   parseDeck,
   parseOutline,
+  parseCanonRanges,
   parsePassages,
   plainMeaning,
   quoteSlide,
@@ -30,6 +31,7 @@ import {
   type Slide,
   type VerseSlide,
 } from './deck';
+import { parsePolishReferences } from '../../core/bibleref';
 
 function ids(): () => string {
   let n = 0;
@@ -89,19 +91,43 @@ describe('splitLongText', () => {
 
 describe('passages', () => {
   it('parses single, chapter, cross-chapter and multiple passages', () => {
-    expect(parsePassages('Röm 8,28–39', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 8, verseTo: 39 }]);
-    expect(parsePassages('Ps 23', 'de')).toEqual([{ book: 19, chapterFrom: 23, verseFrom: 1, chapterTo: 23, verseTo: 999 }]);
+    expect(parsePassages('Röm 8,28–39', 'de', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 8, verseTo: 39 }]);
+    expect(parsePassages('Ps 23', 'de', 'de')).toEqual([{ book: 19, chapterFrom: 23, verseFrom: 1, chapterTo: 23, verseTo: 999 }]);
     // Polish short forms (QA 0.4.0 round 4): „Rz“ = Romans, „J“ = John, „Dz“ = Acts.
-    expect(parsePassages('Rz 8,28–39', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 8, verseTo: 39 }]);
-    expect(parsePassages('J 3,16; Ps 23', 'de')[0]).toEqual({ book: 43, chapterFrom: 3, verseFrom: 16, chapterTo: 3, verseTo: 16 });
-    expect(parsePassages('J 3,16; Dz 2', 'de')).toEqual([
+    expect(parsePassages('Rz 8,28–39', 'de', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 8, verseTo: 39 }]);
+    expect(parsePassages('J 3,16; Ps 23', 'de', 'pl')[0]).toEqual({ book: 43, chapterFrom: 3, verseFrom: 16, chapterTo: 3, verseTo: 16 });
+    expect(parsePassages('J 3,16; Dz 2', 'de', 'de')).toEqual([
       { book: 43, chapterFrom: 3, verseFrom: 16, chapterTo: 3, verseTo: 16 },
       { book: 44, chapterFrom: 2, verseFrom: 1, chapterTo: 2, verseTo: 999 },
     ]);
-    expect(parsePassages('Röm 8,28–9,5', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 9, verseTo: 5 }]);
-    expect(parsePassages('Joh 3,16; Röm 5,8', 'de').map((r) => r.book)).toEqual([43, 45]);
-    expect(parsePassages('john 3:16', 'de')[0]?.book).toBe(43);
-    expect(parsePassages('Liebe', 'de')).toEqual([]);
+    expect(parsePassages('Röm 8,28–9,5', 'de', 'de')).toEqual([{ book: 45, chapterFrom: 8, verseFrom: 28, chapterTo: 9, verseTo: 5 }]);
+    expect(parsePassages('Joh 3,16; Röm 5,8', 'de', 'de').map((r) => r.book)).toEqual([43, 45]);
+    expect(parsePassages('john 3:16', 'de', 'de')[0]?.book).toBe(43);
+    expect(parsePassages('Liebe', 'de', 'de')).toEqual([]);
+  });
+
+  it('reads Polish forms first only in the Polish UI (review 0.4.0 round 4)', () => {
+    const john = { book: 43, chapterFrom: 3, verseFrom: 16, chapterTo: 3, verseTo: 16 };
+    const zeph = { book: 36, chapterFrom: 2, verseFrom: 1, chapterTo: 2, verseTo: 999 };
+    // German/English UI: a German/English result is never replaced by a longer Polish reading.
+    expect(parsePassages('Joh 3,16; So 2', 'de', 'de')).toEqual([john]);
+    expect(parsePassages('John 3:16; So 2', 'en', 'en')).toEqual([john]);
+    expect(parseCanonRanges('Joh 3,16; So 2', 'de', 'de')).toEqual([{ from: 43003016, to: 43003016 }]);
+    expect(parsePassages('J 3,16; Ps 23', 'de', 'de').map((r) => r.book)).toEqual([19]);
+    // … only when the tables find nothing at all.
+    expect(parsePassages('J 3,16; Dz 2', 'en', 'en').map((r) => r.book)).toEqual([43, 44]);
+    // Polish UI: „So“ is Zephaniah.
+    expect(parsePassages('Joh 3,16; So 2', 'de', 'pl')).toEqual([john, zeph]);
+    expect(parseCanonRanges('J 3,16; So 2', 'de', 'pl')).toEqual([{ from: 43003016, to: 43003016 }, { from: 36002000, to: 36002999 }]);
+    expect(parsePassages('Rz 8,28–39', 'de', 'pl').map((r) => r.book)).toEqual([45]);
+    // A Polish input that is not understood still falls back to the German table.
+    expect(parsePassages('Röm 8,28', 'de', 'pl').map((r) => r.book)).toEqual([45]);
+  });
+
+  it('takes no guess for an ambiguous Polish part', () => {
+    expect(parsePolishReferences('Ph 1')).toEqual([]);
+    expect(parsePolishReferences('J 3,16; Ph 1')).toEqual([]);
+    expect(parsePolishReferences('J 3,16; Rz 8').map((r) => r.book)).toEqual([43, 45]);
   });
 
   it('formats ranges with en dash', () => {

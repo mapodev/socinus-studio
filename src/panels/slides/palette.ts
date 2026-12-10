@@ -41,7 +41,7 @@ function refLabel(from: number, to: number): string {
 }
 
 function passageItems(text: string, only?: Sub): PaletteItem[] {
-  const ranges = parseCanonRanges(text, refLang());
+  const ranges = parseCanonRanges(text, refLang(), lang());
   const r = ranges[0];
   if (!r || ranges.length > 1) return [];
   const label = refLabel(r.from, r.to);

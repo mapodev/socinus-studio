@@ -100,7 +100,7 @@ function leadNumber(token: string, lang: QueryLang): string | undefined {
   return String(roman);
 }
 
-const BOOK_WORD =/^(?:([1-3]|i{1,3})\s*\.?\s*)?([\p{L}][\p{L}.]*?)\.?(?:\s+(.*))?$/iu;
+const BOOK_WORD = /^(?:([1-3]|i{1,3})\s*(?:\.\s*)?)?([\p{L}][\p{L}.]*?)\.?(?:\s+(.*))?$/iu;
 const BOOK_GLUED = /^(?:([1-3])\s*)?([\p{L}]{2,}?)\.?(\d.*)$/u;
 
 /** Books the strict parser reads, the query language's table first. */
@@ -289,10 +289,14 @@ function buildHit(book: number, tail: Tail, raw: string): QueryHit | null {
   return { ref, spans, kind: 'reference' };
 }
 
+/** Longest input read as one typed reference ("Pierwszy list św. Pawła do Koryntian 13,1-13" is 45). */
+export const MAX_REFERENCE_CHARS = 200;
+
 /** Typed references only (no names): one hit per possible book. */
 export function parseReferenceHits(input: string, lang: QueryLang): QueryHit[] {
   const text = input.trim();
-  if (!text) return [];
+  // No typed reference is this long; the cap keeps the regexes below linear on pasted junk.
+  if (!text || text.length > MAX_REFERENCE_CHARS) return [];
   const glued = BOOK_GLUED.exec(text);
   const m = BOOK_WORD.exec(text);
   const candidates: { num?: string; word: string; tail: string; phrase?: string }[] = [];

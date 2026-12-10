@@ -15,7 +15,7 @@ import { getDockApi, openEntity, openPanel } from '../workspaceApi';
 import { requestShelf } from '../../panels/mybooks/requests';
 import { mergeAllWindows, movePanelToNewWindow, newWindow } from '../windows/workspace';
 import { duplicateSession, promptRename } from '../sessions/sessions';
-import { passageAnchor, anchorLabel } from '../userData';
+import { errorTextNow, passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
@@ -112,7 +112,7 @@ async function exportSlides(handout: boolean): Promise<void> {
     });
     if (r) notice(tr('slides.exported', { path: r.path }));
   } catch (e) {
-    notice(String(e), true);
+    notice(errorTextNow(e), true);
   }
 }
 
@@ -125,7 +125,7 @@ function newCollection(): void {
       void userApi
         .createCollection(name)
         .then((c) => openPanel('collections', { collectionId: c.id }, { reuse: true }))
-        .catch((e: unknown) => notice(String(e), true));
+        .catch((e: unknown) => notice(errorTextNow(e), true));
     },
   });
 }

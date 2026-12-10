@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FileDown, Images, Play } from 'lucide-react';
 import { formatReference } from '../../core/bibleref';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { api, inTauri, userApi, type Collection, type MonitorInfo, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
@@ -151,7 +152,7 @@ export function SourcePane({ group }: { group: LinkGroup | null }) {
     try {
       setMessage(await job());
     } catch (e) {
-      setMessage(String(e));
+      setMessage(errorText(e, t));
     } finally {
       setBusy(false);
     }
@@ -160,7 +161,7 @@ export function SourcePane({ group }: { group: LinkGroup | null }) {
   const generate = (source: PresentSource | null) => run(async () => (source ? presentFrom(source, { append }) : t('slides.badPassage')));
 
   const passageSource = (text: string, k: 'range' | 'compare' | 'guide'): PresentSource | null => {
-    const ranges = parseCanonRanges(text, lang);
+    const ranges = parseCanonRanges(text, lang, uiLang);
     const first = ranges[0];
     if (!first) return null;
     if (k === 'compare') return { kind: 'compare', from: first.from, to: ranges.at(-1)?.to ?? first.to, versions: compareVersions.length >= 2 ? compareVersions : undefined };
@@ -175,7 +176,7 @@ export function SourcePane({ group }: { group: LinkGroup | null }) {
       const loaded = new Map<string, PassageInput[]>();
       await Promise.all(
         outlineQueries(doc).map(async (q) => {
-          loaded.set(q, await loadPassages(parsePassages(q, lang), edition));
+          loaded.set(q, await loadPassages(parsePassages(q, lang, uiLang), edition));
         }),
       );
       const slides = slidesFromOutline(doc, loaded, { outline: t('slides.outline') });

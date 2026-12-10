@@ -35,6 +35,7 @@ import {
   type WindowInfo,
 } from '../../ipc/windows';
 import { addTexts, translate } from '../i18n';
+import { errorTextNow } from '../userData';
 import { applyPreset, restoreCurrent, restoreLayout, saveCurrent } from '../layouts';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
@@ -71,7 +72,7 @@ addTexts({
 export const PANEL_MIME = 'application/x-socinus-panel';
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
-const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('window.moveFailed', { error: String(e) }), error: true });
+const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('window.moveFailed', { error: errorTextNow(e) }), error: true });
 
 // --- Window list ----------------------------------------------------------------------------
 

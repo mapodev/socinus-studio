@@ -9,6 +9,7 @@ import { lookupApi } from '../../ipc/lookup';
 import type { MappedVerse } from '../../ipc/reader';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { errorTextNow } from '../../app/userData';
 import { openPanel } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
 import { hebrewDisplay } from '../../core/originalText';
@@ -59,7 +60,7 @@ export function useColumns(specs: readonly ColumnSpec[]): Record<string, ColumnT
     for (const s of specs) {
       loadColumn(s.version, s.ranges)
         .then((c) => live && setOut((o) => ({ ...o, [s.key]: c })))
-        .catch((e: unknown) => live && setOut((o) => ({ ...o, [s.key]: { verses: [], cut: false, error: String(e) } })));
+        .catch((e: unknown) => live && setOut((o) => ({ ...o, [s.key]: { verses: [], cut: false, error: errorTextNow(e) } })));
     }
     return () => {
       live = false;

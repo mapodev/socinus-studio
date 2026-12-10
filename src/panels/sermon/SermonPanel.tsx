@@ -257,7 +257,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
       const rl = editionRefLang(edition);
       const outline = sermonOutline(doc, title, rl);
       const loaded = new Map<string, PassageInput[]>();
-      await Promise.all(outlineQueries(outline).map(async (q) => loaded.set(q, await loadPassages(parsePassages(q, rl), edition))));
+      await Promise.all(outlineQueries(outline).map(async (q) => loaded.set(q, await loadPassages(parsePassages(q, rl, useSettings.getState().uiLang), edition))));
       const slides = slidesFromOutline(outline, loaded, { outline: t('slides.outline') });
       if (slides.length === 0) {
         setMessage({ text: t('sermon.slidesEmpty'), error: true });
