@@ -54,7 +54,7 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 21 | `settings-ai-light.png` | Settings › AI access (MCP), switches off, client snippets | docs/MCP.md |
 | 22 | `reader-black.png` | Reader in the black theme | Release page |
 | 23 | `refaudit-light.png` | Reference auditor with a sample manuscript and flagged entries | Release page |
-| 24 | `home-de-light.png` | Start page in the German interface ("Sozzini Studio") | README.de |
+| 24 | `home-de-light.png` | Start page in the German interface | README.de |
 | 25 | `reader-parallel-de-light.png` | Shot 1 in the German interface | README.de hero |
 | 26 | `quick-lookup.png` | Quick-lookup popup with "Rom 8:28-30" typed and the preview (popup only, on a neutral backdrop) | README gallery |
 | 27 | `sessions-two-windows.png` | Two session windows side by side (reader + guide, word study), named sessions in the title bars; composed | Release page |
@@ -72,5 +72,23 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 39 | `notes-links-light.png`, `notes-links-dark.png` | Note with `[[…]]` links and the "Linked from" column (0.4.0) | docs |
 | 40 | `reader-your-notes-light.png`, `reader-your-notes-dark.png` | Context rail at John 1:1 with "In your notes" (0.4.0) | docs |
 | 41 | `settings-mirror-light.png`, `settings-mirror-dark.png` | Settings › General › Markdown folder (0.4.0) | docs |
+| 42 | `focus-mode-light.png`, `focus-mode-dark.png` | Focus mode: the reader alone, without bars | docs |
+| 43 | `lexica-greek-light.png` | Word study G3056 (λόγος) with the full lexica open: Abbott-Smith and LSJ (0.4.0) | README gallery, websites |
+| 44 | `lexica-hebrew-dark.png` | Word study H430 (אֱלֹהִים) with the full BDB entry (0.4.0) | websites |
+| 45 | `about-open-data-light.png` | Settings › About › Open data: sources, licences and attributions (0.4.0) | docs, websites |
+| 46 | `crossrefs-light.png` | Cross references (TSK) at John 1:1 next to the reader (0.4.0) | websites |
+| 47 | `atlas-light.png` | Bible atlas with the places of Acts 13 next to the reader (0.4.0) | README gallery, websites |
+| 48 | `atlas-socinian-dark.png` | Bible atlas with the Socinian places in Poland, Raków selected (0.4.0) | websites |
+| 49 | `synopsis-light.png` | Gospel synopsis at Mark 10:18 (0.4.0) | websites |
+| 50 | `topical-light.png` | Topical index (Nave) with a topic and its verses (0.4.0) | websites |
+| 51 | `quotes-light.png` | Old Testament quotations in the New Testament at Heb 1:8 (0.4.0) | websites |
+| 52 | `timeline-light.png` | Interpretation timeline at John 1:1 with church-father witnesses before Nicaea (0.4.0) | README gallery, websites |
+| 53 | `witnesses-key-light.png` | Text witnesses › Key passages, 1 Tim 3:16 with its readings (0.4.0) | websites |
+| 54 | `modules-catalog-light.png` | Modules › Catalogue: the offline list of free modules with filters (0.4.0) | websites |
+| 55 | `modules-import-light.png` | Modules › Installed: drop zone with the import formats and an imported Markdown book (0.4.0) | websites |
+| 56 | `search-bible-light.png` | Bible search with hit distribution next to the reader | websites |
+| 57 | `settings-sync-light.png` | Settings › Sync: linked sync file with three devices (demo data, 0.4.0) | docs, websites |
+
+`"demoSync": true` in `shots.json` makes `scripts/shots.mjs` put a demo sync file with two other devices into `~/Dropbox` of the throw-away home (shot 57).
 
 Shots 26 and 27 are composed from window captures (`compose` in `shots.json`); the real desktop is never captured.

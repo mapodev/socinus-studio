@@ -15,6 +15,10 @@
 //!   Without it the optional package is skipped.
 //! - `--only dossiers` (with `--reuse`): builds just `dossiers.szdb` and leaves the other packages
 //!   and the material untouched (development; releases need a full run).
+//! - `--only open` (with `--reuse`, `--out <dir>`): `<dir>/bible.szdb` must be a package of the same
+//!   material that has not been split yet (e.g. copied from the previous release). Splits it into
+//!   `open.sqlite` with `--open-data`, seals the hash and updates `manifest.json` and the file hashes
+//!   of the material; the other packages in `<dir>` stay byte for byte as they are.
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
 //! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
@@ -682,8 +686,47 @@ fn main() {
         }
         i += 1;
     }
+    if only.as_deref() == Some("open") {
+        assert!(reuse, "--only needs --reuse (the other packages keep their key)");
+        let (m, salt) = reuse_material();
+        let bible = out.join("bible.szdb");
+        assert!(bible.is_file(), "--only open needs {} (unsplit, same material)", bible.display());
+        let key = derive_file_key(&m, "bible.szdb").unwrap();
+        let open_dst = out.join(open::FILE);
+        build_open(&bible, &key, &open_dst, open_data.as_deref(), &m.build_id).unwrap_or_else(|e| panic!("{}: {e}", open::FILE));
+        let manifest_path = out.join("manifest.json");
+        let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&manifest_path).expect("manifest.json")).expect("manifest JSON");
+        assert_eq!(manifest["buildId"].as_str(), Some(m.build_id.as_str()), "manifest.json belongs to other material");
+        let mut hashes: Vec<(String, String)> = manifest["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .map(|f| (f["file"].as_str().unwrap().to_string(), f["sha256"].as_str().unwrap().to_string()))
+            .filter(|(f, _)| out.join(f).is_file())
+            .collect();
+        for (file, path) in [("bible.szdb", &bible), (open::FILE, &open_dst)] {
+            let h = sha256_file(path);
+            match hashes.iter_mut().find(|(f, _)| f == file) {
+                Some(e) => e.1 = h,
+                None => hashes.push((file.to_string(), h)),
+            }
+        }
+        for (f, h) in &hashes {
+            assert_eq!(&sha256_file(&out.join(f)), h, "{f}: hash differs from manifest.json");
+        }
+        manifest["files"] = serde_json::Value::Array(hashes.iter().map(|(f, h)| serde_json::json!({"file": f, "sha256": h})).collect());
+        fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        write_material(&m, &salt, &hashes);
+        println!(
+            "  ✓ {} ({:.1} MB) split from bible.szdb ({:.1} MB); manifest and material updated",
+            open::FILE,
+            fs::metadata(&open_dst).unwrap().len() as f64 / 1e6,
+            fs::metadata(&bible).unwrap().len() as f64 / 1e6
+        );
+        return;
+    }
     if let Some(what) = only {
-        assert_eq!(what, "dossiers", "--only supports: dossiers");
+        assert_eq!(what, "dossiers", "--only supports: dossiers, open");
         assert!(reuse, "--only needs --reuse (the other packages keep their key)");
         let checkout = dossiers.expect("--only dossiers needs --dossiers <socinus-bible checkout>");
         let (m, _) = reuse_material();

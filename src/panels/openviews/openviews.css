@@ -70,7 +70,7 @@
 }
 .ov-christology { border-left: 3px solid var(--c-reference); }
 .ov-notice { border-left: 3px solid var(--c-accent); }
-.ov-card { border-radius: 10px; background: var(--c-sheet); box-shadow: 0 0 0 1px var(--c-separator); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin: 8px; }
+.ov-card { border-radius: 10px; background: var(--c-sheet); box-shadow: 0 0 0 1px var(--c-separator); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin: 8px; overflow-wrap: anywhere; }
 .ov-detail .ov-card { margin: 0; }
 .ov-card-title, .ov-group-title { margin: 0; font-family: var(--font-small); font-size: 13px; font-weight: 600; }
 .ov-group { display: flex; flex-direction: column; gap: 4px; }

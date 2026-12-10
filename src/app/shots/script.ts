@@ -79,6 +79,8 @@ export interface Compose {
 export interface Script {
   /** Steps run once before the shots (demo notes, highlights, verse lists …). */
   setup?: Step[];
+  /** `scripts/shots.mjs` puts a demo sync file with two other devices into `~/Dropbox` of the throw-away home. */
+  demoSync?: boolean;
   shots: Shot[];
   compose?: Compose[];
 }
