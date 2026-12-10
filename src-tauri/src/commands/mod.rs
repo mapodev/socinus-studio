@@ -36,6 +36,7 @@ pub mod undo_custom;
 pub mod lookup;
 pub mod modindex;
 pub mod personal;
+pub mod notelinks;
 pub mod prayer;
 pub mod updates;
 pub mod visual_filters;
@@ -251,6 +252,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         pack::pack_cancel,
         pack::user_document_uid,
         pack::user_document_by_uid,
+        // Links between documents and the Markdown mirror (V040 §1–2)
+        notelinks::links_backlinks, notelinks::links_for_passage, notelinks::links_targets, notelinks::links_resolve_title,
+        notelinks::mirror_get, notelinks::mirror_set, notelinks::mirror_pick_folder, notelinks::mirror_run_now, notelinks::mirror_open_folder,
         perf::perf_mark,
         dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,

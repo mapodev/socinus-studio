@@ -69,5 +69,8 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 36 | `translation-chart-light.png`, `translation-chart-dark.png` | Translation chart with reverse donut and verse list | docs |
 | 37 | `undo-history-light.png`, `undo-history-dark.png` | Undo history panel | docs |
 | 38 | `backup-light.png`, `backup-dark.png` | Full backup dialog | docs |
+| 39 | `notes-links-light.png`, `notes-links-dark.png` | Note with `[[…]]` links and the "Linked from" column (0.4.0) | docs |
+| 40 | `reader-your-notes-light.png`, `reader-your-notes-dark.png` | Context rail at John 1:1 with "In your notes" (0.4.0) | docs |
+| 41 | `settings-mirror-light.png`, `settings-mirror-dark.png` | Settings › General › Markdown folder (0.4.0) | docs |
 
 Shots 26 and 27 are composed from window captures (`compose` in `shots.json`); the real desktop is never captured.

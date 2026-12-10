@@ -34,6 +34,7 @@ import {
 import './texts';
 import './study.css';
 import { DocumentList } from './DocumentList';
+import { Backlinks } from '../notes/WikiParts';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
 function groupPassageText(p: { book: number; chapter: number; verse?: number; verseTo?: number } | undefined, lang: UiLang): string {
@@ -73,6 +74,7 @@ export function StudyPanel(props: PanelProps) {
           <h3 className="study-side-h">{t('study.list')}</h3>
           <DocumentList docs={studies.data ?? []} selected={selected} onSelect={setSelected} />
           {studies.data && studies.data.length === 0 && <p className="muted small">{t('study.none')}</p>}
+          {selected != null && <Backlinks documentId={selected} className="study-backlinks" />}
         </aside>
         <section className="study-main">
           {selected == null ? (

@@ -4,6 +4,11 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Planned for 0.4.0
+
+- **Links between notes**: type `[[` in a note to link another note, a Bible study, a sermon, one of your own books or a Bible passage (`[[Joh 1,1]]`, `[[John 1:1]]`), with suggestions as you type. Each note, study and sermon shows what links to it ("Linked from"), and the panel beside the reader lists your notes, studies and sermons that name the verse ("In your notes"). Links are undone and redone like any other edit.
+- **Markdown folder** (Settings › General, off by default): your notes, and if you like your studies and sermons, are kept as `.md` files in a folder you choose, ready for Obsidian or any editor — with front matter, wiki links and links back into the app. Renamed and deleted notes are renamed and deleted there too; changes in the folder do not come back. Quotes from the works appear there as references only.
+
 ## [0.3.1] – 2026-12-09
 
 A fix release for 0.3.0. When something goes wrong you can now see why and report it in two clicks, Word documents and the other import formats become properly indexed books, and dictionary modules can be imported. Installations of 0.3.0 update themselves (or use Check for Updates…).

@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
+import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2 } from 'lucide-react';
 import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
@@ -22,6 +22,9 @@ import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 import { createAutosave, flushOnHide } from '../../app/autosave';
 import { Floating } from '../../app/floating';
+import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
+import { openWikiLink, wikiAttrsOf } from './wikiOpen';
+import { Backlinks, WikiSuggestPopup } from './WikiParts';
 
 
 function splitTags(s: string): string[] {
@@ -49,6 +52,10 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const knownDoc = useRef('');
+  /** The open `[[` query (autocomplete) and the key handler of its popup. */
+  const [suggest, setSuggest] = useState<WikiQueryState | null>(null);
+  const suggestKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  const [showBacklinks, setShowBacklinks] = useState(true);
 
   const editor = useEditor({
     extensions: [
@@ -57,10 +64,18 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       PassageAutolink.configure({ lang: () => (useSettings.getState().uiLang === 'en' ? 'en' : 'de') }),
       VerseEmbed,
       DossierEmbed,
+      WikiLink.configure({ lang: () => useSettings.getState().uiLang }),
+      WikiSuggest.configure({ onChange: (s) => setSuggest(s), onKey: (e) => suggestKeys.current(e) }),
     ],
     editorProps: {
       attributes: { class: 'note-prose', spellcheck: 'true' },
       handleClick: (_view, _pos, event) => {
+        const wiki = (event.target as HTMLElement | null)?.closest('a.wiki-link') as HTMLElement | null;
+        if (wiki) {
+          void openWikiLink(wikiAttrsOf(wiki), groupRef.current).catch((e: unknown) => setError(errorText(e, t)));
+          event.preventDefault();
+          return true;
+        }
         const link = (event.target as HTMLElement | null)?.closest('a.passage-link') as HTMLElement | null;
         if (!link) return false;
         const canonFrom = Number(link.dataset.passageFrom);
@@ -255,6 +270,16 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
         {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
         <ExportButtons documentId={id} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
+        <button
+          type="button"
+          className={`note-tool${showBacklinks ? ' active' : ''}`}
+          title={t('backlinks.toggle')}
+          aria-label={t('backlinks.toggle')}
+          aria-pressed={showBacklinks}
+          onClick={() => setShowBacklinks((v) => !v)}
+        >
+          <PanelRight size={16} />
+        </button>
         <CopyDocLinkButton documentId={id} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
@@ -268,7 +293,22 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       </div>
       {error && <p className="error note-error">{error}</p>}
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
-      <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+      <div className="note-body-row">
+        <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+        {showBacklinks && <Backlinks documentId={id} className="note-backlinks" />}
+      </div>
+      {editor && suggest && (
+        <WikiSuggestPopup
+          editor={editor}
+          state={suggest}
+          documentId={id}
+          keys={suggestKeys}
+          onClose={() => {
+            suggestKeys.current = () => false;
+            setSuggest(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -21,6 +21,8 @@ const TEXT_ATTRS: [&str; 4] = ["text", "html", "content", "quote"];
 /// Node type of an embedded dispute dossier and the only attributes it keeps.
 pub const DOSSIER_EMBED: &str = "dossierEmbed";
 const DOSSIER_ATTRS: [&str; 2] = ["dossierId", "lang"];
+/// Attributes a wiki link (`user::links`) keeps: references and the user's own label only.
+const WIKI_ATTRS: [&str; 5] = ["target", "key", "from", "to", "label"];
 
 /// Validates and sanitizes a document; returns the clean document and its plain text (search).
 pub fn sanitize(doc: &Value) -> Result<(Value, String)> {
@@ -65,6 +67,16 @@ fn strip(node: &mut Value, depth: usize) -> Result<()> {
         }
         return Ok(());
     }
+    if obj.get("type").and_then(Value::as_str) == Some(super::links::WIKI_LINK) {
+        obj.remove("content");
+        obj.remove("text");
+        if let Some(attrs) = obj.get_mut("attrs").and_then(Value::as_object_mut) {
+            attrs.retain(|k, v| {
+                WIKI_ATTRS.contains(&k.as_str()) && (v.is_i64() || v.as_str().is_some_and(|s| s.chars().count() <= super::links::MAX_KEY))
+            });
+        }
+        return Ok(());
+    }
     if protected_anchor(&Value::Object(obj.clone())) == Some(true) {
         obj.remove("content");
         obj.remove("text");
@@ -91,6 +103,13 @@ const BLOCKS: [&str; 8] = ["paragraph", "heading", "blockquote", "listItem", "bu
 fn plain(node: &Value, out: &mut String) {
     if let Some(t) = node.get("text").and_then(Value::as_str) {
         out.push_str(t);
+    }
+    // A wiki link reads as its label.
+    if node.get("type").and_then(Value::as_str) == Some(super::links::WIKI_LINK) {
+        if let Some(t) = node.get("attrs").and_then(|a| a.get("label")).and_then(Value::as_str) {
+            out.push_str(t);
+        }
+        return;
     }
     // Embedded free verses keep their text as an attribute (protected ones lost it in `strip`).
     if let Some(t) = node.get("attrs").and_then(|a| a.get("text")).and_then(Value::as_str) {
@@ -173,6 +192,21 @@ mod tests {
         let (clean, _) = sanitize(&doc).unwrap();
         assert!(!clean.to_string().contains("X1"));
         assert!(!clean.to_string().contains("X2"));
+    }
+
+    #[test]
+    fn wiki_links_keep_only_references_and_label() {
+        let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"See "},
+            {"type":"wikiLink","attrs":{"target":"doc","key":"0123456789abcdef","from":0,"to":0,"label":"Trinity","html":"<b>GEHEIM</b>","quote":"WERKTEXT"},
+             "content":[{"type":"text","text":"INNEN"}]}
+        ]}]});
+        let (clean, text) = sanitize(&doc).unwrap();
+        let s = clean.to_string();
+        for secret in ["GEHEIM", "WERKTEXT", "INNEN"] {
+            assert!(!s.contains(secret), "{secret} in {s}");
+        }
+        assert_eq!(text, "See Trinity");
     }
 
     #[test]

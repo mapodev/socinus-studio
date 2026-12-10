@@ -19,6 +19,7 @@ import { passageOf, refLabel } from '../work/refs';
 import { hitMeta } from './rail';
 import { RailCommentaries } from '../modules/CommentaryPanel';
 import { CitedInBooks } from '../modules/CitedIn';
+import { VerseNotes } from '../notes/VerseNotes';
 import '../search/meaningTexts';
 
 const MORE_PAGE = 5;
@@ -251,6 +252,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
             )}
 
             <RailCommentaries canonId={canonId} group={group} />
+            <VerseNotes canonId={canonId} className="cx-sec" />
             <CitedInBooks canonId={canonId} className="cx-cited" />
 
             {view.xrefCount > 0 && (

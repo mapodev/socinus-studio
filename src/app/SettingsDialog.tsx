@@ -19,6 +19,7 @@ import { CiteSettings } from './cite/CiteSettings';
 import { SpeechSettings } from './speech/SpeechSettings';
 import { ReadingAppearance } from './appearance/ReadingAppearance';
 import { UpdateSettings } from './updates/UpdateSettings';
+import { MirrorSettings } from './mirror/MirrorSettings';
 import { reportProblem, showLog } from './log/report';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
@@ -303,6 +304,7 @@ function General({ versions }: { versions: VersionInfo[] }) {
         <button type="button" className="set-button" onClick={() => s.setHintsDismissed(false)} disabled={!s.hintsDismissed}>{t('action.hints')}</button>
       </Row>
       <QuickSettingsSection />
+      <MirrorSettings />
     </>
   );
 }

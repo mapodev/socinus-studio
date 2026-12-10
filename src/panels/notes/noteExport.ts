@@ -38,6 +38,11 @@ function inline(nodes: PmNode[], md: boolean): string {
   return nodes
     .map((n) => {
       if (n.type === 'hardBreak') return md ? '  \n' : '\n';
+      // Wiki links (V040 §1) keep their form in Markdown; plain text shows the label.
+      if (n.type === 'wikiLink') {
+        const label = typeof n.attrs?.label === 'string' ? n.attrs.label : '';
+        return md ? `[[${label}]]` : label;
+      }
       let t = n.text ?? '';
       if (!md || !t) return t;
       const marks = new Set((n.marks ?? []).map((m) => m.type));

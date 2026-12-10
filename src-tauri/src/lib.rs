@@ -99,6 +99,8 @@ pub fn run() {
                     commands::perf::mark("user-db-ready");
                     // Undo of module files and session windows; trashed modules nobody can undo go.
                     commands::undo_custom::install(app.handle());
+                    // Markdown mirror of the notes (off by default): follows every data change.
+                    commands::notelinks::install(app.handle());
                     let handle = app.handle().clone();
                     std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
                 }

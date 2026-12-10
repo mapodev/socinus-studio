@@ -279,6 +279,237 @@
       "as": "sermon"
     },
     {
+      "call": "userApi.createDocument",
+      "args": [
+        "Trinity",
+        {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Collected arguments on the doctrine. The decisive text is "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "ref",
+                    "key": "",
+                    "from": 43017003,
+                    "to": 43017003,
+                    "label": "John 17:3"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": ": the only true God, and Jesus Christ whom he has sent."
+                }
+              ]
+            }
+          ]
+        },
+        [
+          "doctrine"
+        ]
+      ],
+      "as": "trinity"
+    },
+    {
+      "call": "linksApi.documentUid",
+      "args": [
+        "$trinity.id"
+      ],
+      "as": "trinityUid"
+    },
+    {
+      "call": "linksApi.documentUid",
+      "args": [
+        "$sermon.id"
+      ],
+      "as": "sermonUid"
+    },
+    {
+      "call": "userApi.createDocument",
+      "args": [
+        "Prologue of John",
+        {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 1
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Prologue of John"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Who is the Word in "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "ref",
+                    "key": "",
+                    "from": 43001001,
+                    "to": 43001001,
+                    "label": "John 1:1"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "? Sozzini reads the beginning as the beginning of the gospel, not of the world; compare "
+                },
+                {
+                  "type": "text",
+                  "text": "1 John 1:1",
+                  "marks": [
+                    {
+                      "type": "passageLink",
+                      "attrs": {
+                        "from": 62001001,
+                        "to": 62001001,
+                        "auto": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "See my notes on the "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "doc",
+                    "key": "$trinityUid",
+                    "from": 0,
+                    "to": 0,
+                    "label": "Trinity"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": ", the sermon "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "doc",
+                    "key": "$sermonUid",
+                    "from": 0,
+                    "to": 0,
+                    "label": "The Word became flesh"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": " and the open question "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "title",
+                    "key": "Logos in Philo",
+                    "from": 0,
+                    "to": 0,
+                    "label": "Logos in Philo"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "."
+                }
+              ]
+            }
+          ]
+        },
+        [
+          "John"
+        ]
+      ],
+      "as": "prologue"
+    },
+    {
+      "call": "linksApi.documentUid",
+      "args": [
+        "$prologue.id"
+      ],
+      "as": "prologueUid"
+    },
+    {
+      "call": "userApi.createDocument",
+      "args": [
+        "Reading plan: John",
+        {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Week 1: "
+                },
+                {
+                  "type": "wikiLink",
+                  "attrs": {
+                    "target": "doc",
+                    "key": "$prologueUid",
+                    "from": 0,
+                    "to": 0,
+                    "label": "Prologue of John"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": " — read it next to the Racovian NT note on "
+                },
+                {
+                  "type": "text",
+                  "text": "John 1:1",
+                  "marks": [
+                    {
+                      "type": "passageLink",
+                      "attrs": {
+                        "from": 43001001,
+                        "to": 43001001,
+                        "auto": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "."
+                }
+              ]
+            }
+          ]
+        },
+        []
+      ]
+    },
+    {
       "call": "windowsApi.list",
       "pick": {
         "label": "main"
@@ -1587,7 +1818,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "Johannes 1 \u2013 Studium"
+            "Johannes 1 – Studium"
           ]
         },
         {
@@ -1626,7 +1857,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "Johannes 1 \u2013 Studium"
+            "Johannes 1 – Studium"
           ]
         },
         {
@@ -1735,7 +1966,7 @@
           "call": "sessionsApi.rename",
           "args": [
             "$mainWindow.session",
-            "John 1 \u00b7 Prologue"
+            "John 1 · Prologue"
           ]
         },
         {
@@ -1755,7 +1986,7 @@
             ],
             false,
             {
-              "name": "Logos \u00b7 word study",
+              "name": "Logos · word study",
               "renamed": true
             }
           ],
@@ -2734,6 +2965,248 @@
         },
         {
           "sleep": 800
+        }
+      ]
+    },
+    {
+      "name": "notes-links-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".note-backlinks .linked-doc"
+        },
+        {
+          "capture": "notes-links-light.png"
+        }
+      ]
+    },
+    {
+      "name": "notes-links-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".note-backlinks .linked-doc"
+        },
+        {
+          "capture": "notes-links-dark.png"
+        }
+      ]
+    },
+    {
+      "name": "settings-mirror-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue.id"
+              }
+            }
+          ]
+        },
+        {
+          "store": "ui",
+          "fn": "openSettings",
+          "args": [
+            "general"
+          ]
+        },
+        {
+          "wait": ".set-dialog"
+        },
+        {
+          "scroll": ".set-group-title",
+          "text": "Markdown folder",
+          "block": "start"
+        },
+        {
+          "sleep": 300
+        },
+        {
+          "capture": "settings-mirror-light.png"
+        },
+        {
+          "store": "ui",
+          "fn": "closeSettings"
+        }
+      ]
+    },
+    {
+      "name": "settings-mirror-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue.id"
+              }
+            }
+          ]
+        },
+        {
+          "store": "ui",
+          "fn": "openSettings",
+          "args": [
+            "general"
+          ]
+        },
+        {
+          "wait": ".set-dialog"
+        },
+        {
+          "scroll": ".set-group-title",
+          "text": "Markdown folder",
+          "block": "start"
+        },
+        {
+          "sleep": 300
+        },
+        {
+          "capture": "settings-mirror-dark.png"
+        },
+        {
+          "store": "ui",
+          "fn": "closeSettings"
+        }
+      ]
+    },
+    {
+      "name": "reader-your-notes-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "wait": ".verse-notes .linked-doc"
+        },
+        {
+          "scroll": ".verse-notes",
+          "block": "center"
+        },
+        {
+          "capture": "reader-your-notes-light.png"
+        }
+      ]
+    },
+    {
+      "name": "reader-your-notes-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "wait": ".verse-notes .linked-doc"
+        },
+        {
+          "scroll": ".verse-notes",
+          "block": "center"
+        },
+        {
+          "capture": "reader-your-notes-dark.png"
         }
       ]
     }

@@ -123,8 +123,9 @@ pub const MAX_PAYLOAD_BYTES: usize = 256 << 10;
 pub const CONFLICT: &str = "undo.conflict";
 /// Error of a step that failed otherwise (custom op, unreadable journal, ...): `undo.failed:<id>`.
 pub const FAILED: &str = "undo.failed";
-/// Tables never journaled.
-const EXCLUDED: &[&str] = &["schema_version", "undo_action", "undo_change"];
+/// Tables never journaled. `doc_link*` is the derived link index (`user::links`): it follows the
+/// documents by itself, so undo must not replay it.
+const EXCLUDED: &[&str] = &["schema_version", "undo_action", "undo_change", "doc_link", "doc_link_src"];
 
 /// Most entries one `list` call returns.
 pub const MAX_LIST: u32 = 200;
