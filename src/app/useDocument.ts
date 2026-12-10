@@ -27,7 +27,8 @@ export interface TypedDocument<T> {
 
 /**
  * `onRedirect` hears of a conflict copy: the panel follows it (shows the copy and passes its id as
- * `id` next, which keeps the editor state instead of reloading).
+ * `id` next, which keeps the editor state instead of reloading). It also hears of the way back to
+ * the original when app undo removed the copy.
  */
 export function useTypedDocument<T extends object>(
   id: number | null,
@@ -134,8 +135,9 @@ export function useTypedDocument<T extends object>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // App undo/redo or another window changed this document: show it unless edits are pending.
-  useUserDataChanged(['documents'], () => {
+  // App undo/redo or another window changed this document: show it unless edits are pending. App
+  // undo of the save that made the conflict copy shown here goes back to the original.
+  const refresh = (force: boolean) => {
     const at = current.current.id;
     if (at == null || autosave.pending()) return;
     const target = targetOf(at);
@@ -146,15 +148,25 @@ export function useTypedDocument<T extends object>(
         const parsed = parse(d.doc);
         if (current.current.id !== at || targetOf(at) !== target || autosave.pending()) return;
         base.current = { id: target, at: d.updatedAt };
-        if (json === known.current || !parsed) return;
+        if ((json === known.current && !force) || !parsed) return;
         known.current = json;
         current.current = { id: at, title: d.title, doc: parsed, tags: d.tags };
         setTitleState(d.title);
         setDocState(parsed);
         setFolderId(d.folderId);
       })
-      .catch(() => undefined);
-  });
+      .catch((e: unknown) => {
+        const back = redirect.current?.to === target ? redirect.current.from : null;
+        if (back == null || !String(e).includes('not found')) return;
+        redirect.current = null;
+        setDocId(back);
+        setError(null);
+        // the panel follows back (and passes `back` as `id`, which reloads); otherwise reload here
+        if (current.current.id === back) refresh(true);
+        else onRedirectRef.current?.(back);
+      });
+  };
+  useUserDataChanged(['documents'], () => refresh(false));
 
   const setTitle = useCallback(
     (next: string) => {

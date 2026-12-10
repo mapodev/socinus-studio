@@ -44,7 +44,8 @@ export function NoteEditor({
   id: number;
   group: LinkGroup | null;
   onDeleted: () => void;
-  /** A save became a conflict copy: the panel follows it (and passes its id as `id` next). */
+  /** A save became a conflict copy: the panel follows it (and passes its id as `id` next); also
+   * back to the original when app undo removed the copy. */
   onRedirect?: (copyId: number) => void;
   panelApi?: DockviewPanelApi;
 }) {
@@ -219,8 +220,9 @@ export function NoteEditor({
 
   // App undo/redo or another window changed this document: show it, unless there are unsaved edits
   // (typing). A focused editor without pending edits reloads too, or its next save would write the
-  // stale text over the undone state. Undoing its creation closes it.
-  useUserDataChanged(['documents'], () => {
+  // stale text over the undone state. Undoing its creation closes it; undoing the save that made
+  // the conflict copy shown here goes back to the original.
+  const refresh = (force: boolean) => {
     if (!editor || !editorReady.current || autosave.pending()) return;
     const target = targetOf(id);
     userApi
@@ -229,7 +231,7 @@ export function NoteEditor({
         const json = JSON.stringify(d.doc);
         if (autosave.pending() || targetOf(id) !== target) return;
         baseRef.current = { id: target, at: d.updatedAt };
-        if (json === knownDoc.current) return;
+        if (json === knownDoc.current && !force) return;
         knownDoc.current = json;
         // Not in the typing history: ⌘Z in the editor never steps back into another state.
         editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
@@ -238,9 +240,21 @@ export function NoteEditor({
         setFolderId(d.folderId);
       })
       .catch((e: unknown) => {
-        if (String(e).includes('not found')) onDeleted();
+        if (!String(e).includes('not found')) return;
+        const back = redirect.current?.to === target ? redirect.current.from : null;
+        if (back == null || (back !== id && !onRedirectRef.current)) {
+          onDeleted();
+          return;
+        }
+        redirect.current = null;
+        setShown(back);
+        setError(null);
+        // the panel follows back (and passes `back` as `id`, which reloads); otherwise reload here
+        if (back === id) refresh(true);
+        else onRedirectRef.current?.(back);
       });
-  });
+  };
+  useUserDataChanged(['documents'], () => refresh(false));
 
   /** Leaving the editor ends its undo entry: the next typing becomes a new one. */
   const onBlurEditor = (e: React.FocusEvent<HTMLDivElement>) => {

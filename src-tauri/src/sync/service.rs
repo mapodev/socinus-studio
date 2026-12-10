@@ -12,13 +12,14 @@
 //! `user.db` for one step at a time.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use rusqlite::Connection;
 use serde_json::Value;
 
 use super::anchor::Content;
 use super::db::{self, DbLocal, Preview};
-use super::engine::{CycleOpts, Engine, Inputs, Report, WriteJob};
+use super::engine::{sibling_key, CycleOpts, Engine, Inputs, Report, WriteJob, SIBLING_HEAD};
 use super::file::{read_header, read_header_head, MAX_FILE, MAX_HEADER};
 use super::merge::State;
 use super::store::{retired_name, retired_to_prune, SyncFile};
@@ -53,15 +54,22 @@ pub const MAX_SIBLINGS: usize = 8;
 const RETIRED_SCAN: usize = 64;
 
 /// Reads what a cycle needs: the main file and (desktops) its siblings, one at a time and within
-/// a budget ([`MAX_SIBLINGS`], about two files of the size limit in memory).
-pub fn read_inputs(file: &dyn SyncFile, siblings: bool) -> std::io::Result<Inputs> {
+/// a budget ([`MAX_SIBLINGS`], about two files of the size limit in memory). Siblings in `skip`
+/// (the engine could not merge them before) are recognised by their head and not counted, so
+/// they never keep the others out; when the budget stops the read, `more_siblings` is set.
+pub fn read_inputs(file: &dyn SyncFile, siblings: bool, skip: &BTreeSet<String>) -> std::io::Result<Inputs> {
     let main = file.read()?;
     let mut list = Vec::new();
+    let mut more = false;
     if siblings && main.is_some() {
         let mut bytes = 0u64;
         for name in file.siblings().unwrap_or_default().into_iter().take(64) {
             if list.len() >= MAX_SIBLINGS || bytes >= MAX_FILE {
+                more = true;
                 break;
+            }
+            if !skip.is_empty() && file.read_sibling_head(&name, SIBLING_HEAD).is_ok_and(|h| skip.contains(&sibling_key(&name, &h))) {
+                continue;
             }
             if let Ok(b) = file.read_sibling(&name) {
                 bytes += b.len() as u64;
@@ -69,7 +77,7 @@ pub fn read_inputs(file: &dyn SyncFile, siblings: bool) -> std::io::Result<Input
             }
         }
     }
-    Ok(Inputs { main, siblings: list, ..Default::default() })
+    Ok(Inputs { main, siblings: list, more_siblings: more, ..Default::default() })
 }
 
 /// Phase 2: the cycle inside one transaction. The engine is reloaded from the database if the
@@ -166,7 +174,7 @@ pub fn retire(file: &dyn SyncFile, siblings: &[(String, Vec<u8>)], wall: i64) {
 
 /// A whole cycle, each phase locking `db` only for its own step.
 pub fn cycle_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, file: &dyn SyncFile, at: i64, opts: &CycleOpts) -> Result<Report> {
-    let inputs = read_inputs(file, opts.lists_siblings)?;
+    let inputs = read_inputs(file, opts.lists_siblings, &engine.skip_siblings)?;
     engine.predecode(&inputs);
     let before = engine.mirror.clone();
     let (mut report, job) = db.lock(|c| apply(c, engine, content, &inputs, before, at, opts))?;
@@ -285,9 +293,16 @@ fn link_steps(
     };
     if let Some(code) = failed {
         log::warn!(target: "sync", "first cycle of a link failed: {code}");
+        // the link state stays: a re-join after a restore is retried by this same device of this
+        // same set, with its encryption expectation (plan D12); the rest of the link goes
         db.lock(|c| {
-            db::clear(c)?;
-            db::set_enabled(c, false)?;
+            let tx = c.transaction()?;
+            let state = db::meta(&tx, "state")?;
+            db::clear(&tx)?;
+            if let Some(s) = state {
+                db::set_meta(&tx, "state", &s)?;
+            }
+            tx.commit()?;
             Ok(())
         })?;
         return match r {

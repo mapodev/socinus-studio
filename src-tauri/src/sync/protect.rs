@@ -211,6 +211,34 @@ fn doc_error(node: &Value, cat: &Catalogue) -> Option<String> {
     None
 }
 
+/// §11.3 rule 4 for document types other than `doc` (Bible studies, sermon outlines, types of a
+/// later minor): every object with an anchor has a valid one; a protected one carries no text.
+fn structured_error(v: &Value, depth: usize, cat: &Catalogue) -> Option<String> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    match v {
+        Value::Object(o) => {
+            if let Some(a) = o.get("anchor").filter(|a| !a.is_null()) {
+                if let Some(e) = anchor_error(a, &["v", "w"]) {
+                    return Some(format!("embedded anchor: {e}"));
+                }
+                if anchor_protected(a, cat) {
+                    if let Some(k) = ["html", "content", "quote"].iter().find(|k| o.contains_key(**k)) {
+                        return Some(format!("protected anchor with {k}"));
+                    }
+                    if o.get("text").is_some_and(|t| t.as_str() != Some("")) {
+                        return Some("protected anchor with text".into());
+                    }
+                }
+            }
+            o.iter().filter(|(k, _)| k.as_str() != "anchor").find_map(|(_, x)| structured_error(x, depth + 1, cat))
+        }
+        Value::Array(xs) => xs.iter().find_map(|x| structured_error(x, depth + 1, cat)),
+        _ => None,
+    }
+}
+
 fn deck_error(deck: &Value) -> Option<String> {
     let Some(slides) = deck.get("slides").and_then(Value::as_array) else { return Some("deck".into()) };
     for s in slides {
@@ -272,10 +300,10 @@ pub fn protect_error(entity: &str, rec: &Record, cat: &Catalogue) -> Option<Stri
                 }),
             }
         } else if t.starts_with("doc") {
-            if fs.v.get("type").and_then(Value::as_str) != Some("doc") {
-                Some("doc type".into())
-            } else {
-                doc_error(&fs.v, cat)
+            match fs.v.get("type").and_then(Value::as_str) {
+                Some("doc") => doc_error(&fs.v, cat),
+                Some(ty) if !ty.is_empty() && ty.encode_utf16().count() <= 32 => structured_error(&fs.v, 0, cat),
+                _ => Some("doc type".into()),
             }
         } else if t.starts_with("deck") {
             deck_error(&fs.v)

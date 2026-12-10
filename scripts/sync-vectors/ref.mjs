@@ -443,6 +443,25 @@ function docError(node, depth = 0, free = FREE_EDITIONS) {
   return null;
 }
 
+/** §11.3 rule 4 for documents of every type but `doc` (Bible studies, sermon outlines, later types). */
+function structuredError(v, depth = 0, free = FREE_EDITIONS) {
+  if (!v || typeof v !== 'object' || depth > MAX_DEPTH) return null;
+  if (!Array.isArray(v) && v.anchor !== undefined && v.anchor !== null) {
+    const err = anchorError(v.anchor);
+    if (err) return 'embedded anchor: ' + err;
+    if (anchorProtected(v.anchor, free)) {
+      for (const k of ['html', 'content', 'quote']) if (k in v) return 'protected anchor with ' + k;
+      if (v.text !== undefined && v.text !== '') return 'protected anchor with text';
+    }
+  }
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'anchor' && !Array.isArray(v)) continue;
+    const e = structuredError(x, depth + 1, free);
+    if (e) return e;
+  }
+  return null;
+}
+
 function deckError(deck) {
   if (!deck || typeof deck !== 'object' || !Array.isArray(deck.slides)) return 'deck';
   for (const s of deck.slides) {
@@ -479,7 +498,12 @@ export function protectError(entity, rec, cat) {
     else if (t.startsWith('verseAnchors')) {
       if (!Array.isArray(fs.v)) e = 'refs';
       else for (const a of fs.v) e ||= anchorError(a, ['v']) || (a.r !== undefined ? 'r on a reference' : null);
-    } else if (t.startsWith('doc')) e = fs.v?.type !== 'doc' ? 'doc type' : docError(fs.v, 0, cat.freeEditions ?? FREE_EDITIONS);
+    } else if (t.startsWith('doc')) {
+      const free = cat.freeEditions ?? FREE_EDITIONS;
+      const ty = fs.v?.type;
+      if (typeof ty !== 'string' || ty.length === 0 || ty.length > 32) e = 'doc type';
+      else e = ty === 'doc' ? docError(fs.v, 0, free) : structuredError(fs.v, 0, free);
+    }
     else if (t.startsWith('deck')) e = deckError(fs.v);
     else if (t.startsWith('blockData')) e = blockDataError(fs.v);
     if (e) return `${name}: ${e}`;

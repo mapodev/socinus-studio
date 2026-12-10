@@ -629,7 +629,7 @@ fn heavy_user_db_cycle_timings() {
     a.c.execute("UPDATE note SET body = 'neu' WHERE id = 17", []).unwrap();
     // the phases as the runtime runs them: only `apply` holds the database
     let t = Instant::now();
-    let inputs = service::read_inputs(&f, true).unwrap();
+    let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
     a.e.predecode(&inputs);
     let before = a.e.mirror.clone();
     let t_read = t.elapsed();
@@ -786,7 +786,7 @@ fn confirming_a_write_under_the_database_lock_does_not_touch_the_file() {
     // a provider copy beside the file: merged, then retired after the confirmed write
     std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
     a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
-    let inputs = service::read_inputs(&f, true).unwrap();
+    let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
     a.e.predecode(&inputs);
     let before = a.e.mirror.clone();
     let (_, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 2000, &opts()).unwrap();
@@ -894,7 +894,7 @@ fn linking_syncing_and_rejoining_never_touch_the_file_under_the_database_lock() 
     }
     backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
     {
-        let inputs = service::read_inputs(&f, true).unwrap();
+        let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
         let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
         assert_eq!(service::rejoin_in(&db, &mut a.e, &Fake, &g, &inputs, T0 + 3000).unwrap(), None);
     }
@@ -956,6 +956,97 @@ fn a_mass_deletion_arriving_in_the_file_waits_for_the_user() {
 }
 
 #[test]
+fn a_rejoin_whose_first_cycle_fails_keeps_the_link_identity() {
+    use super::engine::Inputs;
+    use crate::user::backup;
+    let dir = Folder::new("rejoin-keep");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", Some("geheim1234")), dev("b", Some("geheim1234")));
+    fill(&a.c);
+    let old = backup::collect(&a.c).unwrap();
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
+    // the file was read, but the folder is gone when the re-join's first cycle runs
+    let bytes = f.read().unwrap().unwrap();
+    let gone = FsFile::new(dir.0.join("gone").join("Socinus Sync.sscloud"));
+    let r = service::rejoin(&mut a.c, &mut a.e, &Fake, &gone, &Inputs { main: Some(bytes), ..Default::default() }, T0 + 3000).unwrap();
+    assert_eq!(r, Some("E_MISSING"));
+    assert!(db::meta(&a.c, "rejoin").unwrap().is_some(), "the request stays");
+    assert_eq!(count(&a.c, "SELECT enabled FROM sync_ctx"), 0, "nothing is captured meanwhile");
+    // after a restart the engine is still this device of this encrypted set
+    let mut again = dev("z", None);
+    assert!(db::load_engine(&a.c, &mut again.e).unwrap(), "the link state survives");
+    assert_eq!(again.e.device_id, a.e.device_id);
+    assert_eq!(again.e.sync_id, a.e.sync_id);
+    assert!(matches!(again.e.enc_expected, Some(Some(_))), "a plaintext file is still refused (E_DOWNGRADE)");
+}
+
+#[test]
+fn held_mass_deletes_are_not_acknowledged_and_applying_them_captures_nothing() {
+    let dir = Folder::new("mass-ack");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    for i in 0..120 {
+        a.c.execute(
+            &format!("INSERT INTO note ({BIBLE}, body, created_at, updated_at) VALUES ('bible', 'KJV', ?1, ?1, NULL, NULL, ?2, {T0}, {T0})"),
+            rusqlite::params![1_000_000 + (i / 30 + 1) * 1000 + i % 30 + 1, format!("Notiz {i}")],
+        )
+        .unwrap();
+    }
+    a.c.execute_batch("INSERT INTO tag (name, created_at) VALUES ('Gnade', 0); INSERT INTO tag_link (tag_id, owner, owner_id) SELECT 1, 'note', id FROM note").unwrap();
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    a.c.execute("DELETE FROM note", []).unwrap();
+    sync(&mut a, &f, T0 + 3000);
+    sync(&mut b, &f, T0 + 4000);
+    assert!(b.e.held_deletes.len() >= 120, "{}", b.e.held_deletes.len());
+    // B still shows the rows: its acknowledgement would let the tombstones be dropped (§5.7) and
+    // leave the rows here without a record
+    let own = b.e.device_id.clone();
+    for (e, id) in &b.e.held_deletes {
+        let r = super::merge::get(&b.e.mirror, e, id).unwrap();
+        assert!(!r.ak.iter().flatten().any(|d| *d == own), "held tombstone {e}:{id} acknowledged");
+    }
+    // applying them removes the rows as the sync does, not as own deletes of B
+    let before = b.e.mirror.clone();
+    let cat = b.e.cat.clone();
+    let tx = b.c.transaction().unwrap();
+    let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+    db::resolve_deletes(&mut b.e, &mut l, true, T0 + 5000).unwrap();
+    db::save_engine(&tx, &b.e, &before).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), 0);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM sync_capture"), 0, "cascades are no own changes");
+    sync(&mut b, &f, T0 + 6000);
+    for (e, m) in &b.e.mirror {
+        for r in m.values().filter(|r| r.del.v && e == "note") {
+            assert!(r.ak.iter().flatten().any(|d| *d == own), "acknowledged once applied");
+        }
+    }
+}
+
+#[test]
+fn a_captured_change_that_cannot_be_stamped_is_shown_as_not_synced() {
+    let dir = Folder::new("stamp-fail");
+    let f = dir.file();
+    let mut a = dev("a", None);
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    // the note's record carries the last stamp before 2100 (§4.1): no successor exists
+    let id = text(&a.c, "SELECT id FROM sync_map WHERE entity = 'note' AND lkey = '1'");
+    let last = "4102444800000.ffff.bbbbbbbbbbbbbbbb";
+    let r = a.e.mirror.get_mut("note").unwrap().get_mut(&id).unwrap();
+    r.del.h = last.into();
+    for fs in r.f.values_mut() {
+        fs.h = last.into();
+    }
+    a.c.execute("UPDATE note SET body = 'lokal'", []).unwrap();
+    sync(&mut a, &f, T0 + 2000);
+    assert!(a.e.not_synced.contains(&super::engine::key("note", &id)), "the edit is not dropped silently");
+}
+
+#[test]
 fn a_device_that_synced_before_joins_without_a_ghost_of_itself() {
     // The machine synced an earlier set (restore generation 9, kept outside user.db). A new link
     // starts at that generation (runtime::SyncState::new_engine), so its first cycle keeps the
@@ -975,4 +1066,66 @@ fn a_device_that_synced_before_joins_without_a_ghost_of_itself() {
     let dec = a.e.decode(&f.read().unwrap().unwrap()).unwrap();
     let live = dec.state.get("device").map_or(0, |d| d.values().filter(|r| !r.del.v).count());
     assert_eq!(live, 2, "one record per device");
+}
+
+#[test]
+fn siblings_that_cannot_be_merged_do_not_block_the_others() {
+    let dir = Folder::new("siblings-bad");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    let base = f.read().unwrap().unwrap();
+    b.c.execute("UPDATE collection SET name = 'Neue Liste'", []).unwrap();
+    sync(&mut b, &f, T0 + 3000);
+    let good = f.read().unwrap().unwrap();
+    f.write(&base).unwrap();
+    // nine copies beside the file that are no sync file of this set; the good copy sorts last
+    for i in 1..=9 {
+        std::fs::write(dir.0.join(format!("Socinus Sync ({i}).sscloud")), b"not a sync file").unwrap();
+    }
+    std::fs::write(dir.0.join("Socinus Sync (z).sscloud"), &good).unwrap();
+    for n in 0..2 {
+        sync(&mut a, &f, T0 + 4000 + n * 1000);
+    }
+    assert_eq!(text(&a.c, "SELECT name FROM collection"), "Neue Liste", "the good copy is merged");
+    assert!(!dir.0.join("Socinus Sync (z).sscloud").exists(), "and retired");
+    assert_eq!(f.siblings().unwrap().len(), 9, "the others are left alone");
+}
+
+#[test]
+fn bible_studies_and_sermons_sync_like_notes() {
+    use crate::user::structured;
+    let dir = Folder::new("study");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    let work = json!({"type": "work", "workSlug": "retter", "lang": "de", "blockId": 7, "charStart": 0, "charEnd": 6});
+    let study = json!({"type": "study", "passage": {"canonFrom": 59001019, "canonTo": 59001027}, "version": "LUT1912", "lang": "de", "intro": "Hören und Tun",
+        "sections": [{"kind": "catechism", "title": "Katechismus", "questions": [{"id": "k1", "text": "Christus", "answer": "meine Antwort", "label": "Vom Gehorsam", "anchor": work}]}],
+        "quotes": [{"anchor": work, "label": "Sozzini", "note": "dazu"}]});
+    let sermon = json!({"type": "sermon", "passage": {"canonFrom": 43003016, "canonTo": 43003016}, "version": "LUT1912", "lang": "de",
+        "items": [{"id": "i1", "kind": "point", "level": 0, "text": "Gottes Liebe", "refs": [{"canonFrom": 43003016, "canonTo": 43003017}]}]});
+    for (kind, raw) in [("study", &study), ("sermon", &sermon)] {
+        let (doc, plain) = structured::sanitize(kind, raw).unwrap();
+        a.c.execute(
+            "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at, kind) VALUES (?1, ?2, ?3, ?4, ?4, ?1)",
+            rusqlite::params![kind, doc.to_string(), plain, T0],
+        )
+        .unwrap();
+    }
+    sync(&mut a, &f, T0 + 3000);
+    assert!(a.e.not_synced.is_empty(), "nothing refused at fold time: {:?}", a.e.not_synced);
+    let wire: String = decode_file(&f.read().unwrap().unwrap(), KeySource::None).unwrap().state.values().flat_map(|m| m.values()).map(|r| super::record::expanded(r).to_string()).collect();
+    assert!(wire.contains("\"type\":\"study\"") && wire.contains("\"type\":\"sermon\""), "both in the file");
+    assert!(wire.contains("\"k\":\"w\"") && !wire.contains("workSlug"), "wire anchors in the file");
+    assert!(!wire.contains("Christus"), "no work text in the file");
+    let r = sync(&mut b, &f, T0 + 4000);
+    assert_eq!(r.refused, 0);
+    for kind in ["study", "sermon"] {
+        let q = format!("SELECT doc_json FROM note_document WHERE kind = '{kind}'");
+        assert_eq!(serde_json::from_str::<Value>(&text(&b.c, &q)).unwrap(), serde_json::from_str::<Value>(&text(&a.c, &q)).unwrap(), "{kind} on B");
+    }
 }

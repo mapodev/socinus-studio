@@ -50,11 +50,16 @@ fn removed_devices(s: &State) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-/// §5.7: adds `device_id` to `ak` of every tombstone and drops removed devices from it.
-pub fn ack_tombstones(s: &mut State, device_id: &str) {
+/// §5.7: adds `device_id` to `ak` of every tombstone and drops removed devices from it. Tombstones
+/// in `held` (mass deletes the user has not answered; the rows are still here) are not
+/// acknowledged, so no device drops them while this one still shows the rows.
+pub fn ack_tombstones(s: &mut State, device_id: &str, held: &BTreeSet<(String, String)>) {
     let gone = removed_devices(s);
-    for m in s.values_mut() {
+    for (e, m) in s.iter_mut() {
         for r in m.values_mut().filter(|r| r.del.v) {
+            if held.contains(&(e.clone(), r.id.clone())) {
+                continue;
+            }
             let mut ak: BTreeSet<String> = r.ak.iter().flatten().filter(|d| !gone.contains(*d)).cloned().collect();
             ak.insert(device_id.to_string());
             r.ak = Some(ak.into_iter().collect());

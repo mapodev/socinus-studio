@@ -295,7 +295,8 @@ impl Local for DbLocal<'_> {
     }
 }
 
-/// §9.3: turns the trigger captures into `sync_dirty` stamps (per field, at the captured time).
+/// §9.3: turns the trigger captures into `sync_dirty` stamps (per field, at the captured time). A
+/// change that cannot be stamped stays local and is shown as not synced.
 pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite::Result<usize> {
     let rows: Vec<(i64, String, String, String, i64)> = local
         .c
@@ -308,7 +309,7 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
         let e = s.entity;
         if col == "$del" {
             if let Some(id) = studio::id_of(local.c, e, lkey)? {
-                engine.capture(local, &key(e, &id), &["$del".to_string()], (*at).max(0)).ok();
+                engine.capture_or_keep_local(local, &key(e, &id), &["$del".to_string()], (*at).max(0));
                 local.c.execute("DELETE FROM sync_map WHERE entity = ?1 AND lkey = ?2", params![e, lkey])?;
             }
             continue;
@@ -335,10 +336,19 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
                 None => vec![col.clone()],
             }
         };
-        engine.capture(local, &key(e, &id), &fields, (*at).max(0)).ok();
+        engine.capture_or_keep_local(local, &key(e, &id), &fields, (*at).max(0));
     }
     local.c.execute("DELETE FROM sync_capture WHERE seq <= ?1", [last])?;
     Ok(rows.len())
+}
+
+/// The answer to held mass deletes ([`Engine::resolve_deletes`]) in `user.db`. Applied deletes
+/// are projections of other devices' tombstones (`applying` set): neither the rows nor their
+/// cascades become own changes.
+pub fn resolve_deletes(engine: &mut Engine, local: &mut DbLocal<'_>, apply: bool, at: i64) -> rusqlite::Result<()> {
+    set_applying(local.c, apply)?;
+    engine.resolve_deletes(local, apply, at);
+    set_applying(local.c, false)
 }
 
 // ---- persistence ----------------------------------------------------------------------------------

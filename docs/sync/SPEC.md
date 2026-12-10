@@ -1143,13 +1143,17 @@ The checks, for every field of every record, known or unknown entity:
 1. No field named `snippet` or `fingerprint`; no object key `snippet` or `fingerprint` at any depth in any value.
 2. Fields of type `anchor`, `anchor?`, `target`: a valid anchor (§11.1) of the allowed kinds.
 3. `verseAnchors`: every element a valid verse anchor without `r`.
-4. `doc`: `type` is `"doc"`; recursively, for every node:
-   - a `dossierEmbed` has no `content`, `text` or `marks`, and `attrs` only `dossierId` and `lang` (strings of at most 64 units);
-   - a node with `attrs.anchor` has a valid anchor; if it is protected, the node has no `content` or `text`, and `attrs` has no `text`, `html`, `content` or `quote`. Free verse embeds (any free edition, including `U_…` modules) may carry their text (as Studio's `doc.rs`).
+4. `doc`: `type` is a string of 1 to 32 units.
+   - `"doc"` (notes): recursively, for every node:
+     - a `dossierEmbed` has no `content`, `text` or `marks`, and `attrs` only `dossierId` and `lang` (strings of at most 64 units);
+     - a node with `attrs.anchor` has a valid anchor; if it is protected, the node has no `content` or `text`, and `attrs` has no `text`, `html`, `content` or `quote`. Free verse embeds (any free edition, including `U_…` modules) may carry their text (as Studio's `doc.rs`).
+   - every other type (Studio's Bible studies `"study"` and sermon outlines `"sermon"`, and types a later minor adds): at any depth (up to the canonical depth limit), every object with a non-null `anchor` has a valid anchor of the kinds verse and work; if it is protected, that object has no `html`, `content` or `quote`, and its `text` is absent or `""`. Embedded anchors travel in wire form (§8.3), as in notes.
+
+   A device that does not show a document type (an app without Bible studies, a type of a later minor) keeps the record in its mirror and writes it back unchanged, byte for byte (§12.2); it never drops it, rewrites its `doc` or offers to edit it (read-only display is allowed).
 5. `deck`: `slides` is an array; a slide with `kind: "quote"` or `protected: true` has no `text`; a column with `protected: true` has no `text` (as Studio's `sanitize_deck`).
 6. `blockData`: if it has `anchor`, its keys are only `anchor` and `note`, and `anchor` is a work anchor; if it has `passages`, its keys are only `passages`, `versions`, `layout`, `verseNumbers`.
 
-Vectors (attack cases): `protect-anchor-text`, `protect-doc`, `protect-deck`, `protect-block`, `protect-unknown`.
+Vectors (attack cases): `protect-anchor-text`, `protect-doc`, `protect-doc-structured`, `protect-deck`, `protect-block`, `protect-unknown`; a device that does not show a document type: `scenario-doc-unknown-type`.
 
 ### 11.4 Implementation rules
 
@@ -1262,4 +1266,5 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
+- **1.0** (2026-12-10, amendment before the first release): §11.3 rule 4 accepts document types other than `doc` (Bible studies, sermon outlines) with the anchor rule for structured documents; devices keep types they do not show unchanged. Before, Studio's Bible studies and sermon outlines never left the device (refused at fold time). Vectors `protect-doc-structured`, `scenario-doc-unknown-type`.
 - **1.0** (2026-12-09): first version, revised the same day after three independent reviews (deviations 17–30) and the first Studio implementation (deviation 31); no file of the first draft was ever written by a release build.

@@ -278,6 +278,9 @@ fn embeds_to_wire(ctx: &Ctx<'_>, node: &mut Value, depth: usize) -> bool {
     if depth > 200 {
         return false;
     }
+    if depth == 0 && node.get("type").and_then(Value::as_str).is_some_and(|t| t != "doc") {
+        return anchors_to_wire(ctx, node, 0);
+    }
     let Some(o) = node.as_object_mut() else { return true };
     if let Some(a) = o.get_mut("attrs").and_then(|at| at.get_mut("anchor")) {
         if a.get("type").is_some() {
@@ -288,6 +291,47 @@ fn embeds_to_wire(ctx: &Ctx<'_>, node: &mut Value, depth: usize) -> bool {
     match o.get_mut("content").and_then(Value::as_array_mut) {
         Some(xs) => xs.iter_mut().all(|x| embeds_to_wire(ctx, x, depth + 1)),
         None => true,
+    }
+}
+
+/// Bible studies and sermon outlines (§11.3 rule 4): every `anchor` at any depth, Studio → wire.
+fn anchors_to_wire(ctx: &Ctx<'_>, v: &mut Value, depth: usize) -> bool {
+    if depth > 200 {
+        return false;
+    }
+    match v {
+        Value::Object(o) => {
+            if let Some(a) = o.get_mut("anchor").filter(|a| a.get("type").is_some()) {
+                let Some(w) = serde_json::from_value::<Anchor>(a.clone()).ok().and_then(|x| anchor::to_canonical(&x, ctx.content, ctx.cat)) else { return false };
+                *a = w;
+            }
+            o.iter_mut().filter(|(k, _)| k.as_str() != "anchor").all(|(_, x)| anchors_to_wire(ctx, x, depth + 1))
+        }
+        Value::Array(xs) => xs.iter_mut().all(|x| anchors_to_wire(ctx, x, depth + 1)),
+        _ => true,
+    }
+}
+
+/// Bible studies and sermon outlines: every wire `anchor` at any depth, wire → Studio.
+fn anchors_to_local(ctx: &Ctx<'_>, v: &mut Value, depth: usize) -> R<()> {
+    if depth > 200 {
+        return pend("document too deep");
+    }
+    match v {
+        Value::Object(o) => {
+            if let Some(a) = o.get_mut("anchor").filter(|a| a.get("k").is_some()) {
+                let local = anchor::to_local(a, ctx.content).map_err(|e| Pend(format!("embedded anchor {e:?}")))?;
+                *a = anchor_json(&local)?;
+            }
+            for (k, x) in o.iter_mut() {
+                if k != "anchor" {
+                    anchors_to_local(ctx, x, depth + 1)?;
+                }
+            }
+            Ok(())
+        }
+        Value::Array(xs) => xs.iter_mut().try_for_each(|x| anchors_to_local(ctx, x, depth + 1)),
+        _ => Ok(()),
     }
 }
 
@@ -304,6 +348,9 @@ fn anchor_json(a: &Anchor) -> R<Value> {
 fn embeds_to_local(ctx: &Ctx<'_>, node: &mut Value, depth: usize) -> R<()> {
     if depth > 200 {
         return pend("document too deep");
+    }
+    if depth == 0 && node.get("type").and_then(Value::as_str).is_some_and(|t| t != "doc") {
+        return anchors_to_local(ctx, node, 0);
     }
     let Some(o) = node.as_object_mut() else { return Ok(()) };
     if let Some(a) = o.get_mut("attrs").and_then(|at| at.get_mut("anchor")) {

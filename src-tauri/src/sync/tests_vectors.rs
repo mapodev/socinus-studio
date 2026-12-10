@@ -739,6 +739,6 @@ fn every_vector_passes() {
         count += 1;
     }
     eprintln!("sync vectors: {count} vectors, {} checks, {} failures\n{timings}", k.checks, k.failures.len());
-    assert_eq!(count, 111, "every vector file is checked");
+    assert_eq!(count, 113, "every vector file is checked");
     assert!(k.failures.is_empty(), "{} of {} checks failed:\n  {}", k.failures.len(), k.checks, k.failures.join("\n  "));
 }

@@ -20,6 +20,22 @@ use sha2::{Digest, Sha256};
 const KEYRING_SERVICE: &str = "de.mapodev.socinusstudio.sync";
 const KEYRING_USER: &str = "passphrase";
 
+/// The keychain service of an app identifier: `<identifier>.sync`. Release builds keep
+/// [`KEYRING_SERVICE`]; dev and QA builds (their own identifiers) never share its entry.
+pub fn keyring_service(identifier: &str) -> String {
+    if identifier.is_empty() {
+        return KEYRING_SERVICE.to_string();
+    }
+    format!("{identifier}.sync")
+}
+
+static SERVICE: OnceLock<String> = OnceLock::new();
+
+/// Sets the app identifier once at start, before the first keychain access.
+pub fn set_app_identifier(identifier: &str) {
+    let _ = SERVICE.set(keyring_service(identifier));
+}
+
 fn hash(raw: &str) -> String {
     hex::encode(&Sha256::digest(format!("sscloud-machine|{}", raw.trim()).as_bytes())[..16])
 }
@@ -107,7 +123,7 @@ pub fn exclude_from_backups(p: &Path) {
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn keyring_entry() -> Option<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
+    keyring::Entry::new(SERVICE.get().map_or(KEYRING_SERVICE, String::as_str), KEYRING_USER).ok()
 }
 
 /// The stored passphrase: keychain first, then the fallback file.
@@ -150,6 +166,14 @@ pub fn save_passphrase(file: Option<&Path>, p: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_and_qa_builds_keep_their_passphrase_apart() {
+        assert_eq!(keyring_service("de.mapodev.socinusstudio"), "de.mapodev.socinusstudio.sync", "release installs keep their entry");
+        let dev = keyring_service("de.mapodev.socinusstudio.p1420");
+        assert_ne!(dev, keyring_service("de.mapodev.socinusstudio"));
+        assert_ne!(dev, keyring_service("de.mapodev.socinusstudio.p1421"));
+    }
 
     #[test]
     fn a_copied_instance_file_on_another_machine_is_not_adopted() {

@@ -96,6 +96,18 @@ pub struct Inputs {
     /// `main` already decoded with this engine's keys ([`Engine::predecode`], outside any database
     /// lock); taken by the cycle instead of decoding again.
     pub decoded: std::cell::RefCell<Option<Decoded>>,
+    /// Further siblings wait beside the file (the read stopped at its limits): the caller runs
+    /// the next cycle soon instead of waiting for the file to change.
+    pub more_siblings: bool,
+}
+
+/// The first bytes of a sibling that identify it for [`Engine::skip_siblings`] (header included).
+pub const SIBLING_HEAD: usize = 12 + super::file::MAX_HEADER;
+
+/// Identifies a sibling by name and its first bytes ([`SIBLING_HEAD`]), so a reader can recognise
+/// a copy it could not merge before from its head alone.
+pub fn sibling_key(name: &str, bytes: &[u8]) -> String {
+    format!("{name}\n{}", sha256hex(&bytes[..bytes.len().min(SIBLING_HEAD)]))
 }
 
 /// What a cycle did (status, scenario expectations, log).
@@ -207,6 +219,10 @@ pub struct Engine {
     pub restart_of: Option<String>,
     pub status: &'static str,
     pub copies: Vec<(String, String)>,
+    /// Siblings ([`sibling_key`]) that could not be merged (invalid, another set, another
+    /// encryption): never retired, so they are not read again in this session and leave their
+    /// places among the siblings of a cycle to the others (§9.2). Not stored.
+    pub skip_siblings: BTreeSet<String>,
 }
 
 impl Engine {
@@ -265,6 +281,7 @@ impl Engine {
             restart_of: None,
             status: "unlinked",
             copies: Vec::new(),
+            skip_siblings: BTreeSet::new(),
         }
     }
 
@@ -309,7 +326,7 @@ impl Engine {
 
     /// A capture that cannot be stamped (the record carries the last stamp before 2100, which has
     /// no successor, §4.1) stays a local change, shown as not synced, instead of failing the cycle.
-    fn capture_or_keep_local(&mut self, local: &mut dyn Local, k: &Key, names: &[String], wall: i64) {
+    pub fn capture_or_keep_local(&mut self, local: &mut dyn Local, k: &Key, names: &[String], wall: i64) {
         if let Err(e) = self.capture(local, k, names, wall) {
             log::warn!(target: "sync", "change of {}:{} not stamped: {e}", k.0, k.1);
             self.not_synced.insert(k.clone());
@@ -633,15 +650,22 @@ impl Engine {
         let mut merged_siblings: Vec<(String, Vec<u8>)> = Vec::new();
         if opts.lists_siblings && file.is_some() {
             for (name, b) in &inputs.siblings {
-                let Ok(s) = self.decode(b) else { continue }; // invalid siblings are left alone
+                // invalid siblings are left alone
+                let Ok(s) = self.decode(b) else {
+                    self.skip_sibling(name, b);
+                    continue;
+                };
                 if self.enc_expected.as_ref().is_some_and(|x| *x != s.header.enc) {
                     report.warnings.push(format!("E_DOWNGRADE {name}")); // never merged, never renamed
+                    self.skip_sibling(name, b);
                     continue;
                 }
                 let aliases: Vec<String> = self.aliases.iter().cloned().collect();
                 if self.sync_id.as_deref().is_some_and(|id| s.header.accepts(id, &aliases)) {
                     sources.push(s);
                     merged_siblings.push((name.clone(), b.clone()));
+                } else {
+                    self.skip_sibling(name, b);
                 }
             }
         }
@@ -687,9 +711,9 @@ impl Engine {
                 gc::adopt_drops(&mut self.mirror, &f.state, acks, f.header.written_at, &self.params);
             }
         }
-        gc::ack_tombstones(&mut self.mirror, &self.device_id);
         revive_repair(&mut self.mirror, &before);
         self.hold_mass_deletes(&before, &mut report);
+        gc::ack_tombstones(&mut self.mirror, &self.device_id, &self.held_deletes);
         report.applied = self.apply_projection(local, &before);
         if let Some(f) = &file {
             self.max_rev_seen = self.max_rev_seen.max(f.header.rev);
@@ -763,6 +787,13 @@ impl Engine {
         report.wrote = true;
         report.rev = rev;
         (report, Some(WriteJob { bytes, rev, siblings: merged_siblings }))
+    }
+
+    fn skip_sibling(&mut self, name: &str, bytes: &[u8]) {
+        if self.skip_siblings.len() >= 256 {
+            self.skip_siblings.clear();
+        }
+        self.skip_siblings.insert(sibling_key(name, bytes));
     }
 
     /// §9.1 step 10.7 and 11: checks the read-back of an own write. Only a confirmed write clears
