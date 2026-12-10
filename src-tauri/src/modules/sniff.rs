@@ -116,7 +116,11 @@ fn sqlite_kind(path: &Path) -> Result<Detected> {
         if has("devotions") {
             return Ok(Detected::MyBible(ModuleKind::Devotions));
         }
-        if has("subheadings") || has("reading_plan") || has("words") {
+        // Word-forms dictionary (`info.is_word_forms`): only `words(standard_form, variation)`.
+        if has("words") && !has("subheadings") && !has("reading_plan") {
+            return Ok(Detected::MyBible(ModuleKind::Dictionary));
+        }
+        if has("subheadings") || has("reading_plan") {
             return Ok(Detected::Unsupported("mybible-extra".into()));
         }
     }

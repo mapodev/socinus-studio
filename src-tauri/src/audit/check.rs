@@ -230,6 +230,11 @@ fn next_tok(toks: &[TokAt], i: usize) -> Option<Tok> {
 }
 
 fn items(toks: &[TokAt]) -> Vec<It> {
+    items_at(toks).into_iter().map(|(it, _, _)| it).collect()
+}
+
+/// [`items`] with the byte range of the token each item comes from.
+fn items_at(toks: &[TokAt]) -> Vec<(It, usize, usize)> {
     // Verse-marker mode: the chapter is followed by a verse marker ("1. v. 1", "21. cap. ℣. 24").
     // A later marker ("Joh. 16,28; V. 27") only means "verse of the same chapter".
     let verse_mode = toks.iter().skip(1).find(|t| !matches!(t.tok, Tok::Sep(c) if c != ';') && t.tok != Tok::Chapter).is_some_and(|t| t.tok == Tok::Verse);
@@ -245,7 +250,7 @@ fn items(toks: &[TokAt]) -> Vec<It> {
         Some(',') => '.',
         _ => ',',
     };
-    let mut out: Vec<It> = Vec::new();
+    let mut out: Vec<(It, usize, usize)> = Vec::new();
     for (i, t) in toks.iter().enumerate() {
         let it = match t.tok {
             Tok::Num(n) => {
@@ -254,11 +259,11 @@ fn items(toks: &[TokAt]) -> Vec<It> {
                     && i > 0
                     && (next_tok(toks, i) == Some(Tok::Verse)
                         || (matches!(next_tok(toks, i), Some(Tok::Sep(_))) && toks.get(i + 2).map(|t| t.tok) == Some(Tok::Verse)));
-                if opens && !matches!(out.last(), Some(It::Group) | None) {
-                    while matches!(out.last(), Some(It::List | It::Cv)) {
+                if opens && !matches!(last(&out), Some(It::Group) | None) {
+                    while matches!(last(&out), Some(It::List | It::Cv)) {
                         out.pop();
                     }
-                    out.push(It::Group);
+                    out.push((It::Group, t.start, t.end));
                 }
                 It::N(n)
             }
@@ -276,10 +281,10 @@ fn items(toks: &[TokAt]) -> Vec<It> {
                 }
             }
             Tok::Verse => {
-                if !verse_mode && out.last() == Some(&It::Group) {
+                if !verse_mode && last(&out) == Some(It::Group) {
                     out.pop();
                     It::List
-                } else if matches!(out.last(), Some(It::N(_))) && last_group_has_no_cv(&out) {
+                } else if matches!(last(&out), Some(It::N(_))) && last_group_has_no_cv(&out.iter().map(|x| x.0).collect::<Vec<_>>()) {
                     It::Cv
                 } else {
                     continue;
@@ -297,11 +302,11 @@ fn items(toks: &[TokAt]) -> Vec<It> {
             Tok::And => It::List,
         };
         // Collapse separators: a group break wins over list/cv marks around it; "et seq." = f.
-        match (out.last().copied(), it) {
+        match (last(&out), it) {
             (Some(It::List), It::List) | (Some(It::Group), It::List | It::Group) => continue,
             (Some(It::List | It::Cv), It::Group) => {
                 out.pop();
-                out.push(It::Group);
+                out.push((It::Group, t.start, t.end));
                 continue;
             }
             (Some(It::List), It::Follow(_)) => {
@@ -309,12 +314,37 @@ fn items(toks: &[TokAt]) -> Vec<It> {
             }
             _ => {}
         }
-        out.push(it);
+        out.push((it, t.start, t.end));
     }
-    while matches!(out.last(), Some(It::List | It::Cv | It::Dash | It::Group)) {
+    while matches!(last(&out), Some(It::List | It::Cv | It::Dash | It::Group)) {
         out.pop();
     }
     out
+}
+
+fn last(out: &[(It, usize, usize)]) -> Option<It> {
+    out.last().map(|x| x.0)
+}
+
+/// Byte ranges of the passages of a tail as written, in order: one per list item of each group
+/// ("1,1.14; 3,16" → "1,1", "14", "3,16"; "1,8 und 21,6" → "1,8", "21,6"), the same passages
+/// as the plain reading. `None` for a dotted chain with several readings, where the numbers of a
+/// passage depend on the reading the checker chooses.
+pub fn passage_spans(toks: &[TokAt]) -> Option<Vec<(usize, usize)>> {
+    if readings(toks).len() != 1 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut cur: Option<(usize, usize)> = None;
+    for (it, start, end) in items_at(toks) {
+        if matches!(it, It::List | It::Group) {
+            out.extend(cur.take());
+        } else {
+            cur = Some((cur.map_or(start, |c| c.0), end));
+        }
+    }
+    out.extend(cur);
+    Some(out)
 }
 
 fn last_group_has_no_cv(out: &[It]) -> bool {
@@ -519,6 +549,13 @@ impl<'a> Context<'a> {
 
     pub fn scheme_code(&self) -> &str {
         self.primary.code()
+    }
+
+    /// Canon ranges of passages written in the document's numbering (like [`Hit::local`]);
+    /// `None` when one of them does not exist.
+    pub fn resolve(&self, passages: &[Passage]) -> Option<Vec<[i64; 2]>> {
+        let c = self.check(passages);
+        (c.ok && !c.ranges.is_empty()).then_some(c.ranges)
     }
 
     fn label(&self, p: &Passage) -> String {

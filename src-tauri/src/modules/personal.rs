@@ -169,7 +169,7 @@ impl ModuleStore {
 }
 
 /// Document types a book is compiled from (`src/ipc/books.ts` › `BOOK_EXTENSIONS`).
-pub const BOOK_EXTENSIONS: [&str; 9] = ["docx", "odt", "md", "markdown", "txt", "html", "htm", "pdf", "epub"];
+pub const BOOK_EXTENSIONS: [&str; 12] = ["docx", "docm", "dotx", "dotm", "odt", "md", "markdown", "txt", "html", "htm", "pdf", "epub"];
 
 /// Whether `path` names a document a book is compiled from (by extension).
 pub fn is_book_file(path: &Path) -> bool {

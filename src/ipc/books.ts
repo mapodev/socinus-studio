@@ -4,7 +4,7 @@
  * source file, delete it. Each change is one undo entry. Reading uses `modulesApi` (TOC, section,
  * search).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { ModuleInfo } from './modules';
 
 /** Book types of the bibliographic form (keys; the UI translates them). */
@@ -38,7 +38,7 @@ export const BOOKS_CHANGED_EVENT = 'books-changed';
 export const BOOK_FORMATS_LABEL = 'DOCX · ODT · Markdown · TXT · HTML · PDF · EPUB';
 
 /** File types the "new book" dialog offers (the content decides, not the extension). */
-export const BOOK_EXTENSIONS = ['docx', 'odt', 'md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'epub'];
+export const BOOK_EXTENSIONS = ['docx', 'docm', 'dotx', 'dotm', 'odt', 'md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'epub'];
 
 export const booksApi = {
   list: () => invoke<PersonalBook[]>('books_list'),

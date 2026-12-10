@@ -4,7 +4,7 @@
  * re-exports `semanticApi`, panels never call `invoke` directly. Nothing here generates text:
  * every item is an existing verse or paragraph.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Excerpt } from './api';
 
 export type ConceptScope = 'bible' | 'works' | 'all';

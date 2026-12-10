@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod budget;
+pub mod applog;
 pub mod audit;
 pub mod commands;
 pub mod content;
@@ -41,6 +42,8 @@ impl AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     commands::perf::mark("process-main");
+    // The app log of every build (Log panel, problem reports) and panics with their location.
+    applog::install();
     // One instance (registered first): a second launch opens a window here and exits. `--mcp`
     // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
     let builder = tauri::Builder::default()
@@ -73,9 +76,15 @@ pub fn run() {
         .manage(commands::updates::UpdateState::default())
         .setup(|app| {
             commands::perf::mark("setup-start");
-            if cfg!(debug_assertions) {
-                app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
+            if let Ok(dir) = app.path().app_log_dir() {
+                applog::attach_file(&dir);
             }
+            let handle = app.handle().clone();
+            applog::on_error(move || {
+                use tauri::Emitter;
+                let _ = handle.emit("app-log-error", ());
+            });
+            log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             deeplink::install(app);

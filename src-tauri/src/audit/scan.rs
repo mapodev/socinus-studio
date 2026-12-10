@@ -335,6 +335,15 @@ fn try_at(line: &str, lx: &[Lex<'_>], i: usize, tables: &[Table]) -> Option<(Can
     let (chapter, lone_roman) = match ch.kind {
         Kind::Num if ch.text.len() <= 3 => (ch.text.parse::<i64>().ok()?, false),
         Kind::Word if ch.text.chars().all(|c| c.is_ascii_uppercase()) || marker => (roman(ch.text)?, ch.text.len() == 1),
+        // Old English style ("John iii. 16", "Rom. viii. 28"): a lower-case Roman chapter counts
+        // with its dot and a verse only.
+        Kind::Word
+            if ch.text.chars().all(|c| c.is_ascii_lowercase())
+                && at(lx, k + 1).is_some_and(|l| l.kind == Kind::Punct('.'))
+                && at(lx, skip_space(lx, k + 2)).is_some_and(|l| l.kind == Kind::Num) =>
+        {
+            (roman(ch.text)?, true)
+        }
         _ => return None,
     };
     let gap = line[gap_start..ch.start].to_string();

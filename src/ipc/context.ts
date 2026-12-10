@@ -2,7 +2,7 @@
  * Typed calls of the context rail commands (src-tauri/src/commands/context.rs). Part of the IPC
  * layer; `api.ts` re-exports `contextApi`, panels never call `invoke` directly.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Excerpt } from './api';
 
 export interface ContextHit {

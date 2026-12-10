@@ -2,7 +2,7 @@
  * Complete backup / move to a new computer (src-tauri/src/commands/fullbackup.rs, FEATURES F19).
  * Paths come from native dialogs; one job runs at a time; progress arrives as `backup-progress`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { BackupCounts, ImportMode, MobileImportReport } from './api';
 
 export interface BackupTarget {

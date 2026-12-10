@@ -12,9 +12,12 @@ import { applyTheme, resolveScheme } from './theme/theme';
 import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';
 import { markStartup } from './ipc/perf';
+import { installLogForwarding, logUiError } from './app/log/forward';
 
 markStartup('page-start', false, performance.timeOrigin);
 markStartup('js-start');
+// Errors of this window go to the app log (Help › Show Log).
+installLogForwarding();
 
 // Before the first paint: the saved theme and zoom, so the window never flashes the wrong colours.
 const saved = useSettings.getState();
@@ -28,7 +31,13 @@ if (import.meta.env.DEV && window.location.search) {
   void import('./app/devStart').then((m) => m.applyDevStart(window.location.search));
 }
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, {
+  // Render errors outside the panel boundaries (the shell); panels log their own (`PanelBoundary`).
+  onUncaughtError: (error, info) => {
+    console.error(error);
+    logUiError('react', error, info.componentStack);
+  },
+}).render(
   <StrictMode>
     <App />
   </StrictMode>,

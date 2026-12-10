@@ -2110,11 +2110,20 @@
     },
     {
      "kind": "item",
+     "id": "show-log",
+     "label": [
+      "Protokoll anzeigen …",
+      "Show Log…",
+      "Pokaż dziennik…"
+     ]
+    },
+    {
+     "kind": "item",
      "id": "report-problem",
      "label": [
-      "Problem melden …",
-      "Report a Problem…",
-      "Zgłoś problem…"
+      "Problem auf GitHub melden …",
+      "Report a Problem on GitHub…",
+      "Zgłoś problem na GitHubie…"
      ]
     },
     {

@@ -165,6 +165,55 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+fn is_gzip(path: &Path) -> Result<bool> {
+    let mut magic = [0u8; 2];
+    let n = File::open(path)?.read(&mut magic)?;
+    Ok(n == 2 && magic == [0x1F, 0x8B])
+}
+
+/// Unpacks a single-file gzip into `dest/<name>` with the limits of [`unpack`].
+pub fn gunzip(gz: &Path, dest: &Path, name: &str) -> Result<PathBuf> {
+    let compressed = std::fs::metadata(gz)?.len().max(1);
+    let limit = MAX_UNPACKED.min((compressed * MAX_RATIO).max(1024 * 1024));
+    std::fs::create_dir_all(dest)?;
+    // Only a plain file name: the archive name never becomes a path.
+    let file = Path::new(name).file_name().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("module"));
+    let target = dest.join(file);
+    let mut w = File::create(&target)?;
+    let d = flate2::read::MultiGzDecoder::new(File::open(gz)?);
+    let copied = std::io::copy(&mut Read::take(d, limit + 1), &mut w).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
+    if copied > limit {
+        return Err(ModuleError::new("unsafe-archive", "archive member expands implausibly (zip bomb?)"));
+    }
+    w.flush()?;
+    Ok(target)
+}
+
+/// `pl.dictionary.zip` → `pl.dictionary`.
+fn archive_inner_name(archive: &str) -> String {
+    let lower = archive.to_ascii_lowercase();
+    [".zip", ".gz"].iter().find(|e| lower.ends_with(*e)).map(|e| archive[..archive.len() - e.len()].to_string()).unwrap_or_else(|| archive.to_string())
+}
+
+/// Module sources in an unpacked archive. A member named only by its extension (`.SQLite3`, as
+/// mybible.zone ships them) takes the archive's name; a single-file module keeps the hash of its
+/// own content, so the same module as a file and zipped counts as one (duplicate check).
+fn archive_sources(work: &Path, files: &[PathBuf], archive: &str, archive_sha: &str) -> Result<Vec<(Source, String, String)>> {
+    sources_in(work, files)?
+        .into_iter()
+        .map(|(mut s, key)| {
+            if super::readers::file_stem(&s.name).is_empty() {
+                s.name = archive_inner_name(archive);
+            }
+            let sha = match &s.input {
+                Input::File(p) => sha_file(p)?,
+                _ => sha_str(&format!("{archive_sha}:{key}")),
+            };
+            Ok((s, key, sha))
+        })
+        .collect()
+}
+
 /// Is this ZIP an EPUB (mimetype entry or package container)?
 pub(crate) fn zip_is_epub(path: &Path) -> bool {
     let Ok(f) = File::open(path) else { return false };
@@ -202,7 +251,9 @@ fn sources_in(root: &Path, files: &[PathBuf]) -> Result<Vec<(Source, String)>> {
     sorted.sort();
     for p in sorted {
         let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        if name.starts_with('.') {
+        // Hidden files are no modules – except in mybible.zone archives, whose single member is
+        // named only by its extension (`.SQLite3`).
+        if name.starts_with('.') && !name.to_ascii_lowercase().ends_with(".sqlite3") {
             continue;
         }
         let d = match detect(p) {
@@ -262,7 +313,14 @@ pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdi
     };
     let work = store.dir.join(format!("work-{tok}.part"));
     let result = (|| -> Result<Vec<StagedFile>> {
-        let sources: Vec<(Source, String, String)> = if meta.is_dir() {
+        // Single-file gzip (MySword ships `*.dct.mybible.gz`): unpacked first, then read like a ZIP
+        // member (`detect` rejects compressed files).
+        let gzip = !meta.is_dir() && meta.len() <= MAX_SOURCE && is_gzip(path)?;
+        let sources: Vec<(Source, String, String)> = if gzip {
+            report("unpacking", 1, 1, &display, 0);
+            let file = gunzip(path, &work, &archive_inner_name(&display))?;
+            archive_sources(&work, &[file], &display, &sha_file(path)?)?
+        } else if meta.is_dir() {
             let mut files = Vec::new();
             list_dir(path, 0, &mut files)?;
             let base = sha_str(&path.display().to_string());
@@ -283,13 +341,7 @@ pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdi
                 Detected::Zip => {
                     report("unpacking", 1, 1, &display, 0);
                     let files = unpack(path, &work)?;
-                    sources_in(&work, &files)?
-                        .into_iter()
-                        .map(|(s, key)| {
-                            let sha = sha_str(&format!("{file_sha}:{key}"));
-                            (s, key, sha)
-                        })
-                        .collect()
+                    archive_sources(&work, &files, &display, &file_sha)?
                 }
                 Detected::Unsupported(what) => return Err(ModuleError::new("unsupported", what)),
                 d => vec![(Source { input: Input::File(path.to_path_buf()), detected: d, name: display.clone() }, display.clone(), file_sha)],
@@ -381,7 +433,9 @@ fn stage_one(
         return fail(preview, ModuleError::new("duplicate", format!("already installed as “{}”", existing.title)));
     }
     let path = store.dir.join(format!("staged-{tok}-{index}.part"));
-    let run = || -> Result<ModuleStats> {
+    // The probe fell back to the file name: a flat document's first line may name it better.
+    let stem_title = meta.title == super::clean_label(&super::readers::file_stem(&source.name), 200);
+    let run = || -> Result<(ModuleStats, Option<String>, String)> {
         let p = progress.clone();
         let (tk, name) = (tok.to_string(), source.name.clone());
         let mut meta = meta.clone();
@@ -397,13 +451,32 @@ fn stage_one(
             }),
         )?;
         source.read(&meta, &mut w)?;
+        let (mut title, mut lang) = (None, String::new());
+        if kind == ModuleKind::Book {
+            if let Some(t) = w.title_hint.take().filter(|_| stem_title).map(|t| super::clean_label(&t, 200)).filter(|t| !t.is_empty()) {
+                w.set_meta("title", &t)?;
+                title = Some(t);
+            }
+            if meta.lang.trim().is_empty() {
+                lang = w.guess_lang();
+                if !lang.is_empty() {
+                    w.set_meta("lang", &lang)?;
+                }
+            }
+        }
         let (_, stats) = w.finish(refs, meta.lxx_hint)?;
-        Ok(stats)
+        Ok((stats, title, lang))
     };
     match run() {
-        Ok(stats) => {
+        Ok((stats, title, lang)) => {
             preview.size = std::fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(0);
             preview.stats = stats;
+            if let Some(t) = title {
+                preview.title = t;
+            }
+            if !lang.is_empty() {
+                preview.lang = lang;
+            }
             StagedFile { preview, path: Some(path), sha: sha.to_string() }
         }
         Err(e) => {

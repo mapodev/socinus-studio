@@ -3,7 +3,7 @@
  * the days are computed from it (`src/panels/plans/builder/generate.ts`). Progress uses the plan
  * progress commands of `userApi` with the plan id `u-…`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 export type PlanScope =
   | { kind: 'bible' }

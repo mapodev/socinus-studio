@@ -3,7 +3,7 @@
  * Rows carry anchors and work/section titles only; previews go through `userApi.resolveQuotes`.
  * Every write is one undoable action and announces `user-data-changed {area: 'highlights'}`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Highlight, MarkColor, MarkStyle } from './api';
 
 /** Empty lists and missing fields mean "all". `books` implies Bible, `workSlug` a work. */

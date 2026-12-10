@@ -4,6 +4,32 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.1] – 2026-12-09
+
+A fix release for 0.3.0. When something goes wrong you can now see why and report it in two clicks, Word documents and the other import formats become properly indexed books, and dictionary modules can be imported. Installations of 0.3.0 update themselves (or use Check for Updates…).
+
+### Added
+
+- **Log window** (Help › Show Log…, [#11](https://github.com/mapodev/socinus-studio/issues/11)): errors and warnings of the program and its windows, with level filter, search and "Copy all" / "Copy selection" as a block ready for a GitHub issue (version, system, language, log lines). The log never contains your notes, sermons, books or search queries; copied lines show your home folder as `~` and your user name as `<user>`. It is written in every build (at most 2 × 1 MB).
+- **Report a Problem on GitHub…** (Help menu, About, Log window, [#12](https://github.com/mapodev/socinus-studio/issues/12)) copies those details and opens the issue form with version and system filled in. A small hint offers it once, after the first error.
+
+### Changed
+
+- A panel that fails shows a short notice with "Show Log" and "Try Again" instead of taking the window down.
+
+### Fixed
+
+- **Dictionary modules can be imported** ([#14](https://github.com/mapodev/socinus-studio/issues/14)): MyBible `*.dictionary.SQLite3`, also zipped as mybible.zone ships it, MyBible word-form dictionaries and MySword `*.dct.mybible` (also `.gz`). They are searchable in the Dictionaries panel, and Strong lexicons appear in the word study. One large dictionary no longer crowds the others out of the headword list.
+- **Word documents become real books** ([#13](https://github.com/mapodev/socinus-studio/issues/13)), in My Books and the module manager alike: Bible references are linked (hover preview, click to jump) and counted in "Cited in your books", also with a footnote mark right after them or split by a soft or no-break hyphen; footnote marks jump to their note and back; headings give a table of contents, whether set with Word styles (also German and Polish style names), by a larger or bold font, or as a numbered outline; `.docm`, `.dotx` and `.dotm` files are accepted, empty templates are refused.
+- **Every import format is indexed the same way** (Word, ODT, PDF, EPUB, HTML, Markdown, text and pasted text): every passage of a reference list is its own link ("Joh 1,1.14; 3,16"); short references continue the book before them ("V. 36", "vv. 12-13"); PDF footnote numbers no longer change references; PDF bookmarks and larger headings give a table of contents; notes of ODT, web pages and e-books link both ways; titles come from the document. Books imported with 0.3.0 are linked again once, in the background. Results per format: [`docs/import-quality.md`](docs/import-quality.md).
+- A book added on the shelf appears at once in open book panels and in "Cited in your books".
+- The copied diagnostics count all imported modules, not only Bibles.
+
+### Security
+
+- A crafted Word document can no longer stall the import (heading detection is bounded).
+- Log lines are cleaned of quoted text before they are shortened, so a cut-off quote cannot carry text into a copied log; the home folder and user name are also hidden in their other spellings (Unicode forms, Windows short names).
+
 ## [0.3.0] – 2026-12-09
 
 Second public preview. The big themes are one undo for everything you change, your own books and a book builder, a complete backup you can carry to a new computer, and automatic updates. Installations of 0.2.0 and older have no updater: install 0.3.0 by hand once; from then on the app updates itself.

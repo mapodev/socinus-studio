@@ -43,10 +43,6 @@
 
 /* Dialogs and notices opened from menu entries (layout name, problem report). */
 .menu-prompt input { font: inherit; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--c-separator); background: var(--c-background); color: var(--c-text); }
-.menu-facts { margin: 4px 0 0; display: grid; gap: 6px; font-size: 13px; }
-.menu-facts div { display: grid; grid-template-columns: 9em 1fr; gap: 10px; }
-.menu-facts dt { color: var(--c-text-secondary); }
-.menu-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .menu-notice {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1200;
   display: flex; align-items: center; gap: 10px; max-width: min(620px, calc(100vw - 40px));

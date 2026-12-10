@@ -2,7 +2,7 @@
  * Einzige Stelle mit `invoke`: typisierte Aufrufe der Rust-Befehle (src-tauri/src/commands).
  * Neue Befehle hier ergänzen; Panels rufen nie `invoke` direkt auf.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { UiLang } from '../app/i18n';
 import { editionTitle } from '../core/originalText';
 

@@ -2,7 +2,7 @@
  * Typed calls of the witness view and the construction finder (`commands/textcrit.rs`). Part of
  * the IPC layer; panels never call `invoke` directly.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 /** Witness class of a TAGNT word: in both texts, TR/KJV only, NA only, NA word where the TR reads differently, other. */
 export type WitnessClass = 'both' | 'tr' | 'na' | 'diff' | 'other';

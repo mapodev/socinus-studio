@@ -180,36 +180,40 @@ pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: 
         return vec![];
     }
     let fts = fts_query(q);
-    let mut out = Vec::new();
-    for m in store.enabled(ModuleKind::Dictionary).into_iter().filter(|m| module_id.is_none_or(|id| id == m.id)) {
-        let left = limit.saturating_sub(out.len());
-        if left == 0 {
-            break;
-        }
-        let hits = store.try_with(m.id, |c| {
-            let mut hits: Vec<(i64, String, Option<String>, String)> = Vec::new();
-            let pattern = format!("{}%", fold.replace(['%', '_'], ""));
-            let mut s = c.prepare("SELECT id, topic, lemma, plain FROM dict_entry WHERE topic_fold LIKE ?1 ORDER BY length(topic_fold), topic_fold LIMIT ?2")?;
-            for r in s.query_map(params![pattern, left as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
-                hits.push(r?);
+    let mods: Vec<ModuleInfo> = store.enabled(ModuleKind::Dictionary).into_iter().filter(|m| module_id.is_none_or(|id| id == m.id)).collect();
+    // Headwords first: a fair share of every dictionary, so one large dictionary (word forms)
+    // never hides the others; then the remaining headwords; then full-text matches.
+    let share = (limit / mods.len().max(1)).max(1);
+    let mut out: Vec<DictHit> = Vec::new();
+    for pass in 0..3 {
+        for m in &mods {
+            let left = limit.saturating_sub(out.len());
+            if left == 0 {
+                break;
             }
-            if hits.len() < left {
-                if let Some(f) = &fts {
+            let hits = store.try_with(m.id, |c| {
+                let mut hits: Vec<(i64, String, Option<String>, String)> = Vec::new();
+                if pass < 2 {
+                    let pattern = format!("{}%", fold.replace(['%', '_'], ""));
+                    let mut s = c.prepare("SELECT id, topic, lemma, plain FROM dict_entry WHERE topic_fold LIKE ?1 ORDER BY length(topic_fold), topic_fold LIMIT ?2")?;
+                    for r in s.query_map(params![pattern, (if pass == 0 { left.min(share) } else { left + share }) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
+                        hits.push(r?);
+                    }
+                } else if let Some(f) = &fts {
                     let mut s = c.prepare(
                         "SELECT d.id, d.topic, d.lemma, d.plain FROM fts_entry JOIN dict_entry d ON d.id = fts_entry.rowid WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2",
                     )?;
-                    for r in s.query_map(params![f, left as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
-                        let r = r?;
-                        if !hits.iter().any(|h| h.0 == r.0) && hits.len() < left {
-                            hits.push(r);
-                        }
+                    for r in s.query_map(params![f, (left + share) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
+                        hits.push(r?);
                     }
                 }
+                Ok(hits)
+            });
+            for (id, topic, lemma, plain) in hits.unwrap_or_default() {
+                if out.len() < limit && !out.iter().any(|h| h.module.id == m.id && h.id == id) {
+                    out.push(DictHit { module: ModuleRef::from(m), id, topic, lemma, snippet: snippet(&plain, q, 140) });
+                }
             }
-            Ok(hits)
-        });
-        for (id, topic, lemma, plain) in hits.unwrap_or_default() {
-            out.push(DictHit { module: ModuleRef::from(&m), id, topic, lemma, snippet: snippet(&plain, q, 140) });
         }
     }
     out

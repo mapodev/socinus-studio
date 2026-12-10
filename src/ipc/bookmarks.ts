@@ -2,7 +2,7 @@
  * Bookmarks with categories and visited places (src-tauri/src/commands/bookmarks.rs, V030-PLAN F1).
  * Every mutation is undoable and announces the user-data area `bookmarks` or `history`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { Anchor, Bookmark, HistoryEntry, MarkColor } from './api';
 
 /** A bookmark with its category, manual position and note. */

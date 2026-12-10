@@ -1,7 +1,8 @@
 //! e-Sword modules (SQLite with RTF fragments): Bibles (`.bblx`, table `Bible`), commentaries
 //! (`.cmtx`: `VerseCommentary`/`ChapterCommentary`/`BookCommentary`, older `Verses`/`Chapters`/
-//! `Books`), dictionaries (`.dctx`, `Dictionary`) and topic notes (`.topx`, `Topics`, imported as
-//! a personal book). MySword Bibles share the `Details`/`Bible` layout with GBF-like tags.
+//! `Books`), dictionaries (`.dctx`, `Dictionary`; MySword `.dct.mybible`: `word`/`data` in HTML)
+//! and topic notes (`.topx`, `Topics`, imported as a personal book). MySword Bibles share the
+//! `Details`/`Bible` layout with GBF-like tags.
 //!
 //! Strong numbers in e-Sword Bible text are superscript codes after the word (`H7225`, `G3056`);
 //! every whole token of that shape is taken as the number of the word before it.
@@ -10,11 +11,11 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::count_rows;
+use super::{bible_link, count_rows};
 use crate::modules::markup::{plain_of, Style, VerseBuilder, VerseOut};
-use crate::modules::rich::{html_to_rich, rtf_walk, rtf_to_rich, text_to_rich, Block, RtfEvent};
+use crate::modules::rich::{html_to_rich, rtf_walk, rtf_to_rich, text_to_rich, Block, Link, RtfEvent};
 use crate::modules::sniff::{columns, open_foreign, table_name};
-use crate::modules::writer::{CommentaryEntry, DictEntry, Meta, SectionEntry, Sink};
+use crate::modules::writer::{strong_topic, CommentaryEntry, DictEntry, Meta, SectionEntry, Sink};
 use crate::modules::{canon, ModuleError, ModuleKind, Result};
 
 fn details(c: &Connection) -> std::collections::HashMap<String, String> {
@@ -230,11 +231,17 @@ fn read_commentary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
 fn read_dictionary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
     let t = table_name(c, "dictionary").ok_or_else(|| ModuleError::new("corrupt", "Dictionary table missing"))?;
     let cols = columns(c, &t);
-    if !(cols.iter().any(|x| x == "topic") && cols.iter().any(|x| x == "definition")) {
+    let has = |n: &str| cols.iter().any(|x| x == n);
+    // e-Sword: `Topic, Definition` (RTF); MySword `.dct.mybible`: `word, data` (HTML).
+    let (topic, def, mysword) = if has("topic") && has("definition") {
+        ("Topic", "Definition", false)
+    } else if has("word") && has("data") {
+        ("word", "data", true)
+    } else {
         return Err(ModuleError::new("corrupt", "Dictionary columns missing"));
-    }
+    };
     let total = count_rows(c, &t);
-    let mut stmt = c.prepare(&format!("SELECT Topic, Definition FROM \"{t}\""))?;
+    let mut stmt = c.prepare(&format!("SELECT CAST({topic} AS TEXT), CAST({def} AS TEXT) FROM \"{t}\""))?;
     let mut rows = stmt.query([])?;
     let mut done = 0u64;
     while let Some(r) = rows.next()? {
@@ -244,9 +251,21 @@ fn read_dictionary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
         }
         let topic: String = r.get::<_, Option<String>>(0).ok().flatten().unwrap_or_default();
         let def: String = r.get::<_, Option<String>>(1).ok().flatten().unwrap_or_default();
-        sink.dict(DictEntry { topic: plain_of(&topic), lemma: None, translit: None, body: body_of(&def) })?;
+        let body = if mysword && !def.trim_start().starts_with("{\\rtf") { html_to_rich(&def, &mysword_link).0 } else { body_of(&def) };
+        sink.dict(DictEntry { topic: plain_of(&topic), lemma: None, translit: None, body })?;
     }
     Ok(())
+}
+
+/// MySword links: `#b43.3.16` (Bible, books 1–66), `#sG25` (Strong), `#dH430` (dictionary
+/// topic; linked only when it is a Strong number).
+fn mysword_link(href: &str) -> Option<Link> {
+    let h = href.trim();
+    if h.starts_with("#b") {
+        return bible_link(h, |n| (1..=66).contains(&n).then_some(n));
+    }
+    let topic = h.strip_prefix("#s").or_else(|| h.strip_prefix("#d"))?;
+    strong_topic(topic).map(|(t, n)| Link::Strong(format!("{}{n}", if t == "OT" { 'H' } else { 'G' })))
 }
 
 fn read_topics(c: &Connection, sink: &mut dyn Sink) -> Result<()> {

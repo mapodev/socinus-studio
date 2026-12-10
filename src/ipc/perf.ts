@@ -2,7 +2,7 @@
  * Startup marks for the cold-start budget (src-tauri/src/commands/perf.rs, FEATURES D5). Part of
  * the IPC layer; `api.ts` re-exports `markStartup`. Each stage is recorded once per app run.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 export type StartupStage = 'page-start' | 'js-start' | 'workspace-restored' | 'chapter-ready';
 

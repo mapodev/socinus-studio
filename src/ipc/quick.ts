@@ -2,7 +2,7 @@
  * Typed calls of the quick lookup (`commands/quick.rs`, FEATURES N44). Part of the IPC layer;
  * `api.ts` re-exports it. The popup window may only use `lookup`, `model`, `hide` and `open`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { LText, Testament } from './api';
 import type { UiLang } from '../app/i18n';
 

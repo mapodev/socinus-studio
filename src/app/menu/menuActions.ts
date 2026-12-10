@@ -30,6 +30,7 @@ import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model'
 import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
+import { reportProblem, showLog } from '../log/report';
 import './texts';
 // Actions of menu entries that live in their own feature modules.
 import '../updates/actions';
@@ -183,7 +184,9 @@ export function installMenuActions(): void {
   menuAction('content-check', contentCheck, { keywords: 'content check inhalte prüfen treści build package paket' });
   menuAction('whats-new', () => useUi.getState().openSettings('news'), { keywords: 'news changelog neuigkeiten änderungen co nowego' });
   menuAction('licences', () => useUi.getState().openSettings('about'), { keywords: 'licence license lizenz licencja' });
-  menuAction('report-problem', () => useUi.getState().openReport(true), { keywords: 'bug problem fehler błąd report melden zgłoś' });
+  // App log and problem reports (V031 P1/P2).
+  menuAction('show-log', showLog, { keywords: 'log protokoll dziennik error fehler błąd diagnostics diagnose' });
+  menuAction('report-problem', () => void reportProblem(), { keywords: 'bug problem fehler błąd report melden zgłoś github issue' });
   menuAction('website', website, { keywords: 'website internet socinianism' });
   menuAction('website-pl', () => void openAppLink('website-pl'), { keywords: 'website socynianizm polski' });
   // Quits the app with all its windows (they reopen on the next start).

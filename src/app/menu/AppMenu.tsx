@@ -1,11 +1,9 @@
 /**
  * The menus in the shell: the in-app menu bar on Windows and Linux (macOS has the native bar) and
- * the small dialogs menu entries open (name prompt, backup, problem report, notices).
+ * the small dialogs menu entries open (name prompt, backup, notices).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { version as APP_VERSION } from '../../../package.json';
-import { api, inTauri, openAppLink, type ContentStatus } from '../../ipc/api';
 import { BackupDialog } from '../../panels/notes/BackupDialog';
 import { useBackupAgent } from '../../panels/notes/backupAgent';
 import { PackDialog } from '../studypack/PackDialog';
@@ -84,59 +82,6 @@ function Prompt() {
   );
 }
 
-function Report() {
-  const t = useT();
-  const open = useUi((s) => s.report);
-  const setOpen = useUi((s) => s.openReport);
-  const uiLang = useSettings((s) => s.uiLang);
-  const [status, setStatus] = useState<ContentStatus | null>(null);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (open && inTauri()) api.contentStatus().then(setStatus).catch(() => setStatus(null));
-    setCopied(false);
-  }, [open]);
-  const dialog = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialog, open, { onClose: () => setOpen(false), modal: true });
-  if (!open) return null;
-  const facts: [string, string][] = [
-    [t('menu.report.version'), APP_VERSION],
-    [t('menu.report.build'), status?.buildId ?? '–'],
-    [t('menu.report.platform'), `${PLATFORM} · ${navigator.userAgent}`],
-    [t('menu.report.lang'), uiLang],
-  ];
-  const text = facts.map(([k, v]) => `${k}: ${v}`).join('\n');
-  return (
-    <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div ref={dialog} className="backup-dialog menu-report" role="dialog" aria-modal="true" aria-label={t('menu.report.title')} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-        <h2>{t('menu.report.title')}</h2>
-        <p className="small">{t('menu.report.intro')}</p>
-        <dl className="menu-facts">
-          {facts.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="backup-actions end">
-          {copied && <span className="small">{t('menu.report.copied')}</span>}
-          <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
-            {t('menu.report.copy')}
-          </button>
-          {inTauri() && (
-            <button type="button" className="primary" onClick={() => void openAppLink('report')}>
-              {t('menu.report.open')}
-            </button>
-          )}
-          <button type="button" onClick={() => setOpen(false)}>
-            {t('menu.close')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function NoticeToast() {
   const t = useT();
   const notice = useUi((s) => s.notice);
@@ -178,7 +123,6 @@ export function MenuDialogs() {
   return (
     <>
       <Prompt />
-      <Report />
       <NoticeToast />
       {backup && <BackupDialog mode={backup} onClose={() => openBackup(null)} />}
       <PackDialog />

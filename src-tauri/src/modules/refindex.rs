@@ -213,7 +213,7 @@ pub fn index_book_in_batches(conn: &Connection, refs: &[RefEdition], cancel: &At
                     complete = false;
                     continue;
                 };
-                let n: usize = blocks.iter_mut().map(|b| super::reflink::link_block(b, &ctx, tables)).sum();
+                let n = super::reflink::link_section(&mut blocks, &ctx, tables);
                 if n > 0 {
                     upd.execute(params![id, super::rich::to_json(&blocks)])?;
                 }
@@ -284,7 +284,11 @@ pub fn cited_in(store: &ModuleStore, canon_id: i64, limit: usize) -> Vec<CitedIn
                         e.insert(serde_json::from_str(&body).unwrap_or_default())
                     }
                 };
-                let text: String = blocks.get(row.2 as usize).map(|b| b.s.iter().map(|s| s.t.as_str()).collect()).unwrap_or_default();
+                // Note markers as spaces (same length): "Kol 2,16¹ dass" reads "Kol 2,16 dass".
+                let text: String = blocks
+                    .get(row.2 as usize)
+                    .map(|b| b.s.iter().map(|s| if super::rich::is_note_marker(s) { " ".repeat(s.t.len()) } else { s.t.clone() }).collect())
+                    .unwrap_or_default();
                 let (pos, len) = (row.6.max(0) as usize, row.7.max(0) as usize);
                 snippets.push(snippet_around(&text, pos, pos + len));
             }

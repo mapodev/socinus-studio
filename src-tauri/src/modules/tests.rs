@@ -875,3 +875,11 @@ fn global_store_serves_bible_commands() {
 // F18 tests (batch import, indexes, outlines, reference index, upgrade).
 #[path = "tests_index.rs"]
 mod index;
+
+// P3: Word documents as real books (both import paths).
+#[path = "tests_docx.rs"]
+mod docx;
+
+// #14: dictionary modules as published (MyBible zips and word forms, MySword, theWord, Zefania).
+#[path = "tests_dict.rs"]
+mod dict;

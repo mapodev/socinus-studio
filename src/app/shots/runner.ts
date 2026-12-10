@@ -18,6 +18,7 @@ import { searchesApi } from '../../ipc/searches';
 import { highlightsApi } from '../../ipc/highlights';
 import { booksApi } from '../../ipc/books';
 import * as bookbuilder from '../../ipc/bookbuilder';
+import { logApi } from '../../ipc/log';
 import { currentLabel } from '../../ipc/windows';
 import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
 import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
@@ -150,13 +151,20 @@ const STORES: Record<string, () => Promise<unknown>> = {
   slides: () => import('../../panels/slides/store').then((m) => m.useSlides),
   rail: () => import('../../panels/context/railStore').then((m) => m.useRail),
   ui: () => import('../ui').then((m) => m.useUi),
+  // The one-time report hint (V031 P2): `{ store: 'reportHint', state: { pending: true }, fn: 'focus' }`
+  // also tells it the window has the focus, which shot windows never get.
+  reportHint: () =>
+    import('../log/hintState').then(({ useReportHint }) => ({
+      getState: () => ({ ...useReportHint.getState(), focus: () => window.dispatchEvent(new Event('focus')) }),
+      setState: useReportHint.setState,
+    })),
 };
 
 function ipcFunction(path: string): (...args: unknown[]) => Promise<unknown> {
   // `modulesApi` lives outside api.ts; scripts import demo modules with it (`modulesApi.stage`).
   // Like every `call`, only reachable in development builds run with `SOZZINI_SHOTS` (main.tsx
   // loads this module under `import.meta.env.DEV`; release bundles do not contain it).
-  let target: unknown = { ...ipc, modulesApi, bookmarksApi, searchesApi, highlightsApi, booksApi, ...bookbuilder };
+  let target: unknown = { ...ipc, modulesApi, bookmarksApi, searchesApi, highlightsApi, booksApi, logApi, ...bookbuilder };
   for (const key of path.split('.')) {
     target = target != null && typeof target === 'object' ? (target as Record<string, unknown>)[key] : undefined;
   }
@@ -239,6 +247,8 @@ export async function startShots(): Promise<void> {
   const raw = await shotsScript().catch(() => null);
   if (raw == null) return;
   document.documentElement.classList.add('shots');
+  // No report hint in screenshots unless a script asks for one (`store: reportHint`).
+  void import('../log/hintState').then((m) => m.useReportHint.setState({ muted: true }));
   // Native menus are not part of a window snapshot (and would wait for input): use the HTML menu.
   setHtmlMenus(true);
   // Other workspace windows only get the window buttons; the main window runs the script.

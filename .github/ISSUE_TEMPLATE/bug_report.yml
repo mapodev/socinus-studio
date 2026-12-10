@@ -1,0 +1,65 @@
+name: Bug report
+description: Something does not work as expected
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time! The fastest way to a fix: in Socinus Studio choose **Help › Report a Problem on GitHub…** — it copies the system details and the log to the clipboard and opens this form. Then paste them below.
+        The log never contains your notes, sermons, books or search queries; your home folder appears as `~` and your user name as `<user>`.
+  - type: input
+    id: version
+    attributes:
+      label: Socinus Studio version
+      description: Help › About Socinus Studio (filled in when you come from the app)
+      placeholder: "0.3.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: macOS / Windows / Linux with version
+      placeholder: "macOS 15.6 (aarch64)"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see? An error message, a wrong result, nothing at all?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, step by step, right before it happened?
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the copied block here (⌘V / Ctrl+V). It starts with "### Diagnostics". You can also copy it from Help › Show Log… › Copy All.
+      placeholder: "### Diagnostics …"
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: Drag images here. Please do not show protected work text in full.
+    validations:
+      required: false

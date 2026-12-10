@@ -46,6 +46,7 @@ pub mod searches;
 pub mod bookbuilder;
 pub mod speech;
 pub mod approved;
+pub mod applog;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -179,6 +180,13 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         today::today,
         crate::menu::menu_update,
         crate::menu::menu_open_link,
+        // App log and problem reports (V031 P1/P2)
+        applog::log_entries,
+        applog::log_write,
+        applog::log_clear,
+        applog::log_open_folder,
+        applog::log_copy,
+        applog::log_report_issue,
         wordstudy::lexicon_entry,
         wordstudy::word_study,
         wordstudy::word_concordance,

@@ -8,12 +8,12 @@
 
 use rusqlite::{params, Connection};
 
-use crate::audit::check::Context;
+use crate::audit::check::{passage_spans, Context};
 use crate::audit::extract::{Document, Format, Line, PageNumbering, Part};
 use crate::audit::{detect_lang, scan, DocLang, PsalmNumbering};
-use crate::mcp::refs::Lang;
+use crate::mcp::refs::{Lang, Passage};
 use crate::modules::canon::RefEdition;
-use crate::modules::rich::{plain, Block, Span};
+use crate::modules::rich::{is_note_marker, plain, Block, Span};
 use crate::modules::Result;
 
 /// Document language for the alias tables: the book's language if it is one we know, else
@@ -54,8 +54,10 @@ fn push_link(found: &mut Vec<(usize, usize, [i64; 2])>, text: &str, start: usize
 
 /// Words right after a reference that make its numbers a quantity, a price or a year, not a
 /// passage ("Am 3,5 km", "Rz 2,5 %", "Na 2,5 tys.", "Joh 3,16 Mio", "Mk 1,5 Euro", "w 1 Kor 13 r.").
-const UNITS: [&str; 26] = [
+const UNITS: [&str; 57] = [
     "km", "cm", "mm", "kg", "ml", "min", "uhr", "mio", "mrd", "tys", "mln", "mld", "euro", "eur", "usd", "zł", "zl", "pln", "roku", "rok", "lat", "prozent", "proc", "percent", "procent", "tsd",
+    "minuten", "stunden", "sekunden", "tage", "tagen", "wochen", "monate", "monaten", "jahre", "jahren", "meter", "metern", "kilometer", "minutes", "hours", "days", "weeks", "months", "years",
+    "miles", "minut", "godzin", "godziny", "godz", "std", "h", "m", "million", "millionen", "milliarden", "billion",
 ];
 
 /// A unit, currency or year word follows (`rest` = the text after the reference).
@@ -72,43 +74,333 @@ fn unit_follows(rest: &str) -> bool {
     UNITS.contains(&word.as_str())
 }
 
-/// Links the references of one block; returns how many were linked.
-pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::refs::Table]) -> usize {
+/// Where the text stands, for references without a book ("V. 36", "(22,6–9)"): book and chapter
+/// (document numbering) of the last reference linked before. One per section.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Trail {
+    last: Option<(i64, i64)>,
+}
+
+/// Marks of a verse in the chapter the text is about ("V. 36", "vv. 12-13", "w. 24", "Vers 5");
+/// longer forms first.
+const VERSE_MARKS: [&str; 19] = [
+    "Vv.", "VV.", "V.", "vv.", "ver.", "v.", "ww.", "w.", "Versen", "Verse", "Vers", "verses", "verse", "wierszu", "wiersze", "wiersz", "wersecie", "wersety", "werset",
+];
+
+/// Words that make chapter-verse numbers without a book a reference to the book the text is
+/// about ("in 22,16", "vgl. 3,5", "zob. 2,1"); an opening bracket does the same ("(22,6–9)").
+const BARE_LEAD: [&str; 10] = ["in", "vgl.", "siehe", "s.", "cf.", "see", "zob.", "por.", "w", "aus"];
+
+/// A reference without a book: verses of the current chapter (`chapter` = None) or chapter and
+/// verses of the current book.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Loose {
+    start: usize,
+    end: usize,
+    chapter: Option<i64>,
+    from: i64,
+    to: i64,
+}
+
+fn skip_spaces(text: &str, at: usize) -> usize {
+    at + text[at..].len() - text[at..].trim_start_matches([' ', '\u{a0}', '\u{202f}']).len()
+}
+
+/// A number of 1–3 digits at `at`: (value, end).
+fn number_at(text: &str, at: usize) -> Option<(i64, usize)> {
+    let n = text[at..].bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=3).contains(&n) {
+        return None;
+    }
+    Some((text[at..at + n].parse().ok()?, at + n))
+}
+
+/// Verses at `at`: "36", "12-13", "12–14", "38f"; (from, to, end). Nothing alphanumeric may follow.
+fn verses_at(text: &str, at: usize) -> Option<(i64, i64, usize)> {
+    let (from, mut end) = number_at(text, at)?;
+    let mut to = from;
+    let rest = &text[end..];
+    let dash_at = skip_spaces(text, end);
+    if let Some(dash) = text[dash_at..].chars().next().filter(|c| matches!(c, '-' | '–' | '—' | '‑' | '‒')) {
+        if let Some((n, e)) = number_at(text, skip_spaces(text, dash_at + dash.len_utf8())) {
+            (to, end) = (n, e);
+        }
+    } else if rest.starts_with('f') && !rest[1..].starts_with(char::is_alphanumeric) {
+        (to, end) = (from + 1, end + 1);
+    }
+    if text[end..].starts_with(char::is_alphanumeric) || to < from {
+        return None;
+    }
+    Some((from, to, end))
+}
+
+/// Chapter and verses at `at`: "22,16", "22:6-9"; (chapter, from, to, end). A list or a longer
+/// number ("22,6.8", "1,234,5") is left alone.
+fn chapter_verses_at(text: &str, at: usize) -> Option<(i64, i64, i64, usize)> {
+    let (chapter, end) = number_at(text, at)?;
+    let sep = text[end..].chars().next().filter(|c| matches!(c, ',' | ':'))?;
+    let (from, to, end) = verses_at(text, end + sep.len_utf8())?;
+    let mut rest = text[end..].chars();
+    if matches!(rest.next(), Some(',' | '.' | ':')) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((chapter, from, to, end))
+}
+
+/// The text before a number ends with an opening bracket or a lead word ([`BARE_LEAD`]).
+fn bare_lead(before: &str) -> bool {
+    let t = before.trim_end_matches([' ', '\u{a0}', '\u{202f}']);
+    if t.ends_with(['(', '[']) {
+        return true;
+    }
+    t.len() < before.len()
+        && BARE_LEAD.iter().any(|w| {
+            t.len() >= w.len()
+                && t.is_char_boundary(t.len() - w.len())
+                && (if *w == "s." { &t[t.len() - w.len()..] == "s." } else { t[t.len() - w.len()..].eq_ignore_ascii_case(w) })
+                && !t[..t.len() - w.len()].ends_with(char::is_alphanumeric)
+        })
+}
+
+/// Words that name a chapter ("chapter 28, verse 20", "Kapitel 3, Vers 5", "rozdział 2, wiersz 4").
+const CHAPTER_MARKS: [&str; 10] = ["chapter", "chap.", "ch.", "cap.", "c.", "kapitel", "kap.", "rozdział", "rozdz.", "rozdziale"];
+
+/// The chapter number named in words right before a verse mark ("…, chapter 28, " → 28).
+fn chapter_named_before(before: &str) -> Option<i64> {
+    let t = before.trim_end_matches([' ', ',', '\u{a0}']);
+    let digits = t.len() - t.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 || digits > 3 {
+        return None;
+    }
+    let n = t[t.len() - digits..].parse().ok()?;
+    let w = t[..t.len() - digits].trim_end();
+    let word = w.rsplit([' ', '(', '[', '\u{a0}']).next().unwrap_or("").to_lowercase();
+    CHAPTER_MARKS.contains(&word.as_str()).then_some(n)
+}
+
+/// References without a book in `text`: verse marks ("V. 36", "vv. 12-13") and chapter-verse
+/// numbers after an opening bracket or a lead word ("(22,6–9)", "In 22,16").
+fn loose_refs(text: &str) -> Vec<Loose> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        let prev = text[..i].chars().next_back();
+        if prev.is_some_and(|c| c.is_alphanumeric() || matches!(c, ',' | '.' | ':' | '-' | '–')) {
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        let rest = &text[i..];
+        let mark = VERSE_MARKS.iter().find(|m| rest.starts_with(*m) && (m.ends_with('.') || !rest[m.len()..].starts_with(char::is_alphabetic)));
+        if let Some(m) = mark {
+            let at = skip_spaces(text, i + m.len());
+            if at > i + m.len() || m.ends_with('.') {
+                if let Some((from, to, end)) = verses_at(text, at) {
+                    out.push(Loose { start: i, end, chapter: None, from, to });
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with(|c: char| c.is_ascii_digit()) && bare_lead(&text[..i]) {
+            if let Some((chapter, from, to, end)) = chapter_verses_at(text, i) {
+                out.push(Loose { start: i, end, chapter: Some(chapter), from, to });
+                i = end;
+                continue;
+            }
+        }
+        i += rest.chars().next().map_or(1, char::len_utf8);
+    }
+    out
+}
+
+/// Short forms and names of books outside the canon (de, en, pl, la), which the vernacular book
+/// tables do not know: a passage there is not the passage the text goes on with.
+const OTHER_BOOKS: [&str; 25] = [
+    "Tob", "Tobit", "Tb", "Jdt", "Judit", "Judith", "Weish", "Weisheit", "Wis", "Wisdom", "Mdr", "Sap", "Sir", "Sirach", "Syr", "Eccli", "Ecclus", "Bar", "Baruch", "Ba", "Makk", "Macc",
+    "Mach", "Mch", "ZusEst",
+];
+
+/// Where passages in books outside the canon start: a name of [`OTHER_BOOKS`] (after an ordinal
+/// such as "1 " or "2"), chapter and verse ("Sir 24,8", "1 Makk 2,3", "Mdr 3:1").
+fn other_books(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    for name in OTHER_BOOKS {
+        for (i, _) in text.match_indices(name) {
+            if text[..i].ends_with(char::is_alphabetic) {
+                continue;
+            }
+            let rest = &text[i + name.len()..];
+            let rest = rest.strip_prefix('.').unwrap_or(rest).trim_start_matches([' ', '\u{a0}']);
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let tail = &rest[digits..];
+            if (1..=3).contains(&digits) && tail.starts_with([',', ':']) && tail[1..].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                out.push(i);
+            }
+        }
+    }
+    out
+}
+
+/// Where a sentence ends between `from` and `to`: a full stop, a space and a capital letter.
+fn sentence_end(text: &str, from: usize, to: usize) -> Option<usize> {
+    let t = text.get(from..to)?;
+    t.match_indices(". ").find(|(i, _)| t[i + 2..].trim_start().starts_with(char::is_uppercase)).map(|(i, _)| from + i)
+}
+
+/// What a block contributes, in text order: the links of a reference with a book and the place
+/// it leaves the text at, or a reference without a book.
+enum Found {
+    Hit(Vec<(usize, usize, [i64; 2])>, Option<(i64, i64)>),
+    Loose(Loose),
+    /// A book outside the canon ("Sir 24,8"): the text has left the passage before.
+    Other,
+}
+
+/// Links the references of one section's blocks; returns how many were linked. A note does not
+/// go on with the passage before it (its "V. 31" belongs to the place of its mark), and the text
+/// after a note goes on with its own.
+pub fn link_section(blocks: &mut [Block], ctx: &Context<'_>, tables: &[crate::mcp::refs::Table]) -> usize {
+    let mut trail = Trail::default();
+    let mut n = 0;
+    for b in blocks.iter_mut() {
+        if is_note(b) {
+            let text = trail.last.take();
+            n += link_block(b, ctx, tables, &mut trail);
+            trail.last = text;
+        } else {
+            n += link_block(b, ctx, tables, &mut trail);
+        }
+    }
+    n
+}
+
+/// A footnote or endnote opens with its mark: a superscript number or a short link back to the
+/// text ("[2]", "↑").
+fn is_note(b: &Block) -> bool {
+    b.s.iter().find(|s| !s.t.trim().is_empty()).is_some_and(|s| {
+        let t = s.t.trim();
+        is_note_marker(s) || (s.a.is_some() && t.chars().count() <= 6 && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '*' | '†' | '‡' | '[' | ']' | '(' | ')' | '↑' | '^')))
+    })
+}
+
+/// Links the references of one block; returns how many were linked. `trail` carries the passage
+/// the text is about from block to block (references without a book continue it).
+pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::refs::Table], trail: &mut Trail) -> usize {
     if block.s.is_empty() || !block.s.iter().any(|s| s.t.bytes().any(|b| b.is_ascii_digit())) {
         return 0;
     }
-    let text: String = block.s.iter().map(|s| s.t.as_str()).collect();
-    // Byte ranges of already linked spans.
+    // Note markers read as spaces (same byte length, so positions stay): "Kol 2,16¹ dass" is
+    // "Kol 2,16", not chapter 2 verse 161.
+    let text: String = block.s.iter().map(|s| if is_note_marker(s) { " ".repeat(s.t.len()) } else { s.t.clone() }).collect();
+    // Byte ranges of already linked spans (note markers are masked above, so a reference right
+    // before a linked marker is still found).
     let mut linked = Vec::new();
     let mut at = 0;
     for s in &block.s {
-        if s.r.is_some() || s.g.is_some() || s.a.is_some() {
+        if (s.r.is_some() || s.g.is_some() || s.a.is_some()) && !is_note_marker(s) {
             linked.push((at, at + s.t.len()));
         }
         at += s.t.len();
     }
     let line = Line { part: Part::Body, page: None, line: 1, text: text.clone() };
-    let mut found: Vec<(usize, usize, [i64; 2])> = Vec::new();
+    let mut events: Vec<(usize, Found)> = Vec::new();
+    let mut taken = linked.clone();
     for cand in scan::scan_line(&text, tables) {
-        if linked.iter().any(|&(a, b)| cand.start < b && a < cand.end) {
-            continue;
-        }
+        // Linked before (by an earlier version, or a module's own link): not linked again, but the
+        // text is still about its passage.
+        let pre = linked.iter().any(|&(a, b)| cand.start < b && a < cand.end);
+        taken.push((cand.start, cand.end));
         let Some(hit) = ctx.interpret(&line, &cand) else { continue };
-        if hit.book <= 0 || unit_follows(&text[cand.end..]) {
+        if unit_follows(&text[cand.end..]) {
             continue;
         }
-        // A list ("Röm 3,23; 6,23"): one link per part when the parts match the ranges.
-        let raw = &text[cand.start..cand.end];
-        let parts: Vec<&str> = raw.split(';').collect();
-        if hit.ranges.len() > 1 && parts.len() == hit.ranges.len() {
-            let mut at = cand.start;
-            for (part, r) in parts.iter().zip(&hit.ranges) {
-                let lead = part.len() - part.trim_start().len();
-                push_link(&mut found, &text, at + lead, at + part.len(), *r);
-                at += part.len() + 1;
+        if hit.book <= 0 {
+            events.push((cand.start, Found::Other));
+            continue;
+        }
+        // A sentence that ends inside a list ends it ("5. Mose 5,6-21. Kapitel 3 dieses
+        // Vortrags"); what follows may be a reference of its own ("Vers 24").
+        let parts = passage_spans(&cand.toks).filter(|p| p.len() > 1 && p.len() == hit.local.len());
+        let (kept, end) = match &parts {
+            Some(p) => {
+                let cut = sentence_end(&text, p[0].1, cand.end).unwrap_or(cand.end);
+                (p.iter().take_while(|x| x.1 <= cut).count(), cut)
             }
-        } else if let Some(r) = link_range(&hit.ranges) {
-            push_link(&mut found, &text, cand.start, cand.end, r);
+            None => (hit.local.len(), cand.end),
+        };
+        if let Some(t) = taken.last_mut() {
+            t.1 = end;
+        }
+        let local = &hit.local[..kept];
+        let mut links = Vec::new();
+        match parts.as_ref().filter(|_| !pre) {
+            // A list ("Joh 1,1.14; 3,16", "Offb 1,8 und 21,6"): one link per passage that exists,
+            // the first one with the book name.
+            Some(p) if kept > 1 => {
+                for (k, (&(from, to), passage)) in p.iter().zip(local).enumerate() {
+                    if let Some(r) = ctx.resolve(std::slice::from_ref(passage)).and_then(|r| link_range(&r)) {
+                        push_link(&mut links, &text, if k == 0 { cand.start } else { from }, to, r);
+                    }
+                }
+            }
+            // One passage: one link (a hull of several ranges in one chapter).
+            Some(p) => {
+                if let Some(r) = ctx.resolve(local).and_then(|r| link_range(&r)) {
+                    push_link(&mut links, &text, cand.start, p[0].1, r);
+                }
+            }
+            None if !pre => {
+                if let Some(r) = link_range(&hit.ranges) {
+                    push_link(&mut links, &text, cand.start, cand.end, r);
+                }
+            }
+            None => {}
+        }
+        let after = local.last().map(|p| (hit.book, p.chapter_to));
+        events.push((cand.start, Found::Hit(links, after)));
+    }
+    // References without a book outside the candidates (sorted and merged once: a block can be
+    // long).
+    taken.sort_unstable();
+    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(taken.len());
+    for (a, b) in taken {
+        match spans.last_mut() {
+            Some(last) if a < last.1 => last.1 = last.1.max(b),
+            _ => spans.push((a, b)),
+        }
+    }
+    events.extend(other_books(&text).into_iter().map(|i| (i, Found::Other)));
+    for l in loose_refs(&text) {
+        let k = spans.partition_point(|t| t.1 <= l.start);
+        if !spans.get(k).is_some_and(|t| t.0 < l.end) && !unit_follows(&text[l.end..]) {
+            events.push((l.start, Found::Loose(l)));
+        }
+    }
+    events.sort_by_key(|e| e.0);
+    let mut found: Vec<(usize, usize, [i64; 2])> = Vec::new();
+    for (_, f) in events {
+        match f {
+            Found::Hit(links, after) => {
+                found.extend(links);
+                if after.is_some() {
+                    trail.last = after;
+                }
+            }
+            Found::Other => trail.last = None,
+            Found::Loose(l) => {
+                let Some((book, chapter)) = trail.last else { continue };
+                // "as Isaiah says, chapter 28, verse 20": a chapter named in words belongs to a
+                // book named in words; only the chapter of the passage before is safe.
+                if l.chapter.is_none() && chapter_named_before(&text[..l.start]).is_some_and(|n| n != chapter) {
+                    continue;
+                }
+                let chapter = l.chapter.unwrap_or(chapter);
+                let p = Passage { book, chapter_from: chapter, verse_from: Some(l.from), chapter_to: chapter, verse_to: Some(l.to) };
+                if let Some(r) = ctx.resolve(&[p]).and_then(|r| link_range(&r)) {
+                    push_link(&mut found, &text, l.start, l.end, r);
+                    trail.last = Some((book, chapter));
+                }
+            }
         }
     }
     if found.is_empty() {
@@ -183,7 +475,7 @@ pub fn link_book(conn: &Connection, refs: &[RefEdition]) -> Result<i64> {
     let mut upd = conn.prepare("UPDATE section SET body = ?2 WHERE id = ?1")?;
     for (id, body) in rows {
         let Ok(mut blocks) = serde_json::from_str::<Vec<Block>>(&body) else { continue };
-        let n: usize = blocks.iter_mut().map(|b| link_block(b, &ctx, tables)).sum();
+        let n = link_section(&mut blocks, &ctx, tables);
         if n > 0 {
             debug_assert_eq!(plain(&blocks), plain(&serde_json::from_str::<Vec<Block>>(&body).unwrap_or_default()));
             upd.execute(params![id, crate::modules::rich::to_json(&blocks)])?;
@@ -208,7 +500,7 @@ mod tests {
     fn link(text: Vec<Span>, lang: DocLang) -> (Block, usize) {
         let ctx = Context::new(lang, PsalmNumbering::Hebrew, &[], Lang::En);
         let mut b = block(text);
-        let n = link_block(&mut b, &ctx, lang.tables());
+        let n = link_block(&mut b, &ctx, lang.tables(), &mut Trail::default());
         (b, n)
     }
 
@@ -227,6 +519,10 @@ mod tests {
     fn polish_and_english_forms_and_no_false_links() {
         let (b, n) = link(vec![span("Zob. J 3,16 oraz 1 Kor 13,4.")], DocLang::Pl);
         assert_eq!(n, 2, "{:?}", b.s);
+        // Old English style with a lower-case Roman chapter, never without a verse.
+        let (b, n) = link(vec![span("For God so loved the world (John iii. 16); see Rom. viii. 28, Job i. e. the patriarch.")], DocLang::En);
+        assert_eq!(n, 2, "{:?}", b.s);
+        assert!(b.s.iter().any(|s| s.t == "John iii. 16" && s.r == Some([43_003_016, 43_003_016])), "{:?}", b.s);
         let (b, n) = link(vec![span("See Mark 2:27 and 1 Cor. 13:4-7; in 2026 we met 12 people.")], DocLang::En);
         assert_eq!(n, 2, "{:?}", b.s);
         assert!(b.s.iter().any(|s| s.t == "Mark 2:27" && s.r == Some([41_002_027, 41_002_027])));
@@ -261,6 +557,155 @@ mod tests {
         assert!(ranges.contains(&[45_006_023, 45_006_023]), "continuation without book: {list:?}");
         assert!(ranges.contains(&[43_001_001, 43_001_003]), "{list:?}");
         assert_eq!(refs("cf. Ioan. 3, 16", DocLang::La).len(), 1);
+    }
+
+    /// A footnote marker right after a reference ("Kol 2,16¹", "20,8-11.³") is no verse number.
+    #[test]
+    fn note_markers_do_not_hide_or_join_references() {
+        let marker = |n: &str| Span { t: n.into(), sup: true, a: Some(format!("s3#fn{n}")), ..Span::default() };
+        let (b, n) = link(vec![span("Paulus schreibt in Kol 2,16"), marker("1"), span(", dass. Manche: 2. Mose 20,8-11."), marker("3")], DocLang::De);
+        assert_eq!(n, 2, "{:?}", b.s);
+        let refs: Vec<(&str, [i64; 2])> = b.s.iter().filter_map(|s| s.r.map(|r| (s.t.as_str(), r))).collect();
+        assert_eq!(refs, vec![("Kol 2,16", [51_002_016, 51_002_016]), ("2. Mose 20,8-11", [2_020_008, 2_020_011])]);
+        assert!(b.s.iter().any(|s| s.t == "3" && s.sup && s.r.is_none() && s.a.is_some()), "the marker keeps its own link: {:?}", b.s);
+        assert_eq!(plain(std::slice::from_ref(&b)), "Paulus schreibt in Kol 2,161, dass. Manche: 2. Mose 20,8-11.3");
+    }
+
+    fn linked_in(texts: &[&str], lang: DocLang) -> Vec<(String, [i64; 2])> {
+        let ctx = Context::new(lang, PsalmNumbering::Hebrew, &[], Lang::En);
+        let mut trail = Trail::default();
+        let mut out = Vec::new();
+        for t in texts {
+            let mut b = block(vec![span(t)]);
+            link_block(&mut b, &ctx, lang.tables(), &mut trail);
+            out.extend(b.s.into_iter().filter_map(|s| s.r.map(|r| (s.t, r))));
+        }
+        out
+    }
+
+    fn one(id: i64) -> [i64; 2] {
+        [id, id]
+    }
+
+    /// Every passage of a list is its own link, so each one opens and is cited on its own.
+    #[test]
+    fn every_passage_of_a_list_is_its_own_link() {
+        let l = |t: &str, lang: DocLang| linked_in(&[t], lang);
+        assert_eq!(l("Vgl. Joh 1,1.14; 3,16.", DocLang::De), vec![("Joh 1,1".into(), one(43_001_001)), ("14".into(), one(43_001_014)), ("3,16".into(), one(43_003_016))]);
+        assert_eq!(l("Offb 1,8 und 21,6", DocLang::De), vec![("Offb 1,8".into(), one(66_001_008)), ("21,6".into(), one(66_021_006))]);
+        assert_eq!(l("Rev 1:8 and 21:6", DocLang::En), vec![("Rev 1:8".into(), one(66_001_008)), ("21:6".into(), one(66_021_006))]);
+        assert_eq!(l("Ap 1,8 oraz 21,6", DocLang::Pl), vec![("Ap 1,8".into(), one(66_001_008)), ("21,6".into(), one(66_021_006))]);
+        assert_eq!(
+            l("Röm 3,23; 6,23 und 1 Kor 13,4-7", DocLang::De),
+            vec![("Röm 3,23".into(), one(45_003_023)), ("6,23".into(), one(45_006_023)), ("1 Kor 13,4-7".into(), [46_013_004, 46_013_007])]
+        );
+        // A sentence end closes the list: "Kapitel 3 dieses Vortrags" is no Deut 3.
+        assert_eq!(l("Dazu 5. Mose 5,6-21. Kapitel 3 dieses Vortrags hat 4 Seiten.", DocLang::De), vec![("5. Mose 5,6-21".into(), [5_005_006, 5_005_021])]);
+        // One passage stays one link.
+        assert_eq!(l("Mt 5–7 und Röm 8,38f.", DocLang::De), vec![("Mt 5–7".into(), [40_005_000, 40_007_999]), ("Röm 8,38f".into(), [45_008_038, 45_008_039])]);
+    }
+
+    /// A reference without a book continues the passage before it: verse marks ("V. 36",
+    /// "v. 37", "vv. 12-13", "w. 24") and chapter and verse in brackets or after "in"
+    /// ("(22,6–9)", "In 22,16"). Never without a passage before, never for a verse that does not
+    /// exist, never for a quantity.
+    #[test]
+    fn references_without_a_book_continue_the_passage_before() {
+        assert_eq!(
+            linked_in(&["Jesus sagt in Joh 8,34: „Wer die Sünde tut …“ Dazu passt vgl. V. 36, nicht aber V. 99."], DocLang::De),
+            vec![("Joh 8,34".into(), one(43_008_034)), ("V. 36".into(), one(43_008_036))]
+        );
+        assert_eq!(
+            linked_in(
+                &[
+                    "Kapitel 4 – Der Abschluss [Offb 22]",
+                    "Zuerst spricht der Engel (22,6–9). Dann kommen die Ich-Worte (22,12–13).",
+                    "Sprecher: In 22,16 stellt sich Jesus vor. Der Weg ist 3,5 km lang (12,5 %), wir beginnen um 10,30 Uhr (in 10,30 Minuten).",
+                ],
+                DocLang::De
+            ),
+            vec![("Offb 22".into(), [66_022_000, 66_022_999]), ("22,6–9".into(), [66_022_006, 66_022_009]), ("22,12–13".into(), [66_022_012, 66_022_013]), ("22,16".into(), one(66_022_016))]
+        );
+        assert_eq!(
+            linked_in(&["Jesus answers the lawyer in Luke 10:25-37, and in v. 37 he says: go.", "Read John 15:9-13, especially vv. 12-13."], DocLang::En),
+            vec![("Luke 10:25-37".into(), [42_010_025, 42_010_037]), ("v. 37".into(), one(42_010_037)), ("John 15:9-13".into(), [43_015_009, 43_015_013]), ("vv. 12-13".into(), [43_015_012, 43_015_013])]
+        );
+        assert_eq!(linked_in(&["Jezus mówi w J 16,23: proście. Potem (w. 24) dodaje."], DocLang::Pl), vec![("J 16,23".into(), one(43_016_023)), ("w. 24".into(), one(43_016_024))]);
+        assert_eq!(linked_in(&["Am Anfang steht V. 36 und (3,16), in 2,5 Jahren."], DocLang::De), vec![]);
+        // A chapter named in words belongs to a book named in words, not to the passage before.
+        assert_eq!(
+            linked_in(&["The Law is holy (Romans 7:12). It cannot hold two, as Isaiah says, chapter 28, verse 20. Read on in chapter 7, verse 14."], DocLang::En),
+            vec![("Romans 7:12".into(), one(45_007_012)), ("verse 14".into(), one(45_007_014))]
+        );
+    }
+
+    /// A reference linked before (by an earlier version, or a module's own link) is not linked
+    /// again, but the text is still about it.
+    #[test]
+    fn linked_references_still_lead_the_passage() {
+        let ctx = Context::new(DocLang::De, PsalmNumbering::Hebrew, &[], Lang::En);
+        let pre = Span { t: "Joh 3,16".into(), r: Some(one(43_003_016)), ..Span::default() };
+        let mut b = block(vec![span("Paulus schreibt Kol 2,16"), Span { t: "1".into(), sup: true, ..Span::default() }, span(" und Jesus sagt "), pre, span(", vgl. V. 17.")]);
+        link_block(&mut b, &ctx, DocLang::De.tables(), &mut Trail::default());
+        let refs: Vec<(&str, [i64; 2])> = b.s.iter().filter_map(|s| s.r.map(|r| (s.t.as_str(), r))).collect();
+        assert_eq!(refs, vec![("Kol 2,16", one(51_002_016)), ("Joh 3,16", one(43_003_016)), ("V. 17", one(43_003_017))]);
+    }
+
+    /// What follows a sentence end inside a list is not the passage the text goes on with, even
+    /// when it names a chapter the book does not have.
+    #[test]
+    fn a_sentence_end_closes_the_passage() {
+        assert_eq!(
+            linked_in(&["Dazu 5. Mose 5,6-21. Kapitel 3 dieses Vortrags hat 4 Seiten. In V. 12 steht das Sabbatgebot."], DocLang::De),
+            vec![("5. Mose 5,6-21".into(), [5_005_006, 5_005_021]), ("V. 12".into(), one(5_005_012))]
+        );
+        assert_eq!(linked_in(&["Vgl. Gal 5,1. Kapitel 7 dieses Vortrags folgt. Dort V. 13."], DocLang::De), vec![("Gal 5,1".into(), one(48_005_001)), ("V. 13".into(), one(48_005_013))]);
+        // A passage of a list that does not exist is left out, the others stay.
+        assert_eq!(linked_in(&["Joh 3,16; 22,1 und 4,1"], DocLang::De), vec![("Joh 3,16".into(), one(43_003_016)), ("4,1".into(), one(43_004_001))]);
+    }
+
+    /// A book outside the canon ("Sir 24,8") leaves the passage before: its verses are not that
+    /// passage's verses.
+    #[test]
+    fn a_book_outside_the_canon_leaves_the_passage() {
+        assert_eq!(linked_in(&["Joh 1,14 sagt es, so wie Sir 24,8 (V. 12)."], DocLang::De), vec![("Joh 1,14".into(), one(43_001_014))]);
+        assert_eq!(linked_in(&["J 1,14 mówi to, podobnie 2 Mch 7,9 (w. 12)."], DocLang::Pl), vec![("J 1,14".into(), one(43_001_014))]);
+        assert_eq!(linked_in(&["John 1:14 says it, as does Wis 7:26 (v. 12)."], DocLang::En), vec![("John 1:14".into(), one(43_001_014))]);
+        // A word that starts like such a book ("Barmherzigkeit", "Tobias") leaves nothing.
+        assert_eq!(linked_in(&["Joh 1,14 und Barmherzigkeit 2,5 (V. 12)."], DocLang::De), vec![("Joh 1,14".into(), one(43_001_014)), ("V. 12".into(), one(43_001_012))]);
+    }
+
+    /// A note's "V. 31" belongs to the place of its mark, not to the note or the text before it;
+    /// the text after a note goes on with its own passage.
+    #[test]
+    fn notes_neither_take_nor_leave_a_passage() {
+        let ctx = Context::new(DocLang::De, PsalmNumbering::Hebrew, &[], Lang::En);
+        let mark = |n: &str| Span { t: n.into(), sup: true, ..Span::default() };
+        let back = |n: &str| Span { t: n.into(), a: Some(format!("#fnref{n}")), ..Span::default() };
+        let mut blocks = vec![
+            block(vec![span("Paulus schreibt in Röm 8,28"), mark("1"), span(" vom Guten, dazu V. 29.")]),
+            block(vec![mark("1"), span(" Vgl. Joh 3,16.")]),
+            block(vec![mark("2"), span(" Siehe V. 31.")]),
+            block(vec![back("3"), span(" Siehe V. 32.")]),
+            block(vec![span("Weiter in V. 30.")]),
+        ];
+        link_section(&mut blocks, &ctx, DocLang::De.tables());
+        let refs: Vec<(String, [i64; 2])> = blocks.iter().flat_map(|b| b.s.iter().filter_map(|s| s.r.map(|r| (s.t.clone(), r)))).collect();
+        assert_eq!(
+            refs,
+            vec![("Röm 8,28".into(), one(45_008_028)), ("V. 29".into(), one(45_008_029)), ("Joh 3,16".into(), one(43_003_016)), ("V. 30".into(), one(45_008_030))]
+        );
+    }
+
+    /// Quantities and pages after a lead word are no chapter and verse of the passage before.
+    #[test]
+    fn quantities_after_a_lead_word_are_no_passages() {
+        let pl = linked_in(&["Jezus mówi w J 16,23: proście. Spotkanie trwa w 3,5 godziny, ok. (2,3 godz.)."], DocLang::Pl);
+        assert_eq!(pl, vec![("J 16,23".into(), one(43_016_023))]);
+        let de = linked_in(&["Jesus sagt in Joh 8,34: „Wer die Sünde tut …“ Es kostet (2,3 Milliarden), in 1,5 Std. ist es fertig, S. 12,3 zeigt es."], DocLang::De);
+        assert_eq!(de, vec![("Joh 8,34".into(), one(43_008_034))]);
+        // "s." (siehe) still leads a passage.
+        assert_eq!(linked_in(&["Jesus sagt in Joh 8,34: „Wer die Sünde tut …“, s. 8,36."], DocLang::De), vec![("Joh 8,34".into(), one(43_008_034)), ("8,36".into(), one(43_008_036))]);
     }
 
     #[test]

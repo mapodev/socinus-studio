@@ -2,7 +2,7 @@
  * Typed calls of the dispute dossier commands (src-tauri/src/commands/dossier.rs) and the
  * objection trainer state (user.db). Part of the IPC layer; `api.ts` re-exports `dossierApi`.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { ContextPassages, DossierLink } from './context';
 
 export type ArgumentKind = 'grammar' | 'context' | 'parallel' | 'text';

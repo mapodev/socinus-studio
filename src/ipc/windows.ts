@@ -5,7 +5,7 @@
  * Tauri delivers an event to every listener registered for "any target", also when it was sent to
  * one window only; `listenHere` listens only to events meant for this window (or for all).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import { emit, emitTo, listen, type EventCallback } from '@tauri-apps/api/event';
 
 /** A panel moved between windows: what is needed to rebuild it there. */

@@ -40,6 +40,7 @@ import './highlights/texts';
 import './history/texts';
 import './memory/ctxItems'; // memory verses: texts + verse context menu item
 import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
+import './log/texts'; // Log panel, report hint, panel error notice (V031 P1/P2)
 
 /**
  * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
@@ -85,6 +86,7 @@ const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').t
 const HistoryPanel = lazyPanel(() => import('./history/HistoryPanel').then((m) => ({ default: m.HistoryPanel })));
 const MemoryPanel = lazyPanel(() => import('./memory/MemoryPanel').then((m) => ({ default: m.MemoryPanel })));
 const BookBuilderPanel = lazyPanel(() => import('./bookbuilder/BookBuilderPanel').then((m) => ({ default: m.BookBuilderPanel })));
+const LogPanel = lazyPanel(() => import('./log/LogPanel').then((m) => ({ default: m.LogPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -143,6 +145,7 @@ export const PANELS: PanelDef[] = [
   { id: 'history', titleKey: 'panel.history', component: HistoryPanel, icon: 'History', linkable: false },
   { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },
   { id: 'bookbuilder', titleKey: 'panel.bookbuilder', component: BookBuilderPanel, icon: 'BookPlus', linkable: false },
+  { id: 'log', titleKey: 'panel.log', component: LogPanel, icon: 'Logs', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

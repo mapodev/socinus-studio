@@ -2,7 +2,7 @@
  * Reference auditor (FEATURES N29) and scripture index (N30): typed calls of
  * `src-tauri/src/commands/audit.rs`. The manuscript is read locally by the Rust core.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { UiLang } from '../app/i18n';
 
 export type AuditLang = 'auto' | 'de' | 'en' | 'pl' | 'la';
