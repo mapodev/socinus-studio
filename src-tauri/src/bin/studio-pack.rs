@@ -22,10 +22,11 @@
 //!   statt dieser Dateien liest es auch die Ausgabe des Lexikonlaufs C5-studio (`tabellen/strong-de.tsv`
 //!   usw., `EXPORT_TABLES`); fehlt das Verzeichnis, wird es übersprungen.
 //! - `--open-data <dir>` (or `SOZZINI_OPEN_DATA`): output of `scripts/open-data/build.py` (normalised
-//!   lexica `lexika/*.jsonl`). The open data package `open.sqlite` (ADR 0006, `content::open`) is
+//!   lexica `lexika/*.jsonl`) and `scripts/open-data/fathers.py` (pre-Nicene citations
+//!   `fathers/ante-nicene.jsonl`, same `--out`). The open data package `open.sqlite` (ADR 0006, `content::open`) is
 //!   always built: the STEPBible words, the TSK cross references and the open lexicon columns move
 //!   out of `bible.szdb` into it; with `--open-data` it also gets the full lexica (Abbott-Smith, LSJ,
-//!   BDB). It stays unencrypted and carries a `license` table.
+//!   BDB) and the pre-Nicene citation index. It stays unencrypted and carries a `license` table.
 
 use std::fs;
 use std::io::Read;
@@ -500,6 +501,14 @@ fn build_open(bible: &Path, key: &[u8; 32], dst: &Path, open_data: Option<&Path>
     };
     for (d, n) in &lexica {
         println!("    lexicon {d}: {n} entries");
+    }
+    let mut lexica = lexica;
+    if let Some(dir) = open_data.filter(|d| d.is_dir()) {
+        let n = open::import_fathers(&o, dir)?;
+        println!("    pre-Nicene citations: {n} ({})", open::FATHERS_FILE);
+        if n > 0 {
+            lexica.push((open::FATHERS_DATASET.to_string(), n));
+        }
     }
     // Study datasets (atlas, harmonies, Nave, OT quotations; `content::open_study`).
     let study = match open_data {

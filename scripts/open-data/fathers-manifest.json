@@ -1,0 +1,15 @@
+{
+ "_about": "Pinned raw sources of the pre-Nicene citation index in open.sqlite (scripts/open-data/fathers.py, FEATURES N05/V040 feature 3). SHA-256 checked before parsing. ANF: Roberts-Donaldson-Coxe, Ante-Nicene Fathers (1885-96, public domain), TEI encoding by the University of Leipzig / Digital Divide Data (CC BY-SA 4.0 per the TEI header). KJV: used only to check each citation's wording automatically, not shipped.",
+ "sources": [
+  {"id": "anf01", "file": "anf/anf01.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf01.xml", "sha256": "9ab6d30e016700c3c929e874f900f8911becab361eb8cab1ef26dd87ed7d3eb1", "size": 3343460},
+  {"id": "anf02", "file": "anf/anf02.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf02.xml", "sha256": "805e59b73dd28ea4c0f13179ac7823e76d3a3255ecb91fcdd4342b71d1fdec20", "size": 3433653},
+  {"id": "anf03", "file": "anf/anf03.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf03.xml", "sha256": "8c9741c7aecb19a1e068cd703e152d744c0ba09f499d1b4412be3729d6b3773a", "size": 4102604},
+  {"id": "anf04", "file": "anf/anf04.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf04.xml", "sha256": "d211adb68b9576070071a04350464eed118f50896ac13e7b46f5b0f0afe02de5", "size": 3894165},
+  {"id": "anf05", "file": "anf/anf05.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf05.xml", "sha256": "c55b9fc6f8b388e691a3a9e02437b53f34fec07927cd4f92791bc1c9e0b75e3f", "size": 3927561},
+  {"id": "anf06", "file": "anf/anf06.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf06.xml", "sha256": "12886b82cd8f89f9bc0a8288394952889abcd87d3b8aebccaf0d9aa69bf305ac", "size": 3236392},
+  {"id": "anf07", "file": "anf/anf07.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf07.xml", "sha256": "be6494ec9d02c573bc0c48414feae73e7e4053b5dd0fa25b61dea5cb9bb18c7d", "size": 3236619},
+  {"id": "anf08", "file": "anf/anf08.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf08.xml", "sha256": "3c89de94fd8f810934664c4f768368438793acd3a27fdb2090d4e95a9459098b", "size": 4180402},
+  {"id": "anf09", "file": "anf/anf09.xml", "url": "https://raw.githubusercontent.com/gregorycrane/nicenefathers/4eb88bc1d116edee81b83eb71bfeda46ef973b47/anf09.xml", "sha256": "2de791d51164f996aee78399d5832f83615e4257f3bed107a6337762af504d4d", "size": 2552709},
+  {"id": "kjv", "file": "kjv/KJV.json", "url": "https://raw.githubusercontent.com/scrollmapper/bible_databases/59b18c5af5845728c275d5b7178ad0d024172b1f/formats/json/KJV.json", "sha256": "f0b09dc49dfb97bb84f03aae1fbf026485048c3cab31a7a41017e2d86ac1d11c", "size": 8400187}
+ ]
+}

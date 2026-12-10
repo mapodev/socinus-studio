@@ -50,6 +50,7 @@ pub mod bookbuilder;
 pub mod speech;
 pub mod approved;
 pub mod applog;
+pub mod timeline;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -210,6 +211,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         context::context_for_verse,
         context::context_passages,
         context::context_heat,
+        timeline::verse_timeline,
         locate::locate_works,
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,

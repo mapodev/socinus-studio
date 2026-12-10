@@ -205,7 +205,7 @@ pub(crate) fn rank_passages(mut list: Vec<Cite>) -> Vec<Cite> {
     keyed.into_iter().map(|(_, c)| c).collect()
 }
 
-fn hits_for(c: &Connection, page: &[Cite]) -> Result<Vec<ContextHit>> {
+pub(crate) fn hits_for(c: &Connection, page: &[Cite]) -> Result<Vec<ContextHit>> {
     let mut out = Vec::with_capacity(page.len());
     for cite in page {
         let Some(d) = ref_detail(c, cite.ref_id)? else { continue };

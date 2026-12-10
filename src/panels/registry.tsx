@@ -16,6 +16,7 @@ import { TopicsPanel } from './topics/TopicsPanel';
 // a panel is opened (and the backup dialog of the app menu uses the notes texts).
 import './answer/texts';
 import './context/texts';
+import './timeline/texts';
 import './entity/texts';
 import './explore/texts';
 import './library/texts';
@@ -79,6 +80,7 @@ const DossierPanel = lazyPanel(() => import('./dossier/DossierPanel').then((m) =
 const DrillPanel = lazyPanel(() => import('./drill/DrillPanel').then((m) => ({ default: m.DrillPanel })));
 const RebuttalPanel = lazyPanel(() => import('./rebuttal/RebuttalPanel').then((m) => ({ default: m.RebuttalPanel })));
 const WitnessPanel = lazyPanel(() => import('./textcrit/WitnessPanel').then((m) => ({ default: m.WitnessPanel })));
+const TimelinePanel = lazyPanel(() => import('./timeline/TimelinePanel').then((m) => ({ default: m.TimelinePanel })));
 const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel').then((m) => ({ default: m.ConstructionPanel })));
 const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
 const BookmarksPanel = lazyPanel(() => import('./bookmarks/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
@@ -142,6 +144,7 @@ export const PANELS: PanelDef[] = [
   { id: 'drill', titleKey: 'panel.drill', component: DrillPanel, icon: 'GraduationCap', linkable: false },
   { id: 'rebuttal', titleKey: 'panel.rebuttal', component: RebuttalPanel, icon: 'ScrollText', linkable: false },
   { id: 'witnesses', titleKey: 'panel.witnesses', component: WitnessPanel, icon: 'ScrollText', linkable: true },
+  { id: 'timeline', titleKey: 'panel.timeline', component: TimelinePanel, icon: 'Milestone', linkable: true },
   { id: 'constructions', titleKey: 'panel.constructions', component: ConstructionPanel, icon: 'Waypoints', linkable: true },
   { id: 'refaudit', titleKey: 'panel.refaudit', component: RefAuditPanel, icon: 'FileSearch', linkable: true },
   { id: 'bookmarks', titleKey: 'panel.bookmarks', component: BookmarksPanel, icon: 'Bookmark', linkable: true },

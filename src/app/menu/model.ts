@@ -314,6 +314,7 @@ export const MENUS: readonly TopMenu[] = [
       item('commentaries', ['Kommentare', 'Commentaries', 'Komentarze'], { action: 'panel-commentary', requires: ['commentary'] }),
       item('dictionaries', ['Wörterbücher', 'Dictionaries', 'Słowniki'], { action: 'panel-dictionary', requires: ['dictionary'] }),
       item('witnesses', ['Textzeugen (TR/NA)', 'Text Witnesses (TR/NA)', 'Świadkowie tekstu (TR/NA)'], { action: 'panel-witnesses', requires: ['witnesses'] }),
+      item('timeline', ['Auslegungs-Zeitleiste', 'Interpretation Timeline', 'Oś czasu interpretacji'], { action: 'panel-timeline', requires: ['timeline'] }),
       item('constructions', ['Konstruktionen im Grundtext', 'Greek Constructions', 'Konstrukcje w tekście greckim'], { action: 'panel-constructions', requires: ['constructions'] }),
       item('atlas', ['Bibelatlas', 'Bible Atlas', 'Atlas biblijny'], { action: 'panel-atlas', requires: ['atlas'] }),
       item('synopsis', ['Synopse', 'Synopsis', 'Synopsa'], { action: 'panel-synopsis', requires: ['synopsis'] }),

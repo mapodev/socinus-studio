@@ -1443,6 +1443,16 @@
     },
     {
      "kind": "item",
+     "id": "timeline",
+     "label": [
+      "Auslegungs-Zeitleiste",
+      "Interpretation Timeline",
+      "Oś czasu interpretacji"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "constructions",
      "label": [
       "Konstruktionen im Grundtext",

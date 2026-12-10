@@ -23,12 +23,16 @@ fn write(dir: &Path, rel: &str, text: &str) {
 
 const BUILD: &str = "study-test";
 
-/// Builds `open.sqlite` from `data` the way `studio-pack` does: import, `finish` (licence rows,
-/// meta), the allow-list check of the builder.
+/// Builds `open.sqlite` from `data` the way `studio-pack` does: every open import (pre-Nicene
+/// citations, study datasets), then `finish` (licence rows, meta), the allow-list check of the builder.
 fn build_open(data: &Path, dir: &Path) -> (PathBuf, Vec<(String, usize)>) {
     let open_path = dir.join(open::FILE);
     let o = Connection::open(&open_path).unwrap();
-    let report = open_study::import(&o, data).unwrap();
+    let fathers = open::import_fathers(&o, data).unwrap();
+    let mut report = open_study::import(&o, data).unwrap();
+    if fathers > 0 {
+        report.push((open::FATHERS_DATASET.to_string(), fathers));
+    }
     open::finish(&o, BUILD, &report).unwrap();
     open::validate(&o, "main").unwrap();
     (open_path, report)
@@ -57,7 +61,7 @@ fn a_package_with_study_data_passes_allow_list_and_seal() {
     let o = Connection::open(&pkg).unwrap();
     let mut stmt = o.prepare("SELECT dataset FROM license ORDER BY dataset").unwrap();
     let rows: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
-    for d in [open_study::OPENBIBLE, open_study::NATURAL_EARTH, open_study::SOCINIAN, open_study::NAVE, open_study::ROBERTSON, open_study::CROCKETT, open_study::QUOTES] {
+    for d in [open_study::OPENBIBLE, open_study::NATURAL_EARTH, open_study::SOCINIAN, open_study::NAVE, open_study::ROBERTSON, open_study::CROCKETT, open_study::QUOTES, open::FATHERS_DATASET] {
         assert!(rows.iter().any(|r| r == d), "licence row {d} missing: {rows:?}");
     }
     drop(stmt);
@@ -67,6 +71,14 @@ fn a_package_with_study_data_passes_allow_list_and_seal() {
     bible.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
     bible.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", [open::META_SHA256, &sha256_hex(&pkg)]).unwrap();
     open::verify_hash(&bible, &pkg, None).unwrap();
+    // Through the runtime path (allow-list, build id) the timeline reads the fathers' index next to the study tables.
+    let c = Connection::open_in_memory().unwrap();
+    open::attach(&c, &pkg, BUILD).unwrap();
+    let (fathers, total) = crate::commands::timeline::fathers_on(&c, 43001001).unwrap();
+    assert_eq!((total, fathers.iter().map(|f| f.author.as_str()).collect::<Vec<_>>()), (2, vec!["Irenaeus of Lyon", "Tertullian"]));
+    let places: i64 = c.query_row("SELECT count(*) FROM open.geo_place", [], |r| r.get(0)).unwrap();
+    assert!(places > 0);
+    drop(c);
     // A study table with an extra column is refused at attach; a changed file breaks the seal.
     Connection::open(&pkg).unwrap().execute_batch("ALTER TABLE geo_place ADD COLUMN thumbnail TEXT;").unwrap();
     let err = open::attach(&Connection::open_in_memory().unwrap(), &pkg, BUILD).unwrap_err();
@@ -76,7 +88,9 @@ fn a_package_with_study_data_passes_allow_list_and_seal() {
 }
 
 fn fixture() -> PathBuf {
-    let d = temp_dir("fixture-data");
+    // One directory per call: tests run in parallel and `temp_dir` empties the directory first.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let d = temp_dir(&format!("fixture-data-{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     write(
         &d,
         "atlas/orte.tsv",
@@ -121,6 +135,12 @@ fn fixture() -> PathBuf {
         "nave/nave-stellen.tsv",
         "topic\tsubtopic\tosis\nTRINITY\t\tMatt.28.19\nTRINITY\tBaptism\tJohn.1.1\nGOD\tOne\tDeut.6.4\nSHEPHERD\t\tMic.5.2-Mic.5.4\nSHEPHERD\t\tJudg.5\n",
     );
+    let cite = |author: &str, year: i64| {
+        format!(
+            r#"{{"osis": "John.1.1", "canon": 43001001, "author": "{author}", "author_dates": "", "year": {year}, "work": "W", "locus": "", "quote": "“In the beginning was the Word”", "footnote": "John i. 1.", "match": "quote", "score": 1.0, "work_note": "", "volume": 1, "source": "https://example.org/anf01", "date_source": "https://example.org/date"}}"#
+        )
+    };
+    write(&d, open::FATHERS_FILE, &[cite("Tertullian", 205), cite("Irenaeus of Lyon", 180)].join("\n"));
     write(
         &d,
         "zitate/at-im-nt.tsv",

@@ -7,7 +7,7 @@
  * which sections are open is remembered.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookMarked, ChevronRight, PanelRight, Waypoints } from 'lucide-react';
+import { BookMarked, ChevronRight, Milestone, PanelRight, Waypoints } from 'lucide-react';
 import { api, entityApi, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
 import type { OriginalText, Outline } from '../../ipc/entity';
 import type { WordInfo } from '../../ipc/reader';
@@ -213,6 +213,9 @@ export function GuidePanel(props: PanelProps) {
           </button>
           <button type="button" className="gd-link" onClick={() => openPanel('crossrefs', { group, canonId: from % 1000 === 0 ? from + 1 : from, version: xrefVersion }, { reuse: true })}>
             <Waypoints size={14} aria-hidden="true" /> {t('guide.link.xrefs')}
+          </button>
+          <button type="button" className="gd-link" onClick={() => openPanel('timeline', { group, canonId: from % 1000 === 0 ? from + 1 : from }, { reuse: true })}>
+            <Milestone size={14} aria-hidden="true" /> {t('timeline.open')}
           </button>
         </nav>
 

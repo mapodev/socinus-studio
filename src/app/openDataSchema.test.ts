@@ -27,6 +27,18 @@ describe('open data package schema check', () => {
     expect(schemaFindings(readSchema(db('good', GOOD)))).toEqual([]);
   });
 
+  it('passes the pre-Nicene citation index of the timeline (father_cite, as create_fathers writes it)', () => {
+    const fathers = `CREATE TABLE father_cite (id INTEGER PRIMARY KEY, canon_id INTEGER NOT NULL, osis TEXT NOT NULL, author TEXT NOT NULL,
+      author_dates TEXT NOT NULL, year INTEGER NOT NULL, work TEXT NOT NULL, locus TEXT NOT NULL, quote TEXT NOT NULL, footnote TEXT NOT NULL,
+      match TEXT NOT NULL CHECK (match IN ('quote', 'partial', 'allusion')), score REAL NOT NULL, work_note TEXT NOT NULL, volume INTEGER NOT NULL,
+      source TEXT NOT NULL, date_source TEXT NOT NULL);
+      CREATE INDEX father_cite_canon_idx ON father_cite (canon_id, year);`;
+    expect(schemaFindings(readSchema(db('fathers', `${GOOD}\n${fathers}`)))).toEqual([]);
+    expect(schemaFindings(readSchema(db('fathers-own', `${GOOD}\n${fathers}\nALTER TABLE father_cite ADD COLUMN note_de TEXT;`)))).toContain(
+      'table father_cite: column note_de not allowed',
+    );
+  });
+
   it('passes the study tables of the atlas, harmonies, Nave and OT quotations (V040 F7–F10)', () => {
     const study = `CREATE TABLE geo_place (id TEXT PRIMARY KEY, name TEXT, types TEXT, lon REAL, lat REAL, score INTEGER, url TEXT);
       CREATE TABLE geo_place_verse (place_id TEXT, canon_id INTEGER, PRIMARY KEY (place_id, canon_id)) WITHOUT ROWID;

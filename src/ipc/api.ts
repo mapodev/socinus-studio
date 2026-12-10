@@ -1306,6 +1306,7 @@ export function parseGuardError(error: unknown): GuardError | null {
 }
 export { readerApi } from './reader';
 export { contextApi } from './context';
+export { timelineApi } from './timeline';
 export { dossierApi } from './dossier';
 export { prayerApi } from './prayer';
 export { entityApi } from './entity';

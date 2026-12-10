@@ -6,8 +6,9 @@
 //! (`xref`), the open columns of the Strong lexicon (`strong`: lemma, transliteration,
 //! pronunciation, English gloss and the TBESG/TBESH definition) and of the morphology codes
 //! (`morph_code.label_en`), plus the full lexica Abbott-Smith, LSJ, BDB and the abridged OSHB BDB
-//! (`lex_entry`, `lex_strong`, `lex_fts`), and since 0.4.0 the study datasets — atlas, harmonies,
-//! Nave, OT quotations (`open_study`). Own work (DE/PL glosses and definitions, alignments,
+//! (`lex_entry`, `lex_strong`, `lex_fts`), since 0.4.0 the study datasets — atlas, harmonies,
+//! Nave, OT quotations (`open_study`) — and the pre-Nicene citation index of the interpretation
+//! timeline (`father_cite`, Ante-Nicene Fathers). Own work (DE/PL glosses and definitions, alignments,
 //! statistics, indices) stays encrypted in `bible.szdb`/`studio.szdb`: the split tables keep their
 //! own columns as `<table>_own`.
 //!
@@ -161,6 +162,16 @@ const DATASETS: &[DatasetDef] = &[
         changes: "XML converted to a small HTML subset; shown only for Strong numbers the full BDB does not mark.",
     },
     DatasetDef {
+        id: FATHERS_DATASET,
+        title: "Ante-Nicene Fathers: citations of christological key verses",
+        tables: "father_cite",
+        source: "https://github.com/gregorycrane/nicenefathers (commit 4eb88bc1); dates of authors and works: English Wikipedia, revision per row (date_source)",
+        license: "CC BY-SA 4.0 (TEI encoding; translation of 1885–96 public domain)",
+        license_url: "https://creativecommons.org/licenses/by-sa/4.0/",
+        attribution: "The Ante-Nicene Fathers, ed. A. Roberts, J. Donaldson and A. C. Coxe (1885–96, public domain); TEI edition by the University of Leipzig and Digital Divide Data (G. Crane, M. Munson), CC BY-SA 4.0.",
+        changes: "Only citations of selected verses: the father’s words before each footnote marker of the 19th-century editors (at most 280 characters), the footnote, author and work; post-Nicene, spurious and doubtful works left out; every citation compared with the KJV wording and labelled quote, partial or allusion (scripts/open-data/fathers.py).",
+    },
+    DatasetDef {
         id: "openbible-places",
         title: "OpenBible.info Bible Geocoding Data (biblical places)",
         tables: "geo_place, geo_place_verse",
@@ -231,6 +242,13 @@ const DATASETS: &[DatasetDef] = &[
         changes: "Swete's table transcribed by hand and converted to English versification (Masoretic and LXX numbers kept where they differ); 59 rows only in Toy, from the OCR headings.",
     },
 ];
+
+/// Dataset id of the pre-Nicene citation index (`father_cite`).
+pub const FATHERS_DATASET: &str = "anf-citations";
+/// The citation index in `--open-data <dir>`, as written by `scripts/open-data/fathers.py`.
+pub const FATHERS_FILE: &str = "fathers/ante-nicene.jsonl";
+/// Labels of the automatic wording check.
+pub const FATHER_MATCHES: [&str; 3] = ["quote", "partial", "allusion"];
 
 /// Lexica in `lex_entry`: dataset id and the normalised file in `--open-data <dir>/lexika/`.
 pub const LEXICA: [(&str, &str); 4] = [("abbott-smith", "abbott-smith.jsonl"), ("lsj", "lsj.jsonl"), ("bdb", "bdb.jsonl"), ("bdb-oshb", "bdb-oshb.jsonl")];
@@ -466,6 +484,110 @@ pub fn import_lexica(open: &Connection, dir: &Path) -> std::result::Result<Vec<(
     }
     open.execute_batch("INSERT INTO lex_fts (lex_fts) VALUES ('optimize'); COMMIT;").map_err(|e| e.to_string())?;
     Ok(report)
+}
+
+/// Creates the pre-Nicene citation index (empty) in the plain package.
+pub fn create_fathers(open: &Connection) -> rusqlite::Result<()> {
+    open.execute_batch(
+        "CREATE TABLE IF NOT EXISTS father_cite (
+            id           INTEGER PRIMARY KEY,
+            canon_id     INTEGER NOT NULL,
+            osis         TEXT NOT NULL,
+            author       TEXT NOT NULL,
+            author_dates TEXT NOT NULL,
+            year         INTEGER NOT NULL,
+            work         TEXT NOT NULL,
+            locus        TEXT NOT NULL,
+            quote        TEXT NOT NULL,
+            footnote     TEXT NOT NULL,
+            match        TEXT NOT NULL CHECK (match IN ('quote', 'partial', 'allusion')),
+            score        REAL NOT NULL,
+            work_note    TEXT NOT NULL,
+            volume       INTEGER NOT NULL,
+            source       TEXT NOT NULL,
+            date_source  TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS father_cite_canon_idx ON father_cite (canon_id, year);",
+    )
+}
+
+/// Longest quote accepted (characters; the converter cuts at 280).
+pub const FATHER_QUOTE_MAX: usize = 320;
+
+/// Reads the pre-Nicene citation index (`<dir>/fathers/ante-nicene.jsonl`) into the package.
+/// Every row is checked: canon id = its OSIS verse, written before Nicaea (≤ 325), a known match
+/// label, a short quote and a date source. Returns the number of rows (0 without the file).
+pub fn import_fathers(open: &Connection, dir: &Path) -> std::result::Result<usize, String> {
+    let path = dir.join(FATHERS_FILE);
+    if !path.exists() {
+        return Ok(0);
+    }
+    create_fathers(open).map_err(|e| e.to_string())?;
+    let reader = BufReader::new(fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?);
+    open.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+    let mut n = 0usize;
+    for (i, line) in reader.lines().enumerate() {
+        let line = line.map_err(|e| format!("{}: {e}", path.display()))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let at = |msg: &str| format!("{}:{}: {msg}", path.display(), i + 1);
+        let v: serde_json::Value = serde_json::from_str(&line).map_err(|e| at(&e.to_string()))?;
+        let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let int = |k: &str| v.get(k).and_then(|x| x.as_i64());
+        let osis = text("osis");
+        let canon = int("canon").ok_or_else(|| at("canon missing"))?;
+        let (b, c, vs) = crate::modules::readers::osis::osis_ref(&osis).ok_or_else(|| at("bad osis"))?;
+        if b * 1_000_000 + c * 1000 + vs != canon {
+            return Err(at("canon does not match osis"));
+        }
+        let year = int("year").ok_or_else(|| at("year missing"))?;
+        if !(30..=325).contains(&year) {
+            return Err(at("not pre-Nicene"));
+        }
+        let matched = text("match");
+        if !FATHER_MATCHES.contains(&matched.as_str()) {
+            return Err(at("unknown match label"));
+        }
+        let quote = text("quote");
+        if quote.is_empty() || quote.chars().count() > FATHER_QUOTE_MAX {
+            return Err(at("quote empty or too long"));
+        }
+        let (author, work, date_source) = (text("author"), text("work"), text("date_source"));
+        if author.is_empty() || work.is_empty() || date_source.is_empty() {
+            return Err(at("author, work or date source missing"));
+        }
+        open.execute(
+            "INSERT INTO father_cite (canon_id, osis, author, author_dates, year, work, locus, quote, footnote, match, score, work_note, volume, source, date_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                canon,
+                osis,
+                author,
+                text("author_dates"),
+                year,
+                work,
+                text("locus"),
+                quote,
+                text("footnote"),
+                matched,
+                v.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0),
+                text("work_note"),
+                int("volume").unwrap_or(0),
+                text("source"),
+                date_source
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        n += 1;
+    }
+    open.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
+/// Whether the attached package has the citation index (packages before 0.4.0 do not).
+pub fn has_fathers(conn: &Connection) -> Result<bool> {
+    Ok(has_table(conn, SCHEMA, "father_cite")?)
 }
 
 /// Writes `meta` and the `license` rows of the datasets present, then compacts the package.

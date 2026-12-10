@@ -525,3 +525,58 @@ fn licences_shown_come_from_the_program_not_the_package() {
     assert!(rows.iter().all(|d| d.attribution != "forged" && d.license != "none"));
     let _ = std::fs::remove_dir_all(&s.dir);
 }
+
+/// Citation rows in the format of `scripts/open-data/fathers.py` (`SOZZINI_FATHERS_OUT` = its real
+/// `--out` directory, else two fixture rows).
+fn fathers_source(dir: &Path) -> PathBuf {
+    if let Ok(out) = std::env::var("SOZZINI_FATHERS_OUT") {
+        return PathBuf::from(out);
+    }
+    let src = dir.join("fathers-out");
+    std::fs::create_dir_all(src.join("fathers")).unwrap();
+    let row = |author: &str, year: i64, m: &str| {
+        format!(
+            r#"{{"osis": "John.1.1", "canon": 43001001, "author": "{author}", "author_dates": "c. 130 – c. 202", "year": {year}, "work": "Against Heresies", "locus": "Book III, ch. XI", "quote": "“In the beginning was the Word”", "footnote": "John i. 1.", "match": "{m}", "score": 0.9, "work_note": "", "volume": 1, "source": "https://github.com/gregorycrane/nicenefathers/blob/x/anf01.xml", "date_source": "https://en.wikipedia.org/w/index.php?oldid=1"}}"#
+        )
+    };
+    std::fs::write(src.join(open::FATHERS_FILE), [row("Tertullian", 205, "quote"), row("Irenaeus of Lyon", 180, "partial")].join("\n")).unwrap();
+    src
+}
+
+#[test]
+fn a_package_with_the_fathers_index_passes_allow_list_and_seal_and_feeds_the_timeline() {
+    let s = stores("fathers");
+    let pkg = s.dir.join(open::FILE);
+    let split = s.dir.join("bible-split.db");
+    // As studio-pack: import, finish, check against the allow-list, seal into the Bible.
+    {
+        let o = Connection::open(&pkg).unwrap();
+        let n = open::import_fathers(&o, &fathers_source(&s.dir)).unwrap();
+        assert!(n >= 2, "{n} citations");
+        open::finish(&o, BUILD, &[(open::FATHERS_DATASET.to_string(), n)]).unwrap();
+        open::validate(&o, "main").unwrap();
+    }
+    seal(&split, &sha256_hex(&pkg));
+    let conns = vec![Connection::open(&split).unwrap(), Connection::open(&split).unwrap()];
+    assert!(super::attach_open_data(&conns, &s.dir, BUILD).unwrap(), "sealed package with father_cite is accepted");
+    let store = ContentStore::from_connections(&s.dir, vec![(Db::Bible, conns)], true);
+    let (fathers, total) = store
+        .with(Db::Bible, |c| {
+            assert!(open::has_fathers(c)?);
+            crate::commands::timeline::fathers_on(c, 43001001)
+        })
+        .unwrap();
+    assert!(total >= 2 && !fathers.is_empty());
+    assert!(fathers.windows(2).all(|w| w[0].year <= w[1].year), "oldest first");
+    assert!(fathers.iter().all(|f| f.year <= 325 && !f.source.is_empty() && !f.date_source.is_empty()));
+    assert!(lexica::licences_of(&store).iter().any(|d| d.dataset == open::FATHERS_DATASET), "licence row shown");
+    // An extra column on the index is refused like any other object outside the allow-list.
+    let p = tampered(&s, "fathers-col", "ALTER TABLE father_cite ADD COLUMN note_de TEXT;");
+    let c = Connection::open(&split).unwrap();
+    assert!(open::attach(&c, &p, BUILD).unwrap_err().to_string().contains("[open:invalid]"));
+    if std::env::var("SOZZINI_FATHERS_KEEP").is_ok() {
+        println!("package kept: {}", pkg.display());
+    } else {
+        let _ = std::fs::remove_dir_all(&s.dir);
+    }
+}

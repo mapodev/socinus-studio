@@ -22,6 +22,7 @@ import { CitedInBooks } from '../modules/CitedIn';
 import { VerseNotes } from '../notes/VerseNotes';
 import { StudyLinksRail } from '../openviews/StudyLinksRail';
 import '../search/meaningTexts';
+import '../timeline/texts';
 
 const MORE_PAGE = 5;
 /** Skeleton only for loads that take noticeably long (no flicker on fast verse changes). */
@@ -271,6 +272,13 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                 </button>
               </section>
             )}
+
+            <section className="cx-sec">
+              <button type="button" className="cx-xrefs" onClick={() => openPanel('timeline', { group, canonId }, { reuse: true })}>
+                <span className="cx-sec-title">{t('timeline.open')}</span>
+                <ChevronRight size={14} />
+              </button>
+            </section>
 
             <section className="cx-sec">
               <button
