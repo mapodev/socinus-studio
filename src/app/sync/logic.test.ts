@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { conflictKeys, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf } from './logic';
+import { conflictKeys, copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf } from './logic';
 import type { SyncStatus } from '../../ipc/api';
 
 const status = (over: Partial<SyncStatus>): SyncStatus => ({
   linked: true, state: 'synced', error: null, file: null, deviceName: 'Mac', deviceId: '0123456789abcdef', encrypted: false, lastSyncAt: null,
   lastCycleMs: null, rev: 0, pendingChanges: 0, unplaced: 0, notSynced: 0, refused: 0, conflicts: 0, held: 0, heldDeletes: 0, readOnly: false,
-  repairOffered: false, rejoin: false, warnings: [], lastForeign: null, ...over,
+  repairOffered: false, rejoin: false, warnings: [], lastForeign: null, siblingsWaiting: 0, siblingsRefused: 0, siblingList: [], ...over,
 });
 
 describe('sync settings logic', () => {
@@ -41,6 +41,21 @@ describe('sync settings logic', () => {
     expect(needsAttention(status({ held: 3 }))).toBe(true);
     expect(needsAttention(status({ repairOffered: true }))).toBe(true);
     expect(needsAttention(status({ rejoin: true }))).toBe(true);
+    expect(needsAttention(status({ siblingsWaiting: 2 }))).toBe(false);
+    expect(needsAttention(status({ siblingsRefused: 1 }))).toBe(true);
+  });
+
+  it('names why a conflicted copy is not merged yet', () => {
+    const c = (state: 'waiting' | 'refused' | 'retiring', code: string | null) => copyReason({ name: 'x', state, code });
+    expect(c('waiting', null)).toBe('queued');
+    expect(c('waiting', 'E_TRUNCATED')).toBe('incomplete');
+    expect(c('refused', 'E_TRUNCATED')).toBe('damaged');
+    expect(c('refused', 'E_MAGIC')).toBe('damaged');
+    expect(c('waiting', 'E_TIMEOUT')).toBe('locked');
+    expect(c('waiting', 'E_PLACEHOLDER')).toBe('online');
+    expect(c('refused', 'E_DOWNGRADE')).toBe('encryption');
+    expect(c('refused', 'E_OTHER_SET')).toBe('otherSet');
+    expect(c('retiring', 'E_IO')).toBe('retiring');
   });
 
   it('maps command errors to texts', () => {

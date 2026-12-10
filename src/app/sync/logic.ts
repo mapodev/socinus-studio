@@ -2,7 +2,7 @@
  * Pure helpers of Settings › Sync: passphrase rule, status line, preview totals, provider of a
  * detected cloud folder, conflict marks.
  */
-import type { SyncConflict, SyncPreview, SyncStatus } from '../../ipc/api';
+import type { SyncConflict, SyncPreview, SyncSibling, SyncStatus } from '../../ipc/api';
 
 export const PROVIDERS = ['dropbox', 'onedrive', 'icloud', 'gdrive', 'nextcloud', 'syncthing'] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -39,7 +39,42 @@ export function previewTotals(p: SyncPreview | null): { toHere: number; toFile: 
 
 /** States that need the user (shown as a warning, not a progress line). */
 export function needsAttention(s: SyncStatus): boolean {
-  return ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) || s.held > 0 || (s.heldDeletes ?? 0) > 0 || s.repairOffered || s.rejoin;
+  return (
+    ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) ||
+    s.held > 0 ||
+    (s.heldDeletes ?? 0) > 0 ||
+    (s.siblingsRefused ?? 0) > 0 ||
+    s.repairOffered ||
+    s.rejoin
+  );
+}
+
+/** Why a conflicted copy is not merged yet: the text key below `sync.copy.`. */
+export function copyReason(c: SyncSibling): string {
+  if (c.state === 'retiring') return 'retiring';
+  switch (c.code) {
+    case null:
+      return 'queued';
+    case 'E_PLACEHOLDER':
+      return 'online';
+    case 'E_IO':
+    case 'E_TIMEOUT':
+      return 'locked';
+    case 'E_OTHER_SET':
+      return 'otherSet';
+    case 'E_DOWNGRADE':
+      return 'encryption';
+    case 'E_MAJOR':
+      return 'newer';
+    case 'E_TOO_LARGE':
+      return 'tooLarge';
+    case 'E_NEED_KEY':
+    case 'E_WRONG_KEY':
+      return 'key';
+    default:
+      // invalid bytes: still arriving while they change, damaged once they stay the same
+      return c.state === 'refused' ? 'damaged' : 'incomplete';
+  }
 }
 
 /** Keys `entity:id` of the conflict copies, for markers in lists. */

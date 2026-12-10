@@ -7,22 +7,28 @@
 //! 4. one transaction: confirm; then, after the lock is released, retire merged siblings and
 //!    prune retired files (§9.2).
 //!
+//! Which siblings a cycle reads, retries or renames is the engine's sibling memo's to decide
+//! (`siblings`, the §9.2 lifecycle); these functions do the file access for it.
+//!
 //! Linking (create, join) seeds the local rows (§8.2) and runs a first cycle; a link whose first
 //! cycle fails leaves nothing linked. The composite operations take a [`Db`], which locks
 //! `user.db` for one step at a time.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::io;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::Value;
 
 use super::anchor::Content;
+use super::canon::sha256hex;
 use super::db::{self, DbLocal, Preview};
-use super::engine::{sibling_key, CycleOpts, Engine, Inputs, Report, WriteJob, SIBLING_HEAD};
+use super::engine::{CycleOpts, Engine, Inputs, Report, WriteJob};
 use super::file::{read_header, read_header_head, MAX_FILE, MAX_HEADER};
 use super::merge::State;
-use super::store::{retired_name, retired_to_prune, SyncFile};
+use super::siblings::{Memo, Retire};
+use super::store::{retired_name_for, retired_to_prune, retiring_name, SyncFile};
 use super::SyncError;
 use crate::user::{Result, UserError, UserStore};
 
@@ -48,36 +54,65 @@ impl Db for RefCell<&mut Connection> {
     }
 }
 
-/// Siblings merged per cycle (§9.2); the others follow once these are retired.
-pub const MAX_SIBLINGS: usize = 8;
 /// Retired files whose header is read per cycle for the retention rule (§9.2).
 const RETIRED_SCAN: usize = 64;
+/// A cycle reads siblings for about this long at most; the rest follow in the next cycle.
+const SIBLING_READ_BUDGET: Duration = Duration::from_secs(20);
 
-/// Reads what a cycle needs: the main file and (desktops) its siblings, one at a time and within
-/// a budget ([`MAX_SIBLINGS`], about two files of the size limit in memory). Siblings in `skip`
-/// (the engine could not merge them before) are recognised by their head and not counted, so
-/// they never keep the others out; when the budget stops the read, `more_siblings` is set.
-pub fn read_inputs(file: &dyn SyncFile, siblings: bool, skip: &BTreeSet<String>) -> std::io::Result<Inputs> {
-    let main = file.read()?;
-    let mut list = Vec::new();
-    let mut more = false;
-    if siblings && main.is_some() {
-        let mut bytes = 0u64;
-        for name in file.siblings().unwrap_or_default().into_iter().take(64) {
-            if list.len() >= MAX_SIBLINGS || bytes >= MAX_FILE {
-                more = true;
-                break;
-            }
-            if !skip.is_empty() && file.read_sibling_head(&name, SIBLING_HEAD).is_ok_and(|h| skip.contains(&sibling_key(&name, &h))) {
-                continue;
-            }
-            if let Ok(b) = file.read_sibling(&name) {
+/// The status code of a failed sibling access.
+fn io_code(e: &io::Error) -> &'static str {
+    match e.kind() {
+        io::ErrorKind::TimedOut => "E_TIMEOUT",
+        // a link, a FIFO or a folder under a sibling's name (never followed, never read)
+        io::ErrorKind::InvalidInput => "E_NOT_FILE",
+        _ => "E_IO",
+    }
+}
+
+/// Reads what a cycle needs: the main file and (desktops: `siblings` given) the siblings the memo
+/// plans for this cycle, one at a time and within a budget (eight files, about one file of the
+/// size limit, [`SIBLING_READ_BUDGET`]); `more_siblings` is set when due siblings were left for
+/// the next cycle. Failed reads and placeholders are noted in the memo and retried later.
+pub fn read_inputs(file: &dyn SyncFile, siblings: Option<&mut Memo>, at: i64) -> io::Result<Inputs> {
+    let mut inputs = Inputs { main: file.read()?, ..Default::default() };
+    let Some(memo) = siblings.filter(|_| inputs.main.is_some()) else { return Ok(inputs) };
+    let listed = match file.list_siblings() {
+        Ok(l) => l,
+        Err(e) => {
+            log::warn!(target: "sync", "listing the conflicted copies failed: {e}");
+            memo.postpone(at);
+            return Ok(inputs);
+        }
+    };
+    let plan = memo.plan(&listed, at);
+    for name in &plan.download {
+        match file.request_download(name) {
+            Ok(()) => log::info!(target: "sync", "download of the conflicted copy {name:?} requested"),
+            Err(e) => log::info!(target: "sync", "download of the conflicted copy {name:?} not requested: {e}"),
+        }
+    }
+    inputs.more_siblings = plan.more;
+    let started = Instant::now();
+    let mut bytes = 0u64;
+    for name in plan.read {
+        if !inputs.siblings.is_empty() && (bytes >= MAX_FILE || started.elapsed() >= SIBLING_READ_BUDGET) {
+            inputs.more_siblings = true;
+            break;
+        }
+        match file.read_sibling(&name) {
+            Ok(b) => {
                 bytes += b.len() as u64;
-                list.push((name, b));
+                memo.read_ok(&name, sha256hex(&b), at);
+                inputs.siblings.push((name, b));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => memo.forget(&name),
+            Err(e) => {
+                log::info!(target: "sync", "reading the conflicted copy {name:?} failed: {e}");
+                memo.read_failed(&name, io_code(&e), at);
             }
         }
     }
-    Ok(Inputs { main, siblings: list, more_siblings: more, ..Default::default() })
+    Ok(inputs)
 }
 
 /// Phase 2: the cycle inside one transaction. The engine is reloaded from the database if the
@@ -148,15 +183,66 @@ pub fn confirm_written(db: &impl Db, engine: &mut Engine, content: &dyn Content,
     Ok(report.confirmed)
 }
 
-/// After a confirmed write (no database): retires the merged siblings and prunes retired files
-/// (§9.2), reading only the headers of at most [`RETIRED_SCAN`] retired files.
-pub fn retire(file: &dyn SyncFile, siblings: &[(String, Vec<u8>)], wall: i64) {
-    let main = file.name();
-    for (name, bytes) in siblings {
-        if let Err(e) = file.retire_sibling(name, &retired_name(&main, bytes)) {
-            log::warn!(target: "sync", "retiring a sibling failed: {e}");
-        }
+/// After a confirmed write (no database): retires the merged siblings whose rename is due and,
+/// when one was retired, prunes retired files (§9.2), reading only the headers of at most
+/// [`RETIRED_SCAN`] of them. A failed rename is retried by a later cycle without a new write.
+pub fn retire(file: &dyn SyncFile, memo: &mut Memo, wall: i64, at: i64) {
+    let due = memo.to_retire(at);
+    if due.is_empty() {
+        return;
     }
+    let main = file.name();
+    let mut done = false;
+    for (name, sha) in due {
+        let outcome = retire_one(file, &main, &name, &sha);
+        done |= outcome == Retire::Done;
+        memo.retired(&name, outcome, at);
+    }
+    if done {
+        prune_retired(file, wall);
+    }
+}
+
+/// Renames one merged sibling, but only while it holds the bytes that were merged: a provider may
+/// have put a newer conflicted copy under the same name since the read (iCloud reuses `Name 2`
+/// once it is free). The copy goes to its retired name through a fresh sibling name
+/// ([`retiring_name`]) and is checked there, so bytes that took its place in the moment of the
+/// rename never reach a retired name: they stay a sibling and are merged by a later cycle, also
+/// when a rename after that fails.
+fn retire_one(file: &dyn SyncFile, main: &str, name: &str, sha: &str) -> Retire {
+    let failed = |e: io::Error| {
+        if e.kind() == io::ErrorKind::NotFound {
+            return Retire::Gone; // another desktop retired it
+        }
+        log::warn!(target: "sync", "retiring the conflicted copy {name:?} failed: {e}");
+        Retire::Failed(io_code(&e))
+    };
+    match file.read_sibling(name) {
+        Ok(b) if sha256hex(&b) == sha => {}
+        Ok(_) => return Retire::Changed,
+        Err(e) => return failed(e),
+    }
+    let held = retiring_name(main);
+    if let Err(e) = file.retire_sibling(name, &held) {
+        return failed(e);
+    }
+    match file.read_sibling(&held) {
+        Ok(b) if sha256hex(&b) == sha => {}
+        Ok(_) => {
+            log::warn!(target: "sync", "the conflicted copy {name:?} changed while it was retired: kept as {held:?}");
+            return Retire::Changed;
+        }
+        Err(e) => return failed(e),
+    }
+    // a refused rename leaves `held`, a sibling: merged and retired again later
+    match file.retire_sibling(&held, &retired_name_for(main, sha)) {
+        Ok(()) => Retire::Done,
+        Err(e) => failed(e),
+    }
+}
+
+/// §9.2 retention after a cycle that retired a sibling.
+fn prune_retired(file: &dyn SyncFile, wall: i64) {
     let list: Vec<(String, Option<i64>)> = file
         .retired()
         .unwrap_or_default()
@@ -174,14 +260,20 @@ pub fn retire(file: &dyn SyncFile, siblings: &[(String, Vec<u8>)], wall: i64) {
 
 /// A whole cycle, each phase locking `db` only for its own step.
 pub fn cycle_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, file: &dyn SyncFile, at: i64, opts: &CycleOpts) -> Result<Report> {
-    let inputs = read_inputs(file, opts.lists_siblings, &engine.skip_siblings)?;
+    let inputs = read_inputs(file, opts.lists_siblings.then(|| engine.sibling_memo(at)), at)?;
     engine.predecode(&inputs);
     let before = engine.mirror.clone();
     let (mut report, job) = db.lock(|c| apply(c, engine, content, &inputs, before, at, opts))?;
+    drop(inputs);
+    engine.siblings.judged(&report.siblings, at);
     if let Some(job) = job {
         if confirm_written(db, engine, content, &job, write_file(file, &job), &mut report)? {
-            retire(file, &job.siblings, engine.wall(at));
+            engine.siblings.confirmed(at);
         }
+    }
+    if opts.lists_siblings {
+        let wall = engine.wall(at);
+        retire(file, &mut engine.siblings, wall, at);
     }
     Ok(report)
 }
@@ -272,8 +364,10 @@ fn link_steps(
         db::clear(&tx)?;
         let cat = engine.cat.clone();
         let mut local = DbLocal { c: &tx, content, cat: &cat };
-        // the stored mirror is gone (`clear`); a re-join starts from the file like a first join
+        // the stored mirror is gone (`clear`); a re-join starts from the file like a first join,
+        // and reads every sibling again (one merged into the cleared mirror is in no file yet)
         engine.mirror = State::new();
+        engine.siblings = Memo::default();
         engine.pending.clear();
         engine.held.clear();
         engine.held_deletes.clear();

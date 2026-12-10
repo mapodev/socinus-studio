@@ -414,7 +414,7 @@ impl Device {
         let back = if stored { provider.read("normal") } else { None };
         let confirmed = self.engine.confirm(&mut self.local, &job, back.as_deref());
         if confirmed {
-            for (n, _) in &job.siblings {
+            for n in &job.siblings {
                 provider.retire(n);
             }
             if !job.siblings.is_empty() {

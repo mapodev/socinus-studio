@@ -15,10 +15,10 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../../ipc/api';
-import { useT } from '../i18n';
+import { plural, useT } from '../i18n';
 import { useSettings } from '../store';
 import { useUserDataChanged } from '../userData';
-import { defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
+import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
 import './texts';
 import './sync.css';
 
@@ -269,6 +269,20 @@ function StatusLine({ s }: { s: SyncStatus }) {
       {s.pendingChanges > 0 && <div className="set-hint">{t('sync.pending', { n: s.pendingChanges })}</div>}
       {s.unplaced > 0 && <div className="set-hint">{t('sync.unplaced', { n: s.unplaced })}</div>}
       {s.refused > 0 && <div className="set-hint">{t('sync.refused', { n: s.refused })}</div>}
+      {s.siblingsWaiting > 0 && <div className="set-hint">{t(plural('sync.copiesWaiting', s.siblingsWaiting, lang), { n: s.siblingsWaiting })}</div>}
+      {s.siblingsRefused > 0 && <div className="set-hint">{t(plural('sync.copiesRefused', s.siblingsRefused, lang), { n: s.siblingsRefused })}</div>}
+      {(s.siblingsWaiting > 0 || s.siblingsRefused > 0) && (
+        <details className="sync-copies">
+          <summary>{t('sync.copiesList')}</summary>
+          <ul>
+            {s.siblingList.map((c) => (
+              <li key={c.name}>
+                <span className="sync-path">{c.name}</span> – {t(`sync.copy.${copyReason(c)}`)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

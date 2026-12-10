@@ -452,14 +452,16 @@ export class Device {
         if (!isSiblingName(provider.mainName, name)) continue;
         let s;
         try {
+          // as for the main file, the encryption is compared on the header before any key is
+          // derived (§9.2): a copy with other encryption is never decrypted
+          if (!sameEnc(this.encExpected, encOf(readHeader(b)))) {
+            report.warnings.push('E_DOWNGRADE ' + name); // never merged, never renamed
+            continue;
+          }
           s = this.decode(b);
         } catch (e) {
           if (!(e instanceof SyncError)) throw e;
           continue; // invalid siblings are left alone
-        }
-        if (!sameEnc(this.encExpected, encOf(s.header))) {
-          report.warnings.push('E_DOWNGRADE ' + name); // never merged, never renamed
-          continue;
         }
         if (s.header.syncId === this.syncId || s.header.aliases.includes(this.syncId) || this.aliases.has(s.header.syncId)) {
           sources.push(s);

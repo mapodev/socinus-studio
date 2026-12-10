@@ -42,6 +42,9 @@
 .sync-dev { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .sync-dev .set-hint { flex-basis: 100%; margin: 0; }
 .sync-rename { flex: 1; display: flex; gap: 6px; }
+.sync-copies { margin: 6px 0 0; font-size: 12.5px; }
+.sync-copies summary { cursor: pointer; color: var(--c-accent); font-family: var(--font-small); }
+.sync-copies ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; color: var(--c-text-secondary); }
 .sync-guide { margin: 18px 0 6px; font-size: 12.5px; }
 .sync-guide summary { cursor: pointer; color: var(--c-accent); font-family: var(--font-small); }
 .sync-guide ul { margin: 8px 0; padding-left: 18px; line-height: 1.5; color: var(--c-text-secondary); }

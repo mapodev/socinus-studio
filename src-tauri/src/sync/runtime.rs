@@ -2,14 +2,17 @@
 //! changes, when the file changes (its metadata is checked every 10 s), every 2 minutes, on window
 //! focus and once on quit (at most 3 s). Reads of online-only files run with a 20 s timeout, so a
 //! file the provider still downloads shows "waiting for the file" instead of blocking; stats and
-//! writes have timeouts too, and a hanging access is never started a second time. The user
-//! database is locked only while the cycle folds, merges and projects, never during file access.
+//! writes have timeouts too, and a hanging access is never started a second time. The siblings
+//! (§9.2) have a slot of their own: a conflicted copy that still downloads waits without holding
+//! up the main file. The user database is locked only while the cycle folds, merges and
+//! projects, never during file access.
 //!
 //! Outside `user.db` (so outside every backup, §9.5): `sync-device.json` (the installation's
 //! `instance` and the outside restore generation) and `sync-secret.json` (the passphrase,
 //! readable only by the user).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -26,6 +29,7 @@ use super::file::read_header;
 use super::machine;
 use super::merge::get;
 use super::service;
+use super::siblings::{Listed, View};
 use super::store::{FsFile, SyncFile};
 use crate::user::{now_ms, Result, UserError, UserStore};
 
@@ -72,6 +76,13 @@ pub struct Status {
     /// A replacing restore waits for the re-join (plan D12); nothing is synced meanwhile.
     pub rejoin: bool,
     pub warnings: Vec<String>,
+    /// Conflicted copies beside the file (§9.2) that wait to be merged (new, incomplete, locked,
+    /// online only), and those that will not merge as they are (another set, other encryption,
+    /// damaged, a newer format, too large).
+    pub siblings_waiting: usize,
+    pub siblings_refused: usize,
+    /// Up to 10 of them, refused first, with renames still to do.
+    pub sibling_list: Vec<View>,
     /// The newest foreign write: device name and time (honest status, plan §4.5).
     pub last_foreign: Option<(String, i64)>,
 }
@@ -85,8 +96,9 @@ struct Config {
     last_stat: Option<(u64, i64)>,
     /// The last cycle stopped with an error (not persisted: the first cycle after start reads).
     last_failed: bool,
-    /// The siblings beside the file after the last read (not persisted); `None` forces a read.
-    last_siblings: Option<Vec<String>>,
+    /// The siblings beside the file after the last read, with size and time (not persisted);
+    /// `None` forces a read.
+    last_siblings: Option<Vec<Listed>>,
 }
 
 impl Config {
@@ -270,37 +282,35 @@ fn emit_status(app: &AppHandle, st: &SyncState) {
     let _ = app.emit(STATUS_EVENT, st.status());
 }
 
+/// The slot of the main file's accesses ([`timed`]).
+static MAIN_SLOT: AtomicBool = AtomicBool::new(false);
+/// The slot of the siblings' accesses: a copy that still downloads never holds up the main file.
+static SIBLING_SLOT: AtomicBool = AtomicBool::new(false);
+
 /// Runs a file access in a worker and waits at most `limit` (online-only files may take long to
 /// download, a network mount may hang). A worker that outlives its wait keeps the slot until it
 /// returns, so a hanging mount never piles up one stuck thread per cycle: meanwhile every further
 /// access answers `None` at once.
-fn timed<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if BUSY.swap(true, Ordering::AcqRel) {
+fn timed_in<T: Send + 'static>(slot: &'static AtomicBool, limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if slot.swap(true, Ordering::AcqRel) {
         return None;
     }
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("sync-io".into()).spawn(move || {
         let r = f();
-        BUSY.store(false, Ordering::Release);
+        slot.store(false, Ordering::Release);
         let _ = tx.send(r);
     });
     if spawned.is_err() {
-        BUSY.store(false, Ordering::Release);
+        slot.store(false, Ordering::Release);
         return None;
     }
     rx.recv_timeout(limit).ok()
 }
 
-/// Reads the file in a worker with a timeout.
-fn read_inputs_timed(path: &Path, skip: std::collections::BTreeSet<String>) -> std::result::Result<super::engine::Inputs, &'static str> {
-    let p = path.to_path_buf();
-    match timed(READ_TIMEOUT, move || service::read_inputs(&FsFile::new(p), true, &skip)) {
-        Some(Ok(i)) => Ok(i),
-        Some(Err(_)) => Err("E_IO"),
-        None => Err("E_TIMEOUT"),
-    }
+/// [`timed_in`] the main file's slot.
+fn timed<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    timed_in(&MAIN_SLOT, limit, f)
 }
 
 /// [`stat_of`] with a timeout (`None` also when the folder does not answer).
@@ -309,10 +319,11 @@ fn stat_timed(path: &Path) -> Option<(u64, i64)> {
     timed(STAT_TIMEOUT, move || stat_of(&p)).flatten()
 }
 
-/// The siblings beside the file (§9.2) with a timeout (`None` also when the folder does not answer).
-fn siblings_timed(path: &Path) -> Option<Vec<String>> {
+/// The siblings beside the file (§9.2) with size and time, with a timeout (`None` also when the
+/// folder does not answer): a copy that grows or is replaced under its name counts as a change.
+fn siblings_timed(path: &Path) -> Option<Vec<Listed>> {
     let p = path.to_path_buf();
-    timed(STAT_TIMEOUT, move || FsFile::new(p).siblings().ok()).flatten()
+    timed_in(&SIBLING_SLOT, STAT_TIMEOUT, move || FsFile::new(p).list_siblings().ok()).flatten()
 }
 
 fn stat_of(path: &Path) -> Option<(u64, i64)> {
@@ -321,9 +332,10 @@ fn stat_of(path: &Path) -> Option<(u64, i64)> {
     Some((m.len(), t))
 }
 
-/// Whether a cycle can be skipped (§9.1 step 1): nothing captured or waiting, the file's metadata
-/// and the siblings beside it (a provider's conflicted copy, §9.2) unchanged since the last
-/// successful read. A failed last cycle is never idle (its retries come from the backoff).
+/// Whether a cycle can be skipped (§9.1 step 1): nothing captured or waiting (no sibling due
+/// either), the file's metadata and the siblings beside it (a provider's conflicted copy, §9.2)
+/// unchanged since the last successful read. A failed last cycle is never idle (its retries come
+/// from the backoff).
 fn is_idle(busy: bool, stat: Option<(u64, i64)>, last: Option<(u64, i64)>, nothing_pending: bool, same_siblings: bool) -> bool {
     !busy && stat.is_some() && stat == last && nothing_pending && same_siblings
 }
@@ -375,7 +387,8 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     let siblings = siblings_timed(&path);
     if !force && !rejoin && !cfg.last_failed {
         let busy = user.with(|c| Ok(db::has_captures(c)? || db::dirty_count(c)? > 0)).unwrap_or(true);
-        if is_idle(busy, stat, cfg.last_stat, engine.pending.is_empty(), siblings.is_some() && siblings == cfg.last_siblings) {
+        let nothing_pending = engine.pending.is_empty() && !engine.siblings.due(now_ms());
+        if is_idle(busy, stat, cfg.last_stat, nothing_pending, siblings.is_some() && siblings == cfg.last_siblings) {
             return;
         }
     }
@@ -384,10 +397,13 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         s.state = "syncing".into();
     }
     emit_status(app, &st);
-    let inputs = match read_inputs_timed(&path, engine.skip_siblings.clone()) {
+    let file = TimedFile::new(&path);
+    let read_at = now_ms();
+    let inputs = match service::read_inputs(&file, Some(engine.sibling_memo(read_at)), read_at) {
         Ok(i) => i,
-        Err(code) => {
+        Err(e) => {
             cfg.last_stat = stat; // retried by the worker's backoff, not by the unchanged metadata
+            let code = if e.kind() == std::io::ErrorKind::TimedOut { "E_TIMEOUT" } else { "E_IO" };
             finish(app, &st, engine, cfg, None, Some(code), started);
             return;
         }
@@ -395,7 +411,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     if rejoin {
         // plan D12: nothing is merged or projected before the re-join, so a foreign change never
         // lands over rows nobody captured since the restore
-        let r = service::rejoin_in(&*user, engine, &*content, &TimedFile::new(&path), &inputs, now_ms());
+        let r = service::rejoin_in(&*user, engine, &*content, &file, &inputs, now_ms());
         let stop = match r {
             Ok(None) => None,
             Ok(Some(code)) => Some(code),
@@ -435,6 +451,8 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
             return;
         }
     };
+    drop(inputs);
+    engine.siblings.judged(&report.siblings, at);
     if report.error == Some("E_REJOIN") {
         // a replacing restore landed after the check above: the next cycle re-joins
         st.status.lock().rejoin = true;
@@ -447,14 +465,16 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         let ok = service::confirm_written(&*user, engine, &*content, &job, written, &mut report).unwrap_or(false);
         if ok {
             st.save_gen(&engine.instance, engine.gen_outside);
-            let (p, siblings, wall) = (path.clone(), job.siblings, engine.wall(at));
-            if !siblings.is_empty() {
-                let _ = timed(WRITE_TIMEOUT, move || service::retire(&FsFile::new(p), &siblings, wall));
-                if cfg.last_siblings.is_some() {
-                    cfg.last_siblings = siblings_timed(&path);
-                }
-            }
+            engine.siblings.confirmed(at);
             cfg.last_stat = stat_timed(&path);
+        }
+    }
+    // renames of merged siblings (also those a provider refused before), outside the main slot
+    if !engine.siblings.to_retire(at).is_empty() {
+        let wall = engine.wall(at);
+        service::retire(&file, &mut engine.siblings, wall, at);
+        if cfg.last_siblings.is_some() {
+            cfg.last_siblings = siblings_timed(&path);
         }
     }
     if report.applied > 0 {
@@ -518,6 +538,7 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
             s.read_only = r.read_only;
             s.warnings = r.warnings.iter().take(10).cloned().collect();
         }
+        (s.siblings_waiting, s.siblings_refused, s.sibling_list) = engine.siblings.summary();
         s.repair_offered = cfg.first_invalid_at.is_some_and(|t| now - t > 86_400_000);
         s.last_foreign = last_foreign;
     }
@@ -600,12 +621,20 @@ pub fn start(app: &AppHandle) {
                     due = None;
                     last_run = Instant::now();
                     run_cycle(&app, std::mem::take(&mut forced));
-                    let state = app.state::<SyncState>().status().state;
-                    if state == "waiting" || state == "missing" {
+                    let status = app.state::<SyncState>().status();
+                    if status.state == "waiting" || status.state == "missing" {
                         due = Some(Instant::now() + backoff);
                         backoff = (backoff * 2).min(Duration::from_secs(300));
                     } else {
                         backoff = Duration::from_secs(15);
+                    }
+                    // a sibling to read or rename again (§9.2): at its time, not before the
+                    // debounce; a failed cycle keeps its own backoff
+                    let next = app.state::<SyncState>().engine.lock().as_ref().and_then(|(e, _)| e.siblings.next_due());
+                    if let Some(t) = next.filter(|_| status.error.is_none()) {
+                        let wait = Duration::from_millis((t - now_ms()).max(0) as u64).max(DEBOUNCE);
+                        let at = Instant::now() + wait;
+                        due = Some(due.map_or(at, |d| d.min(at)));
                     }
                 }
             }
@@ -946,9 +975,10 @@ fn meta_timed(p: &Path) -> Result<Option<std::fs::Metadata>> {
     timed(STAT_TIMEOUT, move || std::fs::metadata(p).ok()).ok_or_else(|| invalid("E_TIMEOUT"))
 }
 
-/// The sync file with every access in [`timed`]: a folder that does not answer (network mount,
+/// The sync file with every access in [`timed_in`]: a folder that does not answer (network mount,
 /// provider download) fails the access at the limit instead of blocking the caller, who may hold
-/// the engine (re-join on the sync thread, repair, link, start over).
+/// the engine (re-join on the sync thread, repair, link, start over). The siblings' accesses use
+/// a slot of their own.
 struct TimedFile<F> {
     inner: std::sync::Arc<F>,
     read: Duration,
@@ -962,9 +992,15 @@ impl TimedFile<FsFile> {
 }
 
 impl<F: SyncFile + Send + Sync + 'static> TimedFile<F> {
-    fn run<T: Send + 'static>(&self, limit: Duration, op: impl FnOnce(&F) -> std::io::Result<T> + Send + 'static) -> std::io::Result<T> {
+    fn run_in<T: Send + 'static>(&self, slot: &'static AtomicBool, limit: Duration, op: impl FnOnce(&F) -> std::io::Result<T> + Send + 'static) -> std::io::Result<T> {
         let f = self.inner.clone();
-        timed(limit, move || op(&f)).unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the folder does not answer")))
+        timed_in(slot, limit, move || op(&f)).unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the folder does not answer")))
+    }
+    fn run<T: Send + 'static>(&self, limit: Duration, op: impl FnOnce(&F) -> std::io::Result<T> + Send + 'static) -> std::io::Result<T> {
+        self.run_in(&MAIN_SLOT, limit, op)
+    }
+    fn run_sibling<T: Send + 'static>(&self, limit: Duration, op: impl FnOnce(&F) -> std::io::Result<T> + Send + 'static) -> std::io::Result<T> {
+        self.run_in(&SIBLING_SLOT, limit, op)
     }
 }
 
@@ -983,26 +1019,40 @@ impl<F: SyncFile + Send + Sync + 'static> SyncFile for TimedFile<F> {
         self.run(self.write, move |f| f.write(&b))
     }
     fn siblings(&self) -> std::io::Result<Vec<String>> {
-        self.run(self.read, |f| f.siblings())
+        self.run_sibling(self.read, |f| f.siblings())
     }
     fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
         let n = name.to_string();
-        self.run(self.read, move |f| f.read_sibling(&n))
+        self.run_sibling(self.read, move |f| f.read_sibling(&n))
     }
     fn read_sibling_head(&self, name: &str, max: usize) -> std::io::Result<Vec<u8>> {
         let n = name.to_string();
-        self.run(self.read, move |f| f.read_sibling_head(&n, max))
+        self.run_sibling(self.read, move |f| f.read_sibling_head(&n, max))
     }
     fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
         let (a, b) = (from.to_string(), to.to_string());
-        self.run(self.write, move |f| f.retire_sibling(&a, &b))
+        self.run_sibling(self.write, move |f| f.retire_sibling(&a, &b))
     }
     fn retired(&self) -> std::io::Result<Vec<String>> {
-        self.run(self.read, |f| f.retired())
+        self.run_sibling(self.read, |f| f.retired())
     }
     fn remove_retired(&self, name: &str) -> std::io::Result<()> {
         let n = name.to_string();
-        self.run(self.write, move |f| f.remove_retired(&n))
+        self.run_sibling(self.write, move |f| f.remove_retired(&n))
+    }
+    fn sibling_stat(&self, name: &str) -> std::io::Result<Option<super::store::FileStat>> {
+        let n = name.to_string();
+        self.run_sibling(STAT_TIMEOUT.min(self.read), move |f| f.sibling_stat(&n))
+    }
+    fn placeholders(&self) -> std::io::Result<Vec<String>> {
+        self.run_sibling(STAT_TIMEOUT.min(self.read), |f| f.placeholders())
+    }
+    fn request_download(&self, name: &str) -> std::io::Result<()> {
+        let n = name.to_string();
+        self.run_sibling(STAT_TIMEOUT.min(self.read), move |f| f.request_download(&n))
+    }
+    fn list_siblings(&self) -> std::io::Result<Vec<Listed>> {
+        self.run_sibling(self.read, |f| f.list_siblings())
     }
 }
 
@@ -1118,8 +1168,17 @@ mod tests {
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
-    /// Tests that use the one slot of [`timed`] run one at a time.
+    /// Tests that use the slots of [`timed_in`] run one at a time.
     static TIMED: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    /// Waits until hanging accesses of a test returned (both slots free again).
+    fn free_slots() {
+        for slot in [&super::MAIN_SLOT, &super::SIBLING_SLOT] {
+            while super::timed_in(slot, Duration::from_secs(1), || ()).is_none() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
 
     #[test]
     fn start_over_names_are_never_taken_for_provider_copies() {
@@ -1198,9 +1257,7 @@ mod tests {
         let r = super::service::link(&mut c, &mut e, &super::NoContent, &file, "66666666666666666666666666666666", None, super::now_ms());
         let took = started.elapsed();
         // the hanging access returns in the background; the slot is free once it did
-        while timed(Duration::from_secs(1), || ()).is_none() {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        free_slots();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(r.is_err(), "a link to a folder that does not answer fails");
         assert!(took < Duration::from_millis(400), "it fails at the limit, not when the folder answers ({took:?})");
@@ -1226,6 +1283,83 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(got, Some(3), "free again once the hanging access returned");
+    }
+
+    /// A provider that still downloads one sibling: reading it takes long, everything else answers.
+    struct SlowSibling(super::FsFile);
+
+    impl super::SyncFile for SlowSibling {
+        fn name(&self) -> String {
+            self.0.name()
+        }
+        fn stat(&self) -> std::io::Result<Option<super::super::store::FileStat>> {
+            self.0.stat()
+        }
+        fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
+            self.0.read()
+        }
+        fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+            self.0.write(bytes)
+        }
+        fn siblings(&self) -> std::io::Result<Vec<String>> {
+            self.0.siblings()
+        }
+        fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
+            Hang::wait();
+            self.0.read_sibling(name)
+        }
+        fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
+            self.0.retire_sibling(from, to)
+        }
+        fn retired(&self) -> std::io::Result<Vec<String>> {
+            self.0.retired()
+        }
+        fn remove_retired(&self, name: &str) -> std::io::Result<()> {
+            self.0.remove_retired(name)
+        }
+    }
+
+    #[test]
+    fn a_copy_that_still_downloads_does_not_stop_the_write_of_the_file() {
+        let _one = TIMED.lock();
+        let dir = std::env::temp_dir().join(format!("sync-slowsib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("Socinus Sync.sscloud");
+        let mut c = crate::user::open_memory().unwrap();
+        let st = super::SyncState::new(None);
+        let mut e = st.new_engine("0123456789abcdef", "Mac", None, None);
+        super::service::link(&mut c, &mut e, &super::NoContent, &super::FsFile::new(&main), "66666666666666666666666666666666", None, super::now_ms()).unwrap();
+        std::fs::write(dir.join("Socinus Sync (1).sscloud"), std::fs::read(&main).unwrap()).unwrap();
+        c.execute("INSERT INTO tag (name, created_at) VALUES ('Gnade', 1)", []).unwrap();
+        let limit = Duration::from_millis(50);
+        let file = super::TimedFile { inner: Arc::new(SlowSibling(super::FsFile::new(&main))), read: limit, write: Duration::from_secs(5) };
+        let r = super::service::cycle(&mut c, &mut e, &super::NoContent, &file, super::now_ms(), &super::CycleOpts { lists_siblings: true, ..Default::default() }).unwrap();
+        free_slots();
+        let waiting = e.siblings.summary();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(r.error, None, "a copy the provider still downloads waits; the file is written");
+        assert!(r.wrote && r.confirmed);
+        assert_eq!(waiting.0, 1, "the copy waits, visibly: {waiting:?}");
+        assert_eq!(waiting.2[0].code, Some("E_TIMEOUT"));
+    }
+
+    #[test]
+    fn a_copy_that_grows_under_the_same_name_is_read_again() {
+        let _one = TIMED.lock();
+        let dir = std::env::temp_dir().join(format!("sync-growsib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("Socinus Sync.sscloud");
+        std::fs::write(&main, b"x").unwrap();
+        let sib = dir.join("Socinus Sync (1).sscloud");
+        std::fs::write(&sib, b"the first part").unwrap();
+        let before = super::siblings_timed(&main);
+        std::fs::write(&sib, b"the first part and the rest").unwrap();
+        let after = super::siblings_timed(&main);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(before.is_some());
+        assert_ne!(before, after, "the idle check sees that the copy changed");
     }
 
     #[test]

@@ -16,14 +16,14 @@ use super::service;
 use super::store::{FsFile, SyncFile};
 use crate::user::{open_memory, undo};
 
-const T0: i64 = 1_796_774_400_000;
+pub(super) const T0: i64 = 1_796_774_400_000;
 
-struct Dev {
-    c: Connection,
-    e: Engine,
+pub(super) struct Dev {
+    pub(super) c: Connection,
+    pub(super) e: Engine,
 }
 
-fn dev(id: &str, pass: Option<&str>) -> Dev {
+pub(super) fn dev(id: &str, pass: Option<&str>) -> Dev {
     let cfg = DeviceConfig {
         device_id: id.repeat(16)[..16].to_string(),
         name: format!("Mac {id}"),
@@ -40,16 +40,16 @@ fn dev(id: &str, pass: Option<&str>) -> Dev {
     Dev { c: open_memory().unwrap(), e: Engine::new(&cfg, global().clone(), &Value::Null) }
 }
 
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let d = std::env::temp_dir().join(format!("sscloud-db-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Folder(d)
     }
-    fn file(&self) -> FsFile {
+    pub(super) fn file(&self) -> FsFile {
         FsFile::new(self.0.join("Socinus Sync.sscloud"))
     }
 }
@@ -60,36 +60,36 @@ impl Drop for Folder {
     }
 }
 
-fn opts() -> CycleOpts {
+pub(super) fn opts() -> CycleOpts {
     CycleOpts { lists_siblings: true, ..Default::default() }
 }
 
-fn sync(d: &mut Dev, f: &FsFile, at: i64) -> super::engine::Report {
+pub(super) fn sync(d: &mut Dev, f: &FsFile, at: i64) -> super::engine::Report {
     service::cycle(&mut d.c, &mut d.e, &Fake, f, at, &opts()).unwrap()
 }
 
-fn create(d: &mut Dev, f: &FsFile, at: i64) {
+pub(super) fn create(d: &mut Dev, f: &FsFile, at: i64) {
     service::link(&mut d.c, &mut d.e, &Fake, f, "66666666666666666666666666666666", None, at).unwrap();
 }
 
-fn join(d: &mut Dev, f: &FsFile, at: i64) {
+pub(super) fn join(d: &mut Dev, f: &FsFile, at: i64) {
     let bytes = f.read().unwrap().unwrap();
     let dec = d.e.decode(&bytes).unwrap();
     let id = dec.header.sync_id.clone();
     service::link(&mut d.c, &mut d.e, &Fake, f, &id, Some(&dec.state), at).unwrap();
 }
 
-fn count(c: &Connection, sql: &str) -> i64 {
+pub(super) fn count(c: &Connection, sql: &str) -> i64 {
     c.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn text(c: &Connection, sql: &str) -> String {
+pub(super) fn text(c: &Connection, sql: &str) -> String {
     c.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-const BIBLE: &str = "anchor_type, version, canon_from, canon_to, word_from, word_to";
+pub(super) const BIBLE: &str = "anchor_type, version, canon_from, canon_to, word_from, word_to";
 
-fn fill(c: &Connection) {
+pub(super) fn fill(c: &Connection) {
     c.execute_batch(&format!(
         "INSERT INTO bookmark_category (name, color, position, created_at, updated_at) VALUES ('Trost', 'green', 0, {T0}, {T0});
          INSERT INTO bookmark ({BIBLE}, label, created_at, category_id) VALUES ('bible', 'LUT1912', 43003016, 43003016, NULL, NULL, 'Joh 3,16', {T0}, 1);
@@ -664,7 +664,7 @@ fn heavy_user_db_cycle_timings() {
     a.c.execute("UPDATE note SET body = 'neu' WHERE id = 17", []).unwrap();
     // the phases as the runtime runs them: only `apply` holds the database
     let t = Instant::now();
-    let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
+    let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 100_002_000).unwrap();
     a.e.predecode(&inputs);
     let before = a.e.mirror.clone();
     let t_read = t.elapsed();
@@ -821,17 +821,19 @@ fn confirming_a_write_under_the_database_lock_does_not_touch_the_file() {
     // a provider copy beside the file: merged, then retired after the confirmed write
     std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
     a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
-    let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
+    let inputs = service::read_inputs(&f, Some(a.e.sibling_memo(T0 + 2000)), T0 + 2000).unwrap();
     a.e.predecode(&inputs);
     let before = a.e.mirror.clone();
-    let (_, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 2000, &opts()).unwrap();
+    let (report, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 2000, &opts()).unwrap();
     let job = job.expect("a write");
     assert_eq!(job.siblings.len(), 1);
+    a.e.siblings.judged(&report.siblings, T0 + 2000);
     let back = service::write_file(&f, &job).unwrap();
     // confirming (under the lock) has no file to touch; retiring runs after the lock is released
     assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &job, back.as_deref()).unwrap());
+    a.e.siblings.confirmed(T0 + 2000);
     let probe = Probe { f: &f, calls: std::cell::Cell::new(0) };
-    service::retire(&probe, &job.siblings, T0 + 2000);
+    service::retire(&probe, &mut a.e.siblings, T0 + 2000, T0 + 2000);
     assert!(probe.calls.get() > 0);
     assert!(f.siblings().unwrap().is_empty(), "the provider copy is retired");
 }
@@ -929,7 +931,7 @@ fn linking_syncing_and_rejoining_never_touch_the_file_under_the_database_lock() 
     }
     backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
     {
-        let inputs = service::read_inputs(&f, true, &Default::default()).unwrap();
+        let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 3000).unwrap();
         let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
         assert_eq!(service::rejoin_in(&db, &mut a.e, &Fake, &g, &inputs, T0 + 3000).unwrap(), None);
     }

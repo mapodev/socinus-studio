@@ -1334,6 +1334,20 @@ export interface SyncStatus {
   warnings: string[];
   /** Newest write of another device: name and time. */
   lastForeign: [string, number] | null;
+  /** Conflicted copies of the sync file that wait to be merged (new, incomplete, locked, online only). */
+  siblingsWaiting: number;
+  /** Conflicted copies that will not merge as they are (another sync file, other encryption, damaged …). */
+  siblingsRefused: number;
+  /** Up to 10 of them, those that will not merge first. */
+  siblingList: SyncSibling[];
+}
+
+/** A conflicted copy of the sync file made by the cloud service (spec §9.2). */
+export interface SyncSibling {
+  name: string;
+  /** `retiring`: merged; the rename waits until the cloud service releases the file. */
+  state: 'waiting' | 'refused' | 'retiring';
+  code: string | null;
 }
 
 export interface SyncTarget {

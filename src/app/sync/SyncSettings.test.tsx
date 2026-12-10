@@ -101,6 +101,24 @@ describe('Settings › Sync', () => {
     expect(screen.queryByText(/Anyone who can write to this folder/)).toBeNull();
   });
 
+  it('shows conflicted copies that wait or cannot be merged, with the reason', async () => {
+    const siblingList = [
+      { name: 'Socinus Sync (1).sscloud', state: 'refused', code: 'E_DOWNGRADE' },
+      { name: 'Socinus Sync 2.sscloud', state: 'waiting', code: 'E_PLACEHOLDER' },
+      { name: 'Socinus Sync-DESKTOP.sscloud', state: 'waiting', code: 'E_TRUNCATED' },
+    ];
+    answer({ sync_status: { ...LINKED, siblingsWaiting: 2, siblingsRefused: 1, siblingList }, sync_devices: [], sync_conflicts: [] });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText('2 conflicted copies of the sync file (made by your cloud service) wait to be merged.')).toBeTruthy();
+    expect(screen.getByText('1 conflicted copy of the sync file cannot be merged. It stays untouched in the folder until you move or delete it.')).toBeTruthy();
+    expect(screen.getByRole('status').className).toContain('warn');
+    expect(screen.getByText('Socinus Sync (1).sscloud')).toBeTruthy();
+    expect(screen.getByText(/encrypted differently \(another passphrase\) – never merged/)).toBeTruthy();
+    expect(screen.getByText(/only in the cloud; the download is requested/)).toBeTruthy();
+    expect(screen.getByText(/incomplete – the cloud service is probably still transferring it/)).toBeTruthy();
+  });
+
   it('asks before many deletes from another device are applied here', async () => {
     answer({ sync_status: { ...LINKED, heldDeletes: 150 }, sync_devices: [], sync_conflicts: [], sync_resolve_deletes: undefined });
     render(<SyncSettings />);

@@ -96,18 +96,11 @@ pub struct Inputs {
     /// `main` already decoded with this engine's keys ([`Engine::predecode`], outside any database
     /// lock); taken by the cycle instead of decoding again.
     pub decoded: std::cell::RefCell<Option<Decoded>>,
+    /// `siblings` already opened ([`Engine::predecode`]), in the same order; taken by the cycle.
+    pub siblings_decoded: std::cell::RefCell<Vec<Option<Result<Decoded, &'static str>>>>,
     /// Further siblings wait beside the file (the read stopped at its limits): the caller runs
     /// the next cycle soon instead of waiting for the file to change.
     pub more_siblings: bool,
-}
-
-/// The first bytes of a sibling that identify it for [`Engine::skip_siblings`] (header included).
-pub const SIBLING_HEAD: usize = 12 + super::file::MAX_HEADER;
-
-/// Identifies a sibling by name and its first bytes ([`SIBLING_HEAD`]), so a reader can recognise
-/// a copy it could not merge before from its head alone.
-pub fn sibling_key(name: &str, bytes: &[u8]) -> String {
-    format!("{name}\n{}", sha256hex(&bytes[..bytes.len().min(SIBLING_HEAD)]))
 }
 
 /// What a cycle did (status, scenario expectations, log).
@@ -128,6 +121,8 @@ pub struct Report {
     pub applied: usize,
     pub folded: usize,
     pub not_synced: usize,
+    /// Every sibling the cycle got, with the code that kept it out (`None`: merged, §9.2).
+    pub siblings: Vec<(String, Option<&'static str>)>,
 }
 
 /// A write the cycle decided on (§9.1 step 10): the caller writes `bytes`, reads the file back and
@@ -136,8 +131,8 @@ pub struct Report {
 pub struct WriteJob {
     pub bytes: Vec<u8>,
     pub rev: u64,
-    /// Merged siblings (name, bytes as merged), retired after a confirmed write (§9.2).
-    pub siblings: Vec<(String, Vec<u8>)>,
+    /// Names of the merged siblings, retired after a confirmed write (§9.2).
+    pub siblings: Vec<String>,
 }
 
 /// The device configuration.
@@ -219,10 +214,8 @@ pub struct Engine {
     pub restart_of: Option<String>,
     pub status: &'static str,
     pub copies: Vec<(String, String)>,
-    /// Siblings ([`sibling_key`]) that could not be merged (invalid, another set, another
-    /// encryption): never retired, so they are not read again in this session and leave their
-    /// places among the siblings of a cycle to the others (§9.2). Not stored.
-    pub skip_siblings: BTreeSet<String>,
+    /// What this session knows of the siblings beside the file (§9.2 lifecycle). Not stored.
+    pub siblings: super::siblings::Memo,
 }
 
 impl Engine {
@@ -281,7 +274,7 @@ impl Engine {
             restart_of: None,
             status: "unlinked",
             copies: Vec::new(),
-            skip_siblings: BTreeSet::new(),
+            siblings: Default::default(),
         }
     }
 
@@ -521,15 +514,39 @@ impl Engine {
         }
     }
 
-    /// Decodes the main file ahead of the cycle (the slow part of a read: inflate, decrypt, parse),
-    /// so the cycle's database transaction does not wait for it. Errors are left to the cycle.
+    /// Decodes the main file and the siblings ahead of the cycle (the slow part of a read: inflate,
+    /// decrypt, parse), so the cycle's database transaction does not wait for it. Errors are left
+    /// to the cycle.
     pub fn predecode(&self, inputs: &Inputs) {
-        if let Some(bytes) = &inputs.main {
-            let ok = read_header(bytes).is_ok_and(|h| self.enc_expected.as_ref().is_none_or(|exp| check_enc_expected(&h, exp.as_ref()).is_ok()));
-            if ok {
+        let head = inputs.main.as_deref().and_then(|b| read_header(b).ok());
+        if let (Some(bytes), Some(h)) = (&inputs.main, &head) {
+            if self.enc_expected.as_ref().is_none_or(|exp| check_enc_expected(h, exp.as_ref()).is_ok()) {
                 *inputs.decoded.borrow_mut() = self.decode(bytes).ok();
             }
         }
+        // the expectation the cycle will hold: a first cycle takes the main file's
+        let exp = self.enc_expected.clone().or_else(|| head.map(|h| h.enc_expected()));
+        *inputs.siblings_decoded.borrow_mut() = inputs.siblings.iter().map(|(_, b)| Some(self.open_sibling(b, exp.as_ref()))).collect();
+    }
+
+    /// A sibling decoded, its encryption compared on the header first (§9.2, §10.4): no key is
+    /// derived for a copy with other encryption (another passphrase, or anyone's salt and
+    /// iterations).
+    fn open_sibling(&self, bytes: &[u8], exp: Option<&Option<EncHeader>>) -> Result<Decoded, &'static str> {
+        let h = read_header(bytes).map_err(|e| e.code)?;
+        if exp.is_some_and(|x| check_enc_expected(&h, x.as_ref()).is_err()) {
+            return Err("E_DOWNGRADE");
+        }
+        self.decode(bytes).map_err(|e| e.code)
+    }
+
+    /// The sibling memo with the set's current context: refused copies are judged again once the
+    /// ids, the encryption or the passphrase changed.
+    pub fn sibling_memo(&mut self, at: i64) -> &mut super::siblings::Memo {
+        let key = self.passphrase.as_deref().map(|p| sha256hex(p.as_bytes())[..16].to_string());
+        let context = format!("{:?} {:?} {:?} {key:?}", self.sync_id, self.aliases, self.enc_expected);
+        self.siblings.set_context(context, at);
+        &mut self.siblings
     }
 
     fn fail(&mut self, mut report: Report, code: &'static str) -> (Report, Option<WriteJob>) {
@@ -647,26 +664,28 @@ impl Engine {
         }
         // step 6: siblings (desktops)
         let mut sources: Vec<Decoded> = file.iter().cloned().collect();
-        let mut merged_siblings: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut merged_siblings: Vec<String> = Vec::new();
         if opts.lists_siblings && file.is_some() {
-            for (name, b) in &inputs.siblings {
-                // invalid siblings are left alone
-                let Ok(s) = self.decode(b) else {
-                    self.skip_sibling(name, b);
-                    continue;
+            let mut opened = std::mem::take(&mut *inputs.siblings_decoded.borrow_mut());
+            let aliases: Vec<String> = self.aliases.iter().cloned().collect();
+            for (i, (name, b)) in inputs.siblings.iter().enumerate() {
+                let s = opened.get_mut(i).and_then(Option::take).unwrap_or_else(|| self.open_sibling(b, self.enc_expected.as_ref()));
+                // invalid siblings and those of other sets are left alone
+                let verdict = match s {
+                    Err(code) => Some(code),
+                    // again: an early decode may have had no expectation yet
+                    Ok(s) if self.enc_expected.as_ref().is_some_and(|x| *x != s.header.enc) => Some("E_DOWNGRADE"),
+                    Ok(s) if self.sync_id.as_deref().is_some_and(|id| s.header.accepts(id, &aliases)) => {
+                        sources.push(s);
+                        merged_siblings.push(name.clone());
+                        None
+                    }
+                    Ok(_) => Some("E_OTHER_SET"),
                 };
-                if self.enc_expected.as_ref().is_some_and(|x| *x != s.header.enc) {
+                if verdict == Some("E_DOWNGRADE") {
                     report.warnings.push(format!("E_DOWNGRADE {name}")); // never merged, never renamed
-                    self.skip_sibling(name, b);
-                    continue;
                 }
-                let aliases: Vec<String> = self.aliases.iter().cloned().collect();
-                if self.sync_id.as_deref().is_some_and(|id| s.header.accepts(id, &aliases)) {
-                    sources.push(s);
-                    merged_siblings.push((name.clone(), b.clone()));
-                } else {
-                    self.skip_sibling(name, b);
-                }
+                report.siblings.push((name.clone(), verdict));
             }
         }
         // step 7: merge
@@ -787,13 +806,6 @@ impl Engine {
         report.wrote = true;
         report.rev = rev;
         (report, Some(WriteJob { bytes, rev, siblings: merged_siblings }))
-    }
-
-    fn skip_sibling(&mut self, name: &str, bytes: &[u8]) {
-        if self.skip_siblings.len() >= 256 {
-            self.skip_siblings.clear();
-        }
-        self.skip_siblings.insert(sibling_key(name, bytes));
     }
 
     /// §9.1 step 10.7 and 11: checks the read-back of an own write. Only a confirmed write clears

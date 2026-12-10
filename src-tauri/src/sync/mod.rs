@@ -23,6 +23,7 @@ pub mod record;
 pub mod schema;
 pub mod runtime;
 pub mod service;
+pub mod siblings;
 pub mod store;
 pub mod studio;
 
@@ -34,6 +35,8 @@ mod tests_db;
 mod tests_hardening;
 #[cfg(test)]
 mod tests_props;
+#[cfg(test)]
+mod tests_siblings;
 #[cfg(test)]
 mod tests_vectors;
 

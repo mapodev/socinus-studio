@@ -11,6 +11,8 @@ use rand::RngCore;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
+use super::siblings::Listed;
+
 /// What a stat of the sync file shows (§9.1 step 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStat {
@@ -38,13 +40,45 @@ pub trait SyncFile {
             b
         })
     }
-    /// Retires a merged sibling (§9.2): renames it to `to`, or deletes it when `to` exists already
-    /// (that file holds the same bytes).
+    /// Retires a merged sibling (§9.2): renames it to `to`, replacing a file of that name (which
+    /// holds the same bytes). A rename keeps whatever the provider put under `from` meanwhile, a
+    /// delete would lose it.
     fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()>;
     /// Names of the retired files beside the file (§9.2 retention), provider copies included.
     fn retired(&self) -> io::Result<Vec<String>>;
     /// Deletes a retired file (§9.2 retention).
     fn remove_retired(&self, name: &str) -> io::Result<()>;
+    /// Size and modification time of a sibling; `None` where the platform cannot tell.
+    fn sibling_stat(&self, _name: &str) -> io::Result<Option<FileStat>> {
+        Ok(None)
+    }
+    /// Siblings the provider keeps online only, as placeholders a read does not download (iCloud's
+    /// `.<name>.icloud` files), by their sibling names.
+    fn placeholders(&self) -> io::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    /// Asks the provider to download a sibling kept online only (§9.6).
+    fn request_download(&self, _name: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// What the folder shows of the siblings (§9.2): names, size and time (ms), placeholders.
+    fn list_siblings(&self) -> io::Result<Vec<Listed>> {
+        let ms = |t: SystemTime| t.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let mut out: Vec<Listed> = self
+            .siblings()?
+            .into_iter()
+            .map(|name| {
+                let stat = self.sibling_stat(&name).ok().flatten().map(|s| (s.len, s.modified.map_or(0, ms)));
+                Listed { name, stat, placeholder: false }
+            })
+            .collect();
+        for name in self.placeholders().unwrap_or_default() {
+            if !out.iter().any(|l| l.name == name) {
+                out.push(Listed { name, stat: None, placeholder: true });
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// §9.2 retention: at most this many retired files stay, none older than [`RETIRED_MAX_AGE_MS`].
@@ -85,9 +119,25 @@ pub fn is_sibling_name(main: &str, candidate: &str) -> bool {
 
 /// §9.2: the name a merged sibling is retired to; equal bytes give the same name.
 pub fn retired_name(main: &str, bytes: &[u8]) -> String {
+    retired_name_for(main, &super::canon::sha256hex(bytes))
+}
+
+/// [`retired_name`] from the SHA-256 (hex) of the bytes.
+pub fn retired_name_for(main: &str, sha: &str) -> String {
     let m: String = main.nfc().collect();
     let stem = strip_ext(&m).unwrap_or(&m);
-    format!("{stem}.merged-{}.sscloud", super::canon::sha256hex(bytes))
+    format!("{stem}.merged-{sha}.sscloud")
+}
+
+/// A fresh sibling name that a merged sibling holds between the two renames of its retirement:
+/// bytes a provider put under the sibling just before the first rename are checked under it and
+/// stay a sibling, merged by a later cycle, whatever fails afterwards.
+pub fn retiring_name(main: &str) -> String {
+    let mut r = [0u8; 8];
+    rand::rngs::OsRng.fill_bytes(&mut r);
+    let m: String = main.nfc().collect();
+    let stem = strip_ext(&m).unwrap_or(&m);
+    format!("{stem} (retiring {}).sscloud", hex::encode(r))
 }
 
 /// §9.2: a retired file of `main`, or a provider copy of one (counted by the retention rule).
@@ -231,12 +281,7 @@ impl SyncFile for FsFile {
     }
 
     fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()> {
-        let (from, to) = (self.sibling_path(from)?, self.sibling_path(to)?);
-        if to.exists() {
-            fs::remove_file(from)
-        } else {
-            fs::rename(from, to)
-        }
+        fs::rename(self.sibling_path(from)?, self.sibling_path(to)?)
     }
 
     fn retired(&self) -> io::Result<Vec<String>> {
@@ -258,6 +303,43 @@ impl SyncFile for FsFile {
         }
         fs::remove_file(self.sibling_path(name)?)
     }
+
+    fn sibling_stat(&self, name: &str) -> io::Result<Option<FileStat>> {
+        Ok(not_found_none(fs::symlink_metadata(self.sibling_path(name)?))?.map(|m| FileStat { len: m.len(), modified: m.modified().ok() }))
+    }
+
+    fn placeholders(&self) -> io::Result<Vec<String>> {
+        let main = self.name();
+        let mut out = Vec::new();
+        for e in fs::read_dir(self.dir())? {
+            let name = e?.file_name().to_string_lossy().into_owned();
+            if let Some(inner) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".icloud")) {
+                if is_sibling_name(&main, inner) {
+                    out.push(inner.to_string());
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    fn request_download(&self, name: &str) -> io::Result<()> {
+        start_download(&self.sibling_path(name)?)
+    }
+}
+
+/// Asks iCloud Drive to download an item kept online only (`NSFileManager`); the item appears
+/// under its own name once it is here.
+#[cfg(target_os = "macos")]
+fn start_download(path: &Path) -> io::Result<()> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSFileManager::defaultManager().startDownloadingUbiquitousItemAtURL_error(&url).map_err(|e| io::Error::other(e.localizedDescription().to_string()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_download(_: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(test)]
@@ -302,6 +384,33 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn icloud_placeholders_are_listed_as_siblings_to_download() {
+        let dir = temp("icloud");
+        let f = FsFile::new(dir.join("Socinus Sync.sscloud"));
+        for stub in [".Socinus Sync 2.sscloud.icloud", ".Socinus Sync.sscloud.icloud", ".Andere Datei 2.sscloud.icloud"] {
+            fs::write(dir.join(stub), b"bplist00").unwrap();
+        }
+        fs::write(dir.join("Socinus Sync (1).sscloud"), b"abc").unwrap();
+        // the main file's own placeholder and those of other files are no siblings
+        assert_eq!(f.placeholders().unwrap(), vec!["Socinus Sync 2.sscloud".to_string()]);
+        let listed = f.list_siblings().unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&Listed { name: "Socinus Sync 2.sscloud".into(), stat: None, placeholder: true }));
+        let real = listed.iter().find(|l| l.name == "Socinus Sync (1).sscloud").unwrap();
+        assert_eq!(real.stat.map(|s| s.0), Some(3));
+        assert!(!real.placeholder);
+        // outside iCloud Drive the request fails, without harm
+        assert!(f.request_download("Socinus Sync 2.sscloud").is_err());
+        assert!(f.request_download("../x").is_err());
+        // the name between the two renames of a retirement is a sibling's, fresh each time
+        let held = retiring_name("Socinus Sync.sscloud");
+        assert!(is_sibling_name("Socinus Sync.sscloud", &held));
+        assert!(!is_retired_name("Socinus Sync.sscloud", &held));
+        assert_ne!(held, retiring_name("Socinus Sync.sscloud"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
