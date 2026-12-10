@@ -6,7 +6,7 @@ addTexts({
     'slides.list': 'Folienübersicht',
     'panel.slides': 'Folien',
     'slides.untitled': 'Neuer Foliensatz',
-    'slides.wordmark': 'Sozzini Studio',
+    'slides.wordmark': 'Socinus Studio',
     'slides.outline': 'Gliederung',
     'slides.wordStudy': 'Wortstudie',
     'slides.quotePending': 'Zitat wird geladen …',

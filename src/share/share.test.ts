@@ -95,8 +95,8 @@ describe('quotes and citation styles', () => {
 
   it('work quotations: styles and quotation marks', () => {
     const q = workQuote({ author: 'Fausto Sozzini', title: 'Über die Obrigkeit', section: 'Kapitel 1', lang: 'de' }, 'Der Text', false);
-    expect(shareText(q, 'standard', 'Sozzini Studio')).toBe(
-      '„Der Text“\nFausto Sozzini, Über die Obrigkeit, Kapitel 1. Übersetzung Marcin Poholski\n\nGeteilt aus Sozzini Studio',
+    expect(shareText(q, 'standard', 'Socinus Studio')).toBe(
+      '„Der Text“\nFausto Sozzini, Über die Obrigkeit, Kapitel 1. Übersetzung Marcin Poholski\n\nGeteilt aus Socinus Studio',
     );
     expect(citationFor(q.cite, 'scholarlyDe')).toBe('Sozzini, Fausto: Über die Obrigkeit, Kapitel 1, übers. v. Marcin Poholski.');
     expect(citationFor(q.cite, 'sbl')).toContain('trans. Marcin Poholski');
@@ -117,7 +117,7 @@ describe('quotes and citation styles', () => {
   });
 
   it('brand follows the UI language', () => {
-    expect(brandFor('de')).toBe('Sozzini Studio');
+    expect(brandFor('de')).toBe('Socinus Studio');
     expect(brandFor('en')).toBe('Socinus Studio');
     expect(brandFor('pl')).toBe('Socinus Studio');
   });

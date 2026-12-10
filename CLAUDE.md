@@ -1,6 +1,6 @@
 # Socinus Studio — working rules (for humans and coding agents)
 
-Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. International project: **code, comments, docs and commit messages in English**; UI texts in DE/EN/PL. Product name: **Socinus Studio** (German UI: “Sozzini Studio”). Current version line: **0.x** towards 1.0.0 (SemVer).
+Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. International project: **code, comments, docs and commit messages in English**; UI texts in DE/EN/PL. Product name: **Socinus Studio** in every language. Current version line: **0.x** towards 1.0.0 (SemVer).
 
 ## Layout
 - Rust commands: `src-tauri/src/commands/<area>.rs`, registered in `commands/mod.rs::handler()`.

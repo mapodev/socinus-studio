@@ -22,7 +22,7 @@ describe('PDF drawing operations', () => {
     }
     const socinus = slideTheme('socinus');
     const band = pdfOps(layoutSlide(slides[2]!, '16:9', LABELS, ttfMeasure, socinus).ops, socinus);
-    expect(band.some((o) => o.t === 't' && o.rot === -90 && o.s === 'Sozzini Studio')).toBe(true);
+    expect(band.some((o) => o.t === 't' && o.rot === -90 && o.s === 'Socinus Studio')).toBe(true);
     const word = pdfOps(layoutSlide(slides[9]!, '16:9', LABELS, ttfMeasure, socinus).ops, socinus);
     expect(word.some((o) => o.t === 't' && o.rtl && o.f === 'hebrew' && o.s === 'אָהַב')).toBe(true);
   });

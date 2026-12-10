@@ -113,10 +113,10 @@ const NONE: Label = ['(keine)', '(none)', '(brak)'];
 export const MENUS: readonly TopMenu[] = [
   {
     id: 'app',
-    label: ['Sozzini Studio', 'Socinus Studio', 'Socinus Studio'],
+    label: ['Socinus Studio', 'Socinus Studio', 'Socinus Studio'],
     only: 'mac',
     items: [
-      item('about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio']),
+      item('about', ['Über Socinus Studio', 'About Socinus Studio', 'O Socinus Studio']),
       item('check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…']),
       SEP,
       item('settings', ['Einstellungen …', 'Settings…', 'Ustawienia…'], { keys: 'mod+,' }),
@@ -124,11 +124,11 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       role('services', 'services', ['Dienste', 'Services', 'Usługi'], 'settings'),
       SEP,
-      role('hide', 'hide', ['Sozzini Studio ausblenden', 'Hide Socinus Studio', 'Ukryj Socinus Studio'], 'window-minimize', { keys: 'mod+h', native: true }),
+      role('hide', 'hide', ['Socinus Studio ausblenden', 'Hide Socinus Studio', 'Ukryj Socinus Studio'], 'window-minimize', { keys: 'mod+h', native: true }),
       role('hide-others', 'hideOthers', ['Andere ausblenden', 'Hide Others', 'Ukryj pozostałe'], 'window-minimize', { keys: 'mod+alt+h', native: true }),
       role('show-all', 'showAll', ['Alle einblenden', 'Show All', 'Pokaż wszystkie'], 'window-minimize'),
       SEP,
-      role('quit', 'quit', ['Sozzini Studio beenden', 'Quit Socinus Studio', 'Zakończ Socinus Studio'], 'quit', { keys: 'mod+q', native: true }),
+      role('quit', 'quit', ['Socinus Studio beenden', 'Quit Socinus Studio', 'Zakończ Socinus Studio'], 'quit', { keys: 'mod+q', native: true }),
     ],
   },
   {
@@ -427,7 +427,7 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       item('licences', ['Lizenzen', 'Licences', 'Licencje']),
       item('help-check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…'], { action: 'check-updates', only: 'other' }),
-      item('help-about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
+      item('help-about', ['Über Socinus Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
     ],
   },
 ];

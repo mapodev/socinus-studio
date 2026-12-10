@@ -98,9 +98,9 @@ export const CITE_WORDS: Readonly<Record<CiteLang, Words>> = {
   pl: { trans: 'tłum.', transBy: 'Tłum.', translation: 'Tłumaczenie', nd: 'b.d.', rev: 'wer.', sv: 's.v.', open: '„', close: '”' },
 };
 
-/** Publisher of the digital editions (German UI name "Sozzini Studio"). */
-export function publisher(lang: CiteLang): string {
-  return lang === 'de' ? 'Sozzini Studio' : 'Socinus Studio';
+/** Publisher of the digital editions (the product name is the same in every language). */
+export function publisher(_lang: CiteLang): string {
+  return 'Socinus Studio';
 }
 
 /** Language of a citation: German and Polish, otherwise English. */

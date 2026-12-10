@@ -147,7 +147,7 @@ export const STUDY_LABELS: Readonly<
     leaderNotes: 'Hinweise für die Leitung',
     answer: 'Antwort / Notiz',
     quotes: 'Stimmen der Sozinianer',
-    referenceOnly: 'nur als Verweis – in Sozzini Studio nachlesen',
+    referenceOnly: 'nur als Verweis – in Socinus Studio nachlesen',
     yourNotes: 'Eigene Notizen',
   },
   en: {

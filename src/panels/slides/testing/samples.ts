@@ -3,7 +3,7 @@ import passages from './passages.json';
 import { verseSlides, wordSlide, type PassageInput, type Slide } from '../deck';
 import type { GenContext, GenLabels } from '../generators';
 
-export const LABELS = { wordmark: 'Sozzini Studio', wordStudy: 'Wortstudie', quotePending: '…' };
+export const LABELS = { wordmark: 'Socinus Studio', wordStudy: 'Wortstudie', quotePending: '…' };
 
 export const GEN_LABELS: GenLabels = {
   outline: 'Gliederung',

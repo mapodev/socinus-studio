@@ -3,7 +3,7 @@
   {
    "id": "app",
    "label": [
-    "Sozzini Studio",
+    "Socinus Studio",
     "Socinus Studio",
     "Socinus Studio"
    ],
@@ -12,7 +12,7 @@
      "kind": "item",
      "id": "about",
      "label": [
-      "Über Sozzini Studio",
+      "Über Socinus Studio",
       "About Socinus Studio",
       "O Socinus Studio"
      ]
@@ -68,7 +68,7 @@
      "kind": "role",
      "id": "hide",
      "label": [
-      "Sozzini Studio ausblenden",
+      "Socinus Studio ausblenden",
       "Hide Socinus Studio",
       "Ukryj Socinus Studio"
      ],
@@ -103,7 +103,7 @@
      "kind": "role",
      "id": "quit",
      "label": [
-      "Sozzini Studio beenden",
+      "Socinus Studio beenden",
       "Quit Socinus Studio",
       "Zakończ Socinus Studio"
      ],

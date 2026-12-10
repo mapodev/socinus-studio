@@ -17,12 +17,12 @@ export type ShareFormat = 'square' | 'story' | 'landscape' | 'banner';
 export const CARD_STYLES: readonly CardStyle[] = ['paper', 'ink', 'ultramarine', 'carmine'];
 export const SHARE_FORMATS: readonly ShareFormat[] = ['square', 'story', 'landscape', 'banner'];
 
-/** Product name on cards and images: German "Sozzini Studio", international "Socinus Studio". */
-export type Brand = 'Sozzini Studio' | 'Socinus Studio';
+/** Product name on cards and images: "Socinus Studio" in every language. */
+export type Brand = 'Socinus Studio';
 
-/** Brand by UI language: German UI uses "Sozzini Studio", English and Polish "Socinus Studio". */
-export function brandFor(uiLang: string): Brand {
-  return uiLang === 'de' ? 'Sozzini Studio' : 'Socinus Studio';
+/** Brand by UI language: the product name is the same in all languages. */
+export function brandFor(_uiLang: string): Brand {
+  return 'Socinus Studio';
 }
 
 export interface CardColors {

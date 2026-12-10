@@ -5,7 +5,7 @@ addTexts({
   de: {
     'pack.exportTitle': 'Studienpaket exportieren',
     'pack.importTitle': 'Studienpaket importieren',
-    'pack.exportIntro': 'Wählen Sie, was in das Paket kommt. Die Empfänger öffnen es in ihrem Sozzini Studio – ohne Konto und ohne Cloud.',
+    'pack.exportIntro': 'Wählen Sie, was in das Paket kommt. Die Empfänger öffnen es in ihrem Socinus Studio – ohne Konto und ohne Cloud.',
     'pack.title': 'Titel des Pakets',
     'pack.titlePlaceholder': 'z. B. Hauskreis Römerbrief',
     'pack.loading': 'Wird geladen …',
@@ -21,7 +21,7 @@ addTexts({
     'pack.section.deck': 'Präsentationen (mit Folieneinstellungen)',
     'pack.section.note': 'Notizen an Stellen',
     'pack.section.highlight': 'Markierungen',
-    'pack.protectedHint': 'Werkzitate und der Rakower NT reisen nur als Verweis; beim Empfänger zeigt Sozzini Studio den Text wieder an.',
+    'pack.protectedHint': 'Werkzitate und der Rakower NT reisen nur als Verweis; beim Empfänger zeigt Socinus Studio den Text wieder an.',
     'pack.protectedImport': 'Werkzitate stehen im Paket nur als Verweis und werden aus Ihren Inhalten angezeigt.',
     'pack.save': 'Paket speichern ({n}) …',
     'pack.savedTo': 'Gespeichert: {path}',

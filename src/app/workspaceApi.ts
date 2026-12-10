@@ -1,7 +1,7 @@
 /** Zugriff auf den Arbeitsbereich von überall (Befehlspalette, Panels): Panels öffnen, Layouts. */
 import type { DockviewApi } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
-import { translate } from './i18n';
+import { translate, type UiLang } from './i18n';
 import { useSettings } from './store';
 import { recordWork } from './recent';
 
@@ -16,6 +16,14 @@ export function getDockApi(): DockviewApi | null {
 }
 
 let counter = 0;
+
+/** Re-renders the tab titles after a UI language change; titles that are not the standard one stay. */
+export function retitlePanels(api: Pick<DockviewApi, 'panels'>, from: UiLang, to: UiLang): void {
+  for (const p of api.panels) {
+    const def = panelDef(p.api.component);
+    if (def && p.title === translate(from, def.titleKey)) p.api.setTitle(translate(to, def.titleKey));
+  }
+}
 
 /** Öffnet ein Panel; mit `reuse` wird ein vorhandenes gleicher Art aktiviert und aktualisiert. */
 export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?: boolean; position?: 'right' | 'below' | 'within' } = {}): void {

@@ -178,7 +178,7 @@ describe('tab context menu', () => {
     mockWindows('main');
     mockIPC(() => null);
     const { useWindows } = await import('./workspace');
-    useWindows.setState({ list: [{ label: 'main', title: 'x', focused: true }, { label: 'win-2', title: 'Sozzini Studio — Lexikon', focused: false }] });
+    useWindows.setState({ list: [{ label: 'main', title: 'x', focused: true }, { label: 'win-2', title: 'Socinus Studio — Lexikon', focused: false }] });
     const p = panel('reader-1', 'reader');
     const items = tabContextMenu({ panel: p, group: {}, api: {}, event: new MouseEvent('contextmenu') } as never);
     const labels = items.map((i) => (typeof i === 'string' ? i : i.label));

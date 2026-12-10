@@ -3,7 +3,7 @@
  * panels (session restored on start, one window of several — see `windows/workspace.ts`), one box (⌘K), settings (⌘,), keyboard shortcuts and the
  * native macOS menu.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { FunctionComponent } from 'react';
 import { DockviewReact, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
 import { Search, Settings2 } from 'lucide-react';
@@ -23,7 +23,7 @@ import { applyTheme, msUntilEveningSwitch, resolveScheme } from '../theme/theme'
 import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
-import { openPanel, setDockApi } from './workspaceApi';
+import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
 import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
@@ -107,9 +107,13 @@ export function App() {
   useEffect(() => applyZoom(zoom), [zoom]);
   useReadingVars();
   useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
+  const prevLang = useRef(uiLang);
   useEffect(() => {
     document.documentElement.lang = uiLang;
     setEditionTitleLang(uiLang);
+    const dock = getDockApi();
+    if (dock && prevLang.current !== uiLang) retitlePanels(dock, prevLang.current, uiLang);
+    prevLang.current = uiLang;
   }, [uiLang]);
   useEffect(() => {
     const c = document.documentElement.classList;

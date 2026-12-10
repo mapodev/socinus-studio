@@ -10,7 +10,7 @@ export const UI_LANGS: readonly UiLang[] = ['de', 'en', 'pl'];
 type Dict = Record<string, string>;
 
 const de: Dict = {
-  'app.name': 'Sozzini Studio',
+  'app.name': 'Socinus Studio',
   'app.search': 'Stelle, Wort, Werk oder Befehl …',
   'app.layout': 'Layout',
   'app.theme.light': 'Hell',

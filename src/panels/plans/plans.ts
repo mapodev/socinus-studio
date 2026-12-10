@@ -122,11 +122,9 @@ export function planStatus(length: number, progress: Pick<PlanProgress, 'startDa
   return { length, today, elapsed, completed, behind, nextOpen, fraction: length ? completed.length / length : 0, finished: completed.length === length };
 }
 
-const refLang = (lang: UiLang) => (lang === 'en' ? 'en' : 'de');
-
 /** "Mt 5-6" / "Ps 119,1-88". */
 export function readingLabel([from, to]: [number, number], lang: UiLang): string {
-  return formatReference(from, to, refLang(lang), 'short');
+  return formatReference(from, to, lang, 'short');
 }
 
 /** All readings of a day, joined ("Gen 1-2; Mt 1"). */
