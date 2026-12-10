@@ -232,8 +232,6 @@ struct Sec {
     title: String,
     body: Vec<Block>,
     sub: Vec<(String, String)>,
-    /// Anchors of the heading that opened the section (its block is not in the body).
-    head_ids: Vec<String>,
 }
 
 /// Collects sections; a section that would exceed [`MAX_BODY_CHARS`] continues in the next one
@@ -250,7 +248,7 @@ struct Sections {
 
 impl Sections {
     fn start(&mut self, level: i64, title: String) {
-        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
+        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new() };
         let prev = std::mem::replace(&mut self.cur, next);
         if !prev.body.is_empty() || !prev.sub.is_empty() || (!self.fresh && !prev.title.trim().is_empty()) {
             self.done.push(prev);
@@ -266,7 +264,7 @@ impl Sections {
         if self.chars + n > MAX_BODY_CHARS && !self.cur.body.is_empty() {
             self.part += 1;
             let title = format!("{} ({})", self.base, self.part);
-            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
+            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new() };
             self.done.push(std::mem::replace(&mut self.cur, next));
             self.chars = 0;
         }
@@ -352,14 +350,16 @@ pub(crate) fn split_long_block(b: Block, max: usize) -> Vec<Block> {
 /// continue in numbered sections, so nothing is cut.
 pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>, notes_title: &str, sink: &mut dyn Sink) -> Result<()> {
     let headed = blocks.iter().any(|b| b.k == "h1" || b.k == "h2");
-    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
+    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
     let mut anchor_n = 0;
     for mut b in blocks {
         let text = plain(std::slice::from_ref(&b));
         let n = text.chars().count();
         if (b.k == "h1" || b.k == "h2") && !text.trim().is_empty() {
             secs.start(if b.k == "h1" { 1 } else { 2 }, heading_title(&b));
-            secs.cur.head_ids = b.ids;
+            // The heading opens the body as well: references in it are linked like any text and
+            // its anchors stay in place. The reader shows it as the section's title.
+            secs.push(b, n);
             continue;
         }
         if !headed && secs.cur.body.len() >= BLOCKS_PER_SECTION && b.k != "h3" {
@@ -391,7 +391,7 @@ pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>
     let Sections { mut done, cur, .. } = secs;
     done.push(cur);
     // A document without any text (an empty template) is no book.
-    if done.iter().all(|s| s.body.is_empty() && s.sub.is_empty()) && done.len() < 2 {
+    if done.iter().all(|s| s.body.iter().all(|b| b.k == "h1" || b.k == "h2") && s.sub.is_empty()) && done.len() < 2 {
         return Err(ModuleError::new("empty", "no text"));
     }
     let linked = resolve_links(&mut done);
@@ -442,7 +442,7 @@ fn resolve_links(secs: &mut [Sec]) -> bool {
     }
     let mut at: HashMap<String, usize> = HashMap::new();
     for (i, s) in secs.iter().enumerate() {
-        for id in s.head_ids.iter().chain(s.body.iter().flat_map(|b| b.ids.iter())) {
+        for id in s.body.iter().flat_map(|b| b.ids.iter()) {
             at.entry(id.clone()).or_insert(i);
         }
     }

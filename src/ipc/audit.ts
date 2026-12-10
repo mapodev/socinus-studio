@@ -72,7 +72,7 @@ export const auditApi = {
     }),
   /** Native open dialog for one manuscript, shown by Rust (only picked or dropped files are
    * read); null when cancelled. */
-  pickFile: (name: string) => invoke<string | null>('audit_pick', { name }),
+  pickFile: (name: string, hint?: string | null) => invoke<string | null>('audit_pick', { name, hint: hint ?? null }),
 };
 
 /** Highest severity of a hit, or null. */

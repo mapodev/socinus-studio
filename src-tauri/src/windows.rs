@@ -548,13 +548,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let state = app.state::<Windows>();
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => record_bounds(app, window),
-        // Files dropped here may be read by the reference auditor (`commands::audit`), compiled
-        // into personal books (`commands::personal`) or imported as modules (`commands::modules`).
+        // Files dropped here may be compiled into personal books, imported as modules or a study
+        // pack, or read by the reference auditor: one approval for all (`commands::approved`,
+        // ADR 0009). Tauri emits the drop to the web view and calls this listener in the same
+        // main-thread step; the web view's IPC requests are taken on the main thread as well, so a
+        // command about the drop always finds it approved.
         WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-            crate::commands::audit::approve_paths(paths);
-            crate::commands::personal::approve_paths(paths);
-            crate::commands::modules::approve_paths(paths);
-            crate::commands::pack::approve_paths(paths);
+            crate::commands::approved::approve(paths);
+            log::info!("{} file(s) dropped onto {label}", paths.len());
         }
         WindowEvent::Focused(true) => {
             if let Some(s) = app.try_state::<crate::sync::runtime::SyncState>() {

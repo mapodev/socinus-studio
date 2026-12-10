@@ -99,8 +99,9 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
 # NSFileManager: downloads of sync files iCloud Drive keeps online only (`sync::store`).
+# NSArray, NSGeometry: Finder-like drops of the debug QA hook (`src/qahook.rs`).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSFileManager", "NSURL", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSFileManager", "NSURL", "NSError", "NSArray", "NSGeometry"] }
 # Also the quick lookup (N44): return the focus to the app the user came from (NSWorkspace, NSRunningApplication).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 # Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.

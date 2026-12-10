@@ -8,7 +8,7 @@
  * stop the rest; `cancel` drops the files still waiting and discards the one being read.
  */
 import { create } from 'zustand';
-import { modulesApi, type ImportProgress, type StageResult, type StagedModule } from '../../ipc/modules';
+import { moduleErrorCode, modulesApi, type ImportProgress, type StageResult, type StagedModule } from '../../ipc/modules';
 
 export interface ImportFailure {
   name: string;
@@ -28,6 +28,8 @@ export interface BatchResult {
 interface QueueItem {
   path: string;
   batch: boolean;
+  /** Chosen again in the dialog after Rust did not know the path (asked once). */
+  repicked?: boolean;
 }
 
 interface ImportState {
@@ -102,6 +104,9 @@ export const useModuleImport = create<ImportState>()((set, get) => {
     if (!unlisten) {
       unlisten = await modulesApi.onProgress((p) => set({ progress: p })).catch(() => null);
     }
+    // At most one dialog per run: after a drop of more files than Rust keeps approved, the user
+    // chooses them again in one go (the dialog takes several), not in one dialog per file.
+    let asked = false;
     while (get().queue.length > 0) {
       const [item, ...rest] = get().queue as [QueueItem, ...QueueItem[]];
       const name = baseName(item.path);
@@ -119,6 +124,18 @@ export const useModuleImport = create<ImportState>()((set, get) => {
           set((s) => ({ staged: [...s.staged, r] }));
         }
       } catch (e) {
+        // Not (or no longer) approved in Rust (ADR 0009): the dialog opens at the file; what the
+        // user chooses there is queued in its place.
+        const ask = moduleErrorCode(e) === 'pick' && !item.repicked && !asked;
+        if (ask) asked = true;
+        const again = ask ? await modulesApi.pickFiles(item.path).catch(() => null) : null;
+        if (again && again.length > 0 && gen === generation) {
+          set((s) => ({
+            queue: [...again.map((path) => ({ ...item, path, repicked: true })), ...s.queue],
+            batchTotal: item.batch ? s.batchTotal + again.length - 1 : s.batchTotal,
+          }));
+          continue;
+        }
         if (item.batch) set((s) => ({ results: [...s.results, { name, status: gen !== generation ? 'cancelled' : 'failed', titles: [], error: String(e) }] }));
         else set((s) => ({ failures: [...s.failures, { name, error: String(e) }] }));
       }

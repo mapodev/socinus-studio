@@ -18,6 +18,7 @@ use hayro_interpret::{
     interpret_page, BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask,
 };
 use kurbo::{Affine, BezPath, Point, Rect};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::modules::rich::{plain, Block, Span};
 use crate::modules::writer::{Meta, SectionEntry, Sink};
@@ -153,7 +154,15 @@ impl TextDevice {
         if self.sup.take().is_some() {
             self.out.push(SUP_OFF);
         }
-        std::mem::take(&mut self.out)
+        let out = std::mem::take(&mut self.out);
+        // Canonical forms: some fonts map ";" to U+037E GREEK QUESTION MARK (Word's PDF export
+        // does), which hid "Röm 3,23; 5,8" from the reference linker; a combining mark drawn as a
+        // glyph of its own joins its letter.
+        if out.is_ascii() {
+            out
+        } else {
+            out.nfc().collect()
+        }
     }
 }
 

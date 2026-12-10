@@ -12,6 +12,7 @@ import { changeSaved } from '../undo/handlers/layout';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
+import { requestShelf } from '../../panels/mybooks/requests';
 import { mergeAllWindows, movePanelToNewWindow, newWindow } from '../windows/workspace';
 import { duplicateSession, promptRename } from '../sessions/sessions';
 import { passageAnchor, anchorLabel } from '../userData';
@@ -201,8 +202,8 @@ export function installMenuActions(): void {
   menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
   menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
   // Personal books (F13): pick a file → book in one step; the clipboard (web page or text) → book.
-  menuAction('new-book', () => openPanel('mybooks', { add: Date.now() }, { reuse: true }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
-  menuAction('book-from-clipboard', () => openPanel('mybooks', { paste: Date.now() }, { reuse: true }), { item: 'import-book-clip', keywords: 'paste clipboard einfügen zwischenablage schowek wklej web page webseite personal book eigenes buch' });
+  menuAction('new-book', () => requestShelf({ kind: 'pick' }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
+  menuAction('book-from-clipboard', () => requestShelf({ kind: 'paste' }), { item: 'import-book-clip', keywords: 'paste clipboard einfügen zwischenablage schowek wklej web page webseite personal book eigenes buch' });
   for (const id of ['export-pdf', 'export-markdown', 'print'] as const) menuAction(id, () => undefined, { hidden: true }); // handled by the active document panel
   menuAction('export-slides', () => exportSlides(false), { hidden: true });
   menuAction('export-handout', () => exportSlides(true), { hidden: true });

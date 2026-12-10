@@ -898,3 +898,7 @@ mod docx;
 // #14: dictionary modules as published (MyBible zips and word forms, MySword, theWord, Zefania).
 #[path = "tests_dict.rs"]
 mod dict;
+
+// Import matrix of real documents (manual, docs/import-matrix.md).
+#[path = "tests_matrix.rs"]
+mod matrix;

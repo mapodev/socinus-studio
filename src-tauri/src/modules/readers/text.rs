@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::modules::markup::collapse;
 use crate::modules::readers::office::{emit_sections, first_line_title, infer_headings, looks_of, opening_title};
-use crate::modules::rich::{markdown_to_rich, text_to_rich, RichBuilder, MAX_DOCUMENT_CHARS};
+use crate::modules::rich::{markdown_to_rich, plain, text_to_rich, RichBuilder, MAX_DOCUMENT_CHARS};
 use crate::modules::sniff::decode_text;
 use crate::modules::writer::{Meta, SectionEntry, Sink};
 use crate::modules::{ModuleError, Result};
@@ -22,7 +22,7 @@ fn load(path: &Path) -> Result<String> {
 pub(crate) fn md_heading(line: &str) -> Option<(i64, &str)> {
     let t = line.trim_start();
     let hashes = t.chars().take_while(|&c| c == '#').count();
-    ((1..=2).contains(&hashes) && t[hashes..].starts_with(' ')).then(|| (hashes as i64, t[hashes..].trim().trim_end_matches('#').trim()))
+    ((1..=2).contains(&hashes) && t[hashes..].starts_with(' ')).then(|| (hashes as i64, crate::modules::rich::heading_text(&t[hashes..])))
 }
 
 pub fn probe(path: &Path) -> Result<Meta> {
@@ -90,6 +90,8 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
     let text = strip_front_matter(&text);
     let mut sections: Vec<(i64, String, String)> = Vec::new();
     let mut current: (i64, String, String) = (1, meta.title.clone(), String::new());
+    // Bytes of `current.2` taken by its heading line.
+    let mut head = 0;
     let mut fence = false;
     for line in text.lines() {
         if line.trim_start().starts_with("```") {
@@ -97,10 +99,18 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
         }
         if !fence {
             if let Some((level, h)) = md_heading(line) {
-                if !current.2.trim().is_empty() || current.1 != meta.title {
+                // A section holding nothing but its heading is dropped when it only repeats the
+                // book's title ("# Title" right before the first "##").
+                if !current.2[head..].trim().is_empty() || current.1 != meta.title {
                     sections.push(std::mem::take(&mut current));
                 }
-                current = (level, h.to_string(), String::new());
+                // The heading line opens the body as well: references in it are linked like any
+                // text, and the reader shows it as the section's title. The title is its text as
+                // shown (emphasis, escapes and links resolved), so the two are the same.
+                let shown = plain(&markdown_to_rich(line));
+                let title = if shown.trim().is_empty() { h.to_string() } else { shown.trim().to_string() };
+                current = (level, title, format!("{line}\n"));
+                head = current.2.len();
                 continue;
             }
         }
@@ -163,26 +173,63 @@ pub(crate) fn text_paragraphs(text: &str) -> Vec<&str> {
     paras
 }
 
+/// A heading underlined in a plain text ("Title" over "=====", "Part" over "-----", as Markdown
+/// and many notes write it): its level (1 for `=`, 2 for `-`) and its text.
+fn underlined(p: &str) -> Option<(i64, &str)> {
+    let (text, rule) = p.rsplit_once('\n')?;
+    let rule = rule.trim();
+    let level = match rule.chars().next()? {
+        '=' => 1,
+        '-' => 2,
+        _ => return None,
+    };
+    let text = text.trim();
+    (rule.chars().count() >= 3 && rule.chars().all(|c| c == rule.chars().next().unwrap_or(' ')) && !text.is_empty() && !text.contains('\n') && text.chars().count() <= 120)
+        .then_some((level, text))
+}
+
 pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     let text = load(path)?;
     let paras = text_paragraphs(&text);
     let marked = paras.iter().filter(|p| !p.contains('\n') && chapter_line(p)).count() >= 2;
+    // Underlined headings, in order: (level, text).
+    let mut heads: Vec<(i64, String)> = Vec::new();
     let mut rb = RichBuilder::with_limit(MAX_DOCUMENT_CHARS);
     for p in paras.iter().take(MAX_LINES) {
         rb.block("p");
-        rb.text(p);
+        match underlined(p) {
+            Some((level, title)) => {
+                rb.text(title);
+                heads.push((level, collapse(title)));
+            }
+            None => rb.text(p),
+        }
     }
     let truncated = rb.truncated || paras.len() > MAX_LINES;
     let mut blocks = rb.finish();
-    let title = first_line_title(&blocks);
+    // An underlined first line is the title as well.
+    let title = match paras.first().and_then(|p| underlined(p)) {
+        Some((_, t)) => Some(collapse(t)),
+        None => first_line_title(&blocks),
+    };
     if let Some(t) = &title {
         sink.title_hint(t);
     }
-    // A text typed with numbered outline lines ("1. EINLEITUNG: …", "Kapitel 2 – …") is split at
-    // them like a Word document.
-    if !marked {
+    // A text typed with numbered outline lines ("1. EINLEITUNG: …", "Kapitel 2 – …") or underlined
+    // headings is split at them like a Word document.
+    if !marked || !heads.is_empty() {
         let looks = looks_of(&blocks);
         infer_headings(&mut blocks, &looks);
+        // Underlined headings are headings whatever else the text has (outline lines below them).
+        let mut from = 0;
+        for (level, head) in &heads {
+            if let Some(i) = (from..blocks.len()).find(|&i| collapse(&plain(std::slice::from_ref(&blocks[i]))) == *head) {
+                if blocks[i].k == "p" {
+                    blocks[i].k = if *level == 1 { "h1" } else { "h2" }.into();
+                }
+                from = i + 1;
+            }
+        }
         if blocks.iter().any(|b| b.k == "h1" || b.k == "h2") {
             if truncated {
                 sink.truncated();
@@ -191,7 +238,9 @@ pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
         }
     }
     let mut sections: Vec<(i64, String, String)> = Vec::new();
-    let mut current: (i64, String, String) = (1, meta.title.clone(), String::new());
+    // The text before the first chapter line is named like the opening of a structured document
+    // (its first line when the book is named after its file, as a pasted text is).
+    let mut current: (i64, String, String) = (1, opening_title(path, meta, title), String::new());
     let mut count = 0;
     for p in paras {
         let split = if marked { !p.trim().contains('\n') && chapter_line(p) } else { count >= 60 };

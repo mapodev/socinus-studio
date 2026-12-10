@@ -213,8 +213,9 @@ export const modulesApi = {
   search: (query: string, opts: { id?: number | null; kinds?: ModuleKind[]; limit?: number } = {}) =>
     invoke<EntryHit[]>('module_search', { query, id: opts.id ?? null, kinds: opts.kinds ?? null, limit: opts.limit ?? null }),
   // Both dialogs are shown by Rust: `stage` accepts only paths chosen there or dropped onto the window.
-  /** Native file dialog for module files (several allowed); null when cancelled. */
-  pickFiles: () => invoke<string[] | null>('modules_pick_files'),
+  /** Native file dialog for module files (several allowed), opened at `hint` (a file to choose
+   * again) when given; null when cancelled. */
+  pickFiles: (hint?: string | null) => invoke<string[] | null>('modules_pick_files', { hint: hint ?? null }),
   /** Native folder dialog (USFM folders, unpacked SWORD modules). */
   pickFolder: () => invoke<string | null>('modules_pick_folder'),
   onProgress: async (cb: (p: ImportProgress) => void): Promise<() => void> => {

@@ -295,7 +295,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Custom reading plans (V030-PLAN F7)
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Personal books (F13)
-        personal::books_list, personal::books_meta, personal::books_pick, personal::books_create, personal::books_from_clipboard,
+        personal::books_list, personal::books_meta, personal::books_pick, personal::books_pick_many, personal::books_create, personal::books_from_clipboard,
         personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,

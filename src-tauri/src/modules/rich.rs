@@ -250,6 +250,18 @@ impl RichBuilder {
     }
 }
 
+/// The text of an ATX heading after its opening hashes: closing hashes ("## Title ##") are no
+/// text, a hash glued to a word ("C#") is.
+pub fn heading_text(rest: &str) -> &str {
+    let full = rest.trim();
+    let bare = full.trim_end_matches('#');
+    if bare.is_empty() || bare.ends_with(' ') {
+        bare.trim_end()
+    } else {
+        full
+    }
+}
+
 /// Plain text of blocks (index and previews), one block per line.
 pub fn plain(blocks: &[Block]) -> String {
     let mut out = String::new();
@@ -777,7 +789,7 @@ pub fn markdown_to_rich(text: &str) -> Vec<Block> {
                 2 => "h2",
                 _ => "h3",
             });
-            md_inline(&mut rb, trimmed[hashes..].trim());
+            md_inline(&mut rb, heading_text(&trimmed[hashes..]));
             rb.block("p");
             in_para = false;
             continue;

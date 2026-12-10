@@ -6,7 +6,7 @@
 //!
 //! The UI cannot name an arbitrary file or folder: `modules_stage` reads a path only if the user
 //! chose it in a dialog Rust shows ([`modules_pick_files`], [`modules_pick_folder`]) or dropped it
-//! onto a workspace window (`windows::on_window_event` → [`approve_paths`]) in this run.
+//! onto a workspace window (`windows::on_window_event`) in this run (`commands::approved`, ADR 0009).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use tauri::{Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::commands::approved::Approved;
+use crate::commands::approved;
 use crate::content::{ContentError, Result};
 use crate::modules::import::{self, Pending, Progress, StageResult};
 use crate::modules::query::{self, CommentaryGroup, DevotionOut, DictEntryOut, DictHit, EntryHit, SectionOut, TocOut, XrefOut};
@@ -46,35 +46,34 @@ pub fn modules_list() -> Result<Vec<ModuleInfo>> {
 /// Event name of import progress (payload [`Progress`]).
 pub const PROGRESS_EVENT: &str = "modules://progress";
 
-/// Files and folders the user chose or dropped in this run (a drop may carry many files).
-static APPROVED: Approved = Approved::new(256);
-
-/// Records module files or folders the user picked or dropped (any absolute path: the content
-/// decides the format).
-pub fn approve_paths(paths: &[PathBuf]) {
-    APPROVED.approve(paths, |_| true);
-}
-
-/// The path, if the user chose or dropped it in this run (screenshot scripts of debug builds
-/// import their demo modules directly, `crate::shots`).
+/// The approved file or folder `path` names: any kind, the content decides the format (screenshot
+/// scripts of debug builds import their demo modules directly, `crate::shots`).
 fn approved(path: &str) -> Result<PathBuf> {
     if crate::shots::enabled() {
         return Ok(PathBuf::from(path));
     }
-    APPROVED.get(path).ok_or_else(|| ContentError::Other("[module:pick] choose the file again (open it or drop it onto the window)".into()))
+    approved::lookup(path, |_| true).ok_or_else(|| ContentError::Other("[module:pick] choose the file again (open it or drop it onto the window)".into()))
+}
+
+/// Files the module dialog preselects when the UI asks to choose one again: module and book
+/// formats by their usual extensions (the import itself goes by content, `modules::sniff`).
+fn is_module_file(path: &std::path::Path) -> bool {
+    const MODULE_EXTENSIONS: [&str; 14] = ["zip", "sqlite3", "sqlite", "mybible", "bblx", "cmtx", "dctx", "xml", "osis", "usfm", "sfm", "usx", "twm", "conf"];
+    crate::modules::personal::is_book_file(path) || path.extension().and_then(|e| e.to_str()).is_some_and(|e| MODULE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Approves what a dialog returned; the paths as strings.
 fn picked(paths: Vec<tauri_plugin_dialog::FilePath>) -> Result<Vec<String>> {
     let paths = paths.into_iter().map(|f| f.into_path().map_err(|e| ContentError::Other(format!("[module:io] {e}")))).collect::<Result<Vec<_>>>()?;
-    approve_paths(&paths);
+    approved::approve(&paths);
     Ok(paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
 }
 
-/// Open dialog for module files (several allowed), shown by Rust; `None` if cancelled.
+/// Open dialog for module files (several allowed), shown by Rust, opened in `hint`'s folder (a file
+/// to choose again) when given; `None` if cancelled.
 #[tauri::command]
-pub async fn modules_pick_files(app: tauri::AppHandle) -> Result<Option<Vec<String>>> {
-    let Some(files) = app.dialog().file().blocking_pick_files() else { return Ok(None) };
+pub async fn modules_pick_files(app: tauri::AppHandle, hint: Option<String>) -> Result<Option<Vec<String>>> {
+    let Some(files) = approved::start_at(app.dialog().file(), hint.as_deref(), is_module_file).blocking_pick_files() else { return Ok(None) };
     picked(files).map(Some)
 }
 
@@ -248,7 +247,7 @@ mod tests {
         let (file, folder) = (dir.join("Bibel.SQLite3"), dir.join("sword"));
         let e = approved(file.to_str().unwrap()).unwrap_err().to_string();
         assert!(e.contains("[module:pick]"), "{e}");
-        approve_paths(&[file.clone(), folder.clone(), PathBuf::from("relative.zip")]);
+        approved::approve(&[file.clone(), folder.clone(), PathBuf::from("relative.zip")]);
         assert_eq!(approved(file.to_str().unwrap()).unwrap(), file);
         assert_eq!(approved(folder.to_str().unwrap()).unwrap(), folder);
         assert!(approved("relative.zip").is_err());

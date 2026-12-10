@@ -77,8 +77,9 @@ export const packApi = {
   catalog: () => invoke<PackCatalog>('pack_catalog'),
   /** Writes a pack (save dialog); the path, or null when cancelled. */
   exportPack: (selection: PackSelection) => invoke<string | null>('pack_export', { selection }),
-  /** Opens a pack (`path` from the OS or a drop; otherwise the open dialog) and compares it. */
-  preview: (path?: string | null) => invoke<PackPreview | null>('pack_preview', { path: path ?? null }),
+  /** Opens a pack (`path` from the OS or a drop; otherwise the open dialog, opened at `hint`) and
+   * compares it. */
+  preview: (path?: string | null, hint?: string | null) => invoke<PackPreview | null>('pack_preview', { path: path ?? null, hint: hint ?? null }),
   /** Imports the previewed pack; `choices` by `<section>:<uid>`. */
   importPack: (choices: Record<string, PackChoice>) => invoke<PackApplied>('pack_import', { choices }),
   cancel: () => invoke<void>('pack_cancel'),

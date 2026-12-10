@@ -119,12 +119,24 @@ export function commentaryTarget(from: number, to: number): [number, number] {
 }
 
 /**
- * Whether a rich body already opens with `title` as its heading (EPUB chapters, devotionals), so
- * the panel does not print the title twice.
+ * A footnote or endnote marker, as the importer reads it (`rich.rs` › `is_note_marker`):
+ * superscript and short, made of digits or note signs ("1", "12", "*", "†", "1,2") or one letter.
+ */
+export function isNoteMarker(s: RichSpan): boolean {
+  const t = s.t.trim();
+  const n = [...t].length;
+  return !!s.sup && n >= 1 && n <= 6 && (/^[0-9*†‡,\-–[\]()]+$/u.test(t) || (n === 1 && /^\p{L}$/u.test(t)));
+}
+
+/**
+ * Whether a rich body already opens with `title` as its heading (EPUB chapters, devotionals,
+ * personal books), so the panel does not print the title twice. A note marker in the heading
+ * ("Einleitung¹", linked or not) is not part of the title, as the importer leaves it out.
  */
 export function opensWithTitle(blocks: readonly RichBlock[], title: string): boolean {
   const first = blocks[0];
   if (!first || !/^h[1-6]$/.test(first.k)) return false;
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
-  return norm(spansText(first.s ?? [])) === norm(title);
+  const text = (first.s ?? []).filter((s) => !(s.sup && s.a) && !isNoteMarker(s));
+  return norm(spansText(first.s ?? [])) === norm(title) || norm(spansText(text)) === norm(title);
 }

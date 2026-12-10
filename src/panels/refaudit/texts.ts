@@ -50,6 +50,7 @@ addTexts({
     'refaudit.truncated': 'Die Liste ist gekürzt.',
     'refaudit.unsupported': 'Dieser Dateityp wird nicht gelesen.',
     'refaudit.pickAgain': 'Bitte das Manuskript erneut öffnen oder auf das Fenster ziehen.',
+    'refaudit.chooseAgain': 'Erneut auswählen …',
   },
   en: {
     'panel.refaudit': 'Reference auditor',
@@ -99,6 +100,7 @@ addTexts({
     'refaudit.truncated': 'The list is truncated.',
     'refaudit.unsupported': 'This file type is not read.',
     'refaudit.pickAgain': 'Please open the manuscript again or drop it onto the window.',
+    'refaudit.chooseAgain': 'Choose again …',
   },
   pl: {
     'panel.refaudit': 'Kontrola odnośników',
@@ -148,5 +150,6 @@ addTexts({
     'refaudit.truncated': 'Lista jest skrócona.',
     'refaudit.unsupported': 'Ten typ pliku nie jest obsługiwany.',
     'refaudit.pickAgain': 'Otwórz rękopis ponownie lub przeciągnij go na okno.',
+    'refaudit.chooseAgain': 'Wybierz ponownie …',
   },
 });

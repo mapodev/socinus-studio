@@ -6,9 +6,10 @@ const api = vi.hoisted(() => ({
   commit: vi.fn(),
   discard: vi.fn(),
   onProgress: vi.fn(),
+  pickFiles: vi.fn(),
 }));
 
-vi.mock('../../ipc/modules', () => ({ modulesApi: api }));
+vi.mock('../../ipc/modules', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../ipc/modules')>()), modulesApi: api }));
 
 import { batchResult, installable, useModuleImport } from './importStore';
 
@@ -81,6 +82,45 @@ describe('batch import', () => {
     await settle();
     expect(useModuleImport.getState().staged).toHaveLength(1);
     expect(api.commit).not.toHaveBeenCalled();
+  });
+
+  it('a file Rust does not know (any more) opens the dialog at it; the choice is imported instead', async () => {
+    api.stage.mockImplementation(async (path: string) => {
+      if (path === '/a/alt.docx') throw new Error('[module:pick] choose the file again');
+      return { token: path, items: [item(0)] } satisfies StageResult;
+    });
+    api.pickFiles.mockResolvedValueOnce(['/a/neu.docx']);
+    useModuleImport.getState().enqueue(['/a/alt.docx', '/a/zwei.docx']);
+    await settle();
+    const s = useModuleImport.getState();
+    expect(api.pickFiles).toHaveBeenCalledWith('/a/alt.docx');
+    expect(s.results.map((r) => [r.name, r.status])).toEqual([
+      ['neu.docx', 'installed'],
+      ['zwei.docx', 'installed'],
+    ]);
+    // Cancelled in the dialog: the file fails as before, and the dialog does not open again.
+    api.pickFiles.mockResolvedValueOnce(null);
+    useModuleImport.getState().enqueue(['/a/alt.docx']);
+    await settle();
+    expect(useModuleImport.getState().failures.map((f) => f.name)).toEqual(['alt.docx']);
+    expect(api.pickFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('several files Rust does not know open one dialog, not one per file', async () => {
+    api.stage.mockImplementation(async (path: string) => {
+      if (path.startsWith('/old/')) throw new Error('[module:pick] choose the file again');
+      return { token: path, items: [item(0)] } satisfies StageResult;
+    });
+    api.pickFiles.mockResolvedValueOnce(['/new/a.docx', '/new/b.docx']);
+    useModuleImport.getState().enqueue(['/old/a.docx', '/old/b.docx', '/old/c.docx']);
+    await settle();
+    expect(api.pickFiles).toHaveBeenCalledTimes(1);
+    expect(useModuleImport.getState().results.map((r) => [r.name, r.status])).toEqual([
+      ['a.docx', 'installed'],
+      ['b.docx', 'installed'],
+      ['b.docx', 'failed'],
+      ['c.docx', 'failed'],
+    ]);
   });
 
   it('cancel drops waiting files and discards the running one', async () => {

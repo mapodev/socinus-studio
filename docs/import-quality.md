@@ -58,7 +58,7 @@ The module manager path takes the same time. Every format gives the same 10,920 
 
 ## Limits
 
-- A reference inside a heading that opens a section ("3. Predigt über Röm 8,28") is not linked: the heading is the section's title.
+- A reference inside a heading that opens a section ("3. Predigt über Röm 8,28") is not linked: the heading is the section's title. (Fixed in 0.4.0: the heading opens the body as well and is linked; see [`import-matrix.md`](import-matrix.md).)
 - A document without any formatting and without numbered headings (the HTML or text TextEdit makes from a Word file) cannot tell its headings from short paragraphs; it is split into sections of 80 paragraphs.
 - PDF: headings are found only through bookmarks; notes are linked when mark and note are on the same page; a PDF whose text layer has no digits (fonts without a Unicode map, as in the Wolne Lektury PDF tested) cannot be linked; scanned PDFs have no text.
 - A reference without a book continues the passage before it in the same section. When a book is named only in words in between ("as Isaiah says, verse 20"), it is still linked to the passage before; a chapter named in words ("chapter 28, verse 20") is caught. A note starts without a passage (its "V. 31" belongs to the place of its mark), so such a reference in a note is linked only after a reference with a book in the same note; a note is recognised by the mark or link it opens with (pandoc's notes, which end with their link, are not). A book outside the canon ("Sir 24,8", "2 Mch 7,9") ends the passage before; its own verses are not linked.

@@ -19,12 +19,13 @@ import { undoEntry } from '../../app/undo';
 import { openPanel } from '../../app/workspaceApi';
 import { inTauri } from '../../ipc/api';
 import { BOOK_FORMATS_LABEL, BOOK_TYPES, booksApi, type BookMeta, type PersonalBook } from '../../ipc/books';
-import { modulesApi, type EntryHit, type ImportProgress } from '../../ipc/modules';
+import { moduleErrorCode, modulesApi, type EntryHit, type ImportProgress } from '../../ipc/modules';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useModuleError } from '../modules/ModulesPanel';
 import { baseName, emptyMeta, filterShelf, langOptions, metaChanged, metaOf, SHELF_SORTS, sortShelf, type ShelfSort } from './model';
 import { useShelf } from './useShelf';
+import { useShelfRequests, withChosenFile } from './requests';
 
 /** New book from the clipboard while the shelf has the focus. */
 const PASTE_KEYS = 'mod+shift+v';
@@ -50,36 +51,58 @@ export function MyBooksPanel(props: PanelProps) {
   const explain = useModuleError();
   const select = props.params.select as number | undefined;
   const create = props.params.create as number | undefined;
-  const drop = props.params.drop as string[] | undefined;
-  const add = props.params.add as number | undefined;
-  const paste = props.params.paste as number | undefined;
-  const nav = props.params.nav as number | undefined;
+  /** Files Rust no longer knows as chosen or dropped (see `addFiles`): the user can choose them again. */
+  const [repick, setRepick] = useState<string[]>([]);
 
   /** One step: each file becomes a book with what it declares; the data can be edited afterwards. */
   const addFiles = async (paths: string[]) => {
     if (paths.length === 0) return;
     const errors: string[] = [];
-    let last: number | null = null;
-    for (let i = 0; i < paths.length; i++) {
-      setJob({ done: i, total: paths.length });
+    const done: { last: number | null } = { last: null };
+    /** Compiles one file; false when Rust does not know it as chosen or dropped (`[module:pick]`). */
+    const one = async (path: string, i: number, total: number): Promise<boolean> => {
+      setJob({ done: i, total });
       try {
-        const info = await booksApi.create(paths[i]!, emptyMeta());
-        last = info.id;
+        const info = await booksApi.create(path, emptyMeta());
+        done.last = info.id;
         if (info.stats.truncated > 0) errors.push(`${info.title}: ${t('books.truncated')}`);
       } catch (e) {
-        errors.push(`${baseName(paths[i]!)}: ${explain(e)}`);
+        if (moduleErrorCode(e) === 'pick') return false;
+        errors.push(`${baseName(path)}: ${explain(e)}`);
       }
+      return true;
+    };
+    const again: string[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      if (!(await one(paths[i]!, i, paths.length))) again.push(paths[i]!);
     }
+    // Rust reads only files chosen in its dialog or dropped onto the window in this run (ADR 0009).
+    // A file it does not know is never a dead end: the dialog opens at it, one click adds it.
+    let left: string[] = [];
+    if (again.length > 0) {
+      setJob(null);
+      const chosen = (await (again.length === 1 ? booksApi.pickFile(again[0]).then((p) => (p ? [p] : null)) : booksApi.pickFiles(again[0])).catch(() => null)) ?? [];
+      for (let i = 0; i < chosen.length; i++) {
+        if (!(await one(chosen[i]!, i, chosen.length))) errors.push(`${baseName(chosen[i]!)}: ${t('modules.err.pick')}`);
+      }
+      // The same name may come back in another Unicode form or case (ADR 0009).
+      const same = (p: string) => baseName(p).normalize('NFC').toLowerCase();
+      const names = new Set(chosen.map(same));
+      left = again.filter((p) => !names.has(same(p)));
+      for (const p of left) errors.push(`${baseName(p)}: ${t('books.notAdded')}`);
+    }
+    setRepick(left);
     setJob(null);
     setJobErrors(errors);
-    if (last != null) {
-      setMode({ kind: 'book', id: last });
-      if (paths.length === 1) openBook(last);
+    if (done.last != null) {
+      setMode({ kind: 'book', id: done.last });
+      if (paths.length === 1) openBook(done.last);
     }
   };
+  /** "Add file …": one or several documents from Rust's dialog, each becomes a book. */
   const pickAndAdd = async () => {
-    const p = await booksApi.pickFile().catch(() => null);
-    if (p) await addFiles([p]);
+    const paths = await booksApi.pickFiles().catch(() => null);
+    if (paths && paths.length > 0) await addFiles(paths);
   };
   const pasteBook = async () => {
     setJob({ done: 0, total: 1 });
@@ -95,22 +118,21 @@ export function MyBooksPanel(props: PanelProps) {
       setJob(null);
     }
   };
-  // Requests from outside (window drop, menu, palette), each handled once.
-  const handled = useRef(new Set<string>());
-  const once = (key: string, run: () => void) => {
-    if (handled.current.has(key)) return;
-    handled.current.add(key);
-    run();
-  };
+  // Requests from outside (files dropped onto the window, menu, library), each taken once from
+  // this window's queue (never from the saved panel parameters) and handled one after another.
+  const seq = useShelfRequests((s) => s.seq);
+  // Up to 0.3.1 such requests stayed in the saved parameters (with the paths of dropped files) and
+  // ran again at every start; remove them from sessions saved by those versions.
   useEffect(() => {
-    if (drop && drop.length > 0 && nav != null) once(`drop-${nav}`, () => void addFiles(drop));
-  }, [drop, nav]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (['drop', 'add', 'paste', 'nav'].some((k) => k in props.params)) props.api.updateParameters({ drop: undefined, add: undefined, paste: undefined, nav: undefined });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
-    if (add != null) once(`add-${add}`, () => void pickAndAdd());
-  }, [add]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (paste != null) once(`paste-${paste}`, () => void pasteBook());
-  }, [paste]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const r of useShelfRequests.getState().take()) {
+      const run = r.kind === 'files' ? () => addFiles(r.paths) : r.kind === 'pick' ? pickAndAdd : pasteBook;
+      chain.current = chain.current.then(run, run);
+    }
+  }, [seq]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (matchesKeys(PASTE_KEYS, e) && !job) {
       e.preventDefault();
@@ -180,7 +202,30 @@ export function MyBooksPanel(props: PanelProps) {
                   <li key={e}>{e}</li>
                 ))}
               </ul>
-              <button type="button" className="mm-btn" onClick={() => setJobErrors([])}>
+              {repick.length > 0 && (
+                <button
+                  type="button"
+                  className="mm-btn primary"
+                  onClick={() => {
+                    const files = repick;
+                    setRepick([]);
+                    setJobErrors([]);
+                    void (files.length === 1 ? booksApi.pickFile(files[0]).then((p) => (p ? [p] : null)) : booksApi.pickFiles(files[0]))
+                      .catch(() => null)
+                      .then((chosen) => addFiles(chosen ?? []));
+                  }}
+                >
+                  <FilePlus2 size={14} aria-hidden /> {t('books.chooseAgain')}
+                </button>
+              )}
+              <button
+                type="button"
+                className="mm-btn"
+                onClick={() => {
+                  setJobErrors([]);
+                  setRepick([]);
+                }}
+              >
                 {t('books.dismiss')}
               </button>
             </>
@@ -431,9 +476,11 @@ function NewBook({ onDone, onCancel }: { onDone: (id: number) => void; onCancel?
     setBusy(true);
     setError(null);
     try {
-      const info = await booksApi.create(path, meta);
-      onDone(info.id);
-      openBook(info.id);
+      const info = await withChosenFile(path, (p) => booksApi.create(p, meta));
+      if (info) {
+        onDone(info.id);
+        openBook(info.id);
+      }
     } catch (e) {
       setError(explain(e));
     } finally {
@@ -517,7 +564,7 @@ function BookDetail({ book, onDeleted }: { book: PersonalBook; onDeleted: (title
   const updateFrom = async (other: boolean) => {
     const path = other ? await booksApi.pickFile().catch(() => null) : null;
     if (other && !path) return;
-    await run(() => booksApi.update(book.id, path), t('books.updated'));
+    await run(() => (path ? withChosenFile(path, (p) => booksApi.update(book.id, p)) : booksApi.update(book.id, null)), t('books.updated'));
   };
   const compiled = new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeStyle: 'short' }).format(new Date(book.importedAt));
   const refs = book.stats.refs ?? 0;

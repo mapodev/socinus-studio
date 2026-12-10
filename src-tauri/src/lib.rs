@@ -18,6 +18,8 @@ pub mod user;
 pub mod pdf;
 pub mod sessions;
 pub mod shots;
+#[cfg(debug_assertions)]
+pub mod qahook;
 pub mod sync;
 pub mod quick;
 pub mod windows;
@@ -186,6 +188,9 @@ pub fn run() {
             windows::reopen(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
             quick::init(app.handle());
+            // Debug builds: in-process QA requests (drops, UI scripts, snapshots), only with SOZZINI_QA_DIR.
+            #[cfg(debug_assertions)]
+            qahook::install(app.handle());
             commands::perf::mark("setup-done");
             // Fallback: never leave the window hidden, even if the page load event is missed.
             let handle = app.handle().clone();

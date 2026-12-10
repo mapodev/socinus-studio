@@ -201,37 +201,30 @@ pub struct Preview {
     pub entries: Vec<Entry>,
 }
 
-/// Study packs the OS opened with the app or the user dropped onto a window in this run: the only
-/// paths [`pack_preview`] reads (QA 0.4.0 R2-N7).
-static PACKS: crate::commands::approved::Approved = crate::commands::approved::Approved::new(16);
-
 fn is_pack(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION))
 }
 
-/// Approves the study packs among files the OS handed over or the user dropped.
-pub fn approve_paths(paths: &[PathBuf]) {
-    PACKS.approve(paths, is_pack);
-}
-
-/// An approved pack path, or the reason it is refused.
+/// The approved study pack `path` names: one the OS opened with the app, the user dropped onto a
+/// window or chose in the dialog in this run (`commands::approved`, ADR 0009; QA 0.4.0 R2-N7).
 fn approved_pack(path: &str) -> Result<PathBuf> {
     if !is_pack(std::path::Path::new(path)) {
         return Err(UserError::Invalid("not a study pack (.sstudy)".into()));
     }
-    PACKS.get(path).ok_or_else(|| UserError::Invalid("[pack-unapproved] open the study pack again".into()))
+    crate::commands::approved::lookup(path, is_pack).ok_or_else(|| UserError::Invalid("[pack-unapproved] open the study pack again".into()))
 }
 
 /// Opens a pack and compares it with the local data. `path`: a file the OS opened or the user
-/// dropped (approved in Rust, must end in `.sstudy`); without it the open dialog asks. `None` =
-/// cancelled.
+/// dropped (approved in Rust, must end in `.sstudy`); without it the open dialog asks, opened at
+/// `hint` (a pack to open again) when given. `None` = cancelled.
 #[tauri::command]
-pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, UserStore>, path: Option<String>) -> Result<Option<Preview>> {
+pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, UserStore>, path: Option<String>, hint: Option<String>) -> Result<Option<Preview>> {
     require_workspace(&webview)?;
     let path: PathBuf = match path {
         Some(p) => approved_pack(&p)?,
         None => {
-            let Some(picked) = app.dialog().file().add_filter("Socinus Studio study pack", &[pack::EXTENSION]).blocking_pick_file() else {
+            let dialog = app.dialog().file().add_filter("Socinus Studio study pack", &[pack::EXTENSION]);
+            let Some(picked) = crate::commands::approved::start_at(dialog, hint.as_deref(), is_pack).blocking_pick_file() else {
                 return Ok(None);
             };
             picked.into_path().map_err(|e| UserError::Invalid(e.to_string()))?
@@ -323,7 +316,7 @@ mod tests {
         let dropped = dir.join("Kurs.sstudy");
         let named = dir.join("Other.sstudy");
         assert!(approved_pack(dropped.to_str().unwrap()).is_err(), "not approved yet");
-        approve_paths(&[dropped.clone(), dir.join("notes.md")]);
+        crate::commands::approved::approve(&[dropped.clone(), dir.join("notes.md")]);
         assert_eq!(approved_pack(dropped.to_str().unwrap()).unwrap(), dropped);
         assert!(approved_pack(named.to_str().unwrap()).unwrap_err().to_string().contains("[pack-unapproved]"));
         assert!(approved_pack(dir.join("notes.md").to_str().unwrap()).is_err());

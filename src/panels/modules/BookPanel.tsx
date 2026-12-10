@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -118,6 +118,10 @@ export function BookPanel(props: PanelProps) {
   };
 
   const lang = book?.lang || uiLang;
+  // A section that opens with its heading shows that heading (with its links) as the title.
+  const blocks = useMemo(() => (section ? parseRich(section.body) : []), [section]);
+  const head = section && opensWithTitle(blocks, section.title) ? blocks.slice(0, 1) : null;
+  const rest = head ? blocks.slice(1) : blocks;
 
   return (
     <div className="panel book">
@@ -189,12 +193,16 @@ export function BookPanel(props: PanelProps) {
             {error && <p className="mm-error">{error}</p>}
             {section && (
               <>
-                {!opensWithTitle(parseRich(section.body), section.title) && <h2 className="mb-section-title">{section.title}</h2>}
+                {head ? (
+                  <RichText body={head} group={group} lang={lang} onAnchor={onAnchor} detectRefs={!book?.stats.refsLinked} className="mb-section-head" />
+                ) : (
+                  <h2 className="mb-section-title">{section.title}</h2>
+                )}
                 <div className="mb-section-meta">
                   {section.page != null ? t('book.page', { n: section.page }) : `${section.index} / ${section.count}`}
                   {book.author ? ` · ${book.author}` : ''}
                 </div>
-                <RichText body={section.body} group={group} lang={lang} onAnchor={onAnchor} detectRefs={!book?.stats.refsLinked} />
+                <RichText body={rest} group={group} lang={lang} onAnchor={onAnchor} detectRefs={!book?.stats.refsLinked} />
                 <div className="mb-nav">
                   <button type="button" className="mm-btn" disabled={section.prev == null} onClick={() => show(section.prev, null)}>
                     <ChevronLeft size={14} /> {t('book.prev')}
