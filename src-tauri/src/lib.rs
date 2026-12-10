@@ -7,6 +7,8 @@ pub mod audit;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
+pub mod fileio;
+pub mod navlock;
 pub mod guard;
 pub mod keys;
 pub mod mcp;
@@ -23,7 +25,7 @@ pub mod windows;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Zustand des Programms: geöffnete Inhaltspakete oder der Grund, warum sie fehlen.
 pub struct AppState {
@@ -51,6 +53,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(navlock::plugin())
         .plugin(tauri_plugin_opener::init())
         // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -82,7 +85,6 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             applog::on_error(move || {
-                use tauri::Emitter;
                 let _ = handle.emit("app-log-error", ());
             });
             log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
@@ -121,13 +123,28 @@ pub fn run() {
                         let store = Arc::new(store);
                         guard::attach_content(store.clone());
                         *state.content.write() = Some(store.clone());
+                        if let Some(e) = store.open_data_error() {
+                            log::error!("{}: {e}", content::open::FILE);
+                        }
                         if store.open_data_pending() {
+                            let handle = app.handle().clone();
                             std::thread::spawn(move || {
                                 let started = std::time::Instant::now();
-                                match store.verify_open_data() {
-                                    Ok(ok) => log::info!("{}: verified in the background in {} ms (available: {ok})", content::open::FILE, started.elapsed().as_millis()),
-                                    Err(e) => log::error!("{}: {e}", content::open::FILE),
+                                let available = match store.verify_open_data() {
+                                    Ok(ok) => {
+                                        log::info!("{}: verified in the background in {} ms (available: {ok})", content::open::FILE, started.elapsed().as_millis());
+                                        ok
+                                    }
+                                    Err(e) => {
+                                        log::error!("{}: {e}", content::open::FILE);
+                                        false
+                                    }
+                                };
+                                if let Some(e) = store.open_data_error() {
+                                    log::error!("{}: {e}", content::open::FILE);
                                 }
+                                // Panels that asked while the check ran load again (or show why not).
+                                let _ = handle.emit(commands::bible::OPEN_DATA_EVENT, available);
                             });
                         }
                     }

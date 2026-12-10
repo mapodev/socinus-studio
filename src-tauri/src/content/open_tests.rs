@@ -483,10 +483,10 @@ fn an_invalid_package_counts_as_missing() {
     seal(&split, &sha256_hex(&pkg));
     let conns = |p: &Path| vec![Connection::open(p).unwrap(), Connection::open(p).unwrap()];
     assert!(super::attach_open_data(&conns(&split), &s.dir, BUILD, None, false).unwrap() == super::OpenData::Attached);
-    // Tampered after sealing: the new-format Bible cannot start without it, an old one ignores it.
+    // Tampered after sealing: the new-format Bible runs on its own data, an old one ignores it.
     Connection::open(&pkg).unwrap().execute_batch("CREATE VIEW v AS SELECT 1;").unwrap();
     let split_conns = conns(&split);
-    assert!(super::attach_open_data(&split_conns, &s.dir, BUILD, None, false).is_err());
+    assert!(matches!(super::attach_open_data(&split_conns, &s.dir, BUILD, None, false).unwrap(), super::OpenData::Refused(_)));
     assert!(split_conns.iter().all(|c| !attached(c)));
     let whole_conns = conns(&s.dir.join("bible.db"));
     assert_eq!(super::attach_open_data(&whole_conns, &s.dir, BUILD, None, false).unwrap(), super::OpenData::Absent);
@@ -659,4 +659,69 @@ fn an_unverified_package_is_attached_later_in_the_background() {
     let _ = std::fs::remove_dir_all(&s.dir);
     let _ = std::fs::remove_dir_all(&other);
     let _ = std::fs::remove_dir_all(cache.parent().unwrap());
+}
+
+/// Flips one byte in the middle of a file (a damaged or swapped package).
+fn flip_one_byte(p: &Path) {
+    let mut b = std::fs::read(p).unwrap();
+    let mid = b.len() / 2;
+    b[mid] ^= 0x01;
+    std::fs::write(p, b).unwrap();
+}
+
+/// What the reader and word study must still deliver from the protected Bible alone.
+fn reads_own_data(store: &ContentStore) {
+    use crate::commands::{bible, reader, wordstudy};
+    let chapter = reader::load_chapter(store, "KJV", 43, 3, Lang::En).unwrap();
+    assert!(serde_json::to_string(&chapter).unwrap().contains("For God so loved the world"), "the reader shows the verses");
+    reader::load_interlinear(store, "KJV", 43, 3, Lang::De).unwrap();
+    assert!(reader::load_crossrefs(store, 43003016, "KJV", "en").unwrap().is_empty());
+    bible::src_words_in(store, &[1, 3, 5], Lang::De).unwrap();
+    let e = wordstudy::lexicon_entry_in(store, "NT", 25, Lang::De).unwrap().expect("own lexicon entry");
+    assert_eq!((e.gloss_de.as_deref(), e.lemma.as_deref()), (Some("lieben"), None));
+    bible::strong_entry_in(store, "NT", 25, Lang::De).unwrap();
+    wordstudy::word_study_in(store, "NT", 25).unwrap();
+}
+
+/// QA 0.4.0 Q-B2: a rejected package (one byte changed) leaves the open data out, not the Bible.
+#[test]
+fn a_rejected_package_leaves_the_bible_readable() {
+    let s = stores("rejected");
+    let split = s.dir.join("bible-split.db");
+    let pkg = s.dir.join(open::FILE);
+    seal(&split, &sha256_hex(&pkg));
+    flip_one_byte(&pkg);
+    let studio = || vec![Connection::open(s.dir.join("studio.db")).unwrap()];
+    let conns = |p: &Path| {
+        (0..2)
+            .map(|_| {
+                let c = Connection::open(p).unwrap();
+                c.execute_batch("PRAGMA query_only = 1;").unwrap();
+                c
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // Refused while the store opens.
+    let first = conns(&split);
+    let refused = super::attach_open_data(&first, &s.dir, BUILD, None, false).unwrap();
+    assert!(matches!(&refused, super::OpenData::Refused(e) if e.contains("[open:invalid]")), "{refused:?}");
+    reads_own_data(&ContentStore::from_connections(&s.dir, vec![(Db::Bible, first), (Db::Studio, studio())], false));
+
+    // Refused by the check in the background.
+    let late = conns(&split);
+    assert_eq!(super::attach_open_data(&late, &s.dir, BUILD, None, true).unwrap(), super::OpenData::Pending);
+    let store = ContentStore::from_connections(&s.dir, vec![(Db::Bible, late), (Db::Studio, studio())], false);
+    reads_own_data(&store);
+    store.open_pending.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(!store.verify_open_data().unwrap());
+    assert!(store.open_data_error().is_some_and(|e| e.contains("[open:invalid]")), "{:?}", store.open_data_error());
+    reads_own_data(&store);
+
+    // No package at all.
+    std::fs::remove_file(&pkg).unwrap();
+    let none = conns(&split);
+    assert!(matches!(super::attach_open_data(&none, &s.dir, BUILD, None, false).unwrap(), super::OpenData::Refused(_)));
+    reads_own_data(&ContentStore::from_connections(&s.dir, vec![(Db::Bible, none), (Db::Studio, studio())], false));
+    let _ = std::fs::remove_dir_all(&s.dir);
 }

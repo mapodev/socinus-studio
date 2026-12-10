@@ -16,13 +16,10 @@ const MAX_TEXT: u64 = 256 * 1024 * 1024;
 const MAX_LINES: usize = 2_000_000;
 
 fn load(path: &Path) -> Result<String> {
-    if std::fs::metadata(path)?.len() > MAX_TEXT {
-        return Err(ModuleError::new("too-large", "text file too large"));
-    }
-    Ok(decode_text(&std::fs::read(path)?).replace("\r\n", "\n"))
+    Ok(decode_text(&crate::modules::read_source(path, MAX_TEXT, "text file")?).replace("\r\n", "\n"))
 }
 
-fn md_heading(line: &str) -> Option<(i64, &str)> {
+pub(crate) fn md_heading(line: &str) -> Option<(i64, &str)> {
     let t = line.trim_start();
     let hashes = t.chars().take_while(|&c| c == '#').count();
     ((1..=2).contains(&hashes) && t[hashes..].starts_with(' ')).then(|| (hashes as i64, t[hashes..].trim().trim_end_matches('#').trim()))
@@ -79,7 +76,7 @@ pub fn probe(path: &Path) -> Result<Meta> {
     Ok(meta)
 }
 
-fn strip_front_matter(text: &str) -> &str {
+pub(crate) fn strip_front_matter(text: &str) -> &str {
     if let Some(rest) = text.strip_prefix("---\n") {
         if let Some(end) = rest.find("\n---") {
             return rest[end + 4..].trim_start_matches(|c| c != '\n').trim_start_matches('\n');
@@ -114,7 +111,7 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
     emit(sections, sink)
 }
 
-fn chapter_line(line: &str) -> bool {
+pub(crate) fn chapter_line(line: &str) -> bool {
     let t = line.trim();
     if t.is_empty() || t.chars().count() > 80 {
         return false;
@@ -139,7 +136,7 @@ fn chapter_line(line: &str) -> bool {
 /// Paragraphs of a plain text: separated by blank lines, or one per line when the text has
 /// (almost) no blank lines but long lines ("Save as plain text" of Word and TextEdit writes a
 /// paragraph per line), so a long document is not one paragraph cut at the size limit.
-fn text_paragraphs(text: &str) -> Vec<&str> {
+pub(crate) fn text_paragraphs(text: &str) -> Vec<&str> {
     // A line of spaces separates paragraphs as well (Project Gutenberg texts).
     let mut paras: Vec<&str> = Vec::new();
     let (mut start, mut end, mut pos) = (None, 0, 0);

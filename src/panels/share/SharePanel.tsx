@@ -126,12 +126,11 @@ export function SharePanel(props: PanelProps) {
   const save = async () => {
     if (!rendered) return;
     try {
-      const { save: pick } = await import('@tauri-apps/plugin-dialog');
-      const path = await pick({ defaultPath: `${stem}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] });
-      if (!path) return;
+      const target = await api.pickSaveTarget('png', `${stem}.png`);
+      if (!target) return;
       const blob = await toBlob(rendered.canvas);
-      await api.shareWritePng(path, new Uint8Array(await blob.arrayBuffer()));
-      setStatus(t('share.saved', { path }));
+      await api.shareWritePng(target.ticket, new Uint8Array(await blob.arrayBuffer()));
+      setStatus(t('share.saved', { path: target.path }));
     } catch (e) {
       fail(e);
     }

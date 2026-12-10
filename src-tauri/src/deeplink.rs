@@ -127,6 +127,9 @@ impl Inbox {
     pub fn push_at(&self, items: impl IntoIterator<Item = Incoming>, now: Instant) {
         let mut st = self.0.lock();
         for item in items {
+            if let Incoming::Pack { path } = &item {
+                crate::commands::pack::approve_paths(&[std::path::PathBuf::from(path)]);
+            }
             if matches!(item, Incoming::Link { .. }) {
                 let soon = st.last_link.is_some_and(|t| now.saturating_duration_since(t) < LINK_INTERVAL);
                 if soon {

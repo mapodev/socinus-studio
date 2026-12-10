@@ -138,6 +138,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         cite::cite_work_quote,
         cite::errata_context,
         cite::cite_save_file,
+        approved::save_target,
         cite::errata_open_mail,
         clipboard::clipboard_write,
         library::list_works,

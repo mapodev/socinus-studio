@@ -97,14 +97,31 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = target.parent().unwrap_or(Path::new("."));
     let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(".{name}.{:016x}.tmp", rand::random::<u64>()));
-    {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, target).inspect_err(|_| {
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    // Any failure after the file exists (full disk, a vanished share) removes it again.
+    let written = f.write_all(bytes).and_then(|_| f.sync_all());
+    drop(f);
+    written.and_then(|_| std::fs::rename(&tmp, target)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// Temporary files older than this are leftovers of a crash (a write takes milliseconds).
+const TMP_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Removes leftover temporary files of [`write_atomic`] (`.<name>.<16 hex>.tmp`, older than
+/// [`TMP_MAX_AGE`]) from the folder; nothing else is touched.
+fn remove_stale_tmp(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for e in entries.flatten().take(100_000) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ours = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp")).and_then(|n| n.rsplit_once('.')).is_some_and(|(_, hex)| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        let stale = ours
+            && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file() && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > TMP_MAX_AGE));
+        if stale {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 pub fn save(data_dir: &Path, st: &MirrorState) -> std::io::Result<()> {
@@ -503,11 +520,38 @@ pub fn render(row: &DocRow, body: &Value, ctx: &Ctx<'_>) -> String {
     body.push_str(text.trim_end());
     // Obsidian and other viewers render inline HTML (`<iframe>`, `<img onerror>`): the user's text
     // is shown as text. Bidi formatting characters never reach the file either.
-    let body: String = body.replace('<', "&lt;").chars().filter(|c| !is_bidi_control(*c)).collect();
+    let body: String = escape_html_outside_code(&body).chars().filter(|c| !is_bidi_control(*c)).collect();
     let mut out = fm.join("\n");
     out.push_str("\n\n");
     out.push_str(&body);
     out.push('\n');
+    out
+}
+
+/// `<` becomes `&lt;` except inside fenced code blocks, which viewers show verbatim (an `&lt;`
+/// would appear as such). Fences are found as CommonMark does at the top level: a line of three or
+/// more backticks indented at most three spaces opens one, a line of only as many or more backticks
+/// closes it. Fences inside quotes or deeper lists count as text, so there `<` is escaped too.
+fn escape_html_outside_code(md: &str) -> String {
+    let mut out = String::with_capacity(md.len() + 16);
+    let mut fence: Option<usize> = None;
+    for line in md.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\n', '\r']);
+        let indent = content.len() - content.trim_start_matches(' ').len();
+        let ticks = content[indent..].bytes().take_while(|&b| b == b'`').count();
+        match fence {
+            Some(open) if indent <= 3 && ticks >= open && content[indent + ticks..].trim().is_empty() => {
+                fence = None;
+                out.push_str(line);
+            }
+            Some(_) => out.push_str(line),
+            None if indent <= 3 && ticks >= 3 && !content[indent + ticks..].contains('`') => {
+                fence = Some(ticks);
+                out.push_str(&line.replace('<', "&lt;"));
+            }
+            None => out.push_str(&line.replace('<', "&lt;")),
+        }
+    }
     out
 }
 
@@ -565,6 +609,7 @@ pub fn sync_with(mut with: impl FnMut(&mut dyn FnMut(&Connection) -> Result<()>)
     if !folder.is_dir() {
         return Err(UserError::Invalid("[mirror:folder-missing]".into()));
     }
+    remove_stale_tmp(&folder);
     let cfg = st.config.clone();
     let mut docs = Vec::new();
     with(&mut |c| {
@@ -827,6 +872,48 @@ mod tests {
         });
         let got = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the mirror hung on a named pipe");
         assert_eq!(got.unwrap(), vec!["Pipe (2).md", "Pipe.md"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// QA 0.4.0 R2b-N6: code blocks are shown verbatim by Markdown viewers, so `<` stays `<` there
+    /// (an `&lt;` would appear literally); outside them inline HTML is still neutralised.
+    #[test]
+    fn code_blocks_keep_angle_brackets() {
+        let dir = temp_dir("code");
+        let mut c = open_memory().unwrap();
+        let doc = json!({"type":"doc","content":[
+            {"type":"codeBlock","content":[{"type":"text","text":"if a < b {\n  <iframe>\n}"}]},
+            {"type":"paragraph","content":[{"type":"text","text":"after <iframe>"}]}
+        ]});
+        model::create_document(&mut c, "note", None, "Code", &doc, &[]).unwrap();
+        let mut st = state(&dir);
+        sync(&c, &mut st).unwrap();
+        let md = std::fs::read_to_string(dir.join("Code.md")).unwrap();
+        assert!(md.contains("```\nif a < b {\n  <iframe>\n}\n```"), "{md}");
+        assert!(md.contains("after &lt;iframe>"), "{md}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// QA 0.4.0 R2b-N6: temporary files a failed write or a crash left behind are removed by the
+    /// next run; files of other programs and young ones (a write in progress) stay.
+    #[test]
+    fn stale_temporary_files_are_removed() {
+        let dir = temp_dir("tmp");
+        let mut c = open_memory().unwrap();
+        model::create_document(&mut c, "note", None, "Note", &para(json!([{"type":"text","text":"x"}])), &[]).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for (name, body) in [(".Note.md.0123456789abcdef.tmp", "half"), (".Other.md.0123456789abcdef.tmp", "half"), (".keep.tmp", "foreign"), (".Young.md.0123456789abcdef.tmp", "in progress")] {
+            std::fs::write(dir.join(name), body).unwrap();
+            if !name.starts_with(".Young") {
+                std::fs::File::options().write(true).open(dir.join(name)).unwrap().set_modified(hour_ago).unwrap();
+            }
+        }
+        let mut st = state(&dir);
+        sync(&c, &mut st).unwrap();
+        assert!(!dir.join(".Note.md.0123456789abcdef.tmp").exists());
+        assert!(!dir.join(".Other.md.0123456789abcdef.tmp").exists());
+        assert!(dir.join(".keep.tmp").exists());
+        assert!(dir.join(".Young.md.0123456789abcdef.tmp").exists(), "a write in progress stays");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -78,6 +78,10 @@ fn is_utf8_file(path: &Path) -> std::io::Result<bool> {
     }
 }
 
+/// Largest XML file transcoded in memory (UTF-16, a declared single-byte encoding, damaged UTF-8);
+/// valid UTF-8 streams from disk at any size.
+const MAX_TRANSCODE: u64 = 256 * 1024 * 1024;
+
 /// Opens an XML file; UTF-16, single-byte encodings and invalid UTF-8 are transcoded to UTF-8 in
 /// memory first (quick-xml only accepts valid UTF-8).
 pub fn open(path: &Path) -> Result<Pull<Box<dyn BufRead>>> {
@@ -89,13 +93,14 @@ pub fn open(path: &Path) -> Result<Pull<Box<dyn BufRead>>> {
         f.read(&mut head)?
     };
     head.truncate(n);
-    let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]);
+    let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) || crate::modules::sniff::utf16_without_bom(&head).is_some();
     let decl = String::from_utf8_lossy(&head).to_ascii_lowercase();
-    let single_byte = decl.contains("encoding=\"iso-8859") || decl.contains("encoding='iso-8859") || decl.contains("windows-125") || decl.contains("latin1");
-    let reader: Box<dyn BufRead> = if utf16 || single_byte || !is_utf8_file(path)? {
-        let bytes = std::fs::read(path)?;
-        let text = if single_byte && !utf16 { bytes.iter().map(|&b| crate::modules::rich::cp1252(b)).collect() } else { decode_text(&bytes) };
-        Box::new(Cursor::new(text.into_bytes()))
+    // A declared encoding other than UTF-8 (`decode_text` honours it).
+    let declared = decl.trim_start_matches('\u{feff}').trim_start().starts_with("<?xml")
+        && decl.split("?>").next().is_some_and(|prolog| prolog.contains("encoding=") && !prolog.contains("utf-8") && !prolog.contains("utf8"));
+    let reader: Box<dyn BufRead> = if utf16 || declared || !is_utf8_file(path)? {
+        let bytes = crate::modules::read_source(path, MAX_TRANSCODE, "XML file")?;
+        Box::new(Cursor::new(decode_text(&bytes).into_bytes()))
     } else {
         Box::new(BufReader::with_capacity(256 * 1024, File::open(path)?))
     };

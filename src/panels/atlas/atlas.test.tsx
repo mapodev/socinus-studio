@@ -53,7 +53,23 @@ describe('AtlasPanel', () => {
     render(<AtlasPanel {...p} />);
     await waitFor(() => expect(views.atlasMap).toHaveBeenCalled());
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rakow' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Raków/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Racovia/ }));
+    expect(p.api.updateParameters).toHaveBeenLastCalledWith(expect.objectContaining({ socinian: 'rakow', place: null }));
+  });
+
+  // QA 0.4.0 B10: the markers of the passage and the Socinian places are focusable buttons on the map.
+  it('lets the keyboard focus and choose markers on the map', async () => {
+    views.placesAt.mockResolvedValue([{ id: 'bethlehem', name: 'Bethlehem', lon: 35.2, lat: 31.7, canonIds: [40002001] }]);
+    act(() => useLinks.getState().setPassage('A', { book: 40, chapter: 2, verse: 1 }));
+    const p = props({ group: 'A', socinianLayer: true });
+    render(<AtlasPanel {...p} />);
+    const marker = await screen.findByRole('button', { name: 'Bethlehem' });
+    expect(marker.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(marker, { key: 'Enter' });
+    expect(p.api.updateParameters).toHaveBeenLastCalledWith(expect.objectContaining({ place: 'bethlehem', socinian: null }));
+    const soc = screen.getByRole('button', { name: 'Raków' });
+    expect(soc.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(soc, { key: ' ' });
     expect(p.api.updateParameters).toHaveBeenLastCalledWith(expect.objectContaining({ socinian: 'rakow', place: null }));
   });
 });

@@ -11,12 +11,12 @@ use crate::modules::writer::{Meta, Sink};
 use crate::modules::{ModuleError, Result};
 
 #[derive(Debug, Clone, PartialEq)]
-enum T {
+pub(crate) enum T {
     M(String),
     Text(String),
 }
 
-fn tokens(src: &str) -> Vec<T> {
+pub(crate) fn tokens(src: &str) -> Vec<T> {
     let mut out = Vec::new();
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0;
@@ -54,6 +54,9 @@ fn tokens(src: &str) -> Vec<T> {
     out
 }
 
+/// Largest USFM file (one book; the longest real ones are a few MB).
+const MAX_BOOK: u64 = 64 * 1024 * 1024;
+
 const SKIP_LINE: &[&str] = &[
     "ide", "rem", "sts", "toc1", "toc2", "toc3", "toca1", "toca2", "toca3", "mt", "mt1", "mt2", "mt3", "mt4", "mte", "mte1", "mte2", "imt", "imt1", "imt2",
     "is", "is1", "is2", "ip", "ipi", "im", "imi", "ipq", "imq", "ipr", "iq", "iq1", "iq2", "ib", "ili", "ili1", "ili2", "iot", "io", "io1", "io2", "ior",
@@ -75,7 +78,7 @@ fn style_of(m: &str) -> Option<Style> {
 }
 
 /// Text up to the end of the line in a text token (rest stays for the caller).
-fn split_line(s: &str) -> (&str, &str) {
+pub(crate) fn split_line(s: &str) -> (&str, &str) {
     match s.find('\n') {
         Some(p) => (&s[..p], &s[p..]),
         None => (s, ""),
@@ -85,7 +88,7 @@ fn split_line(s: &str) -> (&str, &str) {
 pub fn probe(files: &[PathBuf]) -> Result<Meta> {
     let mut meta = Meta::default();
     for f in files.iter().take(3) {
-        let text = decode_text(&std::fs::read(f)?);
+        let text = decode_text(&crate::modules::read_source(f, MAX_BOOK, "USFM book")?);
         let toks = tokens(&text);
         for (i, t) in toks.iter().enumerate() {
             if let T::M(m) = t {
@@ -169,7 +172,7 @@ pub fn read(files: &[PathBuf], sink: &mut dyn Sink) -> Result<()> {
 }
 
 fn read_file(path: &Path, r: &mut Reader<'_>) -> Result<()> {
-    let text = decode_text(&std::fs::read(path)?);
+    let text = decode_text(&crate::modules::read_source(path, MAX_BOOK, "USFM book")?);
     let toks = tokens(&text);
     let mut i = 0;
     while i < toks.len() {
@@ -355,7 +358,7 @@ fn read_file(path: &Path, r: &mut Reader<'_>) -> Result<()> {
     Ok(())
 }
 
-fn attr_value(attrs: &str, key: &str) -> Option<String> {
+pub(crate) fn attr_value(attrs: &str, key: &str) -> Option<String> {
     let lower = attrs.to_ascii_lowercase();
     let at = lower.find(&format!("{key}="))?;
     let rest = &attrs[at + key.len() + 1..];

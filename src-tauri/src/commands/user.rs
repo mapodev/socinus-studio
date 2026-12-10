@@ -708,10 +708,7 @@ pub async fn user_pick_backup(app: AppHandle, store: State<'_, UserStore>) -> Re
 }
 
 fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
-    if std::fs::metadata(path)?.len() > backup::MAX_FILE_BYTES {
-        return Err(UserError::Format("file too large".into()));
-    }
-    Ok(std::fs::read(path)?)
+    crate::fileio::read_capped(path, backup::MAX_FILE_BYTES).map_err(|e| if crate::fileio::is_too_large(&e) { UserError::Format("file too large".into()) } else { e.into() })
 }
 
 /// Imports the backup chosen with `user_pick_backup`.
@@ -791,6 +788,14 @@ pub fn user_drill_reset(app: AppHandle, store: State<'_, UserStore>, dossier: Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_as_backup_file_fails_without_blocking() {
+        let p = crate::fileio::test_support::fifo("user-backup");
+        assert_eq!(crate::fileio::test_support::within_2s(move || read_backup_file(&p).is_err()), Some(true));
+    }
 
     #[test]
     fn backup_name_has_a_date() {

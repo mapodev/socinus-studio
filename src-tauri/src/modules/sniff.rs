@@ -149,21 +149,117 @@ fn sqlite_kind(path: &Path) -> Result<Detected> {
     Err(ModuleError::new("unknown-format", "SQLite database of an unknown module format"))
 }
 
-/// Decodes text content: UTF-8 (with or without BOM), UTF-16 with BOM, else Windows-1252.
+/// Decodes text content: UTF-8 (with or without BOM), UTF-16 (with BOM, or without when the zero
+/// bytes show it), an encoding the text declares (`<?xml … encoding=…?>`, `charset=…`), UTF-8 with
+/// a few damaged bytes (lossy), else the single-byte code page the letters fit best: Windows-1252,
+/// Windows-1250 / ISO-8859-2 (Polish, Czech) or Windows-1253 (Greek).
 pub fn decode_text(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
     }
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let le = bytes[0] == 0xFF;
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|p| if le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) }).collect();
-        return String::from_utf16_lossy(&units);
+        return utf16(&bytes[2..], le);
     }
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
-        Err(e) if e.valid_up_to() + 4 >= bytes.len() && e.error_len().is_none() => String::from_utf8_lossy(bytes).into_owned(),
-        Err(_) => bytes.iter().map(|&b| super::rich::cp1252(b)).collect(),
+    if let Some(le) = utf16_without_bom(bytes) {
+        return utf16(bytes, le);
     }
+    let err = match std::str::from_utf8(bytes) {
+        Ok(s) => return s.to_string(),
+        Err(e) => e,
+    };
+    // A declared single-byte encoding is taken at its word; a declared UTF-8 that is not valid is
+    // judged by its bytes like an undeclared text (a stray Windows-1252 byte is common).
+    if let Some(enc) = declared_encoding(bytes).filter(|e| e.is_single_byte()) {
+        return enc.decode_without_bom_handling(bytes).0.into_owned();
+    }
+    // Only a cut character at the end, or more intact multi-byte characters than damaged bytes:
+    // UTF-8 with a few bad bytes, not a legacy code page.
+    if (err.valid_up_to() + 4 >= bytes.len() && err.error_len().is_none()) || mostly_utf8(bytes) {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    legacy_guess(bytes).decode_without_bom_handling(bytes).0.into_owned()
+}
+
+fn utf16(bytes: &[u8], le: bool) -> String {
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|p| if le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) }).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// UTF-16 without a byte order mark: text has zero high bytes (ASCII, spaces, punctuation) in one
+/// byte position of the pairs and (almost) none in the other. `Some(true)` = little endian.
+pub fn utf16_without_bom(bytes: &[u8]) -> Option<bool> {
+    let sample = &bytes[..bytes.len().min(64 * 1024) & !1];
+    let pairs = sample.len() / 2;
+    if pairs < 2 {
+        return None;
+    }
+    let even = sample.iter().step_by(2).filter(|&&b| b == 0).count();
+    let odd = sample.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
+    let both = sample.chunks_exact(2).filter(|p| p[0] == 0 && p[1] == 0).count();
+    let le = if odd * 10 >= pairs && even * 4 <= odd { true } else if even * 10 >= pairs && odd * 4 <= even { false } else { return None };
+    // No NUL characters and no broken surrogate pairs.
+    let units = sample.chunks_exact(2).map(|p| if le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) });
+    let valid = char::decode_utf16(units).take(pairs.saturating_sub(1)).all(|c| c.is_ok());
+    (both == 0 && valid).then_some(le)
+}
+
+/// Charset a document names in its first bytes: an XML declaration or an HTML/CSS `charset=`.
+fn declared_encoding(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let head: String = bytes[..bytes.len().min(1024)].iter().map(|&b| if b.is_ascii() { b.to_ascii_lowercase() as char } else { ' ' }).collect();
+    let after = |key: &str| -> Option<String> {
+        let at = head.find(key)? + key.len();
+        let rest = head[at..].trim_start_matches(['"', '\'', ' ']);
+        let label: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':')).collect();
+        (!label.is_empty()).then_some(label)
+    };
+    let xml = head.trim_start().starts_with("<?xml").then(|| after("encoding=")).flatten();
+    let label = xml.or_else(|| after("charset="))?;
+    encoding_rs::Encoding::for_label(label.as_bytes())
+}
+
+/// More intact multi-byte UTF-8 characters than damaged bytes.
+fn mostly_utf8(bytes: &[u8]) -> bool {
+    let (mut multi, mut bad) = (0usize, 0usize);
+    for chunk in bytes.utf8_chunks() {
+        multi += chunk.valid().chars().filter(|c| !c.is_ascii()).count();
+        bad += chunk.invalid().len();
+    }
+    multi > bad
+}
+
+/// Letters of Central European languages that Windows-1252 does not have (Polish, Czech, Slovak).
+const CE_LETTERS: &str = "ąćęłńśźżĄĆĘŁŃŚŹŻčďěňřšťůžČĎĚŇŘŠŤŮŽ";
+
+/// The single-byte code page under which the text reads most like a language: Western, Central
+/// European or Greek letters, inside words of that script; C1 control characters count against a
+/// code page. Ties keep Windows-1252.
+fn legacy_guess(bytes: &[u8]) -> &'static encoding_rs::Encoding {
+    use encoding_rs::{ISO_8859_2, WINDOWS_1250, WINDOWS_1252, WINDOWS_1253};
+    let score = |enc: &'static encoding_rs::Encoding| -> i64 {
+        let (text, _) = enc.decode_without_bom_handling(bytes);
+        let mut total = 0i64;
+        for word in text.split(|c: char| !c.is_alphabetic()) {
+            let latin_word = word.chars().any(|c| c.is_ascii_alphabetic());
+            total += word
+                .chars()
+                .filter(|&c| match enc.name() {
+                    "windows-1253" => !latin_word && matches!(c, '\u{370}'..='\u{3ff}'),
+                    "windows-1252" => latin_word && !c.is_ascii() && (matches!(c, '\u{c0}'..='\u{ff}') || "œŒšŠžŽŸ".contains(c)) && c != '×' && c != '÷',
+                    _ => latin_word && CE_LETTERS.contains(c),
+                })
+                .count() as i64;
+        }
+        total - 2 * text.chars().filter(|c| matches!(c, '\u{80}'..='\u{9f}')).count() as i64
+    };
+    let mut best = (WINDOWS_1252, score(WINDOWS_1252));
+    for enc in [WINDOWS_1250, ISO_8859_2, WINDOWS_1253] {
+        let s = score(enc);
+        if s > best.1 {
+            best = (enc, s);
+        }
+    }
+    best.0
 }
 
 /// theWord verse-line counts: whole Bible, OT, NT.
@@ -231,7 +327,7 @@ pub fn detect(path: &Path) -> Result<Detected> {
         return Err(ModuleError::new("unknown-format", "compressed file of an unsupported kind (use ZIP)"));
     }
     // Binary content (NUL bytes outside UTF-16) is no text module.
-    let utf16 = h.starts_with(&[0xFF, 0xFE]) || h.starts_with(&[0xFE, 0xFF]);
+    let utf16 = h.starts_with(&[0xFF, 0xFE]) || h.starts_with(&[0xFE, 0xFF]) || utf16_without_bom(&h).is_some();
     if !utf16 && h.iter().take(8192).any(|&b| b == 0) {
         return Err(ModuleError::new("unknown-format", "binary file of an unknown format"));
     }
@@ -261,7 +357,7 @@ pub fn detect(path: &Path) -> Result<Detected> {
     // theWord Bibles need the whole file to count lines.
     let size = std::fs::metadata(path)?.len();
     if size < 64 * 1024 * 1024 {
-        let full = decode_text(&std::fs::read(path)?);
+        let full = decode_text(&super::read_source(path, 64 * 1024 * 1024, "text file")?);
         if let Some((ot, nt)) = theword_lines(&full) {
             return Ok(Detected::TheWordBible { ot, nt });
         }

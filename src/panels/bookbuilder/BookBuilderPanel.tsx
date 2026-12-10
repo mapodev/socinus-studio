@@ -307,9 +307,9 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
   };
   const savePdf = () =>
     run(async () => {
-      const path = await api.pickPdfPath(fileName(project.title, 'pdf'));
-      if (!path) return null;
-      const saved = await bookApi.savePdf(project.id, path);
+      const target = await api.pickSaveTarget('pdf', fileName(project.title, 'pdf'));
+      if (!target) return null;
+      const saved = await bookApi.savePdf(project.id, target.ticket);
       return t('book.savedPdf', { path: saved.path, pages: saved.pageCount });
     });
   const print = () =>
@@ -319,9 +319,9 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
     });
   const saveMd = () =>
     run(async () => {
-      const path = await bookApi.pickMarkdownPath(fileName(project.title, 'md'));
-      if (!path) return null;
-      return t('book.savedMd', { path: await bookApi.saveMarkdown(project.id, path) });
+      const target = await api.pickSaveTarget('md', fileName(project.title, 'md'));
+      if (!target) return null;
+      return t('book.savedMd', { path: await bookApi.saveMarkdown(project.id, target.ticket) });
     });
   const toLibrary = () =>
     run(async () => {

@@ -259,7 +259,7 @@ fn read_dictionary(c: &Connection, sink: &mut dyn Sink) -> Result<()> {
 
 /// MySword links: `#b43.3.16` (Bible, books 1–66), `#sG25` (Strong), `#dH430` (dictionary
 /// topic; linked only when it is a Strong number).
-fn mysword_link(href: &str) -> Option<Link> {
+pub(crate) fn mysword_link(href: &str) -> Option<Link> {
     let h = href.trim();
     if h.starts_with("#b") {
         return bible_link(h, |n| (1..=66).contains(&n).then_some(n));

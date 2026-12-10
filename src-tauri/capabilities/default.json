@@ -15,8 +15,6 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-close",
     "core:window:allow-set-theme",
-    "core:webview:allow-set-webview-zoom",
-    "dialog:allow-save",
-    "dialog:allow-open"
+    "core:webview:allow-set-webview-zoom"
   ]
 }

@@ -125,17 +125,22 @@ pub struct ContentStore {
     open_data: std::sync::atomic::AtomicBool,
     /// The package waits for its full check in the background ([`ContentStore::verify_open_data`]).
     open_pending: std::sync::atomic::AtomicBool,
+    /// Why a needed package is not attached (missing or refused); the Bible runs on its own data.
+    open_error: Mutex<Option<String>>,
     build_id: String,
 }
 
 /// How the open data package came out of opening the store.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenData {
     /// No package (an old Bible package that does not need one).
     Absent,
     Attached,
     /// Not yet verified: attached after the full hash in the background.
     Pending,
+    /// The Bible needs a package, but it is missing or was refused (the reason): the Bible works
+    /// on its own data with the stand-ins of [`open::fallback`].
+    Refused(String),
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -209,8 +214,17 @@ impl ContentStore {
             generation,
             open_data: (open_data == OpenData::Attached).into(),
             open_pending: (open_data == OpenData::Pending).into(),
+            open_error: Mutex::new(match open_data {
+                OpenData::Refused(e) => Some(e),
+                _ => None,
+            }),
             build_id: material.build_id.clone(),
         })
+    }
+
+    /// Why the open data package is not available (refused or missing), for the status.
+    pub fn open_data_error(&self) -> Option<String> {
+        self.open_error.lock().clone()
     }
 
     /// The open data package is attached (verified).
@@ -225,8 +239,9 @@ impl ContentStore {
 
     /// The full check of a package [`ContentStore::open_deferred`] left pending, then attaching it
     /// to every Bible connection. Blocking (hashes the whole file): run it off the main thread.
-    /// `Ok(true)` once the open data is available; a refused package stays unavailable (an error
-    /// when the Bible package needs it).
+    /// `Ok(true)` once the open data is available; a refused package stays unavailable, the reason
+    /// in [`ContentStore::open_data_error`] when the Bible package needs it (it then runs on its
+    /// own data).
     pub fn verify_open_data(&self) -> Result<bool> {
         if !self.open_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Ok(self.open_data());
@@ -240,7 +255,10 @@ impl ContentStore {
             Err(e) => {
                 let needed = pool.with(open::needs_package).unwrap_or(false);
                 log::warn!("{} refused: {e}", open::FILE);
-                if needed { Err(e) } else { Ok(false) }
+                if needed {
+                    *self.open_error.lock() = Some(e.to_string());
+                }
+                Ok(false)
             }
         }
     }
@@ -255,6 +273,7 @@ impl ContentStore {
             generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             open_data: open_data.into(),
             open_pending: false.into(),
+            open_error: Mutex::new(None),
             build_id: String::new(),
         }
     }
@@ -283,14 +302,20 @@ impl ContentStore {
 /// without it.
 ///
 /// The plain file is checked first (SHA-256 sealed in `bible.szdb`, schema allow-list, build id);
-/// a package that fails counts as missing: an error for such a Bible package, ignored for an old one.
-/// With `defer`, a package whose fingerprint is not in `cache` is not hashed now but left
-/// [`OpenData::Pending`] for [`finish_open_data`].
+/// a package that fails counts as missing: [`OpenData::Refused`] for such a Bible package (it reads
+/// its own data through [`open::fallback`]), ignored for an old one. With `defer`, a package whose
+/// fingerprint is not in `cache` is not hashed now but left [`OpenData::Pending`] for
+/// [`finish_open_data`] (with the stand-ins until then).
 fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Option<&Path>, defer: bool) -> Result<OpenData> {
     let path = dir.join(open::FILE);
     let needed = conns.first().map(open::needs_package).transpose()?.unwrap_or(false);
     if !path.exists() {
-        return if needed { Err(ContentError::Missing(open::FILE.into())) } else { Ok(OpenData::Absent) };
+        if !needed {
+            return Ok(OpenData::Absent);
+        }
+        conns.iter().try_for_each(open::fallback)?;
+        log::error!("{} missing: the open data is not available", open::FILE);
+        return Ok(OpenData::Refused(ContentError::Missing(open::FILE.into()).to_string()));
     }
     let checked = conns.first().map_or(Ok(true), |c| open::cached(c, &path, cache)).and_then(|known| {
         if !known && defer {
@@ -302,11 +327,15 @@ fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Opt
     });
     match checked {
         Ok(true) => Ok(OpenData::Attached),
-        Ok(false) => Ok(OpenData::Pending),
+        Ok(false) => {
+            conns.iter().try_for_each(open::fallback)?;
+            Ok(OpenData::Pending)
+        }
         Err(e) => {
             conns.iter().for_each(open::detach);
             if needed {
-                Err(e)
+                log::error!("{} refused: {e}", open::FILE);
+                Ok(OpenData::Refused(e.to_string()))
             } else {
                 log::warn!("{} ignored: {e}", open::FILE);
                 Ok(OpenData::Absent)

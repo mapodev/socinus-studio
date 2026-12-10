@@ -254,11 +254,10 @@ export function WordCharts({
         if (saved) setStatus(t('wordstudy.chart.export.saved', { path: saved }));
         return;
       }
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({ defaultPath: `${stem}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
-      if (!path) return;
-      await api.shareWritePng(path, await svgToPng(svg, width, height));
-      setStatus(t('wordstudy.chart.export.saved', { path }));
+      const target = await api.pickSaveTarget('png', `${stem}.png`);
+      if (!target) return;
+      await api.shareWritePng(target.ticket, await svgToPng(svg, width, height));
+      setStatus(t('wordstudy.chart.export.saved', { path: target.path }));
     } catch (e) {
       setStatus(t('wordstudy.chart.export.error', { message: String(e instanceof Error ? e.message : e) }));
     }

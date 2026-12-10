@@ -50,6 +50,9 @@ type Archive = zip::ZipArchive<std::fs::File>;
 
 /// One part of the archive (bounded); `None` if it is missing.
 fn part(a: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    if a.index_for_name(name).is_some_and(|i| crate::modules::import::member_encrypted(a, i)) {
+        return Err(ModuleError::new("encrypted", "the document is password-protected"));
+    }
     let Ok(file) = a.by_name(name) else { return Ok(None) };
     if file.size() > MAX_PART {
         return Err(ModuleError::new("too-large", "document part too large"));
@@ -288,7 +291,7 @@ impl Sections {
 /// Moves a cut at a space back while the next word starts with a digit or the word before is a
 /// short number or a book-like word followed by numbers ("1 Kor | 13,4" → "| 1 Kor 13,4"), so a
 /// Bible reference stays in one block and is linked. At most three words back.
-fn ref_safe_cut(text: &str, cut: usize) -> usize {
+pub(crate) fn ref_safe_cut(text: &str, cut: usize) -> usize {
     // Only numbers right after the cut (chapter and verse) pull the book name along.
     if !text[cut..].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
         return cut;
@@ -311,7 +314,7 @@ fn ref_safe_cut(text: &str, cut: usize) -> usize {
 
 /// Cuts a block longer than `max` characters into blocks of the same kind (at a space where
 /// possible), so a paragraph without breaks still keeps all its text.
-fn split_long_block(b: Block, max: usize) -> Vec<Block> {
+pub(crate) fn split_long_block(b: Block, max: usize) -> Vec<Block> {
     let Block { k, s, ids } = b;
     let mut out = Vec::new();
     let mut cur = Block { k: k.clone(), s: Vec::new(), ids };
@@ -931,7 +934,7 @@ fn promote_manual_subheadings(blocks: &mut [Block], paras: &[ParaLook]) {
 
 /// A line short enough for a heading: 2–150 characters, at most 16 words, some letters, not
 /// ending like a sentence.
-fn short_line(text: &str) -> bool {
+pub(crate) fn short_line(text: &str) -> bool {
     let t = text.trim();
     let sentence = t.ends_with(['.', ',', ';', ':']) && !t.ends_with("...");
     (2..=150).contains(&t.chars().count()) && t.split_whitespace().count() <= 16 && t.chars().any(char::is_alphabetic) && !sentence
@@ -943,7 +946,7 @@ const CHAPTER_WORDS: [&str; 12] = ["kapitel", "teil", "abschnitt", "lektion", "c
 /// Kinds of outline lines, in level order: "IV. Schluss", "3. TEIL 1: Identität", "Kapitel 2 –
 /// …", "1.2 Gebet".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Outline {
+pub(crate) enum Outline {
     Roman,
     Number,
     Chapter,
@@ -958,7 +961,7 @@ const ALL_TABLES: [crate::mcp::refs::Table; 4] = [crate::mcp::refs::Table::De, c
 /// ("3. TEIL 1: Identität (ca. 10 Min.)", "Kapitel 2–3 – Shaliah", "II. The Love of God", "1.2
 /// Modlitwa"). Like a manual heading it is short and does not end like a sentence; a line that
 /// opens with a reference ("2. Mose 20,8: …", "1. Kor 13,4 sagt") is no heading.
-fn outline_line(t: &str) -> Option<(Outline, i64)> {
+pub(crate) fn outline_line(t: &str) -> Option<(Outline, i64)> {
     if !short_line(t) {
         return None;
     }

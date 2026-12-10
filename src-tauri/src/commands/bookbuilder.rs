@@ -199,6 +199,13 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| UserError::Content(e.to_string()))?
 }
 
+/// The file of a save ticket for `ext` ([`crate::commands::approved::save_target`]); a path from the
+/// UI is never written to.
+fn ticket_target(ticket: &str, ext: &str) -> Result<PathBuf> {
+    let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, ext).ok_or_else(|| UserError::Invalid("[save-ticket] choose the file again".into()))?;
+    target(&path.to_string_lossy(), ext)
+}
+
 /// Absolute target path with the given extension. The save dialog confirmed overwriting the chosen
 /// file only; when the extension has to change, an existing file of the new name is not replaced.
 fn target(path: &str, ext: &str) -> Result<PathBuf> {
@@ -285,10 +292,10 @@ pub async fn book_render(state: State<'_, AppState>, store: State<'_, UserStore>
 }
 
 #[tauri::command]
-pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, path: String) -> Result<PdfSaved> {
+pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<PdfSaved> {
     let content = state.store()?;
     let (p, data, options) = load(&store, project_id, false)?;
-    let file = target(&path, "pdf")?;
+    let file = ticket_target(&ticket, "pdf")?;
     let saved = blocking(move || {
         let (bytes, page_count) = book_pdf(&content, &data, &options)?;
         std::fs::write(&file, bytes)?;
@@ -321,10 +328,10 @@ pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, store: St
 /// Markdown file of a book: an editable text file, so only public-domain texts are written out;
 /// protected texts (Racovian NT, work quotes) stay references with work and section.
 #[tauri::command]
-pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, path: String) -> Result<String> {
+pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<String> {
     let content = state.store()?;
     let (p, data, options) = load(&store, project_id, true)?;
-    let file = target(&path, "md")?;
+    let file = ticket_target(&ticket, "md")?;
     let written_to = blocking(move || {
         std::fs::write(&file, book_markdown(&content, &data, &options)?)?;
         Ok(file.to_string_lossy().into_owned())

@@ -544,6 +544,7 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
     }
 
     let window = WebviewWindowBuilder::new(&app, PRESENT_LABEL, WebviewUrl::App(format!("present.html?owner={owner}").into()))
+        .on_new_window(crate::navlock::deny_new_window)
         .title("Sozzini Studio – Vortrag")
         .decorations(false)
         .position(pos.x, pos.y)

@@ -114,6 +114,12 @@ pub(crate) fn new_token() -> String {
     hex::encode(b)
 }
 
+/// Whether member `i` is password-protected: read from its header without decrypting, because
+/// opening it for reading fails on encryption with an error that looks like damage (R2b-N7).
+pub(crate) fn member_encrypted<R: Read + std::io::Seek>(a: &mut zip::ZipArchive<R>, i: usize) -> bool {
+    a.by_index_raw(i).is_ok_and(|f| f.encrypted())
+}
+
 /// Unpacks a ZIP archive into `dest` with the limits above. Returns the extracted files.
 pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
     unpack_limited(zip_path, dest, MAX_UNPACKED)
@@ -130,6 +136,9 @@ fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec
     let mut total = 0u64;
     let mut out = Vec::new();
     for i in 0..a.len() {
+        if member_encrypted(&mut a, i) {
+            return Err(ModuleError::new("encrypted", "the archive is password-protected"));
+        }
         let mut f = a.by_index(i).map_err(|_| ModuleError::new("corrupt", "archive member damaged"))?;
         if f.is_dir() {
             continue;
@@ -296,7 +305,9 @@ fn sources_in(root: &Path, files: &[PathBuf]) -> Result<Vec<(Source, String)>> {
     Ok(out)
 }
 
-fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+/// Lists the regular files of a folder (6 levels deep, no links) with the limits of an archive:
+/// no file larger than a single import, all together no more than an archive may unpack to.
+fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, total: &mut u64) -> Result<()> {
     if depth > 6 || out.len() > MAX_ARCHIVE_MEMBERS {
         return Ok(());
     }
@@ -306,8 +317,16 @@ fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
             continue;
         }
         if ft.is_dir() {
-            list_dir(&e.path(), depth + 1, out)?;
+            list_dir(&e.path(), depth + 1, out, total)?;
         } else if ft.is_file() {
+            let len = e.metadata()?.len();
+            *total = total.saturating_add(len);
+            if len > MAX_SOURCE {
+                return Err(ModuleError::new("too-large", "a file in the folder is larger than 2 GiB"));
+            }
+            if *total > MAX_UNPACKED {
+                return Err(ModuleError::new("too-large", "the folder's files are too large together"));
+            }
             out.push(e.path());
         }
     }
@@ -339,7 +358,7 @@ pub fn stage_limited(store: &ModuleStore, pending: &Pending, path: &Path, refs: 
             archive_sources(&work, &[file], &display, &sha_file(path)?)?
         } else if meta.is_dir() {
             let mut files = Vec::new();
-            list_dir(path, 0, &mut files)?;
+            list_dir(path, 0, &mut files, &mut 0)?;
             let base = sha_str(&path.display().to_string());
             sources_in(path, &files)?.into_iter().map(|(s, key)| (s, key.clone(), sha_str(&format!("{base}:{key}")))).collect()
         } else {

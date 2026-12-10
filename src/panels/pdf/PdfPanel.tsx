@@ -154,10 +154,10 @@ export function PdfPanel(props: PanelProps) {
   const save = async () => {
     setStatus(null);
     try {
-      const path = await api.pickPdfPath(fileName());
-      if (!path) return;
+      const target = await api.pickSaveTarget('pdf', fileName());
+      if (!target) return;
       setBusy(true);
-      const saved = await api.pdfSave(form.template, data, options, path);
+      const saved = await api.pdfSave(form.template, data, options, target.ticket);
       setStatus(t('pdf.saved', { path: saved.path, pages: saved.pageCount }));
     } catch (e) {
       setError(String(e));

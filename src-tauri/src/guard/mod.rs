@@ -258,6 +258,14 @@ fn sync(st: &mut GuardState) {
     }
 }
 
+/// The counters could not be written (read-only or full disk, a locked state file): protected
+/// text stays closed until saving works again, so a restart never brings back a full budget.
+fn unsaved_error() -> ContentError {
+    ContentError::Other(
+        "[guard-unsaved] Protected content is paused: the reading counters cannot be saved (disk full or the app data folder is read-only).".into(),
+    )
+}
+
 fn read_pause(wait: Duration) -> ContentError {
     ContentError::Other(format!(
         "[read-pause:{}] Reading pause: a lot of protected text was opened in a short time. Please continue in {}.",
@@ -291,6 +299,9 @@ fn charge(
     bucket.check(now, units).map_err(pause)?;
     bucket.record(now, units);
     persist(&mut st);
+    if !st.saved {
+        return Err(unsaved_error());
+    }
     Ok(())
 }
 
@@ -402,6 +413,9 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
     }
     st.counters.export.record(now, units);
     persist(&mut st);
+    if !st.saved {
+        return Err(unsaved_error());
+    }
     Ok(eval.grant)
 }
 
@@ -677,6 +691,28 @@ mod tests {
         assert_eq!(other.load(&mut seen, Instant::now(), SystemTime::now()), throttle::LoadOutcome::Restored);
         assert!(seen.read_bucket(ReadKind::WorkSection).check(Instant::now(), 1).is_err(), "our stamp is in the file");
         state().lock().store = None;
+    }
+
+    /// QA 0.4.0 R2-N1: when the counters cannot be saved (here the app data folder is read-only,
+    /// like a state file locked with `chflags uchg`), protected reads and exports stop instead of
+    /// running on a budget that a restart would reset; they work again once saving works.
+    #[cfg(unix)]
+    #[test]
+    fn unsaved_counters_close_protected_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sozzini-guard-unsaved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        init(&dir);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let err = check_read(ReadKind::WorkSection, 1).unwrap_err().to_string();
+        assert!(err.starts_with("[guard-unsaved]"), "{err}");
+        let err = check_dossier_export(10).unwrap_err().to_string();
+        assert!(err.starts_with("[guard-unsaved]"), "{err}");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        check_read(ReadKind::WorkSection, 1).unwrap();
+        state().lock().store = None;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

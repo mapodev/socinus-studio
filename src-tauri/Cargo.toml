@@ -72,6 +72,8 @@ zip = { version = "9.9", default-features = false, features = ["deflate"] }
 quick-xml = "0.42"
 flate2 = "1"
 hayro-syntax = "0.7"
+# Legacy encodings of imported text (Windows-1250/1253, ISO-8859-2, declared charsets).
+encoding_rs = "0.8"
 hayro-interpret = "0.7"
 kurbo = "0.13"
 # Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).

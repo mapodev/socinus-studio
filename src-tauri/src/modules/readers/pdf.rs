@@ -1,4 +1,7 @@
 //! PDF books: text layer of every page (hayro, pure Rust; no rendering), one section per page.
+//! hayro runs in a child process (`--pdf-text`, ADR 0008): the release build aborts on a panic,
+//! so a crafted PDF that panics or loops in the interpreter would otherwise end or block the app;
+//! now it costs one page.
 //! Glyphs come in content-stream order; line breaks and word spaces are inferred from glyph
 //! positions. Scanned PDFs without a text layer are rejected as "empty"; password-protected
 //! PDFs as "encrypted". The table of contents is the PDF outline (bookmarks, nested, pointing to
@@ -57,7 +60,7 @@ pub struct TextDevice {
 }
 
 /// Glyphs a note mark is made of.
-fn mark_glyph(text: &str) -> bool {
+pub(crate) fn mark_glyph(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || matches!(c, '*' | '†' | '‡'))
 }
 
@@ -187,7 +190,7 @@ impl<'a> Device<'a> for TextDevice {
 }
 
 /// PDF text strings: UTF-16BE with BOM or PDFDocEncoding (≈ Latin-1).
-fn pdf_string(bytes: &[u8]) -> String {
+pub(crate) fn pdf_string(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
         String::from_utf16_lossy(&units)
@@ -198,8 +201,11 @@ fn pdf_string(bytes: &[u8]) -> String {
     }
 }
 
+/// Largest PDF read (the biggest real books are a few hundred MB of scans).
+const MAX_PDF: u64 = 1024 * 1024 * 1024;
+
 fn load(path: &Path) -> Result<Pdf> {
-    let data = std::fs::read(path)?;
+    let data = crate::modules::read_source(path, MAX_PDF, "PDF")?;
     Pdf::new(data).map_err(|e| match e {
         hayro_interpret::hayro_syntax::LoadPdfError::Decryption(_) => ModuleError::new("encrypted", "PDF is password-protected"),
         _ => ModuleError::new("corrupt", "PDF cannot be read"),
@@ -207,10 +213,14 @@ fn load(path: &Path) -> Result<Pdf> {
 }
 
 pub fn probe(path: &Path) -> Result<Meta> {
-    let pdf = load(path)?;
-    let m = pdf.metadata();
-    let s = |v: &Option<Vec<u8>>| v.as_deref().map(pdf_string).unwrap_or_default();
-    Ok(Meta { title: s(&m.title), author: s(&m.author), description: s(&m.subject), ..Meta::default() })
+    let mut meta = Meta::default();
+    child::run(path, child::Mode::Meta, |e| {
+        if let child::Event::Head(h) = e {
+            meta = Meta { title: h.title, author: h.author, description: h.subject, ..Meta::default() };
+        }
+        Ok(())
+    })?;
+    Ok(meta)
 }
 
 /// Paragraphs of a page text: blank lines separate them; hyphenated line ends are joined.
@@ -245,7 +255,7 @@ pub fn paragraphs(text: &str) -> Vec<String> {
 }
 
 /// Paragraphs of a page's text, and which of them the text device saw as notes ([`NOTE`]).
-fn page_blocks(text: &str) -> (Vec<Block>, Vec<usize>) {
+pub(crate) fn page_blocks(text: &str) -> (Vec<Block>, Vec<usize>) {
     let mut notes = Vec::new();
     let blocks = paragraphs(text)
         .into_iter()
@@ -314,7 +324,7 @@ fn link_page_notes(blocks: &mut [Block], notes: &[usize], n: i64) {
 
 /// Spans of a paragraph: superscript runs ([`SUP_ON`] … [`SUP_OFF`]) become superscript spans, so
 /// note marks stay apart from the words and references before them.
-fn spans_of(t: &str) -> Vec<Span> {
+pub(crate) fn spans_of(t: &str) -> Vec<Span> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut sup = false;
@@ -339,9 +349,13 @@ fn spans_of(t: &str) -> Vec<Span> {
 
 /// Text layer of one page (`None` when the page cannot be interpreted).
 fn page_text<'a>(page: &hayro_interpret::hayro_syntax::page::Page<'a>, cache: &InterpreterCache<'a>, drop_small_digits: bool) -> Option<(String, bool)> {
+    #[cfg(test)]
+    tests::fault(page);
     let mut dev = TextDevice { drop_small_digits, ..TextDevice::default() };
     let transform = page.initial_transform(true).to_kurbo();
     let (w, h) = page.render_dimensions();
+    // Catches panics only where they unwind (debug builds, tests); in the release build a panic
+    // ends the child process, and `child::run` loses just this page.
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx = Context::new(transform, Rect::new(0.0, 0.0, w as f64, h as f64), cache, page.xref(), InterpreterSettings::default());
         interpret_page(page, &mut ctx, &mut dev);
@@ -354,13 +368,18 @@ fn page_text<'a>(page: &hayro_interpret::hayro_syntax::page::Page<'a>, cache: &I
 /// Raw text of every page (lines separated by `\n`, paragraphs by a blank line), for the
 /// reference auditor (`crate::audit`). Pages without text or that fail to interpret are empty.
 pub fn page_texts(path: &Path) -> Result<Vec<String>> {
-    let pdf = load(path)?;
-    let pages = pdf.pages();
-    if pages.len() > MAX_PAGES {
-        return Err(ModuleError::new("limit", "PDF with too many pages"));
-    }
-    let cache = InterpreterCache::new();
-    let out: Vec<String> = pages.iter().map(|p| page_text(p, &cache, true).map(|(t, _)| t).unwrap_or_default()).collect();
+    let mut out: Vec<String> = Vec::new();
+    child::run(path, child::Mode::Audit, |e| {
+        match e {
+            child::Event::Head(h) => out = vec![String::new(); h.pages],
+            child::Event::Page(i, page) => {
+                if let (Some(slot), Some((t, _))) = (out.get_mut(i), page) {
+                    *slot = t;
+                }
+            }
+        }
+        Ok(())
+    })?;
     if out.iter().all(|t| t.trim().is_empty()) {
         return Err(ModuleError::new("empty", "PDF without a text layer (scanned pages need OCR first)"));
     }
@@ -488,21 +507,23 @@ pub fn outline(pdf: &Pdf) -> Vec<(i64, String, usize)> {
 }
 
 pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let pdf = load(path)?;
-    let pages = pdf.pages();
-    if pages.len() > MAX_PAGES {
-        return Err(ModuleError::new("limit", "PDF with too many pages"));
-    }
-    let marks = outline(&pdf);
+    let mut marks: Vec<(i64, String, usize)> = Vec::new();
     let mut page_section: Vec<Option<i64>> = Vec::new();
-    let cache = InterpreterCache::new();
-    let total = pages.len() as u64;
+    let mut total = 0u64;
     let mut with_text = 0;
-    for (i, page) in pages.iter().enumerate() {
-        page_section.push(None);
-        let Some((text, truncated)) = page_text(page, &cache, false) else {
+    child::run(path, child::Mode::Pages, |e| {
+        let (i, page) = match e {
+            child::Event::Head(h) => {
+                marks = h.outline;
+                page_section = vec![None; h.pages];
+                total = h.pages as u64;
+                return Ok(());
+            }
+            child::Event::Page(i, page) => (i, page),
+        };
+        let Some((text, truncated)) = page else {
             sink.skip(1);
-            continue;
+            return Ok(());
         };
         if truncated {
             sink.truncated();
@@ -511,17 +532,20 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         let (mut body, notes) = page_blocks(&text);
         link_page_notes(&mut body, &notes, n);
         if body.is_empty() {
-            continue;
+            return Ok(());
         }
         with_text += 1;
         let first: String = plain(&body[..1]).chars().take(80).collect();
         let id = sink.section(SectionEntry { level: 1, title: first.clone(), anchor: Some(format!("page-{n}")), page: Some(n), body })?;
-        page_section[i] = Some(id);
+        if let Some(slot) = page_section.get_mut(i) {
+            *slot = Some(id);
+        }
         if marks.is_empty() {
             sink.toc(1, &format!("{n} · {first}"), id, None);
         }
         sink.progress(n as u64, total);
-    }
+        Ok(())
+    })?;
     if with_text == 0 {
         return Err(ModuleError::new("empty", "PDF without a text layer (scanned pages need OCR first)"));
     }
@@ -534,9 +558,329 @@ pub fn read(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     Ok(())
 }
 
+/// The child process that runs hayro (ADR 0008) and the parent side that drives it.
+pub mod child {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use hayro_interpret::InterpreterCache;
+    use serde::{Deserialize, Serialize};
+
+    use super::{load, outline, page_text, pdf_string, MAX_PAGES};
+    use crate::modules::{ModuleError, Result};
+
+    /// Hidden argument of the app binary that runs the child (`main.rs`).
+    pub const ARG: &str = "--pdf-text";
+    /// Prefix of the child's protocol lines on stdout (anything else there is ignored).
+    const MARK: &[u8] = b"\x01pdf:";
+    /// Longest protocol line (a page is at most 200,000 characters, escaped in JSON).
+    const MAX_LINE: u64 = 8 * 1024 * 1024;
+    /// Most bytes read from one child run.
+    const MAX_OUTPUT: u64 = 2 * 1024 * 1024 * 1024;
+    /// Time a page (or opening the file) may take before the child is stopped and the page lost.
+    const STALL: Duration = if cfg!(test) { Duration::from_secs(5) } else { Duration::from_secs(60) };
+    /// Child runs that may end early (crash, stall) before the file counts as damaged.
+    const MAX_RESTARTS: usize = 8;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Mode {
+        /// Metadata only.
+        Meta,
+        /// Page texts of a book, with the outline.
+        Pages,
+        /// Page texts for the reference auditor (small digits dropped).
+        Audit,
+    }
+
+    impl Mode {
+        fn arg(self) -> &'static str {
+            match self {
+                Mode::Meta => "meta",
+                Mode::Pages => "pages",
+                Mode::Audit => "audit",
+            }
+        }
+    }
+
+    /// What [`run`] hands on: the head once, then every page in order.
+    pub enum Event {
+        Head(Head),
+        /// Page index and its text (`None`: it cannot be interpreted).
+        Page(usize, Option<(String, bool)>),
+    }
+
+    /// What the child reports first.
+    #[derive(Serialize, Deserialize, Debug, Default)]
+    pub struct Head {
+        pub pages: usize,
+        pub title: String,
+        pub author: String,
+        pub subject: String,
+        pub outline: Vec<(i64, String, usize)>,
+    }
+
+    #[derive(Serialize, Deserialize, Debug)]
+    #[serde(tag = "k", rename_all = "lowercase")]
+    enum Msg {
+        Head(Head),
+        /// Page `i`: its text and whether it was cut, `None` if it cannot be interpreted.
+        Page { i: usize, t: Option<(String, bool)> },
+        Err { code: String, detail: String },
+        Done,
+    }
+
+    // ---- child ------------------------------------------------------------------------------
+
+    /// Entry of the child: `<mode> <first page> <path>`; writes the protocol to stdout. Returns
+    /// the exit code.
+    pub fn main(args: &[String]) -> i32 {
+        let [mode, from, path] = args else { return 2 };
+        let mode = match mode.as_str() {
+            "meta" => Mode::Meta,
+            "pages" => Mode::Pages,
+            "audit" => Mode::Audit,
+            _ => return 2,
+        };
+        let Ok(from) = from.parse::<usize>() else { return 2 };
+        let mut out = std::io::stdout().lock();
+        match serve(mode, from, Path::new(path), &mut out) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        }
+    }
+
+    fn send(out: &mut dyn Write, msg: &Msg) -> std::io::Result<()> {
+        out.write_all(MARK)?;
+        serde_json::to_writer(&mut *out, msg)?;
+        out.write_all(b"\n")?;
+        out.flush()
+    }
+
+    fn serve(mode: Mode, from: usize, path: &Path, out: &mut dyn Write) -> std::io::Result<()> {
+        let pdf = match load(path) {
+            Ok(p) => p,
+            Err(e) => return send(out, &Msg::Err { code: e.code().into(), detail: e.to_string() }),
+        };
+        let pages = pdf.pages();
+        if pages.len() > MAX_PAGES {
+            return send(out, &Msg::Err { code: "limit".into(), detail: "PDF with too many pages".into() });
+        }
+        let m = pdf.metadata();
+        let s = |v: &Option<Vec<u8>>| v.as_deref().map(pdf_string).unwrap_or_default();
+        let outline = if mode == Mode::Pages { outline(&pdf) } else { Vec::new() };
+        send(out, &Msg::Head(Head { pages: pages.len(), title: s(&m.title), author: s(&m.author), subject: s(&m.subject), outline }))?;
+        if mode != Mode::Meta {
+            let cache = InterpreterCache::new();
+            #[cfg(test)]
+            super::tests::FAULT_FILE.with(|f| *f.borrow_mut() = Some(path.to_string_lossy().into_owned()));
+            for (i, page) in pages.iter().enumerate().skip(from) {
+                #[cfg(test)]
+                super::tests::PAGE_INDEX.with(|c| c.set(i));
+                send(out, &Msg::Page { i, t: page_text(page, &cache, mode == Mode::Audit) })?;
+            }
+        }
+        send(out, &Msg::Done)
+    }
+
+    // ---- parent -----------------------------------------------------------------------------
+
+    /// Stops the child when the run ends early.
+    struct Running(Child);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn spawn(mode: Mode, from: usize, path: &Path) -> std::io::Result<Child> {
+        let exe = std::env::current_exe()?;
+        let args = [mode.arg().to_string(), from.to_string(), path.to_string_lossy().into_owned()];
+        let mut cmd = Command::new(exe);
+        if cfg!(test) {
+            // The unit-test binary has no `main`: it runs the child through a test (see tests).
+            cmd.args(["--exact", "modules::readers::pdf::tests::pdf_child_entry", "--nocapture", "--test-threads=1", "-q"]);
+            cmd.env("SOZZINI_PDF_CHILD", serde_json::to_string(&args).unwrap_or_default());
+        } else {
+            cmd.arg(ARG).args(&args);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
+    }
+
+    /// Protocol messages of a child's stdout, bounded per line and in total; ends at the end of
+    /// the output or at the first line out of bounds.
+    fn lines(stdout: impl Read + Send + 'static) -> mpsc::Receiver<Msg> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(stdout);
+            let mut total = 0u64;
+            loop {
+                let mut line = Vec::new();
+                let Ok(n) = (&mut r).take(MAX_LINE + 1).read_until(b'\n', &mut line) else { break };
+                total += n as u64;
+                if n == 0 || line.len() as u64 > MAX_LINE || total > MAX_OUTPUT {
+                    break;
+                }
+                let Some(json) = line.strip_prefix(MARK) else { continue };
+                let Ok(msg) = serde_json::from_slice::<Msg>(json) else { break };
+                if tx.send(msg).is_err() {
+                    break;
+                }
+            }
+        });
+        rx
+    }
+
+    fn known_code(code: &str) -> &'static str {
+        ["encrypted", "corrupt", "limit", "too-large", "empty", "not-found"].into_iter().find(|c| *c == code).unwrap_or("corrupt")
+    }
+
+    /// Reads `path` in a child process: the head once, then every page in order (`None`: the
+    /// page cannot be interpreted). A child that crashes or stalls on a page loses
+    /// that page; the next child goes on after it.
+    pub fn run(path: &Path, mode: Mode, mut on: impl FnMut(Event) -> Result<()>) -> Result<()> {
+        let mut from = 0usize;
+        let mut pages: Option<usize> = None;
+        for _ in 0..=MAX_RESTARTS {
+            let mut child = Running(spawn(mode, from, path)?);
+            let Some(stdout) = child.0.stdout.take() else { return Err(ModuleError::new("corrupt", "PDF reader did not start")) };
+            let rx = lines(stdout);
+            loop {
+                match rx.recv_timeout(STALL) {
+                    Ok(Msg::Head(h)) => {
+                        if pages.is_none() {
+                            pages = Some(h.pages);
+                            on(Event::Head(h))?;
+                        }
+                    }
+                    Ok(Msg::Page { i, t }) if i == from => {
+                        on(Event::Page(i, t))?;
+                        from += 1;
+                    }
+                    Ok(Msg::Page { .. }) => return Err(ModuleError::new("corrupt", "PDF reader out of order")),
+                    Ok(Msg::Err { code, detail }) => return Err(ModuleError::new(known_code(&code), detail)),
+                    Ok(Msg::Done) => return Ok(()),
+                    // Crashed, stalled or out of bounds: stop it, lose the page it was on.
+                    Err(_) => break,
+                }
+            }
+            drop(child);
+            let Some(n) = pages else { return Err(ModuleError::new("corrupt", "PDF cannot be read")) };
+            if mode == Mode::Meta {
+                return Ok(());
+            }
+            if from < n {
+                log::warn!("PDF page {} could not be read (the reader stopped)", from + 1);
+                on(Event::Page(from, None))?;
+                from += 1;
+            }
+            if from >= n {
+                return Ok(());
+            }
+        }
+        Err(ModuleError::new("corrupt", "PDF reader stopped too often"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The child process of the unit tests (`child::spawn`): idle unless started as a child.
+    #[test]
+    fn pdf_child_entry() {
+        let Ok(args) = std::env::var("SOZZINI_PDF_CHILD") else { return };
+        let args: Vec<String> = serde_json::from_str(&args).unwrap_or_default();
+        std::process::exit(child::main(&args));
+    }
+
+    /// Faults the tests inject while page `n` of a file named `abort-page-<n>.pdf` or
+    /// `hang-page-<n>.pdf` is interpreted: what a crafted PDF can make hayro do with
+    /// `panic = "abort"` (end the process) or with a loop (never return).
+    pub(super) fn fault(page: &hayro_interpret::hayro_syntax::page::Page<'_>) {
+        let Some(name) = FAULT_FILE.with(|f| f.borrow().clone()) else { return };
+        let index = PAGE_INDEX.with(|i| i.get());
+        if name.contains(&format!("abort-page-{index}.")) {
+            std::process::abort();
+        }
+        if name.contains(&format!("hang-page-{index}.")) {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        }
+        let _ = page;
+    }
+
+    thread_local! {
+        pub(super) static FAULT_FILE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+        pub(super) static PAGE_INDEX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A PDF with one page per entry (Helvetica text lines; offsets computed).
+    fn write_pdf(path: &Path, pages: &[&[&str]]) {
+        let n = pages.len();
+        let mut objs = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_string()];
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
+        objs.push(format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")));
+        objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string());
+        for (i, lines) in pages.iter().enumerate() {
+            let mut content = String::from("BT /F1 12 Tf 72 720 Td 14 TL\n");
+            for l in *lines {
+                content.push_str(&format!("({l}) Tj T*\n"));
+            }
+            content.push_str("ET");
+            objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", 5 + 2 * i));
+            objs.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+        }
+        objs.push("<< /Title (Fehlerbuch) /Author (Tester) >>".to_string());
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for off in offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R /Info {} 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1, objs.len()).as_bytes());
+        std::fs::write(path, out).unwrap();
+    }
+
+    fn fault_dir() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("sozzini-pdf-fault-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// QA 0.4.0 R2-N2: with `panic = "abort"` a page that crashes or hangs the interpreter would
+    /// end or block the app; it runs in a child process, so only that page is lost.
+    #[test]
+    fn a_page_that_aborts_or_hangs_the_interpreter_loses_only_that_page() {
+        let dir = fault_dir();
+        let pages: [&[&str]; 3] = [&["Erste Seite"], &["Zweite Seite"], &["Dritte Seite"]];
+        for (name, lost) in [("abort-page-1.pdf", 1), ("hang-page-0.pdf", 0), ("ok.pdf", usize::MAX)] {
+            let p = dir.join(name);
+            write_pdf(&p, &pages);
+            let texts = page_texts(&p).unwrap();
+            assert_eq!(texts.len(), 3, "{name}");
+            for (i, t) in texts.iter().enumerate() {
+                assert_eq!(t.trim().is_empty(), i == lost, "{name} page {i}: {t:?}");
+            }
+            assert_eq!(probe(&p).unwrap().title, "Fehlerbuch");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Writes glyphs as a PDF content stream would: (text, x, y, size); y grows downwards.
     fn page(glyphs: &[(&str, f64, f64, f64)]) -> Vec<Block> {

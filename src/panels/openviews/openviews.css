@@ -110,6 +110,7 @@
 .atlas-place.selected { fill: var(--c-accent); stroke: var(--c-text); stroke-width: 1.5; }
 .atlas-socinian { fill: var(--c-chart-4); stroke: var(--c-sheet); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
 .atlas-socinian.selected { fill: var(--c-accent); stroke: var(--c-text); }
+.atlas-place:focus-visible, .atlas-socinian:focus-visible { outline: none; stroke: var(--c-accent); stroke-width: 3; }
 .atlas-label {
   fill: var(--c-text-secondary); font-family: var(--font-small); pointer-events: none;
   paint-order: stroke; stroke: var(--c-sheet); stroke-width: 3px; stroke-linejoin: round; vector-effect: non-scaling-stroke;

@@ -15,18 +15,39 @@ pub struct ContentStatus {
     pub error: Option<String>,
     pub build_id: Option<String>,
     pub files: Vec<Db>,
+    /// The open data package (ADR 0006): "available", "pending" (being checked), "unavailable"
+    /// (missing or refused; reason in `open_data_error`) or "absent" (an old Bible without one).
+    pub open_data: &'static str,
+    pub open_data_error: Option<String>,
 }
+
+/// Emitted to every window when the background check of the open data package is done (payload:
+/// available or not); panels reading open data load again.
+pub const OPEN_DATA_EVENT: &str = "open-data-changed";
 
 #[tauri::command]
 pub fn content_status(state: State<'_, AppState>) -> ContentStatus {
     match state.content.read().as_ref() {
-        Some(store) => ContentStatus {
-            ok: true,
-            error: None,
-            build_id: crate::keys::build_id().map(str::to_string),
-            files: store.loaded(),
-        },
-        None => ContentStatus { ok: false, error: state.content_error.read().clone(), build_id: None, files: vec![] },
+        Some(store) => {
+            let open_data_error = store.open_data_error();
+            ContentStatus {
+                ok: true,
+                error: None,
+                build_id: crate::keys::build_id().map(str::to_string),
+                files: store.loaded(),
+                open_data: if store.open_data() {
+                    "available"
+                } else if store.open_data_pending() {
+                    "pending"
+                } else if open_data_error.is_some() {
+                    "unavailable"
+                } else {
+                    "absent"
+                },
+                open_data_error,
+            }
+        }
+        None => ContentStatus { ok: false, error: state.content_error.read().clone(), build_id: None, files: vec![], open_data: "absent", open_data_error: None },
     }
 }
 

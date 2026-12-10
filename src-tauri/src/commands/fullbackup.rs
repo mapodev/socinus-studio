@@ -458,10 +458,7 @@ pub struct Picked {
 }
 
 fn read_small_backup(path: &Path) -> Result<Vec<u8>> {
-    if std::fs::metadata(path)?.len() > backup::MAX_FILE_BYTES {
-        return Err(UserError::Format("file too large".into()));
-    }
-    Ok(std::fs::read(path)?)
+    crate::fileio::read_capped(path, backup::MAX_FILE_BYTES).map_err(|e| if crate::fileio::is_too_large(&e) { UserError::Format("file too large".into()) } else { e.into() })
 }
 
 /// Lets the user choose a backup to restore (opens at the first USB stick when one is present).
@@ -905,6 +902,7 @@ pub fn on_quit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
     let handle = app.clone();
     std::thread::spawn(move || {
         let window = tauri::WebviewWindowBuilder::new(&handle, QUIT_WINDOW, tauri::WebviewUrl::App("backup-quit.html".into()))
+            .on_new_window(crate::navlock::deny_new_window)
             .title("Socinus Studio")
             .inner_size(400.0, 150.0)
             .resizable(false)
@@ -934,6 +932,14 @@ pub fn on_quit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_as_small_backup_fails_without_blocking() {
+        let p = crate::fileio::test_support::fifo("full-backup");
+        assert_eq!(crate::fileio::test_support::within_2s(move || read_small_backup(&p).is_err()), Some(true));
+    }
 
     #[test]
     fn cloud_folder_names_are_readable() {

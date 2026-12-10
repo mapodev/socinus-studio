@@ -229,6 +229,19 @@ export function AtlasPanel(props: PanelProps) {
       : []),
   ].filter((c) => inView(c.at[0], c.at[1]));
   const labels = placeLabels(candidates, r * 1.7, fontSize);
+  const labelled = new Set(labels.map((l) => l.id));
+  /** A map marker as a button: Tab focuses it, Enter or Space chooses it. */
+  const markerProps = (name: string, choose: () => void) => ({
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': name,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      choose();
+    },
+  });
 
   return (
     <div className="panel ov-panel atlas-panel">
@@ -266,17 +279,28 @@ export function AtlasPanel(props: PanelProps) {
       ) : (
         <div className="ov-split atlas-split">
           <div className="atlas-map" ref={box} role="application" aria-label={t('atlas.mapLabel')} tabIndex={0} onKeyDown={onKey}>
-            <svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden>
-              <rect className="ov-map-sea" x={FULL_VIEW.x - 50} y={FULL_VIEW.y - 50} width={FULL_VIEW.w + 100} height={FULL_VIEW.h + 100} />
-              {basemap}
+            <svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet">
+              <rect className="ov-map-sea" x={FULL_VIEW.x - 50} y={FULL_VIEW.y - 50} width={FULL_VIEW.w + 100} height={FULL_VIEW.h + 100} aria-hidden />
+              <g aria-hidden>{basemap}</g>
               {showBible &&
                 places.map((pl) => {
                   const [x, y] = project(pl.lon!, pl.lat!);
                   const hit = hitIds.has(pl.id);
                   const sel = pl.id === selected;
                   if (!hit && !sel && !inView(x, y)) return null;
+                  // The passage's places, the chosen one and the labelled ones take the focus (Tab);
+                  // every other place is reachable through the search.
+                  const focusable = hit || sel || labelled.has(pl.id);
                   return (
-                    <circle key={pl.id} data-place={pl.id} cx={x} cy={y} r={hit || sel ? r * 1.5 : r * (pl.verses > 40 ? 1 : 0.7)} className={`atlas-place${hit ? ' hit' : ''}${sel ? ' selected' : ''}`}>
+                    <circle
+                      key={pl.id}
+                      data-place={pl.id}
+                      cx={x}
+                      cy={y}
+                      r={hit || sel ? r * 1.5 : r * (pl.verses > 40 ? 1 : 0.7)}
+                      className={`atlas-place${hit ? ' hit' : ''}${sel ? ' selected' : ''}`}
+                      {...(focusable ? markerProps(pl.name, () => setParams({ place: pl.id, socinian: null })) : { 'aria-hidden': true })}
+                    >
                       <title>{pl.name}</title>
                     </circle>
                   );
@@ -286,13 +310,22 @@ export function AtlasPanel(props: PanelProps) {
                   const [x, y] = project(s.lon, s.lat);
                   const sel = s.id === selectedSoc;
                   return (
-                    <rect key={s.id} data-socinian={s.id} x={x - r * 1.1} y={y - r * 1.1} width={r * 2.2} height={r * 2.2} className={`atlas-socinian${sel ? ' selected' : ''}`}>
+                    <rect
+                      key={s.id}
+                      data-socinian={s.id}
+                      x={x - r * 1.1}
+                      y={y - r * 1.1}
+                      width={r * 2.2}
+                      height={r * 2.2}
+                      className={`atlas-socinian${sel ? ' selected' : ''}`}
+                      {...markerProps(s.name, () => setParams({ socinian: s.id, place: null }))}
+                    >
                       <title>{s.name}</title>
                     </rect>
                   );
                 })}
               {labels.map((l) => (
-                <text key={l.id} x={l.x} y={l.y} fontSize={fontSize} className={`atlas-label${l.kind === 'strong' ? ' strong' : l.kind === 'socinian' ? ' socinian' : ''}`}>
+                <text key={l.id} x={l.x} y={l.y} fontSize={fontSize} aria-hidden className={`atlas-label${l.kind === 'strong' ? ' strong' : l.kind === 'socinian' ? ' socinian' : ''}`}>
                   {l.text}
                 </text>
               ))}

@@ -789,17 +789,67 @@ pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Res
     Ok(())
 }
 
-/// Removes the package and its views from a connection again (refused package).
+/// Removes the package and its views from a connection again (refused package) and puts the
+/// stand-ins of [`fallback`] in their place.
 pub fn detach(conn: &Connection) {
-    for s in &SPLIT {
-        let _ = conn.execute_batch(&format!("DROP VIEW IF EXISTS temp.{};", s.name));
-    }
     let query_only: i64 = conn.query_row("PRAGMA query_only", [], |r| r.get(0)).unwrap_or(0);
     let _ = conn.execute_batch("PRAGMA query_only = 0;");
+    drop_views(conn);
     let _ = conn.execute_batch(&format!("DETACH DATABASE {SCHEMA};"));
+    let _ = fallback_views(conn);
     if query_only != 0 {
         let _ = conn.execute_batch("PRAGMA query_only = 1;");
     }
+}
+
+/// Puts stand-ins for the open tables on a Bible connection without the package (missing, refused,
+/// or not yet checked; QA 0.4.0 Q-B2): the split tables become views over their own columns
+/// (`<name>_own`, the open columns NULL) and the moved tables empty views. So the reader, the
+/// source words, Strong and morphology entries keep the protected Bible's own data, and nothing
+/// fails with "no such table". An old Bible that still holds the tables gets none.
+pub fn fallback(conn: &Connection) -> Result<()> {
+    let query_only: i64 = conn.query_row("PRAGMA query_only", [], |r| r.get(0))?;
+    conn.execute_batch("PRAGMA query_only = 0;")?;
+    let result = fallback_views(conn);
+    if query_only != 0 {
+        conn.execute_batch("PRAGMA query_only = 1;")?;
+    }
+    result
+}
+
+fn drop_views(conn: &Connection) {
+    for name in SPLIT.iter().map(|s| s.name).chain(MOVED) {
+        let _ = conn.execute_batch(&format!("DROP VIEW IF EXISTS temp.{name};"));
+    }
+}
+
+fn fallback_views(conn: &Connection) -> Result<()> {
+    drop_views(conn);
+    let schema = allowed_schema();
+    for name in MOVED {
+        if has_table(conn, "main", name)? {
+            continue;
+        }
+        let Some(cols) = schema.tables.get(name) else { continue };
+        let select: Vec<String> = cols.iter().map(|c| format!("NULL AS {}", ident(c))).collect();
+        conn.execute_batch(&format!("CREATE TEMP VIEW {name} AS SELECT {} WHERE 0;", select.join(", ")))?;
+    }
+    for s in &SPLIT {
+        let own = format!("{}_own", s.name);
+        if has_table(conn, "main", s.name)? || !has_table(conn, "main", &own)? {
+            continue;
+        }
+        let own_cols: Vec<String> = columns(conn, "main", &own)?.into_iter().map(|(n, _)| n).collect();
+        let select: Vec<String> = s
+            .keys
+            .iter()
+            .map(|k| format!("w.{}", ident(k)))
+            .chain(s.open.iter().map(|c| format!("NULL AS {}", ident(c))))
+            .chain(own_cols.iter().filter(|c| !s.keys.contains(&c.as_str()) && !s.open.contains(&c.as_str())).map(|c| format!("w.{}", ident(c))))
+            .collect();
+        conn.execute_batch(&format!("CREATE TEMP VIEW {} AS SELECT {} FROM main.{own} w;", s.name, select.join(", ")))?;
+    }
+    Ok(())
 }
 
 /// Attaches the package to a connection of the Bible pool and recreates the split tables as
@@ -813,6 +863,7 @@ pub fn attach(conn: &Connection, path: &Path, build_id: &str) -> Result<()> {
     let query_only: i64 = conn.query_row("PRAGMA query_only", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA query_only = 0;")?;
     let mut attached = false;
+    drop_views(conn);
     let result = (|| {
         conn.execute(&format!("ATTACH DATABASE ?1 AS {SCHEMA} KEY ''"), [path.to_string_lossy()])?;
         attached = true;
@@ -850,11 +901,15 @@ pub fn attach(conn: &Connection, path: &Path, build_id: &str) -> Result<()> {
         }
         Ok(())
     })();
+    if result.is_err() {
+        if attached {
+            detach(conn);
+        } else {
+            let _ = fallback_views(conn);
+        }
+    }
     if query_only != 0 {
         conn.execute_batch("PRAGMA query_only = 1;")?;
-    }
-    if result.is_err() && attached {
-        detach(conn);
     }
     result
 }

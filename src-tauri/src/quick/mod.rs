@@ -501,6 +501,7 @@ pub fn ensure_popup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWind
         return Ok(w);
     }
     let window = WebviewWindowBuilder::new(app, POPUP_LABEL, WebviewUrl::App("quick.html".into()))
+        .on_new_window(crate::navlock::deny_new_window)
         .title("Socinus Studio")
         .inner_size(POPUP_SIZE.0, POPUP_SIZE.1)
         .decorations(false)

@@ -435,6 +435,13 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <dt>{t('settings.about.build')}</dt>
         <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
       </dl>
+      {status?.openData === 'pending' && <p className="set-hint">{t('content.openPending')}</p>}
+      {status?.openData === 'unavailable' && (
+        <p className="set-hint" role="status">
+          {t('content.openUnavailable')}
+          {status.openDataError ? <code className="set-about-reason">{status.openDataError}</code> : null}
+        </p>
+      )}
       <UpdateSettings />
       <div className="set-group-title">{t('log.about.title')}</div>
       <div className="set-row">

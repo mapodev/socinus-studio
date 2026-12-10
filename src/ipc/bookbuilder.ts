@@ -93,14 +93,11 @@ export const bookApi = {
   reorder: (projectId: number, ids: number[]) => invoke<void>('book_blocks_reorder', { projectId, ids }),
   /** Preview pages; `null` when a newer request overtook this one. */
   render: (projectId: number, maxPages?: number) => invoke<PdfPreview | null>('book_render', { projectId, maxPages: maxPages ?? null }),
-  savePdf: (projectId: number, path: string) => invoke<PdfSaved>('book_save_pdf', { projectId, path }),
+  /** Writes the PDF to the file of a save ticket (`api.pickSaveTarget('pdf', …)`). */
+  savePdf: (projectId: number, ticket: string) => invoke<PdfSaved>('book_save_pdf', { projectId, ticket }),
   openPdf: (projectId: number) => invoke<PdfSaved>('book_open_pdf', { projectId }),
-  saveMarkdown: (projectId: number, path: string) => invoke<string>('book_save_markdown', { projectId, path }),
+  /** Writes the Markdown file to the file of a save ticket (`api.pickSaveTarget('md', …)`). */
+  saveMarkdown: (projectId: number, ticket: string) => invoke<string>('book_save_markdown', { projectId, ticket }),
   /** Markdown copy for the personal library (protected texts as references only). */
   libraryFile: (projectId: number) => invoke<string>('book_library_file', { projectId }),
-  /** System save dialog for Markdown; null when cancelled. */
-  pickMarkdownPath: async (defaultName: string) => {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    return save({ defaultPath: defaultName, filters: [{ name: 'Markdown', extensions: ['md'] }] });
-  },
 };

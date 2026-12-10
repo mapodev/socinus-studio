@@ -42,10 +42,8 @@ fn load_deck(dir: &Path, id: &str) -> Result<Value> {
         return Err(UserError::Invalid("invalid deck id".into()));
     }
     let path = dir.join(format!("{id}.json"));
-    if std::fs::metadata(&path)?.len() > 4 * 1024 * 1024 {
-        return Err(UserError::Invalid("deck too large".into()));
-    }
-    let mut deck: Value = serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| UserError::Invalid(e.to_string()))?;
+    let bytes = crate::fileio::read_capped(&path, 4 * 1024 * 1024).map_err(|e| if crate::fileio::is_too_large(&e) { UserError::Invalid("deck too large".into()) } else { e.into() })?;
+    let mut deck: Value = serde_json::from_slice(&bytes).map_err(|e| UserError::Invalid(e.to_string()))?;
     sanitize_deck(&mut deck)?;
     Ok(deck)
 }
@@ -64,10 +62,14 @@ pub fn assemble(c: &rusqlite::Connection, sel: &Selection, decks_dir: &Path) -> 
 
 /// Reads a pack file and makes its decks safe (sanitized, usable ids).
 pub fn read_pack(path: &Path) -> Result<Pack> {
-    if std::fs::metadata(path)?.len() > pack::MAX_FILE_BYTES {
-        return Err(UserError::Invalid("study pack too large".into()));
-    }
-    let mut p = pack::parse(&std::fs::read(path)?)?;
+    let bytes = crate::fileio::read_capped(path, pack::MAX_FILE_BYTES).map_err(|e| {
+        if crate::fileio::is_too_large(&e) {
+            UserError::Invalid("study pack too large".into())
+        } else {
+            e.into()
+        }
+    })?;
+    let mut p = pack::parse(&bytes)?;
     for d in &mut p.decks {
         if !valid_deck_id(&d.uid) || !d.deck.is_object() {
             return Err(UserError::Invalid("study pack has an invalid slide deck".into()));
@@ -199,20 +201,35 @@ pub struct Preview {
     pub entries: Vec<Entry>,
 }
 
+/// Study packs the OS opened with the app or the user dropped onto a window in this run: the only
+/// paths [`pack_preview`] reads (QA 0.4.0 R2-N7).
+static PACKS: crate::commands::approved::Approved = crate::commands::approved::Approved::new(16);
+
+fn is_pack(p: &std::path::Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION))
+}
+
+/// Approves the study packs among files the OS handed over or the user dropped.
+pub fn approve_paths(paths: &[PathBuf]) {
+    PACKS.approve(paths, is_pack);
+}
+
+/// An approved pack path, or the reason it is refused.
+fn approved_pack(path: &str) -> Result<PathBuf> {
+    if !is_pack(std::path::Path::new(path)) {
+        return Err(UserError::Invalid("not a study pack (.sstudy)".into()));
+    }
+    PACKS.get(path).ok_or_else(|| UserError::Invalid("[pack-unapproved] open the study pack again".into()))
+}
+
 /// Opens a pack and compares it with the local data. `path`: a file the OS opened or the user
-/// dropped (must end in `.sstudy`); without it the open dialog asks. `None` = cancelled.
+/// dropped (approved in Rust, must end in `.sstudy`); without it the open dialog asks. `None` =
+/// cancelled.
 #[tauri::command]
 pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, UserStore>, path: Option<String>) -> Result<Option<Preview>> {
     require_workspace(&webview)?;
     let path: PathBuf = match path {
-        Some(p) => {
-            let p = PathBuf::from(p);
-            let ok = p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION));
-            if !ok {
-                return Err(UserError::Invalid("not a study pack (.sstudy)".into()));
-            }
-            p
-        }
+        Some(p) => approved_pack(&p)?,
         None => {
             let Some(picked) = app.dialog().file().add_filter("Socinus Studio study pack", &[pack::EXTENSION]).blocking_pick_file() else {
                 return Ok(None);
@@ -298,8 +315,33 @@ pub fn user_document_by_uid(store: State<'_, UserStore>, uid: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA 0.4.0 R2-N7: the preview reads only packs the OS handed over or the user dropped.
+    #[test]
+    fn only_approved_packs_are_previewed() {
+        let dir = std::env::temp_dir().join(format!("pack-approve-{}", std::process::id()));
+        let dropped = dir.join("Kurs.sstudy");
+        let named = dir.join("Other.sstudy");
+        assert!(approved_pack(dropped.to_str().unwrap()).is_err(), "not approved yet");
+        approve_paths(&[dropped.clone(), dir.join("notes.md")]);
+        assert_eq!(approved_pack(dropped.to_str().unwrap()).unwrap(), dropped);
+        assert!(approved_pack(named.to_str().unwrap()).unwrap_err().to_string().contains("[pack-unapproved]"));
+        assert!(approved_pack(dir.join("notes.md").to_str().unwrap()).is_err());
+        // A pack opened with the app (deep link / file association) is approved on arrival.
+        let opened = dir.join("Geöffnet.sstudy");
+        crate::deeplink::Inbox::default().push([crate::deeplink::Incoming::Pack { path: opened.to_string_lossy().into_owned() }]);
+        assert!(approved_pack(opened.to_str().unwrap()).is_ok());
+    }
     use crate::user::open_memory;
     use serde_json::json;
+
+    /// QA 0.4.0 R2-N6: a pack path that is a FIFO fails at once instead of blocking the import.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_as_pack_file_fails_without_blocking() {
+        let p = crate::fileio::test_support::fifo("pack");
+        assert_eq!(crate::fileio::test_support::within_2s(move || read_pack(&p).is_err()), Some(true));
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("sozzini-pack-{name}-{}", std::process::id()));

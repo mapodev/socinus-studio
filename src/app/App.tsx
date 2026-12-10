@@ -43,10 +43,14 @@ import { connectFocusMode, useFocusMode } from './appearance/focusMode';
 import { FocusBar } from './appearance/FocusBar';
 import { useReadingVars } from './appearance/ReadingAppearance';
 import { withBoundary } from './log/PanelBoundary';
+import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
 
 // Every panel behind an error boundary: a failing panel shows a notice and logs, the window stays.
-const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component)])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
+const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component, OPEN_DATA_PANELS.has(p.id))])) as Record<
+  string,
+  FunctionComponent<IDockviewPanelProps>
+>;
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
 installMenuActions();

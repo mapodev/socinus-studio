@@ -29,6 +29,9 @@ fn archive(path: &Path) -> Result<Archive> {
 }
 
 fn member(a: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    if a.index_for_name(name).is_some_and(|i| crate::modules::import::member_encrypted(a, i)) {
+        return Err(ModuleError::new("encrypted", "EPUB protected by a password"));
+    }
     let mut f = match a.by_name(name) {
         Ok(f) => f,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
@@ -59,14 +62,17 @@ pub fn resolve(base: &str, href: &str) -> String {
     parts.join("/")
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
+    // Byte by byte: the two bytes after `%` may be part of a multi-byte character (`%aé`), so they
+    // are never sliced out of the string (QA 0.4.0 R2-M1).
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
+            if let (Some(hi), Some(lo)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(hi * 16 + lo);
                 i += 3;
                 continue;
             }

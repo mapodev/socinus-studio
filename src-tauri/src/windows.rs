@@ -433,7 +433,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Optio
         rec.bounds = fitted;
         rec.session = Some(id);
     }
-    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    let window = WebviewWindowBuilder::from_config(app, &config)?.on_new_window(crate::navlock::deny_new_window).build()?;
     if fitted.is_some_and(|b| b.maximized) {
         let _ = window.maximize();
     }
@@ -578,6 +578,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             crate::commands::audit::approve_paths(paths);
             crate::commands::personal::approve_paths(paths);
             crate::commands::modules::approve_paths(paths);
+            crate::commands::pack::approve_paths(paths);
         }
         WindowEvent::Focused(true) => {
             if let Some(s) = app.try_state::<crate::sync::runtime::SyncState>() {

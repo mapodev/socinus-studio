@@ -18,11 +18,20 @@ export interface LText {
   fallback: boolean;
 }
 
+/** A file chosen in the save dialog: `ticket` for the writing command, `path` to show. */
+export interface SaveTarget {
+  ticket: string;
+  path: string;
+}
+
 export interface ContentStatus {
   ok: boolean;
   error: string | null;
   buildId: string | null;
   files: string[];
+  /** The open data package: being checked, missing or refused (`openDataError`), or not needed. */
+  openData: 'available' | 'pending' | 'unavailable' | 'absent';
+  openDataError: string | null;
 }
 
 /** Verses of a protected chapter that may be read aloud (contiguous from the start verse). */
@@ -215,10 +224,6 @@ export interface ShareProtected {
 export type ShareProtectedRequest =
   | { kind: 'rnt'; book: number; chapter: number; verses: number[] }
   | { kind: 'work'; workId: number; blocks: { blockId: number; start?: number; end?: number }[] };
-
-function hexOf(text: string): string {
-  return Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 // --- Library (commands/library.rs) ----------------------------------------------------------
 
@@ -758,8 +763,8 @@ export const api = {
   speechCharge: (version: string, book: number, chapter: number, fromVerse: number) =>
     invoke<SpeechGrant>('speech_charge', { version, book, chapter, fromVerse }),
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
-  shareWritePng: (path: string, png: Uint8Array) =>
-    invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
+  /** Writes a PNG to the file of a save ticket (`pickSaveTarget('png', …)`). */
+  shareWritePng: (ticket: string, png: Uint8Array) => invoke<number>('share_write_png', png, { headers: { 'x-ticket': ticket } }),
   /** Writes a chart SVG (aggregates only) to `path` (an absolute .svg path chosen in the save dialog). */
   /** Saves a chart SVG; Rust opens the save dialog. The path, or null when cancelled. */
   shareSaveSvg: (name: string, svg: string) => invoke<string | null>('share_save_svg', { name, svg }),
@@ -825,14 +830,15 @@ export const api = {
     invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
   pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
-  pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>
-    invoke<PdfSaved>('pdf_save', { template, data, options, path }),
+  /** Writes the PDF to the file of a save ticket (`pickSaveTarget('pdf', …)`). */
+  pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, ticket: string) =>
+    invoke<PdfSaved>('pdf_save', { template, data, options, ticket }),
   pdfOpen: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
-  /** System save dialog for a PDF; null when cancelled. */
-  pickPdfPath: async (defaultName: string) => {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    return save({ defaultPath: defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-  },
+  /**
+   * The save dialog, shown by Rust: a one-time ticket for the chosen file (the writing commands take
+   * only tickets, never paths) and the path for the status line; null when cancelled.
+   */
+  pickSaveTarget: (kind: 'pdf' | 'md' | 'png', defaultName: string) => invoke<SaveTarget | null>('save_target', { kind, name: defaultName }),
 };
 
 export interface TodayVerse {
@@ -1399,6 +1405,12 @@ export async function listenSyncStatus(cb: (s: SyncStatus) => void): Promise<() 
   return listen<SyncStatus>('sync-status-changed', (e) => cb(e.payload));
 }
 
+/** Subscribes to `open-data-changed` (the background check of the open data package is done). */
+export async function onOpenDataChanged(cb: (available: boolean) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<boolean>('open-data-changed', (e) => cb(e.payload));
+}
+
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
 export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
@@ -1406,13 +1418,14 @@ export async function listenUserDataChanged(cb: (area: UserDataArea) => void): P
 }
 
 /** Parsed guard error (read/export pause, locked content); `null` for other errors. */
-export type GuardError = { kind: 'readPause' | 'exportPause'; minutes: number } | { kind: 'blocked' };
+export type GuardError = { kind: 'readPause' | 'exportPause'; minutes: number } | { kind: 'blocked' } | { kind: 'unsaved' };
 
 export function parseGuardError(error: unknown): GuardError | null {
   const msg = String(error);
   const pause = /\[(read|export)-pause:(\d+)\]/.exec(msg);
   if (pause) return { kind: pause[1] === 'read' ? 'readPause' : 'exportPause', minutes: Number(pause[2]) };
   if (msg.includes('[guard-blocked]')) return { kind: 'blocked' };
+  if (msg.includes('[guard-unsaved]')) return { kind: 'unsaved' };
   return null;
 }
 export { readerApi } from './reader';

@@ -70,12 +70,17 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
   /** A failed search or entry is an error, never "no hits". */
   const [failed, setFailed] = useState(false);
   const [licences, setLicences] = useState<OpenDataset[]>([]);
+  /** Number of the latest search and entry request: a late answer to an older one is dropped. */
+  const searchSeq = useRef(0);
+  const entrySeq = useRef(0);
   useEffect(() => {
     api.openDataLicenses().then(setLicences).catch(() => setLicences([]));
   }, []);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const q = query.trim();
+    const n = ++searchSeq.current;
+    entrySeq.current++;
     setEntry(null);
     setFailed(false);
     if (!q) {
@@ -84,18 +89,21 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
     }
     api
       .openLexicaSearch(q, 30)
-      .then(setHits)
+      .then((h) => n === searchSeq.current && setHits(h))
       .catch(() => {
+        if (n !== searchSeq.current) return;
         setHits(null);
         setFailed(true);
       });
   };
   const open = (id: number) => {
+    const n = ++entrySeq.current;
     setFailed(false);
     api
       .openLexiconEntry(id)
-      .then(setEntry)
+      .then((e) => n === entrySeq.current && setEntry(e))
       .catch(() => {
+        if (n !== entrySeq.current) return;
         setEntry(null);
         setFailed(true);
       });

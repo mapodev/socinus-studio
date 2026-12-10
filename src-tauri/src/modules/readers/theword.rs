@@ -101,10 +101,11 @@ fn split_config(text: &str) -> (Vec<&str>, HashMap<String, String>) {
     (verses, cfg)
 }
 
+/// Largest theWord text Bible (a whole Bible with notes is about 10 MB).
+const MAX_BIBLE: u64 = 128 * 1024 * 1024;
+
 fn read_text(path: &Path) -> Result<String> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?.read_to_end(&mut bytes)?;
-    Ok(decode_text(&bytes))
+    Ok(decode_text(&crate::modules::read_source(path, MAX_BIBLE, "theWord Bible")?))
 }
 
 pub fn probe_bible(path: &Path) -> Result<Meta> {

@@ -389,6 +389,15 @@ Bookmarks with categories (0.3.0, V030-PLAN F1, MyBible): panel “Lesezeichen�
 - Also fixed: a zipped USFM Bible imported by hand was named after the temporary work folder and not recognised as already installed.
 - Open: SWORD lexicons/general books and non-KJV versifications (144 free CrossWire modules not listed); eBible licences beyond public domain.
 
+### 0.4.0 — Hardening from QA round 2 — on `fix/040-r2-core`
+- Open data package refused or missing: the Bible pool gets stand-in views (split tables over their `*_own` columns, moved tables empty), the store opens with `OpenData::Refused`, `content_status` reports `openData` and the reason, the UI hints in DE/EN/PL; `open-data-changed` remounts the panels reading open data after the background check.
+- PDF reader (hayro) in a child process `--pdf-text` with bounded output, a stall timeout and restart after the lost page (ADR 0008).
+- Importer limits through `modules::read_source` / `fileio::read_capped` (open, regular file, hard cap): text, HTML, USFM, theWord, SWORD, XML transcoding, PDF; folder import ≤ 2 GiB per file / 4 GiB in total; zText inflation budget 1 GiB with a cache by compressed range; encrypted ZIP members reported as `encrypted`; encodings via `encoding_rs` (declared charset, Windows-1250/ISO-8859-2/Windows-1253 by letter fit, BOM-less UTF-16, lossy UTF-8).
+- Guard fails closed while `guard.state` cannot be saved (`[guard-unsaved]`); full-backup restore checks module count, size and free space; packs, decks and backups read open-then-capped.
+- Navigation lock plugin (app origin only, no new windows); save tickets (`save_target`) for `pdf_save`, `book_save_pdf`, `book_save_markdown`, `share_write_png`; `pack_preview` reads approved packs only; the web view lost the dialog permissions.
+- Markdown mirror: `<` kept in fenced code, stale `.tmp` files removed; full lexica drop stale answers; atlas markers focusable.
+- Fuzz suite `modules/tests_fuzz.rs` (proptest) over the readers' text helpers.
+
 ### Post-1.0 (not scheduled)
 Generative features under D2: optional local model, section summaries (L16). From the trimmed parity (D1): devotionals, audiobooks (M4B, chapters) and audiobook sync (B38), read aloud, memorisation, MyBible/Zefania import. Full doctrinal dispute maps (B09) and the proof-text inspector (B15) follow in 1.1; a light version ships in 0.3 (decision D6). Also: OS pronunciation (B28), guided courses from topic paths (L09 equivalent), file-based sync between computers (L02), Psalms by author (L76), LXX ↔ Hebrew correspondences, text-structure editor, citation network between works, PPTX/DOCX export. (Multi-window landed early, in 0.x.)
 

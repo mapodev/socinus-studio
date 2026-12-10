@@ -102,6 +102,46 @@ describe('FullLexica', () => {
     expect(screen.queryByText('No hits.')).toBeNull();
   });
 
+  // QA 0.4.0 R2b-N8: a slow answer to an older search never replaces the newer one.
+  it('ignores the answer of an older search that arrives late', async () => {
+    let slow: (h: unknown) => void = () => undefined;
+    api.openLexicaSearch
+      .mockImplementationOnce(() => new Promise((r) => (slow = r)))
+      .mockResolvedValueOnce([{ id: 8, dataset: 'lsj', headword: 'ἀγάπη', translit: null, strongs: ['G26'] }]);
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
+    await screen.findByText('to love,', { exact: false });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'old' } });
+    fireEvent.submit(screen.getByRole('search'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'agape' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await screen.findByText('ἀγάπη');
+    slow([{ id: 9, dataset: 'bdb', headword: 'אֱלֹהִים', translit: null, strongs: ['H430'] }]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('אֱלֹהִים')).toBeNull();
+    expect(screen.getByText('ἀγάπη')).toBeTruthy();
+  });
+
+  it('ignores an entry that arrives after a newer one was opened', async () => {
+    api.openLexicaSearch.mockResolvedValue([
+      { id: 7, dataset: 'bdb', headword: 'אֱלֹהִים', translit: null, strongs: ['H430'] },
+      { id: 8, dataset: 'lsj', headword: 'ἀγάπη', translit: null, strongs: ['G26'] },
+    ]);
+    let slow: (e: unknown) => void = () => undefined;
+    api.openLexiconEntry
+      .mockImplementationOnce(() => new Promise((r) => (slow = r)))
+      .mockResolvedValueOnce({ id: 8, dataset: 'lsj', headword: 'ἀγάπη', translit: null, body: body('love, '), truncated: false, part: false });
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
+    await screen.findByText('to love,', { exact: false });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'x' } });
+    fireEvent.submit(screen.getByRole('search'));
+    fireEvent.click(await screen.findByText('אֱלֹהִים'));
+    fireEvent.click(screen.getByText('ἀγάπη'));
+    await screen.findByText('love,', { exact: false });
+    slow({ id: 7, dataset: 'bdb', headword: 'אֱלֹהִים', translit: null, body: body('god, '), truncated: false, part: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('god,', { exact: false })).toBeNull();
+  });
+
   it('moves between the lexicon tabs with the arrow keys', async () => {
     render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
     await screen.findByText('to love,', { exact: false });
