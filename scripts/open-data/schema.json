@@ -1,0 +1,21 @@
+{
+  "about": "Allowed schema of the open data package open.sqlite (ADR 0006): every table with exactly these columns, these indexes, the FTS5 table lex_fts. Nothing else (no views, triggers, other virtual tables, own columns). Read by src-tauri/src/content/open.rs (runtime check and package builder) and scripts/check-package.mjs.",
+  "tables": {
+    "meta": ["key", "value"],
+    "src_word": ["id", "testament", "src_book", "src_chapter", "src_verse", "canon_id", "ordinal", "surface", "strong", "morph", "gloss_en", "text_witness", "editions"],
+    "xref": ["canon_id", "anchor_ordinal", "anchor_word", "ordinal", "target_from", "target_to"],
+    "strong": ["testament", "number", "lemma", "translit", "pronunciation", "gloss_en", "def_en"],
+    "morph_code": ["scheme", "code", "label_en"],
+    "lex_entry": ["id", "dataset", "source_key", "headword", "translit", "lang", "html"],
+    "lex_strong": ["testament", "number", "dataset", "entry_id"],
+    "lex_fts_data": ["id", "block"],
+    "lex_fts_idx": ["segid", "term", "pgno"],
+    "lex_fts_docsize": ["id", "sz"],
+    "lex_fts_config": ["k", "v"],
+    "license": ["dataset", "title", "tables", "source", "license", "license_url", "attribution", "changes"],
+    "sqlite_stat1": ["tbl", "idx", "stat"],
+    "sqlite_stat4": ["tbl", "idx", "neq", "nlt", "ndlt", "sample"]
+  },
+  "fts5": { "lex_fts": ["headword", "text"] },
+  "indexes": ["src_word_strong_idx", "src_word_canon_idx", "lex_entry_dataset_idx"]
+}

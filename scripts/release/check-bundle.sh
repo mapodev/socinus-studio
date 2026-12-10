@@ -1,6 +1,7 @@
 #!/bin/sh
 # Unpacks one built artifact and runs scripts/check-package.mjs on its contents, plus two checks of
-# its own: no key-material source file and no plaintext SQLite file next to the encrypted *.szdb.
+# its own: no key-material source file and no plaintext SQLite file next to the encrypted *.szdb
+# (except the open data package open.sqlite, ADR 0006, whose schema check-package.mjs checks).
 #
 #   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | directory>
 #

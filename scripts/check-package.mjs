@@ -3,13 +3,16 @@
  * Prüft ein gebautes Paket (Ordner, .app, entpacktes .dmg/.AppImage oder einzelne Datei) auf
  *  1. Klartext aus den Werken (Stichproben aus der Klartext-library.db der Pipeline),
  *  2. Schlüsselmaterial (Geheimwert y und Dateischlüssel K_f, roh und als Hex),
- *  3. unverschlüsselte SQLite-Dateien.
+ *  3. unverschlüsselte SQLite-Dateien — außer dem offenen Datenpaket `open.sqlite` (ADR 0006), dessen
+ *     Tabellen, Spalten und Indizes aber genau der Positivliste `scripts/open-data/schema.json`
+ *     entsprechen müssen (keine eigenen DE/PL-Spalten, Alignments, Sichten oder Trigger).
  * Aufruf: node scripts/check-package.mjs <pfad> --library <pipeline/out/library.db> [--samples 300]
  * Bricht mit Code 1 ab, wenn etwas gefunden wird.
  */
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { readSchema, schemaFindings } from './open-data/check-schema.mjs';
 
 const args = process.argv.slice(2);
 const target = args[0];
@@ -56,7 +59,11 @@ const files = walk(target);
 const findings = [];
 for (const f of files) {
   const buf = readFileSync(f);
-  if (buf.subarray(0, 15).toString('latin1') === 'SQLite format 3') findings.push(`${f}: unverschlüsselte SQLite-Datei`);
+  if (buf.subarray(0, 15).toString('latin1') === 'SQLite format 3') {
+    if (basename(f) !== 'open.sqlite') findings.push(`${f}: unverschlüsselte SQLite-Datei`);
+    // Own work stays encrypted: the open package holds only allowed tables and columns.
+    else for (const s of schemaFindings(readSchema(f))) findings.push(`${f}: offenes Paket: ${s}`);
+  }
   for (const n of needles) {
     if (buf.includes(Buffer.from(n.text, 'utf8'))) findings.push(`${f}: ${n.kind} „${n.text}“`);
   }

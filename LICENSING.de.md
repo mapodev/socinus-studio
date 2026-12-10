@@ -10,6 +10,7 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
 |---|---|---|
 | **Programmcode** | alles in diesem Repository, sofern nicht anders vermerkt (`src/`, `src-tauri/`, `scripts/`, `docs/`) | **GNU Affero General Public License v3.0 oder später** (`LICENSE`), © mapodev |
 | **Inhalte** | Übersetzungen der Werke von Fausto Sozzini und anderer sozinianischer Autoren, das Rakower NT 1630 samt Anmerkungen, Wortzuordnungen, Lexikon-Übersetzungen, alle Inhaltsdatenbanken und Inhaltspakete (`*.szdb`) | **Alle Rechte vorbehalten** (`CONTENT-LICENSE.de.md`). Nicht Teil der Open-Source-Lizenz. |
+| **Offene Daten** | das unverschlüsselte Paket `open.sqlite`: STEPBible-Wörter, Morphologie-Codes und Kurzlexika, Strongs Wörterbücher, TSK-Querverweise, Abbott-Smith, LSJ, BDB | **Die Lizenzen der Datensätze** (CC BY 4.0, CC BY-SA 4.0, CC0, gemeinfrei), aufgeführt in seiner Tabelle `license`, in der Programminfo und unten. Ausdrücklich von der Inhaltslizenz ausgenommen. |
 | **Name und Zeichen** | „Sozzini Studio“, „Socinus Bible“, Logos und App-Symbole | vorbehalten (`TRADEMARKS.de.md`) |
 
 ## Warum AGPL
@@ -28,7 +29,15 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
   - Westcott-Hort 1881 (byztxt, Abschrift von Robinson, gemeinfrei);
   - Nestle 1904 (Grundtext digitalisiert von Diego Renato dos Santos, gemeinfrei; über biblicalhumanities/Nestle1904);
   - Westminster Leningrad Codex 4.20 (gemeinfrei), entnommen der Open Scriptures Hebrew Bible — „Original work of the Open Scriptures Hebrew Bible available at https://github.com/openscriptures/morphhb“ (OSHB-Daten CC BY 4.0; verwendet wird nur der WLC-Text).
-- Strong-Lexikon, Morphologie, Grundtext und Textzeugen-Kennungen: STEPBible TAGNT/TAHOT und Lexika (STEPBible.org, auf Grundlage der Arbeit von Tyndale House Cambridge, CC BY 4.0), OpenScriptures; Namensnennung in der Programminfo, in den Panels Textzeugen und Konstruktionen und in deren Exporten.
+- Offenes Datenpaket `open.sqlite` (seit 0.4.0, ADR 0006; unverschlüsselt, ohne Mengenbremse, Lizenzzeilen in seiner Tabelle `license`; die vollständigen Lexika baut `scripts/open-data/build.py` aus Quellen, die in `scripts/open-data/manifest.json` mit SHA-256 festgehalten sind):
+  - Grundtextwörter, Morphologie-Codes und Textzeugen-Kennungen: STEPBible TAGNT/TAHOT – „Translators Amalgamated Greek NT (TAGNT) and Translators Amalgamated Hebrew OT (TAHOT) by STEPBible.org, based on work at Tyndale House Cambridge“, CC BY 4.0 (github.com/STEPBible/STEPBible-Data); Änderungen: nur die Wörter des Nestle-Aland- und des Textus-Receptus-Textes, Textzeugen-Kennungen zu Klassen zusammengefasst;
+  - Kurzlexika TBESG/TBESH (englische Glosse und Definition): STEPBible.org, CC BY 4.0; Lemma, Umschrift, Aussprache: Strongs Wörterbücher, Open Scriptures, gemeinfrei;
+  - Querverweise: Treasury of Scripture Knowledge, bearbeitet von CrossReferences.org, CC BY 4.0 (Nennung im Querverweis-Panel und in der Programminfo);
+  - G. Abbott-Smith, A Manual Greek Lexicon of the New Testament (1922), TEI-Fassung von translatable-exegetical-tools: gemeinfrei;
+  - Liddell–Scott–Jones Greek-English Lexicon, digitaler Text der Perseus Digital Library (http://www.perseus.tufts.edu/, github.com/PerseusDL/lexica), **CC BY-SA 4.0**; formatiert und mit erweiterten Strong-Nummern verknüpft von STEPBible.org auf Grundlage der Arbeit von Tyndale House Cambridge (TFLSJ), CC BY 4.0; Änderungen: HTML reduziert, Belegstellen-Tooltips im Text gezeigt;
+  - Brown–Driver–Briggs Hebrew and English Lexicon, Ausgabe BibleAquifer (github.com/BibleAquifer/BDBHebrewLexicon, BDBAramaicLexicon): CC0 1.0;
+  - gekürzte BDB mit Strong-Index: Open Scriptures Hebrew Bible Project, HebrewLexicon (github.com/openscriptures/HebrewLexicon), CC BY 4.0 – nur für Strong-Nummern, die die vollständige BDB nicht markiert.
+- Deutsche und polnische Glossen und Definitionen, Wortzuordnungen, Statistiken und Indizes sind eigene Arbeit und bleiben in den verschlüsselten Paketen (`bible.szdb`, `studio.szdb`), getrennt von den offenen Daten.
 - Schriften Inter, Noto Sans Hebrew und Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - PDF-Schriften (nur Typst-Export, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next als TTF und Libertinus Serif, SIL Open Font License 1.1.
 - `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.

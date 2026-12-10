@@ -683,6 +683,53 @@ export function sortEditions<T extends { code: string }>(versions: readonly T[],
   return versions.map((v, i) => ({ v, i })).sort((a, b) => rank(a.v.code) - rank(b.v.code) || a.i - b.i).map((x) => x.v);
 }
 
+/** Entry of a full open lexicon (`commands/lexica.rs`); `body` is rich-text JSON (`RichBlock[]`). */
+export interface FullLexEntry {
+  id: number;
+  dataset: string;
+  headword: string;
+  translit: string | null;
+  body: string;
+  truncated: boolean;
+  /** Only the sub-article of the Strong number (BDB root article); `openLexiconEntry` loads the whole. */
+  part: boolean;
+}
+
+export interface FullLexDataset {
+  dataset: string;
+  title: string;
+  license: string;
+  attribution: string;
+  entries: FullLexEntry[];
+  more: boolean;
+}
+
+export interface FullLexica {
+  /** The open data package is installed. */
+  available: boolean;
+  datasets: FullLexDataset[];
+}
+
+export interface FullLexHit {
+  id: number;
+  dataset: string;
+  headword: string;
+  translit: string | null;
+  strongs: string[];
+}
+
+/** A dataset of the open data package with its licence (About). */
+export interface OpenDataset {
+  dataset: string;
+  title: string;
+  tables: string;
+  source: string;
+  license: string;
+  licenseUrl: string;
+  attribution: string;
+  changes: string;
+}
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () =>
@@ -751,6 +798,11 @@ export const api = {
   lexiconEntry: (testament: Testament, number: number, lang: UiLang) =>
     invoke<LexiconEntry | null>('lexicon_entry', { testament, number, lang }),
   wordStudy: (testament: Testament, number: number) => invoke<WordStudy>('word_study', { testament, number }),
+  /** Full open lexica (Abbott-Smith, LSJ, BDB) of one Strong number. */
+  openLexica: (testament: Testament, number: number) => invoke<FullLexica>('open_lexica', { testament, number }),
+  openLexiconEntry: (id: number) => invoke<FullLexEntry | null>('open_lexicon_entry', { id }),
+  openLexicaSearch: (query: string, limit?: number) => invoke<FullLexHit[]>('open_lexica_search', { query, limit: limit ?? null }),
+  openDataLicenses: () => invoke<OpenDataset[]>('open_data_licenses'),
   /** `version` is a free Bible version or `SRC` (source text); at most 200 rows per page. */
   wordConcordance: (
     testament: Testament,

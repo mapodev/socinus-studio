@@ -1,0 +1,94 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FullLexica as Data } from '../../ipc/api';
+
+const body = (text: string) => JSON.stringify([{ k: 'p', s: [{ t: text }, { t: 'Jn 3:16', r: [43003016, 43003016] }] }]);
+
+const data: Data = {
+  available: true,
+  datasets: [
+    {
+      dataset: 'abbott-smith',
+      title: 'G. Abbott-Smith, A Manual Greek Lexicon',
+      license: 'Public domain',
+      attribution: 'Abbott-Smith 1922.',
+      entries: [{ id: 1, dataset: 'abbott-smith', headword: 'ἀγαπάω', translit: null, body: body('to love, '), truncated: false, part: false }],
+      more: false,
+    },
+    {
+      dataset: 'lsj',
+      title: 'Liddell–Scott–Jones',
+      license: 'CC BY-SA 4.0',
+      attribution: 'Liddell–Scott–Jones, Perseus Digital Library, CC BY-SA 4.0.',
+      entries: [{ id: 2, dataset: 'lsj', headword: 'ἀγαπάω', translit: 'agapaō', body: body('greet with affection, '), truncated: false, part: false }],
+      more: false,
+    },
+  ],
+};
+
+const api = vi.hoisted(() => ({
+  openLexica: vi.fn(),
+  openLexiconEntry: vi.fn(),
+  openLexicaSearch: vi.fn(),
+  openDataLicenses: vi.fn(() => Promise.resolve([])),
+}));
+vi.mock('../../ipc/api', async (orig) => ({ ...(await orig<typeof import('../../ipc/api')>()), api }));
+
+const { default: FullLexica } = await import('./FullLexica');
+const { useSettings } = await import('../../app/store');
+const { coverageNote, firstTab, parseStrong } = await import('./fullLexicaModel');
+
+beforeEach(() => {
+  useSettings.setState({ uiLang: 'en' });
+  api.openLexica.mockResolvedValue(data);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('full lexica model', () => {
+  it('opens the first dataset with entries and names coverage', () => {
+    expect(firstTab([{ ...data.datasets[0]!, entries: [] }, data.datasets[1]!])).toBe('lsj');
+    expect(firstTab([])).toBeNull();
+    expect(coverageNote('bdb', 'OT')).toEqual({ key: 'wordstudy.lexica.cover.bdb', pct: '85.6' });
+    expect(coverageNote('abbott-smith', 'NT').pct).toBe('99.1');
+    expect(parseStrong('H430')).toEqual({ testament: 'OT', number: 430 });
+    expect(parseStrong('G0')).toBeNull();
+    expect(parseStrong('X1')).toBeNull();
+  });
+});
+
+describe('FullLexica', () => {
+  it('shows each lexicon in a tab with its licence next to the entry', async () => {
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
+    await screen.findByText('to love,', { exact: false });
+    expect(screen.getByText(/Public domain/)).toBeTruthy();
+    expect(screen.getByText(/covers 99\.1 % of the Greek Strong numbers/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /LSJ/ }));
+    expect(screen.getByText('greet with affection,', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/Licence CC BY-SA 4\.0:/).textContent).toContain('Perseus Digital Library');
+    // References are links (rich text), never HTML.
+    expect(screen.getByRole('button', { name: 'Jn 3:16' })).toBeTruthy();
+    expect(api.openLexica).toHaveBeenCalledWith('NT', 25);
+  });
+
+  it('says so when the open data package is missing', async () => {
+    api.openLexica.mockResolvedValue({ available: false, datasets: [] });
+    render(<FullLexica testament="OT" strong={430} group={null} onStudy={() => undefined} />);
+    await screen.findByText(/open data package open\.sqlite missing/);
+  });
+
+  it('searches the lexica and studies a hit', async () => {
+    const onStudy = vi.fn();
+    api.openLexicaSearch.mockResolvedValue([{ id: 7, dataset: 'bdb', headword: 'אֱלֹהִים', translit: null, strongs: ['H430'] }]);
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={onStudy} />);
+    await screen.findByText('to love,', { exact: false });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'elohim' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(api.openLexicaSearch).toHaveBeenCalledWith('elohim', 30));
+    fireEvent.click(await screen.findByRole('button', { name: 'H430' }));
+    expect(onStudy).toHaveBeenCalledWith('OT', 430);
+  });
+});

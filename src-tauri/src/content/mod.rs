@@ -13,6 +13,9 @@ use serde::Serialize;
 use crate::keys;
 
 pub mod editions;
+pub mod open;
+#[cfg(test)]
+mod open_tests;
 
 /// Die Dateien eines Inhaltspakets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -109,6 +112,8 @@ pub struct ContentStore {
     pools: HashMap<Db, Pool>,
     /// Distinct for every opened store (caches of derived data key on it).
     pub generation: u64,
+    /// The open data package (`open.sqlite`, ADR 0006) is attached to the Bible pool.
+    pub open_data: bool,
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -141,6 +146,7 @@ impl ContentStore {
     pub fn open(dir: &Path) -> Result<ContentStore> {
         let material = keys::material().ok_or(ContentError::NoMaterial)?;
         let mut pools = HashMap::new();
+        let mut open_data = false;
         for db in Db::ALL {
             let path = dir.join(db.file_name());
             if !path.exists() {
@@ -152,12 +158,22 @@ impl ContentStore {
             let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
             let mut conns = Vec::with_capacity(POOL_SIZE);
             for _ in 0..POOL_SIZE {
-                conns.push(Mutex::new(open_encrypted(&path, &key, &material.build_id, true)?));
+                conns.push(open_encrypted(&path, &key, &material.build_id, true)?);
             }
-            pools.insert(db, Pool { conns });
+            if db == Db::Bible {
+                open_data = attach_open_data(&conns, dir, &material.build_id)?;
+            }
+            pools.insert(db, Pool::new(conns));
         }
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(ContentStore { dir: dir.to_path_buf(), pools, generation })
+        Ok(ContentStore { dir: dir.to_path_buf(), pools, generation, open_data })
+    }
+
+    /// A store over ready connections (tests with fixture databases).
+    #[cfg(test)]
+    pub fn from_connections(dir: &Path, dbs: Vec<(Db, Vec<Connection>)>, open_data: bool) -> ContentStore {
+        let pools = dbs.into_iter().map(|(db, conns)| (db, Pool::new(conns))).collect();
+        ContentStore { dir: dir.to_path_buf(), pools, generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed), open_data }
     }
 
     pub fn has(&self, db: Db) -> bool {
@@ -177,6 +193,47 @@ impl ContentStore {
     pub fn loaded(&self) -> Vec<Db> {
         Db::ALL.into_iter().filter(|d| self.pools.contains_key(d)).collect()
     }
+}
+
+/// Attaches the open data package (`open::FILE`) to every Bible connection. Required once the Bible
+/// package no longer holds the source words (packages built since 0.4.0); older packages work
+/// without it.
+///
+/// The plain file is checked first (SHA-256 sealed in `bible.szdb`, schema allow-list, build id);
+/// a package that fails counts as missing: an error for such a Bible package, ignored for an old one.
+fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str) -> Result<bool> {
+    let path = dir.join(open::FILE);
+    let needed = conns.first().map(open::needs_package).transpose()?.unwrap_or(false);
+    if !path.exists() {
+        return if needed { Err(ContentError::Missing(open::FILE.into())) } else { Ok(false) };
+    }
+    let checked = conns
+        .first()
+        .map_or(Ok(()), |c| open::verify_hash(c, &path, open_hash_cache().as_deref()))
+        .and_then(|()| conns.iter().try_for_each(|c| open::attach(c, &path, build_id)));
+    match checked {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            conns.iter().for_each(open::detach);
+            if needed {
+                Err(e)
+            } else {
+                log::warn!("{} ignored: {e}", open::FILE);
+                Ok(false)
+            }
+        }
+    }
+}
+
+/// Where the verified hash of the open data package is remembered (`SOZZINI_CACHE_DIR`, else the
+/// user cache folder; unit tests never write there).
+fn open_hash_cache() -> Option<PathBuf> {
+    let dir = match std::env::var("SOZZINI_CACHE_DIR") {
+        Ok(d) => PathBuf::from(d),
+        Err(_) if cfg!(test) => return None,
+        Err(_) => dirs::cache_dir()?.join("de.mapodev.socinusstudio"),
+    };
+    Some(dir.join("open-sha256.json"))
 }
 
 /// Sucht das Inhaltsverzeichnis: Umgebungsvariable, Ressourcen des Pakets, Entwicklungsordner.

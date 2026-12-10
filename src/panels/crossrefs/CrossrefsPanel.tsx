@@ -119,6 +119,7 @@ export function CrossrefsPanel(props: PanelProps) {
           </div>
         ))}
         <CitedInBooks canonId={canon} className="xr-cited" />
+        {refs && refs.some((r) => r.source == null) && <p className="xr-credit">{t('crossrefs.credit')}</p>}
       </div>
     </div>
   );

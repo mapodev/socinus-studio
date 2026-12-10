@@ -3,7 +3,7 @@
  * translations per version with alignment level, morphology distribution, concordance (KWIC) and
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   api,
@@ -34,6 +34,9 @@ import './texts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
+
+/** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
+const FullLexica = lazy(() => import('./FullLexica'));
 
 /** Free versions offered in the concordance (the protected RNT never is). */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
@@ -156,6 +159,12 @@ export function WordStudyPanel(props: PanelProps) {
             </dl>
             <p className="ws-basis">{t(`wordstudy.basis.${testament}`)}</p>
 
+            <Section id="lexica" title={t('wordstudy.section.lexica')} closed>
+              <Suspense fallback={<p className="muted">{t('wordstudy.loading')}</p>}>
+                <FullLexica testament={testament} strong={strong} group={group} onStudy={studyWord} />
+              </Suspense>
+            </Section>
+
             <Section id="charts" title={t('wordstudy.section.charts')}>
               <WordCharts testament={testament} strong={strong} study={study} entry={entry} filter={chartFilter} onFilter={setChartFilter}
                 initial={{ dim: props.params.devDim as string | undefined, compare: props.params.devCompare as string | undefined }}
@@ -236,8 +245,8 @@ function Figure({ label, value }: { label: string; value: number | string }) {
 }
 
 /** Foldable section with a heading button (mouse and keyboard). */
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+function Section({ id, title, closed = false, children }: { id: string; title: string; closed?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(!closed);
   const bodyId = `ws-sec-${id}-${useId()}`;
   return (
     <section className={`ws-section${open ? '' : ' closed'}`}>

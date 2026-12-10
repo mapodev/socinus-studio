@@ -8,6 +8,9 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 - **Links between notes**: type `[[` in a note to link another note, a Bible study, a sermon, one of your own books or a Bible passage (`[[Joh 1,1]]`, `[[John 1:1]]`), with suggestions as you type. Each note, study and sermon shows what links to it ("Linked from"), and the panel beside the reader lists your notes, studies and sermons that name the verse ("In your notes"). Links are undone and redone like any other edit.
 - **Markdown folder** (Settings › General, off by default): your notes, and if you like your studies and sermons, are kept as `.md` files in a folder you choose, ready for Obsidian or any editor — with front matter, wiki links and links back into the app. Renamed and deleted notes are renamed and deleted there too; changes in the folder do not come back. Quotes from the works appear there as references only.
+- **Full lexica in word study:** Abbott-Smith and Liddell–Scott–Jones (Greek) and Brown–Driver–Briggs (Hebrew; the abridged Open Scriptures BDB where BDB marks no entry) next to the short lexica, found by Strong number, with coverage notes, a search over headwords and text, Bible references and Strong numbers as links. Loaded only when the section is opened.
+- **Open data package `open.sqlite`:** the freely licensed data — STEPBible words and morphology, the English Strong lexicon, TSK cross references and the full lexica — now ship unencrypted with their licences in a `license` table; you may reuse them under those licences. Settings → About lists every dataset with licence, attribution, changes and source; the cross-reference panel credits the TSK.
+- **Content licence:** it explicitly excepts the open data package; your own German and Polish lexicon work, alignments and indices stay in the encrypted packages. Reading, word study and cross references show exactly the same results as before.
 
 ## [0.3.1] – 2026-12-09
 

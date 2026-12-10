@@ -799,6 +799,9 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
     // Best effort: a missing table or verse leaves the English anchors.
     let local = localize_anchors(store, canon_id, version, lang, &anchors).unwrap_or_default();
     let fallback = if matches!(version, "M_LXXE" | "KJV" | "BSB") { "KJV" } else { "LUT1912" };
+    // Up to 2 × 200 previews would leave the read brake at one excerpt: a protected edition
+    // (RNT 1630) previews its targets in the free fallback edition instead.
+    let version = if crate::commands::bible::is_protected(version) { fallback } else { version };
     let mut cache = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for (anchor_ordinal, anchor_word, target_from, target_to) in rows {

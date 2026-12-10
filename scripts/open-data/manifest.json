@@ -1,0 +1,413 @@
+{
+ "_about": "Pinned raw sources of the full lexica in open.sqlite (scripts/open-data/build.py, ADR 0006). SHA-256 checked before parsing. Commits are the abbreviated ids of the source repositories; licences in src-tauri/src/content/open.rs (DATASETS) and LICENSING.md.",
+ "sources": [
+  {
+   "id": "tflsj-main",
+   "dataset": "lsj",
+   "file": "step-lex/TFLSJ-0-5624.txt",
+   "url": "https://raw.githubusercontent.com/STEPBible/STEPBible-Data/5de0a47f/Lexicons/TFLSJ%20%200-5624%20-%20Translators%20Formatted%20full%20LSJ%20Bible%20lexicon%20-%20STEPBible.org%20CC%20BY.txt",
+   "sha256": "cada2f6443492162d394bfd6de860c891c00d23814d6732bc1188a751b640959",
+   "size": 23831907
+  },
+  {
+   "id": "tflsj-extra",
+   "dataset": "lsj",
+   "file": "step-lex/TFLSJ-extra.txt",
+   "url": "https://raw.githubusercontent.com/STEPBible/STEPBible-Data/5de0a47f/Lexicons/TFLSJ%20extra%20-%20Translators%20Formatted%20full%20LSJ%20Bible%20lexicon%20-%20STEPBible.org%20CC%20BY.txt",
+   "sha256": "d400de19a8d235e5b4e8fdd58fa8ef40d4cbd7ab6c85775080709542a96ad674",
+   "size": 8377140
+  },
+  {
+   "id": "abbott-smith",
+   "dataset": "abbott-smith",
+   "file": "abbott-smith/abbott-smith.tei.xml",
+   "url": "https://raw.githubusercontent.com/translatable-exegetical-tools/Abbott-Smith/8c00cb24/abbott-smith.tei.xml",
+   "sha256": "99821bee411626b4aa3e674040297b54b267eff86cb4f9b7ef69a8bdb18b6f90",
+   "size": 5698817
+  },
+  {
+   "id": "bdb-aquifer-000",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/000.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/000.content.json",
+   "sha256": "a58bd1e2e5d001ce8d34dd0773ffb4f02d8d700f3ab07bd60a9afd539e4181dd",
+   "size": 1627830
+  },
+  {
+   "id": "bdb-aquifer-001",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/001.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/001.content.json",
+   "sha256": "3f0973f1f3b6395f34bfd8d5b74fdb93aa47d022f8320df064515a7b0afd5cd4",
+   "size": 4210891
+  },
+  {
+   "id": "bdb-aquifer-002",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/002.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/002.content.json",
+   "sha256": "bec67f27a229d88c693dd7f0d6092c85b289a7726648f1df9949df36db2706a4",
+   "size": 2801528
+  },
+  {
+   "id": "bdb-aquifer-003",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/003.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/003.content.json",
+   "sha256": "8af2aa871c430850706d36988bb8fc8d3dd3fd1cd4cf1f04fb027829e4a52d28",
+   "size": 1572555
+  },
+  {
+   "id": "bdb-aquifer-004",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/004.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/004.content.json",
+   "sha256": "1d4d0c4aa935245159cffd72876ce98ce6b0acb6017d7c4bd860732846db65c9",
+   "size": 1346750
+  },
+  {
+   "id": "bdb-aquifer-005",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/005.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/005.content.json",
+   "sha256": "c36ca4e7c3d64153499faaf4f2863167fc714cf5c5f65ff89a5c8d0cb0ff8404",
+   "size": 1768124
+  },
+  {
+   "id": "bdb-aquifer-006",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/006.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/006.content.json",
+   "sha256": "f9c7a4c1f0efe29428d08602babc544e4d6335f5d9d32f7d2eb78838b2105e91",
+   "size": 161257
+  },
+  {
+   "id": "bdb-aquifer-007",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/007.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/007.content.json",
+   "sha256": "6b415d634014326c6b4c48dca6ab6e15e82271afb1e738804dec7f3303c65464",
+   "size": 1309986
+  },
+  {
+   "id": "bdb-aquifer-008",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/008.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/008.content.json",
+   "sha256": "867508e66c09a4d8f288e7146067d0c04f0f80f2564aefae535dd2841e1252fe",
+   "size": 3602543
+  },
+  {
+   "id": "bdb-aquifer-009",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/009.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/009.content.json",
+   "sha256": "7993d3748f59c5031927e2f6a6a9137b06802f10cf369669d1cbab0bf8bb3fad",
+   "size": 586996
+  },
+  {
+   "id": "bdb-aquifer-010",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/010.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/010.content.json",
+   "sha256": "f0a658da6b8f627e7ca3df5a11b1b9817603a1c5bc09d40e4a5925e8ab762148",
+   "size": 3248519
+  },
+  {
+   "id": "bdb-aquifer-011",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/011.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/011.content.json",
+   "sha256": "b2a879949d26607408175bc1801772ed94f95d012f6ebb845a511b07c451877a",
+   "size": 1312620
+  },
+  {
+   "id": "bdb-aquifer-012",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/012.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/012.content.json",
+   "sha256": "041d66f3cafe4a8846c21a772b01106902d0c71a1d2057925e7b679d67077352",
+   "size": 2513802
+  },
+  {
+   "id": "bdb-aquifer-013",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/013.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/013.content.json",
+   "sha256": "4b62fe53163db42ba568e0fdf48579f116493091131c4754367e99f4f1784d3b",
+   "size": 2347234
+  },
+  {
+   "id": "bdb-aquifer-014",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/014.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/014.content.json",
+   "sha256": "2fe7ae53cf4d837940e009c2bf77d9df90bad29d05bab33b876512a06be2487b",
+   "size": 1699694
+  },
+  {
+   "id": "bdb-aquifer-015",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/015.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/015.content.json",
+   "sha256": "11587d0bc334748d7bd9217cac57fadfdc3d2f01bce7078e242621594597379e",
+   "size": 2705572
+  },
+  {
+   "id": "bdb-aquifer-016",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/016.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/016.content.json",
+   "sha256": "28a26aec6f49fa4839785e1460de95b52ea0f2c078f99128ad76bfe10ec678f8",
+   "size": 3261376
+  },
+  {
+   "id": "bdb-aquifer-017",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/017.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/017.content.json",
+   "sha256": "1c992665efb8060d4f2559f70b17e7c873fbac6c6722290a21eef5d18f203df6",
+   "size": 1086586
+  },
+  {
+   "id": "bdb-aquifer-018",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/018.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/018.content.json",
+   "sha256": "bdb52a58a8a26c9d21a7df439fab904e95c261c95221361bac7c327bb196d755",
+   "size": 4060952
+  },
+  {
+   "id": "bdb-aquifer-019",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/019.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/019.content.json",
+   "sha256": "214736c7ff795b811503df7b206160c8a9a69a2a6f847d3bdf122fdd1fc915b9",
+   "size": 1962015
+  },
+  {
+   "id": "bdb-aquifer-020",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/020.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/020.content.json",
+   "sha256": "8a6c06db5b6dddbb6418cb6742b89a009fc35224cb63b0f2f36bb42b8e482b69",
+   "size": 1681501
+  },
+  {
+   "id": "bdb-aquifer-021",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/021.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/021.content.json",
+   "sha256": "78ec73ae6bba38a6085e0380acadd11f5cb5e8841d2b8a1e7535e90e1f0f54c5",
+   "size": 4693606
+  },
+  {
+   "id": "bdb-aquifer-022",
+   "dataset": "bdb",
+   "file": "bdb-aquifer/022.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBHebrewLexicon/977f7445/eng/json/022.content.json",
+   "sha256": "c7e74ae870a608195d1c6238c6bce954608946a92c66bfbc94c4f9f6347d6fc3",
+   "size": 727660
+  },
+  {
+   "id": "bdb-aquifer-aram-000",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/000.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/000.content.json",
+   "sha256": "eb17056624de1d642bd7b7fa3c573505e392cab904992c78b97fbd8b31af347e",
+   "size": 1627836
+  },
+  {
+   "id": "bdb-aquifer-aram-001",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/001.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/001.content.json",
+   "sha256": "c6fc6e8f999b0c8e4b62c003d352f1c3f5cbcd228c7576b085c252b309e282ff",
+   "size": 265752
+  },
+  {
+   "id": "bdb-aquifer-aram-002",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/002.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/002.content.json",
+   "sha256": "a6782f053134615522318c7ebac0a139faca57a9e99e1f12e4aa16fe72f172d4",
+   "size": 132565
+  },
+  {
+   "id": "bdb-aquifer-aram-003",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/003.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/003.content.json",
+   "sha256": "350a4e896ef32cf00b1d52f2946578cf8a86df019ba8ac4900fe186d836ae013",
+   "size": 111669
+  },
+  {
+   "id": "bdb-aquifer-aram-004",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/004.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/004.content.json",
+   "sha256": "a47802f73413a9c9126a607fd205220237dac4cc02859e4fcb37313b2a6de4b4",
+   "size": 52847
+  },
+  {
+   "id": "bdb-aquifer-aram-005",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/005.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/005.content.json",
+   "sha256": "6612875ca93206a58cb4a11e63742e7cfecef42d71627588858304ba4a3fff19",
+   "size": 131634
+  },
+  {
+   "id": "bdb-aquifer-aram-006",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/006.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/006.content.json",
+   "sha256": "676373b149847ed6c32080379f730fc6593e2514705ee15ef6de2aa212c3689f",
+   "size": 48142
+  },
+  {
+   "id": "bdb-aquifer-aram-007",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/007.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/007.content.json",
+   "sha256": "d3838ee3bd45ac356397bf43307a74d2ce7baa9bc5a325841d52623f57266c41",
+   "size": 76707
+  },
+  {
+   "id": "bdb-aquifer-aram-008",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/008.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/008.content.json",
+   "sha256": "1123de6af90e6c8755c99942dc3ff81b1912c6d0f850e71349dab083c0e0cfaa",
+   "size": 13539
+  },
+  {
+   "id": "bdb-aquifer-aram-009",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/009.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/009.content.json",
+   "sha256": "73d194e40b4af5c7e45e74962305d07c972f6dd751aec10bff5b9e166f011fd6",
+   "size": 15116
+  },
+  {
+   "id": "bdb-aquifer-aram-010",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/010.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/010.content.json",
+   "sha256": "f2bb645be73a2da88b273595a787acc8b0e677022582914ddbe77e49558962bf",
+   "size": 59971
+  },
+  {
+   "id": "bdb-aquifer-aram-011",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/011.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/011.content.json",
+   "sha256": "97a7a8d6e38f5cc340350b19a048e0aeb4d5b7db5f6b29160094df8588c32518",
+   "size": 106963
+  },
+  {
+   "id": "bdb-aquifer-aram-012",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/012.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/012.content.json",
+   "sha256": "878486ac4ec1ff52d97fe16e0ab5ae545e8535274bbe9312232085dbb90f9ef7",
+   "size": 78120
+  },
+  {
+   "id": "bdb-aquifer-aram-013",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/013.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/013.content.json",
+   "sha256": "88300c0b001ff4015e5f655518d4fc7a52e4e761da3b8b0c34cbcc60f8478bfc",
+   "size": 63703
+  },
+  {
+   "id": "bdb-aquifer-aram-014",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/014.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/014.content.json",
+   "sha256": "0f733b61f18b1aaa8f694045d0f8d82c6de9d27927747aea9be043d789a257ae",
+   "size": 128484
+  },
+  {
+   "id": "bdb-aquifer-aram-015",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/015.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/015.content.json",
+   "sha256": "da62a1222c0abbcef86ca7782e518521288fca9ea72bc1ec5716539c850d7180",
+   "size": 102426
+  },
+  {
+   "id": "bdb-aquifer-aram-016",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/016.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/016.content.json",
+   "sha256": "a0b75259414996015332c46686f14a575715f50b398267f9d931daf830c6cb8b",
+   "size": 41310
+  },
+  {
+   "id": "bdb-aquifer-aram-017",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/017.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/017.content.json",
+   "sha256": "e0c3d2eb30fa0ccfa1bf950023722b67b0e6b45df753b7befd8a26e73958b7b5",
+   "size": 170193
+  },
+  {
+   "id": "bdb-aquifer-aram-018",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/018.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/018.content.json",
+   "sha256": "d46662b43f92dbee1cdc28fe47cad9215d12194b23ec5803d60da58a833d181b",
+   "size": 28424
+  },
+  {
+   "id": "bdb-aquifer-aram-019",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/019.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/019.content.json",
+   "sha256": "492085c59f8e8356f83482ba38ea4f21a24e42768d9594b95f664838d80391f6",
+   "size": 95241
+  },
+  {
+   "id": "bdb-aquifer-aram-020",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/020.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/020.content.json",
+   "sha256": "a191964dc0a6d0bca95c28295d13c66524d31ce68f4c419824b6af4dc92e5f0f",
+   "size": 88517
+  },
+  {
+   "id": "bdb-aquifer-aram-021",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/021.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/021.content.json",
+   "sha256": "47976a2c1e043f2e06a2dff9be247caf350a4d645e11a14643f091fd35307455",
+   "size": 234496
+  },
+  {
+   "id": "bdb-aquifer-aram-022",
+   "dataset": "bdb",
+   "file": "bdb-aquifer-aram/022.content.json",
+   "url": "https://raw.githubusercontent.com/BibleAquifer/BDBAramaicLexicon/ac639121/eng/json/022.content.json",
+   "sha256": "d466dcd8f5773d0844b247af09115f712880af8d6cdbd87b8e5088646475cecc",
+   "size": 53871
+  },
+  {
+   "id": "oshb-browndriverbriggs",
+   "dataset": "bdb-oshb",
+   "file": "bdb/BrownDriverBriggs.xml",
+   "url": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/21c9add1/BrownDriverBriggs.xml",
+   "sha256": "2b52658a4323d91674cda4090ab8b3ebddfff640f4f18143c28300e80b2c38f8",
+   "size": 2911253
+  },
+  {
+   "id": "oshb-lexicalindex",
+   "dataset": "bdb-oshb",
+   "file": "bdb/LexicalIndex.xml",
+   "url": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/21c9add1/LexicalIndex.xml",
+   "sha256": "8f7a605c58899d2f44430149c143c00903976e1e91232476677972a69e5bc85f",
+   "size": 1782592
+  }
+ ]
+}

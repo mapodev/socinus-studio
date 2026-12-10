@@ -67,13 +67,15 @@ The installers bundle `content/` (`bundle.resources` in `tauri.conf.json`), abou
 npm run pack -- --from "$PIPELINE_OUT" --reuse \
   --website "$WEBSITE" \
   --source-texts "$SOURCE_TEXTS" \
-  --dossiers "$SOCINUS_BIBLE"
+  --dossiers "$SOCINUS_BIBLE" \
+  --open-data "$OPEN_DATA"
 ```
 
 - Without `--reuse` the packer writes fresh key material (`src-tauri/src/keys/material.generated.rs`) — see decision §0. Packages and binary must come from the same material: after a fresh pack, rebuild every installer.
 - `--source-texts` needs `$SOURCE_TEXTS` from `python3 -I scripts/source-texts/build.py --cache <cache> --out <dir> --download` (pinned sources, SHA-256 checked).
 - Optional `--lexicon-overlay <dir>` adds DE/PL lexicon corrections (`<table>.tsv`).
-- [ ] The packer lists every package with ✓: `bible`, `library`, `lxx_grc`, `lxx_en`, `semantic`, `studio`, `bibles`, `dossiers`. A missing optional package (`bibles`, `dossiers`) means the README promises too much: stop.
+- The packer always splits `bible.szdb` and writes the unencrypted open data package `open.sqlite` (ADR 0006; checked against `scripts/open-data/schema.json` and sealed with its SHA-256 in `bible.szdb`): STEPBible words (`src_word`), the English half of `strong` and `morph_code`, TSK cross references (`xref`) and a `license` table. `--open-data "$OPEN_DATA"` (or `SOZZINI_OPEN_DATA`) adds the full lexica Abbott-Smith, LSJ and BDB; build `$OPEN_DATA` with `python3 -I scripts/open-data/build.py --cache <cache> --out <dir> --download` (sources pinned by URL and SHA-256 in `scripts/open-data/manifest.json`; never commit the downloads).
+- [ ] The packer lists every package with ✓: `bible`, `open`, `library`, `lxx_grc`, `lxx_en`, `semantic`, `studio`, `bibles`, `dossiers`, and for `open` the lexicon rows (`abbott-smith`, `lsj`, `bdb`, `bdb-oshb`). A missing optional package (`bibles`, `dossiers`) means the README promises too much: stop.
 - [ ] `content/manifest.json` has the new `buildId` and a SHA-256 per file.
 - [ ] Never commit `content/` or the key material (the pre-commit hook blocks it).
 

@@ -12,6 +12,7 @@ pub mod xref_anchor;
 pub mod slides;
 pub mod today;
 pub mod wordstudy;
+pub mod lexica;
 pub mod pdf;
 pub mod context;
 pub mod modules;
@@ -112,6 +113,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         bible::get_chapter,
         bible::get_strong,
         bible::get_src_words,
+        lexica::open_lexica, lexica::open_lexicon_entry, lexica::open_lexica_search, lexica::open_data_licenses,
         search::search_bible,
         search::search_strong,
         search::search_strong_entries,
