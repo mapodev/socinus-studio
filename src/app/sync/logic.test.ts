@@ -56,6 +56,7 @@ describe('sync settings logic', () => {
     expect(c('refused', 'E_DOWNGRADE')).toBe('encryption');
     expect(c('refused', 'E_OTHER_SET')).toBe('otherSet');
     expect(c('retiring', 'E_IO')).toBe('retiring');
+    expect(c('retiring', 'E_NAME_TOO_LONG')).toBe('nameTooLong');
   });
 
   it('maps command errors to texts', () => {

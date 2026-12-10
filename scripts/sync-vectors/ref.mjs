@@ -650,6 +650,18 @@ export function isSiblingName(main, candidate) {
 export function retiredName(main, bytes) {
   return main.normalize('NFC').slice(0, -8) + '.merged-' + sha256hex(bytes) + '.sscloud';
 }
+/**
+ * §9.2: a held name of `main` (`<main stem> (retiring <16 lowercase hex>).sscloud`), which a merged
+ * sibling holds between the two renames of its retirement: only the second rename is left for it.
+ * A held name is a sibling name too; a provider copy of a held file is not a held name.
+ */
+export function isRetiringName(main, candidate) {
+  const m = main.normalize('NFC');
+  const c = candidate.normalize('NFC');
+  if (!/\.sscloud$/i.test(m)) return false;
+  const ms = m.slice(0, -8);
+  return c.startsWith(ms) && /^ \(retiring [0-9a-f]{16}\)\.sscloud$/.test(c.slice(ms.length));
+}
 /** §9.2: a retired file of `main`, or a provider copy of one (counted by the retention rule). */
 export function isRetiredName(main, candidate) {
   const m = main.normalize('NFC');

@@ -148,7 +148,9 @@ impl SimFile {
         self.siblings.iter().filter(|(n, _)| is_retired_name(&self.main_name, n)).map(|(n, _)| n.clone()).collect()
     }
 
-    /// §9.2: retires a merged sibling; an existing retired name holds the same bytes already.
+    /// §9.2: retires a merged sibling; an existing retired name holds the same bytes already. The
+    /// two checked renames through a held name have one outcome here: the simulated provider never
+    /// fails a rename nor puts other bytes under a name meanwhile.
     pub fn retire(&mut self, name: &str) {
         if let Some(i) = self.siblings.iter().position(|(x, _)| x == name) {
             let (_, b) = self.siblings.remove(i);

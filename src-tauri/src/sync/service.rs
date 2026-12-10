@@ -28,7 +28,7 @@ use super::engine::{CycleOpts, Engine, Inputs, Report, WriteJob};
 use super::file::{read_header, read_header_head, MAX_FILE, MAX_HEADER};
 use super::merge::State;
 use super::siblings::{Memo, Retire};
-use super::store::{retired_name_for, retired_to_prune, retiring_name, SyncFile};
+use super::store::{is_retiring_name, retired_name_for, retired_to_prune, retiring_name, SyncFile, NAME_MAX};
 use super::SyncError;
 use crate::user::{Result, UserError, UserStore};
 
@@ -58,6 +58,9 @@ impl Db for RefCell<&mut Connection> {
 const RETIRED_SCAN: usize = 64;
 /// A cycle reads siblings for about this long at most; the rest follow in the next cycle.
 const SIBLING_READ_BUDGET: Duration = Duration::from_secs(20);
+/// Tries of a retirement's second rename in one go (a provider may hold the file for a moment
+/// after the first rename); then it waits for a later cycle.
+const SECOND_RENAME_TRIES: usize = 3;
 
 /// The status code of a failed sibling access.
 fn io_code(e: &io::Error) -> &'static str {
@@ -65,6 +68,8 @@ fn io_code(e: &io::Error) -> &'static str {
         io::ErrorKind::TimedOut => "E_TIMEOUT",
         // a link, a FIFO or a folder under a sibling's name (never followed, never read)
         io::ErrorKind::InvalidInput => "E_NOT_FILE",
+        // a name longer than the folder takes (ENAMETOOLONG)
+        io::ErrorKind::InvalidFilename => "E_NAME_TOO_LONG",
         _ => "E_IO",
     }
 }
@@ -72,7 +77,9 @@ fn io_code(e: &io::Error) -> &'static str {
 /// Reads what a cycle needs: the main file and (desktops: `siblings` given) the siblings the memo
 /// plans for this cycle, one at a time and within a budget (eight files, about one file of the
 /// size limit, [`SIBLING_READ_BUDGET`]); `more_siblings` is set when due siblings were left for
-/// the next cycle. Failed reads and placeholders are noted in the memo and retried later.
+/// the next cycle. Failed reads and placeholders are noted in the memo and retried later; a
+/// sibling that still holds the bytes of a confirmed merge (its rename waits) is not merged again.
+/// `at` is the memo's clock ([`Engine::sibling_now`]).
 pub fn read_inputs(file: &dyn SyncFile, siblings: Option<&mut Memo>, at: i64) -> io::Result<Inputs> {
     let mut inputs = Inputs { main: file.read()?, ..Default::default() };
     let Some(memo) = siblings.filter(|_| inputs.main.is_some()) else { return Ok(inputs) };
@@ -102,8 +109,9 @@ pub fn read_inputs(file: &dyn SyncFile, siblings: Option<&mut Memo>, at: i64) ->
         match file.read_sibling(&name) {
             Ok(b) => {
                 bytes += b.len() as u64;
-                memo.read_ok(&name, sha256hex(&b), at);
-                inputs.siblings.push((name, b));
+                if memo.read_ok(&name, sha256hex(&b), at) {
+                    inputs.siblings.push((name, b));
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => memo.forget(&name),
             Err(e) => {
@@ -186,6 +194,7 @@ pub fn confirm_written(db: &impl Db, engine: &mut Engine, content: &dyn Content,
 /// After a confirmed write (no database): retires the merged siblings whose rename is due and,
 /// when one was retired, prunes retired files (§9.2), reading only the headers of at most
 /// [`RETIRED_SCAN`] of them. A failed rename is retried by a later cycle without a new write.
+/// `at` is the memo's clock, `wall` the device's.
 pub fn retire(file: &dyn SyncFile, memo: &mut Memo, wall: i64, at: i64) {
     let due = memo.to_retire(at);
     if due.is_empty() {
@@ -203,41 +212,64 @@ pub fn retire(file: &dyn SyncFile, memo: &mut Memo, wall: i64, at: i64) {
     }
 }
 
-/// Renames one merged sibling, but only while it holds the bytes that were merged: a provider may
-/// have put a newer conflicted copy under the same name since the read (iCloud reuses `Name 2`
-/// once it is free). The copy goes to its retired name through a fresh sibling name
-/// ([`retiring_name`]) and is checked there, so bytes that took its place in the moment of the
-/// rename never reach a retired name: they stay a sibling and are merged by a later cycle, also
-/// when a rename after that fails.
+/// Retires one merged sibling (§9.2), but only while it holds the bytes that were merged: a
+/// provider may have put a newer conflicted copy under the same name since the read (iCloud
+/// reuses `Name 2` once it is free). The copy goes to its retired name in two renames, through a
+/// fresh held name ([`retiring_name`]) where its bytes are checked once more, so bytes that took
+/// its place in the moment of the first rename never reach a retired name: they stay a sibling and
+/// are merged by a later cycle. A copy already under a held name needs the second rename only, so
+/// a second rename that fails is retried by itself later ([`Retire::Held`]) and the copy is never
+/// moved from held name to held name. Nothing is renamed when the retired name would be longer
+/// than the folder takes.
 fn retire_one(file: &dyn SyncFile, main: &str, name: &str, sha: &str) -> Retire {
-    let failed = |e: io::Error| {
+    let target = retired_name_for(main, sha);
+    if target.len() > NAME_MAX {
+        log::warn!(target: "sync", "the conflicted copy {name:?} is not renamed: its retired name would be longer than {NAME_MAX} bytes");
+        return Retire::Failed("E_NAME_TOO_LONG");
+    }
+    // `held`: the copy waits under its held name, a failure leaves it there
+    let failed = |e: io::Error, held: Option<&str>| {
         if e.kind() == io::ErrorKind::NotFound {
             return Retire::Gone; // another desktop retired it
         }
         log::warn!(target: "sync", "retiring the conflicted copy {name:?} failed: {e}");
-        Retire::Failed(io_code(&e))
+        match held {
+            Some(h) => Retire::Held(h.to_string(), io_code(&e)),
+            None => Retire::Failed(io_code(&e)),
+        }
     };
     match file.read_sibling(name) {
         Ok(b) if sha256hex(&b) == sha => {}
         Ok(_) => return Retire::Changed,
-        Err(e) => return failed(e),
+        Err(e) => return failed(e, None),
     }
-    let held = retiring_name(main);
-    if let Err(e) = file.retire_sibling(name, &held) {
-        return failed(e);
-    }
-    match file.read_sibling(&held) {
-        Ok(b) if sha256hex(&b) == sha => {}
-        Ok(_) => {
-            log::warn!(target: "sync", "the conflicted copy {name:?} changed while it was retired: kept as {held:?}");
-            return Retire::Changed;
+    let held = if is_retiring_name(main, name) {
+        None
+    } else {
+        let held = retiring_name(main);
+        if let Err(e) = file.retire_sibling(name, &held) {
+            return failed(e, None);
         }
-        Err(e) => return failed(e),
-    }
-    // a refused rename leaves `held`, a sibling: merged and retired again later
-    match file.retire_sibling(&held, &retired_name_for(main, sha)) {
-        Ok(()) => Retire::Done,
-        Err(e) => failed(e),
+        match file.read_sibling(&held) {
+            Ok(b) if sha256hex(&b) == sha => {}
+            Ok(_) => {
+                log::warn!(target: "sync", "the conflicted copy {name:?} changed while it was retired: kept as {held:?}");
+                return Retire::Changed;
+            }
+            Err(e) => return failed(e, Some(&held)),
+        }
+        Some(held)
+    };
+    let from = held.as_deref().unwrap_or(name);
+    let mut tries = 1;
+    loop {
+        match file.retire_sibling(from, &target) {
+            Ok(()) => return Retire::Done,
+            // a lock may be gone a moment later; a timeout, a gone copy or a name the folder does
+            // not take is not
+            Err(e) if tries < SECOND_RENAME_TRIES && e.kind() != io::ErrorKind::NotFound && io_code(&e) == "E_IO" => tries += 1,
+            Err(e) => return failed(e, held.as_deref()),
+        }
     }
 }
 
@@ -260,20 +292,22 @@ fn prune_retired(file: &dyn SyncFile, wall: i64) {
 
 /// A whole cycle, each phase locking `db` only for its own step.
 pub fn cycle_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, file: &dyn SyncFile, at: i64, opts: &CycleOpts) -> Result<Report> {
-    let inputs = read_inputs(file, opts.lists_siblings.then(|| engine.sibling_memo(at)), at)?;
+    let now = engine.sibling_now(at);
+    let inputs = read_inputs(file, opts.lists_siblings.then(|| engine.sibling_memo(now)), now)?;
     engine.predecode(&inputs);
     let before = engine.mirror.clone();
     let (mut report, job) = db.lock(|c| apply(c, engine, content, &inputs, before, at, opts))?;
     drop(inputs);
-    engine.siblings.judged(&report.siblings, at);
+    let now = engine.sibling_now(at);
+    engine.siblings.judged(&report.siblings, now);
     if let Some(job) = job {
         if confirm_written(db, engine, content, &job, write_file(file, &job), &mut report)? {
-            engine.siblings.confirmed(at);
+            engine.siblings.confirmed(now);
         }
     }
     if opts.lists_siblings {
-        let wall = engine.wall(at);
-        retire(file, &mut engine.siblings, wall, at);
+        let (wall, now) = (engine.wall(at), engine.sibling_now(at));
+        retire(file, &mut engine.siblings, wall, now);
     }
     Ok(report)
 }

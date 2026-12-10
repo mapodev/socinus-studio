@@ -20,7 +20,7 @@ use super::protect::{anchor_error, anchor_protected, char_to_utf16, normalize_te
 use super::record::{expanded, from_expanded, from_wire, is_id, to_wire, Record};
 use super::schema::{project, type_error, Projection};
 use super::sim::{keys_for, Device, DeviceConfig, Mode, SimFile};
-use super::store::{is_retired_name, is_sibling_name, retired_name};
+use super::store::{is_retired_name, is_retiring_name, is_sibling_name, retired_name};
 use super::{error_class, SyncError};
 
 pub(crate) fn vectors_dir() -> PathBuf {
@@ -450,6 +450,11 @@ fn check_siblings(k: &mut Checker, v: &Value, w: &str) {
         let name = case[0].as_str().unwrap();
         let expect = case[1].as_bool().unwrap();
         k.ok(is_retired_name(main, name) == expect, w, || format!("retired {name:?} → {}", !expect));
+    }
+    for case in v["retiring"].as_array().into_iter().flatten() {
+        let name = case[0].as_str().unwrap();
+        let expect = case[1].as_bool().unwrap();
+        k.ok(is_retiring_name(main, name) == expect, w, || format!("retiring {name:?} → {}", !expect));
     }
     for case in v["retire"].as_array().into_iter().flatten() {
         let got = retired_name(main, case["bytes"].as_str().unwrap().as_bytes());

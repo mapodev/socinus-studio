@@ -271,7 +271,7 @@ function StatusLine({ s }: { s: SyncStatus }) {
       {s.refused > 0 && <div className="set-hint">{t('sync.refused', { n: s.refused })}</div>}
       {s.siblingsWaiting > 0 && <div className="set-hint">{t(plural('sync.copiesWaiting', s.siblingsWaiting, lang), { n: s.siblingsWaiting })}</div>}
       {s.siblingsRefused > 0 && <div className="set-hint">{t(plural('sync.copiesRefused', s.siblingsRefused, lang), { n: s.siblingsRefused })}</div>}
-      {(s.siblingsWaiting > 0 || s.siblingsRefused > 0) && (
+      {(s.siblingList?.length ?? 0) > 0 && (
         <details className="sync-copies">
           <summary>{t('sync.copiesList')}</summary>
           <ul>

@@ -61,14 +61,21 @@ pub trait SyncFile {
     fn request_download(&self, _name: &str) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    /// What the folder shows of the siblings (§9.2): names, size and time (ms), placeholders.
+    /// What the folder shows of the siblings (§9.2): every name, placeholders, and the size and
+    /// time (ms) of at most [`MAX_STATS`] of them. Beyond that the listings take the names in
+    /// turns, so a folder full of copies neither makes a listing slow nor leaves a copy unseen.
     fn list_siblings(&self) -> io::Result<Vec<Listed>> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static TURN: AtomicUsize = AtomicUsize::new(0);
         let ms = |t: SystemTime| t.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-        let mut out: Vec<Listed> = self
-            .siblings()?
+        let names = self.siblings()?;
+        let n = names.len();
+        let from = if n > MAX_STATS { TURN.fetch_add(MAX_STATS, Ordering::Relaxed) % n } else { 0 };
+        let mut out: Vec<Listed> = names
             .into_iter()
-            .map(|name| {
-                let stat = self.sibling_stat(&name).ok().flatten().map(|s| (s.len, s.modified.map_or(0, ms)));
+            .enumerate()
+            .map(|(i, name)| {
+                let stat = if (i + n - from) % n < MAX_STATS { self.sibling_stat(&name).ok().flatten().map(|s| (s.len, s.modified.map_or(0, ms))) } else { None };
                 Listed { name, stat, placeholder: false }
             })
             .collect();
@@ -84,6 +91,11 @@ pub trait SyncFile {
 /// §9.2 retention: at most this many retired files stay, none older than [`RETIRED_MAX_AGE_MS`].
 pub const RETIRED_KEEP: usize = 16;
 pub const RETIRED_MAX_AGE_MS: i64 = 30 * 86_400_000;
+/// Siblings whose size and time one listing asks for ([`SyncFile::list_siblings`]).
+pub const MAX_STATS: usize = 64;
+/// §9.2: the longest name a retirement creates, in UTF-8 bytes: what every desktop file system
+/// takes (255 bytes on Linux and macOS, 255 UTF-16 units on Windows).
+pub const NAME_MAX: usize = 255;
 /// A temporary file of an own write older than this is a leftover of an interrupted write.
 const TMP_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
@@ -129,15 +141,30 @@ pub fn retired_name_for(main: &str, sha: &str) -> String {
     format!("{stem}.merged-{sha}.sscloud")
 }
 
-/// A fresh sibling name that a merged sibling holds between the two renames of its retirement:
-/// bytes a provider put under the sibling just before the first rename are checked under it and
-/// stay a sibling, merged by a later cycle, whatever fails afterwards.
+/// §9.2: a fresh sibling name (the held name) that a merged sibling holds between the two renames
+/// of its retirement: bytes a provider put under the sibling just before the first rename are
+/// checked under it and stay a sibling, merged by a later cycle, whatever fails afterwards.
 pub fn retiring_name(main: &str) -> String {
     let mut r = [0u8; 8];
     rand::rngs::OsRng.fill_bytes(&mut r);
     let m: String = main.nfc().collect();
     let stem = strip_ext(&m).unwrap_or(&m);
     format!("{stem} (retiring {}).sscloud", hex::encode(r))
+}
+
+/// §9.2: whether `candidate` is exactly a held name of `main` (`<main stem> (retiring <16
+/// lowercase hex>).sscloud`): only a desktop's first rename gives a copy such a name, so its
+/// retirement needs the second rename only. A provider's copy of a held file is no held name.
+pub fn is_retiring_name(main: &str, candidate: &str) -> bool {
+    let m: String = main.nfc().collect();
+    let c: String = candidate.nfc().collect();
+    let (Some(ms), Some(cs)) = (strip_ext(&m), strip_ext(&c)) else { return false };
+    c.ends_with(".sscloud")
+        && cs
+            .strip_prefix(ms)
+            .and_then(|t| t.strip_prefix(" (retiring "))
+            .and_then(|t| t.strip_suffix(')'))
+            .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 /// §9.2: a retired file of `main`, or a provider copy of one (counted by the retention rule).
@@ -411,6 +438,91 @@ mod tests {
         assert!(!is_retired_name("Socinus Sync.sscloud", &held));
         assert_ne!(held, retiring_name("Socinus Sync.sscloud"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn held_names_are_exactly_those_a_first_rename_gives() {
+        let main = "Socinus Sync.sscloud";
+        let held = retiring_name(main);
+        assert!(is_retiring_name(main, &held) && is_sibling_name(main, &held) && !is_retired_name(main, &held));
+        assert!(is_retiring_name("Ma\u{0308}rcins Sync.sscloud", "M\u{e4}rcins Sync (retiring 0123456789abcdef).sscloud"), "after NFC");
+        for name in [
+            "Socinus Sync (retiring 0123456789ABCDEF).sscloud",
+            "Socinus Sync (retiring 0123456789abcde).sscloud",
+            "Socinus Sync (retiring 0123456789abcdef0).sscloud",
+            "Socinus Sync (retiring 0123456789abcdeg).sscloud",
+            "Socinus Sync (retiring 0123456789abcdef).SSCLOUD",
+            // a provider's copy of a held file: a sibling, retired through a held name of its own
+            "Socinus Sync (retiring 0123456789abcdef) (Marcins conflicted copy).sscloud",
+            "Socinus Sync(retiring 0123456789abcdef).sscloud",
+            "Andere Datei (retiring 0123456789abcdef).sscloud",
+            "Socinus Sync (1).sscloud",
+            main,
+        ] {
+            assert!(!is_retiring_name(main, name), "{name}");
+        }
+        assert!(is_sibling_name(main, "Socinus Sync (retiring 0123456789abcdef) (Marcins conflicted copy).sscloud"));
+    }
+
+    /// A folder with many siblings that counts the stats a listing asks for.
+    struct Many {
+        names: Vec<String>,
+        stats: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl SyncFile for Many {
+        fn name(&self) -> String {
+            "Socinus Sync.sscloud".into()
+        }
+        fn stat(&self) -> io::Result<Option<FileStat>> {
+            Ok(None)
+        }
+        fn read(&self) -> io::Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+        fn write(&self, _: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+        fn siblings(&self) -> io::Result<Vec<String>> {
+            Ok(self.names.clone())
+        }
+        fn read_sibling(&self, _: &str) -> io::Result<Vec<u8>> {
+            Err(io::ErrorKind::NotFound.into())
+        }
+        fn retire_sibling(&self, _: &str, _: &str) -> io::Result<()> {
+            Ok(())
+        }
+        fn retired(&self) -> io::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        fn remove_retired(&self, _: &str) -> io::Result<()> {
+            Ok(())
+        }
+        fn sibling_stat(&self, name: &str) -> io::Result<Option<FileStat>> {
+            self.stats.borrow_mut().push(name.to_string());
+            Ok(Some(FileStat { len: 1, modified: None }))
+        }
+    }
+
+    #[test]
+    fn a_listing_asks_for_a_bounded_number_of_sizes_and_takes_the_names_in_turns() {
+        let few = Many { names: (0..10).map(|i| format!("Socinus Sync ({i}).sscloud")).collect(), stats: Default::default() };
+        assert!(few.list_siblings().unwrap().iter().all(|l| l.stat.is_some()), "a usual folder: every copy");
+        let many = Many { names: (0..200).map(|i| format!("Socinus Sync ({i:03}).sscloud")).collect(), stats: Default::default() };
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..100 {
+            many.stats.borrow_mut().clear();
+            let listed = many.list_siblings().unwrap();
+            assert_eq!(listed.len(), 200, "every name, every time");
+            let asked = many.stats.borrow().clone();
+            assert!(asked.len() <= MAX_STATS, "{} stats in one listing", asked.len());
+            assert_eq!(listed.iter().filter(|l| l.stat.is_some()).count(), asked.len());
+            seen.extend(asked);
+            if seen.len() == 200 {
+                break;
+            }
+        }
+        assert_eq!(seen.len(), 200, "the listings take every name in turn");
     }
 
     #[test]

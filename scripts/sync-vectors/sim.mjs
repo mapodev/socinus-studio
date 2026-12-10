@@ -551,6 +551,8 @@ export class Device {
       this.lastOwnWriteH = recordMaxH(getRec(this.mirror, 'device', 'device:' + this.deviceId));
       this.gen += 1;
       this.genOutside = this.gen;
+      // §9.2 retires through a held name in two checked renames; the simulated provider never
+      // fails a rename nor puts other bytes under a name meanwhile, so both happen at once here
       for (const n of mergedSiblings) {
         const b = provider.siblings.get(n);
         provider.siblings.delete(n);

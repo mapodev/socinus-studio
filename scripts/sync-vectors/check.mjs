@@ -185,6 +185,7 @@ const handlers = {
   siblings(v, w) {
     for (const [name, expect] of v.cases) ok(R.isSiblingName(v.main, name) === expect, w, `${JSON.stringify(name)} → ${!expect}`);
     for (const [name, expect] of v.retired ?? []) ok(R.isRetiredName(v.main, name) === expect, w, `retired ${JSON.stringify(name)} → ${!expect}`);
+    for (const [name, expect] of v.retiring ?? []) ok(R.isRetiringName(v.main, name) === expect, w, `retiring ${JSON.stringify(name)} → ${!expect}`);
     for (const c of v.retire ?? []) ok(R.retiredName(v.main, Buffer.from(c.bytes, 'utf8')) === c.name, w, `retiredName(${JSON.stringify(c.bytes)})`);
   },
   anchors(v, w) {

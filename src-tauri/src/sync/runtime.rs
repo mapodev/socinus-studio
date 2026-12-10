@@ -96,9 +96,6 @@ struct Config {
     last_stat: Option<(u64, i64)>,
     /// The last cycle stopped with an error (not persisted: the first cycle after start reads).
     last_failed: bool,
-    /// The siblings beside the file after the last read, with size and time (not persisted);
-    /// `None` forces a read.
-    last_siblings: Option<Vec<Listed>>,
 }
 
 impl Config {
@@ -109,7 +106,6 @@ impl Config {
             first_invalid_at: v["firstInvalidAt"].as_i64(),
             last_stat: v["lastStat"].as_array().and_then(|a| Some((a.first()?.as_u64()?, a.get(1)?.as_i64()?))),
             last_failed: false,
-            last_siblings: None,
         }
     }
     fn to_json(&self) -> Value {
@@ -213,6 +209,7 @@ impl SyncState {
             no_protect: false,
         };
         let mut e = Engine::new(&cfg, global().clone(), &Value::Null);
+        e.monotonic_siblings = true;
         // A new link starts at the installation's restore generation: otherwise a machine that
         // synced before would see `gen != gen_outside` in its first cycle, take itself for a
         // restored backup and rotate the fresh deviceId (a ghost device in every list). Loading a
@@ -334,8 +331,9 @@ fn stat_of(path: &Path) -> Option<(u64, i64)> {
 
 /// Whether a cycle can be skipped (§9.1 step 1): nothing captured or waiting (no sibling due
 /// either), the file's metadata and the siblings beside it (a provider's conflicted copy, §9.2)
-/// unchanged since the last successful read. A failed last cycle is never idle (its retries come
-/// from the backoff).
+/// unchanged since the last successful read (the siblings as the sibling memo saw them, or not
+/// listable again while the memo waits for the listing). A failed last cycle is never idle (its
+/// retries come from the backoff).
 fn is_idle(busy: bool, stat: Option<(u64, i64)>, last: Option<(u64, i64)>, nothing_pending: bool, same_siblings: bool) -> bool {
     !busy && stat.is_some() && stat == last && nothing_pending && same_siblings
 }
@@ -387,8 +385,11 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     let siblings = siblings_timed(&path);
     if !force && !rejoin && !cfg.last_failed {
         let busy = user.with(|c| Ok(db::has_captures(c)? || db::dirty_count(c)? > 0)).unwrap_or(true);
-        let nothing_pending = engine.pending.is_empty() && !engine.siblings.due(now_ms());
-        if is_idle(busy, stat, cfg.last_stat, nothing_pending, siblings.is_some() && siblings == cfg.last_siblings) {
+        let nothing_pending = engine.pending.is_empty() && !engine.siblings.due(engine.sibling_now(now_ms()));
+        // a listing that fails again (a copy's read still hangs in the siblings' slot) is no news:
+        // the memo's growing waits decide when a cycle looks again, not every trigger
+        let same_siblings = siblings.as_deref().map_or(engine.siblings.postponed(), |l| engine.siblings.unchanged(l));
+        if is_idle(busy, stat, cfg.last_stat, nothing_pending, same_siblings) {
             return;
         }
     }
@@ -398,7 +399,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     }
     emit_status(app, &st);
     let file = TimedFile::new(&path);
-    let read_at = now_ms();
+    let read_at = engine.sibling_now(now_ms());
     let inputs = match service::read_inputs(&file, Some(engine.sibling_memo(read_at)), read_at) {
         Ok(i) => i,
         Err(e) => {
@@ -434,7 +435,6 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         return;
     }
     // more siblings wait than one cycle reads (§9.2): the next cycle follows soon
-    cfg.last_siblings = if inputs.more_siblings { None } else { siblings };
     if inputs.more_siblings {
         st.poke(Msg::Changed);
     }
@@ -452,7 +452,8 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         }
     };
     drop(inputs);
-    engine.siblings.judged(&report.siblings, at);
+    let memo_at = engine.sibling_now(at);
+    engine.siblings.judged(&report.siblings, memo_at);
     if report.error == Some("E_REJOIN") {
         // a replacing restore landed after the check above: the next cycle re-joins
         st.status.lock().rejoin = true;
@@ -465,17 +466,16 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         let ok = service::confirm_written(&*user, engine, &*content, &job, written, &mut report).unwrap_or(false);
         if ok {
             st.save_gen(&engine.instance, engine.gen_outside);
-            engine.siblings.confirmed(at);
+            engine.siblings.confirmed(memo_at);
             cfg.last_stat = stat_timed(&path);
         }
     }
-    // renames of merged siblings (also those a provider refused before), outside the main slot
-    if !engine.siblings.to_retire(at).is_empty() {
+    // renames of merged siblings (also those a provider refused before), outside the main slot;
+    // the memo follows every rename, so the next idle check compares against the folder as it is
+    let memo_at = engine.sibling_now(now_ms());
+    if !engine.siblings.to_retire(memo_at).is_empty() {
         let wall = engine.wall(at);
-        service::retire(&file, &mut engine.siblings, wall, at);
-        if cfg.last_siblings.is_some() {
-            cfg.last_siblings = siblings_timed(&path);
-        }
+        service::retire(&file, &mut engine.siblings, wall, memo_at);
     }
     if report.applied > 0 {
         let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "all"}));
@@ -630,9 +630,9 @@ pub fn start(app: &AppHandle) {
                     }
                     // a sibling to read or rename again (§9.2): at its time, not before the
                     // debounce; a failed cycle keeps its own backoff
-                    let next = app.state::<SyncState>().engine.lock().as_ref().and_then(|(e, _)| e.siblings.next_due());
-                    if let Some(t) = next.filter(|_| status.error.is_none()) {
-                        let wait = Duration::from_millis((t - now_ms()).max(0) as u64).max(DEBOUNCE);
+                    let next = app.state::<SyncState>().engine.lock().as_ref().and_then(|(e, _)| Some((e.siblings.next_due()?, e.sibling_now(now_ms()))));
+                    if let Some((t, now)) = next.filter(|_| status.error.is_none()) {
+                        let wait = Duration::from_millis((t - now).max(0) as u64).max(DEBOUNCE);
                         let at = Instant::now() + wait;
                         due = Some(due.map_or(at, |d| d.min(at)));
                     }
@@ -781,7 +781,7 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
-    let cfg = Config { path: path.to_string_lossy().into_owned(), encrypted, first_invalid_at: None, last_stat: stat_timed(&path), last_failed: false, last_siblings: None };
+    let cfg = Config { path: path.to_string_lossy().into_owned(), encrypted, first_invalid_at: None, last_stat: stat_timed(&path), last_failed: false };
     user.with(|c| Ok(db::set_meta(c, "config", &cfg.to_json())?))?;
     {
         let mut s = st.status.lock();
@@ -978,16 +978,17 @@ fn meta_timed(p: &Path) -> Result<Option<std::fs::Metadata>> {
 /// The sync file with every access in [`timed_in`]: a folder that does not answer (network mount,
 /// provider download) fails the access at the limit instead of blocking the caller, who may hold
 /// the engine (re-join on the sync thread, repair, link, start over). The siblings' accesses use
-/// a slot of their own.
+/// a slot of their own; reading a sibling (which may download it) has its own limit.
 struct TimedFile<F> {
     inner: std::sync::Arc<F>,
     read: Duration,
     write: Duration,
+    sibling_read: Duration,
 }
 
 impl TimedFile<FsFile> {
     fn new(path: impl Into<PathBuf>) -> Self {
-        TimedFile { inner: std::sync::Arc::new(FsFile::new(path)), read: READ_TIMEOUT, write: WRITE_TIMEOUT }
+        TimedFile { inner: std::sync::Arc::new(FsFile::new(path)), read: READ_TIMEOUT, write: WRITE_TIMEOUT, sibling_read: READ_TIMEOUT }
     }
 }
 
@@ -1023,11 +1024,11 @@ impl<F: SyncFile + Send + Sync + 'static> SyncFile for TimedFile<F> {
     }
     fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
         let n = name.to_string();
-        self.run_sibling(self.read, move |f| f.read_sibling(&n))
+        self.run_sibling(self.sibling_read, move |f| f.read_sibling(&n))
     }
     fn read_sibling_head(&self, name: &str, max: usize) -> std::io::Result<Vec<u8>> {
         let n = name.to_string();
-        self.run_sibling(self.read, move |f| f.read_sibling_head(&n, max))
+        self.run_sibling(self.sibling_read, move |f| f.read_sibling_head(&n, max))
     }
     fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
         let (a, b) = (from.to_string(), to.to_string());
@@ -1112,7 +1113,7 @@ pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
-    let cfg = Config { path: target.to_string_lossy().into_owned(), encrypted: pass.is_some(), first_invalid_at: None, last_stat: stat_timed(&target), last_failed: false, last_siblings: None };
+    let cfg = Config { path: target.to_string_lossy().into_owned(), encrypted: pass.is_some(), first_invalid_at: None, last_stat: stat_timed(&target), last_failed: false };
     user.with(|c| Ok(db::set_meta(c, "config", &cfg.to_json())?))?;
     *st.status.lock() = Status { linked: true, state: "synced".into(), file: Some(cfg.path.clone()), device_name: name, device_id, encrypted: cfg.encrypted, last_sync_at: Some(at), ..Default::default() };
     *st.engine.lock() = Some((engine, cfg));
@@ -1249,7 +1250,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sync-hang-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let limit = Duration::from_millis(50);
-        let file = super::TimedFile { inner: Arc::new(Hang(super::FsFile::new(dir.join("Socinus Sync.sscloud")))), read: limit, write: limit };
+        let file = super::TimedFile { inner: Arc::new(Hang(super::FsFile::new(dir.join("Socinus Sync.sscloud")))), read: limit, write: limit, sibling_read: limit };
         let mut c = crate::user::open_memory().unwrap();
         let st = super::SyncState::new(None);
         let mut e = st.new_engine("0123456789abcdef", "Mac", None, None);
@@ -1285,8 +1286,9 @@ mod tests {
         assert_eq!(got, Some(3), "free again once the hanging access returned");
     }
 
-    /// A provider that still downloads one sibling: reading it takes long, everything else answers.
-    struct SlowSibling(super::FsFile);
+    /// A provider that still downloads one sibling: reading it does not return before the test
+    /// lets it (at most 30 s), everything else answers.
+    struct SlowSibling(super::FsFile, parking_lot::Mutex<mpsc::Receiver<()>>);
 
     impl super::SyncFile for SlowSibling {
         fn name(&self) -> String {
@@ -1305,7 +1307,7 @@ mod tests {
             self.0.siblings()
         }
         fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
-            Hang::wait();
+            let _ = self.1.lock().recv_timeout(Duration::from_secs(30));
             self.0.read_sibling(name)
         }
         fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
@@ -1332,9 +1334,13 @@ mod tests {
         super::service::link(&mut c, &mut e, &super::NoContent, &super::FsFile::new(&main), "66666666666666666666666666666666", None, super::now_ms()).unwrap();
         std::fs::write(dir.join("Socinus Sync (1).sscloud"), std::fs::read(&main).unwrap()).unwrap();
         c.execute("INSERT INTO tag (name, created_at) VALUES ('Gnade', 1)", []).unwrap();
-        let limit = Duration::from_millis(50);
-        let file = super::TimedFile { inner: Arc::new(SlowSibling(super::FsFile::new(&main))), read: limit, write: Duration::from_secs(5) };
+        // the copy's read hangs until it is let go (no race of a sleep against the limit); the main
+        // file's accesses have limits no load reaches
+        let (release, hold) = mpsc::channel();
+        let long = Duration::from_secs(30);
+        let file = super::TimedFile { inner: Arc::new(SlowSibling(super::FsFile::new(&main), parking_lot::Mutex::new(hold))), read: long, write: long, sibling_read: Duration::from_millis(50) };
         let r = super::service::cycle(&mut c, &mut e, &super::NoContent, &file, super::now_ms(), &super::CycleOpts { lists_siblings: true, ..Default::default() }).unwrap();
+        release.send(()).unwrap();
         free_slots();
         let waiting = e.siblings.summary();
         let _ = std::fs::remove_dir_all(&dir);

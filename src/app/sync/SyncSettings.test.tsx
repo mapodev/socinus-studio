@@ -114,9 +114,25 @@ describe('Settings › Sync', () => {
     expect(screen.getByText('1 conflicted copy of the sync file cannot be merged. It stays untouched in the folder until you move or delete it.')).toBeTruthy();
     expect(screen.getByRole('status').className).toContain('warn');
     expect(screen.getByText('Socinus Sync (1).sscloud')).toBeTruthy();
-    expect(screen.getByText(/encrypted differently \(another passphrase\) – never merged/)).toBeTruthy();
+    expect(screen.getByText(/encrypted differently from the sync file \(another passphrase, or only one of the two encrypted\) – not merged as it is; checked again/)).toBeTruthy();
+    expect(screen.queryByText(/never merged/)).toBeNull();
     expect(screen.getByText(/only in the cloud; the download is requested/)).toBeTruthy();
     expect(screen.getByText(/incomplete – the cloud service is probably still transferring it/)).toBeTruthy();
+  });
+
+  it('lists merged copies whose rename waits, also when no copy waits or is refused', async () => {
+    const siblingList = [
+      { name: 'Socinus Sync (retiring 0123456789abcdef).sscloud', state: 'retiring', code: 'E_IO' },
+      { name: 'Socinus Sync 2.sscloud', state: 'retiring', code: 'E_NAME_TOO_LONG' },
+    ];
+    answer({ sync_status: { ...LINKED, siblingsWaiting: 0, siblingsRefused: 0, siblingList }, sync_devices: [], sync_conflicts: [] });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText('Conflicted copies')).toBeTruthy();
+    expect(screen.getByText('Socinus Sync (retiring 0123456789abcdef).sscloud')).toBeTruthy();
+    expect(screen.getByText(/merged; renamed as soon as the cloud service releases it/)).toBeTruthy();
+    expect(screen.getByText(/merged; cannot be renamed because the name of the sync file is too long/)).toBeTruthy();
+    expect(screen.getByRole('status').className).not.toContain('warn');
   });
 
   it('asks before many deletes from another device are applied here', async () => {

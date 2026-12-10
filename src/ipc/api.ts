@@ -1338,14 +1338,15 @@ export interface SyncStatus {
   siblingsWaiting: number;
   /** Conflicted copies that will not merge as they are (another sync file, other encryption, damaged …). */
   siblingsRefused: number;
-  /** Up to 10 of them, those that will not merge first. */
+  /** Up to 10 of them, those that will not merge first, then those whose rename waits. */
   siblingList: SyncSibling[];
 }
 
 /** A conflicted copy of the sync file made by the cloud service (spec §9.2). */
 export interface SyncSibling {
   name: string;
-  /** `retiring`: merged; the rename waits until the cloud service releases the file. */
+  /** `retiring`: merged; the rename waits until the cloud service releases the file (or, with
+   * `E_NAME_TOO_LONG`, cannot happen while the sync file's name is that long). */
   state: 'waiting' | 'refused' | 'retiring';
   code: string | null;
 }

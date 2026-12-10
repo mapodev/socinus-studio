@@ -216,6 +216,9 @@ pub struct Engine {
     pub copies: Vec<(String, String)>,
     /// What this session knows of the siblings beside the file (§9.2 lifecycle). Not stored.
     pub siblings: super::siblings::Memo,
+    /// The sibling memo runs on a monotonic clock (Studio) instead of the cycle's `at` (tests and
+    /// the simulator, which drive the time themselves): [`Engine::sibling_now`].
+    pub monotonic_siblings: bool,
 }
 
 impl Engine {
@@ -275,6 +278,7 @@ impl Engine {
             status: "unlinked",
             copies: Vec::new(),
             siblings: Default::default(),
+            monotonic_siblings: false,
         }
     }
 
@@ -540,8 +544,17 @@ impl Engine {
         self.decode(bytes).map_err(|e| e.code)
     }
 
+    /// The sibling memo's time for a cycle at `at` ([`Engine::monotonic_siblings`]).
+    pub fn sibling_now(&self, at: i64) -> i64 {
+        if self.monotonic_siblings {
+            super::siblings::mono_ms()
+        } else {
+            at
+        }
+    }
+
     /// The sibling memo with the set's current context: refused copies are judged again once the
-    /// ids, the encryption or the passphrase changed.
+    /// ids, the encryption or the passphrase changed. `at` is the memo's time ([`Engine::sibling_now`]).
     pub fn sibling_memo(&mut self, at: i64) -> &mut super::siblings::Memo {
         let key = self.passphrase.as_deref().map(|p| sha256hex(p.as_bytes())[..16].to_string());
         let context = format!("{:?} {:?} {:?} {key:?}", self.sync_id, self.aliases, self.enc_expected);

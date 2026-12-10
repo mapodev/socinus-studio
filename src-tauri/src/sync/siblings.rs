@@ -10,12 +10,24 @@
 //! invalid bytes stayed the same for [`STABLE_MS`] over [`STABLE_READS`] reads (damaged). Both
 //! stay visible and are looked at again every [`RECHECK_MS`] and whenever the set's context
 //! (ids, encryption, passphrase) changes.
+//!
+//! The memo's times are milliseconds on whatever clock its caller passes: Studio passes a
+//! monotonic one ([`mono_ms`]), so a wall clock that jumps neither stalls nor rushes a retry.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use serde::Serialize;
 
 use super::file::MAX_FILE;
+
+/// Milliseconds on a monotonic clock, counted from the first call in this process (the memo's
+/// clock in Studio).
+pub fn mono_ms() -> i64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as i64
+}
 
 /// Copies read per cycle; due copies beyond it (or beyond about one file of the size limit) are
 /// read in the next cycles, new and changed ones first.
@@ -42,7 +54,8 @@ pub enum Phase {
     Refused,
     /// Merged into a write that is not confirmed yet; read again at `next` unless it is confirmed.
     Merged,
-    /// Merged and confirmed: renamed at `next` (a failed rename is retried, the file is not written again).
+    /// Merged and confirmed: renamed at `next` (a failed rename is retried from the step that failed;
+    /// the bytes are not merged again and the file is not written again).
     Retiring,
 }
 
@@ -61,7 +74,8 @@ impl Phase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub name: String,
-    /// Size and modification time (ms) where the platform tells them.
+    /// Size and modification time (ms) where the platform tells them and the listing asked for
+    /// them (`None`: unknown this time, not a change).
     pub stat: Option<(u64, i64)>,
     /// Online only: the provider keeps a placeholder that a read does not download.
     pub placeholder: bool,
@@ -78,16 +92,20 @@ pub struct Plan {
     pub more: bool,
 }
 
-/// The outcome of a rename (§9.2 retiring).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The outcome of a retirement (§9.2: two renames, each after a check of the bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Retire {
     Done,
     /// The copy is gone (another desktop retired it).
     Gone,
     /// The copy holds other bytes than were merged: read again.
     Changed,
-    /// The provider refused the rename (a lock): retried later.
+    /// The copy is where it was; the provider refused a rename or its check (a lock), or the
+    /// retired name is too long for the folder (`E_NAME_TOO_LONG`): retried later.
     Failed(&'static str),
+    /// The first rename went through and the copy waits under this held name for the second one,
+    /// which alone is retried later (with the failure's code).
+    Held(String, &'static str),
 }
 
 /// One copy in the status.
@@ -104,8 +122,10 @@ pub struct View {
 struct Entry {
     phase: Phase,
     code: Option<&'static str>,
-    /// What the listing showed in the current cycle, and when the copy was last read.
+    /// What the listings showed (the last size and time known; a placeholder), and the size and
+    /// time when the copy was last read.
     listed: Option<(u64, i64)>,
+    placeholder: bool,
     stat: Option<(u64, i64)>,
     read: bool,
     /// SHA-256 of the bytes last read; since when they are the same and how often they were judged.
@@ -119,13 +139,14 @@ struct Entry {
 
 impl Entry {
     fn new(now: i64) -> Self {
-        Entry { phase: Phase::Waiting, code: None, listed: None, stat: None, read: false, sha: None, since: now, reads: 0, next: now, tries: 0, asked: None }
+        Entry { phase: Phase::Waiting, code: None, listed: None, placeholder: false, stat: None, read: false, sha: None, since: now, reads: 0, next: now, tries: 0, asked: None }
     }
 }
 
-/// A verdict that holds as long as the bytes and the context do.
+/// A verdict that holds as long as the bytes and the context do (for a rename: as long as the
+/// names do).
 fn definitive(code: &str) -> bool {
-    matches!(code, "E_OTHER_SET" | "E_DOWNGRADE" | "E_MAJOR" | "E_TOO_LARGE" | "E_NEED_KEY" | "E_WRONG_KEY" | "E_NOT_FILE")
+    matches!(code, "E_OTHER_SET" | "E_DOWNGRADE" | "E_MAJOR" | "E_TOO_LARGE" | "E_NEED_KEY" | "E_WRONG_KEY" | "E_NOT_FILE" | "E_NAME_TOO_LONG")
 }
 
 fn backoff(tries: u32) -> i64 {
@@ -137,6 +158,11 @@ fn backoff(tries: u32) -> i64 {
 pub struct Memo {
     entries: BTreeMap<String, Entry>,
     context: String,
+    /// Listings that failed in a row (a read still hangs in the siblings' slot, the folder does
+    /// not answer): the copies wait longer each time ([`Memo::postpone`]).
+    postponed: u32,
+    /// A listing was planned since the memo began (a session's first cycle always reads).
+    planned: bool,
 }
 
 impl Memo {
@@ -160,8 +186,11 @@ impl Memo {
     }
 
     /// Which copies to read now. Copies no longer listed are forgotten; new and changed ones come
-    /// first, then due retries, then due rechecks of refused ones.
+    /// first, then due retries, then due rechecks of refused ones. A copy listed without its size
+    /// and time keeps the ones known.
     pub fn plan(&mut self, listed: &[Listed], now: i64) -> Plan {
+        self.postponed = 0;
+        self.planned = true;
         let names: BTreeSet<&str> = listed.iter().map(|l| l.name.as_str()).collect();
         self.entries.retain(|n, _| {
             let keep = names.contains(n.as_str());
@@ -171,10 +200,11 @@ impl Memo {
             keep
         });
         let mut plan = Plan::default();
-        let mut due: Vec<(u8, &Listed)> = Vec::new();
+        let mut due: Vec<(u8, &str, u64)> = Vec::new();
         for l in listed {
             let e = self.entries.entry(l.name.clone()).or_insert_with(|| Entry::new(now));
-            e.listed = l.stat;
+            e.placeholder = l.placeholder;
+            e.listed = if l.placeholder { None } else { l.stat.or(e.listed) };
             if l.placeholder {
                 Self::set(&l.name, e, Phase::Waiting, Some("E_PLACEHOLDER"));
                 e.read = false;
@@ -186,46 +216,74 @@ impl Memo {
                 e.next = e.asked.unwrap_or(now) + DOWNLOAD_EVERY_MS;
                 continue;
             }
-            if l.stat.is_some_and(|(len, _)| len > MAX_FILE) {
+            if e.listed.is_some_and(|(len, _)| len > MAX_FILE) {
                 // §6.4: never read into memory
                 Self::set(&l.name, e, Phase::Refused, Some("E_TOO_LARGE"));
                 e.read = true;
-                e.stat = l.stat;
+                e.stat = e.listed;
                 e.next = now + RECHECK_MS;
                 continue;
             }
-            if !e.read || e.stat != l.stat {
-                due.push((0, l));
+            if !e.read || e.stat != e.listed {
+                due.push((0, &l.name, e.listed.map_or(0, |s| s.0)));
             } else if e.phase != Phase::Retiring && e.next <= now {
-                due.push((if e.phase == Phase::Refused { 2 } else { 1 }, l));
+                due.push((if e.phase == Phase::Refused { 2 } else { 1 }, &l.name, e.listed.map_or(0, |s| s.0)));
             }
         }
-        due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
+        due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
         let mut bytes = 0u64;
-        for (_, l) in due {
-            let len = l.stat.map_or(0, |s| s.0);
+        for (_, name, len) in due {
             if plan.read.len() >= MAX_PER_CYCLE || (!plan.read.is_empty() && bytes + len > MAX_FILE) {
                 plan.more = true;
                 break;
             }
             bytes += len;
-            plan.read.push(l.name.clone());
+            plan.read.push(name.to_string());
         }
         plan
     }
 
-    /// The listing failed: nothing is known, nothing is forgotten; due copies wait a while
-    /// (a folder that does not answer is not asked again at once).
+    /// Whether a listing shows what the copies were when the last cycle listed them (the idle
+    /// check, §9.1 step 1): the same names, placeholders where there were placeholders, and for
+    /// each name listed with a size and time the ones known (a name whose size and time were never
+    /// asked for, beyond the stats of a listing, counts as unchanged). Never before the first plan.
+    pub fn unchanged(&self, listed: &[Listed]) -> bool {
+        self.planned
+            && listed.len() == self.entries.len()
+            && listed.iter().all(|l| {
+                self.entries.get(&l.name).is_some_and(|e| e.placeholder == l.placeholder && (l.stat.is_none() || e.listed.is_none() || l.stat == e.listed))
+            })
+    }
+
+    /// The listing failed: nothing is known, nothing is forgotten; no copy is due before a wait
+    /// that doubles with every failed listing in a row, from 15 s up to 5 minutes (a read that
+    /// still hangs in the siblings' slot, a folder that does not answer, is not asked again at once).
     pub fn postpone(&mut self, now: i64) {
-        for e in self.entries.values_mut().filter(|e| e.next <= now) {
-            e.next = now + RETRY_MIN_MS;
+        let at = now + backoff(self.postponed);
+        self.postponed = self.postponed.saturating_add(1);
+        for e in self.entries.values_mut() {
+            e.next = e.next.max(at);
         }
+    }
+
+    /// Whether the last listing failed (the idle check then counts the copies as unchanged; the
+    /// waits of [`Memo::postpone`] decide when a cycle looks again).
+    pub fn postponed(&self) -> bool {
+        self.postponed > 0
     }
 
     /// A planned copy was read (`sha` of all its bytes); the cycle judges it. Until it does (a
     /// cycle that stops before its step 6 does not), the copy is read again with backoff.
-    pub fn read_ok(&mut self, name: &str, sha: String, now: i64) {
-        let Some(e) = self.entries.get_mut(name) else { return };
+    /// Returns whether the bytes go to the merge: not those of a copy that was merged into a
+    /// confirmed write and waits for its rename (they are in the file; merging them again would
+    /// only write the file again, §9.2).
+    pub fn read_ok(&mut self, name: &str, sha: String, now: i64) -> bool {
+        let Some(e) = self.entries.get_mut(name) else { return true };
+        if e.phase == Phase::Retiring && e.sha.as_deref() == Some(sha.as_str()) {
+            e.read = true;
+            e.stat = e.listed;
+            return false;
+        }
         if e.sha.as_deref() != Some(sha.as_str()) {
             // other bytes: a download that went on, a newer copy under the same name
             e.since = now;
@@ -241,6 +299,7 @@ impl Memo {
         e.stat = e.listed;
         e.next = now + backoff(e.tries);
         e.tries += 1;
+        true
     }
 
     /// A planned copy could not be read (locked, timed out): read again with backoff.
@@ -322,12 +381,25 @@ impl Memo {
             }
             Retire::Failed(code) => {
                 if let Some(e) = self.entries.get_mut(name) {
-                    Self::set(name, e, Phase::Retiring, Some(code));
-                    e.next = now + backoff(e.tries);
-                    e.tries += 1;
+                    Self::rename_later(name, e, code, now);
+                }
+            }
+            Retire::Held(held, code) => {
+                // the copy is under its held name now: only the second rename is left, and its
+                // bytes, merged and confirmed, are not merged again (no new write)
+                if let Some(mut e) = self.entries.remove(name) {
+                    log::info!(target: "sync", "conflicted copy {name:?}: held as {held:?} for its second rename");
+                    Self::rename_later(&held, &mut e, code, now);
+                    self.entries.insert(held, e);
                 }
             }
         }
+    }
+
+    fn rename_later(name: &str, e: &mut Entry, code: &'static str, now: i64) {
+        Self::set(name, e, Phase::Retiring, Some(code));
+        e.next = now + if definitive(code) { RECHECK_MS } else { backoff(e.tries) };
+        e.tries += 1;
     }
 
     /// Whether a copy is due (read, renamed, a download asked again): no idle cycle.
@@ -498,6 +570,88 @@ mod tests {
         assert_eq!(m.summary().0, 1, "shown as waiting");
         // downloaded: read at once
         assert_eq!(m.plan(&[l("c", 10, 1)], DOWNLOAD_EVERY_MS + 1).read, vec!["c".to_string()]);
+    }
+
+    #[test]
+    fn a_copy_held_between_its_two_renames_waits_there_for_the_second_one_without_a_new_merge() {
+        let mut m = Memo::default();
+        m.plan(&[l("c", 10, 1)], 0);
+        assert!(m.read_ok("c", "aa".into(), 0), "new bytes go to the merge");
+        m.judged(&[("c".into(), None)], 0);
+        m.confirmed(0);
+        // the first rename went through, the second did not: the copy is under its held name now
+        m.retired("c", Retire::Held("h".into(), "E_IO"), 0);
+        assert_eq!(m.phase("c"), None);
+        assert_eq!(m.phase("h"), Some((Phase::Retiring, Some("E_IO"))));
+        let held = [l("h", 10, 1)];
+        assert!(m.unchanged(&held), "the memo follows the rename");
+        assert!(m.plan(&held, 1000).read.is_empty(), "a held copy is not read as a new one");
+        assert!(m.to_retire(1000).is_empty());
+        assert_eq!(m.to_retire(RETRY_MIN_MS), vec![("h".to_string(), "aa".to_string())], "only the second rename is retried");
+        // the provider touches it: read again, but its bytes are in the file and not merged again
+        assert_eq!(m.plan(&[l("h", 10, 2)], RETRY_MIN_MS).read, vec!["h".to_string()]);
+        assert!(!m.read_ok("h", "aa".into(), RETRY_MIN_MS));
+        assert_eq!(m.phase("h"), Some((Phase::Retiring, Some("E_IO"))));
+        assert_eq!(m.to_retire(RETRY_MIN_MS).len(), 1, "its rename stays due");
+        m.retired("h", Retire::Failed("E_IO"), RETRY_MIN_MS);
+        assert_eq!(m.to_retire(RETRY_MIN_MS + RETRY_MIN_MS).len(), 0, "backoff");
+        m.retired("h", Retire::Done, 4 * RETRY_MIN_MS);
+        assert_eq!(m.next_due(), None);
+        // a retired name too long for the folder is tried again rarely
+        m.plan(&[l("d", 10, 1)], 0);
+        m.read_ok("d", "dd".into(), 0);
+        m.judged(&[("d".into(), None)], 0);
+        m.confirmed(0);
+        m.retired("d", Retire::Failed("E_NAME_TOO_LONG"), 0);
+        assert!(m.to_retire(RETRY_MAX_MS).is_empty());
+        assert_eq!(m.to_retire(RECHECK_MS).len(), 1);
+    }
+
+    #[test]
+    fn a_listing_that_keeps_failing_makes_the_copies_wait_longer_each_time() {
+        let mut m = Memo::default();
+        let list = [l("c", 10, 1), l("d", 10, 1)];
+        m.plan(&list, 0);
+        m.read_failed("c", "E_TIMEOUT", 0);
+        m.read_failed("d", "E_TIMEOUT", 0);
+        let mut now = RETRY_MIN_MS;
+        let mut waits = Vec::new();
+        for _ in 0..7 {
+            assert!(m.due(now));
+            m.postpone(now);
+            assert!(!m.due(now) && m.postponed());
+            let next = m.next_due().unwrap();
+            waits.push(next - now);
+            now = next;
+        }
+        assert_eq!(waits, [15_000, 30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+        // a listing that works again ends it
+        m.plan(&list, now);
+        assert!(!m.postponed());
+        m.postpone(now);
+        assert_eq!(m.next_due(), Some(now + RETRY_MIN_MS));
+    }
+
+    #[test]
+    fn the_idle_check_compares_a_listing_with_what_the_last_cycle_saw() {
+        let mut m = Memo::default();
+        assert!(!m.unchanged(&[]), "a session's first cycle reads");
+        let ph = Listed { name: "b".into(), stat: None, placeholder: true };
+        let list = [l("a", 10, 1), ph.clone()];
+        m.plan(&list, 0);
+        assert!(m.unchanged(&list));
+        assert!(!m.unchanged(&[l("a", 10, 1)]), "a copy went");
+        assert!(!m.unchanged(&[l("a", 10, 1), ph.clone(), l("c", 1, 1)]), "a copy came");
+        assert!(!m.unchanged(&[l("a", 11, 2), ph.clone()]), "a copy changed");
+        assert!(!m.unchanged(&[l("a", 10, 1), l("b", 10, 3)]), "a placeholder was downloaded");
+        // a name listed without size and time (beyond the stats of one listing) is no change, keeps
+        // the ones known and is not read again for want of them
+        let unstatted = [Listed { name: "a".into(), stat: None, placeholder: false }, ph.clone()];
+        assert!(m.unchanged(&unstatted));
+        m.read_ok("a", "aa".into(), 0);
+        m.judged(&[("a".into(), Some("E_MAGIC"))], 0);
+        assert!(m.plan(&unstatted, 1000).read.is_empty());
+        assert!(m.unchanged(&list) && !m.unchanged(&[l("a", 12, 5), ph]));
     }
 
     #[test]

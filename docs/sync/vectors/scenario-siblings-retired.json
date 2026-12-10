@@ -2,7 +2,7 @@
   "vector": "scenario-siblings-retired",
   "kind": "scenario",
   "spec": "§9.2",
-  "description": "Three siblings of three provider patterns (OneDrive tag, iCloud number, Syncthing) carry B's notes while the main file was rolled back; the desktop merges and retires all three in one cycle under distinct names, and the next cycle writes nothing (a sibling-based name like '-DESKTOP-ABC.merged-<rev>' would match again and be rewritten every cycle). A Google Drive copy with the same bytes as a retired sibling is merged once, then removed instead of retired again: the number of retired files does not grow.",
+  "description": "Three siblings of three provider patterns (OneDrive tag, iCloud number, Syncthing) carry B's notes while the main file was rolled back; the desktop merges and retires all three in one cycle under distinct names, and the next cycle writes nothing (a sibling-based name like '-DESKTOP-ABC.merged-<rev>' would match again and be rewritten every cycle). A Google Drive copy with the same bytes as a retired sibling is merged once and retired under the same name (renamed over the retired file, which holds the same bytes): the number of retired files does not grow. So is a copy left under a held name ('<main stem> (retiring <16 hex>)', a retirement whose second rename failed): a sibling like any other, merged once and retired, after which the desktop is quiet.",
   "devices": {
     "A": {
       "deviceId": "aaaaaaaaaaaaaaaa",
@@ -184,13 +184,35 @@
       "expectRetired": 3
     },
     {
+      "op": "provider",
+      "action": "sibling",
+      "name": "Socinus Sync (retiring 0123456789abcdef).sscloud",
+      "from": 3
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774424000,
+      "expectWrite": true,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774425000,
+      "expectWrite": false,
+      "expectSiblingsLeft": 0,
+      "expectRetired": 3
+    },
+    {
       "op": "quiesce",
-      "at": 1796774424000
+      "at": 1796774426000
     }
   ],
   "expect": {
     "converged": true,
-    "stateHash": "e54d8d2dac735b278ed0de145fec58a3a7db40973d7d1c8e3d69dce14907fe32",
+    "stateHash": "8314669f5f9d4433254e035f18811548cee809989466608981dbcbc919d4db6a",
     "siblingsLeft": 0,
     "retired": 3,
     "live": {

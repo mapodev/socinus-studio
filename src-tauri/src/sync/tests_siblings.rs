@@ -16,7 +16,7 @@ use super::anchor::tests::Fake;
 use super::canon::sha256hex;
 use super::file::{decode_file, encode_file, EncodeEnc, EncodeOpts, KeySource, PART_TARGET};
 use super::service;
-use super::store::{is_retired_name, is_sibling_name, FileStat, FsFile, SyncFile};
+use super::store::{is_retired_name, is_retiring_name, is_sibling_name, FileStat, FsFile, SyncFile};
 use super::tests_db::{count, create, dev, fill, join, opts, sync, text, Dev, Folder, BIBLE, T0};
 
 /// Notes of pseudo-random text (incompressible, about 1.6 MB in the file): a file far larger than
@@ -153,6 +153,9 @@ impl SyncFile for RenameLocked<'_> {
     }
     fn read_sibling_head(&self, name: &str, max: usize) -> std::io::Result<Vec<u8>> {
         self.f.read_sibling_head(name, max)
+    }
+    fn sibling_stat(&self, name: &str) -> std::io::Result<Option<FileStat>> {
+        self.f.sibling_stat(name)
     }
     fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
         if self.refuse.get() > 0 {
@@ -626,6 +629,167 @@ fn a_copy_with_a_decomposed_name_is_merged_and_retired() {
     retired_files_are_what_their_names_say(&dir.0, &f);
 }
 
+// ---- the second rename of a retirement ---------------------------------------------------------
+
+fn take(c: &Cell<u32>) -> bool {
+    match c.get() {
+        0 => false,
+        u32::MAX => true,
+        n => {
+            c.set(n - 1);
+            true
+        }
+    }
+}
+
+fn is_held(name: &str) -> bool {
+    name.contains(" (retiring ")
+}
+
+/// A provider folder whose failures hit the second step of a retirement: the check of a copy
+/// under its held name (`held_reads`) and the rename into a retired name (`into_retired`), each
+/// the given number of times (`u32::MAX`: for good).
+struct SecondStep<'a> {
+    f: &'a FsFile,
+    held_reads: Cell<u32>,
+    into_retired: Cell<u32>,
+}
+
+impl SyncFile for SecondStep<'_> {
+    fn name(&self) -> String {
+        self.f.name()
+    }
+    fn stat(&self) -> io::Result<Option<FileStat>> {
+        self.f.stat()
+    }
+    fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        self.f.read()
+    }
+    fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.f.write(bytes)
+    }
+    fn siblings(&self) -> io::Result<Vec<String>> {
+        self.f.siblings()
+    }
+    fn read_sibling(&self, name: &str) -> io::Result<Vec<u8>> {
+        if is_held(name) && take(&self.held_reads) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the provider holds the file"));
+        }
+        self.f.read_sibling(name)
+    }
+    fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()> {
+        if is_retired_name(&self.f.name(), to) && take(&self.into_retired) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the provider holds the file"));
+        }
+        self.f.retire_sibling(from, to)
+    }
+    fn retired(&self) -> io::Result<Vec<String>> {
+        self.f.retired()
+    }
+    fn remove_retired(&self, name: &str) -> io::Result<()> {
+        self.f.remove_retired(name)
+    }
+    fn sibling_stat(&self, name: &str) -> io::Result<Option<FileStat>> {
+        self.f.sibling_stat(name)
+    }
+}
+
+/// R3-1 re-review: a copy whose first rename went through but whose second one was refused sat
+/// under its held name while the memo still knew it by its old name; the next cycle took the held
+/// name for a new copy, merged it and wrote the file again, every 15 s while the lock lasted.
+#[test]
+fn a_copy_whose_second_rename_fails_waits_under_its_held_name_without_a_new_write() {
+    for (tag, held_reads, into_retired) in [("rename", 0, 6), ("check", 2, 0)] {
+        let (dir, f, mut a, mut b) = linked(&format!("sib-second-{tag}"));
+        let copy = b_writes_a_copy(&f, &mut b, "UPDATE collection SET name = 'Neue Liste'", T0 + 3000);
+        std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), &copy).unwrap();
+        let p = SecondStep { f: &f, held_reads: Cell::new(held_reads), into_retired: Cell::new(into_retired) };
+        let r = service::cycle(&mut a.c, &mut a.e, &Fake, &p, T0 + 4000, &opts()).unwrap();
+        assert!(r.wrote && r.confirmed, "{tag}");
+        assert_eq!(text(&a.c, "SELECT name FROM collection"), "Neue Liste");
+        let held = f.siblings().unwrap();
+        assert!(held.len() == 1 && is_held(&held[0]), "{tag}: the copy waits under its held name: {held:?}");
+        let (_, _, list) = a.e.siblings.summary();
+        assert_eq!((list.len(), list[0].name.as_str(), list[0].state), (1, held[0].as_str(), "retiring"), "{tag}: shown as such");
+        for (i, at) in [T0 + 30_000, T0 + 70_000, T0 + 150_000].into_iter().enumerate() {
+            let r = service::cycle(&mut a.c, &mut a.e, &Fake, &p, at, &opts()).unwrap();
+            assert!(!r.wrote, "{tag}, cycle {i}: a held copy is no reason to write the file again");
+            assert!(r.siblings.is_empty() && r.copies.is_empty(), "{tag}, cycle {i}: nor merged again: {:?}", r.siblings);
+        }
+        assert!(f.siblings().unwrap().is_empty(), "{tag}: retired once the provider lets go");
+        assert_eq!(f.retired().unwrap().len(), 1);
+        retired_files_are_what_their_names_say(&dir.0, &f);
+        assert_eq!(a.e.siblings.next_due(), None);
+    }
+}
+
+#[test]
+fn a_restart_while_a_copy_is_held_merges_it_once_and_never_moves_it_to_another_held_name() {
+    let (dir, f, mut a, mut b) = linked("sib-held-restart");
+    let copy = b_writes_a_copy(&f, &mut b, "UPDATE collection SET name = 'Neue Liste'", T0 + 3000);
+    std::fs::write(dir.0.join("Socinus Sync-DESKTOP-ABC.sscloud"), &copy).unwrap();
+    let p = SecondStep { f: &f, held_reads: Cell::new(0), into_retired: Cell::new(u32::MAX) };
+    service::cycle(&mut a.c, &mut a.e, &Fake, &p, T0 + 4000, &opts()).unwrap();
+    let held = f.siblings().unwrap();
+    assert!(held.len() == 1 && is_held(&held[0]), "{held:?}");
+    // the session's memory is gone: the held copy is read again, merged once and written once
+    a.e.siblings = Default::default();
+    let r = service::cycle(&mut a.c, &mut a.e, &Fake, &p, T0 + 10_000, &opts()).unwrap();
+    assert!(r.wrote && r.copies.is_empty(), "merging the same bytes again changes nothing");
+    for (i, at) in [T0 + 40_000, T0 + 100_000, T0 + 400_000].into_iter().enumerate() {
+        assert!(!service::cycle(&mut a.c, &mut a.e, &Fake, &p, at, &opts()).unwrap().wrote, "cycle {i}");
+        assert_eq!(f.siblings().unwrap(), held, "cycle {i}: a held copy needs only the second rename, under the same name");
+    }
+    p.into_retired.set(0);
+    service::cycle(&mut a.c, &mut a.e, &Fake, &p, T0 + 1_000_000, &opts()).unwrap();
+    assert!(f.siblings().unwrap().is_empty());
+    assert_eq!(f.retired().unwrap().len(), 1);
+    retired_files_are_what_their_names_say(&dir.0, &f);
+}
+
+#[test]
+fn a_merged_copy_touched_while_its_rename_waits_is_not_merged_again() {
+    let (dir, f, mut a, mut b) = linked("sib-touched");
+    let copy = b_writes_a_copy(&f, &mut b, "UPDATE collection SET name = 'Neue Liste'", T0 + 3000);
+    let sib = dir.0.join("Socinus Sync (1).sscloud");
+    std::fs::write(&sib, &copy).unwrap();
+    let lf = RenameLocked { f: &f, refuse: Cell::new(1) };
+    assert!(service::cycle(&mut a.c, &mut a.e, &Fake, &lf, T0 + 4000, &opts()).unwrap().wrote);
+    assert!(sib.exists(), "its rename was refused");
+    // the provider touches the copy (same bytes, new time)
+    let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&sib).unwrap().set_modified(later).unwrap();
+    let r = service::cycle(&mut a.c, &mut a.e, &Fake, &f, T0 + 5000, &opts()).unwrap();
+    assert!(!r.wrote && r.siblings.is_empty(), "read again, but its bytes are in the file: {:?}", r.siblings);
+    service::cycle(&mut a.c, &mut a.e, &Fake, &f, T0 + 30_000, &opts()).unwrap();
+    assert!(!sib.exists() && f.retired().unwrap().len() == 1, "and retired");
+}
+
+#[test]
+fn a_retired_name_too_long_for_the_folder_is_not_attempted_and_the_file_not_written_again() {
+    // a main stem of 180 bytes: the held name (216 bytes) would fit, the retired name (260) not
+    let dir = Folder::new("sib-longname");
+    let stem = "Socinus Sync ".to_string() + &"x".repeat(167);
+    assert_eq!(stem.len(), 180);
+    let f = FsFile::new(dir.0.join(format!("{stem}.sscloud")));
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    let copy = b_writes_a_copy(&f, &mut b, "UPDATE collection SET name = 'Neue Liste'", T0 + 3000);
+    let name = format!("{stem} (1).sscloud");
+    std::fs::write(dir.0.join(&name), &copy).unwrap();
+    assert!(sync(&mut a, &f, T0 + 4000).wrote);
+    assert_eq!(text(&a.c, "SELECT name FROM collection"), "Neue Liste", "merged");
+    for at in [T0 + 30_000, T0 + 100_000, T0 + 400_000] {
+        assert!(!sync(&mut a, &f, at).wrote, "no new write for a copy that cannot be renamed");
+    }
+    assert_eq!(f.siblings().unwrap(), vec![name.clone()], "left as it is, never moved to a held name");
+    assert!(f.retired().unwrap().is_empty());
+    let (_, _, list) = a.e.siblings.summary();
+    assert_eq!((list[0].name.as_str(), list[0].state, list[0].code), (name.as_str(), "retiring", Some("E_NAME_TOO_LONG")));
+}
+
 // ---- property: random sets of copies -----------------------------------------------------------
 
 /// The main file of a set and copies of it, each holding one more tag (`p<k>`, by its own device),
@@ -680,6 +844,10 @@ struct Mem {
     swap: RefCell<BTreeMap<String, Vec<u8>>>,
     /// The cycle of the first rename of a name (only a merged and confirmed copy is renamed).
     tried: RefCell<BTreeMap<String, usize>>,
+    /// Failures by a copy's bytes (SHA-256), wherever they are: reads under a held name (the check
+    /// between a retirement's two renames) and renames into a retired name (`u32::MAX`: for good).
+    held_read_locks: RefCell<BTreeMap<String, u32>>,
+    target_locks: RefCell<BTreeMap<String, u32>>,
 }
 
 impl Mem {
@@ -734,12 +902,19 @@ impl SyncFile for Mem {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"));
         }
         let b = self.get(name).ok_or(io::ErrorKind::NotFound)?;
+        if is_held(name) && Self::locked(&self.held_read_locks, &sha256hex(&b)) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"));
+        }
         self.seen.borrow_mut().insert(name.to_string());
         Ok(b)
     }
     fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()> {
         self.tried.borrow_mut().entry(from.to_string()).or_insert(self.cycle.get());
         if Self::locked(&self.rename_locks, from) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"));
+        }
+        let sha = self.get(from).map(|b| sha256hex(&b)).unwrap_or_default();
+        if is_retired_name(MAIN, to) && Self::locked(&self.target_locks, &sha) {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"));
         }
         let v = self.files.borrow_mut().remove(from).ok_or(io::ErrorKind::NotFound)?;
@@ -788,6 +963,17 @@ enum Kind {
     OtherSet,
     /// Cut off for good.
     Damaged(usize),
+    /// The rename into its retired name fails this often (`u32::MAX`: for good).
+    TargetLocked(usize, u32),
+    /// The check of its bytes under a held name fails this often (`u32::MAX`: for good).
+    HeldReadLocked(usize, u32),
+}
+
+impl Kind {
+    /// A copy that is merged but can never be retired: it stays under a held name.
+    fn stuck(&self) -> bool {
+        matches!(self, Kind::TargetLocked(_, u32::MAX) | Kind::HeldReadLocked(_, u32::MAX))
+    }
 }
 
 /// A small deterministic generator: one seed describes a whole history.
@@ -803,7 +989,8 @@ impl Gen {
 /// One random history: copies of every kind arrive in the first 13 cycles (one cycle every 20 s),
 /// the engine forgets its memory up to twice (restarts), the main file is half uploaded in up to
 /// two cycles (and in those where a reused copy name shows new bytes, if so drawn), and 70 cycles
-/// run in all.
+/// run in all. Failures also hit a retirement's second step (the check under the held name, the
+/// rename into the retired name), a few times or for good.
 fn run_copies(seed: u64) -> Result<(), TestCaseError> {
     let fx = fixture();
     let mut g = Gen(seed);
@@ -822,7 +1009,10 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
             3 => format!("Socinus Sync.sync-conflict-20261210-{i:06}.sscloud"),
             _ => format!("Socinus Sync (Konflikt von Ma\u{0308}rc {i}).sscloud"),
         };
-        let kind = match g.next(11) {
+        // failures of a retirement's second step: for good, or a few times (a failed check under
+        // the held name also fails the reads after a restart, so fewer, for quiet by cycle 60)
+        let times = |g: &mut Gen, max: u64| if g.next(3) == 0 { u32::MAX } else { 1 + g.next(max) as u32 };
+        let kind = match g.next(13) {
             0 | 1 => take().map(Kind::Valid),
             2 => take().map(|k| Kind::Growing(k, 1 + g.next(8) as usize, 1 + g.next(6) as usize)),
             3 => take().map(|k| Kind::ReadLocked(k, 1 + g.next(4) as u32)),
@@ -832,7 +1022,9 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
             7 => take().and_then(|k| Some(Kind::Reused(k, take()?, 1 + g.next(5) as usize, g.next(2) == 0))),
             8 => Some(Kind::Junk),
             9 => Some(Kind::OtherSet),
-            _ => Some(Kind::Damaged(g.next(10) as usize)),
+            10 => Some(Kind::Damaged(g.next(10) as usize)),
+            11 => take().map(|k| Kind::TargetLocked(k, times(&mut g, 6))),
+            _ => take().map(|k| Kind::HeldReadLocked(k, times(&mut g, 4))),
         }
         .unwrap_or(Kind::Junk);
         copies.push((name, g.next(13) as usize, kind));
@@ -877,6 +1069,14 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
                     Kind::Junk => mem.put(name, format!("junk {name}").into_bytes()),
                     Kind::OtherSet => mem.put(name, fx.other.clone()),
                     Kind::Damaged(tenth) => mem.put(name, cut(&fx.base, *tenth)),
+                    Kind::TargetLocked(k, r) => {
+                        mem.put(name, full(k));
+                        mem.target_locks.borrow_mut().insert(sha256hex(&fx.copies[*k]), *r);
+                    }
+                    Kind::HeldReadLocked(k, r) => {
+                        mem.put(name, full(k));
+                        mem.held_read_locks.borrow_mut().insert(sha256hex(&fx.copies[*k]), *r);
+                    }
                 }
             }
             if let Kind::Growing(k, _, after) = kind {
@@ -927,7 +1127,13 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
     let mut stay = BTreeSet::new();
     for (name, _, kind) in &copies {
         let ks: Vec<usize> = match kind {
-            Kind::Valid(k) | Kind::Growing(k, ..) | Kind::ReadLocked(k, _) | Kind::RenameLocked(k, _) | Kind::Online(k, _) => vec![*k],
+            Kind::Valid(k)
+            | Kind::Growing(k, ..)
+            | Kind::ReadLocked(k, _)
+            | Kind::RenameLocked(k, _)
+            | Kind::Online(k, _)
+            | Kind::TargetLocked(k, _)
+            | Kind::HeldReadLocked(k, _) => vec![*k],
             Kind::Replaced(k, k2) | Kind::Reused(k, k2, ..) => vec![*k, *k2],
             Kind::Junk | Kind::OtherSet | Kind::Damaged(_) => {
                 stay.insert(name.clone());
@@ -940,11 +1146,21 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
             prop_assert!(in_file.contains(&tag), "{} not in the file ({:?})", tag, copies);
         }
     }
-    // only the copies that cannot merge are left, each shown; every retired file is what its name says
+    // only the copies that cannot merge are left, and those that can never be renamed, each once
+    // under a held name; all are shown; every retired file is what its name says
     let left: BTreeSet<String> = mem.siblings().unwrap().into_iter().collect();
-    prop_assert_eq!(&left, &stay, "copies left ({:?})", copies);
-    let (waiting, refused, _) = x.e.siblings.summary();
-    prop_assert_eq!(waiting + refused, stay.len(), "shown ({:?})", copies);
+    let mut held: BTreeSet<String> = BTreeSet::new();
+    for (_, _, kind) in copies.iter().filter(|c| c.2.stuck()) {
+        let (Kind::TargetLocked(k, _) | Kind::HeldReadLocked(k, _)) = kind else { continue };
+        let under: Vec<&String> = left.iter().filter(|n| mem.get(n).as_deref() == Some(&fx.copies[*k][..])).collect();
+        prop_assert!(under.len() == 1 && is_retiring_name(MAIN, under[0]), "copy p{} that cannot be renamed: {:?} ({:?})", k, under, copies);
+        held.insert(under[0].clone());
+    }
+    prop_assert_eq!(&left, &stay.union(&held).cloned().collect::<BTreeSet<String>>(), "copies left ({:?})", copies);
+    let (waiting, refused, list) = x.e.siblings.summary();
+    prop_assert!((stay.len()..=stay.len() + held.len()).contains(&(waiting + refused)), "shown: {} + {} ({:?})", waiting, refused, copies);
+    let shown: BTreeSet<String> = list.into_iter().map(|v| v.name).collect();
+    prop_assert!(left.is_subset(&shown), "listed: {:?} of {:?}", shown, left);
     for n in mem.retired().unwrap() {
         prop_assert!(n.contains(&sha256hex(&mem.get(&n).unwrap())), "{} holds other bytes", n);
     }

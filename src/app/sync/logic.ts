@@ -51,7 +51,7 @@ export function needsAttention(s: SyncStatus): boolean {
 
 /** Why a conflicted copy is not merged yet: the text key below `sync.copy.`. */
 export function copyReason(c: SyncSibling): string {
-  if (c.state === 'retiring') return 'retiring';
+  if (c.state === 'retiring') return c.code === 'E_NAME_TOO_LONG' ? 'nameTooLong' : 'retiring';
   switch (c.code) {
     case null:
       return 'queued';
