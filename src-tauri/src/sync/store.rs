@@ -2,7 +2,7 @@
 //! the sibling name rule (§9.2). The simulated provider of the tests is `sim::SimFile`.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -31,6 +31,13 @@ pub trait SyncFile {
     /// Names of the siblings beside the file (§9.2); empty where the platform cannot list.
     fn siblings(&self) -> io::Result<Vec<String>>;
     fn read_sibling(&self, name: &str) -> io::Result<Vec<u8>>;
+    /// The first `max` bytes of a sibling or retired file (enough for its header).
+    fn read_sibling_head(&self, name: &str, max: usize) -> io::Result<Vec<u8>> {
+        self.read_sibling(name).map(|mut b| {
+            b.truncate(max);
+            b
+        })
+    }
     /// Retires a merged sibling (§9.2): renames it to `to`, or deletes it when `to` exists already
     /// (that file holds the same bytes).
     fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()>;
@@ -43,6 +50,8 @@ pub trait SyncFile {
 /// §9.2 retention: at most this many retired files stay, none older than [`RETIRED_MAX_AGE_MS`].
 pub const RETIRED_KEEP: usize = 16;
 pub const RETIRED_MAX_AGE_MS: i64 = 30 * 86_400_000;
+/// A temporary file of an own write older than this is a leftover of an interrupted write.
+const TMP_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 fn sibling_tail() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -125,11 +134,45 @@ impl FsFile {
     }
 }
 
+/// Reads at most `max` bytes of a regular file. FIFOs, devices and (with `follow` = false)
+/// symbolic links are refused before they are opened, so a read never blocks on them and never
+/// takes more than the limit into memory. Bytes after the limit are not needed: a valid file ends
+/// before `MAX_FILE` (§6.4), and what follows its end mark is ignored anyway.
+fn read_bounded(p: &Path, max: u64, follow: bool) -> io::Result<Vec<u8>> {
+    let m = if follow { fs::metadata(p)? } else { fs::symlink_metadata(p)? };
+    if !m.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    let mut out = Vec::with_capacity(m.len().min(max) as usize);
+    fs::File::open(p)?.take(max).read_to_end(&mut out)?;
+    Ok(out)
+}
+
 fn not_found_none<T>(r: io::Result<T>) -> io::Result<Option<T>> {
     match r {
         Ok(x) => Ok(Some(x)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+impl FsFile {
+    /// Removes `.<name>.tmp-<12 hex>` files of this file older than [`TMP_MAX_AGE`]; younger ones
+    /// may be a write in progress (also another device's, synced by the provider).
+    fn remove_stale_tmp(&self) {
+        let prefix = format!(".{}.tmp-", self.name());
+        let Ok(entries) = fs::read_dir(self.dir()) else { return };
+        for e in entries.flatten().take(10_000) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ours = name.strip_prefix(&prefix).is_some_and(|r| super::hlc::is_hex(r, 12));
+            let stale = ours
+                && fs::symlink_metadata(e.path()).is_ok_and(|m| {
+                    m.is_file() && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > TMP_MAX_AGE)
+                });
+            if stale {
+                let _ = fs::remove_file(e.path());
+            }
+        }
     }
 }
 
@@ -143,11 +186,14 @@ impl SyncFile for FsFile {
     }
 
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
-        not_found_none(fs::read(&self.path))
+        // the main file may be a link the user chose; it must still be a regular file
+        not_found_none(read_bounded(&self.path, super::file::MAX_FILE, true))
     }
 
     /// Writes `.<name>.tmp-<rand>` in the same folder, syncs it and renames it over the file.
+    /// Leftovers of interrupted writes (older than an hour) are removed first.
     fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.remove_stale_tmp();
         let mut r = [0u8; 6];
         rand::rngs::OsRng.fill_bytes(&mut r);
         let tmp = self.dir().join(format!(".{}.tmp-{}", self.name(), hex::encode(r)));
@@ -177,7 +223,11 @@ impl SyncFile for FsFile {
     }
 
     fn read_sibling(&self, name: &str) -> io::Result<Vec<u8>> {
-        fs::read(self.sibling_path(name)?)
+        read_bounded(&self.sibling_path(name)?, super::file::MAX_FILE, false)
+    }
+
+    fn read_sibling_head(&self, name: &str, max: usize) -> io::Result<Vec<u8>> {
+        read_bounded(&self.sibling_path(name)?, max as u64, false)
     }
 
     fn retire_sibling(&self, from: &str, to: &str) -> io::Result<()> {
@@ -244,6 +294,71 @@ mod tests {
         // no temporary file is left behind
         let left: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains(".tmp-")).collect();
         assert!(left.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sscloud-store-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn reads_stop_at_the_file_limit_and_refuse_symlinked_siblings() {
+        let dir = temp("limit");
+        let f = FsFile::new(dir.join("Socinus Sync.sscloud"));
+        // sparse files: a file beyond the limit is never read whole
+        fs::File::create(&f.path).unwrap().set_len(super::super::file::MAX_FILE + 4096).unwrap();
+        assert_eq!(f.read().unwrap().map(|b| b.len() as u64), Some(super::super::file::MAX_FILE));
+        let sib = dir.join("Socinus Sync (1).sscloud");
+        fs::File::create(&sib).unwrap().set_len(super::super::file::MAX_FILE + 4096).unwrap();
+        assert_eq!(f.read_sibling("Socinus Sync (1).sscloud").unwrap().len() as u64, super::super::file::MAX_FILE);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc/hosts", dir.join("Socinus Sync (2).sscloud")).unwrap();
+            assert!(f.read_sibling("Socinus Sync (2).sscloud").is_err(), "a symlinked sibling is not followed");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_place_of_the_file_or_a_sibling_does_not_block() {
+        let dir = temp("fifo");
+        let main = dir.join("Socinus Sync.sscloud");
+        let sib = dir.join("Socinus Sync (1).sscloud");
+        for p in [&main, &sib] {
+            assert!(std::process::Command::new("mkfifo").arg(p).status().unwrap().success());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let m = main.clone();
+        std::thread::spawn(move || {
+            let f = FsFile::new(m);
+            let _ = tx.send((f.read().is_err(), f.read_sibling("Socinus Sync (1).sscloud").is_err()));
+        });
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)), Ok((true, true)), "FIFOs are refused at once");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stale_temporary_files_of_an_interrupted_write_are_removed() {
+        let dir = temp("tmp");
+        let f = FsFile::new(dir.join("Socinus Sync.sscloud"));
+        let old = dir.join(".Socinus Sync.sscloud.tmp-0123456789ab");
+        let fresh = dir.join(".Socinus Sync.sscloud.tmp-ba9876543210");
+        let foreign = dir.join(".Other.sscloud.tmp-0123456789ab");
+        for p in [&old, &fresh, &foreign] {
+            fs::write(p, b"x").unwrap();
+        }
+        let hours_ago = SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        for p in [&old, &foreign] {
+            fs::File::options().write(true).open(p).unwrap().set_modified(hours_ago).unwrap();
+        }
+        f.write(b"one").unwrap();
+        assert!(!old.exists(), "a leftover of a crashed write goes");
+        assert!(fresh.exists(), "a write in progress (maybe another device's) stays");
+        assert!(foreign.exists(), "other files stay");
         fs::remove_dir_all(&dir).unwrap();
     }
 

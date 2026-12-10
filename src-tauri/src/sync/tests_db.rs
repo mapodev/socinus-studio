@@ -639,7 +639,7 @@ fn heavy_user_db_cycle_timings() {
     let t = Instant::now();
     let job = job.expect("one edit is written");
     let back = service::write_file(&f, &job).unwrap();
-    assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &f, &job, back.as_deref(), T0 + 100_002_000).unwrap());
+    assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &job, back.as_deref()).unwrap());
     eprintln!(
         "heavy cycle with one edit: read+decode {} ms (no lock), apply {} ms (database), write+confirm {} ms",
         t_read.as_millis(),
@@ -650,4 +650,307 @@ fn heavy_user_db_cycle_timings() {
     join(&mut b, &f, T0 + 100_003_000);
     eprintln!("heavy join of an empty device {} ms", t.elapsed().as_millis());
     assert_eq!(counts(&a.c), counts(&b.c));
+}
+
+// ---- QA 0.4.0 hardening ---------------------------------------------------------------------------
+
+/// Makes a folder read-only for the test's lifetime (writes into it fail, reads work).
+#[cfg(unix)]
+struct ReadOnly<'a>(&'a std::path::Path);
+
+#[cfg(unix)]
+impl<'a> ReadOnly<'a> {
+    fn new(p: &'a std::path::Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o555)).unwrap();
+        ReadOnly(p)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_write_is_reported_not_taken_for_synced() {
+    let dir = Folder::new("wfail");
+    let f = dir.file();
+    let mut a = dev("a", None);
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
+    let r = {
+        let _ro = ReadOnly::new(&dir.0);
+        sync(&mut a, &f, T0 + 2000)
+    };
+    assert_eq!(r.error, Some("E_WRITE"), "the status shows the write error");
+    assert!(!r.confirmed);
+    let r = sync(&mut a, &f, T0 + 3000);
+    assert!(r.wrote && r.confirmed && r.error.is_none(), "the change is written once the folder is writable again");
+    let mut b = dev("b", None);
+    join(&mut b, &f, T0 + 4000);
+    assert_eq!(text(&b.c, "SELECT body FROM note"), "neu");
+}
+
+#[test]
+fn a_link_whose_first_write_fails_leaves_nothing_linked() {
+    let dir = Folder::new("lfail");
+    let gone = FsFile::new(dir.0.join("gone").join("Socinus Sync.sscloud"));
+    let mut a = dev("a", None);
+    fill(&a.c);
+    let r = service::link(&mut a.c, &mut a.e, &Fake, &gone, "66666666666666666666666666666666", None, T0 + 1000);
+    assert!(r.is_err(), "creating the file failed: {r:?}");
+    assert_eq!(count(&a.c, "SELECT enabled FROM sync_ctx"), 0, "no capture without a link");
+    a.c.execute("UPDATE note SET body = 'danach'", []).unwrap();
+    assert_eq!(count(&a.c, "SELECT count(*) FROM sync_capture"), 0, "sync_capture does not grow for nobody");
+}
+
+#[test]
+fn a_cycle_after_a_replacing_restore_waits_for_the_rejoin() {
+    use crate::user::backup;
+    let dir = Folder::new("restore-race");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    let old = backup::collect(&a.c).unwrap();
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    b.c.execute(&format!("INSERT INTO note ({BIBLE}, body, created_at, updated_at) VALUES ('bible', 'KJV', 1001001, 1001001, NULL, NULL, 'neu auf B', {T0}, {T0})"), []).unwrap();
+    sync(&mut b, &f, T0 + 3000);
+    let before = f.read().unwrap();
+    // the runtime looked at the rejoin flag before the restore landed
+    backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
+    let r = sync(&mut a, &f, T0 + 4000);
+    assert_eq!(r.error, Some("E_REJOIN"), "the cycle sees the request inside its transaction");
+    assert!(!r.wrote);
+    assert_eq!(f.read().unwrap(), before, "nothing of the restored state reaches the file");
+    assert!(db::meta(&a.c, "rejoin").unwrap().is_some(), "the request stays");
+}
+
+/// A sync file that counts every access.
+struct Probe<'a> {
+    f: &'a FsFile,
+    calls: std::cell::Cell<usize>,
+}
+
+impl SyncFile for Probe<'_> {
+    fn name(&self) -> String {
+        self.f.name()
+    }
+    fn stat(&self) -> std::io::Result<Option<super::store::FileStat>> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.stat()
+    }
+    fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.read()
+    }
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.write(bytes)
+    }
+    fn siblings(&self) -> std::io::Result<Vec<String>> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.siblings()
+    }
+    fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.read_sibling(name)
+    }
+    fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.retire_sibling(from, to)
+    }
+    fn retired(&self) -> std::io::Result<Vec<String>> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.retired()
+    }
+    fn remove_retired(&self, name: &str) -> std::io::Result<()> {
+        self.calls.set(self.calls.get() + 1);
+        self.f.remove_retired(name)
+    }
+}
+
+#[test]
+fn confirming_a_write_under_the_database_lock_does_not_touch_the_file() {
+    let dir = Folder::new("confirm-io");
+    let f = dir.file();
+    let mut a = dev("a", None);
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    // a provider copy beside the file: merged, then retired after the confirmed write
+    std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
+    a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
+    let inputs = service::read_inputs(&f, true).unwrap();
+    a.e.predecode(&inputs);
+    let before = a.e.mirror.clone();
+    let (_, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 2000, &opts()).unwrap();
+    let job = job.expect("a write");
+    assert_eq!(job.siblings.len(), 1);
+    let back = service::write_file(&f, &job).unwrap();
+    // confirming (under the lock) has no file to touch; retiring runs after the lock is released
+    assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &job, back.as_deref()).unwrap());
+    let probe = Probe { f: &f, calls: std::cell::Cell::new(0) };
+    service::retire(&probe, &job.siblings, T0 + 2000);
+    assert!(probe.calls.get() > 0);
+    assert!(f.siblings().unwrap().is_empty(), "the provider copy is retired");
+}
+
+/// `user.db` behind a flag that is set while it is locked.
+struct Watched<'a> {
+    c: std::cell::RefCell<&'a mut Connection>,
+    locked: &'a std::cell::Cell<bool>,
+}
+
+impl service::Db for Watched<'_> {
+    fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+        self.locked.set(true);
+        let r = f(&mut self.c.borrow_mut());
+        self.locked.set(false);
+        r
+    }
+}
+
+/// A sync file that counts accesses made while `user.db` is locked.
+struct Guarded<'a> {
+    f: &'a FsFile,
+    locked: &'a std::cell::Cell<bool>,
+    under_lock: std::cell::Cell<usize>,
+    calls: std::cell::Cell<usize>,
+}
+
+impl Guarded<'_> {
+    fn hit(&self) {
+        self.calls.set(self.calls.get() + 1);
+        if self.locked.get() {
+            self.under_lock.set(self.under_lock.get() + 1);
+        }
+    }
+}
+
+impl SyncFile for Guarded<'_> {
+    fn name(&self) -> String {
+        self.f.name()
+    }
+    fn stat(&self) -> std::io::Result<Option<super::store::FileStat>> {
+        self.hit();
+        self.f.stat()
+    }
+    fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
+        self.hit();
+        self.f.read()
+    }
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        self.hit();
+        self.f.write(bytes)
+    }
+    fn siblings(&self) -> std::io::Result<Vec<String>> {
+        self.hit();
+        self.f.siblings()
+    }
+    fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        self.hit();
+        self.f.read_sibling(name)
+    }
+    fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
+        self.hit();
+        self.f.retire_sibling(from, to)
+    }
+    fn retired(&self) -> std::io::Result<Vec<String>> {
+        self.hit();
+        self.f.retired()
+    }
+    fn remove_retired(&self, name: &str) -> std::io::Result<()> {
+        self.hit();
+        self.f.remove_retired(name)
+    }
+}
+
+#[test]
+fn linking_syncing_and_rejoining_never_touch_the_file_under_the_database_lock() {
+    use crate::user::backup;
+    let dir = Folder::new("lock-io");
+    let f = dir.file();
+    let locked = std::cell::Cell::new(false);
+    let g = Guarded { f: &f, locked: &locked, under_lock: Default::default(), calls: Default::default() };
+    let mut a = dev("a", None);
+    fill(&a.c);
+    let old = backup::collect(&a.c).unwrap();
+    {
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        service::link_in(&db, &mut a.e, &Fake, &g, "66666666666666666666666666666666", None, T0 + 1000).unwrap();
+    }
+    std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
+    a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
+    {
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let r = service::cycle_in(&db, &mut a.e, &Fake, &g, T0 + 2000, &opts()).unwrap();
+        assert!(r.confirmed);
+    }
+    backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
+    {
+        let inputs = service::read_inputs(&f, true).unwrap();
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        assert_eq!(service::rejoin_in(&db, &mut a.e, &Fake, &g, &inputs, T0 + 3000).unwrap(), None);
+    }
+    assert!(g.calls.get() > 5, "the file was used");
+    assert_eq!(g.under_lock.get(), 0, "no file access while user.db is locked");
+}
+
+#[test]
+fn a_mass_deletion_arriving_in_the_file_waits_for_the_user() {
+    let dir = Folder::new("mass-delete");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    for i in 0..150 {
+        a.c.execute(
+            &format!("INSERT INTO note ({BIBLE}, body, created_at, updated_at) VALUES ('bible', 'KJV', ?1, ?1, NULL, NULL, ?2, {T0}, {T0})"),
+            rusqlite::params![1_000_000 + (i / 30 + 1) * 1000 + i % 30 + 1, format!("Notiz {i}")],
+        )
+        .unwrap();
+    }
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), 150);
+    // a writer (a hostile one with write access to a plaintext set, or a slip on another device)
+    // deletes everything: the tombstones arrive in the file
+    a.c.execute("DELETE FROM note", []).unwrap();
+    sync(&mut a, &f, T0 + 3000);
+    assert_eq!(count(&a.c, "SELECT count(*) FROM note"), 0, "the deleting device's own deletes are its own");
+    let r = sync(&mut b, &f, T0 + 4000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), 150, "B keeps them until the user decides");
+    assert_eq!(b.e.held_deletes.len(), 150);
+    assert!(r.warnings.iter().any(|w| w.starts_with("E_MASS_DELETE")));
+    assert!(!r.wrote, "holding changes nothing in the file");
+    let resolve = |d: &mut Dev, apply: bool, at: i64| {
+        let before = d.e.mirror.clone();
+        let cat = d.e.cat.clone();
+        let tx = d.c.transaction().unwrap();
+        let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+        d.e.resolve_deletes(&mut l, apply, at);
+        db::save_engine(&tx, &d.e, &before).unwrap();
+        tx.commit().unwrap();
+    };
+    // keep: the entries come back everywhere
+    resolve(&mut b, false, T0 + 5000);
+    assert!(sync(&mut b, &f, T0 + 6000).wrote);
+    sync(&mut a, &f, T0 + 7000);
+    assert_eq!(count(&a.c, "SELECT count(*) FROM note"), 150, "kept entries are restored on the deleting device");
+    assert!(b.e.held_deletes.is_empty());
+    // a held state survives a restart (it is stored with the engine)
+    a.c.execute("DELETE FROM note", []).unwrap();
+    sync(&mut a, &f, T0 + 8000);
+    sync(&mut b, &f, T0 + 9000);
+    let mut again = dev("b", None);
+    db::load_engine(&b.c, &mut again.e).unwrap();
+    assert_eq!(again.e.held_deletes.len(), 150);
+    // apply: the deletes happen here too, and nothing echoes
+    resolve(&mut b, true, T0 + 10_000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), 0);
+    assert!(!sync(&mut b, &f, T0 + 11_000).wrote);
 }

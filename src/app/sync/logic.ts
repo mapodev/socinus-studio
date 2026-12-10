@@ -39,7 +39,7 @@ export function previewTotals(p: SyncPreview | null): { toHere: number; toFile: 
 
 /** States that need the user (shown as a warning, not a progress line). */
 export function needsAttention(s: SyncStatus): boolean {
-  return ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) || s.held > 0 || s.repairOffered || s.rejoin;
+  return ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) || s.held > 0 || (s.heldDeletes ?? 0) > 0 || s.repairOffered || s.rejoin;
 }
 
 /** Keys `entity:id` of the conflict copies, for markers in lists. */

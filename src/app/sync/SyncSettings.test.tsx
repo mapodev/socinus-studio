@@ -88,4 +88,54 @@ describe('Settings › Sync', () => {
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Keep as a normal entry' })));
     expect(invoke).toHaveBeenCalledWith('sync_conflict_dismiss', { entity: 'note', id: '3' });
   });
+
+  it('warns that an unencrypted set can be changed by anyone who can write the folder', async () => {
+    answer({ sync_status: { ...LINKED, encrypted: false }, sync_devices: [], sync_conflicts: [] });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText(/Anyone who can write to this folder can add or delete entries/)).toBeTruthy();
+    cleanup();
+    answer({ sync_status: LINKED, sync_devices: [], sync_conflicts: [] });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.queryByText(/Anyone who can write to this folder/)).toBeNull();
+  });
+
+  it('asks before many deletes from another device are applied here', async () => {
+    answer({ sync_status: { ...LINKED, heldDeletes: 150 }, sync_devices: [], sync_conflicts: [], sync_resolve_deletes: undefined });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText(/150 entries were deleted at once on another device/)).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Keep them everywhere' })));
+    expect(invoke).toHaveBeenCalledWith('sync_resolve_deletes', { apply: false });
+  });
+
+  it('shows a failed write and errors of device and conflict actions instead of failing silently', async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'sync_status') return { ...LINKED, state: 'error', error: 'E_WRITE' };
+      if (cmd === 'sync_devices') return [{ id: 'bbbbbbbbbbbbbbbb', name: 'iPhone', platform: 'ios', app: 'bible', appVersion: '1.1.0', lastSyncAt: 1, own: false, clockAhead: false }];
+      if (cmd === 'sync_conflicts') return [{ entity: 'note', id: '3', title: 'Römer 8', createdAt: 1 }];
+      throw 'sync.err.notLinked';
+    });
+    window.confirm = () => true;
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByText(/could not be written/)).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Keep as a normal entry' })));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain('Sync is not set up.');
+    cleanup();
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove' })));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain('Sync is not set up.');
+  });
+
+  it('shows an error instead of an empty page when the status cannot be read', async () => {
+    invoke.mockImplementation(async () => {
+      throw 'E_DB';
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.getByRole('alert').textContent).toMatch(/E_DB/);
+  });
 });

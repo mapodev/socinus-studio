@@ -6,8 +6,9 @@
 //!   another machine no longer matches, so the installation takes a new instance and the engine
 //!   treats itself as a clone (new deviceId).
 //! - macOS: the instance file is excluded from Time Machine.
-//! - Passphrase: macOS keychain / Windows Credential Manager (`keyring`); elsewhere, or when the
-//!   store is unavailable, a file created with mode 0600 from the start.
+//! - Passphrase: macOS keychain / Windows Credential Manager / Linux Secret Service (GNOME
+//!   Keyring, KWallet; `keyring`, pure Rust over D-Bus); when the store is unavailable (no Secret
+//!   Service running, a locked or refused store), a file created with mode 0600 from the start.
 
 use std::io::Write;
 use std::path::Path;
@@ -33,7 +34,13 @@ fn raw_machine_id() -> Option<String> {
 
 #[cfg(windows)]
 fn raw_machine_id() -> Option<String> {
-    let out = std::process::Command::new("reg").args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"]).output().ok()?;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000; // no console window flashes up at start
+    let out = std::process::Command::new("reg")
+        .args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     text.lines().find(|l| l.contains("MachineGuid")).and_then(|l| l.split_whitespace().last()).map(str::to_string)
 }
@@ -98,14 +105,14 @@ pub fn exclude_from_backups(p: &Path) {
     let _ = p;
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn keyring_entry() -> Option<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
 }
 
 /// The stored passphrase: keychain first, then the fallback file.
 pub fn passphrase(file: Option<&Path>) -> Option<String> {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     if let Some(p) = keyring_entry().and_then(|e| e.get_password().ok()) {
         return Some(p);
     }
@@ -115,7 +122,7 @@ pub fn passphrase(file: Option<&Path>) -> Option<String> {
 /// Stores (or with `None` removes) the passphrase; the file only when the keychain fails.
 pub fn save_passphrase(file: Option<&Path>, p: Option<&str>) {
     let mut in_keychain = false;
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     if let Some(e) = keyring_entry() {
         in_keychain = match p {
             Some(p) => e.set_password(p).is_ok(),

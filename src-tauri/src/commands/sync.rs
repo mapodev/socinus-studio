@@ -35,7 +35,8 @@ fn bounded(s: &str, max: usize) -> Result<&str> {
 }
 
 /// A folder or file the user picked, or a cloud folder of this computer (or a file in one).
-/// Compared after resolving symbolic links; `..` is refused outright.
+/// Compared after resolving symbolic links; `..` is refused outright. Returns the resolved path
+/// that was checked, so a link swapped after the check cannot redirect the command.
 fn allowed(path: &str) -> Result<String> {
     let p = Path::new(bounded(path, 4096)?);
     if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -53,7 +54,7 @@ fn allowed(path: &str) -> Result<String> {
     if !ok {
         return Err(invalid("sync.err.path"));
     }
-    Ok(path.to_string())
+    rp.into_os_string().into_string().map_err(|_| invalid("sync.err.path"))
 }
 
 #[tauri::command]
@@ -158,6 +159,12 @@ pub async fn sync_resolve_held(app: AppHandle, keep: bool) -> Result<()> {
     runtime::resolve_held(&app, keep)
 }
 
+/// Many deletes arrived at once: apply them here too (`true`) or keep the entries everywhere.
+#[tauri::command]
+pub async fn sync_resolve_deletes(app: AppHandle, apply: bool) -> Result<()> {
+    runtime::resolve_deletes(&app, apply)
+}
+
 /// A conflict copy (§5.5) as listed in Settings › Sync.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,4 +224,26 @@ pub async fn sync_start_over(app: AppHandle, passphrase: Option<String>) -> Resu
 #[tauri::command]
 pub async fn sync_set_passphrase(app: AppHandle, passphrase: String) -> Result<()> {
     runtime::set_passphrase(&app, bounded(&passphrase, 1024)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_approved_path_is_used_in_its_checked_resolved_form() {
+        let d = std::env::temp_dir().join(format!("sscloud-allowed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let real = d.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        approved().lock().insert(link.clone());
+        // the checked path is the one used: swapping the link afterwards changes nothing
+        let got = allowed(link.to_str().unwrap()).unwrap();
+        assert_eq!(PathBuf::from(got), real.canonicalize().unwrap());
+        assert!(allowed("relative/path").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

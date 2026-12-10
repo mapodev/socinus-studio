@@ -272,6 +272,12 @@ impl Local for DbLocal<'_> {
         out
     }
 
+    fn dirty_of(&mut self, k: &Key) -> DirtyEntry {
+        let Ok(mut stmt) = self.c.prepare_cached("SELECT field, h FROM sync_dirty WHERE entity = ?1 AND id = ?2") else { return DirtyEntry::new() };
+        let rows = stmt.query_map(params![k.0, k.1], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+        rows.into_iter().flatten().flatten().collect()
+    }
+
     fn set_dirty(&mut self, k: &Key, entry: &DirtyEntry) {
         let _ = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
         for (f, h) in entry {
@@ -405,6 +411,7 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
     engine.last_own_write_h = s("lastOwnWriteH");
     engine.journal = v["journal"] == true;
     engine.held = keys_from(&v["held"]);
+    engine.held_deletes = keys_from(&v["heldDeletes"]);
     engine.pending = keys_from(&v["pending"]);
     engine.not_synced = keys_from(&v["notSynced"]);
     engine.restart_of = s("restartOf");
@@ -425,7 +432,7 @@ pub fn save_engine(c: &Connection, engine: &Engine, before: &State) -> rusqlite:
         "deviceId": engine.device_id, "name": engine.name, "clockL": engine.clock.l, "clockC": engine.clock.c,
         "syncId": engine.sync_id, "aliases": engine.aliases.iter().collect::<Vec<_>>(), "encExpected": enc_json(&engine.enc_expected),
         "maxRevSeen": engine.max_rev_seen, "ackRev": engine.ack_rev, "lastSeenH": engine.last_seen_h, "seenDropEpoch": engine.seen_drop_epoch,
-        "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held),
+        "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held), "heldDeletes": keys_json(&engine.held_deletes),
         "pending": keys_json(&engine.pending), "notSynced": keys_json(&engine.not_synced), "restartOf": engine.restart_of,
         "status": engine.status,
     });

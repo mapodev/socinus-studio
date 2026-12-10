@@ -46,3 +46,4 @@
 .sync-guide summary { cursor: pointer; color: var(--c-accent); font-family: var(--font-small); }
 .sync-guide ul { margin: 8px 0; padding-left: 18px; line-height: 1.5; color: var(--c-text-secondary); }
 .sync-guide li { margin-bottom: 6px; }
+.sync-plain-warn { padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--c-danger); background: color-mix(in srgb, var(--c-danger) 6%, transparent); margin: 4px 0 8px; }

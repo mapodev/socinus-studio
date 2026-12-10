@@ -264,7 +264,29 @@ pub fn read_header(buf: &[u8]) -> Result<Header, SyncError> {
     read_header_at(buf).map(|(h, _)| h)
 }
 
+/// The header alone, for a file of which only the first bytes were read (the retention of
+/// retired files needs `writtenAt` only): steps 1–9 of §6.5, no end mark.
+pub fn read_header_head(buf: &[u8]) -> Result<Header, SyncError> {
+    head_at(buf).map(|(h, _, _)| h)
+}
+
 fn read_header_at(buf: &[u8]) -> Result<(Header, usize), SyncError> {
+    let (header, header_len, total) = head_at(buf)?;
+    let end = 12 + header_len as u64 + total;
+    if end + 8 > MAX_FILE {
+        return fail("E_TOO_LARGE", "file");
+    }
+    if (buf.len() as u64) < end + 8 {
+        return fail("E_TRUNCATED", "");
+    }
+    let end = end as usize;
+    if &buf[end..end + 8] != END_MARK {
+        return fail("E_ENDMARK", "");
+    }
+    Ok((header, 12 + header_len))
+}
+
+fn head_at(buf: &[u8]) -> Result<(Header, usize, u64), SyncError> {
     if buf.is_empty() {
         return fail("E_EMPTY", "");
     }
@@ -289,18 +311,7 @@ fn read_header_at(buf: &[u8]) -> Result<(Header, usize), SyncError> {
     let text = std::str::from_utf8(&buf[12..12 + header_len]).map_err(|_| SyncError::new("E_HEADER", "utf-8"))?;
     let value = parse_canonical(text).map_err(|e| SyncError::new("E_HEADER", e.to_string()))?;
     let (header, total) = check_header(&value, major)?;
-    let end = 12 + header_len as u64 + total;
-    if end + 8 > MAX_FILE {
-        return fail("E_TOO_LARGE", "file");
-    }
-    if (buf.len() as u64) < end + 8 {
-        return fail("E_TRUNCATED", "");
-    }
-    let end = end as usize;
-    if &buf[end..end + 8] != END_MARK {
-        return fail("E_ENDMARK", "");
-    }
-    Ok((header, 12 + header_len))
+    Ok((header, header_len, total))
 }
 
 /// §10.4: `E_DOWNGRADE` unless the file's encryption equals what the device linked to. Checked on

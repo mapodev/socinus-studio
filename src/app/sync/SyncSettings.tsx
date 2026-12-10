@@ -263,6 +263,7 @@ function StatusLine({ s }: { s: SyncStatus }) {
         <strong>{t(`sync.state.${s.state}`)}</strong>
       </div>
       {s.rejoin && <div className="set-hint">{t('sync.rejoinPending')}</div>}
+      {s.error === 'E_WRITE' && <div className="set-hint">{t('sync.writeFailed')}</div>}
       <div className="set-hint">{s.lastSyncAt ? t('sync.lastSync', { date: date(s.lastSyncAt) }) : t('sync.never')}</div>
       {s.lastForeign && <div className="set-hint">{t('sync.lastForeign', { device: s.lastForeign[0], date: date(s.lastForeign[1]) })}</div>}
       {s.pendingChanges > 0 && <div className="set-hint">{t('sync.pending', { n: s.pendingChanges })}</div>}
@@ -277,6 +278,8 @@ function Devices({ own }: { own: string }) {
   const lang = useSettings((x) => x.uiLang);
   const [list, setList] = useState<SyncDevice[]>([]);
   const [rename, setRename] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fail = (e: unknown) => setError(errText(t, e));
   const load = useCallback(() => void syncApi.devices().then((l) => setList(l ?? [])).catch(() => setList([])), []);
   useEffect(load, [load, own]);
   useEffect(() => {
@@ -295,7 +298,8 @@ function Devices({ own }: { own: string }) {
                 className="sync-rename"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void syncApi.renameDevice(rename).then(() => { setRename(null); load(); });
+                  setError(null);
+                  void syncApi.renameDevice(rename).then(() => { setRename(null); load(); }).catch(fail);
                 }}
               >
                 <input type="text" maxLength={80} value={rename} aria-label={t('sync.deviceName')} onChange={(e) => setRename(e.target.value)} />
@@ -320,7 +324,8 @@ function Devices({ own }: { own: string }) {
                 type="button"
                 className="set-button"
                 onClick={() => {
-                  if (window.confirm(t('sync.forgetConfirm', { name: d.name }))) void syncApi.forgetDevice(d.id).then(load);
+                  setError(null);
+                  if (window.confirm(t('sync.forgetConfirm', { name: d.name }))) void syncApi.forgetDevice(d.id).then(load).catch(fail);
                 }}
               >
                 {t('sync.forget')}
@@ -329,6 +334,7 @@ function Devices({ own }: { own: string }) {
           </li>
         ))}
       </ul>
+      {error && <p className="sync-problem" role="alert">{error}</p>}
     </>
   );
 }
@@ -337,6 +343,7 @@ function Conflicts() {
   const t = useT();
   const lang = useSettings((x) => x.uiLang);
   const [list, setList] = useState<SyncConflict[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => void syncApi.conflicts(200).then((l) => setList(l ?? [])).catch(() => setList([])), []);
   useEffect(load, [load]);
   useUserDataChanged(['all', 'notes', 'documents'], load);
@@ -355,13 +362,21 @@ function Conflicts() {
                 <strong>{c.title || t('sync.untitled')}</strong>
                 <span className="set-hint">{new Date(c.createdAt).toLocaleString(lang)}</span>
               </span>
-              <button type="button" className="set-button" onClick={() => void syncApi.keepConflict(c.entity, c.id).then(load)}>
+              <button
+                type="button"
+                className="set-button"
+                onClick={() => {
+                  setError(null);
+                  void syncApi.keepConflict(c.entity, c.id).then(load).catch((e) => setError(errText(t, e)));
+                }}
+              >
                 {t('sync.keep')}
               </button>
             </li>
           ))}
         </ul>
       )}
+      {error && <p className="sync-problem" role="alert">{error}</p>}
     </>
   );
 }
@@ -384,6 +399,13 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
           <button type="button" className="set-button" onClick={() => run(syncApi.resolveHeld(false))}>{t('sync.heldRemove')}</button>
         </div>
       )}
+      {(s.heldDeletes ?? 0) > 0 && (
+        <div className="sync-prompt">
+          <p>{t('sync.heldDeletes', { n: s.heldDeletes })}</p>
+          <button type="button" className="set-button" onClick={() => run(syncApi.resolveDeletes(false))}>{t('sync.heldDeletesKeep')}</button>
+          <button type="button" className="set-button" onClick={() => run(syncApi.resolveDeletes(true))}>{t('sync.heldDeletesApply')}</button>
+        </div>
+      )}
       {s.state === 'key' && (
         <div className="sync-pass-row">
           <Passphrase value={pass} again="" onChange={setPass} onAgain={() => {}} twice={false} />
@@ -400,6 +422,7 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
       <Row label={t('sync.file')} hint={<span className="sync-path">{s.file}</span>}>
         <span className="sync-tag">{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
       </Row>
+      {!s.encrypted && <p className="set-hint sync-plain-warn">{t('sync.plainWarn')}</p>}
       {error && <p className="sync-problem" role="alert">{error}</p>}
       <div className="sync-actions">
         <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing'} onClick={() => run(syncApi.now())}>
@@ -422,14 +445,15 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
 export default function SyncSettings() {
   const t = useT();
   const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
   useEffect(() => {
     if (!inTauri()) return;
     let off: (() => void) | undefined;
-    void syncApi.status().then(setStatus);
+    syncApi.status().then(setStatus).catch((e) => setFailed(e ?? 'E_STATUS'));
     void listenSyncStatus(setStatus).then((u) => (off = u));
     return () => off?.();
   }, []);
   if (!inTauri()) return <p className="set-hint">{t('sync.desktopOnly')}</p>;
-  if (!status) return null;
+  if (!status) return failed ? <p className="sync-problem" role="alert">{errText(t, failed)}</p> : null;
   return status.linked ? <Linked s={status} onChange={setStatus} /> : <Setup onLinked={setStatus} />;
 }

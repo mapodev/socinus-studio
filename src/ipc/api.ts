@@ -1319,6 +1319,8 @@ export interface SyncStatus {
   conflicts: number;
   /** Returning-device prompt: entries that may have been deleted elsewhere. */
   held: number;
+  /** Many deletes from the file at once wait for the user (the entries stay meanwhile). */
+  heldDeletes: number;
   readOnly: boolean;
   repairOffered: boolean;
   /** A replacing restore waits for the re-join with the sync file (nothing is synced meanwhile). */
@@ -1382,6 +1384,8 @@ export const syncApi = {
   devices: () => invoke<SyncDevice[]>('sync_devices'),
   forgetDevice: (deviceId: string) => invoke<void>('sync_forget_device', { deviceId }),
   resolveHeld: (keep: boolean) => invoke<void>('sync_resolve_held', { keep }),
+  /** Many deletes arrived at once: apply them here too, or keep the entries everywhere. */
+  resolveDeletes: (apply: boolean) => invoke<void>('sync_resolve_deletes', { apply }),
   conflicts: (limit?: number) => invoke<SyncConflict[]>('sync_conflicts', { limit }),
   keepConflict: (entity: string, id: string) => invoke<boolean>('sync_conflict_dismiss', { entity, id }),
   repair: () => invoke<SyncStatus>('sync_repair'),

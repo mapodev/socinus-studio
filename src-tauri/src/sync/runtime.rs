@@ -1,7 +1,8 @@
 //! Studio's sync runtime (plan §3.3): one worker thread runs the cycle on start, 5 s after local
 //! changes, when the file changes (its metadata is checked every 10 s), every 2 minutes, on window
 //! focus and once on quit (at most 3 s). Reads of online-only files run with a 20 s timeout, so a
-//! file the provider still downloads shows "waiting for the file" instead of blocking. The user
+//! file the provider still downloads shows "waiting for the file" instead of blocking; stats and
+//! writes have timeouts too, and a hanging access is never started a second time. The user
 //! database is locked only while the cycle folds, merges and projects, never during file access.
 //!
 //! Outside `user.db` (so outside every backup, §9.5): `sync-device.json` (the installation's
@@ -25,12 +26,14 @@ use super::file::read_header;
 use super::machine;
 use super::merge::get;
 use super::service;
-use super::store::FsFile;
+use super::store::{FsFile, SyncFile};
 use crate::user::{now_ms, Result, UserError, UserStore};
 
 pub const STATUS_EVENT: &str = "sync-status-changed";
 pub const FILE_NAME: &str = "Socinus Sync.sscloud";
 const READ_TIMEOUT: Duration = Duration::from_secs(20);
+const STAT_TIMEOUT: Duration = Duration::from_secs(5);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_secs(2);
 const STAT_EVERY: Duration = Duration::from_secs(10);
 const PERIOD: Duration = Duration::from_secs(120);
@@ -62,6 +65,8 @@ pub struct Status {
     pub conflicts: i64,
     /// Returning-device prompt (§5.8): entries that may have been deleted elsewhere.
     pub held: usize,
+    /// Mass deletes from the file that wait for the user (the rows stay meanwhile).
+    pub held_deletes: usize,
     pub read_only: bool,
     pub repair_offered: bool,
     /// A replacing restore waits for the re-join (plan D12); nothing is synced meanwhile.
@@ -251,18 +256,43 @@ fn emit_status(app: &AppHandle, st: &SyncState) {
     let _ = app.emit(STATUS_EVENT, st.status());
 }
 
-/// Reads the file in a worker with a timeout (online-only files may take long to download).
-fn read_inputs_timed(path: &Path) -> std::result::Result<super::engine::Inputs, &'static str> {
-    let (tx, rx) = mpsc::channel();
-    let p = path.to_path_buf();
-    std::thread::spawn(move || {
-        let _ = tx.send(service::read_inputs(&FsFile::new(p), true));
-    });
-    match rx.recv_timeout(READ_TIMEOUT) {
-        Ok(Ok(i)) => Ok(i),
-        Ok(Err(_)) => Err("E_IO"),
-        Err(_) => Err("E_TIMEOUT"),
+/// Runs a file access in a worker and waits at most `limit` (online-only files may take long to
+/// download, a network mount may hang). A worker that outlives its wait keeps the slot until it
+/// returns, so a hanging mount never piles up one stuck thread per cycle: meanwhile every further
+/// access answers `None` at once.
+fn timed<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return None;
     }
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("sync-io".into()).spawn(move || {
+        let r = f();
+        BUSY.store(false, Ordering::Release);
+        let _ = tx.send(r);
+    });
+    if spawned.is_err() {
+        BUSY.store(false, Ordering::Release);
+        return None;
+    }
+    rx.recv_timeout(limit).ok()
+}
+
+/// Reads the file in a worker with a timeout.
+fn read_inputs_timed(path: &Path) -> std::result::Result<super::engine::Inputs, &'static str> {
+    let p = path.to_path_buf();
+    match timed(READ_TIMEOUT, move || service::read_inputs(&FsFile::new(p), true)) {
+        Some(Ok(i)) => Ok(i),
+        Some(Err(_)) => Err("E_IO"),
+        None => Err("E_TIMEOUT"),
+    }
+}
+
+/// [`stat_of`] with a timeout (`None` also when the folder does not answer).
+fn stat_timed(path: &Path) -> Option<(u64, i64)> {
+    let p = path.to_path_buf();
+    timed(STAT_TIMEOUT, move || stat_of(&p)).flatten()
 }
 
 fn stat_of(path: &Path) -> Option<(u64, i64)> {
@@ -288,7 +318,7 @@ fn state_of(code: &str) -> &'static str {
     match code {
         "E_MISSING" => "missing",
         "E_OTHER_SET" => "otherSet",
-        "E_TIMEOUT" | "E_IO" => "waiting",
+        "E_TIMEOUT" | "E_IO" | "E_REJOIN" => "waiting",
         c => match super::error_class(c) {
             Some("waiting") => "waiting",
             Some("foreign") => "foreign",
@@ -321,7 +351,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     // a replacing restore asked for a re-join (plan D12)
     let rejoin = user.with(|c| Ok(db::meta(c, "rejoin")?.is_some())).unwrap_or(false);
     // idle check: unchanged file and nothing captured (§9.1 step 1)
-    let stat = stat_of(&path);
+    let stat = stat_timed(&path);
     if !force && !rejoin && !cfg.last_failed {
         let busy = user.with(|c| Ok(db::has_captures(c)? || db::dirty_count(c)? > 0)).unwrap_or(true);
         if is_idle(busy, stat, cfg.last_stat, engine.pending.is_empty()) {
@@ -344,7 +374,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     if rejoin {
         // plan D12: nothing is merged or projected before the re-join, so a foreign change never
         // lands over rows nobody captured since the restore
-        let r = user.with(|c| service::rejoin(c, engine, &*content, &FsFile::new(&path), &inputs, now_ms()));
+        let r = service::rejoin_in(&*user, engine, &*content, &FsFile::new(&path), &inputs, now_ms());
         let stop = match r {
             Ok(None) => None,
             Ok(Some(code)) => Some(code),
@@ -361,7 +391,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         }
         st.status.lock().rejoin = false;
         st.save_gen(&engine.instance, engine.gen_outside);
-        cfg.last_stat = stat_of(&path);
+        cfg.last_stat = stat_timed(&path);
         let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "all"}));
         finish(app, &st, engine, cfg, None, None, started);
         return;
@@ -379,14 +409,23 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
             return;
         }
     };
+    if report.error == Some("E_REJOIN") {
+        // a replacing restore landed after the check above: the next cycle re-joins
+        st.status.lock().rejoin = true;
+    }
     cfg.last_stat = stat;
     if let Some(job) = job {
-        let back = service::write_file(&FsFile::new(&path), &job).ok().flatten();
-        let ok = user.with(|c| service::confirm(c, engine, &*content, &FsFile::new(&path), &job, back.as_deref(), at)).unwrap_or(false);
-        report.confirmed = ok;
+        let (p, j) = (path.clone(), job.clone());
+        let written = timed(WRITE_TIMEOUT, move || service::write_file(&FsFile::new(p), &j))
+            .unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the folder does not answer")));
+        let ok = service::confirm_written(&*user, engine, &*content, &job, written, &mut report).unwrap_or(false);
         if ok {
             st.save_gen(&engine.instance, engine.gen_outside);
-            cfg.last_stat = stat_of(&path);
+            let (p, siblings, wall) = (path.clone(), job.siblings, engine.wall(at));
+            if !siblings.is_empty() {
+                let _ = timed(WRITE_TIMEOUT, move || service::retire(&FsFile::new(p), &siblings, wall));
+            }
+            cfg.last_stat = stat_timed(&path);
         }
     }
     if report.applied > 0 {
@@ -444,6 +483,7 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
         s.not_synced = engine.not_synced.len();
         s.conflicts = conflicts;
         s.held = engine.held.len();
+        s.held_deletes = engine.held_deletes.len();
         if let Some(r) = report {
             s.refused = r.refused;
             s.read_only = r.read_only;
@@ -523,7 +563,7 @@ pub fn start(app: &AppHandle) {
                     last_stat = Instant::now();
                     let st = app.state::<SyncState>();
                     let g = st.engine.lock();
-                    g.as_ref().is_some_and(|(_, cfg)| stat_of(Path::new(&cfg.path)) != cfg.last_stat)
+                    g.as_ref().is_some_and(|(_, cfg)| stat_timed(Path::new(&cfg.path)) != cfg.last_stat)
                 };
                 let periodic = last_run.elapsed() >= PERIOD;
                 if due.is_some_and(|d| Instant::now() >= d) || file_changed || periodic {
@@ -605,7 +645,7 @@ pub struct Inspect {
 /// Reads a candidate file: header, devices and (with the key, when needed) the join preview.
 pub fn inspect(app: &AppHandle, file: &str, passphrase: Option<&str>) -> Result<Inspect> {
     let path = check_path(file)?;
-    let bytes = std::fs::read(&path).map_err(|_| invalid("E_MISSING"))?;
+    let bytes = FsFile::new(&path).read().ok().flatten().ok_or_else(|| invalid("E_MISSING"))?;
     let header = match read_header(&bytes) {
         Ok(h) => h,
         Err(e) => return Ok(Inspect { valid: false, error: Some(e.code.into()), encrypted: false, devices: vec![], preview: None }),
@@ -671,14 +711,14 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
     if creating {
         encrypted = pass.is_some();
         let sync_id = super::studio::random_uid();
-        user.with(|c| service::link(c, &mut engine, &*content, &file, &sync_id, None, at))?;
+        service::link_in(&*user, &mut engine, &*content, &file, &sync_id, None, at)?;
     } else {
-        let bytes = std::fs::read(&path).map_err(|_| invalid("E_MISSING"))?;
+        let bytes = file.read().ok().flatten().ok_or_else(|| invalid("E_MISSING"))?;
         let dec = engine.decode(&bytes).map_err(|e| invalid(e.code))?;
         encrypted = dec.header.enc.is_some();
         let _ = accept_other;
         let id = dec.header.sync_id.clone();
-        user.with(|c| service::link(c, &mut engine, &*content, &file, &id, Some(&dec.state), at))?;
+        service::link_in(&*user, &mut engine, &*content, &file, &id, Some(&dec.state), at)?;
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
@@ -811,6 +851,14 @@ pub fn resolve_held(app: &AppHandle, keep: bool) -> Result<()> {
     device_edit(app, |e, l| e.resolve(l, if keep { "keep" } else { "remove" }, Some(now_ms())))
 }
 
+/// The answer to held mass deletes: apply them here too, or keep the entries (restored everywhere).
+pub fn resolve_deletes(app: &AppHandle, apply: bool) -> Result<()> {
+    device_edit(app, |e, l| e.resolve_deletes(l, apply, now_ms()))?;
+    app.state::<SyncState>().status.lock().held_deletes = 0;
+    let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "all"}));
+    Ok(())
+}
+
 /// §9.6 Repair: keeps the bad file as `<stem>.damaged-<date>.sscloud` and writes the local state.
 pub fn repair(app: &AppHandle) -> Result<Status> {
     let st = app.state::<SyncState>();
@@ -829,7 +877,7 @@ pub fn repair(app: &AppHandle) -> Result<Status> {
             None => Box::new(NoContent),
         };
         let opts = CycleOpts { create: true, accept_other: false, lists_siblings: false };
-        let r = user.with(|c| service::cycle(c, e, &*content, &FsFile::new(&path), now_ms(), &opts))?;
+        let r = service::cycle_in(&*user, e, &*content, &FsFile::new(&path), now_ms(), &opts)?;
         if r.confirmed {
             st.save_gen(&e.instance, e.gen_outside);
             cfg.first_invalid_at = None;
@@ -886,7 +934,12 @@ pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
     let sync_id = super::studio::random_uid();
     let at = now_ms();
     *st.engine.lock() = None;
-    user.with(|c| service::link(c, &mut engine, &*content, &file, &sync_id, None, at))?;
+    if let Err(e) = service::link_in(&*user, &mut engine, &*content, &file, &sync_id, None, at) {
+        // the old link is gone and the new one failed: nothing is linked any more
+        *st.status.lock() = Status { state: "unlinked".into(), ..Default::default() };
+        emit_status(app, &st);
+        return Err(e);
+    }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
     let cfg = Config { path: target.to_string_lossy().into_owned(), encrypted: pass.is_some(), first_invalid_at: None, last_stat: stat_of(&target), last_failed: false };
@@ -927,7 +980,31 @@ mod tests {
         assert_eq!(super::chrono_day(951_782_400_000), "2000-02-29");
     }
 
-    use super::{invalid_file, is_idle};
+    use super::{invalid_file, is_idle, timed};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    #[test]
+    fn a_hanging_file_access_is_not_started_again_while_it_hangs() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (release, wait) = mpsc::channel::<()>();
+        let c = calls.clone();
+        assert_eq!(timed(Duration::from_millis(50), move || { c.fetch_add(1, Ordering::SeqCst); let _ = wait.recv(); 1 }), None);
+        let c = calls.clone();
+        assert_eq!(timed(Duration::from_millis(50), move || { c.fetch_add(1, Ordering::SeqCst); 2 }), None, "still busy");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "no second worker piles up behind a hanging mount");
+        release.send(()).unwrap();
+        let mut got = None;
+        for _ in 0..100 {
+            got = timed(Duration::from_secs(1), || 3);
+            if got.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(got, Some(3), "free again once the hanging access returned");
+    }
 
     #[test]
     fn a_failed_read_is_retried_and_offers_repair_only_for_invalid_files() {

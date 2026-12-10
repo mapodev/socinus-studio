@@ -43,16 +43,17 @@ Cloud providers are unreliable file movers: they lose concurrent uploads, create
 
 ## Consequences
 
-- Each sync with local changes rewrites the whole file (about 50 KB for a typical user, 2.5 MB for a heavy one); unchanged chunks can be reused byte for byte, and readers skip chunks whose hash they already merged.
+- Each sync with local changes rewrites the whole file (about 50 KB for a typical user, 2.5 MB for a heavy one). The format allows reusing unchanged chunks byte for byte (AAD without `rev`, parts of ≤ 4 MiB), but **Studio 0.4.0 does neither**: every write encodes every chunk, and every read inflates, checks and merges every chunk (merging is idempotent, so this is only a cost). A reader-side cache of merged chunk hashes was promised in the first version of this ADR and is not implemented: skipping a chunk would leave its records out of the decoded file state, which the write decision (§9.1 step 9), the absence rule and the drop adoption (§5.7) compare against, so a cache needs a state that knows which records each skipped chunk holds. Measured cost without it: `tests_db::heavy_user_db_cycle_timings` (2.5 MB file) reads and decodes outside the database lock.
 - Each device keeps a mirror of all records, including entities it has no UI for, in its `user.db` (Studio V14, app step 12).
 - Projection must be stable (a value applied from sync must not come back as a local change); every lossy mapping needs a round-trip test.
 - A delete concurrent with an edit of a revivable field resolves to the edit; the holders of the covered values repair them deterministically. Reordering (`position`) never revives.
 - With three or more devices editing one text concurrently, a conflict copy can be spurious; it is never missing.
 - Passphrase loss means the encrypted file cannot be read; the devices keep their data and can start a new sync file.
+- **Passphrase storage on the desktop (decided in S4, 2026-12-09; Linux revised 2026-12-10):** outside `user.db` and outside every backup, so a restored or copied database never carries it. macOS: login keychain; Windows: Credential Manager; Linux: Secret Service over D-Bus (GNOME Keyring, KWallet; `keyring` with the pure-Rust `secret-service`/`zbus` backend). Only when the store is unavailable (no Secret Service running, a refused or locked store) a file `sync-secret.json` in the app data folder, created with mode 0600 from the start and excluded from Time Machine. The derived keys are cached in memory per passphrase and salt, never written. The Linux backend was cross-checked (`cargo check --target x86_64-unknown-linux-gnu -p keyring`), not yet run on a Linux desktop.
+- **Plaintext sets have no integrity against writers.** Without a passphrase there is no MAC: anyone who can write the folder can add, change or tombstone records, and every device merges them. The Settings warn about this for unencrypted sets (no shared folders). As a local guard, not part of the format: a merge in which other devices' tombstones would delete more than 100 live records at once holds those deletes (the rows stay, the mirror and the file are unchanged) until the user keeps the entries (they are captured again and revive everywhere) or applies the deletes. The absence rule is unaffected: a missing record never deletes anything.
 - Implementations: Rust core S1 (`src-tauri/src/sync/`), TypeScript core A1 (app `packages/sync-core/`), both green on all vectors; interop harness X1 runs Rust and Node on one file.
 
 ## Open
 
 - `app.*` preference keys and value schemas, and the app's plan id charset, to be confirmed by the app package A3.
 - Provider behaviour per platform (A-SPIKE on real devices) fixes the guides and the write mode per provider.
-- Passphrase storage on the desktop (OS keychain vs. owner-only file, see ADR 0004) is decided in S4.

@@ -4,7 +4,7 @@ import type { SyncStatus } from '../../ipc/api';
 
 const status = (over: Partial<SyncStatus>): SyncStatus => ({
   linked: true, state: 'synced', error: null, file: null, deviceName: 'Mac', deviceId: '0123456789abcdef', encrypted: false, lastSyncAt: null,
-  lastCycleMs: null, rev: 0, pendingChanges: 0, unplaced: 0, notSynced: 0, refused: 0, conflicts: 0, held: 0, readOnly: false,
+  lastCycleMs: null, rev: 0, pendingChanges: 0, unplaced: 0, notSynced: 0, refused: 0, conflicts: 0, held: 0, heldDeletes: 0, readOnly: false,
   repairOffered: false, rejoin: false, warnings: [], lastForeign: null, ...over,
 });
 
@@ -37,6 +37,7 @@ describe('sync settings logic', () => {
     expect(needsAttention(status({}))).toBe(false);
     expect(needsAttention(status({ state: 'waiting' }))).toBe(false);
     expect(needsAttention(status({ state: 'key' }))).toBe(true);
+    expect(needsAttention(status({ heldDeletes: 150 }))).toBe(true);
     expect(needsAttention(status({ held: 3 }))).toBe(true);
     expect(needsAttention(status({ repairOffered: true }))).toBe(true);
     expect(needsAttention(status({ rejoin: true }))).toBe(true);

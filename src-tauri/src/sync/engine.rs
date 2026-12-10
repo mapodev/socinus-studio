@@ -25,6 +25,11 @@ use super::{error_class, SyncError};
 pub type Key = (String, String);
 pub type Row = Map<String, Value>;
 
+/// More deletes of other devices' making in one merge wait for the user. Anyone who can write the
+/// file can write tombstones (a plaintext set has no MAC); this keeps a hostile or mistaken writer
+/// from emptying every device at once.
+pub const MASS_DELETE_LIMIT: usize = 100;
+
 pub fn key(e: &str, id: &str) -> Key {
     (e.to_string(), id.to_string())
 }
@@ -59,6 +64,10 @@ pub trait Local {
     fn project(&mut self, e: &str, id: &str, fields: Option<&Row>) -> Projected;
     /// The captured changes, in capture order.
     fn dirty(&mut self) -> Vec<(Key, DirtyEntry)>;
+    /// The captured changes of one record (a capture reads only these, not the whole list).
+    fn dirty_of(&mut self, k: &Key) -> DirtyEntry {
+        self.dirty().into_iter().find(|(x, _)| x == k).map(|(_, e)| e).unwrap_or_default()
+    }
     fn set_dirty(&mut self, k: &Key, entry: &DirtyEntry);
     fn undirty(&mut self, k: &Key);
     /// History records evicted by the window (§5.9) leave the local table without a tombstone.
@@ -173,6 +182,11 @@ pub struct Engine {
     pub clock: Clock,
     pub mirror: State,
     pub held: BTreeSet<Key>,
+    /// Deletes that arrived in one merge in such numbers that the user decides first (a local
+    /// guard, not part of the format): the rows stay until [`Engine::resolve_deletes`].
+    pub held_deletes: BTreeSet<Key>,
+    /// More deletes than this from other devices in one merge are held ([`held_deletes`](Self::held_deletes)).
+    pub mass_delete_limit: usize,
     /// Captured changes §11.3 refused at fold time (shown as "not synced").
     pub not_synced: BTreeSet<Key>,
     /// Records that could not be placed (§7.2, anchors into missing content); retried each cycle.
@@ -232,6 +246,8 @@ impl Engine {
             clock: Clock::new(cfg.device_id.clone(), 0, 0),
             mirror: State::new(),
             held: BTreeSet::new(),
+            held_deletes: BTreeSet::new(),
+            mass_delete_limit: params["massDeleteLimit"].as_u64().map_or(MASS_DELETE_LIMIT, |x| x as usize),
             not_synced: BTreeSet::new(),
             pending: BTreeSet::new(),
             max_rev_seen: 0,
@@ -261,7 +277,7 @@ impl Engine {
     pub fn capture(&mut self, local: &mut dyn Local, k: &Key, names: &[String], wall: i64) -> Result<(), SyncError> {
         let max_h = get(&self.mirror, &k.0, &k.1).map(|r| r.max_h().to_string());
         let h = self.clock.stamp(max_h.as_deref(), wall)?;
-        let mut entry = local.dirty().into_iter().find(|(x, _)| x == k).map(|(_, e)| e).unwrap_or_default();
+        let mut entry = local.dirty_of(k);
         for n in names {
             entry.insert(n.clone(), h.clone());
         }
@@ -281,14 +297,23 @@ impl Engine {
         local.put_row(entity, id, Some(row));
         if !changed.is_empty() {
             let wall = self.wall(at.unwrap_or(self.last_at));
-            self.capture(local, &key(entity, id), &changed, wall).expect("stamp before 2100");
+            self.capture_or_keep_local(local, &key(entity, id), &changed, wall);
         }
     }
 
     pub fn remove(&mut self, local: &mut dyn Local, entity: &str, id: &str, at: Option<i64>) {
         local.put_row(entity, id, None);
         let wall = self.wall(at.unwrap_or(self.last_at));
-        self.capture(local, &key(entity, id), &["$del".to_string()], wall).expect("stamp before 2100");
+        self.capture_or_keep_local(local, &key(entity, id), &["$del".to_string()], wall);
+    }
+
+    /// A capture that cannot be stamped (the record carries the last stamp before 2100, which has
+    /// no successor, §4.1) stays a local change, shown as not synced, instead of failing the cycle.
+    fn capture_or_keep_local(&mut self, local: &mut dyn Local, k: &Key, names: &[String], wall: i64) {
+        if let Err(e) = self.capture(local, k, names, wall) {
+            log::warn!(target: "sync", "change of {}:{} not stamped: {e}", k.0, k.1);
+            self.not_synced.insert(k.clone());
+        }
     }
 
     fn device_fields(&self, last_sync_at: i64) -> Row {
@@ -333,16 +358,20 @@ impl Engine {
             let rec = get(&self.mirror, e, id).cloned();
             let newest = entry.values().max().cloned().unwrap_or_default();
             // the stamp taken at capture; only if the mirror record moved past it, a fresh one
-            let stamp_of = |clock: &mut Clock, n: &str| -> String {
+            // `None`: no stamp after the record's exists (it carries the last one before 2100)
+            let stamp_of = |clock: &mut Clock, n: &str| -> Option<String> {
                 let c = entry.get(n).cloned().unwrap_or_else(|| newest.clone());
                 match &rec {
-                    Some(r) if c.as_str() <= r.max_h() => clock.stamp(Some(r.max_h()), wall).expect("stamp"),
-                    _ => c,
+                    Some(r) if c.as_str() <= r.max_h() => clock.stamp(Some(r.max_h()), wall).ok(),
+                    _ => Some(c),
                 }
             };
             let Some(row) = row else {
                 if let Some(r) = rec.as_ref().filter(|r| !r.del.v) {
-                    let h = stamp_of(&mut self.clock, "$del");
+                    let Some(h) = stamp_of(&mut self.clock, "$del") else {
+                        self.not_synced.insert(k.clone());
+                        continue;
+                    };
                     let mut tomb = Record { id: id.clone(), del: Del { v: true, h }, dh: None, f: BTreeMap::new(), ak: Some(vec![self.device_id.clone()]), bt: None };
                     if let Some(spec) = self.cat.entities.get(e) {
                         let texts: Vec<&str> = spec.text_fields().collect();
@@ -370,7 +399,10 @@ impl Engine {
             }
             let spec = self.cat.entities.get(e).cloned();
             let field = |n: &str| spec.as_ref().and_then(|s| s.fields.get(n));
-            let stamps: BTreeMap<String, String> = names.iter().map(|n| (n.clone(), stamp_of(&mut self.clock, n))).collect();
+            let Some(stamps) = names.iter().map(|n| Some((n.clone(), stamp_of(&mut self.clock, n)?))).collect::<Option<BTreeMap<String, String>>>() else {
+                self.not_synced.insert(k.clone());
+                continue;
+            };
             let dead = rec.as_ref().is_none_or(|r| r.del.v);
             let revivable = |n: &str| dead || !field(n).is_some_and(|f| f.no_revive);
             let revive = dead || names.iter().any(|n| revivable(n));
@@ -657,6 +689,7 @@ impl Engine {
         }
         gc::ack_tombstones(&mut self.mirror, &self.device_id);
         revive_repair(&mut self.mirror, &before);
+        self.hold_mass_deletes(&before, &mut report);
         report.applied = self.apply_projection(local, &before);
         if let Some(f) = &file {
             self.max_rev_seen = self.max_rev_seen.max(f.header.rev);
@@ -764,7 +797,7 @@ impl Engine {
             }
             for r in m.values() {
                 let k = key(e, &r.id);
-                if self.held.contains(&k) || (get(before, e, &r.id) == Some(r) && !self.pending.contains(&k)) {
+                if self.held.contains(&k) || self.held_deletes.contains(&k) || (get(before, e, &r.id) == Some(r) && !self.pending.contains(&k)) {
                     continue;
                 }
                 if r.del.v {
@@ -806,6 +839,47 @@ impl Engine {
             set = again;
         }
         applied
+    }
+
+    /// The mass-delete guard: records the merge turned from live into tombstones by other devices'
+    /// deletes. Over the limit, they are held (the rows stay) until the user answers. Held records
+    /// that are live again (revived anywhere) leave the set.
+    fn hold_mass_deletes(&mut self, before: &State, report: &mut Report) {
+        let mirror = &self.mirror;
+        self.held_deletes.retain(|(e, id)| get(mirror, e, id).is_some_and(|r| r.del.v));
+        let mut gone: Vec<Key> = Vec::new();
+        for (e, m) in mirror {
+            if e == "device" || e == "pref" || self.cat.entities.get(e).is_none_or(|s| s.ephemeral) {
+                continue;
+            }
+            for r in m.values() {
+                let was_live = get(before, e, &r.id).is_some_and(|b| !b.del.v);
+                if r.del.v && was_live && author(&r.del.h) != self.device_id {
+                    gone.push(key(e, &r.id));
+                }
+            }
+        }
+        if gone.len() > self.mass_delete_limit {
+            report.warnings.push(format!("E_MASS_DELETE {}", gone.len()));
+            self.held_deletes.extend(gone);
+        }
+    }
+
+    /// The user's answer to held mass deletes: `apply` removes the rows here too; otherwise the
+    /// entries are kept and restored everywhere (each becomes a local change of all its fields, so
+    /// the next write revives it over the tombstone).
+    pub fn resolve_deletes(&mut self, local: &mut dyn Local, apply: bool, at: i64) {
+        let wall = self.wall(at);
+        for k in std::mem::take(&mut self.held_deletes) {
+            if apply {
+                local.project(&k.0, &k.1, None);
+                local.set_snap(&k.0, &k.1, None);
+            } else if let Some(row) = local.row(&k.0, &k.1) {
+                local.set_snap(&k.0, &k.1, None);
+                let names: Vec<String> = row.keys().cloned().collect();
+                self.capture_or_keep_local(local, &k, &names, wall);
+            }
+        }
     }
 
     /// §5.8 the user's answer to the returning-device prompt.

@@ -270,6 +270,9 @@ impl Local for MemLocal {
     fn dirty(&mut self) -> Vec<(Key, DirtyEntry)> {
         self.dirty.clone()
     }
+    fn dirty_of(&mut self, k: &Key) -> DirtyEntry {
+        self.dirty.iter().find(|(x, _)| x == k).map(|(_, e)| e.clone()).unwrap_or_default()
+    }
     fn set_dirty(&mut self, k: &Key, entry: &DirtyEntry) {
         match self.dirty.iter_mut().find(|(x, _)| x == k) {
             Some(slot) => slot.1 = entry.clone(),
