@@ -32,6 +32,7 @@ pub mod clipboard;
 pub mod perf;
 pub mod dossier;
 pub mod textcrit;
+pub mod grammar;
 pub mod audit;
 pub mod plans;
 pub mod undo;
@@ -229,6 +230,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         locate::locate_works,
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,
+        // Grammar search (0.4.0, V040-ACCORDANCE #1)
+        grammar::grammar_search, grammar::grammar_facets,
         // Visual filters: source words for morphology colouring (V030 F9)
         visual_filters::vf_source_words,
         entity::entity_word,
@@ -310,6 +313,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)
         searches::saved_searches, searches::saved_search_create, searches::saved_search_rename, searches::saved_search_delete,
+        searches::search_ranges, searches::search_range_create, searches::search_range_update, searches::search_range_delete,
         // Book builder (V030 F17)
         bookbuilder::book_projects, bookbuilder::book_project_create, bookbuilder::book_project_update,
         bookbuilder::book_project_delete, bookbuilder::book_blocks, bookbuilder::book_blocks_add, bookbuilder::book_block_update,

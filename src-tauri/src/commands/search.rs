@@ -36,6 +36,8 @@ pub enum AltKind {
     Term,
     Phrase,
     Prefix,
+    /// One word with `*` (any letters) and `?` (one letter) anywhere, e.g. `gl?ub*` or `*heit`.
+    Wild,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -73,11 +75,29 @@ pub struct Scope {
     pub book_to: Option<i64>,
     pub chapter_from: Option<i64>,
     pub chapter_to: Option<i64>,
+    /// Named search range (V040-ACCORDANCE #4): canon ID spans, inclusive; any of them.
+    pub ranges: Option<Vec<[i64; 2]>>,
 }
 
+/// Most spans of a search range.
+pub const MAX_RANGE_SPANS: usize = 300;
+
 impl Scope {
+    fn spans(&self) -> &[[i64; 2]] {
+        match &self.ranges {
+            Some(r) => &r[..r.len().min(MAX_RANGE_SPANS)],
+            None => &[],
+        }
+    }
+
+    fn in_spans(&self, canon: i64) -> bool {
+        let s = self.spans();
+        s.is_empty() || s.iter().any(|[a, b]| (*a..=*b).contains(&canon))
+    }
+
     fn is_empty(&self) -> bool {
-        self.testament.is_none()
+        self.spans().is_empty()
+            && self.testament.is_none()
             && self.book_from.is_none()
             && self.book_to.is_none()
             && self.chapter_from.is_none()
@@ -102,6 +122,16 @@ impl Scope {
                 out.push_str(cond);
                 params.push(Value::Integer(n));
             }
+        }
+        let spans = self.spans();
+        if !spans.is_empty() {
+            out.push_str(" AND (");
+            for (i, [a, b]) in spans.iter().enumerate() {
+                out.push_str(if i == 0 { "v.canon_id BETWEEN ? AND ?" } else { " OR v.canon_id BETWEEN ? AND ?" });
+                params.push(Value::Integer(*a));
+                params.push(Value::Integer(*b));
+            }
+            out.push(')');
         }
         out
     }
@@ -189,7 +219,143 @@ struct Clean {
     mt: Vec<String>,
 }
 
+/// Fewest letters a wildcard pattern needs besides `*` and `?`.
+const WILD_MIN_LETTERS: usize = 2;
+/// Most index words one wildcard pattern expands to.
+pub const WILD_MAX_TERMS: usize = 300;
+
+/// A wildcard pattern folded like the index: letters, digits, `*` and `?` only.
+fn clean_wild(text: &str, fold: Fold) -> Option<Clean> {
+    let folded: String = strip_diacritics(&index_fold(text.trim(), fold)).chars().filter(|c| is_word_char(*c) || *c == '*' || *c == '?').collect();
+    // Repeated stars mean the same as one.
+    let mut pat = String::with_capacity(folded.len());
+    for c in folded.chars() {
+        if !(c == '*' && pat.ends_with('*')) {
+            pat.push(c);
+        }
+    }
+    if pat.chars().filter(|c| *c != '*' && *c != '?').count() < WILD_MIN_LETTERS {
+        return None;
+    }
+    if !pat.contains(['*', '?']) {
+        return Some(Clean { kind: AltKind::Term, idx: vec![pat.clone()], mt: vec![pat] });
+    }
+    Some(Clean { kind: AltKind::Wild, idx: vec![pat.clone()], mt: vec![pat] })
+}
+
+/// `*` matches any run of letters (also none), `?` exactly one.
+pub(crate) fn glob_match(pattern: &str, word: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let w: Vec<char> = word.chars().collect();
+    let (mut pi, mut wi) = (0usize, 0usize);
+    let (mut star, mut mark) = (None::<usize>, 0usize);
+    while wi < w.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == w[wi]) {
+            pi += 1;
+            wi += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            mark = wi;
+            pi += 1;
+        } else if let Some(sp) = star {
+            pi = sp + 1;
+            mark += 1;
+            wi = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Letters before the first wildcard (`gl?ub*` → `gl`).
+fn literal_prefix(pattern: &str) -> &str {
+    &pattern[..pattern.find(['*', '?']).unwrap_or(pattern.len())]
+}
+
+/// Replaces every wildcard word of the query by the index words it matches (`vocab` lists the
+/// words of the index matching a pattern, at most `WILD_MAX_TERMS + 1`). `None`: a required
+/// group can match nothing, so there are no hits.
+pub fn expand_wild(q: &SearchQuery, fold: Fold, vocab: &mut dyn FnMut(&str) -> Result<Vec<String>>) -> Result<Option<SearchQuery>> {
+    let mut expand = |a: &Alt| -> Result<Vec<Alt>> {
+        if a.kind != AltKind::Wild {
+            return Ok(vec![a.clone()]);
+        }
+        let Some(c) = clean_wild(&a.text, fold) else {
+            return Err(err("[search:wildShort] Ein Platzhalterwort braucht mindestens zwei Buchstaben."));
+        };
+        if c.kind == AltKind::Term {
+            return Ok(vec![Alt { kind: AltKind::Term, text: c.idx[0].clone() }]);
+        }
+        let terms = vocab(&c.idx[0])?;
+        if terms.len() > WILD_MAX_TERMS {
+            return Err(err("[search:wildMany] Das Platzhalterwort passt auf zu viele Wörter. Bitte mehr Buchstaben angeben."));
+        }
+        Ok(terms.into_iter().map(|t| Alt { kind: AltKind::Term, text: t }).collect())
+    };
+    let mut all = Vec::with_capacity(q.all.len());
+    for g in &q.all {
+        let mut out = Vec::new();
+        for a in g {
+            out.extend(expand(a)?);
+        }
+        if out.is_empty() {
+            return Ok(None);
+        }
+        all.push(out);
+    }
+    let mut not = Vec::new();
+    for a in &q.not {
+        not.extend(expand(a)?);
+    }
+    // NEAR takes single words or phrases: a wildcard there counts as its leading letters.
+    let near = q
+        .near
+        .iter()
+        .map(|n| {
+            let fix = |a: &Alt| match a.kind {
+                AltKind::Wild => Alt { kind: AltKind::Prefix, text: literal_prefix(&a.text.to_lowercase()).to_string() },
+                _ => a.clone(),
+            };
+            Near { a: fix(&n.a), b: fix(&n.b), distance: n.distance }
+        })
+        .collect();
+    Ok(Some(SearchQuery { all, not, near }))
+}
+
+/// Index words of an FTS5 table matching a folded wildcard pattern (through a temporary
+/// `fts5vocab` table of this connection; nothing is written to the package).
+fn fts_vocab(c: &Connection, table: &str, pattern: &str) -> Result<Vec<String>> {
+    if !table.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(err("invalid index"));
+    }
+    let vocab = format!("vocab_{table}");
+    let exists: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM temp.sqlite_master WHERE name = ?1)", [&vocab], |r| r.get(0))?;
+    if !exists {
+        // Package connections are opened read-only at file level and with `query_only`, which also
+        // blocks the TEMP schema; it is lifted for this one CREATE of a temporary table only.
+        let was: i64 = c.query_row("PRAGMA query_only", [], |r| r.get(0))?;
+        c.execute_batch("PRAGMA query_only = 0;")?;
+        let made = c.execute_batch(&format!("CREATE VIRTUAL TABLE IF NOT EXISTS temp.{vocab} USING fts5vocab(main, '{table}', 'row');"));
+        if was != 0 {
+            c.execute_batch("PRAGMA query_only = 1;")?;
+        }
+        made?;
+    }
+    let mut stmt = c.prepare(&format!("SELECT term FROM temp.vocab_{table} WHERE term GLOB ?1 LIMIT ?2"))?;
+    let rows = stmt
+        .query_map(rusqlite::params![pattern, (WILD_MAX_TERMS + 1) as i64], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 fn clean_alt(alt: &Alt, fold: Fold) -> Option<Clean> {
+    if alt.kind == AltKind::Wild {
+        return clean_wild(&alt.text, fold);
+    }
     let idx: Vec<String> = words_of(&alt.text).map(|w| index_fold(w, fold)).collect();
     if idx.is_empty() {
         return None;
@@ -207,7 +373,9 @@ pub struct Prepared {
 }
 
 pub fn prepare(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
-    if q.all.len() > 24 || q.near.len() > 8 || q.not.len() > 24 || q.all.iter().any(|g| g.len() > 24) {
+    // Expanded wildcards (`expand_wild`) may bring up to `WILD_MAX_TERMS` words into a group.
+    let cap = 24 + WILD_MAX_TERMS;
+    if q.all.len() > 24 || q.near.len() > 8 || q.not.len() > cap || q.all.iter().any(|g| g.len() > cap) {
         return Err(err("Die Suchanfrage ist zu lang."));
     }
     let all: Vec<Vec<Clean>> = q
@@ -229,6 +397,10 @@ pub fn prepare(q: &SearchQuery, fold: Fold) -> Result<Prepared> {
 }
 
 fn alt_expr(c: &Clean) -> String {
+    if c.kind == AltKind::Wild {
+        // Wildcards are expanded before (`expand_wild`); left over, the leading letters search as a prefix.
+        return format!("\"{}\"*", literal_prefix(&c.idx[0]));
+    }
     format!("\"{}\"{}", c.idx.join(" "), if c.kind == AltKind::Prefix { "*" } else { "" })
 }
 
@@ -287,6 +459,8 @@ fn occurrences(c: &Clean, toks: &[Tok]) -> Vec<(usize, usize)> {
             let t = &toks[i + k].w;
             if k + 1 == n && c.kind == AltKind::Prefix {
                 t.starts_with(w.as_str())
+            } else if c.kind == AltKind::Wild {
+                glob_match(w, t)
             } else {
                 t == w
             }
@@ -565,8 +739,16 @@ pub fn bible_search(
         return Err(err("Für diese Ausgabe gibt es keine Volltextsuche."));
     }
     let table = format!("fts_bible_{}", version.to_lowercase());
-    let expr = format!("text_norm : ({})", fts_expr(&prepared));
     store.with(locate_version(version), |c| {
+        let prepared = if has_wild(query) {
+            match expand_wild(query, fold, &mut |p| fts_vocab(c, &table, p))? {
+                Some(q) => prepare(&q, fold)?,
+                None => return Ok(empty_page()),
+            }
+        } else {
+            prepared.clone()
+        };
+        let expr = format!("text_norm : ({})", fts_expr(&prepared));
         let vid = version_id(c, version)?;
         let src = VerseSource {
             base: format!("FROM {table} JOIN verse v ON v.rowid = {table}.rowid WHERE {table} MATCH ? AND v.version_id = ?"),
@@ -580,6 +762,14 @@ pub fn bible_search(
         };
         verse_page(c, &src, scope, offset, limit, with_stats, &hl).map_err(friendly_fts)
     })
+}
+
+fn has_wild(q: &SearchQuery) -> bool {
+    q.all.iter().flatten().chain(q.not.iter()).chain(q.near.iter().flat_map(|n| [&n.a, &n.b])).any(|a| a.kind == AltKind::Wild)
+}
+
+fn empty_page() -> BibleSearchPage {
+    BibleSearchPage { total: 0, by_book: Vec::new(), hits: Vec::new(), more: false, protected: false, ms: 0 }
 }
 
 /// FTS5-Fehler (sollte durch das Quoten nicht vorkommen) freundlich melden.
@@ -649,7 +839,8 @@ fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, 
             && scope.book_from.map_or(true, |b| book >= b)
             && scope.book_to.map_or(true, |b| book <= b)
             && scope.chapter_from.map_or(true, |c| chapter >= c)
-            && scope.chapter_to.map_or(true, |c| chapter <= c);
+            && scope.chapter_to.map_or(true, |c| chapter <= c)
+            && scope.in_spans(canon);
         if !in_scope {
             continue;
         }
@@ -854,6 +1045,18 @@ fn filter_ids(store: &ContentStore, f: &WorkFilter) -> Result<Option<Vec<i64>>> 
 pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilter, offset: i64, limit: i64) -> Result<WorkSearchPage> {
     let t0 = Instant::now();
     let (offset, limit) = clamp_page(offset, limit.min(50));
+    let expanded;
+    let query = if has_wild(query) {
+        match store.with(Db::Studio, |c| expand_wild(query, Fold::Works, &mut |p| fts_vocab(c, "work_fts", p)))? {
+            Some(q) => {
+                expanded = q;
+                &expanded
+            }
+            None => return Ok(WorkSearchPage { total: 0, works: Vec::new(), hits: Vec::new(), more: false, ms: 0 }),
+        }
+    } else {
+        query
+    };
     let prepared = prepare(query, Fold::Works)?;
     let expr = fts_expr(&prepared);
     let ids = filter_ids(store, filter)?;
@@ -1103,6 +1306,51 @@ mod unit {
     }
 
     #[test]
+    fn range_spans_in_sql_and_memory() {
+        let sc = Scope { ranges: Some(vec![[45_000_000, 45_999_999], [46_001_000, 46_004_999]]), ..Default::default() };
+        let mut p = Vec::new();
+        assert_eq!(sc.sql(&mut p), " AND (v.canon_id BETWEEN ? AND ? OR v.canon_id BETWEEN ? AND ?)");
+        assert_eq!(p.len(), 4);
+        assert!(!sc.is_empty());
+        assert!(sc.in_spans(46_003_016) && !sc.in_spans(46_005_001) && sc.in_spans(45_001_001));
+        assert!(Scope::default().in_spans(1) && Scope { ranges: Some(vec![]), ..Default::default() }.is_empty());
+    }
+
+    #[test]
+    fn wildcards_match_and_expand() {
+        assert!(glob_match("gl?ub*", "glaubig"));
+        assert!(glob_match("*heit", "gottheit"));
+        assert!(glob_match("g*t*t", "gottheit"));
+        assert!(!glob_match("g*t*t", "gottheitx"));
+        assert!(!glob_match("gl?ub", "glaaub"));
+        assert!(glob_match("a*", "a"));
+        let wild = |t: &str| Alt { kind: AltKind::Wild, text: t.into() };
+        // Highlighting and the in-memory path (Rakow NT) match the pattern directly, umlauts folded.
+        let q = SearchQuery { all: vec![vec![wild("Gl?ub*")]], ..Default::default() };
+        let p = prepare(&q, Fold::Bible).unwrap();
+        let text = "Der Glaube und die Gläubigen glauben";
+        let toks = tokenize(text, Fold::Bible);
+        let segs = segments(text, &toks, &eval(&p, &toks).unwrap(), None);
+        assert_eq!(segs.iter().filter(|s| s.h).map(|s| s.t.as_str()).collect::<Vec<_>>(), vec!["Glaube", "glauben"]);
+        // Expansion over an index vocabulary: groups, exclusions, NEAR fall back to the prefix.
+        let words = ["glaube", "glauben", "glaeubig", "gnade"];
+        let mut vocab = |p: &str| -> Result<Vec<String>> { Ok(words.iter().filter(|w| glob_match(p, w)).map(|w| w.to_string()).collect()) };
+        let q = SearchQuery {
+            all: vec![vec![wild("gl*b*")], vec![term("Gott")]],
+            not: vec![wild("gn?de")],
+            near: vec![Near { a: wild("gla*"), b: term("x"), distance: 3 }],
+        };
+        let e = expand_wild(&q, Fold::Bible, &mut vocab).unwrap().unwrap();
+        assert_eq!(e.all[0].iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), vec!["glaube", "glauben", "glaeubig"]);
+        assert_eq!(e.not[0].text, "gnade");
+        assert_eq!((e.near[0].a.kind, e.near[0].a.text.as_str()), (AltKind::Prefix, "gla"));
+        assert!(expand_wild(&SearchQuery { all: vec![vec![wild("xy*z")]], ..Default::default() }, Fold::Bible, &mut vocab).unwrap().is_none());
+        assert!(expand_wild(&SearchQuery { all: vec![vec![wild("g*")]], ..Default::default() }, Fold::Bible, &mut vocab).is_err());
+        let many = |_: &str| -> Result<Vec<String>> { Ok(vec!["a".to_string(); WILD_MAX_TERMS + 1]) };
+        assert!(expand_wild(&SearchQuery { all: vec![vec![wild("ab*")]], ..Default::default() }, Fold::Bible, &mut { many }).is_err());
+    }
+
+    #[test]
     fn excerpt_is_clipped() {
         let text = format!("{} Rechtfertigung {}", "wort ".repeat(60), "wort ".repeat(60));
         let q = SearchQuery { all: vec![vec![term("Rechtfertigung")]], ..Default::default() };
@@ -1158,6 +1406,10 @@ mod real {
         assert_eq!(p.hits.len(), 50);
         assert!(p.hits[0].segs.iter().any(|g| g.h), "Hervorhebung fehlt");
         assert_eq!(p.by_book.iter().map(|b| b.count).sum::<i64>(), p.total);
+        // Named range: Romans and 1 Corinthians 1–4
+        let rg = Scope { ranges: Some(vec![[45_000_000, 45_999_999], [46_001_000, 46_004_999]]), ..Default::default() };
+        let pr = bible_search(&s, "LUT1912", &q(&["Liebe"]), &rg, 0, 50, true).unwrap();
+        assert!(pr.total > 5 && pr.hits.iter().all(|h| h.book == 45 || (h.book == 46 && h.chapter <= 4)), "{}", pr.total);
         // Bereich AT, NT
         let nt = bible_search(&s, "LUT1912", &q(&["Liebe"]), &Scope { testament: Some("NT".into()), ..Default::default() }, 0, 50, true).unwrap();
         let at = bible_search(&s, "LUT1912", &q(&["Liebe"]), &Scope { testament: Some("OT".into()), ..Default::default() }, 0, 50, true).unwrap();
@@ -1197,6 +1449,17 @@ mod real {
             assert!(p.total > 30, "{v}: {}", p.total);
             assert!(p.hits[0].segs.iter().any(|g| g.h), "{v} ohne Hervorhebung");
         }
+        // Wildcards anywhere in a word (expanded over the FTS vocabulary).
+        let w = |t: &str| SearchQuery { all: vec![vec![Alt { kind: AltKind::Wild, text: t.into() }]], ..Default::default() };
+        let love = bible_search(&s, "KJV", &q(&["love"]), &Scope::default(), 0, 10, true).unwrap();
+        let lo_e = timed("KJV lo?e", || bible_search(&s, "KJV", &w("lo?e"), &Scope::default(), 0, 10, true).unwrap());
+        assert!(lo_e.total > love.total, "{} {}", lo_e.total, love.total);
+        let heit = timed("LUT1912 *heit", || bible_search(&s, "LUT1912", &w("*heit"), &Scope::default(), 0, 10, true).unwrap());
+        assert!(heit.total > 100 && heit.hits[0].segs.iter().any(|g| g.h && g.t.ends_with("heit")), "{}", heit.total);
+        let none = bible_search(&s, "LUT1912", &w("qx*zq"), &Scope::default(), 0, 10, true).unwrap();
+        assert_eq!(none.total, 0);
+        let works = work_search(&s, &w("Rechtfertig*ng"), &WorkFilter { lang: Some("de".into()), ..Default::default() }, 0, 10).unwrap();
+        assert!(works.total > 10, "{}", works.total);
         // Ohne Treffer, unsinnige Zeichen: kein Fehler
         let weird = bible_search(&s, "LUT1912", &q(&["a\"b*(c)NEAR"]), &Scope::default(), 0, 10, true).unwrap();
         let _ = weird.total;

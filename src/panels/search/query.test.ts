@@ -27,6 +27,11 @@ describe('parseQuery', () => {
   });
   it('Platzhalter', () => {
     expect(parseQuery('Gerechtig*').query.all).toEqual([[{ kind: 'prefix', text: 'Gerechtig' }]]);
+    expect(parseQuery('*heit gl?ube').query.all).toEqual([[{ kind: 'wild', text: '*heit' }], [{ kind: 'wild', text: 'gl?ube' }]]);
+    expect(parseQuery('G*tt, ODER Herr').query.all).toEqual([[{ kind: 'wild', text: 'G*tt' }, t('Herr')]]);
+    // a question mark at the end is punctuation
+    expect(parseQuery('Gott?').query.all).toEqual([[t('Gott')]]);
+    expect(parseQuery('-sünd?').query.not).toEqual([t('sünd')]);
   });
   it('NEAR mit und ohne Abstand', () => {
     expect(parseQuery('Gott NEAR/3 Liebe').query.near).toEqual([{ a: t('Gott'), b: t('Liebe'), distance: 3 }]);

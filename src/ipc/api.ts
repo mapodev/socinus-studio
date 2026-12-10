@@ -108,7 +108,7 @@ export interface SrcWord {
 }
 
 export interface SearchAlt {
-  kind: 'term' | 'phrase' | 'prefix';
+  kind: 'term' | 'phrase' | 'prefix' | 'wild';
   text: string;
 }
 export interface SearchQueryDto {
@@ -122,6 +122,8 @@ export interface SearchScope {
   bookTo?: number;
   chapterFrom?: number;
   chapterTo?: number;
+  /** Named search range: canon ID spans (inclusive), any of them (0.4.0). */
+  ranges?: [number, number][];
 }
 export interface Seg {
   t: string;

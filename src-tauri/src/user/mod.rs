@@ -26,6 +26,7 @@ pub mod prayer;
 pub mod safety;
 pub mod schema;
 pub mod searches;
+pub mod ranges;
 pub mod structured;
 pub mod undo;
 

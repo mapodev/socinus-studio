@@ -3,6 +3,7 @@
  * saved search is checked and run (panel parameter `savedRun`) and how the one box matches it.
  * Pure.
  */
+import { parseRangeKey } from '../ranges';
 import type { BookInfo, SearchScope, Testament, VersionInfo, WorkFacet } from '../../../ipc/api';
 import { SAVED_KINDS, type SavedSearch, type SavedSearchFilters, type SavedSearchInput, type SavedSearchKind } from '../../../ipc/searches';
 import { meaningVersions, WORK_LANGS } from '../meaning';
@@ -37,6 +38,7 @@ export function cleanFilters(f: SavedSearchFilters): SavedSearchFilters {
     }
     out.scope = scope;
   }
+  if (f.range) out.range = f.range;
   if (f.strong) out.strong = { testament: f.strong.testament, number: f.strong.number };
   if (f.area) out.area = f.area;
   if (f.lang) out.lang = f.lang;
@@ -82,6 +84,9 @@ export function sanitizeFilters(kind: SavedSearchKind, raw: unknown): SavedSearc
       }
       out.scope = scope;
     }
+    // Named search range (0.4.0): the key only; the spans are looked up when the search runs.
+    const range = str(f.range, 40);
+    if (range && parseRangeKey(range)) out.range = range;
   }
   if (kind === 'strong') {
     const s = obj(f.strong);

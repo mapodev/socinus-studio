@@ -349,7 +349,7 @@ fn v14_databases_migrate_with_their_data() {
     crate::user::migrate(&mut c).unwrap();
     undo::install(&c).unwrap();
     db::install(&c).unwrap();
-    assert_eq!(crate::user::schema_version(&c).unwrap(), 15);
+    assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::MIGRATIONS.len() as i64);
     assert_eq!(counts(&c), before);
     // not linked: nothing is captured
     c.execute("UPDATE note SET body = 'x'", []).unwrap();

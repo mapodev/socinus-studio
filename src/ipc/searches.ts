@@ -16,6 +16,8 @@ export interface SavedSearchFilters {
   version?: string;
   /** Bible and Strong tabs: testament, book and chapter range. */
   scope?: SearchScope;
+  /** Bible and Strong tabs: named search range key (`builtin:gospels`, `saved:3`; 0.4.0). */
+  range?: string;
   /** Strong tab: the lexicon entry picked from the candidates (a typed "G26" stays in the query). */
   strong?: { testament: Testament; number: number };
   /** Meaning tab: verses, work paragraphs or both. */
@@ -57,4 +59,28 @@ export const searchesApi = {
   create: (input: SavedSearchInput) => invoke<SavedResult>('saved_search_create', { input }),
   rename: (id: number, name: string) => invoke<SavedSearch>('saved_search_rename', { id, name }),
   delete: (id: number) => invoke<void>('saved_search_delete', { id }),
+};
+
+/** A named search range (0.4.0): the user's text and the canon ID spans parsed from it. */
+export interface SearchRange {
+  id: number;
+  name: string;
+  spec: string;
+  spans: [number, number][];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SearchRangeInput {
+  name: string;
+  spec: string;
+  spans: [number, number][];
+}
+
+/** Named search ranges (`commands/searches.rs`); every change is one undoable action. */
+export const rangesApi = {
+  list: () => invoke<SearchRange[]>('search_ranges'),
+  create: (input: SearchRangeInput) => invoke<SearchRange>('search_range_create', { input }),
+  update: (id: number, input: SearchRangeInput) => invoke<SearchRange>('search_range_update', { id, input }),
+  delete: (id: number) => invoke<void>('search_range_delete', { id }),
 };

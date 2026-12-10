@@ -44,3 +44,31 @@ pub async fn saved_search_delete(app: AppHandle, store: State<'_, UserStore>, id
     let name = store.with(|c| searches::get(c, id))?.name;
     undoable(&app, &store, AREA, Act::new("undo.search.delete").arg("name", short(&name)), |tx| searches::delete(tx, id))
 }
+
+// --- Named search ranges (0.4.0, V040-ACCORDANCE #4) ---------------------------------------
+
+use crate::user::ranges::{self, SearchRange, SearchRangeInput};
+
+#[tauri::command]
+pub async fn search_ranges(store: State<'_, UserStore>) -> Result<Vec<SearchRange>> {
+    store.with(|c| ranges::list(c))
+}
+
+#[tauri::command]
+pub async fn search_range_create(app: AppHandle, store: State<'_, UserStore>, input: SearchRangeInput) -> Result<SearchRange> {
+    let act = Act::new("undo.range.save").arg("name", short(&input.name));
+    undoable(&app, &store, AREA, act, |tx| ranges::create(tx, &input))
+}
+
+#[tauri::command]
+pub async fn search_range_update(app: AppHandle, store: State<'_, UserStore>, id: i64, input: SearchRangeInput) -> Result<SearchRange> {
+    let old = store.with(|c| ranges::get(c, id))?.name;
+    let act = Act::new("undo.range.edit").arg("name", short(&old));
+    undoable(&app, &store, AREA, act, |tx| ranges::update(tx, id, &input))
+}
+
+#[tauri::command]
+pub async fn search_range_delete(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<()> {
+    let name = store.with(|c| ranges::get(c, id))?.name;
+    undoable(&app, &store, AREA, Act::new("undo.range.delete").arg("name", short(&name)), |tx| ranges::delete(tx, id))
+}

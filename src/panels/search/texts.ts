@@ -1,4 +1,5 @@
 import { addTexts } from '../../app/i18n';
+import './grammar/texts';
 
 addTexts({
   de: {
@@ -18,7 +19,7 @@ addTexts({
     'search.help.phrase': '„genau diese Wörter“ in Anführungszeichen: Phrase',
     'search.help.or': 'Gnade ODER Liebe (auch OR oder |): eines genügt',
     'search.help.not': 'Gnade NICHT Gesetz (auch NOT oder -Gesetz): ausschließen',
-    'search.help.wild': 'Gerechtig*: Platzhalter am Wortende',
+    'search.help.wild': 'Gerechtig*, *heit, gl?ube: Platzhalter (* beliebig viele Buchstaben, ? genau einer)',
     'search.help.near': 'Gott NEAR/5 Liebe: höchstens 5 Wörter dazwischen (ohne Zahl: 10)',
     'search.help.caps': 'ODER, NICHT, NEAR nur in Großbuchstaben; Umlaute und Akzente sind egal.',
     'search.help.strong': 'G26 oder H430: Strong-Nummer, alle Stellen',
@@ -79,7 +80,7 @@ addTexts({
     'search.help.phrase': '"exactly these words" in quotes: phrase',
     'search.help.or': 'grace OR love (also OR or |): one is enough',
     'search.help.not': 'grace NOT law (also NOT or -law): exclude',
-    'search.help.wild': 'righteous*: wildcard at the end of a word',
+    'search.help.wild': 'righteous*, *ness, l?ve: wildcards (* any letters, ? exactly one)',
     'search.help.near': 'God NEAR/5 love: at most 5 words between (no number: 10)',
     'search.help.caps': 'OR, NOT, NEAR only in capitals; umlauts and accents do not matter.',
     'search.help.strong': 'G26 or H430: Strong number, all passages',
@@ -140,7 +141,7 @@ addTexts({
     'search.help.phrase': '„dokładnie te słowa” w cudzysłowie: fraza',
     'search.help.or': 'łaska ODER miłość (także OR lub |): wystarczy jedno',
     'search.help.not': 'łaska NICHT prawo (także NOT lub -prawo): wykluczenie',
-    'search.help.wild': 'sprawiedliw*: znak wieloznaczny na końcu słowa',
+    'search.help.wild': 'sprawiedliw*, *ość, mi?ość: symbole wieloznaczne (* dowolne litery, ? dokładnie jedna)',
     'search.help.near': 'Bóg NEAR/5 miłość: najwyżej 5 słów pomiędzy (bez liczby: 10)',
     'search.help.caps': 'ODER, NICHT, NEAR tylko wielkimi literami; ogonki i akcenty nie mają znaczenia.',
     'search.help.strong': 'G26 lub H430: numer Stronga, wszystkie miejsca',

@@ -2,7 +2,7 @@
  * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { CircleHelp, Search, X } from 'lucide-react';
 import {
   api,
@@ -45,9 +45,12 @@ import { HitsInSelect, OpenInButton, ReferenceCard, useHitsTarget, useTypedRefer
 import { bookNameLabel } from '../reader/bookLabels';
 import { Floating } from '../../app/floating';
 import { SaveSearchButton, SavedSearchesMenu, useSavedRun, useSavedRunTab } from './saved/SavedSearches';
+import { RangeSelect, spansOfKey, useSavedRanges } from './RangeSelect';
+
+const GrammarTab = lazy(() => import('./grammar/GrammarTab').then((m) => ({ default: m.GrammarTab })));
 
 const PAGE = 50;
-type Tab = 'bible' | 'works' | 'strong' | 'meaning' | 'imported';
+type Tab = 'bible' | 'works' | 'strong' | 'grammar' | 'meaning' | 'imported';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -153,6 +156,11 @@ function SearchInput({ value, onChange, onCommit, placeholder, history, onClearH
   );
 }
 
+/** `[search:wildShort]` etc. of a wildcard error from the backend. */
+function wildKey(error: string): string | null {
+  return /\[search:(wild[A-Za-z]+)\]/.exec(error)?.[1] ?? null;
+}
+
 const EMPTY_PAGE: BibleSearchPage = { total: 0, byBook: [], hits: [], more: false, protected: false, ms: 0 };
 
 function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong' }) {
@@ -174,6 +182,11 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const versionLang = versions.find((v) => v.code === version)?.lang;
   const [books, setBooks] = useState<BookInfo[]>([]);
   const [scope, setScope] = useState<SearchScope>({});
+  /** Named search range (`builtin:…`/`saved:…`, '' = all books), applied on top of `scope`. */
+  const [range, setRange] = useState('');
+  const [savedRanges] = useSavedRanges();
+  const rangeSpans = useMemo(() => spansOfKey(range, savedRanges), [range, savedRanges]);
+  const effScope = useMemo<SearchScope>(() => (rangeSpans ? { ...scope, ranges: rangeSpans } : scope), [scope, rangeSpans]);
   const [page, setPage] = useState<BibleSearchPage>(EMPTY_PAGE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,6 +198,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
     setInput(r.query);
     if (r.filters.version) setVersion(r.filters.version);
     setScope(r.filters.scope ?? {});
+    setRange(r.filters.range ?? '');
     setPicked(r.filters.strong ?? null);
   });
 
@@ -214,9 +228,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const fetchPage = useCallback(
     (offset: number, stats: boolean): Promise<BibleSearchPage> =>
       strongTarget
-        ? api.searchStrong(version, strongTarget.testament, strongTarget.number, scope, offset, PAGE, stats)
-        : api.searchBible(version, parsed.query, scope, offset, PAGE, stats),
-    [strongTarget, version, scope, parsed],
+        ? api.searchStrong(version, strongTarget.testament, strongTarget.number, effScope, offset, PAGE, stats)
+        : api.searchBible(version, parsed.query, effScope, offset, PAGE, stats),
+    [strongTarget, version, effScope, parsed],
   );
 
   // Neue Suche bei Änderung von Eingabe, Ausgabe oder Bereich.
@@ -286,7 +300,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const notes = [
     ...(debounced.trim() && textMode && parsed.error ? [t(`search.err.${parsed.error}`)] : []),
     ...(textMode ? parsed.warnings.map((w) => t(`search.warn.${w}`)) : []),
-    ...(error ? [t('search.err.backend', { msg: error })] : []),
+    ...(error ? [wildKey(error) ? t(`search.wild.${wildKey(error)}`) : t('search.err.backend', { msg: error })] : []),
   ];
 
   const nt = books.some((b) => b.testament === 'NT');
@@ -356,12 +370,20 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             <input type="number" aria-label={t('search.scope.chapterTo')} min={1} max={chapterCount} value={scope.chapterTo ?? ''} onChange={(e) => setScope((s) => ({ ...s, chapterTo: e.target.value ? Number(e.target.value) : undefined }))} />
           </span>
         )}
-        {Object.keys(scope).length > 0 && (
-          <button type="button" className="search-link" onClick={() => setScope({})}>
+        <RangeSelect value={range} onChange={setRange} />
+        {(Object.keys(scope).length > 0 || range !== '') && (
+          <button
+            type="button"
+            className="search-link"
+            onClick={() => {
+              setScope({});
+              setRange('');
+            }}
+          >
             {t('search.scope.reset')}
           </button>
         )}
-        <SaveSearchButton draft={{ kind: mode, query: input, filters: { version, scope, strong: mode === 'strong' && !typedStrong ? (picked ?? undefined) : undefined } }} />
+        <SaveSearchButton draft={{ kind: mode, query: input, filters: { version, scope, ...(range ? { range } : {}), strong: mode === 'strong' && !typedStrong ? (picked ?? undefined) : undefined } }} />
       </div>
       {savedNote}
 
@@ -694,13 +716,14 @@ export function SearchPanel(props: PanelProps) {
   useEffect(() => {
     const p = props.params.tab as Tab | undefined;
     if (p) setTab(p);
-  }, [props.params.tab]);
+    // `grammarAt`: "Find this lemma" from the reader opens the grammar tab even if it was left.
+  }, [props.params.tab, props.params.grammarAt]);
   useSavedRunTab(props, setTab);
   return (
     <div className="panel search-panel">
       <PanelHeader props={props}>
         <div className="search-tabs" role="tablist">
-          {(['bible', 'works', 'strong', 'meaning', 'imported'] as Tab[]).map((k) => (
+          {(['bible', 'works', 'strong', 'grammar', 'meaning', 'imported'] as Tab[]).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {t(`search.tab.${k}`)}
             </button>
@@ -715,6 +738,10 @@ export function SearchPanel(props: PanelProps) {
           <MeaningTab key="meaning" props={props} />
         ) : tab === 'imported' ? (
           <ImportedTab key="imported" props={props} />
+        ) : tab === 'grammar' ? (
+          <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
+            <GrammarTab key="grammar" props={props} />
+          </Suspense>
         ) : (
           <BibleTab key={tab} props={props} mode={tab === 'strong' ? 'strong' : 'bible'} />
         )}
