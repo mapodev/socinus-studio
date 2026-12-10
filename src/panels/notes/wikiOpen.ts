@@ -35,17 +35,30 @@ export async function openWikiLink(a: WikiAttrs, group: LinkGroup | null): Promi
       return;
     }
     case 'title': {
-      const found = await linkIndexApi.resolveTitle(a.key || a.label);
-      if (found) {
-        openDocument(found.id, found.kind);
-        return;
-      }
+      // A second click while the first is still resolving (double click) joins it: one new note.
       const title = (a.key || a.label).trim();
-      if (!title) return;
-      const d = await userApi.createDocument(title, { type: 'doc', content: [{ type: 'paragraph' }] }, [], 'note', null);
-      openDocument(d.id, 'note');
+      const key = title.normalize('NFC').toLowerCase();
+      const running = opening.get(key);
+      if (running) return running;
+      const run = openTitle(title).finally(() => opening.delete(key));
+      opening.set(key, run);
+      return run;
     }
   }
+}
+
+/** Title links being followed (normalised title → its run). */
+const opening = new Map<string, Promise<void>>();
+
+async function openTitle(title: string): Promise<void> {
+  const found = await linkIndexApi.resolveTitle(title);
+  if (found) {
+    openDocument(found.id, found.kind);
+    return;
+  }
+  if (!title) return;
+  const d = await userApi.createDocument(title, { type: 'doc', content: [{ type: 'paragraph' }] }, [], 'note', null);
+  openDocument(d.id, 'note');
 }
 
 /** The attributes of a rendered wiki link element (click handling). */

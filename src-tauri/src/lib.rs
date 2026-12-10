@@ -114,11 +114,22 @@ pub fn run() {
             commands::perf::mark("content-start");
             let resource_dir = app.path().resource_dir().ok();
             match content::locate_content_dir(resource_dir) {
-                Some(dir) => match content::ContentStore::open(&dir) {
+                // Never hashes the open data package in full here (150 MB): a package not verified
+                // before is checked in the background and available once it passed.
+                Some(dir) => match content::ContentStore::open_deferred(&dir) {
                     Ok(store) => {
                         let store = Arc::new(store);
                         guard::attach_content(store.clone());
-                        *state.content.write() = Some(store);
+                        *state.content.write() = Some(store.clone());
+                        if store.open_data_pending() {
+                            std::thread::spawn(move || {
+                                let started = std::time::Instant::now();
+                                match store.verify_open_data() {
+                                    Ok(ok) => log::info!("{}: verified in the background in {} ms (available: {ok})", content::open::FILE, started.elapsed().as_millis()),
+                                    Err(e) => log::error!("{}: {e}", content::open::FILE),
+                                }
+                            });
+                        }
                     }
                     Err(e) => *state.content_error.write() = Some(e.to_string()),
                 },

@@ -91,4 +91,28 @@ describe('FullLexica', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'H430' }));
     expect(onStudy).toHaveBeenCalledWith('OT', 430);
   });
+
+  it('tells a failed search from a search without hits', async () => {
+    api.openLexicaSearch.mockRejectedValue(new Error('database is locked'));
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
+    await screen.findByText('to love,', { exact: false });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'agape' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await screen.findByText(/lexicon search failed/);
+    expect(screen.queryByText('No hits.')).toBeNull();
+  });
+
+  it('moves between the lexicon tabs with the arrow keys', async () => {
+    render(<FullLexica testament="NT" strong={25} group="A" onStudy={() => undefined} />);
+    await screen.findByText('to love,', { exact: false });
+    const [first, second] = screen.getAllByRole('tab');
+    expect(first!.tabIndex).toBe(0);
+    expect(second!.tabIndex).toBe(-1);
+    fireEvent.keyDown(first!, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { selected: true })).toBe(second);
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second!, { key: 'Home' });
+    expect(screen.getByRole('tab', { selected: true })).toBe(first);
+  });
 });
+

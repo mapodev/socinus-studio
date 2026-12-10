@@ -96,6 +96,14 @@ impl Pool {
         Pool { conns: conns.into_iter().map(Mutex::new).collect() }
     }
 
+    /// Runs `f` on every connection in turn (each locked while `f` runs on it).
+    pub fn each(&self, mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+        for c in &self.conns {
+            f(&c.lock())?;
+        }
+        Ok(())
+    }
+
     /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, wartet es auf die erste.
     pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         for c in &self.conns {
@@ -114,7 +122,20 @@ pub struct ContentStore {
     /// Distinct for every opened store (caches of derived data key on it).
     pub generation: u64,
     /// The open data package (`open.sqlite`, ADR 0006) is attached to the Bible pool.
-    pub open_data: bool,
+    open_data: std::sync::atomic::AtomicBool,
+    /// The package waits for its full check in the background ([`ContentStore::verify_open_data`]).
+    open_pending: std::sync::atomic::AtomicBool,
+    build_id: String,
+}
+
+/// How the open data package came out of opening the store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenData {
+    /// No package (an old Bible package that does not need one).
+    Absent,
+    Attached,
+    /// Not yet verified: attached after the full hash in the background.
+    Pending,
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -144,10 +165,25 @@ pub fn open_encrypted(path: &Path, key: &[u8; 32], expected_build: &str, readonl
 }
 
 impl ContentStore {
+    /// Opens the content packages; an open data package not verified before is hashed in full now.
     pub fn open(dir: &Path) -> Result<ContentStore> {
+        let store = Self::open_with(dir, false)?;
+        store.verify_open_data()?;
+        Ok(store)
+    }
+
+    /// Opens the content packages without hashing the open data package in full (app start): one
+    /// verified before is attached at once, a new or changed one waits for
+    /// [`ContentStore::verify_open_data`] (run it off the main thread); until then the open data
+    /// counts as unavailable.
+    pub fn open_deferred(dir: &Path) -> Result<ContentStore> {
+        Self::open_with(dir, true)
+    }
+
+    fn open_with(dir: &Path, defer: bool) -> Result<ContentStore> {
         let material = keys::material().ok_or(ContentError::NoMaterial)?;
         let mut pools = HashMap::new();
-        let mut open_data = false;
+        let mut open_data = OpenData::Absent;
         for db in Db::ALL {
             let path = dir.join(db.file_name());
             if !path.exists() {
@@ -162,19 +198,65 @@ impl ContentStore {
                 conns.push(open_encrypted(&path, &key, &material.build_id, true)?);
             }
             if db == Db::Bible {
-                open_data = attach_open_data(&conns, dir, &material.build_id)?;
+                open_data = attach_open_data(&conns, dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
             }
             pools.insert(db, Pool::new(conns));
         }
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(ContentStore { dir: dir.to_path_buf(), pools, generation, open_data })
+        Ok(ContentStore {
+            dir: dir.to_path_buf(),
+            pools,
+            generation,
+            open_data: (open_data == OpenData::Attached).into(),
+            open_pending: (open_data == OpenData::Pending).into(),
+            build_id: material.build_id.clone(),
+        })
+    }
+
+    /// The open data package is attached (verified).
+    pub fn open_data(&self) -> bool {
+        self.open_data.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The open data package waits for its check ([`ContentStore::verify_open_data`]).
+    pub fn open_data_pending(&self) -> bool {
+        self.open_pending.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The full check of a package [`ContentStore::open_deferred`] left pending, then attaching it
+    /// to every Bible connection. Blocking (hashes the whole file): run it off the main thread.
+    /// `Ok(true)` once the open data is available; a refused package stays unavailable (an error
+    /// when the Bible package needs it).
+    pub fn verify_open_data(&self) -> Result<bool> {
+        if !self.open_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(self.open_data());
+        }
+        let Some(pool) = self.pools.get(&Db::Bible) else { return Ok(false) };
+        match finish_open_data(pool, &self.dir, &self.build_id, open_hash_cache().as_deref()) {
+            Ok(()) => {
+                self.open_data.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(true)
+            }
+            Err(e) => {
+                let needed = pool.with(open::needs_package).unwrap_or(false);
+                log::warn!("{} refused: {e}", open::FILE);
+                if needed { Err(e) } else { Ok(false) }
+            }
+        }
     }
 
     /// A store over ready connections (tests with fixture databases).
     #[cfg(test)]
     pub fn from_connections(dir: &Path, dbs: Vec<(Db, Vec<Connection>)>, open_data: bool) -> ContentStore {
         let pools = dbs.into_iter().map(|(db, conns)| (db, Pool::new(conns))).collect();
-        ContentStore { dir: dir.to_path_buf(), pools, generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed), open_data }
+        ContentStore {
+            dir: dir.to_path_buf(),
+            pools,
+            generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            open_data: open_data.into(),
+            open_pending: false.into(),
+            build_id: String::new(),
+        }
     }
 
     pub fn has(&self, db: Db) -> bool {
@@ -202,28 +284,49 @@ impl ContentStore {
 ///
 /// The plain file is checked first (SHA-256 sealed in `bible.szdb`, schema allow-list, build id);
 /// a package that fails counts as missing: an error for such a Bible package, ignored for an old one.
-fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str) -> Result<bool> {
+/// With `defer`, a package whose fingerprint is not in `cache` is not hashed now but left
+/// [`OpenData::Pending`] for [`finish_open_data`].
+fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Option<&Path>, defer: bool) -> Result<OpenData> {
     let path = dir.join(open::FILE);
     let needed = conns.first().map(open::needs_package).transpose()?.unwrap_or(false);
     if !path.exists() {
-        return if needed { Err(ContentError::Missing(open::FILE.into())) } else { Ok(false) };
+        return if needed { Err(ContentError::Missing(open::FILE.into())) } else { Ok(OpenData::Absent) };
     }
-    let checked = conns
-        .first()
-        .map_or(Ok(()), |c| open::verify_hash(c, &path, open_hash_cache().as_deref()))
-        .and_then(|()| conns.iter().try_for_each(|c| open::attach(c, &path, build_id)));
+    let checked = conns.first().map_or(Ok(true), |c| open::cached(c, &path, cache)).and_then(|known| {
+        if !known && defer {
+            return Ok(false);
+        }
+        conns.first().map_or(Ok(()), |c| open::verify_hash(c, &path, cache))?;
+        conns.iter().try_for_each(|c| open::attach(c, &path, build_id))?;
+        Ok(true)
+    });
     match checked {
-        Ok(()) => Ok(true),
+        Ok(true) => Ok(OpenData::Attached),
+        Ok(false) => Ok(OpenData::Pending),
         Err(e) => {
             conns.iter().for_each(open::detach);
             if needed {
                 Err(e)
             } else {
                 log::warn!("{} ignored: {e}", open::FILE);
-                Ok(false)
+                Ok(OpenData::Absent)
             }
         }
     }
+}
+
+/// The deferred part of [`attach_open_data`]: hashes the package in full, then attaches it to
+/// every connection of the Bible pool; a refused package is detached from all of them again.
+fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>) -> Result<()> {
+    let path = dir.join(open::FILE);
+    let result = pool.with(|c| open::verify_hash(c, &path, cache)).and_then(|()| pool.each(|c| open::attach(c, &path, build_id)));
+    if result.is_err() {
+        let _ = pool.each(|c| {
+            open::detach(c);
+            Ok(())
+        });
+    }
+    result
 }
 
 /// Where the verified hash of the open data package is remembered (`SOZZINI_CACHE_DIR`, else the

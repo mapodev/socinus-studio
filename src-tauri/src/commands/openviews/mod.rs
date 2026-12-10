@@ -34,7 +34,7 @@ fn has_table(c: &Connection, name: &str) -> Result<bool> {
 /// Runs `f` on a Bible connection when the open package with `table` is installed (else `None`:
 /// a package built before 0.4.0's study datasets, or no package at all).
 pub fn with_study<T>(store: &ContentStore, table: &str, f: impl FnOnce(&Connection) -> Result<T>) -> Result<Option<T>> {
-    if !store.open_data {
+    if !store.open_data() {
         return Ok(None);
     }
     store.with(Db::Bible, |c| if has_table(c, table)? { f(c).map(Some) } else { Ok(None) })

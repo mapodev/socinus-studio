@@ -87,9 +87,14 @@ pub struct Link {
     pub context: String,
 }
 
-/// The key a title resolves by: whitespace runs as one space, lower case.
+/// The key a title resolves by: Unicode NFC (a title typed or pasted in decomposed form still
+/// matches), without bidi formatting characters, whitespace runs as one space, lower case, at most
+/// [`MAX_KEY`] characters (cut, never marked: the same title always gives the same key, however
+/// long it is or becomes in lower case).
 pub fn title_key(title: &str) -> String {
-    title.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    use unicode_normalization::UnicodeNormalization;
+    let clean: String = title.nfc().filter(|c| !super::mirror::is_bidi_control(*c)).collect();
+    clean.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().chars().take(MAX_KEY).collect()
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -162,7 +167,7 @@ pub fn wiki_texts(text: &str) -> Vec<String> {
 fn text_link(target: &str, context: &str) -> Link {
     match parse_passage(target) {
         Some((from, to)) => Link { kind: LinkKind::Bible, key: String::new(), from, to, context: clip(context, CONTEXT_CHARS) },
-        None => Link { kind: LinkKind::Title, key: clip(&title_key(target), MAX_KEY), from: 0, to: 0, context: clip(context, CONTEXT_CHARS) },
+        None => Link { kind: LinkKind::Title, key: title_key(target), from: 0, to: 0, context: clip(context, CONTEXT_CHARS) },
     }
 }
 
@@ -176,7 +181,7 @@ pub fn wiki_node_link(attrs: &Value, context: &str) -> Option<Link> {
         "doc" if super::pack::valid_uid(&key) => Some(Link { kind: LinkKind::Doc, key, from: 0, to: 0, context }),
         "book" if !key.is_empty() && key.len() <= MAX_KEY => Some(Link { kind: LinkKind::Book, key, from: 0, to: 0, context }),
         "ref" if valid_range(n("from"), n("to")) => Some(Link { kind: LinkKind::Bible, key: String::new(), from: n("from"), to: n("to"), context }),
-        "title" if !title_key(&key).is_empty() => Some(Link { kind: LinkKind::Title, key: clip(&title_key(&key), MAX_KEY), from: 0, to: 0, context }),
+        "title" if !title_key(&key).is_empty() => Some(Link { kind: LinkKind::Title, key: title_key(&key), from: 0, to: 0, context }),
         _ => None,
     }
 }
@@ -306,10 +311,16 @@ pub fn extract(kind: &str, doc: &Value) -> Vec<Link> {
     out.into_iter().filter(|l| seen.insert((l.kind, l.key.clone(), l.from, l.to))).take(MAX_LINKS_PER_DOC).collect()
 }
 
+/// The signature of every document the index compares with (`id`, `updated_at:bytes`).
+/// `octet_length` is answered from the record header; `length` of a TEXT would read every body
+/// (megabytes for each verse change). The `b` marks the byte signature: indices of earlier builds
+/// (character counts) are rebuilt once.
+const SIG_SQL: &str = "SELECT id, updated_at || ':b' || octet_length(doc_json) FROM note_document";
+
 /// Brings the index up to date (at most [`MAX_REFRESH`] documents); `true` when it is complete.
 pub fn refresh(c: &Connection) -> Result<bool> {
     let current: HashMap<i64, String> = c
-        .prepare("SELECT id, updated_at || ':' || length(doc_json) FROM note_document")?
+        .prepare(SIG_SQL)?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let indexed: HashMap<i64, String> =
@@ -380,12 +391,25 @@ fn linked_docs(c: &Connection, sql: &str, args: &[&dyn rusqlite::ToSql]) -> Resu
     Ok(rows)
 }
 
+/// An answer of the index: the documents and whether the index was complete.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedDocs {
+    pub docs: Vec<LinkedDoc>,
+    pub complete: bool,
+}
+
 /// Documents linking to document `id` (by uid or by its title), newest first.
 pub fn backlinks(c: &Connection, id: i64) -> Result<Vec<LinkedDoc>> {
-    refresh(c)?;
+    Ok(backlinks_page(c, id)?.docs)
+}
+
+/// [`backlinks`] and whether the index was complete.
+pub fn backlinks_page(c: &Connection, id: i64) -> Result<LinkedDocs> {
+    let complete = refresh(c)?;
     let title: String = c.query_row("SELECT title FROM note_document WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(super::UserError::NotFound)?;
     let key = title_key(&title);
-    linked_docs(
+    let docs = linked_docs(
         c,
         "SELECT d.id, d.kind, d.title, min(l.context), 0, 0, d.updated_at
            FROM doc_link l JOIN note_document d ON d.id = l.doc_id
@@ -394,22 +418,24 @@ pub fn backlinks(c: &Connection, id: i64) -> Result<Vec<LinkedDoc>> {
                  OR (l.kind = 'title' AND l.key = ?2 AND ?2 <> ''))
           GROUP BY d.id ORDER BY d.updated_at DESC, d.id DESC LIMIT ?3",
         &[&id, &key, &(MAX_RESULTS as i64)],
-    )
+    )?;
+    Ok(LinkedDocs { docs, complete })
 }
 
 /// Documents naming a passage that overlaps `from..=to` (links, passage links, embeds, chips).
 /// Ranges are looked up within the book of `from` (a range starting in an earlier book is rare).
-pub fn docs_for_passage(c: &Connection, from: i64, to: i64) -> Result<Vec<LinkedDoc>> {
-    refresh(c)?;
+pub fn docs_for_passage(c: &Connection, from: i64, to: i64) -> Result<LinkedDocs> {
+    let complete = refresh(c)?;
     let book_start = (from / 1_000_000) * 1_000_000;
-    linked_docs(
+    let docs = linked_docs(
         c,
         "SELECT d.id, d.kind, d.title, l.context, l.canon_from, l.canon_to, d.updated_at
            FROM doc_link l JOIN note_document d ON d.id = l.doc_id
           WHERE l.kind = 'bible' AND l.canon_from BETWEEN ?1 AND ?3 AND l.canon_to >= ?2
           GROUP BY d.id ORDER BY d.updated_at DESC, d.id DESC LIMIT ?4",
         &[&book_start, &from, &to, &(MAX_RESULTS as i64)],
-    )
+    )?;
+    Ok(LinkedDocs { docs, complete })
 }
 
 /// A document a link can point to (autocomplete, title resolution).
@@ -533,8 +559,8 @@ mod tests {
         let mut back = ids(backlinks(&c, target.id).unwrap());
         back.sort_unstable();
         assert_eq!(back, vec![a.id, b.id]);
-        assert_eq!(ids(docs_for_passage(&c, 43001001, 43001001).unwrap()), vec![b.id]);
-        assert!(docs_for_passage(&c, 43001002, 43001002).unwrap().is_empty());
+        assert_eq!(ids(docs_for_passage(&c, 43001001, 43001001).unwrap().docs), vec![b.id]);
+        assert!(docs_for_passage(&c, 43001002, 43001002).unwrap().docs.is_empty());
 
         // An undoable edit removes the link; undo brings it back (the index follows the document).
         crate::user::undo::action_mut(&mut c, crate::user::undo::Act::new("undo.doc.edit"), |c| {
@@ -578,6 +604,54 @@ mod tests {
         assert_eq!(targets(&c, "trinität", 10, Some(y.id)).unwrap().len(), 2);
         assert_eq!(resolve_title(&c, "  TRINITÄT ").unwrap().map(|t| t.id), Some(y.id));
         assert_eq!(resolve_title(&c, "nothing").unwrap(), None);
+    }
+
+    #[test]
+    fn title_links_match_in_any_unicode_form_and_at_full_length() {
+        let mut c = open_memory().unwrap();
+        let empty = note(&[json!({"type":"text","text":"x"})]);
+        // NFC title, linked in NFD (as macOS file names and some keyboards produce it)
+        let uber = model::create_document(&mut c, "note", None, "\u{dc}ber Gott", &empty, &[]).unwrap();
+        let a = model::create_document(&mut c, "note", None, "A", &note(&[wiki("title", "U\u{308}ber Gott", 0, 0, "über")]), &[]).unwrap();
+        assert_eq!(backlinks(&c, uber.id).unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), vec![a.id]);
+        assert_eq!(resolve_title(&c, "U\u{308}BER gott").unwrap().map(|t| t.id), Some(uber.id));
+        // A title at the length limit whose lower case is longer ('İ' lowers to two characters).
+        let long_title = format!("{}\u{130}", "a".repeat(199));
+        let long = model::create_document(&mut c, "note", None, &long_title, &empty, &[]).unwrap();
+        let b = model::create_document(&mut c, "note", None, "B", &note(&[wiki("title", &long_title, 0, 0, "long")]), &[]).unwrap();
+        assert_eq!(backlinks(&c, long.id).unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), vec![b.id]);
+        assert_eq!(resolve_title(&c, &long_title).unwrap().map(|t| t.id), Some(long.id));
+        // the command cuts what it receives to MAX_KEY characters: still the same document
+        let cut: String = long_title.chars().take(MAX_KEY).collect();
+        assert_eq!(resolve_title(&c, &cut).unwrap().map(|t| t.id), Some(long.id));
+    }
+
+    #[test]
+    fn the_signature_query_never_reads_the_bodies() {
+        // `octet_length` of a TEXT column is answered from the record header (OPFLAG_BYTELENARG);
+        // `length` would load every document body on every verse change.
+        let c = open_memory().unwrap();
+        let mut stmt = c.prepare(&format!("EXPLAIN {SIG_SQL}")).unwrap();
+        let ops: Vec<(String, i64)> = stmt.query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, i64>(6)?))).unwrap().map(|r| r.unwrap()).collect();
+        assert!(ops.iter().any(|(op, p5)| op == "Column" && *p5 == 0xc0), "{ops:?}");
+        assert!(!ops.iter().any(|(op, p5)| op == "Column" && *p5 == 0x40), "{ops:?}");
+    }
+
+    #[test]
+    fn answers_say_when_the_index_is_still_incomplete() {
+        let mut c = open_memory().unwrap();
+        let target = model::create_document(&mut c, "note", None, "Target", &note(&[json!({"type":"text","text":"x"})]), &[]).unwrap();
+        // a large restore: more stale documents than one refresh handles
+        let link = note(&[json!({"type":"text","text":"see [[Target]]"})]);
+        for i in 0..(MAX_REFRESH + 5) {
+            model::create_document(&mut c, "note", None, &format!("N{i}"), &link, &[]).unwrap();
+        }
+        let first = backlinks_page(&c, target.id).unwrap();
+        assert!(!first.complete);
+        let second = backlinks_page(&c, target.id).unwrap();
+        assert!(second.complete);
+        assert_eq!(second.docs.len(), MAX_RESULTS);
+        assert!(docs_for_passage(&c, 43001001, 43001001).unwrap().complete);
     }
 
     #[test]

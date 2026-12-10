@@ -177,7 +177,7 @@ fn voices_on(c: &Connection, canon_id: i64, lang: &str) -> Result<(Vec<SocinianV
 }
 
 pub fn timeline_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result<VerseTimeline> {
-    let (fathers_available, fathers, fathers_total) = if store.open_data {
+    let (fathers_available, fathers, fathers_total) = if store.open_data() {
         store.with(Db::Bible, |c| {
             if !open::has_fathers(c)? {
                 return Ok((false, Vec::new(), 0));
@@ -203,9 +203,13 @@ pub fn timeline_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result
     })
 }
 
+/// Off the main thread: the timeline follows every verse change.
 #[tauri::command]
-pub fn verse_timeline(state: State<'_, AppState>, canon_id: i64, ui_lang: String) -> Result<VerseTimeline> {
-    timeline_in(&*state.store()?, canon_id, &ui_lang)
+pub async fn verse_timeline(state: State<'_, AppState>, canon_id: i64, ui_lang: String) -> Result<VerseTimeline> {
+    let store = state.store()?;
+    tauri::async_runtime::spawn_blocking(move || timeline_in(&store, canon_id, &ui_lang))
+        .await
+        .map_err(|e| crate::content::ContentError::Other(e.to_string()))?
 }
 
 #[cfg(test)]

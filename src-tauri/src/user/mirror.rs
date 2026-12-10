@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -34,6 +34,9 @@ pub const FILE: &str = "mirror.json";
 const MARKER: &str = "\nstudio: \"socinusstudio://note/";
 /// Longest file name stem.
 const MAX_STEM: usize = 80;
+/// Bytes read from the start of a file when looking for the marker (front matter of earlier
+/// builds put it after the tags).
+const MAX_HEAD: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -88,13 +91,14 @@ pub fn load(data_dir: &Path) -> MirrorState {
     std::fs::read(path(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-/// Writes `bytes` to `target` through a temporary file in the same folder (never half a file).
+/// Writes `bytes` to `target` through a temporary file in the same folder (never half a file). The
+/// temporary file has a random name and must be new: a link planted in the folder is never followed.
 fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = target.parent().unwrap_or(Path::new("."));
     let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = dir.join(format!(".{name}.{:016x}.tmp", rand::random::<u64>()));
     {
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
@@ -121,12 +125,19 @@ pub fn set_folder(st: &mut MirrorState, folder: &Path) {
 
 // ---- file names ---------------------------------------------------------------------------------
 
-/// A file name stem from a title: no path or Obsidian link characters, no control characters,
-/// no leading dots, at most [`MAX_STEM`] characters, Windows device names avoided.
+/// Bidirectional formatting characters: they make a name read differently from what it is
+/// ("invoice\u{202E}fdp.md" shows as "invoicedm.pdf").
+pub fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A file name stem from a title: no path or Obsidian link characters, no control or bidi
+/// formatting characters, no leading dots, at most [`MAX_STEM`] characters, Windows device names
+/// avoided.
 pub fn file_stem(title: &str) -> String {
     let cleaned: String = title
         .chars()
-        .map(|c| if c.is_control() || "/\\:*?\"<>|#^[]".contains(c) { ' ' } else { c })
+        .map(|c| if c.is_control() || is_bidi_control(c) || "/\\:*?\"<>|#^[]".contains(c) { ' ' } else { c })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -161,13 +172,27 @@ fn has_stem(name: &str, stem: &str) -> bool {
         .is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2))
 }
 
-/// A file the mirror wrote (front matter with the marker line).
+/// The metadata of `path` if it is a regular file (not a link, folder, pipe or device: those are
+/// never opened, a named pipe would block).
+fn regular_file(path: &Path) -> Option<std::fs::Metadata> {
+    std::fs::symlink_metadata(path).ok().filter(|m| m.file_type().is_file())
+}
+
+/// A file the mirror wrote: a regular file whose front matter carries the marker line (first in
+/// the front matter since 0.4.0, anywhere in the first [`MAX_HEAD`] bytes for earlier files).
 fn is_ours(path: &Path) -> bool {
-    let mut head = [0u8; 4096];
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
-    let n = f.read(&mut head).unwrap_or(0);
-    let text = String::from_utf8_lossy(&head[..n]);
-    text.starts_with("---\n") && text.contains(MARKER)
+    if regular_file(path).is_none() {
+        return false;
+    }
+    let Ok(f) = std::fs::File::open(path) else { return false };
+    let mut head = Vec::new();
+    if f.take(MAX_HEAD).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&head);
+    let Some(rest) = text.strip_prefix("---\n") else { return false };
+    let front = &text[..4 + rest.find("\n---\n").map_or(rest.len(), |i| i + 1)];
+    front.contains(MARKER)
 }
 
 // ---- Markdown -----------------------------------------------------------------------------------
@@ -212,7 +237,7 @@ fn yaml_str(s: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' | '\r' | '\t' => out.push(' '),
-            c if c.is_control() => {}
+            c if c.is_control() || is_bidi_control(c) => {}
             c => out.push(c),
         }
     }
@@ -452,7 +477,8 @@ pub struct DocRow {
 
 /// The Markdown file of a document (front matter + body). The body is sanitized again first.
 pub fn render(row: &DocRow, body: &Value, ctx: &Ctx<'_>) -> String {
-    let mut fm = vec!["---".to_string(), format!("title: {}", yaml_str(&row.title)), format!("type: {}", row.kind)];
+    // The marker line first: it is found however long the rest of the front matter is.
+    let mut fm = vec!["---".to_string(), format!("studio: \"socinusstudio://note/{}\"", row.uid), format!("title: {}", yaml_str(&row.title)), format!("type: {}", row.kind)];
     fm.push(format!("created: {}", iso(row.created_at)));
     fm.push(format!("updated: {}", iso(row.updated_at)));
     if !row.folder.is_empty() {
@@ -462,7 +488,6 @@ pub fn render(row: &DocRow, body: &Value, ctx: &Ctx<'_>) -> String {
         fm.push("tags:".into());
         fm.extend(row.tags.iter().map(|t| format!("  - {}", yaml_str(t))));
     }
-    fm.push(format!("studio: \"socinusstudio://note/{}\"", row.uid));
     fm.push("---".into());
     let clean = structured::sanitize(&row.kind, body).map(|(v, _)| v).ok();
     let text = match (row.kind.as_str(), clean) {
@@ -471,12 +496,17 @@ pub fn render(row: &DocRow, body: &Value, ctx: &Ctx<'_>) -> String {
         ("study", Some(v)) => serde_json::from_value::<structured::StudyDoc>(v).map(|d| study_md(&d, ctx)).unwrap_or_default(),
         _ => String::new(),
     };
+    let mut body = String::new();
+    if row.kind != "note" {
+        body.push_str(&format!("# {}\n\n", row.title.trim()));
+    }
+    body.push_str(text.trim_end());
+    // Obsidian and other viewers render inline HTML (`<iframe>`, `<img onerror>`): the user's text
+    // is shown as text. Bidi formatting characters never reach the file either.
+    let body: String = body.replace('<', "&lt;").chars().filter(|c| !is_bidi_control(*c)).collect();
     let mut out = fm.join("\n");
     out.push_str("\n\n");
-    if row.kind != "note" {
-        out.push_str(&format!("# {}\n\n", row.title.trim()));
-    }
-    out.push_str(text.trim_end());
+    out.push_str(&body);
     out.push('\n');
     out
 }
@@ -491,7 +521,7 @@ pub struct Outcome {
 
 fn rows(c: &Connection, cfg: &MirrorConfig) -> Result<Vec<(DocRow, String)>> {
     let mut stmt = c.prepare(
-        "SELECT d.id, d.kind, d.title, d.created_at, d.updated_at, length(d.doc_json), coalesce(f.name, ''),
+        "SELECT d.id, d.kind, d.title, d.created_at, d.updated_at, octet_length(d.doc_json), coalesce(f.name, ''),
                 coalesce((SELECT group_concat(t.name, char(31)) FROM tag_link l JOIN tag t ON t.id = l.tag_id
                            WHERE l.owner = 'document' AND l.owner_id = d.id), '')
            FROM note_document d LEFT JOIN folder f ON f.id = d.folder_id ORDER BY d.id",
@@ -523,11 +553,24 @@ fn rows(c: &Connection, cfg: &MirrorConfig) -> Result<Vec<(DocRow, String)>> {
 /// Brings the folder up to date with `user.db`. Writes only documents that changed (or whose
 /// file is missing), renames and removes only files the mirror wrote.
 pub fn sync(c: &Connection, st: &mut MirrorState) -> Result<Outcome> {
+    sync_with(|f| f(c), st)
+}
+
+/// [`sync`] with the database behind a lock: `with` runs a closure with the locked connection.
+/// The database is only read under the lock (two short sections); every file operation (marker
+/// checks, writes with fsync, removals) happens outside it, so a slow or hanging folder (network
+/// share, USB stick) never blocks the app's user data.
+pub fn sync_with(mut with: impl FnMut(&mut dyn FnMut(&Connection) -> Result<()>) -> Result<()>, st: &mut MirrorState) -> Result<Outcome> {
     let folder = st.config.folder.clone().map(PathBuf::from).ok_or_else(|| UserError::Invalid("[mirror:no-folder]".into()))?;
     if !folder.is_dir() {
         return Err(UserError::Invalid("[mirror:folder-missing]".into()));
     }
-    let docs = rows(c, &st.config)?;
+    let cfg = st.config.clone();
+    let mut docs = Vec::new();
+    with(&mut |c| {
+        docs = rows(c, &cfg)?;
+        Ok(())
+    })?;
     let ours = |name: &str| is_ours(&folder.join(name));
     let recorded: HashSet<String> = st.files.values().map(|r| r.name.to_lowercase()).collect();
 
@@ -551,7 +594,8 @@ pub fn sync(c: &Connection, st: &mut MirrorState) -> Result<Outcome> {
         loop {
             let name = numbered(&stem, n);
             let lower = name.to_lowercase();
-            let foreign = folder.join(&name).exists() && !recorded.contains(&lower) && !ours(&name);
+            let path = folder.join(&name);
+            let foreign = (path.exists() || std::fs::symlink_metadata(&path).is_ok()) && !recorded.contains(&lower) && !ours(&name);
             if !taken.contains(&lower) && !foreign {
                 taken.insert(lower);
                 names.insert(row.id, name);
@@ -572,6 +616,24 @@ pub fn sync(c: &Connection, st: &mut MirrorState) -> Result<Outcome> {
     }
 
     let renamed = docs.iter().any(|(row, _)| st.files.get(&row.id).map(|r| &r.name) != names.get(&row.id)) || st.files.len() != docs.len();
+    let unchanged = |row: &DocRow, sig: &String| st.files.get(&row.id).is_some_and(|r| Some(&r.name) == names.get(&row.id) && &r.sig == sig) && folder.join(&names[&row.id]).exists();
+    // Bodies to render: changed documents, and after renames all (their wiki links may name a
+    // renamed file). Read in one short section under the lock.
+    let wanted: Vec<(i64, bool)> = docs.iter().map(|(row, sig)| (row.id, unchanged(row, sig))).filter(|(_, same)| !same || renamed).collect();
+    let mut bodies: HashMap<i64, String> = HashMap::new();
+    if !wanted.is_empty() {
+        with(&mut |c| {
+            let mut stmt = c.prepare_cached("SELECT doc_json FROM note_document WHERE id = ?1")?;
+            for (id, _) in &wanted {
+                if let Some(json) = stmt.query_row([id], |r| r.get::<_, String>(0)).optional()? {
+                    bodies.insert(*id, json);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    let unchanged_ids: HashSet<i64> = wanted.iter().filter(|(_, same)| *same).map(|(id, _)| *id).collect();
+
     let stems: HashMap<String, String> =
         docs.iter().map(|(row, _)| (row.uid.clone(), names[&row.id].trim_end_matches(".md").to_string())).collect();
     let ctx = Ctx { lang: lang_of(&st.config.lang), stems: &stems };
@@ -579,21 +641,14 @@ pub fn sync(c: &Connection, st: &mut MirrorState) -> Result<Outcome> {
     for (row, sig) in &docs {
         let name = names[&row.id].clone();
         let target = folder.join(&name);
-        let unchanged = st.files.get(&row.id).is_some_and(|r| r.name == name && &r.sig == sig) && target.exists();
-        let json: Option<String> = if unchanged && !renamed {
-            None
-        } else {
-            Some(c.query_row("SELECT doc_json FROM note_document WHERE id = ?1", [row.id], |r| r.get(0))?)
-        };
         // After renames, documents with wiki links are rendered again (their targets' names).
-        let json = match json {
-            Some(j) if unchanged && !j.contains(super::links::WIKI_LINK) => None,
-            j => j,
-        };
+        let json = bodies.remove(&row.id).filter(|j| !unchanged_ids.contains(&row.id) || j.contains(super::links::WIKI_LINK));
         if let Some(json) = json {
             let body: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
             let text = render(row, &body, &ctx);
-            if std::fs::read(&target).ok().as_deref() != Some(text.as_bytes()) {
+            // Compared only with a regular file of the same length (never a pipe or a huge file).
+            let same = regular_file(&target).is_some_and(|m| m.len() == text.len() as u64) && std::fs::read(&target).ok().as_deref() == Some(text.as_bytes());
+            if !same {
                 write_atomic(&target, text.as_bytes())?;
                 out.written += 1;
             }
@@ -672,7 +727,7 @@ mod tests {
         assert!(links.contains("[[Trinity (2)|the Trinity note]]"), "{links}");
         assert!(links.contains("[Joh 1,1](socinusstudio://ref/John.1.1)"), "{links}");
         let trin = std::fs::read_to_string(dir.join("Trinity (2).md")).unwrap();
-        assert!(trin.starts_with("---\ntitle: \"Trinity\"\ntype: note\n"), "{trin}");
+        assert!(trin.starts_with(&format!("---\nstudio: \"socinusstudio://note/{ua}\"\ntitle: \"Trinity\"\ntype: note\n")), "{trin}");
         assert!(trin.contains("tags:\n  - \"Lehre\"") && trin.contains(&format!("studio: \"socinusstudio://note/{ua}\"")));
 
         // Nothing changed: nothing written.
@@ -737,6 +792,111 @@ mod tests {
         assert!(md.contains("**Passage:** [John 3:16](socinusstudio://ref/John.3.16)"), "{md}");
         assert!(md.contains("- **God loves** ([1 John 4:8](socinusstudio://ref/1John.4.8))"), "{md}");
         assert!(md.contains("  - *Illustration:* A story"));
+    }
+
+    #[test]
+    fn temporary_files_never_follow_a_planted_link() {
+        let dir = temp_dir("tmp-link");
+        let outside = dir.join("outside.txt");
+        std::fs::write(&outside, "untouched").unwrap();
+        // The temporary name of earlier builds was predictable: a link planted there must not be
+        // followed (the write would land in any file the user can write).
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, dir.join(format!(".Note.md.{}.tmp", std::process::id()))).unwrap();
+        write_atomic(&dir.join("Note.md"), b"mirrored").unwrap();
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "untouched");
+        assert_eq!(std::fs::read_to_string(dir.join("Note.md")).unwrap(), "mirrored");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_in_the_folder_never_blocks_the_mirror() {
+        let dir = temp_dir("fifo");
+        let pipe = dir.join("Pipe.md");
+        let c_path = std::ffi::CString::new(pipe.to_string_lossy().as_bytes()).unwrap();
+        // SAFETY: a valid C string; mkfifo only creates the node.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || {
+            let mut c = open_memory().unwrap();
+            model::create_document(&mut c, "note", None, "Pipe", &para(json!([{"type":"text","text":"x"}])), &[]).unwrap();
+            let mut st = state(&d);
+            let _ = tx.send(sync(&c, &mut st).map(|_| md_files(&d)));
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the mirror hung on a named pipe");
+        assert_eq!(got.unwrap(), vec!["Pipe (2).md", "Pipe.md"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn inline_html_and_bidi_controls_are_neutralised() {
+        let dir = temp_dir("html");
+        let mut c = open_memory().unwrap();
+        model::create_document(&mut c, "note", None, "invoice\u{202E}fdp.md", &para(json!([{"type":"text","text":"see <iframe src=\"https://x\"></iframe> & <b>"}])), &[]).unwrap();
+        let mut st = state(&dir);
+        sync(&c, &mut st).unwrap();
+        let files = md_files(&dir);
+        assert_eq!(files.len(), 1);
+        assert!(!files[0].contains('\u{202E}'), "{files:?}");
+        let md = std::fs::read_to_string(dir.join(&files[0])).unwrap();
+        assert!(md.contains("&lt;iframe") && !md.contains("<iframe") && !md.contains("<b>"), "{md}");
+        assert!(!md.contains('\u{202E}'), "{md}");
+        assert!(!file_stem("a\u{2066}b\u{200F}c").chars().any(is_bidi_control));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn files_with_long_front_matter_stay_ours() {
+        let dir = temp_dir("marker");
+        let mut c = open_memory().unwrap();
+        // 50 long tags (the limit) put the marker of earlier builds beyond the first 4 KiB.
+        let tags: Vec<String> = (0..50).map(|i| format!("{i:02}{}", "\u{20ac}".repeat(55))).collect();
+        let d = model::create_document(&mut c, "note", None, "Tagged", &para(json!([{"type":"text","text":"x"}])), &tags).unwrap();
+        let mut st = state(&dir);
+        sync(&c, &mut st).unwrap();
+        assert!(is_ours(&dir.join("Tagged.md")));
+        // A file of an earlier build (marker after the tags) is still recognised.
+        let old = std::fs::read_to_string(dir.join("Tagged.md")).unwrap();
+        let studio = old.lines().find(|l| l.starts_with("studio:")).unwrap().to_string();
+        let moved = old.replacen(&format!("{studio}\n"), "", 1).replacen("\n---\n\n", &format!("\n{studio}\n---\n\n"), 1);
+        assert!(moved.find("\nstudio:").unwrap() > 4096);
+        std::fs::write(dir.join("Tagged.md"), moved).unwrap();
+        assert!(is_ours(&dir.join("Tagged.md")));
+        // Renamed: the old file goes, no orphan stays behind.
+        model::update_document(&mut c, d.id, "Renamed", &para(json!([{"type":"text","text":"x"}])), &tags).unwrap();
+        sync(&c, &mut st).unwrap();
+        assert_eq!(md_files(&dir), vec!["Renamed.md"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn no_file_is_touched_while_the_database_is_locked() {
+        let dir = temp_dir("lock");
+        let mut c = open_memory().unwrap();
+        for t in ["A", "B", "C"] {
+            model::create_document(&mut c, "note", None, t, &para(json!([{"type":"text","text":t}])), &[]).unwrap();
+        }
+        let snapshot = |d: &Path| -> Vec<(String, u64)> {
+            let mut v: Vec<(String, u64)> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap()).map(|e| (e.file_name().to_string_lossy().into_owned(), e.metadata().unwrap().len())).collect();
+            v.sort();
+            v
+        };
+        let mut st = state(&dir);
+        let mut sections = 0;
+        let with = |f: &mut dyn FnMut(&Connection) -> Result<()>| -> Result<()> {
+            sections += 1;
+            let before = snapshot(&dir);
+            let r = f(&c);
+            assert_eq!(before, snapshot(&dir), "files changed while user.db was locked");
+            r
+        };
+        let o = sync_with(with, &mut st).unwrap();
+        assert_eq!(o.written, 3);
+        assert_eq!(md_files(&dir), vec!["A.md", "B.md", "C.md"]);
+        assert!(sections >= 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

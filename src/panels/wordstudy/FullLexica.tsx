@@ -5,7 +5,7 @@
  * entries arrive as rich text and render through `RichText`, never as HTML. Every dataset shows
  * its licence and attribution next to its entries.
  */
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Search } from 'lucide-react';
 import { api, type FullLexEntry, type FullLexHit, type FullLexica as FullLexicaData, type OpenDataset, type Testament } from '../../ipc/api';
 import type { LinkGroup } from '../../app/store';
@@ -67,6 +67,8 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<FullLexHit[] | null>(null);
   const [entry, setEntry] = useState<FullLexEntry | null>(null);
+  /** A failed search or entry is an error, never "no hits". */
+  const [failed, setFailed] = useState(false);
   const [licences, setLicences] = useState<OpenDataset[]>([]);
   useEffect(() => {
     api.openDataLicenses().then(setLicences).catch(() => setLicences([]));
@@ -75,6 +77,7 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
     e.preventDefault();
     const q = query.trim();
     setEntry(null);
+    setFailed(false);
     if (!q) {
       setHits(null);
       return;
@@ -82,13 +85,20 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
     api
       .openLexicaSearch(q, 30)
       .then(setHits)
-      .catch(() => setHits([]));
+      .catch(() => {
+        setHits(null);
+        setFailed(true);
+      });
   };
   const open = (id: number) => {
+    setFailed(false);
     api
       .openLexiconEntry(id)
       .then(setEntry)
-      .catch(() => setEntry(null));
+      .catch(() => {
+        setEntry(null);
+        setFailed(true);
+      });
   };
   const licence = entry ? licences.find((l) => l.dataset === entry.dataset) : undefined;
   return (
@@ -102,6 +112,7 @@ function SearchBox({ group, onStudy }: { group: LinkGroup | null; onStudy: (test
           <Search size={15} aria-hidden />
         </button>
       </form>
+      {failed && <p className="error">{t('wordstudy.lexica.searchError')}</p>}
       {hits && hits.length === 0 && <p className="muted">{t('wordstudy.lexica.noHits')}</p>}
       {hits && hits.length > 0 && (
         <ul className="ws-lex-hits">
@@ -151,6 +162,7 @@ export default function FullLexica({
   const [error, setError] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const tabsId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     setData(null);
@@ -175,16 +187,30 @@ export default function FullLexica({
   const label = `${testament === 'OT' ? 'H' : 'G'}${strong}`;
   const active = data.datasets.find((d) => d.dataset === tab) ?? data.datasets[0];
   const note = active ? coverageNote(active.dataset, testament) : null;
+  /** Arrow keys, Home and End move between the tabs (WAI-ARIA tabs, automatic activation). */
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    const n = data.datasets.length;
+    const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    setTab(data.datasets[to]!.dataset);
+    tabRefs.current[to]?.focus();
+  };
 
   return (
     <div className="ws-lexica">
       <div className="ws-lex-tabs" role="tablist" aria-label={t('wordstudy.section.lexica')}>
-        {data.datasets.map((d) => (
+        {data.datasets.map((d, i) => (
           <button
             key={d.dataset}
+            ref={(el) => {
+              tabRefs.current[i] = el;
+            }}
             type="button"
             role="tab"
             id={`${tabsId}-${d.dataset}`}
+            tabIndex={d.dataset === active?.dataset ? 0 : -1}
+            onKeyDown={(e) => onTabKey(e, i)}
             aria-selected={d.dataset === active?.dataset}
             aria-controls={`${tabsId}-panel`}
             className={`ws-lex-tab${d.dataset === active?.dataset ? ' on' : ''}`}

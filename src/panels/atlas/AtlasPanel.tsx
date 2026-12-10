@@ -11,7 +11,7 @@ import { BookOpen, Maximize2, MapPin, Minus, Plus } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
 import { openViewsApi, type AtlasMap, type PlaceDetail, type PlaceHit } from '../../ipc/openviews';
 import { useLinks, useSettings } from '../../app/store';
-import { useT } from '../../app/i18n';
+import { plural, useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -41,7 +41,11 @@ export function AtlasPanel(props: PanelProps) {
   const setParams = (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch });
 
   const [map, setMap] = useState<AtlasMap | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // One error per source: a load that succeeds again clears its own error only.
+  const [errors, setErrors] = useState<Record<'map' | 'places' | 'place', string | null>>({ map: null, places: null, place: null });
+  const failed = (k: keyof typeof errors) => (e: unknown) => setErrors((x) => ({ ...x, [k]: errorText(e, t) }));
+  const loaded = (k: keyof typeof errors) => setErrors((x) => (x[k] == null ? x : { ...x, [k]: null }));
+  const error = errors.map ?? errors.places ?? errors.place;
   const [view, setView] = useState<View>(LEVANT_VIEW);
   const [size, setSize] = useState<[number, number]>([800, 600]);
   const [hits, setHits] = useState<PlaceHit[] | null>(null);
@@ -55,8 +59,11 @@ export function AtlasPanel(props: PanelProps) {
     if (!inTauri()) return;
     openViewsApi
       .atlasMap(lang)
-      .then(setMap)
-      .catch((e: unknown) => setError(errorText(e, t)));
+      .then((m) => {
+        setMap(m);
+        loaded('map');
+      })
+      .catch(failed('map'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
 
@@ -65,6 +72,7 @@ export function AtlasPanel(props: PanelProps) {
   useEffect(() => {
     if (!range || !inTauri()) {
       setHits(null);
+      loaded('places');
       return;
     }
     let live = true;
@@ -73,10 +81,11 @@ export function AtlasPanel(props: PanelProps) {
       .then((h) => {
         if (!live) return;
         setHits(h);
+        loaded('places');
         const pts = h.filter((x) => x.lon != null && x.lat != null).map((x) => project(x.lon!, x.lat!));
         if (pts.length > 0) setView(fitPoints(pts, 0.2, 1.2));
       })
-      .catch((e: unknown) => live && setError(errorText(e, t)));
+      .catch((e: unknown) => live && failed('places')(e));
     return () => {
       live = false;
     };
@@ -87,13 +96,18 @@ export function AtlasPanel(props: PanelProps) {
     setShown(VERSE_PAGE);
     if (!selected || !inTauri()) {
       setDetail(null);
+      loaded('place');
       return;
     }
     let live = true;
     openViewsApi
       .atlasPlace(selected)
-      .then((d) => live && setDetail(d))
-      .catch((e: unknown) => live && setError(errorText(e, t)));
+      .then((d) => {
+        if (!live) return;
+        setDetail(d);
+        loaded('place');
+      })
+      .catch((e: unknown) => live && failed('place')(e));
     return () => {
       live = false;
     };
@@ -186,7 +200,15 @@ export function AtlasPanel(props: PanelProps) {
   const threshold = labelThreshold(vb.w);
   const inView = (x: number, y: number) => x >= vb.x && x <= vb.x + vb.w && y >= vb.y && y <= vb.y + vb.h;
   const places = (map?.places ?? []).filter((pl) => pl.lon != null && pl.lat != null);
-  const found = useFiltered(map?.places ?? [], query, (x) => x.name).slice(0, 40);
+  // The search covers Bible and Socinian places: every place on the map is reachable by keyboard.
+  const searchable = useMemo(
+    () => [
+      ...(map?.places ?? []).map((pl) => ({ kind: 'bible' as const, id: pl.id, name: pl.name, verses: pl.verses, lon: pl.lon, lat: pl.lat })),
+      ...(map?.socinian ?? []).map((so) => ({ kind: 'socinian' as const, id: so.id, name: so.nameHist && so.nameHist !== so.name ? `${so.name} (${so.nameHist})` : so.name, verses: 0, lon: so.lon, lat: so.lat })),
+    ],
+    [map],
+  );
+  const found = useFiltered(searchable, query, (x) => x.name).slice(0, 40);
   const soc = map?.socinian.find((s) => s.id === selectedSoc) ?? null;
   const label = range ? readingLabel(range, lang) : '';
 
@@ -281,17 +303,19 @@ export function AtlasPanel(props: PanelProps) {
               <ul className="ov-list">
                 {found.length === 0 && <li className="muted ov-message">{t('ov.none')}</li>}
                 {found.map((pl) => (
-                  <li key={pl.id}>
+                  <li key={`${pl.kind}-${pl.id}`}>
                     <button
                       type="button"
-                      className={`ov-row${pl.id === selected ? ' active' : ''}`}
+                      className={`ov-row${(pl.kind === 'bible' ? selected : selectedSoc) === pl.id ? ' active' : ''}`}
                       onClick={() => {
-                        setParams({ place: pl.id, socinian: null });
+                        setParams(pl.kind === 'bible' ? { place: pl.id, socinian: null } : { place: null, socinian: pl.id, socinianLayer: true });
                         if (pl.lon != null && pl.lat != null) setView(fitPoints([project(pl.lon, pl.lat)], 0.2, 1.5));
                       }}
                     >
-                      <span className="ov-row-main">{pl.name}</span>
-                      <span className="ov-row-meta">{t('atlas.verses', { n: pl.verses })}</span>
+                      <span className="ov-row-main">
+                        <span className={`atlas-dot ${pl.kind}`} aria-hidden /> {pl.name}
+                      </span>
+                      <span className="ov-row-meta">{pl.kind === 'bible' ? t(plural('atlas.verses', pl.verses, lang), { n: pl.verses }) : t('atlas.socinian')}</span>
                     </button>
                   </li>
                 ))}
@@ -312,7 +336,7 @@ export function AtlasPanel(props: PanelProps) {
                   <section className="ov-card">
                     <h3 className="ov-card-title">{detail.name}</h3>
                     <p className="muted small">
-                      {detail.types} · {t('atlas.verses', { n: detail.canonIds.length })}
+                      {detail.types} · {t(plural('atlas.verses', detail.canonIds.length, lang), { n: detail.canonIds.length })}
                     </p>
                     {detail.lon == null && <p className="ov-note small">{t('atlas.noPosition')}</p>}
                     <div className="ov-refs">

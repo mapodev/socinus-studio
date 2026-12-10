@@ -322,7 +322,7 @@ pub fn search_on(c: &Connection, query: &str, limit: i64) -> Result<Vec<LexHit>>
 }
 
 fn with_open<T>(store: &ContentStore, f: impl FnOnce(&Connection) -> Result<T>) -> Result<Option<T>> {
-    if !store.open_data {
+    if !store.open_data() {
         return Ok(None);
     }
     store.with(Db::Bible, |c| f(c).map(Some))
@@ -331,29 +331,37 @@ fn with_open<T>(store: &ContentStore, f: impl FnOnce(&Connection) -> Result<T>) 
 // ---------------------------------------------------------------------------------------------
 // Commands
 
+/// The lexicon commands follow every word the user picks: off the main thread.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| ContentError::Other(e.to_string()))?
+}
+
 #[tauri::command]
-pub fn open_lexica(state: State<'_, AppState>, testament: String, number: i64) -> Result<FullLexica> {
+pub async fn open_lexica(state: State<'_, AppState>, testament: String, number: i64) -> Result<FullLexica> {
     check_testament(&testament)?;
     let store = state.store()?;
-    Ok(match with_open(&store, |c| entries_on(c, &testament, number))? {
-        Some(datasets) => FullLexica { available: true, datasets },
-        None => FullLexica { available: false, datasets: Vec::new() },
+    blocking(move || {
+        Ok(match with_open(&store, |c| entries_on(c, &testament, number))? {
+            Some(datasets) => FullLexica { available: true, datasets },
+            None => FullLexica { available: false, datasets: Vec::new() },
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn open_lexicon_entry(state: State<'_, AppState>, id: i64) -> Result<Option<FullEntry>> {
+pub async fn open_lexicon_entry(state: State<'_, AppState>, id: i64) -> Result<Option<FullEntry>> {
     let store = state.store()?;
-    Ok(with_open(&store, |c| entry_on(c, id))?.flatten())
+    blocking(move || Ok(with_open(&store, |c| entry_on(c, id))?.flatten())).await
 }
 
 #[tauri::command]
-pub fn open_lexica_search(state: State<'_, AppState>, query: String, limit: Option<i64>) -> Result<Vec<LexHit>> {
+pub async fn open_lexica_search(state: State<'_, AppState>, query: String, limit: Option<i64>) -> Result<Vec<LexHit>> {
     if query.chars().count() > 200 {
         return Err(ContentError::Other("query too long".into()));
     }
     let store = state.store()?;
-    Ok(with_open(&store, |c| search_on(c, &query, limit.unwrap_or(30)))?.unwrap_or_default())
+    blocking(move || Ok(with_open(&store, |c| search_on(c, &query, limit.unwrap_or(30)))?.unwrap_or_default())).await
 }
 
 /// Licences of the open datasets (About).

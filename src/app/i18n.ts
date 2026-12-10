@@ -94,6 +94,15 @@ export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
   for (const lang of UI_LANGS) Object.assign(DICTS[lang], texts[lang] ?? {});
 }
 
+const pluralRules = new Map<UiLang, Intl.PluralRules>();
+
+/** Key of the plural form of `base` for `n` (`base.one`, `.few`, `.many`, `.other`). */
+export function plural(base: string, n: number, lang: UiLang): string {
+  let r = pluralRules.get(lang);
+  if (!r) pluralRules.set(lang, (r = new Intl.PluralRules(lang)));
+  return `${base}.${r.select(n)}`;
+}
+
 /** All registered texts per language (read-only view; used by the i18n completeness check). */
 export function dictionaries(): Readonly<Record<UiLang, Readonly<Dict>>> {
   return DICTS;

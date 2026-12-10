@@ -12,44 +12,52 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::commands::user::CHANGED_EVENT;
-use crate::user::links::{self, LinkTarget, LinkedDoc};
+use crate::user::links::{self, LinkTarget, LinkedDocs};
 use crate::user::mirror::{self, MirrorState, MirrorStatus};
 use crate::user::{Result, UserError, UserStore};
 
 // ---- links ------------------------------------------------------------------------------------
 
+/// Runs a query of the link index off the main thread (these run on every verse change and
+/// keystroke; Tauri runs plain commands on the main thread).
+async fn with_store<T: Send + 'static, R: Runtime>(app: AppHandle<R>, f: impl FnOnce(&mut rusqlite::Connection) -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(move || app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))?.with(f))
+        .await
+        .map_err(|e| UserError::Unavailable(e.to_string()))?
+}
+
 /// Documents linking to document `id` ("Linked from").
 #[tauri::command]
-pub fn links_backlinks(store: State<'_, UserStore>, id: i64) -> Result<Vec<LinkedDoc>> {
-    store.with(|c| links::backlinks(c, id))
+pub async fn links_backlinks(app: AppHandle, id: i64) -> Result<LinkedDocs> {
+    with_store(app, move |c| links::backlinks_page(c, id)).await
 }
 
 /// The user's documents naming a passage that overlaps the range ("In your notes").
 #[tauri::command]
-pub fn links_for_passage(store: State<'_, UserStore>, canon_from: i64, canon_to: i64) -> Result<Vec<LinkedDoc>> {
+pub async fn links_for_passage(app: AppHandle, canon_from: i64, canon_to: i64) -> Result<LinkedDocs> {
     if canon_from < 1_000_000 || canon_to < canon_from || canon_to > 99_999_999 {
         return Err(UserError::Invalid("invalid Bible passage".into()));
     }
-    store.with(|c| links::docs_for_passage(c, canon_from, canon_to))
+    with_store(app, move |c| links::docs_for_passage(c, canon_from, canon_to)).await
 }
 
 /// Autocomplete of `[[`: documents whose title contains `query` (at most 50).
 #[tauri::command]
-pub fn links_targets(store: State<'_, UserStore>, query: String, limit: Option<u32>, exclude: Option<i64>) -> Result<Vec<LinkTarget>> {
+pub async fn links_targets(app: AppHandle, query: String, limit: Option<u32>, exclude: Option<i64>) -> Result<Vec<LinkTarget>> {
     let query: String = query.chars().take(links::MAX_KEY).collect();
-    store.with(|c| links::targets(c, &query, limit.unwrap_or(10) as usize, exclude))
+    with_store(app, move |c| links::targets(c, &query, limit.unwrap_or(10) as usize, exclude)).await
 }
 
 /// The document a title link names, if one exists.
 #[tauri::command]
-pub fn links_resolve_title(store: State<'_, UserStore>, title: String) -> Result<Option<LinkTarget>> {
+pub async fn links_resolve_title(app: AppHandle, title: String) -> Result<Option<LinkTarget>> {
     let title: String = title.chars().take(links::MAX_KEY).collect();
-    store.with(|c| links::resolve_title(c, &title))
+    with_store(app, move |c| links::resolve_title(c, &title)).await
 }
 
 // ---- mirror -------------------------------------------------------------------------------------
@@ -74,7 +82,8 @@ fn run<R: Runtime>(app: &AppHandle<R>) -> Result<()> {
         return Ok(());
     }
     let store = app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))?;
-    let outcome = store.with(|c| mirror::sync(c, &mut st));
+    // user.db is locked only while it is read; writing the files happens outside the lock.
+    let outcome = mirror::sync_with(|f| store.with(|c| f(c)), &mut st);
     // Reload the configuration: the user may have changed it meanwhile (only the files and the
     // status are this run's).
     let mut fresh = mirror::load(&dir);
@@ -215,4 +224,24 @@ pub fn mirror_open_folder(app: AppHandle) -> Result<()> {
     let st = mirror::load(&data_dir(&app)?);
     let folder = st.config.folder.filter(|f| Path::new(f).is_dir()).ok_or_else(|| UserError::Invalid("[mirror:folder-missing]".into()))?;
     app.opener().open_path(folder, None::<&str>).map_err(|e| UserError::Unavailable(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Commands that run on every verse change or keystroke and read user.db or the content
+    /// databases must be `async` (Tauri runs plain commands on the main thread, which then stalls
+    /// the window while SQLite works).
+    #[test]
+    fn heavy_queries_run_off_the_main_thread() {
+        let sources = [
+            (include_str!("notelinks.rs"), &["links_backlinks", "links_for_passage", "links_targets", "links_resolve_title"][..]),
+            (include_str!("timeline.rs"), &["verse_timeline"][..]),
+            (include_str!("lexica.rs"), &["open_lexica", "open_lexicon_entry", "open_lexica_search"][..]),
+        ];
+        for (src, names) in sources {
+            for name in names {
+                assert!(src.contains(&format!("pub async fn {name}(")), "{name} must be async");
+            }
+        }
+    }
 }

@@ -34,8 +34,25 @@ function splitTags(s: string): string[] {
     .filter(Boolean);
 }
 
-export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; panelApi?: DockviewPanelApi }) {
+export function NoteEditor({
+  id,
+  group,
+  onDeleted,
+  onRedirect,
+  panelApi,
+}: {
+  id: number;
+  group: LinkGroup | null;
+  onDeleted: () => void;
+  /** A save became a conflict copy: the panel follows it (and passes its id as `id` next). */
+  onRedirect?: (copyId: number) => void;
+  panelApi?: DockviewPanelApi;
+}) {
   const t = useT();
+  /** The document shown: `id`, or after a conflict copy the copy. Every action acts on it. */
+  const [shown, setShown] = useState(id);
+  const onRedirectRef = useRef(onRedirect);
+  onRedirectRef.current = onRedirect;
   const [title, setTitle] = useState('');
   const [tags, setTags] = useState('');
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -118,6 +135,9 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
           knownDoc.current = JSON.stringify(copy.doc);
           setStatus('saved');
           setError(t('notes.savedAsCopy'));
+          setShown(copy.id);
+          setFolderId(copy.folderId);
+          onRedirectRef.current?.(copy.id);
           return;
         }
         baseRef.current = { id: target, at: saved.updatedAt };
@@ -154,9 +174,15 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   // Load the document when the selection changes; save the previous one first.
   useEffect(() => {
     if (!editor) return;
+    if (redirect.current?.to === id) {
+      // the panel follows the conflict copy this editor already shows: keep the editor as it is
+      // (pending edits of the original id still go to the copy through `redirect`)
+      return () => void flush();
+    }
     let alive = true;
     editorReady.current = false;
     redirect.current = null;
+    setShown(id);
     setLoaded(false);
     userApi
       .getDocument(id)
@@ -238,7 +264,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const remove = async () => {
     autosave.cancel();
     try {
-      await userApi.deleteDocument(id);
+      await userApi.deleteDocument(shown);
       onDeleted();
     } catch (e) {
       setError(errorText(e, t));
@@ -292,8 +318,8 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
-        {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
-        <ExportButtons documentId={id} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
+        {loaded && <FolderSelect key={`f-${shown}`} documentId={shown} folderId={folderId} />}
+        <ExportButtons documentId={shown} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
         <button
           type="button"
           className={`note-tool${showBacklinks ? ' active' : ''}`}
@@ -304,7 +330,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         >
           <PanelRight size={16} />
         </button>
-        <CopyDocLinkButton documentId={id} />
+        <CopyDocLinkButton documentId={shown} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
             {t('notes.deleteConfirm')}
@@ -319,13 +345,13 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
       <div className="note-body-row">
         <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
-        {showBacklinks && <Backlinks documentId={id} className="note-backlinks" />}
+        {showBacklinks && <Backlinks documentId={shown} className="note-backlinks" />}
       </div>
       {editor && suggest && (
         <WikiSuggestPopup
           editor={editor}
           state={suggest}
-          documentId={id}
+          documentId={shown}
           keys={suggestKeys}
           onClose={() => {
             suggestKeys.current = () => false;

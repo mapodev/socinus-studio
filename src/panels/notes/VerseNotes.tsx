@@ -10,6 +10,7 @@ import { useT } from '../../app/i18n';
 import { useUserDataChanged } from '../../app/userData';
 import { openDocument } from '../../app/workspaceApi';
 import { LinkedDocItem } from './LinkedDocItem';
+import { RETRY_MS } from './WikiParts';
 import './linkTexts';
 
 /** Listed at most (the query is bounded too). */
@@ -18,17 +19,26 @@ const LIMIT = 20;
 export function VerseNotes({ canonId, className }: { canonId: number | null; className?: string }) {
   const t = useT();
   const [items, setItems] = useState<LinkedDoc[]>([]);
+  const [incomplete, setIncomplete] = useState(false);
   const [tick, setTick] = useState(0);
   useUserDataChanged(['documents'], () => setTick((n) => n + 1));
   useEffect(() => {
     if (canonId == null || !inTauri()) return setItems([]);
     let live = true;
+    let retry: number | undefined;
     linkIndexApi
       .forPassage(canonId, canonId)
-      .then((r) => live && setItems(r.slice(0, LIMIT)))
+      .then((r) => {
+        if (!live) return;
+        setItems(r.docs.slice(0, LIMIT));
+        setIncomplete(!r.complete);
+        // the index catches up a bounded number of documents per query: ask again
+        if (!r.complete) retry = window.setTimeout(() => setTick((n) => n + 1), RETRY_MS);
+      })
       .catch(() => live && setItems([]));
     return () => {
       live = false;
+      window.clearTimeout(retry);
     };
   }, [canonId, tick]);
   if (items.length === 0) return null;
@@ -38,6 +48,7 @@ export function VerseNotes({ canonId, className }: { canonId: number | null; cla
       {items.map((d) => (
         <LinkedDocItem key={d.id} d={d} onOpen={(x) => openDocument(x.id, x.kind)} />
       ))}
+      {incomplete && <p className="muted small">{t('backlinks.incomplete')}</p>}
     </section>
   );
 }

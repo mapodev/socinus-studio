@@ -9,7 +9,7 @@ import { linksApi, type DocumentKind } from '../../ipc/api';
 import { booksApi } from '../../ipc/books';
 import type { PersonalBook } from '../../ipc/books';
 import { linkIndexApi } from '../../ipc/notelinks';
-import { useT } from '../../app/i18n';
+import { plural, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { Floating } from '../../app/floating';
 import { errorText, useUserData } from '../../app/userData';
@@ -29,6 +29,8 @@ export interface WikiOption {
 }
 
 const DOC_LIMIT = 8;
+/** Pause before asking an incomplete link index again. */
+export const RETRY_MS = 1500;
 const BOOK_LIMIT = 4;
 
 /** Options for a query: the passage it names, matching documents and books, then "new note". */
@@ -84,6 +86,35 @@ export function WikiSuggestPopup({
   const [error, setError] = useState<string | null>(null);
   const books = useRef<PersonalBook[] | null>(null);
   const listId = useId();
+  /** The query as it is now: a choice completes after an await, the user may have typed on. */
+  const current = useRef(state);
+  current.current = state;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
+  // Combobox pattern on the editor: screen readers follow the active suggestion.
+  const dom = editor.view.dom;
+  const activeId = options.length > 0 ? `${listId}-${Math.min(active, options.length - 1)}` : null;
+  useEffect(() => {
+    dom.setAttribute('aria-autocomplete', 'list');
+    dom.setAttribute('aria-expanded', 'true');
+    dom.setAttribute('aria-controls', listId);
+    return () => {
+      dom.setAttribute('aria-expanded', 'false');
+      dom.removeAttribute('aria-controls');
+      dom.removeAttribute('aria-activedescendant');
+      dom.removeAttribute('aria-autocomplete');
+    };
+  }, [dom, listId]);
+  useEffect(() => {
+    if (activeId) dom.setAttribute('aria-activedescendant', activeId);
+    else dom.removeAttribute('aria-activedescendant');
+  }, [dom, activeId]);
 
   useEffect(() => {
     let alive = true;
@@ -110,10 +141,12 @@ export function WikiSuggestPopup({
     if (!o) return;
     try {
       const attrs = await o.attrs();
+      if (!mounted.current) return;
+      const { from, to } = current.current;
       editor
         .chain()
         .focus()
-        .insertContentAt({ from: state.from, to: state.to }, [{ type: WIKI_LINK, attrs }, { type: 'text', text: ' ' }])
+        .insertContentAt({ from, to }, [{ type: WIKI_LINK, attrs }, { type: 'text', text: ' ' }])
         .run();
       onClose();
     } catch (e) {
@@ -138,6 +171,7 @@ export function WikiSuggestPopup({
     return false;
   };
 
+  const optionLabel = (o: WikiOption) => (o.kind === 'new' ? t('wiki.newNote', { title: o.label }) : o.label);
   const kindLabel = (k: WikiOption['kind']) =>
     k === 'ref' ? t('wiki.passage') : k === 'book' ? t('wiki.book') : k === 'new' ? '' : t(`doc.kind.${k}`);
 
@@ -157,13 +191,16 @@ export function WikiSuggestPopup({
                 onClick={() => void choose(o)}
               >
                 <Icon size={14} aria-hidden />
-                <span className="wiki-option-label">{o.kind === 'new' ? t('wiki.newNote', { title: o.label }) : o.label}</span>
+                <span className="wiki-option-label">{optionLabel(o)}</span>
                 <span className="wiki-option-kind">{kindLabel(o.kind)}</span>
               </button>
             </li>
           );
         })}
       </ul>
+      <p role="status" className="sr-only">
+        {activeId ? t(plural('wiki.announce', options.length, uiLang), { n: options.length, label: optionLabel(options[Math.min(active, options.length - 1)]!) }) : ''}
+      </p>
       {options.length === 0 && !error && <p className="wiki-suggest-empty">{t('wiki.none')}</p>}
       {error && <p className="error small">{error}</p>}
     </Floating>
@@ -174,7 +211,15 @@ export function WikiSuggestPopup({
 export function Backlinks({ documentId, className }: { documentId: number; className?: string }) {
   const t = useT();
   const back = useUserData(() => linkIndexApi.backlinks(documentId), ['documents'], [documentId]);
-  const list = back.data ?? [];
+  const list = back.data?.docs ?? [];
+  const incomplete = back.data?.complete === false;
+  // The index catches up a bounded number of documents per query: ask again until it is complete.
+  const { reload } = back;
+  useEffect(() => {
+    if (!incomplete) return;
+    const timer = window.setTimeout(reload, RETRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [incomplete, back.data, reload]);
   return (
     <aside className={`backlinks ${className ?? ''}`} aria-label={t('backlinks.title')}>
       <h3 className="backlinks-title">
@@ -184,7 +229,8 @@ export function Backlinks({ documentId, className }: { documentId: number; class
       {list.map((d) => (
         <LinkedDocItem key={d.id} d={d} onOpen={(x) => openDocument(x.id, x.kind)} />
       ))}
-      {back.data && list.length === 0 && (
+      {incomplete && <p className="muted small">{t('backlinks.incomplete')}</p>}
+      {back.data && !incomplete && list.length === 0 && (
         <p className="muted small">
           {t('backlinks.none')} {t('wiki.hint')}
         </p>

@@ -6,7 +6,7 @@
  */
 import './modules.css';
 import './texts';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { BookOpen, FolderOpen, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -22,6 +22,7 @@ import { modIndexApi } from '../../ipc/modindex';
 import { catalogOrigin, SOURCE_NAMES } from './catalog';
 
 const CatalogTab = lazy(() => import('./CatalogTab'));
+const TABS = ['installed', 'catalog'] as const;
 
 /** Plain-language text of a module error (falls back to the raw message). */
 export function useModuleError(): (e: unknown) => string {
@@ -322,6 +323,20 @@ export function ModulesPanel(props: PanelProps) {
   const [tab, setTab] = useState<'installed' | 'catalog'>('installed');
   /** The catalogue stays mounted once opened (download state survives a tab switch). */
   const [catalogOpened, setCatalogOpened] = useState(false);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const showTab = (k: (typeof TABS)[number]) => {
+    setTab(k);
+    if (k === 'catalog') setCatalogOpened(true);
+  };
+  /** Arrow keys, Home and End move between the tabs (WAI-ARIA tabs, automatic activation). */
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    const n = TABS.length;
+    const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    showTab(TABS[to]!);
+    tabRefs.current[to]?.focus();
+  };
 
   const load = useCallback(() => {
     modulesApi
@@ -348,17 +363,19 @@ export function ModulesPanel(props: PanelProps) {
       </PanelHeader>
       <div className="mm-body">
         <span className="mc-tabs mm-tabs" role="tablist">
-          {(['installed', 'catalog'] as const).map((k) => (
+          {TABS.map((k, i) => (
             <button
               key={k}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={tab === k}
+              tabIndex={tab === k ? 0 : -1}
               className={tab === k ? 'on' : ''}
-              onClick={() => {
-                setTab(k);
-                if (k === 'catalog') setCatalogOpened(true);
-              }}
+              onKeyDown={(e) => onTabKey(e, i)}
+              onClick={() => showTab(k)}
             >
               {t(k === 'installed' ? 'catalog.tabInstalled' : 'catalog.tab')}
             </button>

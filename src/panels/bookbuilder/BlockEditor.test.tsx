@@ -71,3 +71,20 @@ describe('BlockRow edits and changes from elsewhere', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('BlockRow and the data Rust stores', () => {
+  it('does not report "changed elsewhere" for its own heading that Rust trimmed', async () => {
+    const heading = (text: string): BookBlock => ({ id: 4, projectId: 1, position: 0, data: { kind: 'heading', text, level: 1 }, createdAt: 0, updatedAt: 0 }) as BookBlock;
+    const p = (b: BookBlock): BlockRowProps => ({
+      block: b, index: 0, count: 1, versions: [], dropMark: null, onSave: () => new Promise(() => undefined),
+      onMove: () => undefined, onRemove: () => undefined, onDragStart: () => undefined, onDragOver: () => undefined, onDrop: () => undefined, onDragEnd: () => undefined,
+    });
+    const view = render(<ol><BlockRow {...p(heading('Intro'))} /></ol>);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: ' Intro and more ' } });
+    await act(async () => void fireEvent.blur(input));
+    // the save's echo arrives (trimmed by Rust) while the save is still running
+    view.rerender(<ol><BlockRow {...p(heading('Intro and more'))} /></ol>);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

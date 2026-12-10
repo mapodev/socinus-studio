@@ -17,6 +17,7 @@ addTexts({
     'wordstudy.lexica.search': 'In den vollständigen Lexika suchen',
     'wordstudy.lexica.searchPlaceholder': 'Stichwort, Wort oder Strong-Nummer (G26)',
     'wordstudy.lexica.noHits': 'Keine Treffer.',
+    'wordstudy.lexica.searchError': 'Die Suche in den Lexika ist fehlgeschlagen.',
     'wordstudy.lexica.study': 'Wortstudie zu {strong}',
   },
   en: {
@@ -34,6 +35,7 @@ addTexts({
     'wordstudy.lexica.search': 'Search the full lexica',
     'wordstudy.lexica.searchPlaceholder': 'Headword, word or Strong number (G26)',
     'wordstudy.lexica.noHits': 'No hits.',
+    'wordstudy.lexica.searchError': 'The lexicon search failed.',
     'wordstudy.lexica.study': 'Word study of {strong}',
   },
   pl: {
@@ -51,6 +53,7 @@ addTexts({
     'wordstudy.lexica.search': 'Szukaj w pełnych słownikach',
     'wordstudy.lexica.searchPlaceholder': 'Hasło, słowo lub numer Stronga (G26)',
     'wordstudy.lexica.noHits': 'Brak wyników.',
+    'wordstudy.lexica.searchError': 'Wyszukiwanie w słownikach nie powiodło się.',
     'wordstudy.lexica.study': 'Studium słowa {strong}',
   },
 });

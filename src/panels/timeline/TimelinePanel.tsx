@@ -10,7 +10,7 @@ import './texts';
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Scale } from 'lucide-react';
 import { useLinks, useSettings } from '../../app/store';
-import { useT } from '../../app/i18n';
+import { plural, useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { openDossier, openPanel, openWork } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
@@ -125,7 +125,7 @@ export function TimelinePanel(props: PanelProps) {
               {view.fathersAvailable && view.fathersTotal === 0 && <p className="tl-muted">{t('timeline.fathers.none')}</p>}
               {view.fathersTotal > 0 && (
                 <p className="tl-summary">
-                  {t('timeline.fathers.summary', { n: view.fathersTotal, a: fathers.length })}
+                  {t('timeline.fathers.summary', { passages: t(plural('timeline.fathers.passages', view.fathersTotal, uiLang), { n: view.fathersTotal }), authors: t(plural('timeline.fathers.authors', fathers.length, uiLang), { n: fathers.length }) })}
                   {view.fathersTotal > view.fathers.length && <> · {t('timeline.fathers.capped', { shown: view.fathers.length, total: view.fathersTotal })}</>}
                 </p>
               )}
@@ -148,7 +148,7 @@ export function TimelinePanel(props: PanelProps) {
               <h2 className="tl-band-title">{t('timeline.socinians')}</h2>
               {view.langFallback && <p className="tl-muted">{t('timeline.fallback')}</p>}
               {view.voicesTotal === 0 && <p className="tl-muted">{t('timeline.socinians.none')}</p>}
-              {view.voicesTotal > 0 && <p className="tl-summary">{t('timeline.socinians.summary', { n: view.voicesTotal })}</p>}
+              {view.voicesTotal > 0 && <p className="tl-summary">{t(plural('timeline.socinians.summary', view.voicesTotal, uiLang), { n: view.voicesTotal })}</p>}
               <ul className="tl-voices">
                 {voices.map(({ voice: v, date }) => (
                   <li key={v.blockId}>
@@ -162,14 +162,14 @@ export function TimelinePanel(props: PanelProps) {
                       <span className="tl-excerpt" lang={v.workLang}>
                         {excerptSegments(v.excerpt).map((s, i) => (s.highlighted ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
                       </span>
-                      {v.passages > 1 && <span className="tl-muted">{t('timeline.socinians.passages', { n: v.passages })}</span>}
+                      {v.passages > 1 && <span className="tl-muted">{t(plural('timeline.socinians.passages', v.passages, uiLang), { n: v.passages })}</span>}
                     </button>
                   </li>
                 ))}
               </ul>
               {view.voicesTotal > view.voices.length && (
                 <button type="button" className="tl-link" onClick={() => openPanel('context', { group, canonId }, { reuse: true })}>
-                  <ExternalLink size={13} aria-hidden /> {t('timeline.socinians.more', { n: view.voicesTotal })}
+                  <ExternalLink size={13} aria-hidden /> {t(plural('timeline.socinians.more', view.voicesTotal, uiLang), { n: view.voicesTotal })}
                 </button>
               )}
             </li>

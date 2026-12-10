@@ -4,7 +4,7 @@
  * it, and print it as handout in a leader and a participant version (Typst template "handout").
  * Studies are note documents of kind `study`; they are listed here and in the notes panel.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, BookOpen, Plus, Trash2, X } from 'lucide-react';
 import { fromCanonId, parseQuery } from '../../core/bibleref';
 import { inTauri, studyApi, userApi, type Anchor, type ResolvedQuote, type StudySources } from '../../ipc/api';
@@ -61,6 +61,15 @@ export function StudyPanel(props: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
+  // After a conflict copy the panel shows the copy (list, backlinks, layout) while the editor keeps
+  // its state: it stays keyed by the document it was opened with.
+  const copyOf = useRef(new Map<number, number>());
+  const editorKey = selected == null ? null : (copyOf.current.get(selected) ?? selected);
+  const followCopy = (copy: number) => {
+    if (selected != null) copyOf.current.set(copy, copyOf.current.get(selected) ?? selected);
+    setSelected(copy);
+  };
+
   return (
     <div className="panel study-panel">
       <PanelHeader props={props}>
@@ -80,7 +89,7 @@ export function StudyPanel(props: PanelProps) {
           {selected == null ? (
             <NewStudy group={group} onCreated={setSelected} />
           ) : (
-            <StudyEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
+            <StudyEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           )}
         </section>
       </div>
@@ -201,10 +210,12 @@ function QuoteText({ q }: { q: ResolvedQuote | undefined }) {
   );
 }
 
-function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void; panelApi: PanelProps['api'] }) {
+function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void; onRedirect: (copyId: number) => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const setPassage = useLinks((s) => s.setPassage);
-  const { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseStudy);
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseStudy, onRedirect);
+  /** The document shown (the conflict copy after one): every action acts on it. */
+  const shown = docId ?? id;
   const resolved = useResolved(doc);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -217,7 +228,7 @@ function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: Re
 
   const remove = async () => {
     try {
-      await userApi.deleteDocument(id);
+      await userApi.deleteDocument(shown);
       onDeleted();
     } catch (e) {
       setMessage({ text: errorText(e, t), error: true });
@@ -229,11 +240,11 @@ function StudyEditor({ id, group, onDeleted, panelApi }: { id: number; group: Re
       <div className="study-meta">
         <input className="study-title" value={title} aria-label={t('study.title')} placeholder={t('study.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">
-          <ExportButtons documentId={id} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
-          <ExportButtons documentId={id} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
-          <CopyDocLinkButton documentId={id} />
+          <ExportButtons documentId={shown} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <ExportButtons documentId={shown} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <CopyDocLinkButton documentId={shown} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
-          <FolderSelect documentId={id} folderId={folderId} />
+          <FolderSelect key={shown} documentId={shown} folderId={folderId} />
           {confirmDelete ? (
             <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
               {t('study.deleteConfirm')}

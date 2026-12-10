@@ -12,6 +12,8 @@ import { createAutosave, flushOnHide } from './autosave';
 import { sealUndo } from './undo';
 
 export interface TypedDocument<T> {
+  /** The document shown: `id`, or after a conflict copy the copy (every action must use this). */
+  docId: number | null;
   title: string;
   doc: T | null;
   folderId: number | null;
@@ -23,8 +25,19 @@ export interface TypedDocument<T> {
   onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
 
-export function useTypedDocument<T extends object>(id: number | null, parse: (value: unknown) => T | null): TypedDocument<T> {
+/**
+ * `onRedirect` hears of a conflict copy: the panel follows it (shows the copy and passes its id as
+ * `id` next, which keeps the editor state instead of reloading).
+ */
+export function useTypedDocument<T extends object>(
+  id: number | null,
+  parse: (value: unknown) => T | null,
+  onRedirect?: (copyId: number) => void,
+): TypedDocument<T> {
   const t = useT();
+  const [docId, setDocId] = useState<number | null>(id);
+  const onRedirectRef = useRef(onRedirect);
+  onRedirectRef.current = onRedirect;
   const [title, setTitleState] = useState('');
   const [doc, setDocState] = useState<T | null>(null);
   const [folderId, setFolderId] = useState<number | null>(null);
@@ -59,6 +72,9 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
         known.current = JSON.stringify(copy.doc);
         setStatus('saved');
         setError(t('notes.savedAsCopy'));
+        setDocId(copy.id);
+        setFolderId(copy.folderId);
+        onRedirectRef.current?.(copy.id);
         return;
       }
       base.current = { id: target, at: saved.updatedAt };
@@ -80,8 +96,15 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
   }, [autosave]);
 
   useEffect(() => {
+    if (id != null && redirect.current?.to === id) {
+      // the panel follows the conflict copy this editor already shows: keep the state (pending
+      // edits of the original id still go to the copy through `redirect`)
+      current.current = { ...current.current, id };
+      return () => void flush();
+    }
     current.current = { id, title: '', doc: null, tags: [] };
     redirect.current = null;
+    setDocId(id);
     setDocState(null);
     setError(null);
     setStatus('idle');
@@ -162,5 +185,5 @@ export function useTypedDocument<T extends object>(id: number | null, parse: (va
     [autosave],
   );
 
-  return { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur };
+  return { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur };
 }

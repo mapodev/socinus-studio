@@ -699,21 +699,76 @@ pub fn validate(conn: &Connection, schema: &str) -> Result<()> {
     Ok(())
 }
 
-/// Checks the package file against the SHA-256 the package builder sealed into `meta` of the
-/// authenticated `bible.szdb` (`bible`, main schema). A verified (size, mtime, hash) is remembered
-/// in `cache`, so a cold start hashes the 150 MB file only once per installation.
-pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<()> {
+/// Samples of the package hashed for its fingerprint (spread evenly, first and last included).
+const SAMPLES: u64 = 16;
+const SAMPLE_BYTES: u64 = 64 * 1024;
+
+/// The SHA-256 the package builder sealed into `meta` of the authenticated `bible.szdb`.
+fn sealed_hash(bible: &Connection) -> Result<String> {
     let expected: Option<String> =
         bible.query_row("SELECT value FROM main.meta WHERE key = ?1", [META_SHA256], |r| r.get(0)).optional()?;
-    let expected = expected.ok_or_else(|| invalid("the Bible package names no hash for it"))?;
-    let md = fs::metadata(path).map_err(|e| invalid(e))?;
-    let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-    let stamp = serde_json::json!({ "file": path.to_string_lossy(), "size": md.len(), "mtimeNs": mtime.to_string(), "sha256": expected });
-    if let Some(c) = cache {
-        if fs::read_to_string(c).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(|v| v == stamp) {
-            return Ok(());
-        }
+    expected.ok_or_else(|| invalid("the Bible package names no hash for it"))
+}
+
+/// What identifies a verified package file without hashing all of it (about 1 MiB read): size,
+/// modification and change time and file id where the system has them, and the SHA-256 of
+/// [`SAMPLES`] samples spread over the file, so a file swapped for another of the same size and
+/// time does not pass. Never the path: an AppImage mounts at a new path on every start and macOS
+/// App Translocation moves the bundle, which made every start hash the whole file again.
+fn fingerprint(path: &Path, sealed: &str) -> Result<serde_json::Value> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+    let md = fs::symlink_metadata(path).map_err(|e| invalid(e))?;
+    if !md.file_type().is_file() {
+        return Err(invalid("not a regular file"));
     }
+    let nanos = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    #[cfg(unix)]
+    let (changed, id) = {
+        use std::os::unix::fs::MetadataExt;
+        (md.ctime() as i128 * 1_000_000_000 + md.ctime_nsec() as i128, format!("{}:{}", md.dev(), md.ino()))
+    };
+    #[cfg(windows)]
+    let (changed, id) = {
+        use std::os::windows::fs::MetadataExt;
+        (md.creation_time() as i128, String::new())
+    };
+    #[cfg(not(any(unix, windows)))]
+    let (changed, id) = (0i128, String::new());
+    let len = md.len();
+    let mut file = fs::File::open(path).map_err(|e| invalid(e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; SAMPLE_BYTES as usize];
+    for i in 0..SAMPLES {
+        let at = len.saturating_sub(SAMPLE_BYTES) * i / (SAMPLES - 1);
+        file.seek(SeekFrom::Start(at)).map_err(|e| invalid(e))?;
+        let n = (&mut file).take(SAMPLE_BYTES).read(&mut buf).map_err(|e| invalid(e))?;
+        hasher.update(&buf[..n]);
+    }
+    let sample: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(serde_json::json!({
+        "v": 2, "size": len, "mtimeNs": nanos(md.modified()).to_string(), "ctimeNs": changed.to_string(),
+        "id": id, "sample": sample, "sha256": sealed,
+    }))
+}
+
+/// Whether the package at `path` is the one verified before (cheap: [`fingerprint`] against the
+/// cache). `false` means it has to be hashed in full ([`verify_hash`]).
+pub fn cached(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<bool> {
+    let Some(c) = cache else { return Ok(false) };
+    let stamp = fingerprint(path, &sealed_hash(bible)?)?;
+    Ok(fs::read_to_string(c).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(|v| v == stamp))
+}
+
+/// Checks the package file against the SHA-256 the package builder sealed into `meta` of the
+/// authenticated `bible.szdb` (`bible`, main schema). A verified file's [`fingerprint`] is
+/// remembered in `cache`, so the 150 MB file is hashed in full once per installation (and the
+/// app does that in the background, `ContentStore::verify_open_data`).
+pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<()> {
+    if cached(bible, path, cache)? {
+        return Ok(());
+    }
+    let expected = sealed_hash(bible)?;
     let found = {
         use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
@@ -725,7 +780,9 @@ pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Res
         return Err(invalid("SHA-256 differs from the one sealed in bible.szdb"));
     }
     if let Some(c) = cache {
-        // Best effort: without the cache the next start hashes again.
+        // Best effort: without the cache the next start hashes again. The fingerprint is taken
+        // after the hash; a file changed meanwhile simply does not match next time.
+        let stamp = fingerprint(path, &expected)?;
         let _ = c.parent().map(fs::create_dir_all);
         let _ = fs::write(c, stamp.to_string());
     }

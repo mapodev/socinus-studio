@@ -18,6 +18,19 @@ const SAVE_DELAY_MS = 500;
 /** Told when typing starts in a draft (the block's edit base is frozen from then on). */
 const BeginEdit = createContext<() => void>(() => undefined);
 
+/**
+ * Block data as Rust stores it (`BlockData::validated`: headings trimmed, repeated editions
+ * dropped), with sorted keys: an echo of the own save compares equal to the edit that caused it.
+ */
+export function storedForm(d: BlockData): string {
+  let v: BlockData = d;
+  if (d.kind === 'heading') v = { ...d, text: d.text.trim() };
+  if (d.kind === 'bible') v = { ...d, versions: d.versions.filter((x, i) => x !== d.versions[i - 1]) };
+  const sorted = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)).map(([k, y]) => [k, sorted(y)])) : x;
+  return JSON.stringify(sorted(v));
+}
+
 /** Edits refused because the block changed elsewhere, by block id: kept until the user decides. */
 const refused = new Map<number, BlockData>();
 
@@ -245,8 +258,8 @@ export function BlockRow(p: BlockRowProps) {
       base.current = block.data;
       return;
     }
-    const json = JSON.stringify(block.data);
-    if (json !== JSON.stringify(base.current) && !echoes.current.includes(json)) setStale(true);
+    const json = storedForm(block.data);
+    if (json !== storedForm(base.current) && !echoes.current.includes(json)) setStale(true);
   }, [block.id, block.data]);
   useEffect(() => {
     dropping.current = false;
@@ -259,7 +272,7 @@ export function BlockRow(p: BlockRowProps) {
     if (dropping.current) return;
     editing.current = true;
     base.current = data;
-    echoes.current = [...echoes.current.slice(-7), JSON.stringify(data)];
+    echoes.current = [...echoes.current.slice(-7), storedForm(data)];
     inFlight.current += 1;
     const at = edits.current;
     p.onSave(block.id, data, on).then(

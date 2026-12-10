@@ -18,6 +18,15 @@ export interface LinkedDoc {
   updatedAt: number;
 }
 
+/**
+ * An answer of the link index. `complete` is false while the index still catches up (it indexes a
+ * bounded number of documents per query, e.g. after a large restore): asking again shows more.
+ */
+export interface LinkedDocs {
+  docs: LinkedDoc[];
+  complete: boolean;
+}
+
 /** A document a link can point to. */
 export interface LinkTarget {
   id: number;
@@ -48,8 +57,8 @@ export interface MirrorInput {
 }
 
 export const linkIndexApi = {
-  backlinks: (id: number) => invoke<LinkedDoc[]>('links_backlinks', { id }),
-  forPassage: (canonFrom: number, canonTo: number) => invoke<LinkedDoc[]>('links_for_passage', { canonFrom, canonTo }),
+  backlinks: (id: number) => invoke<LinkedDocs>('links_backlinks', { id }),
+  forPassage: (canonFrom: number, canonTo: number) => invoke<LinkedDocs>('links_for_passage', { canonFrom, canonTo }),
   targets: (query: string, limit: number, exclude: number | null) => invoke<LinkTarget[]>('links_targets', { query, limit, exclude }),
   resolveTitle: (title: string) => invoke<LinkTarget | null>('links_resolve_title', { title }),
 };

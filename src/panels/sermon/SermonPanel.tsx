@@ -63,6 +63,15 @@ export function SermonPanel(props: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
+  // After a conflict copy the panel shows the copy (list, backlinks, layout) while the editor keeps
+  // its state: it stays keyed by the document it was opened with.
+  const copyOf = useRef(new Map<number, number>());
+  const editorKey = selected == null ? null : (copyOf.current.get(selected) ?? selected);
+  const followCopy = (copy: number) => {
+    if (selected != null) copyOf.current.set(copy, copyOf.current.get(selected) ?? selected);
+    setSelected(copy);
+  };
+
   return (
     <div className="panel sermon-panel">
       <PanelHeader props={props}>
@@ -82,7 +91,7 @@ export function SermonPanel(props: PanelProps) {
           {selected == null ? (
             <NewSermon group={group} onCreated={setSelected} />
           ) : (
-            <SermonEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
+            <SermonEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           )}
         </section>
       </div>
@@ -200,11 +209,13 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
   );
 }
 
-function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; panelApi: PanelProps['api'] }) {
+function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; onRedirect: (copyId: number) => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
-  const { title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseSermon);
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseSermon, onRedirect);
+  /** The document shown (the conflict copy after one): every action acts on it. */
+  const shown = docId ?? id;
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [refInput, setRefInput] = useState<{ id: string; text: string } | null>(null);
@@ -264,7 +275,7 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
 
   const remove = async () => {
     try {
-      await userApi.deleteDocument(id);
+      await userApi.deleteDocument(shown);
       onDeleted();
     } catch (e) {
       setMessage({ text: errorText(e, t), error: true });
@@ -281,10 +292,10 @@ function SermonEditor({ id, group, onDeleted, panelApi }: { id: number; group: L
           <button type="button" className="sermon-action" disabled={busy} onClick={() => void toSlides()}>
             <Presentation size={15} /> {t('sermon.toSlides')}
           </button>
-          <ExportButtons documentId={id} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} panelApi={panelApi} />
-          <CopyDocLinkButton documentId={id} />
+          <ExportButtons documentId={shown} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} panelApi={panelApi} />
+          <CopyDocLinkButton documentId={shown} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
-          <FolderSelect documentId={id} folderId={folderId} />
+          <FolderSelect key={shown} documentId={shown} folderId={folderId} />
           {confirmDelete ? (
             <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
               {t('sermon.deleteConfirm')}

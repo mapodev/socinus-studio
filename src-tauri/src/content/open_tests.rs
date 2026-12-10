@@ -482,14 +482,14 @@ fn an_invalid_package_counts_as_missing() {
     let split = s.dir.join("bible-split.db");
     seal(&split, &sha256_hex(&pkg));
     let conns = |p: &Path| vec![Connection::open(p).unwrap(), Connection::open(p).unwrap()];
-    assert!(super::attach_open_data(&conns(&split), &s.dir, BUILD).unwrap());
+    assert!(super::attach_open_data(&conns(&split), &s.dir, BUILD, None, false).unwrap() == super::OpenData::Attached);
     // Tampered after sealing: the new-format Bible cannot start without it, an old one ignores it.
     Connection::open(&pkg).unwrap().execute_batch("CREATE VIEW v AS SELECT 1;").unwrap();
     let split_conns = conns(&split);
-    assert!(super::attach_open_data(&split_conns, &s.dir, BUILD).is_err());
+    assert!(super::attach_open_data(&split_conns, &s.dir, BUILD, None, false).is_err());
     assert!(split_conns.iter().all(|c| !attached(c)));
     let whole_conns = conns(&s.dir.join("bible.db"));
-    assert!(!super::attach_open_data(&whole_conns, &s.dir, BUILD).unwrap());
+    assert_eq!(super::attach_open_data(&whole_conns, &s.dir, BUILD, None, false).unwrap(), super::OpenData::Absent);
     assert!(whole_conns.iter().all(|c| !attached(c)));
     let _ = std::fs::remove_dir_all(&s.dir);
 }
@@ -558,7 +558,7 @@ fn a_package_with_the_fathers_index_passes_allow_list_and_seal_and_feeds_the_tim
     }
     seal(&split, &sha256_hex(&pkg));
     let conns = vec![Connection::open(&split).unwrap(), Connection::open(&split).unwrap()];
-    assert!(super::attach_open_data(&conns, &s.dir, BUILD).unwrap(), "sealed package with father_cite is accepted");
+    assert_eq!(super::attach_open_data(&conns, &s.dir, BUILD, None, false).unwrap(), super::OpenData::Attached, "sealed package with father_cite is accepted");
     let store = ContentStore::from_connections(&s.dir, vec![(Db::Bible, conns)], true);
     let (fathers, total) = store
         .with(Db::Bible, |c| {
@@ -579,4 +579,84 @@ fn a_package_with_the_fathers_index_passes_allow_list_and_seal_and_feeds_the_tim
     } else {
         let _ = std::fs::remove_dir_all(&s.dir);
     }
+}
+
+#[test]
+fn a_swapped_package_of_the_same_size_and_time_is_refused() {
+    let s = stores("swap");
+    let split = s.dir.join("bible-split.db");
+    let pkg = s.dir.join(open::FILE);
+    let cache = s.dir.join("cache").join("open-sha256.json");
+    let c = || Connection::open(&split).unwrap();
+    seal(&split, &sha256_hex(&pkg));
+    open::verify_hash(&c(), &pkg, Some(&cache)).unwrap();
+    // Another package of the same size with the same modification time (a local swap).
+    let mtime = std::fs::metadata(&pkg).unwrap().modified().unwrap();
+    let mut bytes = std::fs::read(&pkg).unwrap();
+    let mid = bytes.len() / 2 + 7;
+    bytes[mid] ^= 0xff;
+    std::fs::write(&pkg, &bytes).unwrap();
+    std::fs::File::options().write(true).open(&pkg).unwrap().set_modified(mtime).unwrap();
+    assert!(open::verify_hash(&c(), &pkg, Some(&cache)).is_err(), "the cache must not vouch for a swapped file");
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+#[test]
+fn the_hash_cache_does_not_depend_on_the_install_path() {
+    let s = stores("moved");
+    let split = s.dir.join("bible-split.db");
+    let pkg = s.dir.join(open::FILE);
+    let cache = temp_dir("moved-cache").join("open-sha256.json");
+    seal(&split, &sha256_hex(&pkg));
+    open::verify_hash(&Connection::open(&split).unwrap(), &pkg, Some(&cache)).unwrap();
+    // An AppImage mounts at a new path on every start, App Translocation moves the bundle: the
+    // cache must not name the path, or every start hashes the whole package again.
+    let text = std::fs::read_to_string(&cache).unwrap();
+    assert!(!text.contains(&*s.dir.to_string_lossy()), "{text}");
+    let _ = std::fs::remove_dir_all(&s.dir);
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
+}
+
+#[test]
+fn an_unverified_package_is_attached_later_in_the_background() {
+    let s = stores("deferred");
+    let split = s.dir.join("bible-split.db");
+    let pkg = s.dir.join(open::FILE);
+    seal(&split, &sha256_hex(&pkg));
+    let cache = temp_dir("deferred-cache").join("open-sha256.json");
+    let conns = || vec![Connection::open(&split).unwrap(), Connection::open(&split).unwrap()];
+    // The same file at another path (a new AppImage mount, a translocated bundle); linked before
+    // the check, since adding a link changes the file's change time.
+    let other = temp_dir("deferred-other");
+    std::fs::hard_link(&pkg, other.join(open::FILE)).unwrap();
+
+    // Nothing cached: the store opens at once without the package (no full hash in setup).
+    let first = conns();
+    assert_eq!(super::attach_open_data(&first, &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
+    assert!(first.iter().all(|c| !attached(c)));
+    let pool = super::Pool::new(first);
+    super::finish_open_data(&pool, &s.dir, BUILD, Some(&cache)).unwrap();
+    pool.each(|c| {
+        assert!(attached(c));
+        Ok(())
+    })
+    .unwrap();
+
+    // Verified once: the next start attaches at once, also from the other path.
+    assert_eq!(super::attach_open_data(&conns(), &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Attached);
+    assert!(open::cached(&Connection::open(&split).unwrap(), &other.join(open::FILE), Some(&cache)).unwrap());
+
+    // A package changed after sealing is refused in the background and nothing stays attached.
+    Connection::open(&pkg).unwrap().execute_batch("INSERT INTO xref VALUES (1, 1, 'x', 9, 1, 1);").unwrap();
+    let late = super::Pool::new(conns());
+    assert_eq!(super::attach_open_data(&conns(), &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
+    assert!(super::finish_open_data(&late, &s.dir, BUILD, Some(&cache)).is_err());
+    late.each(|c| {
+        assert!(!attached(c));
+        Ok(())
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&s.dir);
+    let _ = std::fs::remove_dir_all(&other);
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
 }

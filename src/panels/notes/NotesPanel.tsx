@@ -4,7 +4,7 @@
  * Folders (notebooks, L69) group documents; studies and sermons open in their own editors.
  * Backup and restore of all user data live in the header.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
 import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
@@ -58,6 +58,15 @@ export function NotesPanel(props: PanelProps) {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+
+  // After a conflict copy the panel shows the copy (list, layout) while the editor keeps its state:
+  // it stays keyed by the document it was opened with.
+  const copyOf = useRef(new Map<number, number>());
+  const editorKey = selected == null ? null : (copyOf.current.get(selected) ?? selected);
+  const followCopy = (copy: number) => {
+    if (selected != null) copyOf.current.set(copy, copyOf.current.get(selected) ?? selected);
+    setSelected(copy);
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -273,7 +282,7 @@ export function NotesPanel(props: PanelProps) {
         </aside>
         <section className="notes-main">
           {selected != null ? (
-            <NoteEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
+            <NoteEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           ) : (
             <p className="muted notes-placeholder">{t('notes.select')}</p>
           )}
