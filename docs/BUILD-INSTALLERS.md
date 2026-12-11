@@ -92,7 +92,9 @@ Findings name a sample by number, never by its text: workflow logs are public.
 `ci.mjs prune-cache` deletes this crate's build output (the key material is compiled into it), the
 bundles and the copied `content/`, then scans every remaining file for the build id and the five key
 arrays of the material (before the material is deleted) and refuses to cache anything that still
-contains one. Artifacts between the jobs live one day at most; the last job deletes them in any case.
+contains one. A run restores only caches of its own ref and of the default branch, so a tag run
+starts cold (about 90 minutes instead of 60). Artifacts between the jobs live one day at most; the
+last job deletes them in any case.
 
 **LTO.** The runs use thin LTO by default (input `lto`): the macOS runners have 7 GB of memory, and
 the Linux and Windows releases have been built with thin LTO in Docker since 0.3.0.
