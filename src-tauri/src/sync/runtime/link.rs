@@ -121,7 +121,7 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
         encrypted = dec.header.enc.is_some();
         let _ = accept_other;
         let id = dec.header.sync_id.clone();
-        service::link_in(&*user, &mut engine, &*content, &file, &id, Some(&dec.state), at)?;
+        service::link_in(&*user, &mut engine, &*content, &file, &id, Some(&dec), at)?;
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
@@ -455,15 +455,28 @@ pub(super) fn chrono_day(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// The passphrase of a new file made by "Start over": the one given, else the set's own when the
+/// set is encrypted. Without this, "Start over" (also from the warning about a replaced file)
+/// would write every entry of an encrypted set into a plaintext file (§10.4); turning
+/// encryption off takes an unlink and a new plaintext file, which the user chooses explicitly.
+pub(super) fn start_over_passphrase(given: Option<String>, encrypted: bool, current: Option<&str>) -> Result<Option<String>> {
+    match (given, encrypted) {
+        (Some(p), _) => Ok(Some(p)),
+        (None, false) => Ok(None),
+        (None, true) => current.map(|p| Some(p.to_string())).ok_or_else(|| invalid("E_NEED_KEY")),
+    }
+}
+
 /// §9.5 Start over: a new file under a new name beside the old one (new syncId, new salt,
-/// `restartOf`); the other devices choose it again.
+/// `restartOf`); the other devices choose it again. An encrypted set stays encrypted.
 pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
     crate::sync::engine::forget_keys();
     let st = app.state::<SyncState>();
-    let (old_path, name, old_id) = {
+    let (old_path, name, old_id, encrypted, current) = {
         let g = st.engine.lock();
         let (e, cfg) = g.as_ref().ok_or_else(|| invalid("sync.err.notLinked"))?;
-        (PathBuf::from(&cfg.path), e.name.clone(), e.sync_id.clone())
+        let encrypted = cfg.encrypted || matches!(e.enc_expected, Some(Some(_)));
+        (PathBuf::from(&cfg.path), e.name.clone(), e.sync_id.clone(), encrypted, e.passphrase.clone())
     };
     let dir = old_path.parent().ok_or_else(|| invalid("sync.err.folder"))?.to_path_buf();
     let listed = dir.clone();
@@ -474,7 +487,7 @@ pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
     .ok_or_else(|| invalid("sync.err.folder"))?;
     let old_name = old_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let target = dir.join(start_over_name(&old_name, &chrono_day(now_ms()), |n| names.contains(n)).ok_or_else(|| invalid("sync.err.exists"))?);
-    let pass = check_passphrase(passphrase)?;
+    let pass = start_over_passphrase(check_passphrase(passphrase)?, encrypted, current.as_deref())?;
     let user = app.state::<UserStore>();
     let store = content_of(app);
     let content: Box<dyn Content + '_> = match &store {

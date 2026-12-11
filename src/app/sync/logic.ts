@@ -113,6 +113,7 @@ export function errorKey(error: unknown): { key: string; code: string } {
   if (/^sync\.err\.\w+$/.test(code)) return { key: code, code };
   if (code === 'E_WRONG_KEY') return { key: 'sync.err.wrongKey', code };
   if (code === 'E_NEED_KEY') return { key: 'sync.err.needKey', code };
+  if (code === 'E_DOWNGRADE') return { key: 'sync.err.downgrade', code };
   return { key: 'sync.err.generic', code: code.slice(0, 80) };
 }
 

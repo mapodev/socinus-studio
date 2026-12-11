@@ -1039,7 +1039,7 @@ fn run_copies(seed: u64) -> Result<(), TestCaseError> {
     let mut x = dev("c", None);
     let dec = x.e.decode(&fx.base).unwrap();
     let id = dec.header.sync_id.clone();
-    service::link(&mut x.c, &mut x.e, &Fake, &mem, &id, Some(&dec.state), T0 + 50_000).unwrap();
+    service::link(&mut x.c, &mut x.e, &Fake, &mem, &id, Some(&dec), T0 + 50_000).unwrap();
     for c in 0..70usize {
         mem.cycle.set(c);
         let mut half = broken.contains(&c);

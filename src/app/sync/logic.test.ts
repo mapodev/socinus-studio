@@ -63,6 +63,7 @@ describe('sync settings logic', () => {
   it('maps command errors to texts', () => {
     expect(errorKey('sync.err.exists')).toEqual({ key: 'sync.err.exists', code: 'sync.err.exists' });
     expect(errorKey('E_WRONG_KEY').key).toBe('sync.err.wrongKey');
+    expect(errorKey('E_DOWNGRADE').key).toBe('sync.err.downgrade');
     expect(errorKey(new Error('E_FORMAT'))).toEqual({ key: 'sync.err.generic', code: 'E_FORMAT' });
   });
 

@@ -76,7 +76,7 @@ pub(super) fn join(d: &mut Dev, f: &FsFile, at: i64) {
     let bytes = f.read().unwrap().unwrap();
     let dec = d.e.decode(&bytes).unwrap();
     let id = dec.header.sync_id.clone();
-    service::link(&mut d.c, &mut d.e, &Fake, f, &id, Some(&dec.state), at).unwrap();
+    service::link(&mut d.c, &mut d.e, &Fake, f, &id, Some(&dec), at).unwrap();
 }
 
 pub(super) fn count(c: &Connection, sql: &str) -> i64 {
@@ -374,7 +374,7 @@ fn a_replacing_restore_rejoins_instead_of_deleting_everywhere() {
     assert!(db::meta(&a.c, "rejoin").unwrap().is_some());
     let bytes = f.read().unwrap().unwrap();
     let dec = a.e.decode(&bytes).unwrap();
-    service::link(&mut a.c, &mut a.e, &Fake, &f, &dec.header.sync_id, Some(&dec.state), T0 + 4000).unwrap();
+    service::link(&mut a.c, &mut a.e, &Fake, &f, &dec.header.sync_id, Some(&dec), T0 + 4000).unwrap();
     sync(&mut b, &f, T0 + 5000);
     for d in [&a, &b] {
         assert_eq!(count(&d.c, "SELECT count(*) FROM note WHERE body = 'neu auf B'"), 1);

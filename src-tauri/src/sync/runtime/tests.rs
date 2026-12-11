@@ -11,6 +11,16 @@ fn a_new_link_on_a_machine_that_synced_before_keeps_its_device_id() {
     assert_eq!(e.gen, e.gen_outside, "a fresh link is no restored backup");
 }
 
+#[test]
+fn start_over_keeps_an_encrypted_set_encrypted() {
+    let own = Some("geheim1234");
+    // the UI asks for no passphrase ("Start over", also from the warning about a replaced file)
+    assert_eq!(super::link::start_over_passphrase(None, true, own).unwrap().as_deref(), own, "not a plaintext file");
+    assert!(super::link::start_over_passphrase(None, true, None).is_err(), "no plaintext file when the passphrase is not known here");
+    assert_eq!(super::link::start_over_passphrase(None, false, None).unwrap(), None, "a plaintext set stays plaintext");
+    assert_eq!(super::link::start_over_passphrase(Some("neu1234567".into()), true, own).unwrap().as_deref(), Some("neu1234567"), "a new passphrase");
+}
+
 /// A settings change or pull never waits for a cycle that holds the engine (slow cloud file
 /// access): the values are parked and recorded after it, and the pull is asked for again.
 #[test]

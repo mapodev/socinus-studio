@@ -37,6 +37,8 @@ mod sim;
 #[cfg(test)]
 mod tests_db;
 #[cfg(test)]
+mod tests_downgrade;
+#[cfg(test)]
 mod tests_hardening;
 #[cfg(test)]
 mod tests_props;

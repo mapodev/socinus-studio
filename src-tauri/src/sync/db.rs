@@ -502,6 +502,16 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
     Ok(true)
 }
 
+/// The set and the encryption expectation (§10.4) of the link stored last: `(syncId, aliases,
+/// encExpected)`. Unlinking keeps it, so a new join can tell a file of a set this installation
+/// knew as encrypted. `None` without a stored link state.
+pub fn stored_link(c: &Connection) -> rusqlite::Result<Option<(String, Vec<String>, Option<Option<EncHeader>>)>> {
+    let Some(v) = meta(c, "state")? else { return Ok(None) };
+    let Some(id) = v["syncId"].as_str() else { return Ok(None) };
+    let aliases = v["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    Ok(Some((id.to_string(), aliases, enc_from(&v["encExpected"]))))
+}
+
 /// Stores the engine state and the records of the mirror that differ from `before`.
 pub fn save_engine(c: &Connection, engine: &Engine, before: &State) -> rusqlite::Result<usize> {
     save_state(c, engine)?;
