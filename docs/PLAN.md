@@ -293,3 +293,13 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 
 - **Dependency major bumps:** `zip` 2 → current major and `quick-xml` 0.38 → current. The open advisories against the versions in use are not reachable from the app's code paths (archives and XML are only read from files the user imports, through bounded readers), so 0.3.0 ships without the bumps; take them early in 0.4.0 with the module import tests as the gate.
 - **Updater signing password:** `tauri signer sign` (2.x) takes the key password only from `-p` or the environment, not from a file or stdin; `scripts/release/common.sh` keeps it in the signer's environment only. Switch to a file or stdin once the CLI supports it.
+
+## 11. Planned for 0.4.2: live streaming from Studio (decided 2026-12-11)
+
+Studio streams directly to YouTube, TikTok and similar platforms, with no extra software:
+- Sources: designed slides and/or the camera, in landscape and portrait (9:16 for TikTok and Shorts).
+- Bible verses shown on screen in seconds, as a lower third or full screen, from the reader, the search or a prepared list.
+- Slides and verse sequences prepared ahead of the stream and run live.
+- Everything else a good stream needs: scenes and layouts, overlays, a preview before going live, audio levels, recording, stream keys stored safely.
+
+The detailed plan and work packages follow when 0.4.2 starts. Protected texts of the works follow the same export rules on screen as in every other output.
