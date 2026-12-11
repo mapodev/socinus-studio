@@ -188,10 +188,19 @@ export class Device {
   /**
    * §9.3 capture: the write hook stamps the change now (causal against the mirror record) and
    * stores the stamp per changed column (sync_dirty: key -> {field: h}, "$del" for a delete).
+   * §4.3 overflow: a record that carries the last stamp before HLC_MAX has no successor; only this
+   * change stays local ("not synced"), the cycle goes on.
    */
   capture(k, names, at) {
     const [e, id] = unkey(k);
-    const h = this.clock.stamp(getRec(this.mirror, e, id), this.wall(at ?? this.lastAt));
+    let h;
+    try {
+      h = this.clock.stamp(getRec(this.mirror, e, id), this.wall(at ?? this.lastAt));
+    } catch (err) {
+      if (!(err instanceof SyncError) || err.code !== 'E_HLC') throw err;
+      this.notSynced.add(k);
+      return;
+    }
     const entry = this.dirty.get(k) ?? {};
     for (const n of names) entry[n] = h;
     this.dirty.set(k, entry);
@@ -223,63 +232,73 @@ export class Device {
   /** §9.3: fold dirty rows into the mirror; only fields changed since the snapshot are written. */
   fold(wall) {
     for (const [k, entry] of this.dirty) {
-      const [e, id] = unkey(k);
-      const row = this.rows.get(k);
-      const rec = getRec(this.mirror, e, id);
-      const newest = hlcMax(...Object.values(entry));
-      // the stamp taken at capture for this column (a lossy mapping: the newest of its source
-      // columns); only if the mirror record moved past it since, a fresh causal one
-      const stampOf = (n) => {
-        const c = entry[n] ?? newest;
-        return rec && !(c > recordMaxH(rec)) ? this.clock.stamp(rec, wall) : c;
-      };
-      if (!row) {
-        if (rec && !rec.del.v) {
-          const tomb = { id, del: { v: true, h: stampOf('$del') }, f: {}, ak: [this.deviceId] };
-          const texts = Object.entries(this.cat.entities[e]?.fields ?? {}).filter(([, f]) => f.kind === 'lwwText').map(([n]) => n);
-          if (texts.length)
-            tomb.bt = Object.fromEntries(
-              texts.filter((n) => rec.f[n]).map((n) => [n, rec.f[n].pb !== undefined ? { o: origin(rec.f[n]), pb: rec.f[n].pb } : { o: origin(rec.f[n]) }]),
-            );
-          putRec(this.mirror, e, mergeRecord(rec, tomb));
-        }
-        this.snap.delete(k);
-        this.dirty.delete(k); // folded: a later merge must not apply the same change again
-        continue;
+      try {
+        this.foldKey(k, entry, wall);
+      } catch (err) {
+        // §4.3 overflow: no stamp after the record's exists; only this change is not synced
+        if (!(err instanceof SyncError) || err.code !== 'E_HLC') throw err;
+        this.notSynced.add(k);
       }
-      const base = this.snap.get(k);
-      const names = Object.keys(row).filter((n) => !base || !(n in base) || canon(base[n]) !== canon(row[n]));
-      if (names.length === 0) {
-        this.dirty.delete(k);
-        continue;
-      }
-      const spec = this.cat.entities[e];
-      const stamps = Object.fromEntries(names.map((n) => [n, stampOf(n)]));
-      const revive = !rec || rec.del.v || names.some((n) => !spec?.fields[n]?.noRevive);
-      // the delete register takes the newest stamp of the changed (revivable) fields
-      const delH = hlcMax(...names.filter((n) => !rec || rec.del.v || !spec?.fields[n]?.noRevive).map((n) => stamps[n]));
-      const delta = { id, del: revive ? { v: false, h: delH } : { ...rec.del }, f: {} };
-      for (const n of names) {
-        const kind = spec?.fields[n]?.kind ?? 'lww';
-        const fs = { v: row[n], h: stamps[n] };
-        const cur = rec?.f[n];
-        if (kind === 'lwwText' && cur) {
-          const pb = author(origin(cur)) === this.deviceId ? cur.pb : origin(cur);
-          if (pb !== undefined) fs.pb = pb;
-        }
-        if (kind === 'max' || kind === 'min') fs.m = kind;
-        delta.f[n] = fs;
-      }
-      const next = mergeRecord(rec, delta);
-      if (!this.protectOk(e, next)) {
-        this.notSynced.add(k); // §11.3: never enters the mirror; the UI shows "not synced"
-        continue;
-      }
-      this.notSynced.delete(k);
-      putRec(this.mirror, e, next);
-      this.snap.set(k, { ...row });
-      this.dirty.delete(k);
     }
+  }
+
+  foldKey(k, entry, wall) {
+    const [e, id] = unkey(k);
+    const row = this.rows.get(k);
+    const rec = getRec(this.mirror, e, id);
+    const newest = hlcMax(...Object.values(entry));
+    // the stamp taken at capture for this column (a lossy mapping: the newest of its source
+    // columns); only if the mirror record moved past it since, a fresh causal one
+    const stampOf = (n) => {
+      const c = entry[n] ?? newest;
+      return rec && !(c > recordMaxH(rec)) ? this.clock.stamp(rec, wall) : c;
+    };
+    if (!row) {
+      if (rec && !rec.del.v) {
+        const tomb = { id, del: { v: true, h: stampOf('$del') }, f: {}, ak: [this.deviceId] };
+        const texts = Object.entries(this.cat.entities[e]?.fields ?? {}).filter(([, f]) => f.kind === 'lwwText').map(([n]) => n);
+        if (texts.length)
+          tomb.bt = Object.fromEntries(
+            texts.filter((n) => rec.f[n]).map((n) => [n, rec.f[n].pb !== undefined ? { o: origin(rec.f[n]), pb: rec.f[n].pb } : { o: origin(rec.f[n]) }]),
+          );
+        putRec(this.mirror, e, mergeRecord(rec, tomb));
+      }
+      this.snap.delete(k);
+      this.dirty.delete(k); // folded: a later merge must not apply the same change again
+      return;
+    }
+    const base = this.snap.get(k);
+    const names = Object.keys(row).filter((n) => !base || !(n in base) || canon(base[n]) !== canon(row[n]));
+    if (names.length === 0) {
+      this.dirty.delete(k);
+      return;
+    }
+    const spec = this.cat.entities[e];
+    const stamps = Object.fromEntries(names.map((n) => [n, stampOf(n)]));
+    const revive = !rec || rec.del.v || names.some((n) => !spec?.fields[n]?.noRevive);
+    // the delete register takes the newest stamp of the changed (revivable) fields
+    const delH = hlcMax(...names.filter((n) => !rec || rec.del.v || !spec?.fields[n]?.noRevive).map((n) => stamps[n]));
+    const delta = { id, del: revive ? { v: false, h: delH } : { ...rec.del }, f: {} };
+    for (const n of names) {
+      const kind = spec?.fields[n]?.kind ?? 'lww';
+      const fs = { v: row[n], h: stamps[n] };
+      const cur = rec?.f[n];
+      if (kind === 'lwwText' && cur) {
+        const pb = author(origin(cur)) === this.deviceId ? cur.pb : origin(cur);
+        if (pb !== undefined) fs.pb = pb;
+      }
+      if (kind === 'max' || kind === 'min') fs.m = kind;
+      delta.f[n] = fs;
+    }
+    const next = mergeRecord(rec, delta);
+    if (!this.protectOk(e, next)) {
+      this.notSynced.add(k); // §11.3: never enters the mirror; the UI shows "not synced"
+      return;
+    }
+    this.notSynced.delete(k);
+    putRec(this.mirror, e, next);
+    this.snap.set(k, { ...row });
+    this.dirty.delete(k);
   }
 
   historyWindow() {
