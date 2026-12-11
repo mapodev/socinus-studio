@@ -12,6 +12,7 @@
     "tauri": "tauri",
     "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --features tools --bin studio-pack --",
     "budget": "node scripts/budget.mjs",
+    "test:release": "node scripts/release-tests.mjs",
     "shots": "node scripts/shots.mjs",
     "menu:json": "UPDATE_MENU_JSON=1 vitest run src/app/menu/model.test.ts"
   },

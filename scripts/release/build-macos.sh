@@ -96,6 +96,9 @@ fi
 log "package check (.app and .dmg)"
 sh "$ROOT/scripts/release/check-bundle.sh" "$app"
 sh "$ROOT/scripts/release/check-bundle.sh" "$dmg"
+# Release tests, stage bundle (docs/RELEASE.md): MCP tools, GUI start, start on the data of 0.3.1.
+log "release tests (bundle)"
+node "$ROOT/scripts/release-tests.mjs" bundle "$dmg"
 
 publish "$dmg" "Socinus-Studio-$VERSION-macOS-$arch.dmg"
 if [ "$UPDATER_ARTIFACTS" = true ]; then

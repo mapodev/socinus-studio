@@ -47,6 +47,18 @@ docker run --rm --platform "linux/$arch" \
   --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
 
 bundle="$target_dir/release/bundle"
+# Release tests, stage bundle (docs/RELEASE.md), before anything is published: the .deb (MCP tools,
+# GUI under Xvfb) and the AppImage (MCP tools) in Docker. The GUI test needs the .deb.
+deb=$(ls "$bundle/deb"/*.deb 2>/dev/null | head -1)
+[ -f "$deb" ] || die "release tests need the .deb bundle (BUNDLES must contain deb)"
+image=$(ls "$bundle/appimage"/*.AppImage 2>/dev/null | head -1)
+log "release tests (bundle)"
+if [ -f "$image" ]; then
+  node "$ROOT/scripts/release-tests.mjs" bundle "$deb" "$image"
+else
+  node "$ROOT/scripts/release-tests.mjs" bundle "$deb"
+fi
+
 log "package check"
 for kind in deb appimage; do
   case ",$bundles," in *",$kind,"*) ;; *) continue ;; esac
@@ -60,3 +72,4 @@ for kind in deb appimage; do
       publish "$file" "Socinus-Studio-$VERSION-Linux-$rust_arch.AppImage" ;;
   esac
 done
+

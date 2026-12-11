@@ -1,0 +1,290 @@
+#!/usr/bin/env node
+/**
+ * Release tests (docs/RELEASE.md, "Release tests"): one command, one summary, exit code 1 when
+ * anything failed. `scripts/release.mjs` runs `source` in its preflight and the build scripts run
+ * `bundle` on every bundle they built, so a release stops at the first red stage.
+ *
+ *   npm run test:release [source]              repository checks, TypeScript, vitest, Rust (all
+ *                                              tests with the content package, budgets serially,
+ *                                              the import matrix as golden test)
+ *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
+ *                                              .deb [+ .AppImage] (smoke-linux.sh, Docker), Windows
+ *                                              setup .exe (smoke-windows-wine.sh, Docker + Wine)
+ *   npm run test:release ui [<debug binary>]   user flows in the running app through the QA hook of
+ *                                              debug builds (scripts/release/ui-flows.mjs); without a
+ *                                              binary it builds one (tauri build --debug --no-bundle)
+ *   npm run test:release updater [args]        latest.json, signatures and checksums of a release
+ *                                              (scripts/release/verify-updater.mjs, same arguments)
+ *
+ * Options of `source`: `--debug` tests the debug profile (faster when no release build is cached);
+ * default is the release profile the bundles are built with.
+ * Environment: SOZZINI_CONTENT_DIR (default: ./content), SOZZINI_TESTFILES (private test documents
+ * of the import matrix, default ../sozzini-studio-targets/testdateien next to the checkout's parent),
+ * SOZZINI_RELEASE_NO_PRIVATE_DOCS=1 (no private documents on this machine: the matrix step is
+ * reported as skipped instead of failing), SOZZINI_APP_LOCK (lock folder held while a bundle's
+ * GUI runs; default ~/Projekte/sozzini-studio-targets/app.lock when that folder's parent exists).
+ */
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const stage = args[0] && !args[0].startsWith('--') ? args.shift() : 'source';
+const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+// Outside dist-release/: everything in there is uploaded to the GitHub release.
+const OUT = join(ROOT, 'dist-release-tests');
+const LOGS = join(OUT, `${stage}-${stamp}`);
+/** A bundle that passed stage `bundle` leaves `passed/<sha256>`; `release.mjs upload` requires it. */
+export const PASSED = join(OUT, 'passed');
+const results = [];
+
+function fmt(ms) {
+  const s = Math.round(ms / 1000);
+  return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+}
+
+/**
+ * Variables that would change what is tested: SOZZINI_SHOTS turns off the file approval of debug
+ * builds; for a bundle, SOZZINI_CONTENT_DIR / SOZZINI_DATA_DIR would make the app use the
+ * checkout's content or another data folder instead of its own.
+ */
+const SCRUB = ['SOZZINI_SHOTS'];
+const SCRUB_BUNDLE = [...SCRUB, 'SOZZINI_CONTENT_DIR', 'SOZZINI_DATA_DIR', 'SOZZINI_QA_DIR'];
+
+/**
+ * Runs one step with its output in a log file; returns true when it passed. `count` turns the
+ * output into the detail of the summary; `min` fails a cargo/vitest step that ran fewer tests
+ * (a name filter that no longer matches would otherwise pass with 0 tests).
+ */
+function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SCRUB } = {}) {
+  mkdirSync(LOGS, { recursive: true });
+  const log = join(LOGS, `${results.length + 1}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.log`);
+  const out = createWriteStream(log);
+  const t0 = Date.now();
+  process.stdout.write(`release-tests: ${name} … `);
+  return new Promise((done) => {
+    const base = { ...process.env };
+    for (const k of scrub) delete base[k];
+    const child = spawn(cmd, cmdArgs, { cwd, env: { ...base, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '';
+    const take = (b) => {
+      out.write(b);
+      text += b.toString();
+      if (text.length > 4_000_000) text = text.slice(-2_000_000);
+    };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    child.on('error', (e) => take(Buffer.from(`\n${e.message}\n`)));
+    child.on('close', (code) => {
+      out.end();
+      const ms = Date.now() - t0;
+      const detail = count ? count(text) : '';
+      const ran = Number(/(\d+) passed/.exec(detail)?.[1] ?? 0);
+      const ok = code === 0 && (min === undefined || ran >= min);
+      if (code === 0 && !ok) text += `\nrelease-tests: only ${ran} tests ran, expected at least ${min}\n`;
+      results.push({ name, ok, ms, detail, log });
+      console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
+      if (!ok) {
+        const tail = text.trimEnd().split('\n').slice(-40).join('\n');
+        console.log(`${tail.replace(/^/gm, '    ')}\n    full log: ${log}`);
+      }
+      done(ok);
+    });
+  });
+}
+
+function skipped(name, why) {
+  results.push({ name, ok: true, skipped: true, ms: 0, detail: why });
+  console.log(`release-tests: ${name} … skipped (${why})`);
+}
+
+/** "N passed" of cargo test (all binaries) or vitest. */
+function cargoCount(text) {
+  let passed = 0;
+  let failed = 0;
+  for (const m of text.matchAll(/test result: \w+\. (\d+) passed; (\d+) failed/g)) {
+    passed += Number(m[1]);
+    failed += Number(m[2]);
+  }
+  return `${passed} passed${failed ? `, ${failed} failed` : ''}`;
+}
+function vitestCount(text) {
+  const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
+  const m = plain.match(/Tests\s+(.*?)\s*\(\d+\)/);
+  return m ? m[1].trim() : '';
+}
+
+function summary() {
+  const total = results.reduce((a, r) => a + r.ms, 0);
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\nrelease-tests ${stage}: ${failed.length ? 'FAILED' : 'PASSED'} in ${fmt(total)}`);
+  for (const r of results) console.log(`  ${r.skipped ? 'SKIP' : r.ok ? 'ok  ' : 'FAIL'}  ${r.name.padEnd(46)} ${r.skipped ? '' : fmt(r.ms).padStart(6)}  ${r.detail}`);
+  console.log(`  logs: ${LOGS}`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+function contentDir() {
+  const dir = process.env.SOZZINI_CONTENT_DIR ?? join(ROOT, 'content');
+  if (!existsSync(join(dir, 'bible.szdb'))) {
+    console.error(`release-tests: no content package in ${dir} (npm run pack, or set SOZZINI_CONTENT_DIR)`);
+    process.exit(1);
+  }
+  return dir;
+}
+
+/**
+ * Folders of the private import-matrix documents, or null: `night-1011/formats` and every other
+ * folder directly under SOZZINI_TESTFILES (testers' documents). The golden test fails when a
+ * document of the golden file is missing, so an incomplete set cannot pass.
+ */
+function matrixDirs() {
+  const base = process.env.SOZZINI_TESTFILES ?? join(homedir(), 'Projekte', 'sozzini-studio-targets', 'testdateien');
+  const formats = join(base, 'night-1011', 'formats');
+  if (!existsSync(formats)) return null;
+  const others = readdirSync(base, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name !== 'night-1011')
+    .map((e) => join(base, e.name));
+  return [formats, ...others];
+}
+
+async function source() {
+  const release = !args.includes('--debug');
+  const content = contentDir();
+  if (!existsSync(join(ROOT, 'src-tauri/src/keys/material.generated.rs'))) {
+    console.error('release-tests: key material missing (src-tauri/src/keys/material.generated.rs)');
+    process.exit(1);
+  }
+  // Content tests skip themselves when no package is found; here a missing package is an error.
+  const rustEnv = { SOZZINI_CONTENT_DIR: content, SOZZINI_RELEASE_REQUIRE_CONTENT: '1' };
+  const profile = release ? ['--release'] : [];
+  const cwd = join(ROOT, 'src-tauri');
+  await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
+  await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
+  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { count: vitestCount, min: 2000 });
+  // Syntax of the bundle probes (parsed only: no __pycache__ in the tree).
+  await step('python probes parse', 'python3', ['-I', '-c', 'import ast, sys\nfor f in sys.argv[1:]: ast.parse(open(f, encoding="utf-8").read(), f)', 'scripts/release/mcp_probe.py', 'scripts/release/old_data_probe.py']);
+  // The timing budgets fail under parallel load: everything else in parallel, the budgets alone.
+  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', 'budget_'], { cwd, env: rustEnv, count: cargoCount, min: 900 });
+  await step('Rust timing budgets (serial)', 'cargo', ['test', '--lib', ...profile, 'budget_', '--', '--test-threads=1'], { cwd, env: rustEnv, count: cargoCount, min: 8 });
+  const dirs = matrixDirs();
+  if (dirs) {
+    await step('import matrix golden test', 'cargo', ['test', '--lib', ...profile, 'modules::tests::matrix::release_import_matrix_golden', '--', '--ignored', '--exact'], {
+      cwd,
+      env: { ...rustEnv, IMPORT_MATRIX_DIR: dirs.join(delimiter) },
+      count: cargoCount,
+      min: 1,
+    });
+  } else if (process.env.SOZZINI_RELEASE_NO_PRIVATE_DOCS === '1') {
+    skipped('import matrix golden test', 'SOZZINI_RELEASE_NO_PRIVATE_DOCS=1');
+  } else {
+    results.push({ name: 'import matrix golden test', ok: false, ms: 0, detail: 'private test documents not found (SOZZINI_TESTFILES)' });
+    console.log('release-tests: import matrix golden test … FAILED (private documents not found; set SOZZINI_TESTFILES or SOZZINI_RELEASE_NO_PRIVATE_DOCS=1)');
+  }
+  summary();
+}
+
+/** Holds the app lock (at most one GUI instance on this machine) while `fn` runs. */
+async function withAppLock(fn) {
+  const lock = process.env.SOZZINI_APP_LOCK ?? join(homedir(), 'Projekte', 'sozzini-studio-targets', 'app.lock');
+  if (!existsSync(dirname(lock))) return fn();
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch {
+      console.log(`release-tests: waiting for ${lock}`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+  const free = () => {
+    try {
+      rmdirSync(lock);
+    } catch {
+      /* already gone */
+    }
+  };
+  process.on('exit', free);
+  try {
+    return await fn();
+  } finally {
+    free();
+  }
+}
+
+async function bundle() {
+  const files = args.filter((a) => !a.startsWith('--'));
+  if (!files.length) {
+    console.error('release-tests: bundle <.app | .dmg | .deb [.AppImage] | setup .exe>');
+    process.exit(2);
+  }
+  for (const f of files) {
+    if (!existsSync(f)) {
+      console.error(`release-tests: ${f} not found`);
+      process.exit(2);
+    }
+  }
+  const script = (n) => join(ROOT, 'scripts', 'release', n);
+  const first = files[0];
+  if (/\.(app|dmg)\/?$/.test(first)) {
+    if (process.platform !== 'darwin') {
+      console.error('release-tests: a macOS bundle is tested on macOS');
+      process.exit(2);
+    }
+    await withAppLock(() => step(`macOS bundle ${basename(first)} (MCP, GUI, data of 0.3.1)`, 'sh', [script('smoke-macos.sh'), resolve(first), '120'], { scrub: SCRUB_BUNDLE }));
+  } else if (first.endsWith('.deb')) {
+    const appimage = files.find((f) => f.endsWith('.AppImage'));
+    const arch = /arm64|aarch64/.test(basename(first)) ? 'arm64' : 'amd64';
+    await step(`Linux bundle ${basename(first)}${appimage ? ' + AppImage' : ''} (Docker)`, 'sh', [script('smoke-linux.sh'), resolve(first), appimage ? resolve(appimage) : '-', arch], { scrub: SCRUB_BUNDLE });
+  } else if (first.endsWith('.exe')) {
+    await step(`Windows setup ${basename(first)} (Docker + Wine, MCP)`, 'sh', [script('smoke-windows-wine.sh'), resolve(first)], { scrub: SCRUB_BUNDLE });
+  } else {
+    console.error(`release-tests: unknown bundle type ${first}`);
+    process.exit(2);
+  }
+  if (results.every((r) => r.ok)) {
+    mkdirSync(PASSED, { recursive: true });
+    for (const f of files) if (statSync(f).isFile()) writeFileSync(join(PASSED, await sha256(f)), `${basename(f)} ${new Date().toISOString()}\n`);
+  }
+  summary();
+}
+
+/** SHA-256 (hex) of a file, streamed (bundles are about 1 GB). */
+export function sha256(file) {
+  return new Promise((done, fail) => {
+    const h = createHash('sha256');
+    createReadStream(file)
+      .on('data', (b) => h.update(b))
+      .on('end', () => done(h.digest('hex')))
+      .on('error', fail);
+  });
+}
+
+async function ui() {
+  const content = contentDir();
+  let bin = args.find((a) => !a.startsWith('--'));
+  if (!bin) {
+    const target = process.env.CARGO_TARGET_DIR ?? join(ROOT, 'src-tauri', 'target');
+    bin = join(target, 'debug', process.platform === 'win32' ? 'sozzini-studio.exe' : 'sozzini-studio');
+    if (!(await step('debug app with embedded frontend (tauri build --debug --no-bundle)', 'npx', ['tauri', 'build', '--debug', '--no-bundle']))) summary();
+  }
+  await withAppLock(() => step('user flows (drop, duplicate, find, restart)', 'node', [join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin)], { env: { SOZZINI_CONTENT_DIR: content } }));
+  summary();
+}
+
+async function updater() {
+  await step('updater manifest, signatures, checksums', 'node', [join(ROOT, 'scripts/release/verify-updater.mjs'), ...args]);
+  summary();
+}
+
+const stages = { source, bundle, ui, updater };
+if (!stages[stage] && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.error('release-tests: stages: source [--debug] | bundle <path…> | ui [<debug binary>] | updater <verify-updater arguments>');
+  process.exit(2);
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await stages[stage]();

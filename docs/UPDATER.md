@@ -126,7 +126,10 @@ releases (`npm run pack -- --reuse`).
 ## 5. Before shipping
 - Test the whole chain on a fresh account per OS: install version N, publish N+1 (a test release
   with its own `latest.json` is enough, e.g. via a temporary endpoint override), update, check that
-  `user-backups/user-…-before-<N+1>.db` was written and the user data opened unchanged.
+  the snapshot in `user-backups/` was written and the user data opened unchanged. Its name
+  (`user/safety.rs`): `user-<unix ms>-schema<old schema>.db` when the update migrates `user.db`
+  (0.3.1 → 0.4.0: `…-schema13.db`), else `user-<unix ms>-before-<new version>.db`. The release tests
+  check this naming on the data of every published version (`user/tests_release_upgrade.rs`).
 - macOS: the replaced `.app` keeps working although it is only ad-hoc signed (the package is
   downloaded by the app, not by a browser, so it carries no quarantine flag) – confirm on a clean Mac.
 - Windows: the passive NSIS update keeps the user data (`%APPDATA%\de.mapodev.socinusstudio`).

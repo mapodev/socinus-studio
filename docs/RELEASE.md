@@ -26,12 +26,10 @@ These are open for v0.2.0 and block the steps named in brackets.
 
 - [ ] All feature work for the release is merged into `develop` (one squashed commit per feature); no agent worktree still holds release work.
 - [ ] Clean tree on `develop`: `git status --short` prints nothing.
-- [ ] Checks green (CLAUDE.md):
+- [ ] Release tests green, stage `source` and stage `ui` (see [Release tests](#release-tests); `scripts/release.mjs` runs `source` again in its preflight):
   ```sh
-  npx tsc -p tsconfig.json --noEmit
-  npx vitest run
-  (cd src-tauri && CARGO_INCREMENTAL=0 cargo test --lib)
-  node scripts/check-repo.mjs --all
+  npm run test:release source
+  npm run test:release ui
   ```
 - [ ] `npm run budget` within the D5 budgets (cold start ≤ 1.5 s, chapter switch ≤ 50 ms, word study ≤ 300 ms).
 - [ ] `docs/FEATURES.md` is honest about what shipped; `README.md` and `README.de.md` describe the release; screenshots in `docs/screenshots/` are present (list there).
@@ -129,6 +127,37 @@ for f in dist-release/Socinus-Studio-$VERSION-*; do sh scripts/release/check-bun
 
 - [ ] Every run ends without a finding (exit code 0).
 
+## Release tests
+
+One command runs every automated check of a release and prints one summary with the time of each step; the exit code is 1 when anything failed, and a release stops there. A cargo or vitest step that runs fewer tests than expected fails too (a name filter that stopped matching). Logs: `dist-release-tests/<stage>-<time>/` (outside `dist-release/`, which is uploaded). A bundle that passes stage `bundle` leaves `dist-release-tests/passed/<SHA-256>`; `scripts/release.mjs upload` refuses every `.dmg`, `.deb`, `.AppImage` and `.exe` without it.
+
+```sh
+npm run test:release source                 # = node scripts/release-tests.mjs source [--debug]
+npm run test:release bundle <.dmg|.app|.deb [.AppImage]|setup .exe>
+npm run test:release ui [<debug binary>]
+npm run test:release updater --release v$VERSION --remote
+```
+
+| Stage | Runs | Where it is called |
+|---|---|---|
+| `source` | `check-repo --all`; `tsc`; `vitest run`; the Python probes compile; `cargo test --lib` (release profile; `--debug` for the debug profile) with the content package **required** (`SOZZINI_CONTENT_DIR`, default `content/`; `SOZZINI_RELEASE_REQUIRE_CONTENT=1` turns every "no content, skipped" of the release tests into a failure); the timing budgets `budget_*` alone with `--test-threads=1` (they fail under parallel load); the import matrix golden test with the private test documents (`SOZZINI_TESTFILES`; on a machine without them `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` reports the step as skipped) | preflight of `scripts/release.mjs` (every platform; refuses `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` without `--allow-no-private-docs`), §1 |
+| `bundle` | `smoke-macos.sh` / `smoke-linux.sh` (Docker) / `smoke-windows-wine.sh` (Docker + Wine, MCP only) with the release probes below, without `SOZZINI_CONTENT_DIR`/`SOZZINI_DATA_DIR`/`SOZZINI_SHOTS` from the shell (the bundle must find its own content); holds the app lock (`SOZZINI_APP_LOCK`) while the GUI runs | `build-macos.sh` and `build-linux.sh` after each bundle and before it is published; the Windows setup built in the VM on the Mac (`upload` insists) |
+| `ui` | builds a debug app (`tauri build --debug --no-bundle`) and runs `scripts/release/ui-flows.mjs` against it | `scripts/release.mjs mac` after the preflight, §1 |
+| `updater` | `scripts/release/verify-updater.mjs` (`--release v<version> [--remote]` or `--dir <release dir>`) | §8, before Marcin publishes |
+
+What is checked:
+
+- **Import into "My books" (issue #16, 0.3.1):** a document dropped from folders written decomposed (NFD) is found as approved in every spelling the UI or the OS hands back (NFC, other case on macOS/Windows, `./` and doubled separators, a linked folder, the canonical path), compiled with the reference editions of the content package into a book with exactly the expected linked passages, TOC, reverse index and full-text search; the second import (other spelling, or same bytes under another name) is a duplicate; after a restart or for files never chosen the answer is `[module:pick]` (`src-tauri/src/modules/tests_release.rs`). Every shelf format by file and clipboard (docx, odt, epub, pdf, html, md, txt). In the frontend: the shelf never replays the one-shot requests 0.3.1 saved in the workspace, each request runs once, `[module:pick]` opens the dialog at the file again, the duplicate message in DE/EN/PL, NFD names reach Rust unchanged; no panel saves a one-shot request or a file path in the workspace (`src/panels/mybooks/MyBooksPanel.test.tsx`, `src/app/sessionParams.release.test.tsx`).
+- **Import matrix:** the real test documents (DOCX with and without styles, ODT, PDF, EPUB, HTML, Markdown, text, file and clipboard) against `src-tauri/src/modules/import_matrix.golden.json`: no false link, at least the recorded references, the same TOC, footnotes and title (as SHA-256; the documents are private). After a deliberate improvement: `IMPORT_MATRIX_DIR=<dirs> IMPORT_MATRIX_GOLDEN=<file> cargo test --lib write_import_matrix_golden -- --ignored`, review the diff.
+- **Upgrade:** user.db files created by the published 0.2.0 (schema 5) and 0.3.1 (schema 13), with notes, highlights, bookmarks, documents and the rest of what users store (`src-tauri/src/user/fixtures/`, captured with `scripts/release/capture-user-data.sh`), open with the current code: schema current, every row and link still there, the pre-migration snapshot named as `docs/UPDATER.md` §5 says. Add a fixture for every release that changes the schema.
+- **Content package:** every database present and opening, the open data attached, the reference editions and the RNT 1630, at least 100 works, the build id of the key material equal to `content/manifest.json`; searches in a named range agree with the per-book distribution in five free editions and for Strong numbers; RNT hits are excerpts.
+- **Frontend:** shortcuts without collisions per platform, menu ids ↔ actions ↔ texts, every error code users can see has DE/EN/PL text (a known-missing list may only shrink), the reference parser per UI language.
+- **Bundle:** the MCP server of the built binary answers every documented tool with expected results (John 3:16 in LUT1912/BSB/PLBG, search, compare_editions, word_study G26/agape, original_text, cross_references, works, get_quote, dispute_dossier, catechism, list_works/authors, meaning search, the RNT 1630 limits, AI access off/on, `my_notes`/`my_highlights` on a 0.3.1 user.db) (`scripts/release/mcp_probe.py`); the GUI reaches a readable chapter; on macOS the bundle also starts on the data folder of 0.3.1 holding the saved shelf drop of issue #16: user.db upgraded with every row and the `-schema13` snapshot, no failed shelf command in the app log, the request gone from the saved workspace, nothing imported (`scripts/release/old_data_probe.py`; the published 0.3.1 fails these shelf checks with `books_create failed: [module:pick]` and the saved drop, besides the schema checks).
+- **User flows (`ui`):** in the running debug app through the QA hook (no synthetic desktop input, throw-away HOME): a Finder drop through the real web-view path becomes one book with linked references; the NFC spelling of the path is found, the second import is a duplicate; ⌘F finds a word in the reader; after a restart the book is still there, nothing was replayed, the saved session holds no dropped path, and the old path asks to be chosen again. With the byte-exact path comparison of 0.3.1 put back, the NFC and duplicate checks fail.
+- **Updater:** `latest.json` lists all four platforms, each URL is an asset of the release, each signature verifies with the minisign key of the previously published version and its trusted comment names the new version, the payloads match their signatures, `SHA256SUMS` covers every file.
+
+Not automated (stays in §6): installing on a fresh account per OS, Gatekeeper/SmartScreen, the Windows GUI (WebView2 does not run under Wine), quick lookup, PDF and slide export on screen.
+
 ## 6. Smoke test
 
 On a fresh user account per OS (or a VM), with the downloaded file from step 8's draft if possible:
@@ -170,7 +199,7 @@ gh release create v$VERSION --repo mapodev/socinus-studio --draft --prerelease \
 - Release notes: the CHANGELOG section of the version, a short install note per OS (Gatekeeper / SmartScreen / AppImage, copied from the README) and the line "Check downloads with `SHA256SUMS`". `node scripts/release.mjs upload` does the same upload when `docs/RELEASE-NOTES.md` exists (it does not add `--prerelease`).
 - Each installer is about 1 GB (the encrypted content does not compress); GitHub allows up to 2 GiB per file.
 - [ ] Download every file from the draft and check: `shasum -a 256 -c SHA256SUMS`.
-- [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).
+- [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Then `npm run test:release updater --release v$VERSION --remote` must pass. Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).
 - [ ] **Marcin publishes the draft.**
 
 ## 9. After the release

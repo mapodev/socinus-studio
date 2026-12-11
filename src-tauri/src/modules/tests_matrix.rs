@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use unicode_normalization::UnicodeNormalization;
 
 use super::*;
 use crate::audit::check::Context;
@@ -149,18 +150,18 @@ fn sections(store: &ModuleStore, id: i64) -> Vec<(String, Option<String>, Vec<Bl
         .unwrap_or_default()
 }
 
-fn expectation_for(doc: &Path) -> Option<PathBuf> {
+/// The expectation of a document: next to it, else in one of the other matrix folders `dirs` (a
+/// tester's document shares the expectation of its text version in `formats`).
+fn expectation_for(doc: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
     let name = doc.file_name()?.to_str()?;
     let stem = doc.file_stem()?.to_str()?;
-    let dir = doc.parent()?;
-    let direct = dir.join(format!("{stem}.expected.json"));
-    if direct.exists() {
-        return Some(direct);
-    }
     // "VORTRAGSTEXT Sauber ohne format.docx" → "VORTRAGSTEXT.expected.json"
     let first = name.split([' ', '.']).next()?;
-    let short = dir.join(format!("{first}.expected.json"));
-    short.exists().then_some(short)
+    let own = doc.parent()?.to_path_buf();
+    std::iter::once(&own)
+        .chain(dirs.iter())
+        .flat_map(|d| [d.join(format!("{stem}.expected.json")), d.join(format!("{first}.expected.json"))])
+        .find(|p| p.exists())
 }
 
 /// A block with its links shown inline: "Vgl. [Röm 3,23→Rom.3.23]; [5,8→Rom.5.8]".
@@ -295,66 +296,150 @@ fn measure(store: &ModuleStore, refs: &[canon::RefEdition], doc: &Path, expected
     })
 }
 
-#[test]
-#[ignore = "manual: needs IMPORT_MATRIX_DIR"]
-fn import_matrix() {
-    let Ok(dir) = std::env::var("IMPORT_MATRIX_DIR") else { return };
-    let refs = std::env::var("SOZZINI_CONTENT_DIR")
-        .ok()
-        .and_then(|d| crate::content::ContentStore::open(Path::new(&d)).ok())
-        .map(|s| canon::load_ref_editions(&s))
-        .unwrap_or_default();
-    println!("reference editions: {}", refs.iter().map(|r| r.code.as_str()).collect::<Vec<_>>().join(", "));
-    let work = std::env::temp_dir().join(format!("import-matrix-{}", std::process::id()));
+/// Imports every document of the folders `dirs` (file and, where it can be pasted, clipboard) and
+/// measures it against its expectation.
+fn run_matrix(dirs: &[PathBuf], print: bool) -> Vec<Value> {
+    // The same package the release tests check (`SOZZINI_CONTENT_DIR`, else the checkout's).
+    let refs = crate::release_tests::ref_editions();
+    if print {
+        println!("reference editions: {}", refs.iter().map(|r| r.code.as_str()).collect::<Vec<_>>().join(", "));
+    }
+    let work = std::env::temp_dir().join(format!("import-matrix-{}-{}", std::process::id(), print as u8));
     let _ = std::fs::remove_dir_all(&work);
     let store = ModuleStore::open(&work.join("modules")).unwrap();
     // Pasted content goes to a store of its own: the same content twice is a duplicate.
     let pasted = ModuleStore::open(&work.join("pasted")).unwrap();
     let only = std::env::var("IMPORT_MATRIX_ONLY").ok();
-    let mut docs: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| personal::is_book_file(p)).collect();
+    let mut docs: Vec<PathBuf> = dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap_or_else(|e| panic!("{}: {e}", d.display())).flatten().map(|e| e.path())).filter(|p| personal::is_book_file(p)).collect();
     docs.sort();
     let mut report = Vec::new();
     for doc in docs {
         if only.as_deref().is_some_and(|o| !doc.to_string_lossy().contains(o)) {
             continue;
         }
-        let expected: Vec<Expected> = expectation_for(&doc).and_then(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()).unwrap_or_default();
+        let expected: Vec<Expected> = expectation_for(&doc, dirs).and_then(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()).unwrap_or_default();
         let mut rows = vec![measure(&store, &refs, &doc, &expected, false)];
         if pasteable(&doc) {
             rows.push(measure(&pasted, &refs, &doc, &expected, true));
         }
         for r in rows {
-            println!(
-                "{:<48} ok={} {:>6} ms  refs {}/{} (optional {}) linked={} notes={}/{} toc={} search={} cited={}",
-                r["file"].as_str().unwrap_or("?"),
-                r["ok"],
-                r["ms"],
-                r["found"],
-                r["expected"],
-                r["optional"].as_str().unwrap_or("-"),
-                r["linked"],
-                r["note_markers"],
-                r["note_blocks"],
-                r["toc"].as_array().map(|a| a.len()).unwrap_or(0),
-                r["search_hits"],
-                r["cited_in_first"]
-            );
-            if let Some(e) = r.get("error") {
-                println!("    error: {e}");
-            }
-            for m in r["missing"].as_array().into_iter().flatten() {
-                println!("    missing: {m}");
-            }
-            for x in r["unexpected"].as_array().into_iter().flatten() {
-                println!("    unexpected: {x}");
+            if print {
+                println!(
+                    "{:<48} ok={} {:>6} ms  refs {}/{} (optional {}) linked={} notes={}/{} toc={} search={} cited={}",
+                    r["file"].as_str().unwrap_or("?"),
+                    r["ok"],
+                    r["ms"],
+                    r["found"],
+                    r["expected"],
+                    r["optional"].as_str().unwrap_or("-"),
+                    r["linked"],
+                    r["note_markers"],
+                    r["note_blocks"],
+                    r["toc"].as_array().map(|a| a.len()).unwrap_or(0),
+                    r["search_hits"],
+                    r["cited_in_first"]
+                );
+                if let Some(e) = r.get("error") {
+                    println!("    error: {e}");
+                }
+                for m in r["missing"].as_array().into_iter().flatten() {
+                    println!("    missing: {m}");
+                }
+                for x in r["unexpected"].as_array().into_iter().flatten() {
+                    println!("    unexpected: {x}");
+                }
             }
             report.push(r);
         }
     }
+    let _ = std::fs::remove_dir_all(&work);
+    report
+}
+
+#[test]
+#[ignore = "manual: needs IMPORT_MATRIX_DIR"]
+fn import_matrix() {
+    let Ok(dir) = std::env::var("IMPORT_MATRIX_DIR") else { return };
+    let report = run_matrix(&std::env::split_paths(&dir).collect::<Vec<_>>(), true);
     if let Ok(out) = std::env::var("IMPORT_MATRIX_OUT") {
         std::fs::write(out, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     }
-    let _ = std::fs::remove_dir_all(&work);
+}
+
+/// Release test (`node scripts/release-tests.mjs source`, docs/RELEASE.md): the import matrix as a
+/// golden test. Every document of `import_matrix.golden.json` must be in one of the folders of
+/// `IMPORT_MATRIX_DIR` (a path list; the private documents stay out of the repo), import
+/// without error, link at least as many expected references as recorded and NOTHING unexpected
+/// (0 false links), keep its TOC, title and footnotes exactly, and be found by search and in the
+/// reverse index. A better linker raises `found`: update the golden file then.
+#[test]
+#[ignore = "release: needs IMPORT_MATRIX_DIR and the content package"]
+fn release_import_matrix_golden() {
+    let dir = std::env::var("IMPORT_MATRIX_DIR").expect("IMPORT_MATRIX_DIR: the folder with the matrix documents");
+    assert!(crate::release_tests::content().is_some(), "the matrix needs the reference editions of the content package");
+    let golden: serde_json::Map<String, Value> = serde_json::from_str(include_str!("import_matrix.golden.json")).unwrap();
+    let report = run_matrix(&std::env::split_paths(&dir).collect::<Vec<_>>(), false);
+    let mut problems = Vec::new();
+    for (file, want) in &golden {
+        let Some(got) = report.iter().find(|r| r["file"].as_str().map(|f| f.nfc().collect::<String>()) == Some(file.nfc().collect::<String>())) else {
+            problems.push(format!("{file}: not in {dir}"));
+            continue;
+        };
+        if got["ok"] != true {
+            problems.push(format!("{file}: import failed: {}", got["error"]));
+            continue;
+        }
+        let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0);
+        if n(got, "found") < n(want, "found") || n(got, "expected") != n(want, "expected") {
+            problems.push(format!("{file}: references {}/{} (golden {}/{}), missing {}", n(got, "found"), n(got, "expected"), n(want, "found"), n(want, "expected"), got["missing"]));
+        }
+        if !got["unexpected"].as_array().is_some_and(|a| a.is_empty()) {
+            problems.push(format!("{file}: false links {}", got["unexpected"]));
+        }
+        let toc = got["toc"].as_array().map(|a| a.len() as u64).unwrap_or(0);
+        for (k, v) in [("toc", toc), ("note_markers", n(got, "note_markers")), ("note_blocks", n(got, "note_blocks"))] {
+            if v != n(want, k) {
+                problems.push(format!("{file}: {k} {v}, golden {}", n(want, k)));
+            }
+        }
+        if title_hash(got) != want["title_sha256"] {
+            problems.push(format!("{file}: title {} changed", got["title"]));
+        }
+        if n(got, "search_hits") == 0 || n(got, "cited_in_first") == 0 {
+            problems.push(format!("{file}: search {} / cited in {}", got["search_hits"], got["cited_in_first"]));
+        }
+    }
+    // A document without a golden entry would go unchecked: record it first (write_import_matrix_golden).
+    for r in &report {
+        let file: String = r["file"].as_str().unwrap_or_default().nfc().collect();
+        if !golden.contains_key(&file) {
+            problems.push(format!("{file}: not in import_matrix.golden.json"));
+        }
+    }
+    assert!(problems.is_empty(), "import matrix regressed:\n  {}", problems.join("\n  "));
+}
+
+/// The book title as a SHA-256 (the golden file is public; the tester's manuscript is not).
+fn title_hash(r: &Value) -> Value {
+    use sha2::Digest;
+    Value::String(hex::encode(sha2::Sha256::digest(r["title"].as_str().unwrap_or_default().as_bytes())))
+}
+
+/// Writes the golden file from a run (`IMPORT_MATRIX_DIR=… IMPORT_MATRIX_GOLDEN=<path> cargo test
+/// --lib write_import_matrix_golden -- --ignored`); review the diff before committing it.
+#[test]
+#[ignore = "manual: writes the golden file"]
+fn write_import_matrix_golden() {
+    let (Ok(dir), Ok(out)) = (std::env::var("IMPORT_MATRIX_DIR"), std::env::var("IMPORT_MATRIX_GOLDEN")) else { return };
+    let mut golden = serde_json::Map::new();
+    for r in run_matrix(&std::env::split_paths(&dir).collect::<Vec<_>>(), false) {
+        let file: String = r["file"].as_str().unwrap_or_default().nfc().collect();
+        golden.insert(
+            file,
+            json!({ "title_sha256": title_hash(&r), "expected": r["expected"], "found": r["found"], "toc": r["toc"].as_array().map(|a| a.len()).unwrap_or(0), "note_markers": r["note_markers"], "note_blocks": r["note_blocks"] }),
+        );
+    }
+    std::fs::write(out, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();
 }
 
 /// Links single lines (`<lang>|<text>` per line, one block each) and prints the links:

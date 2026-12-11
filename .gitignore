@@ -9,3 +9,5 @@ graphify-out/
 .omc/
 .claude/
 dist-release/
+dist-release-tests/
+__pycache__/

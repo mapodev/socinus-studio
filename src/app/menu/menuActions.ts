@@ -224,7 +224,7 @@ export function installMenuActions(): void {
   menuAction('toggle-hints', () => {
     const s = useSettings.getState();
     s.setHintsDismissed(!s.hintsDismissed);
-  });
+  }, { item: 'hint-strip' });
   menuAction('fullscreen', toggleFullscreen, { keywords: 'full screen vollbild pełny ekran' });
   menuAction('layout-save', saveLayout, { keywords: 'save layout speichern zapisz układ workspace' });
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });

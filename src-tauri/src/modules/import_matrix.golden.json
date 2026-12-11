@@ -1,0 +1,154 @@
+{
+  "VORTRAGSTEXT Sauber ohne format.docx": {
+    "expected": 60,
+    "found": 60,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "3b1a8ed11a6e0cd32493059022b2bd43f35e913152b401c76824a3aa9a421045",
+    "toc": 19
+  },
+  "VORTRAGSTEXT.txt": {
+    "expected": 60,
+    "found": 60,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "3b1a8ed11a6e0cd32493059022b2bd43f35e913152b401c76824a3aa9a421045",
+    "toc": 10
+  },
+  "VORTRAGSTEXT.txt (pasted)": {
+    "expected": 60,
+    "found": 60,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "3b1a8ed11a6e0cd32493059022b2bd43f35e913152b401c76824a3aa9a421045",
+    "toc": 10
+  },
+  "clipboard-snippet.html": {
+    "expected": 3,
+    "found": 3,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "7f020e47445a4fd86e191db59d3f037147ee343ed6b3c5ae0d7700920d97c694",
+    "toc": 1
+  },
+  "clipboard-snippet.html (pasted)": {
+    "expected": 3,
+    "found": 3,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "e5e579932a39ce6923e870f00e6dbd7dff91d4a3cdd337905fa90843728c643e",
+    "toc": 1
+  },
+  "de-gross.docx": {
+    "expected": 2001,
+    "found": 1998,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "e410cd2aea3e13fae99456f8383425e5e4abe5e80ec2ae578fe678aadf5533c8",
+    "toc": 61
+  },
+  "de-gross.txt": {
+    "expected": 2001,
+    "found": 1998,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "5b89be9d34fcdc9d87fb57e8a52ab8d5931ed794d4a2465a7181bd3937923f71",
+    "toc": 60
+  },
+  "de-gross.txt (pasted)": {
+    "expected": 2001,
+    "found": 1998,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "5b89be9d34fcdc9d87fb57e8a52ab8d5931ed794d4a2465a7181bd3937923f71",
+    "toc": 60
+  },
+  "de-notizen.txt": {
+    "expected": 28,
+    "found": 28,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "d138f6ba21032525b53490628f5f9882326d6866bee96e772bbfc5d518b55f75",
+    "toc": 6
+  },
+  "de-notizen.txt (pasted)": {
+    "expected": 28,
+    "found": 28,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "d138f6ba21032525b53490628f5f9882326d6866bee96e772bbfc5d518b55f75",
+    "toc": 6
+  },
+  "de-studie.odt": {
+    "expected": 19,
+    "found": 19,
+    "note_blocks": 3,
+    "note_markers": 6,
+    "title_sha256": "3feb74030ee31d38c6b467e2887444c581f99bf48536ac4ccbd529e59148d10a",
+    "toc": 7
+  },
+  "de-vortrag.pdf": {
+    "expected": 19,
+    "found": 19,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "185fb0584ec0cc0e337a620068c1a9be871e0acebeabae395bd4c683bf9c0d60",
+    "toc": 5
+  },
+  "en-notes.md": {
+    "expected": 10,
+    "found": 10,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "720587f4bbf226d1e01bca7321ded9a75e85b2b37308e77eff2de545bf4a221f",
+    "toc": 4
+  },
+  "en-notes.md (pasted)": {
+    "expected": 10,
+    "found": 10,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "720587f4bbf226d1e01bca7321ded9a75e85b2b37308e77eff2de545bf4a221f",
+    "toc": 4
+  },
+  "en-page.html": {
+    "expected": 11,
+    "found": 11,
+    "note_blocks": 2,
+    "note_markers": 2,
+    "title_sha256": "b52622e7b5383494aff5547bc874ffb3de17d478b9aa2f838dae9151b6567f74",
+    "toc": 6
+  },
+  "en-page.html (pasted)": {
+    "expected": 11,
+    "found": 11,
+    "note_blocks": 2,
+    "note_markers": 2,
+    "title_sha256": "b3176afd07346fe4f086e62d68c79d7295e3262c22de802245f089985eea53a5",
+    "toc": 6
+  },
+  "en-sermon.epub": {
+    "expected": 31,
+    "found": 31,
+    "note_blocks": 6,
+    "note_markers": 6,
+    "title_sha256": "b5fd98082b452f496f3a0a8781ce32e6a0b25ff8ab616143d9e4225ef15d1ea8",
+    "toc": 3
+  },
+  "pl-kazanie-bez-stylow.docx": {
+    "expected": 31,
+    "found": 31,
+    "note_blocks": 0,
+    "note_markers": 0,
+    "title_sha256": "d77755ff5a9f63c77101bd4550e98310c33da93581fb9e710a4b12d36bc1e902",
+    "toc": 7
+  },
+  "pl-kazanie-style.docx": {
+    "expected": 31,
+    "found": 31,
+    "note_blocks": 4,
+    "note_markers": 8,
+    "title_sha256": "d77755ff5a9f63c77101bd4550e98310c33da93581fb9e710a4b12d36bc1e902",
+    "toc": 7
+  }
+}

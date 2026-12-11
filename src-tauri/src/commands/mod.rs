@@ -332,6 +332,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
 }
 
 #[cfg(test)]
+mod tests_release_study;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

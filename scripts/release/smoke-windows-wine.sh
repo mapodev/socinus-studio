@@ -9,10 +9,11 @@
 set -eu
 exe=$1
 here=$(cd "$(dirname "$0")" && pwd)
+fixtures=$(cd "$here/../../src-tauri/src/user/fixtures" && pwd)
 dir=$(cd "$(dirname "$exe")" && pwd)
 
 docker run --rm --platform linux/amd64 \
-  -v "$dir":/in:ro -v "$here":/scripts:ro -e SETUP="$(basename "$exe")" \
+  -v "$dir":/in:ro -v "$here":/scripts:ro -v "$fixtures":/fixtures:ro -e SETUP="$(basename "$exe")" \
   debian:trixie-slim sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
@@ -24,4 +25,6 @@ docker run --rm --platform linux/amd64 \
     wineboot -i >/dev/null 2>&1 || true
     # SOZZINI_DATA_DIR: app data dir of the MCP server (mcp.json), here a Unix path seen as Z:\…
     SOZZINI_DATA_DIR="Z:\\tmp\\data" python3 -I /scripts/mcp_probe.py wine /app/sozzini-studio.exe
+    # Release tests (docs/RELEASE.md): every MCP tool with expected results on a user.db of 0.3.1.
+    python3 -I /scripts/mcp_probe.py --data-dir /tmp/mcp-data --data-dir-as "Z:\\tmp\\mcp-data" --seed /fixtures/user-0.3.1.sql wine /app/sozzini-studio.exe
   '

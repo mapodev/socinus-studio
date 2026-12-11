@@ -320,6 +320,9 @@ impl UserStore {
 }
 
 #[cfg(test)]
+mod tests_release_upgrade;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

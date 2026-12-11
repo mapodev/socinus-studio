@@ -133,7 +133,23 @@ fn text(label: &[String; 3], lang: &str) -> String {
         "pl" => 2,
         _ => 1,
     };
-    label[i].replacen('&', "", 1)
+    native_label(&strip_mnemonic(&label[i]))
+}
+
+/// The label without its `&` mnemonic marker: an `&` right before a letter or digit ("&Datei").
+/// Any other `&` is text ("Personen & Geschichte"); `src/app/menu/model.ts` › `labelText` agrees.
+fn strip_mnemonic(s: &str) -> String {
+    let marker = s.char_indices().find(|&(j, c)| c == '&' && s[j + 1..].chars().next().is_some_and(char::is_alphanumeric));
+    match marker {
+        Some((j, _)) => format!("{}{}", &s[..j], &s[j + 1..]),
+        None => s.to_string(),
+    }
+}
+
+/// A label as the native menu needs it: muda reads `&` as a mnemonic marker on every platform and
+/// shows `&&` as one `&`.
+fn native_label(s: &str) -> String {
+    s.replace('&', "&&")
 }
 
 fn tidy(nodes: Vec<RNode>) -> Vec<RNode> {
@@ -178,7 +194,7 @@ fn resolve_nodes(nodes: &[JNode], state: &MenuState, sets: &Sets) -> Vec<RNode> 
                 }
                 out.push(RNode::Item {
                     id: id.clone(),
-                    label: state.labels.get(id).filter(|l| !l.trim().is_empty()).cloned().unwrap_or_else(|| text(label, lang)),
+                    label: state.labels.get(id).filter(|l| !l.trim().is_empty()).map(|l| native_label(l)).unwrap_or_else(|| text(label, lang)),
                     accel: accel.clone(),
                     enabled: !sets.disabled.contains(id.as_str()),
                     checked: check.then(|| sets.checked.contains(id.as_str())),
@@ -350,6 +366,16 @@ mod tests {
                 rwalk(items, out);
             }
         }
+    }
+
+    #[test]
+    fn a_literal_ampersand_stays_text_and_only_a_letter_after_it_is_a_mnemonic() {
+        let l = |de: &str| [de.to_string(), "x".to_string(), "y".to_string()];
+        assert_eq!(text(&l("&Datei"), "de"), "Datei");
+        assert_eq!(text(&l("Personen & Geschichte"), "de"), "Personen && Geschichte", "muda shows && as one &");
+        assert_eq!(text(&l("&Ansicht & Fenster"), "de"), "Ansicht && Fenster");
+        assert_eq!(strip_mnemonic("Personen & Geschichte"), "Personen & Geschichte");
+        assert!(include_str!("../menu.json").contains("\"Personen & Geschichte\""), "the menu has a literal &");
     }
 
     #[test]
