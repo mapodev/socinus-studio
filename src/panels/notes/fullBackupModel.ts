@@ -31,8 +31,8 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.hintsDone',
   'sozzini.bookmarks.sort',
 ];
-/** App keys that never travel (update check state and the one-time report hint of this installation). */
-export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint'];
+/** App keys that never travel (update check state, the one-time report hint and the dismissed sync place offer of this installation). */
+export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.sync.placeOfferDismissed'];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);
 /** Larger single values stay out (nothing the app writes comes close). */

@@ -30,6 +30,8 @@ import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { startPlaceRecorder } from './sync/place';
+import { startPrefsSync } from './sync/prefs';
 import { SessionChip } from './sessions/SessionChip';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
@@ -151,6 +153,9 @@ export function App() {
     // Undo state of this window, ⌘Z routing between text fields and the app timeline.
     const stopUndo = startUndo();
     const stopHistory = startHistoryRecorder();
+    // Reading place and shared preferences for the other devices of the sync file (spec §7.4, §7.6).
+    const stopPlace = startPlaceRecorder();
+    const stopPrefs = startPrefsSync();
     // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
     const stopQuick = startQuickBridge();
     // Settings and link groups shared with the other windows; the window list for the menus.
@@ -165,6 +170,8 @@ export function App() {
       disconnect();
       stopUndo();
       stopHistory();
+      stopPlace();
+      stopPrefs();
       stopQuick();
       stopWindows();
       stopLinks();

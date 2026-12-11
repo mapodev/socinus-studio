@@ -1430,7 +1430,47 @@ export const syncApi = {
   startOver: (passphrase?: string | null) => invoke<SyncStatus>('sync_start_over', { passphrase: passphrase || null }),
   setPassphrase: (passphrase: string) => invoke<void>('sync_set_passphrase', { passphrase }),
   phoneLink: () => invoke<SyncPhoneLink>('sync_phone_link'),
+  /** Where this device reads now (spec §7.6); ignored while not linked. */
+  setPlace: (anchor: Anchor) => invoke<void>('sync_set_place', { anchor }),
+  /** Where another device offers to continue reading; `null` when there is nothing to offer. */
+  placeOffer: () => invoke<PlaceOffer | null>('sync_place_offer'),
+  /** Synced preferences Studio applies (spec §7.4); `null` when not linked. */
+  prefs: () => invoke<Record<string, unknown> | null>('sync_prefs'),
+  /** Records local preference values; `onlyMissing`: only keys the sync file does not hold yet. */
+  putPrefs: (values: Record<string, unknown>, onlyMissing: boolean) => invoke<number>('sync_put_prefs', { values, onlyMissing }),
 };
+
+/** A reading place of another device (spec §7.6). */
+export interface PlaceOffer {
+  /** Record id and newest stamp: together they name one offer (a dismissal is kept per offer). */
+  id: string;
+  stamp: string;
+  deviceName: string;
+  platform: string;
+  app: string;
+  updatedAt: number;
+  /** Verse place: canon id and the edition read there (`null`: unknown edition). */
+  canonId: number | null;
+  edition: string | null;
+  /** Work place, placed in this device's content. */
+  workSlug: string | null;
+  lang: string | null;
+  blockId: number | null;
+}
+
+/** Preferences or reading places of other devices arrived (spec §7.4, §7.6). */
+export interface SyncShared {
+  prefs: boolean;
+  places: boolean;
+  /** Sent once after linking (create or join). */
+  linked?: boolean;
+}
+
+/** Subscribes to `sync-shared-changed`; resolves to the unsubscribe function. */
+export async function listenSyncShared(cb: (s: SyncShared) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<SyncShared>('sync-shared-changed', (e) => cb(e.payload));
+}
 
 /** Subscribes to `sync-status-changed`; resolves to the unsubscribe function. */
 export async function listenSyncStatus(cb: (s: SyncStatus) => void): Promise<() => void> {

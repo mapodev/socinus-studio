@@ -341,7 +341,14 @@ impl Device {
             iter: cfg.iter,
             no_protect: cfg.no_protect,
         };
-        Self { engine: Engine::new(&ecfg, cat, params), local: MemLocal::default() }
+        // the scenario vectors are written with minor 0 device records (sim.mjs)
+        let mut params = params.clone();
+        if let Some(o) = params.as_object_mut() {
+            o.entry("formatMinor").or_insert(serde_json::json!(0));
+        } else {
+            params = serde_json::json!({"formatMinor": 0});
+        }
+        Self { engine: Engine::new(&ecfg, cat, &params), local: MemLocal::default() }
     }
 
     pub fn put(&mut self, entity: &str, id: &str, fields: &Row, at: Option<i64>) {

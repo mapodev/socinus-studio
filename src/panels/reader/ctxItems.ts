@@ -4,6 +4,7 @@
  * a single word of a protected edition is never copied.
  */
 import { MARK_COLORS, userApi, type Anchor, type MarkColor, type MarkStyle } from '../../ipc/api';
+import { rememberMarkColor } from '../../app/sync/markColor';
 import { newNote } from '../../app/actions';
 import { contribute, provide, resolveMenu } from '../../app/contextmenu/registry';
 import { SLOT } from '../../app/contextmenu/hooks';
@@ -330,7 +331,7 @@ async function markVerses(t: VerseTarget, color: MarkColor, style: MarkStyle): P
   const runs = runsOf(t.canonIds);
   await Promise.all(replacedBy(t.host?.highlights ?? [], runs, style).map((h) => userApi.deleteHighlight(h.id)));
   for (const a of selectionAnchors(t.canonIds)) await userApi.addHighlight(a, color, style);
-  if (style === 'fill') localStorage.setItem('sozzini.markColor', color);
+  if (style === 'fill') rememberMarkColor(color);
 }
 
 const lastColor = (): MarkColor => (localStorage.getItem('sozzini.markColor') as MarkColor | null) ?? 'blue';

@@ -406,6 +406,14 @@ fn check_prefs(k: &mut Checker, v: &Value, w: &str, cat: &Catalogue) {
     }
 }
 
+fn check_offer(k: &mut Checker, v: &Value, w: &str, cat: &Catalogue) {
+    for (i, case) in v["cases"].as_array().unwrap().iter().enumerate() {
+        let s = state_from_json(&case["state"]);
+        let got = super::place::offer(&s, case["own"].as_str().unwrap(), cat).map(|r| r.id.clone());
+        k.ok(got.as_deref() == case["expect"].as_str(), &format!("{w}#{i} {}", case["name"].as_str().unwrap_or("")), || format!("expected {}, got {got:?}", case["expect"]));
+    }
+}
+
 fn check_kdf(k: &mut Checker, v: &Value, w: &str) {
     for (i, case) in v["cases"].as_array().unwrap().iter().enumerate() {
         let at = format!("{w}#{i}");
@@ -732,6 +740,7 @@ fn every_vector_passes() {
             "protect" => check_protect(&mut k, &v, &w, cat),
             "schema" => check_schema(&mut k, &v, &w, cat),
             "prefs" => check_prefs(&mut k, &v, &w, cat),
+            "offer" => check_offer(&mut k, &v, &w, cat),
             "kdf" => check_kdf(&mut k, &v, &w),
             "ids" => check_ids(&mut k, &v, &w),
             "scenario" => check_scenario(&mut k, &v, &text, &w, cat),
@@ -744,6 +753,6 @@ fn every_vector_passes() {
         count += 1;
     }
     eprintln!("sync vectors: {count} vectors, {} checks, {} failures\n{timings}", k.checks, k.failures.len());
-    assert_eq!(count, 114, "every vector file is checked");
+    assert_eq!(count, 116, "every vector file is checked");
     assert!(k.failures.is_empty(), "{} of {} checks failed:\n  {}", k.failures.len(), k.checks, k.failures.join("\n  "));
 }

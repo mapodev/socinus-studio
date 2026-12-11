@@ -4,6 +4,15 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- **Continue reading from another device:** Studio keeps the place you read last (the passage of link group A after two seconds, or the section of a work you open) in the sync file, and the start page offers the place another computer or the Socinus Bible app read last — "Continue reading at John 3:16 · from iPhone" — above "Continue". Nothing moves by itself: one click opens the place, the cross hides the offer until that device reads somewhere else. The place restored when Studio starts is not sent. Places are kept per device and travel with the next sync (sync format 1.1, `lastRead`).
+- **Preferences travel with the sync file:** the Bible per language, words of Jesus in red, the highlight colour, the text size (as steps, so a phone and a computer keep their own scale), the reader options, the edition order, reading appearance, citation style and read-aloud settings (rate, not voices). After joining, the file's values win and the keys it lacks are filled from this computer; afterwards only what you change is sent. Window layout, panels and anything tied to one computer stay local.
+
+### Changed
+
+- Verse lists, including those saved from the hit analysis, are synced as collections with passage entries, which the Socinus Bible app shows as collections (covered by a test now; the format did not change).
+
 ## [0.4.0] – 2026-12-11
 
 The third public preview, and the largest so far. Your computers sync through one file in a folder your cloud service already syncs, notes link to each other and can be mirrored as Markdown, word study gets full lexica, and the freely licensed data ship openly with their licences. Six new study views arrive (interpretation timeline, 29 key passages, Bible atlas, synopsis, topical concordance, OT quotations in the NT), and a set of original-language tools in the spirit of Accordance: grammar search with saved searches and search ranges, hit analysis, combined searches and KWIC, find on page, the paradigm explorer, Instant Details and corresponding words that light up across readers, a word list and a text differences report. Adding your own books from a file or by drag and drop works again (it could fail on 0.3.1), and references in them are found more reliably. Five rounds of review and testing went into this release; their fixes are listed below. macOS builds are now signed and notarised by Apple. Installations of 0.3.x update themselves (or use Check for Updates…).

@@ -228,6 +228,12 @@ const handlers = {
       if (spec) ok((c.key.startsWith('shared.') && spec.studio && spec.app) || (c.key.startsWith('studio.') && spec.studio && !spec.app) || (c.key.startsWith('app.') && spec.app && !spec.studio), `${w}#${i}`, 'namespace owners');
     }
   },
+  offer(v, w) {
+    for (const [i, c] of v.cases.entries()) {
+      const got = R.readingOffer(R.stateFromJson(c.state), c.own, cat);
+      ok(got === c.expect, `${w}#${i} ${c.name ?? ''}`, `expected ${c.expect}, got ${got}`);
+    }
+  },
   kdf(v, w) {
     for (const [i, c] of v.cases.entries()) {
       const k = R.deriveKeys(c.passphrase, c.salt, c.iter);

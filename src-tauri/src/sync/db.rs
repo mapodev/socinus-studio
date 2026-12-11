@@ -223,7 +223,16 @@ impl Local for DbLocal<'_> {
 
     fn project(&mut self, e: &str, id: &str, fields: Option<&Row>) -> Projected {
         if studio::spec(e).is_none() {
-            return Projected::Skipped;
+            // preferences and reading places are rows of `sync_local` (the snapshot follows them,
+            // so a local edit back to an older value is still a change)
+            if !super::engine::QUIET.contains(&e) {
+                return Projected::Skipped;
+            }
+            self.set_json_row("sync_local", e, id, fields.cloned());
+            return match fields {
+                Some(f) => Projected::Done(f.clone()),
+                None => Projected::Removed,
+            };
         }
         let lkey = studio::lkey_of(self.c, e, id).ok().flatten();
         let Some(f) = fields else {
@@ -438,15 +447,7 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
 
 /// Stores the engine state and the records of the mirror that differ from `before`.
 pub fn save_engine(c: &Connection, engine: &Engine, before: &State) -> rusqlite::Result<usize> {
-    let v = json!({
-        "deviceId": engine.device_id, "name": engine.name, "clockL": engine.clock.l, "clockC": engine.clock.c,
-        "syncId": engine.sync_id, "aliases": engine.aliases.iter().collect::<Vec<_>>(), "encExpected": enc_json(&engine.enc_expected),
-        "maxRevSeen": engine.max_rev_seen, "ackRev": engine.ack_rev, "lastSeenH": engine.last_seen_h, "seenDropEpoch": engine.seen_drop_epoch,
-        "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held), "heldDeletes": keys_json(&engine.held_deletes),
-        "pending": keys_json(&engine.pending), "notSynced": keys_json(&engine.not_synced), "restartOf": engine.restart_of,
-        "status": engine.status,
-    });
-    set_meta(c, "state", &v)?;
+    save_state(c, engine)?;
     let mut n = 0;
     let mut up = c.prepare_cached("INSERT OR REPLACE INTO sync_record (entity, id, rec) VALUES (?1, ?2, ?3)")?;
     for (e, m) in &engine.mirror {
@@ -468,6 +469,20 @@ pub fn save_engine(c: &Connection, engine: &Engine, before: &State) -> rusqlite:
         }
     }
     Ok(n)
+}
+
+/// Stores the engine state without the mirror: for local edits (`Engine::put`, captures), which
+/// change the clock and the dirty list but never the mirror, so no copy or walk of it is needed.
+pub fn save_state(c: &Connection, engine: &Engine) -> rusqlite::Result<()> {
+    let v = json!({
+        "deviceId": engine.device_id, "name": engine.name, "clockL": engine.clock.l, "clockC": engine.clock.c,
+        "syncId": engine.sync_id, "aliases": engine.aliases.iter().collect::<Vec<_>>(), "encExpected": enc_json(&engine.enc_expected),
+        "maxRevSeen": engine.max_rev_seen, "ackRev": engine.ack_rev, "lastSeenH": engine.last_seen_h, "seenDropEpoch": engine.seen_drop_epoch,
+        "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held), "heldDeletes": keys_json(&engine.held_deletes),
+        "pending": keys_json(&engine.pending), "notSynced": keys_json(&engine.not_synced), "restartOf": engine.restart_of,
+        "status": engine.status,
+    });
+    set_meta(c, "state", &v)
 }
 
 /// Drops the mirror and every link state (unlink keeps the data, §9.5; a new link starts fresh).

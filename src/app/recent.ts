@@ -5,6 +5,7 @@
 import { api, inTauri, userApi } from '../ipc/api';
 import { passageAnchor } from './userData';
 import { useLinks, useSettings } from './store';
+import { sendPlace } from './sync/place';
 
 const WORKS_KEY = 'sozzini.recent.works';
 const WORKS_MAX = 12;
@@ -38,7 +39,11 @@ export function recordWork(workId: number, blockId: number | null): void {
     .listWorks()
     .then((works) => {
       const w = works.find((x) => x.id === workId);
-      if (w) return userApi.addHistory({ type: 'work', workSlug: w.slug, lang: w.lang, blockId, charStart: 0, charEnd: 1 });
+      if (!w) return;
+      const anchor = { type: 'work' as const, workSlug: w.slug, lang: w.lang, blockId, charStart: 0, charEnd: 1 };
+      // also this device's reading place for the other devices (sync spec §7.6)
+      sendPlace(anchor);
+      return userApi.addHistory(anchor);
     })
     .catch(() => undefined);
 }

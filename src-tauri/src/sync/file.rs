@@ -20,7 +20,7 @@ pub const MAGIC: &[u8; 7] = b"SSCLOUD";
 pub const END_MARK: &[u8; 8] = b"SSEND\0\0\0";
 pub const FORMAT_MAJOR: u8 = 1;
 /// The highest minor this implementation writes (§12.2).
-pub const FORMAT_MINOR: u64 = 0;
+pub const FORMAT_MINOR: u64 = 1;
 
 /// §6.4 limits.
 pub const MAX_HEADER: usize = 1 << 20;

@@ -485,6 +485,90 @@
       },
       "expect": "quarantine",
       "reason": "sm2"
+    },
+    {
+      "entity": "lastRead",
+      "record": {
+        "id": "lastRead:bbbbbbbbbbbbbbbb",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "updatedAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "updatedAt": 1796774400000
+      }
+    },
+    {
+      "entity": "lastRead",
+      "record": {
+        "id": "lastRead:bbbbbbbbbbbbbbbb",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          }
+        }
+      },
+      "expect": "incomplete",
+      "reason": "updatedAt"
+    },
+    {
+      "entity": "lastRead",
+      "record": {
+        "id": "lastRead:bbbbbbbbbbbbbbbb",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "x",
+              "t": "H",
+              "n": 430
+            }
+          },
+          "updatedAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "anchor"
     }
   ]
 }
