@@ -184,9 +184,29 @@ pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) 
     undoable_entry(&app, &store, "documents", Act::new("undo.folder.delete").arg("name", label_of(&store, FOLDER_NAME, id)), |c| model::delete_folder(c, id))
 }
 
+/// A saved document; `conflict_copy` when the edit went into a conflict copy because the document
+/// had changed since `base` (see `model::save_document`).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedDocument {
+    #[serde(flatten)]
+    document: NoteDocument,
+    conflict_copy: Option<NoteDocument>,
+}
+
 #[tauri::command]
-pub fn user_update_document(app: AppHandle, store: State<'_, UserStore>, id: i64, title: String, doc: Value, tags: Vec<String>) -> Result<NoteDocument> {
-    undoable_mut(&app, &store, "documents", Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}")), |c| model::update_document(c, id, &title, &doc, &tags))
+pub fn user_update_document(
+    app: AppHandle,
+    store: State<'_, UserStore>,
+    id: i64,
+    title: String,
+    doc: Value,
+    tags: Vec<String>,
+    base: Option<i64>,
+) -> Result<SavedDocument> {
+    let act = Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}"));
+    let (document, conflict_copy) = undoable_mut(&app, &store, "documents", act, |c| model::save_document(c, id, &title, &doc, &tags, base))?;
+    Ok(SavedDocument { document, conflict_copy })
 }
 
 #[tauri::command]
@@ -226,6 +246,12 @@ pub fn user_list_collections(store: State<'_, UserStore>) -> Result<Vec<Collecti
 #[tauri::command]
 pub fn user_create_collection(app: AppHandle, store: State<'_, UserStore>, name: String, description: String) -> Result<Collection> {
     undoable(&app, &store, "collections", Act::new("undo.list.create").arg("name", name.trim()), |c| model::create_collection(c, &name, &description))
+}
+
+/// A new verse list with passages (search result → verse list): one undo step.
+#[tauri::command]
+pub fn user_create_collection_with_items(app: AppHandle, store: State<'_, UserStore>, name: String, description: String, anchors: Vec<Anchor>) -> Result<Collection> {
+    undoable(&app, &store, "collections", Act::new("undo.list.create").arg("name", name.trim()), |c| model::create_collection_with_items(c, &name, &description, &anchors))
 }
 
 #[tauri::command]
@@ -688,10 +714,7 @@ pub async fn user_pick_backup(app: AppHandle, store: State<'_, UserStore>) -> Re
 }
 
 fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
-    if std::fs::metadata(path)?.len() > backup::MAX_FILE_BYTES {
-        return Err(UserError::Format("file too large".into()));
-    }
-    Ok(std::fs::read(path)?)
+    crate::fileio::read_capped(path, backup::MAX_FILE_BYTES).map_err(|e| if crate::fileio::is_too_large(&e) { UserError::Format("file too large".into()) } else { e.into() })
 }
 
 /// Imports the backup chosen with `user_pick_backup`.
@@ -771,6 +794,14 @@ pub fn user_drill_reset(app: AppHandle, store: State<'_, UserStore>, dossier: Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_as_backup_file_fails_without_blocking() {
+        let p = crate::fileio::test_support::fifo("user-backup");
+        assert_eq!(crate::fileio::test_support::within_2s(move || read_backup_file(&p).is_err()), Some(true));
+    }
 
     #[test]
     fn backup_name_has_a_date() {

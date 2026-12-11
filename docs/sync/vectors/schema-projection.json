@@ -1,0 +1,490 @@
+{
+  "vector": "schema-projection",
+  "kind": "schema",
+  "spec": "§7.2",
+  "description": "Projection: defaults for absent fields, incomplete records stay pending, invalid values are quarantined (kept, never projected).",
+  "cases": [
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "",
+        "createdAt": 1796774400000,
+        "updatedAt": 0,
+        "conflictOf": null
+      }
+    },
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "body": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "x"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "incomplete",
+      "reason": "anchor"
+    },
+    {
+      "entity": "highlight",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "yellow"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "style": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "zigzag"
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "style"
+    },
+    {
+      "entity": "highlight",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "color": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "#ffcc00"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "color": "#ffcc00",
+        "createdAt": 1796774400000,
+        "style": "fill"
+      }
+    },
+    {
+      "entity": "bookmark",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "too long"
+    },
+    {
+      "entity": "collectionItem",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "collection": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "ref": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "note",
+              "uid": "00000000000000000000000000000006"
+            }
+          },
+          "anchor": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "addedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "xor"
+    },
+    {
+      "entity": "collectionItem",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "collection": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "ref": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "note",
+              "uid": "00000000000000000000000000000006"
+            }
+          },
+          "addedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "collection": "00000000000000000000000000000005",
+        "ref": {
+          "type": "note",
+          "uid": "00000000000000000000000000000006"
+        },
+        "anchor": null,
+        "label": "",
+        "position": 0,
+        "addedAt": 1796774400000
+      }
+    },
+    {
+      "entity": "note",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {}
+      },
+      "expect": "deleted"
+    },
+    {
+      "entity": "memoryVerse",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "ed": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "LUT1912"
+          },
+          "from": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003016
+          },
+          "to": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003017
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "sm2": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "easeMilli": 2500,
+              "interval": 1,
+              "reps": 1,
+              "lapses": 0,
+              "dueDay": 20000,
+              "lastDay": 19999,
+              "lastGrade": 2
+            }
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003017,
+        "tags": [],
+        "sm2": {
+          "easeMilli": 2500,
+          "interval": 1,
+          "reps": 1,
+          "lapses": 0,
+          "dueDay": 20000,
+          "lastDay": 19999,
+          "lastGrade": 2
+        },
+        "leitner": null,
+        "reviewedAt": null,
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "entity": "planDay",
+      "record": {
+        "id": "planDay:x",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "planId": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "nt 90"
+          },
+          "day": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1
+          },
+          "completedAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "planId"
+    },
+    {
+      "entity": "drillCard",
+      "record": {
+        "id": "drillCard:trinity-dossier:f",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "cardId": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "trinity-dossier:f"
+          },
+          "easeMilli": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2500
+          },
+          "interval": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 3
+          },
+          "reps": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2
+          },
+          "lapses": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 0
+          },
+          "dueDay": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 20000
+          },
+          "lastDay": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 19997
+          },
+          "lastGrade": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "cardId": "trinity-dossier:f",
+        "easeMilli": 2500,
+        "interval": 3,
+        "reps": 2,
+        "lapses": 0,
+        "dueDay": 20000,
+        "lastDay": 19997,
+        "lastGrade": 2
+      }
+    },
+    {
+      "entity": "drillCard",
+      "record": {
+        "id": "drillCard:x",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "cardId": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "trinity dossier:x"
+          },
+          "easeMilli": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2500
+          },
+          "interval": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 3
+          },
+          "reps": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2
+          },
+          "lapses": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 0
+          },
+          "dueDay": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 20000
+          },
+          "lastDay": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 19997
+          },
+          "lastGrade": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 2
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "cardId"
+    },
+    {
+      "entity": "memoryVerse",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "ed": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "LUT1912"
+          },
+          "from": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003016
+          },
+          "to": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 43003016
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "sm2": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "easeMilli": 2500,
+              "interval": -1,
+              "reps": 0,
+              "lapses": 0,
+              "dueDay": 1
+            }
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "sm2"
+    }
+  ]
+}

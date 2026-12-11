@@ -433,7 +433,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Optio
         rec.bounds = fitted;
         rec.session = Some(id);
     }
-    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    let window = WebviewWindowBuilder::from_config(app, &config)?.on_new_window(crate::navlock::deny_new_window).build()?;
     if fitted.is_some_and(|b| b.maximized) {
         let _ = window.maximize();
     }
@@ -479,32 +479,6 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
     }
 }
 
-/// Opens the windows of the saved session at start: the main window (from the configuration)
-/// takes the first record's bounds, the others are created.
-pub fn restore<R: Runtime>(app: &AppHandle<R>) {
-    let records = app.state::<Windows>().session.lock().windows.clone();
-    let monitors = monitor_rects(app);
-    for rec in records {
-        if rec.label == MAIN_LABEL {
-            let Some(main) = app.get_webview_window(MAIN_LABEL) else { continue };
-            match rec.bounds.and_then(|b| fit_bounds(b, &monitors)) {
-                Some(b) => {
-                    let _ = main.set_position(tauri::LogicalPosition::new(b.x, b.y));
-                    let _ = main.set_size(tauri::LogicalSize::new(b.width, b.height));
-                    if b.maximized {
-                        let _ = main.maximize();
-                    }
-                }
-                None => {
-                    let _ = main.center();
-                }
-            }
-        } else if let Err(e) = open(app, Some(rec.label.clone()), rec.bounds, Vec::new(), SessionChoice::of(&rec)) {
-            log::warn!("window {} not restored: {e}", rec.label);
-        }
-    }
-}
-
 /// A new window next to the focused one (or centered when there is none).
 pub fn open_new<R: Runtime>(app: &AppHandle<R>, session: SessionChoice) -> tauri::Result<String> {
     let from = app.state::<Windows>().focused().and_then(|l| app.get_webview_window(&l)).or_else(|| workspace_windows(app).into_iter().next());
@@ -526,7 +500,9 @@ pub fn focus_any<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// No workspace window left (macOS, Dock click): reopen the last session's windows, or a fresh one.
+/// No workspace window left (start, macOS Dock click): reopen the last session's windows, or a
+/// fresh one. The main window is created here like every other (`"create": false` in the
+/// configuration), so it gets the same new-window lock (`navlock::deny_new_window`) and bounds.
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
     if !workspace_windows(app).is_empty() {
         return;
@@ -572,14 +548,19 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let state = app.state::<Windows>();
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => record_bounds(app, window),
-        // Files dropped here may be read by the reference auditor (`commands::audit`), compiled
-        // into personal books (`commands::personal`) or imported as modules (`commands::modules`).
+        // Files dropped here may be compiled into personal books, imported as modules or a study
+        // pack, or read by the reference auditor: one approval for all (`commands::approved`,
+        // ADR 0009). Tauri emits the drop to the web view and calls this listener in the same
+        // main-thread step; the web view's IPC requests are taken on the main thread as well, so a
+        // command about the drop always finds it approved.
         WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-            crate::commands::audit::approve_paths(paths);
-            crate::commands::personal::approve_paths(paths);
-            crate::commands::modules::approve_paths(paths);
+            crate::commands::approved::approve(paths);
+            log::info!("{} file(s) dropped onto {label}", paths.len());
         }
         WindowEvent::Focused(true) => {
+            if let Some(s) = app.try_state::<crate::sync::runtime::SyncState>() {
+                s.focused();
+            }
             *state.focused.lock() = Some(label.clone());
             if let Some(menu) = state.menus.lock().get(&label) {
                 apply_menu(app, menu);

@@ -473,8 +473,9 @@ impl Sink for Writer {
         let cf = e.chapter_from.max(0);
         let ct = e.chapter_to.max(cf);
         let canon_from = canon::canon_id(e.book, cf, e.verse_from.max(0));
-        let canon_to = if e.verse_to <= 0 || (e.chapter_to == e.chapter_from && e.verse_to < e.verse_from) {
-            if e.verse_from > 0 && e.chapter_to == e.chapter_from {
+        // MyBible leaves chapter_number_to/verse_number_to at 0 for a single-verse note (ct == cf).
+        let canon_to = if e.verse_to <= 0 || (ct == cf && e.verse_to < e.verse_from) {
+            if e.verse_from > 0 && ct == cf {
                 canon::canon_id(e.book, cf, e.verse_from)
             } else {
                 canon::canon_id(e.book, ct, 999)

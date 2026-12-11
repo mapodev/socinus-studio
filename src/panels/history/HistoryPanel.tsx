@@ -6,6 +6,7 @@
  * confirmation (not undoable). Virtualised rows; a listbox with arrow keys; a live region
  * announces undo and redo.
  */
+import { confirmStep } from '../../app/confirm';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Database, FileText, LayoutPanelLeft, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
@@ -108,12 +109,12 @@ export function HistoryPanel(_props: PanelProps) {
 
   const go = async (entry: UndoEntry, steps: number | null) => {
     if (steps === null || steps === 0) return;
-    if (steps > CONFIRM_STEPS && !window.confirm(t('history.jumpConfirm', { n: steps }))) return;
+    if (steps > CONFIRM_STEPS && !(await confirmStep(t('history.jumpConfirm', { n: steps })))) return;
     await jumpTo(entry.id);
   };
 
   const clear = async () => {
-    if (!window.confirm(t('history.clearConfirm'))) return;
+    if (!(await confirmStep(t('history.clearConfirm')))) return;
     await undoApi.clear().catch(() => undefined);
     await load();
   };

@@ -1,0 +1,171 @@
+{
+  "vector": "scenario-third-author-delete",
+  "kind": "scenario",
+  "spec": "§5.5",
+  "description": "R9, known limit: a third author's older text that the deleter never saw is kept as a copy (it may be spurious when the deleter's text already contained it).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "v1",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774406500
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774407000
+    },
+    {
+      "op": "put",
+      "dev": "C",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "text from C"
+      },
+      "at": 1796774409000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774409000,
+      "mode": {
+        "write": "lost"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "text from A"
+      },
+      "at": 1796774410000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000
+    },
+    {
+      "op": "remove",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "at": 1796774412000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774412000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774413000,
+      "expectCopies": 1
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774414000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "08869d01b461a30a759f93c665cb0e0ec3025d5e5e22f425491d8cb61c651480",
+    "count": {
+      "note": 1
+    },
+    "gone": [
+      "note 00000000000000000000000000000002"
+    ]
+  }
+}

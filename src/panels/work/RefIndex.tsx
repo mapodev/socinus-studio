@@ -6,6 +6,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { refLabel } from './refs';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
+import { errorText } from '../../app/userData';
 
 const BOOKS = 66;
 const OT_BOOKS = 39;
@@ -44,12 +45,11 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
     api
       .getWorkRefIndex(workId)
       .then(setEntries)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorText(e, t)));
   }, [workId]);
 
   const groups = useMemo(() => groupByBook(entries ?? []), [entries]);
   const max = Math.max(1, ...groups.map((g) => g.places));
-  const nameLang = uiLang === 'de' ? 'de' : 'en';
 
   if (error) return <p className="error ri-pad">{error}</p>;
   if (!entries) return null;
@@ -88,7 +88,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
               onClick={() => showBook(g.book)}
             >
               <title>
-                {bookName(g.book, nameLang) ?? g.book}: {g.places}
+                {bookName(g.book, uiLang) ?? g.book}: {g.places}
               </title>
             </rect>
           );
@@ -114,7 +114,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
           return (
             <>
               <h3>
-                {bookName(g.book, nameLang)} <span className="ri-count">{g.places}</span>
+                {bookName(g.book, uiLang)} <span className="ri-count">{g.places}</span>
               </h3>
               <div className="ri-chips">
                 {g.entries.map((e) => (

@@ -4,9 +4,9 @@
  * Folders (notebooks, L69) group documents; studies and sermons open in their own editors.
  * Backup and restore of all user data live in the header.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
-import { userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
+import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
@@ -38,6 +38,14 @@ export function NotesPanel(props: PanelProps) {
   const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder]);
   const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
+  // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
+  const conflicts = useUserData(
+    () => (inTauri() ? syncApi.conflicts(200).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
+    ['documents', 'notes'],
+    [],
+  );
+  const conflictMark = (entity: string, id: number) =>
+    conflicts.data?.has(`${entity}:${id}`) ? <span className="notes-item-conflict" title={t('notes.syncConflictHint')}>{t('notes.syncConflict')}</span> : null;
 
   // Follow a document opened from outside (new note from the menu or the one box).
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
@@ -50,6 +58,15 @@ export function NotesPanel(props: PanelProps) {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+
+  // After a conflict copy the panel shows the copy (list, layout) while the editor keeps its state:
+  // it stays keyed by the document it was opened with.
+  const copyOf = useRef(new Map<number, number>());
+  const editorKey = selected == null ? null : (copyOf.current.get(selected) ?? selected);
+  const followCopy = (copy: number) => {
+    if (selected != null) copyOf.current.set(copy, copyOf.current.get(selected) ?? selected);
+    setSelected(copy);
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -87,15 +104,19 @@ export function NotesPanel(props: PanelProps) {
     else openDocument(id, kind);
   };
 
+  /** Enter and the blur that follows (also when the input goes away) both save: an edit is saved once. */
+  const savedEdit = useRef<typeof folderEdit>(null);
   const saveFolder = async () => {
-    if (!folderEdit) return;
+    if (!folderEdit || savedEdit.current === folderEdit) return;
     const name = folderEdit.name.trim();
     if (!name) return setFolderEdit(null);
+    savedEdit.current = folderEdit;
     try {
       const f = folderEdit.id == null ? await userApi.createFolder(name) : await userApi.renameFolder(folderEdit.id, name);
       setFolder(f.id);
       setFolderEdit(null);
     } catch (e) {
+      savedEdit.current = null;
       setError(errorText(e, t));
     }
   };
@@ -232,6 +253,7 @@ export function NotesPanel(props: PanelProps) {
                   <button type="button" className={`notes-item${h.kind === 'document' && h.id === selected ? ' active' : ''}`} onClick={() => openHit(h)}>
                     <span className="notes-item-title">{h.kind === 'document' ? h.title || t('notes.untitled') : h.anchor ? anchorLabel(h.anchor, uiLang) : t('notes.passageNote')}</span>
                     {h.kind === 'note' && <span className="notes-item-kind">{t('notes.passageNote')}</span>}
+                    {conflictMark(h.kind, h.id)}
                     <span className="notes-item-snippet">{h.snippet}</span>
                   </button>
                 );
@@ -251,6 +273,7 @@ export function NotesPanel(props: PanelProps) {
                   <button type="button" className={`notes-item${d.id === selected ? ' active' : ''}`} onClick={() => openDoc(d.id, d.kind)}>
                     <span className="notes-item-title">{d.title || t('notes.untitled')}</span>
                     {d.kind !== 'note' && <span className="notes-item-kind">{t(`doc.kind.${d.kind}`)}</span>}
+                    {conflictMark('document', d.id)}
                     {d.snippet && <span className="notes-item-snippet">{d.snippet}</span>}
                     {d.tags.length > 0 && <span className="notes-item-tags">{d.tags.join(' · ')}</span>}
                   </button>
@@ -263,7 +286,7 @@ export function NotesPanel(props: PanelProps) {
         </aside>
         <section className="notes-main">
           {selected != null ? (
-            <NoteEditor key={selected} id={selected} group={group} onDeleted={() => setSelected(null)} panelApi={props.api} />
+            <NoteEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           ) : (
             <p className="muted notes-placeholder">{t('notes.select')}</p>
           )}

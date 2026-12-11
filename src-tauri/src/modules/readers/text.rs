@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::modules::markup::collapse;
 use crate::modules::readers::office::{emit_sections, first_line_title, infer_headings, looks_of, opening_title};
-use crate::modules::rich::{markdown_to_rich, text_to_rich, RichBuilder, MAX_DOCUMENT_CHARS};
+use crate::modules::rich::{markdown_to_rich, plain, text_to_rich, RichBuilder, MAX_DOCUMENT_CHARS};
 use crate::modules::sniff::decode_text;
 use crate::modules::writer::{Meta, SectionEntry, Sink};
 use crate::modules::{ModuleError, Result};
@@ -16,16 +16,13 @@ const MAX_TEXT: u64 = 256 * 1024 * 1024;
 const MAX_LINES: usize = 2_000_000;
 
 fn load(path: &Path) -> Result<String> {
-    if std::fs::metadata(path)?.len() > MAX_TEXT {
-        return Err(ModuleError::new("too-large", "text file too large"));
-    }
-    Ok(decode_text(&std::fs::read(path)?).replace("\r\n", "\n"))
+    Ok(decode_text(&crate::modules::read_source(path, MAX_TEXT, "text file")?).replace("\r\n", "\n"))
 }
 
-fn md_heading(line: &str) -> Option<(i64, &str)> {
+pub(crate) fn md_heading(line: &str) -> Option<(i64, &str)> {
     let t = line.trim_start();
     let hashes = t.chars().take_while(|&c| c == '#').count();
-    ((1..=2).contains(&hashes) && t[hashes..].starts_with(' ')).then(|| (hashes as i64, t[hashes..].trim().trim_end_matches('#').trim()))
+    ((1..=2).contains(&hashes) && t[hashes..].starts_with(' ')).then(|| (hashes as i64, crate::modules::rich::heading_text(&t[hashes..])))
 }
 
 pub fn probe(path: &Path) -> Result<Meta> {
@@ -79,7 +76,7 @@ pub fn probe(path: &Path) -> Result<Meta> {
     Ok(meta)
 }
 
-fn strip_front_matter(text: &str) -> &str {
+pub(crate) fn strip_front_matter(text: &str) -> &str {
     if let Some(rest) = text.strip_prefix("---\n") {
         if let Some(end) = rest.find("\n---") {
             return rest[end + 4..].trim_start_matches(|c| c != '\n').trim_start_matches('\n');
@@ -93,6 +90,8 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
     let text = strip_front_matter(&text);
     let mut sections: Vec<(i64, String, String)> = Vec::new();
     let mut current: (i64, String, String) = (1, meta.title.clone(), String::new());
+    // Bytes of `current.2` taken by its heading line.
+    let mut head = 0;
     let mut fence = false;
     for line in text.lines() {
         if line.trim_start().starts_with("```") {
@@ -100,10 +99,18 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
         }
         if !fence {
             if let Some((level, h)) = md_heading(line) {
-                if !current.2.trim().is_empty() || current.1 != meta.title {
+                // A section holding nothing but its heading is dropped when it only repeats the
+                // book's title ("# Title" right before the first "##").
+                if !current.2[head..].trim().is_empty() || current.1 != meta.title {
                     sections.push(std::mem::take(&mut current));
                 }
-                current = (level, h.to_string(), String::new());
+                // The heading line opens the body as well: references in it are linked like any
+                // text, and the reader shows it as the section's title. The title is its text as
+                // shown (emphasis, escapes and links resolved), so the two are the same.
+                let shown = plain(&markdown_to_rich(line));
+                let title = if shown.trim().is_empty() { h.to_string() } else { shown.trim().to_string() };
+                current = (level, title, format!("{line}\n"));
+                head = current.2.len();
                 continue;
             }
         }
@@ -114,7 +121,7 @@ pub fn read_markdown(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()
     emit(sections, sink)
 }
 
-fn chapter_line(line: &str) -> bool {
+pub(crate) fn chapter_line(line: &str) -> bool {
     let t = line.trim();
     if t.is_empty() || t.chars().count() > 80 {
         return false;
@@ -139,7 +146,7 @@ fn chapter_line(line: &str) -> bool {
 /// Paragraphs of a plain text: separated by blank lines, or one per line when the text has
 /// (almost) no blank lines but long lines ("Save as plain text" of Word and TextEdit writes a
 /// paragraph per line), so a long document is not one paragraph cut at the size limit.
-fn text_paragraphs(text: &str) -> Vec<&str> {
+pub(crate) fn text_paragraphs(text: &str) -> Vec<&str> {
     // A line of spaces separates paragraphs as well (Project Gutenberg texts).
     let mut paras: Vec<&str> = Vec::new();
     let (mut start, mut end, mut pos) = (None, 0, 0);
@@ -166,26 +173,72 @@ fn text_paragraphs(text: &str) -> Vec<&str> {
     paras
 }
 
+/// A heading underlined in a plain text ("Title" over "=====", "Part" over "-----", as Markdown
+/// and many notes write it): its level (1 for `=`, 2 for `-`) and its text.
+fn underlined(p: &str) -> Option<(i64, &str)> {
+    let (text, rule) = p.rsplit_once('\n')?;
+    let rule = rule.trim();
+    let level = match rule.chars().next()? {
+        '=' => 1,
+        '-' => 2,
+        _ => return None,
+    };
+    let text = text.trim();
+    (rule.chars().count() >= 3 && rule.chars().all(|c| c == rule.chars().next().unwrap_or(' ')) && !text.is_empty() && !text.contains('\n') && text.chars().count() <= 120)
+        .then_some((level, text))
+}
+
 pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
     let text = load(path)?;
     let paras = text_paragraphs(&text);
     let marked = paras.iter().filter(|p| !p.contains('\n') && chapter_line(p)).count() >= 2;
+    // Underlined headings, in order: (level, index of their block). The block is remembered as
+    // it is written, not looked up by its text afterwards: the builder drops invisible characters
+    // (soft hyphens) that the text keeps, and a search for a heading that is never found would
+    // scan the rest of the document once per heading.
+    let mut heads: Vec<(i64, usize)> = Vec::new();
     let mut rb = RichBuilder::with_limit(MAX_DOCUMENT_CHARS);
     for p in paras.iter().take(MAX_LINES) {
         rb.block("p");
-        rb.text(p);
+        match underlined(p) {
+            Some((level, title)) => {
+                let at = rb.blocks_done();
+                rb.text(title);
+                // Close the heading's block now: it is kept only when it holds visible text.
+                rb.block("p");
+                if rb.blocks_done() > at {
+                    heads.push((level, at));
+                }
+            }
+            None => rb.text(p),
+        }
     }
     let truncated = rb.truncated || paras.len() > MAX_LINES;
     let mut blocks = rb.finish();
-    let title = first_line_title(&blocks);
+    // An underlined first line is the title as well.
+    let title = match paras.first().and_then(|p| underlined(p)) {
+        Some((_, t)) => Some(collapse(t)),
+        None => first_line_title(&blocks),
+    };
     if let Some(t) = &title {
         sink.title_hint(t);
     }
-    // A text typed with numbered outline lines ("1. EINLEITUNG: …", "Kapitel 2 – …") is split at
-    // them like a Word document.
-    if !marked {
+    // A text typed with numbered outline lines ("1. EINLEITUNG: …", "Kapitel 2 – …") or underlined
+    // headings is split at them like a Word document.
+    if !marked || !heads.is_empty() {
         let looks = looks_of(&blocks);
+        let written = blocks.len();
         infer_headings(&mut blocks, &looks);
+        // Underlined headings are headings whatever else the text has (outline lines below them).
+        // Plain-text blocks carry no bold or sizes, so `infer_headings` merges none of them and the
+        // remembered indices stay valid; should it ever merge, they are not trusted.
+        if blocks.len() == written {
+            for &(level, i) in &heads {
+                if blocks[i].k == "p" {
+                    blocks[i].k = if level == 1 { "h1" } else { "h2" }.into();
+                }
+            }
+        }
         if blocks.iter().any(|b| b.k == "h1" || b.k == "h2") {
             if truncated {
                 sink.truncated();
@@ -194,7 +247,9 @@ pub fn read_text(path: &Path, meta: &Meta, sink: &mut dyn Sink) -> Result<()> {
         }
     }
     let mut sections: Vec<(i64, String, String)> = Vec::new();
-    let mut current: (i64, String, String) = (1, meta.title.clone(), String::new());
+    // The text before the first chapter line is named like the opening of a structured document
+    // (its first line when the book is named after its file, as a pasted text is).
+    let mut current: (i64, String, String) = (1, opening_title(path, meta, title), String::new());
     let mut count = 0;
     for p in paras {
         let split = if marked { !p.trim().contains('\n') && chapter_line(p) } else { count >= 60 };
@@ -279,5 +334,75 @@ mod tests {
         assert!(chapter_line("LUKE 2"));
         assert!(!chapter_line("ISBN 978-83-288-7205-9"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Collects the sections a reader writes (level and title).
+    #[derive(Default)]
+    struct Sections(Vec<(i64, String)>);
+
+    impl Sink for Sections {
+        fn verse(&mut self, _: i64, _: i64, _: i64, _: crate::modules::markup::VerseOut) -> Result<()> {
+            Ok(())
+        }
+        fn book_name(&mut self, _: i64, _: &str, _: &str) {}
+        fn commentary(&mut self, _: crate::modules::writer::CommentaryEntry) -> Result<()> {
+            Ok(())
+        }
+        fn dict(&mut self, _: crate::modules::writer::DictEntry) -> Result<()> {
+            Ok(())
+        }
+        fn xref(&mut self, _: crate::modules::writer::XrefEntry) -> Result<()> {
+            Ok(())
+        }
+        fn devotion(&mut self, _: crate::modules::writer::DevotionEntry) -> Result<()> {
+            Ok(())
+        }
+        fn section(&mut self, e: SectionEntry) -> Result<i64> {
+            self.0.push((e.level, e.title));
+            Ok(self.0.len() as i64)
+        }
+        fn toc(&mut self, _: i64, _: &str, _: i64, _: Option<&str>) {}
+        fn skip(&mut self, _: i64) {}
+        fn truncated(&mut self) {}
+        fn progress(&mut self, _: u64, _: u64) {}
+    }
+
+    fn read_temp(name: &str, text: &str) -> Vec<(i64, String)> {
+        let dir = std::env::temp_dir().join(format!("sz-txt-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.txt"));
+        std::fs::write(&path, text).unwrap();
+        let mut sink = Sections::default();
+        read_text(&path, &Meta::default(), &mut sink).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        sink.0
+    }
+
+    /// Underlined headings become sections, each at its own place (an earlier paragraph with the
+    /// same words stays a paragraph).
+    #[test]
+    fn underlined_headings_mark_their_own_block() {
+        let text = "Opening line\n\nPart\n\nPart\n=====\n\nBody one.\n\nSub\u{ad}part\n-----\n\nBody two.\n";
+        let sections = read_temp("under", text);
+        let titles: Vec<(i64, &str)> = sections.iter().map(|(l, t)| (*l, t.as_str())).collect();
+        assert_eq!(titles, vec![(1, "Opening line"), (1, "Part"), (2, "Subpart")], "{sections:?}");
+    }
+
+    /// Security review 0.4.0: a crafted text of many underlined headings whose text the builder
+    /// changes (a soft hyphen it drops) made the heading lookup quadratic (hours of CPU). The
+    /// headings are now remembered by block, so the work grows linearly.
+    #[test]
+    fn many_soft_hyphen_headings_parse_in_linear_time() {
+        let n = 100_000;
+        let text = "a\u{ad}b\n===\n\n".repeat(n);
+        let started = std::time::Instant::now();
+        let sections = read_temp("shy", &text);
+        let took = started.elapsed();
+        // Release builds take well under a second; debug builds and a loaded machine get room,
+        // still far below the quadratic lookup (billions of block comparisons).
+        let bound = if cfg!(debug_assertions) { 30 } else { 1 };
+        assert!(took < std::time::Duration::from_secs(bound), "{n} headings took {took:?}");
+        assert_eq!(sections.len(), n, "every underlined heading opens a section");
+        assert!(sections.iter().all(|(l, t)| *l == 1 && t == "ab"), "{:?}", &sections[..3]);
     }
 }

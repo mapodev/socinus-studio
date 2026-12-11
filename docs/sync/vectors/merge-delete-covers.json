@@ -1,0 +1,109 @@
+{
+  "vector": "merge-delete-covers",
+  "kind": "merge",
+  "spec": "§5.4",
+  "description": "Deleting a document removes its text from the state: a tombstone never carries values, whatever older copies are merged later.",
+  "inputs": [
+    {
+      "document": [
+        {
+          "id": "00000000000000000000000000000007",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "title": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "Predigt"
+            },
+            "doc": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Privat"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "document": [
+        {
+          "id": "00000000000000000000000000000007",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "title": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "Predigt"
+            },
+            "doc": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Privat, länger"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "document": [
+        {
+          "id": "00000000000000000000000000000007",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "document": [
+      {
+        "id": "00000000000000000000000000000007",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {}
+      }
+    ]
+  },
+  "stateHash": "645d9bec190be483c84b48d9ec8d480cae9ab37f354a7e9ff336d7798ca3a5c2"
+}

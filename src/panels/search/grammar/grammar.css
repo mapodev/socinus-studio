@@ -1,0 +1,75 @@
+/* Grammar tab of the search panel and the search range manager: colours only through --c-*, fonts through --font-*. */
+.gram { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+/* The builder never takes more than ~45 % of the tab; once a search is handed over it folds to one line. */
+.gram-builder { display: flex; flex-direction: column; gap: 6px; max-height: 45%; overflow-y: auto; flex: none; }
+/* Narrow panels: the counts wrap as a whole instead of word by word. */
+.gram > .search-status { flex-wrap: wrap; row-gap: 4px; }
+.gram > .search-status > strong { white-space: nowrap; }
+.gram-slots { display: flex; flex-direction: column; gap: 4px; }
+.gram-step { display: flex; flex-direction: column; gap: 3px; }
+/* One wrapping row per word: number, lemma, features, remove. */
+.gram-slot { border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-sheet); padding: 4px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.gram-slot-no {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px;
+  font-family: var(--font-small); font-size: 11px; font-weight: 700; color: var(--c-text-secondary); background: var(--c-surface);
+}
+.gram-remove { margin-left: auto; }
+.gram-lemma { position: relative; flex: 1 1 140px; min-width: 110px; max-width: 260px; display: flex; }
+.gram-lemma input, .gram-dist input, .gram-text input {
+  flex: 1; min-width: 0; background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 13px;
+}
+.gram-text .search-input input { border: none; background: transparent; padding: 0; }
+.gram-cands {
+  position: absolute; z-index: 5; top: calc(100% + 2px); left: 0; right: 0; max-height: 220px; overflow-y: auto; display: flex; flex-direction: column;
+  background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: var(--radius); box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent); padding: 3px;
+}
+.gram-cands button { text-align: left; border: none; background: transparent; color: var(--c-text); font: inherit; font-size: 13px; padding: 4px 7px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gram-cands button:hover { background: var(--c-surface); }
+.gram-cands .strong-no { font-family: var(--font-small); font-weight: 600; color: var(--c-strong); }
+.gram-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 2px 1px 9px; border-radius: 12px; border: 1px solid var(--c-accent);
+  background: var(--c-accent-surface); color: var(--c-text); font-size: 13px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.gram-chip[lang='hbo'] { font-family: var(--font-hebrew); }
+.gram-dims { display: contents; }
+.gram-dims select, .gram-link select {
+  background: var(--c-surface); color: var(--c-text-secondary); border: 1px solid var(--c-separator); border-radius: 6px; padding: 2px 5px; font: inherit; font-size: 12px;
+  max-width: min(180px, 100%); min-width: 0; text-overflow: ellipsis;
+}
+.gram-dims select.set { color: var(--c-text); border-color: var(--c-accent); background: var(--c-accent-surface); }
+.gram-link { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding-left: 10px; font-size: 12px; color: var(--c-text-secondary); border-left: 2px solid var(--c-accent-surface); margin-left: 10px; }
+.gram-dist { display: inline-flex; align-items: center; gap: 4px; }
+.gram-dist input { width: 52px; flex: none; font-size: 12px; }
+.gram-agree { display: inline-flex; align-items: center; gap: 4px; }
+.gram-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.gram-actions .search-link, .search-filters .search-link { display: inline-flex; align-items: center; gap: 3px; }
+.gram-examples { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--c-text-secondary); }
+.gram-text { display: flex; flex-direction: column; gap: 4px; }
+.gram-text .search-input { padding: 4px 4px 4px 8px; }
+.gram-text .search-input input { font-family: var(--font-small); font-size: 13px; }
+/* Folded builder: the query as its text form, one line; a click opens the builder again. */
+.gram-summary {
+  display: flex; align-items: center; min-width: 0; text-align: left; cursor: pointer; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--c-separator); background: var(--c-sheet); color: var(--c-text); font: inherit;
+}
+.gram-summary:hover { border-color: var(--c-accent); }
+.gram-summary code { font-family: var(--font-small); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gram-help { margin: 0; font-size: 12px; line-height: 1.45; }
+.gram-attr { margin: 0 0 8px; font-size: 11px; }
+.gram .search-hit .txt[lang='grc'] { font-size: 15px; }
+
+/* Search ranges: selector and manager. */
+.range-select { display: inline-flex; }
+.range-pop { width: min(360px, 88vw); max-height: min(520px, 75vh); overflow-y: auto; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.range-head { display: flex; justify-content: space-between; align-items: center; }
+.range-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.range-list li { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 6px; min-width: 0; }
+.range-list li.on, .range-list li:hover { background: var(--c-surface); }
+.range-name { font-weight: 600; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.range-spec { flex: 1; min-width: 0; color: var(--c-text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.range-form { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--c-separator); padding-top: 8px; }
+.range-form label { display: flex; flex-direction: column; gap: 3px; color: var(--c-text-secondary); font-size: 12px; }
+.range-form input { background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 7px; font: inherit; font-size: 13px; }
+.range-sub { font-size: 12px; }
+.range-check { margin: 0; font-size: 12px; color: var(--c-text-secondary); }
+.range-bad { color: var(--c-danger); }

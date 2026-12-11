@@ -1,7 +1,7 @@
 [package]
 name = "sozzini-studio"
-version = "0.3.1"
-description = "Sozzini Studio – Bibel- und Werkstudium"
+version = "0.4.0"
+description = "Socinus Studio – Bible and works study"
 authors = ["mapodev"]
 license = "AGPL-3.0-or-later"
 edition = "2021"
@@ -68,10 +68,12 @@ rmcp = { version = "3.12", default-features = false, features = ["server", "tran
 tokio = { version = "1", features = ["rt-multi-thread", "io-std", "io-util", "macros", "sync"] }
 dirs = "7"
 # User modules (src/modules): archives, streaming XML, zText/zCom, PDF text of personal books.
-zip = { version = "2", default-features = false, features = ["deflate"] }
-quick-xml = "0.38"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
 flate2 = "1"
 hayro-syntax = "0.7"
+# Legacy encodings of imported text (Windows-1250/1253, ISO-8859-2, declared charsets).
+encoding_rs = "0.8"
 hayro-interpret = "0.7"
 kurbo = "0.13"
 # Footnote-ready copy (N32): plain text + HTML on the clipboard on every OS (RTF on macOS below).
@@ -82,6 +84,13 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 time = { version = "0.3", features = ["formatting"] }
 # The updater's HTTP client, named for its timeouts (`configure_client`); the plugin's version.
 reqwest = { version = "0.13", default-features = false }
+# Module catalogue (V040 F6, ADR 0007): the second, click-only network exception. rustls with ring is
+# the provider the updater plugin installs too; tar reads CrossWire's `mods.d.tar.gz` index.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+tar = { version = "0.4", default-features = false }
+# Sync file (src/sync, docs/sync/SPEC.md): key derivation of encrypted .sscloud files, catalogue patterns.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+regex = "1"
 
 [target.'cfg(unix)'.dependencies]
 # Free space of backup targets (F19, statvfs).
@@ -89,16 +98,29 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard with plain text, HTML and RTF in one write (Word takes the RTF footnote).
+# NSFileManager: downloads of sync files iCloud Drive keeps online only (`sync::store`).
+# NSArray, NSGeometry: Finder-like drops of the debug QA hook (`src/qahook.rs`).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSFileManager", "NSURL", "NSError", "NSArray", "NSGeometry"] }
 # Also the quick lookup (N44): return the focus to the app the user came from (NSWorkspace, NSRunningApplication).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 # Screenshot mode (debug builds, `src/shots.rs`): the completion handler of the web view snapshot.
 block2 = "0.6"
+# Sync passphrase in the login keychain (`sync::machine`); a 0600 file only as fallback.
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+# Sync passphrase in the Windows Credential Manager (`sync::machine`).
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Sync passphrase in the Secret Service (GNOME Keyring, KWallet) over D-Bus, pure Rust (zbus, no
+# libdbus); a 0600 file only as fallback when no Secret Service runs.
+keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [dev-dependencies]
-# The crypto provider the updater plugin installs before its first request (updater timeout test).
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Sync core properties (merge laws, convergence over the simulated provider).
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [profile.release]
 codegen-units = 1

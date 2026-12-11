@@ -1,7 +1,7 @@
 //! Performance budget suite (FEATURES D5/B03, milestone 0.7).
 //!
 //! Measures the backend part of every budgeted interaction against the real content package:
-//! cold open of the content files, first chapter, chapter switch, word study (G26, H430), word charts (G2316, H430) and
+//! cold open of the content files (the app start path), the one full check of the open data package, first chapter, chapter switch, word study (G26, H430), word charts (G2316, H430) and
 //! search. Each case runs a warm-up, then [`RUNS`] timed repetitions; the **median** is compared
 //! with the limit. Limits derive from the D5 budgets for the whole interaction (the frontend has to
 //! fit IPC and rendering into the same number), so the backend share is held well below them.
@@ -38,6 +38,9 @@ pub mod limits {
     /// Opening every content file (part of the 1.5 s cold start; the window, WebKit and the
     /// first chapter need the rest).
     pub const COLD_OPEN: f64 = 250.0;
+    /// Full SHA-256 check of the open data package (about 156 MB), once after an install or
+    /// update, on a background thread (ADR 0006); the open data views wait for it.
+    pub const OPEN_DATA_CHECK: f64 = 1000.0;
     /// First chapter on a freshly opened store (cold statement and page cache).
     pub const FIRST_CHAPTER: f64 = 150.0;
     /// Chapter switch: chapter data + citation heat (D5: 50 ms). Unloaded medians are 8–20 ms in
@@ -132,7 +135,31 @@ mod tests {
     #[test]
     fn budget_cold_open() {
         let Some(dir) = content_dir() else { return };
-        check("cold open (all content files)", limits::COLD_OPEN, || measure(RUNS, || ContentStore::open(&dir).unwrap()));
+        // The start path of the app (`lib.rs`): the open data package is not hashed here; a package
+        // verified before is attached from the hash cache, a new one is verified in the background.
+        check("cold open (all content files)", limits::COLD_OPEN, || measure(RUNS, || ContentStore::open_deferred(&dir).unwrap()));
+    }
+
+    /// The one full check of the open data package after an install or update (SHA-256 of the
+    /// whole file), off the main thread; the app is usable meanwhile.
+    #[test]
+    fn budget_open_data_first_check() {
+        let Some(dir) = content_dir() else { return };
+        if !dir.join(crate::content::open::FILE).exists() {
+            return;
+        }
+        check("open data first check (background, once per install)", limits::OPEN_DATA_CHECK, || {
+            stats(
+                (0..3)
+                    .map(|_| {
+                        let store = ContentStore::open_deferred(&dir).unwrap();
+                        let t = Instant::now();
+                        assert!(store.verify_open_data().unwrap(), "open data package refused");
+                        t.elapsed()
+                    })
+                    .collect(),
+            )
+        });
     }
 
     #[test]

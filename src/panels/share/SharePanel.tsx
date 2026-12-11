@@ -7,12 +7,13 @@ import { Copy, Image as ImageIcon, Save } from 'lucide-react';
 import { api, inTauri } from '../../ipc/api';
 import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { isDarkScheme } from '../../theme/colors';
 import { brandFor, CARD_STYLES, cardColors, FORMAT_SIZE, SHARE_FORMATS, type CardStyle, type ShareFormat } from '../../share/cardTheme';
 import { defaultImageTemplate, IMAGE_TEMPLATES, type ImageTemplateId, imageTemplate } from '../../share/imageTheme';
 import { CITE_STYLES, shareText, type CiteStyle } from '../../share/citeStyles';
 import { cardFits, imageFits } from '../../share/layout';
-import { loadShare, type LoadedShare, type ShareParams } from '../../share/load';
+import { loadShare, ShareMissingError, type LoadedShare, type ShareParams } from '../../share/load';
 import { cardTextOf, type ShareLang } from '../../share/quote';
 import { renderCard, type Rendered } from '../../share/renderCard';
 import { canNumber, citationText, renderVerseImage, segmentsText } from '../../share/renderImage';
@@ -64,7 +65,7 @@ export function SharePanel(props: PanelProps) {
         setLoaded(l);
         if ('denied' in l.image) setMode('card');
       })
-      .catch((e) => alive && setError(String(e instanceof Error ? e.message : e)));
+      .catch((e) => alive && setError(e instanceof ShareMissingError ? t(`share.missing.${e.missing}`) : errorText(e instanceof Error ? e.message : e, t)));
     return () => {
       alive = false;
     };
@@ -103,7 +104,7 @@ export function SharePanel(props: PanelProps) {
         setRendered(r);
         setPreviewUrl(urlRef.current);
       })
-      .catch((e) => alive && setError(String(e instanceof Error ? e.message : e)));
+      .catch((e) => alive && setError(errorText(e instanceof Error ? e.message : e, t)));
     return () => {
       alive = false;
     };
@@ -121,17 +122,16 @@ export function SharePanel(props: PanelProps) {
   const text = loaded ? shareText(loaded.quote, citeStyle, brand) : '';
   const canImage = rendered !== null && rendered.fitted;
   const stem = loaded ? `${safeName(loaded.fileStem)}-${format}` : 'share';
-  const fail = (e: unknown) => setStatus(t('share.error', { message: String(e instanceof Error ? e.message : e) }));
+  const fail = (e: unknown) => setStatus(t('share.error', { message: errorText(e instanceof Error ? e.message : e, t) }));
 
   const save = async () => {
     if (!rendered) return;
     try {
-      const { save: pick } = await import('@tauri-apps/plugin-dialog');
-      const path = await pick({ defaultPath: `${stem}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] });
-      if (!path) return;
+      const target = await api.pickSaveTarget('png', `${stem}.png`);
+      if (!target) return;
       const blob = await toBlob(rendered.canvas);
-      await api.shareWritePng(path, new Uint8Array(await blob.arrayBuffer()));
-      setStatus(t('share.saved', { path }));
+      await api.shareWritePng(target.ticket, new Uint8Array(await blob.arrayBuffer()));
+      setStatus(t('share.saved', { path: target.path }));
     } catch (e) {
       fail(e);
     }

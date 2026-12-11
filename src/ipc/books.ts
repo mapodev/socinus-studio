@@ -53,9 +53,12 @@ export const booksApi = {
   remove: (id: number) => invoke<number | null>('books_delete', { id }),
   /**
    * Native file dialog for one document, shown by Rust: only paths chosen there, dropped onto the
-   * window or written by the book builder are accepted by `create` / `update`. Null when cancelled.
+   * window or written by the book builder are accepted by `create` / `update` (ADR 0009). `hint`
+   * (a file to choose again) only sets where the dialog opens. Null when cancelled.
    */
-  pickFile: () => invoke<string | null>('books_pick', { name: 'Documents' }),
+  pickFile: (hint?: string | null) => invoke<string | null>('books_pick', { name: 'Documents', hint: hint ?? null }),
+  /** The same dialog for several documents, opened in `hint`'s folder; null when cancelled. */
+  pickFiles: (hint?: string | null) => invoke<string[] | null>('books_pick_many', { name: 'Documents', hint: hint ?? null }),
   /** Calls `cb` after the shelf changed (here, in another window, or by undo/redo). */
   onChanged: async (cb: () => void): Promise<() => void> => {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};

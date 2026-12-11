@@ -124,10 +124,10 @@ pub fn book_blocks_add(
 
 /// New content of a block; typing in one block within a short time becomes one undo entry.
 #[tauri::command]
-pub fn book_block_update(app: AppHandle, store: State<'_, UserStore>, id: i64, data: BlockData) -> Result<BookBlock> {
+pub fn book_block_update(app: AppHandle, store: State<'_, UserStore>, id: i64, data: BlockData, base: Option<BlockData>) -> Result<BookBlock> {
     let project = store.with(|c| model::get_block(c, id))?.project_id;
     let act = Act::new("undo.book.edit-block").arg("title", title_of(&store, project)?).coalesce(format!("book-block:{id}"));
-    undoable(&app, &store, AREA, act, |tx| model::update_block(tx, id, data))
+    undoable(&app, &store, AREA, act, |tx| model::update_block_from(tx, id, data, base))
 }
 
 #[tauri::command]
@@ -197,6 +197,13 @@ pub fn book_markdown(content: &ContentStore, data: &PdfData, options: &PdfOption
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| UserError::Content(e.to_string()))?
+}
+
+/// The file of a save ticket for `ext` ([`crate::commands::approved::save_target`]); a path from the
+/// UI is never written to.
+fn ticket_target(ticket: &str, ext: &str) -> Result<PathBuf> {
+    let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, ext).ok_or_else(|| UserError::Invalid("[save-ticket] choose the file again".into()))?;
+    target(&path.to_string_lossy(), ext)
 }
 
 /// Absolute target path with the given extension. The save dialog confirmed overwriting the chosen
@@ -285,10 +292,10 @@ pub async fn book_render(state: State<'_, AppState>, store: State<'_, UserStore>
 }
 
 #[tauri::command]
-pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, path: String) -> Result<PdfSaved> {
+pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<PdfSaved> {
     let content = state.store()?;
     let (p, data, options) = load(&store, project_id, false)?;
-    let file = target(&path, "pdf")?;
+    let file = ticket_target(&ticket, "pdf")?;
     let saved = blocking(move || {
         let (bytes, page_count) = book_pdf(&content, &data, &options)?;
         std::fs::write(&file, bytes)?;
@@ -321,10 +328,10 @@ pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, store: St
 /// Markdown file of a book: an editable text file, so only public-domain texts are written out;
 /// protected texts (Racovian NT, work quotes) stay references with work and section.
 #[tauri::command]
-pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, path: String) -> Result<String> {
+pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<String> {
     let content = state.store()?;
     let (p, data, options) = load(&store, project_id, true)?;
-    let file = target(&path, "md")?;
+    let file = ticket_target(&ticket, "md")?;
     let written_to = blocking(move || {
         std::fs::write(&file, book_markdown(&content, &data, &options)?)?;
         Ok(file.to_string_lossy().into_owned())
@@ -348,7 +355,7 @@ pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store
         let doc = pdf::data::build(&content, Template::Book, &data, &options, Mode::Export)?;
         std::fs::write(&file, book::markdown_sequential(&doc))?;
         // The UI hands this file to `books_create`, which reads approved paths only.
-        crate::commands::personal::approve_paths(std::slice::from_ref(&file));
+        crate::commands::approved::approve(std::slice::from_ref(&file));
         Ok(file.to_string_lossy().into_owned())
     })
     .await

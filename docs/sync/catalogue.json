@@ -1,0 +1,290 @@
+{
+  "catalogue": "sscloud-1",
+  "comment": "Normative, machine-readable entity catalogue of docs/sync/SPEC.md section 7. kind: lww | lwwText | max | min (a field never changes its kind). type: see SPEC.md section 7.1. key: the record cannot be projected without this field. default: value used when the field is absent (no default and not key = optional, absent means null). noRevive: a change of only such fields does not revive a deleted record (section 9.3). volatile: changes alone do not trigger a write (section 9.7). ephemeral: history window (section 5.9).",
+  "historyWindow": 500,
+  "frozen": "moduleCodeRe, editionRe, historyWindow, field kinds, noRevive marks and the protection rules of every field type are fixed for format major 1 (SPEC.md section 12.1); freeEditions may only grow in a minor version.",
+  "freeEditions": ["KJV", "LUT1912", "BSB", "ELB1905", "PLBG", "TB1906", "ASV", "WEB", "YLT", "DARBY", "GNV1599", "DRB", "TYNDALE", "VULG", "LSG", "OST", "JND", "RV1909", "RIV1927", "DIO1885", "SVV", "SV1917", "BKR", "RUSV", "KULISH", "KAR1908", "TR1550", "ELZ1624", "SCR1894", "RP2018", "TISCH8", "WH1881", "NES1904", "WLC"],
+  "moduleCodeRe": "^(?:M_[A-Z0-9]{4,12}|U_[A-Za-z0-9_]{1,38})$",
+  "editionRe": "^(?:[A-Z][A-Z0-9]{1,15}|M_[A-Z0-9]{4,12}|U_[A-Za-z0-9_]{1,38})$",
+  "entities": {
+    "bookmark": { "sync": "B", "id": "uid", "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "label": { "kind": "lww", "type": "str<=200", "default": "" },
+      "note": { "kind": "lww", "type": "str<=10000", "default": "" },
+      "category": { "kind": "lww", "type": "uid?", "default": null },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "bookmarkCategory": { "sync": "S", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=60", "key": true },
+      "color": { "kind": "lww", "type": "color", "key": true },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "highlight": { "sync": "B", "id": "uid", "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "color": { "kind": "lww", "type": "str1<=32", "key": true },
+      "style": { "kind": "lww", "type": "enum:fill,underline", "default": "fill" },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "highlightLabel": { "sync": "S", "id": "highlightLabel:<color>", "fields": {
+      "name": { "kind": "lww", "type": "str1<=40", "key": true }
+    } },
+    "note": { "sync": "B", "id": "uid", "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "body": { "kind": "lwwText", "type": "str<=100000", "default": "" },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true },
+      "updatedAt": { "kind": "lww", "type": "ms", "default": 0, "noRevive": true },
+      "conflictOf": { "kind": "lww", "type": "conflictRef?", "default": null }
+    } },
+    "document": { "sync": "S", "id": "uid", "fields": {
+      "title": { "kind": "lww", "type": "str<=200", "default": "" },
+      "doc": { "kind": "lwwText", "type": "doc<=2097152", "key": true },
+      "kind": { "kind": "lww", "type": "enum:note,study,sermon", "default": "note" },
+      "folder": { "kind": "lww", "type": "uid?", "default": null },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true },
+      "updatedAt": { "kind": "lww", "type": "ms", "default": 0, "noRevive": true },
+      "conflictOf": { "kind": "lww", "type": "conflictRef?", "default": null }
+    } },
+    "folder": { "sync": "S", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=200", "key": true },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "tag": { "sync": "S", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=100", "key": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "tagLink": { "sync": "S", "id": "derived:tagLink", "fields": {
+      "tag": { "kind": "lww", "type": "uid", "key": true },
+      "owner": { "kind": "lww", "type": "ownerRef", "key": true }
+    } },
+    "collection": { "sync": "B", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=200", "key": true },
+      "description": { "kind": "lww", "type": "str<=2000", "default": "" },
+      "color": { "kind": "lww", "type": "str<=32?", "default": null },
+      "symbol": { "kind": "lww", "type": "str<=32?", "default": null },
+      "tintVerses": { "kind": "lww", "type": "bool", "default": false },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "collectionItem": { "sync": "B", "id": "uid|derived:collectionItem", "fields": {
+      "collection": { "kind": "lww", "type": "uid", "key": true },
+      "ref": { "kind": "lww", "type": "itemRef?", "default": null },
+      "anchor": { "kind": "lww", "type": "anchor?", "default": null },
+      "label": { "kind": "lww", "type": "str<=200", "default": "" },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "addedAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "planState": { "sync": "B", "id": "planState:<planId>", "fields": {
+      "planId": { "kind": "lww", "type": "planId", "key": true },
+      "startDay": { "kind": "lww", "type": "day", "key": true },
+      "active": { "kind": "lww", "type": "bool", "default": true }
+    } },
+    "planDay": { "sync": "B", "id": "planDay:<planId>:<day>", "fields": {
+      "planId": { "kind": "lww", "type": "planId", "key": true },
+      "day": { "kind": "lww", "type": "int1<=3660", "key": true },
+      "completedAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "customPlan": { "sync": "B", "id": "customPlan:<planId>", "fields": {
+      "planId": { "kind": "lww", "type": "planId", "key": true },
+      "name": { "kind": "lww", "type": "str1<=80", "key": true },
+      "abbreviation": { "kind": "lww", "type": "str<=16", "default": "" },
+      "origin": { "kind": "lww", "type": "enum:studio,custom,import", "key": true },
+      "readings": { "kind": "lww", "type": "readings", "key": true },
+      "studioSpec": { "kind": "lww", "type": "json<=8192?", "default": null },
+      "sourceLabel": { "kind": "lww", "type": "str<=200?", "default": null },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "memoryVerse": { "sync": "B", "id": "uid", "fields": {
+      "ed": { "kind": "lww", "type": "edition", "key": true },
+      "from": { "kind": "lww", "type": "canon", "key": true },
+      "to": { "kind": "lww", "type": "canon", "key": true },
+      "tags": { "kind": "lww", "type": "tags", "default": [] },
+      "sm2": { "kind": "lww", "type": "sm2?", "default": null },
+      "leitner": { "kind": "lww", "type": "leitner?", "default": null },
+      "reviewedAt": { "kind": "lww", "type": "ms?", "default": null },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "history": { "sync": "B", "id": "history:<hash>", "volatile": true, "ephemeral": true, "fields": {
+      "target": { "kind": "lww", "type": "target", "key": true },
+      "visitedAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "prayerList": { "sync": "S", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=80", "key": true },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "prayerItem": { "sync": "S", "id": "uid", "fields": {
+      "list": { "kind": "lww", "type": "uid", "key": true },
+      "title": { "kind": "lww", "type": "str1<=200", "key": true },
+      "body": { "kind": "lwwText", "type": "str<=20000", "default": "" },
+      "status": { "kind": "lww", "type": "enum:open,answered,archived", "default": "open" },
+      "schedule": { "kind": "lww", "type": "str<=16", "default": "none" },
+      "answeredAt": { "kind": "lww", "type": "ms?", "default": null },
+      "answerNote": { "kind": "lwwText", "type": "str<=4000?", "default": null },
+      "refs": { "kind": "lww", "type": "verseAnchors<=30", "default": [] },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true },
+      "conflictOf": { "kind": "lww", "type": "conflictRef?", "default": null }
+    } },
+    "prayerLog": { "sync": "S", "id": "prayerLog:<item>:<day>", "fields": {
+      "item": { "kind": "lww", "type": "uid", "key": true },
+      "day": { "kind": "lww", "type": "day", "key": true }
+    } },
+    "savedSearch": { "sync": "S", "id": "uid", "fields": {
+      "name": { "kind": "lww", "type": "str1<=120", "key": true },
+      "kind": { "kind": "lww", "type": "str1<=16", "key": true },
+      "query": { "kind": "lww", "type": "str<=2000", "key": true },
+      "filters": { "kind": "lww", "type": "json<=4096", "default": {} },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "drillCard": { "sync": "S", "id": "drillCard:<cardId>", "fields": {
+      "cardId": { "kind": "lww", "type": "cardId", "key": true },
+      "easeMilli": { "kind": "lww", "type": "ease", "key": true },
+      "interval": { "kind": "lww", "type": "int>=0", "key": true },
+      "reps": { "kind": "lww", "type": "int>=0", "key": true },
+      "lapses": { "kind": "lww", "type": "int>=0", "key": true },
+      "dueDay": { "kind": "lww", "type": "day", "key": true },
+      "lastDay": { "kind": "lww", "type": "day", "key": true },
+      "lastGrade": { "kind": "lww", "type": "grade", "key": true }
+    } },
+    "bookProject": { "sync": "S", "id": "uid", "fields": {
+      "title": { "kind": "lww", "type": "str1<=200", "key": true },
+      "subtitle": { "kind": "lww", "type": "str<=300", "default": "" },
+      "author": { "kind": "lww", "type": "str<=200", "default": "" },
+      "lang": { "kind": "lww", "type": "enum:de,en,pl", "default": "de" },
+      "pageSize": { "kind": "lww", "type": "enum:a4,a5,6x9,5x8", "default": "a5" },
+      "font": { "kind": "lww", "type": "enum:sans,atkinson,serif", "default": "atkinson" },
+      "toc": { "kind": "lww", "type": "bool", "default": true },
+      "cover": { "kind": "lww", "type": "bool", "default": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "bookBlock": { "sync": "S", "id": "uid", "fields": {
+      "project": { "kind": "lww", "type": "uid", "key": true },
+      "position": { "kind": "lww", "type": "int", "default": 0, "noRevive": true },
+      "kind": { "kind": "lww", "type": "enum:heading,text,bible,quote,pageBreak", "key": true },
+      "data": { "kind": "lwwText", "type": "blockData<=65536", "key": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true },
+      "conflictOf": { "kind": "lww", "type": "conflictRef?", "default": null }
+    } },
+    "slideDeck": { "sync": "S", "id": "uid", "fields": {
+      "deck": { "kind": "lwwText", "type": "deck<=524288", "key": true },
+      "updatedAt": { "kind": "lww", "type": "ms", "default": 0, "noRevive": true },
+      "conflictOf": { "kind": "lww", "type": "conflictRef?", "default": null }
+    } },
+    "readingPosition": { "sync": "A", "id": "readingPosition:<hash>", "volatile": true, "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "offset": { "kind": "lww", "type": "int>=0", "default": 0 },
+      "updatedAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "readChapter": { "sync": "A", "id": "readChapter:<canonId>", "fields": {
+      "canonId": { "kind": "lww", "type": "canon", "key": true },
+      "readAt": { "kind": "min", "type": "ms", "key": true }
+    } },
+    "readSection": { "sync": "A", "id": "readSection:<hash>", "fields": {
+      "work": { "kind": "lww", "type": "slug", "key": true },
+      "lang": { "kind": "lww", "type": "lang", "key": true },
+      "sec": { "kind": "lww", "type": "sec", "key": true },
+      "readAt": { "kind": "min", "type": "ms", "key": true }
+    } },
+    "strongFavorite": { "sync": "A", "id": "strongFavorite:<t>:<n>", "fields": {
+      "t": { "kind": "lww", "type": "enum:H,G", "key": true },
+      "n": { "kind": "lww", "type": "strong", "key": true },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "moduleFavorite": { "sync": "A", "id": "moduleFavorite:<hash>", "fields": {
+      "moduleKind": { "kind": "lww", "type": "enum:dictionary,commentary", "key": true },
+      "moduleKey": { "kind": "lww", "type": "str1<=1207", "key": true },
+      "entryKey": { "kind": "lww", "type": "str1<=200", "key": true },
+      "label": { "kind": "lww", "type": "str<=200", "default": "" },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "readingPlace": { "sync": "A", "id": "uid", "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "label": { "kind": "lww", "type": "str<=200", "default": "" },
+      "color": { "kind": "lww", "type": "str1<=32", "key": true },
+      "comment": { "kind": "lww", "type": "str<=2000", "default": "" },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true },
+      "updatedAt": { "kind": "lww", "type": "ms", "default": 0, "noRevive": true }
+    } },
+    "userXref": { "sync": "A", "id": "uid", "fields": {
+      "from": { "kind": "lww", "type": "canonRange", "key": true },
+      "to": { "kind": "lww", "type": "canonRange", "key": true },
+      "note": { "kind": "lww", "type": "str<=2000", "default": "" },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "audiobookState": { "sync": "A", "id": "audiobookState:<hash>", "volatile": true, "fields": {
+      "bookKey": { "kind": "lww", "type": "str1<=300", "key": true },
+      "catalogId": { "kind": "lww", "type": "str<=300?", "default": null },
+      "title": { "kind": "lww", "type": "str1<=300", "key": true },
+      "author": { "kind": "lww", "type": "str<=300?", "default": null },
+      "lang": { "kind": "lww", "type": "str<=8?", "default": null },
+      "workSlug": { "kind": "lww", "type": "str<=100?", "default": null },
+      "totalMs": { "kind": "lww", "type": "int>=0", "default": 0 },
+      "positionMs": { "kind": "lww", "type": "int>=0", "default": 0 },
+      "ratePct": { "kind": "lww", "type": "ratePct", "default": 100 },
+      "finishedAt": { "kind": "lww", "type": "ms?", "default": null },
+      "updatedAt": { "kind": "lww", "type": "ms", "default": 0, "noRevive": true }
+    } },
+    "audiobookBookmark": { "sync": "A", "id": "uid", "fields": {
+      "bookKey": { "kind": "lww", "type": "str1<=300", "key": true },
+      "positionMs": { "kind": "lww", "type": "int>=0", "key": true },
+      "note": { "kind": "lww", "type": "str<=2000?", "default": null },
+      "createdAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
+    "listeningDay": { "sync": "A", "id": "listeningDay:<hash>", "volatile": true, "fields": {
+      "day": { "kind": "lww", "type": "date", "key": true },
+      "bookKey": { "kind": "lww", "type": "str1<=300", "key": true },
+      "chapter": { "kind": "lww", "type": "int>=0", "key": true },
+      "listenedMs": { "kind": "max", "type": "int>=0", "default": 0 },
+      "contentMs": { "kind": "max", "type": "int>=0", "default": 0 }
+    } },
+    "listeningBook": { "sync": "A", "id": "listeningBook:<hash>", "fields": {
+      "bookKey": { "kind": "lww", "type": "str1<=300", "key": true },
+      "title": { "kind": "lww", "type": "str1<=300", "key": true },
+      "author": { "kind": "lww", "type": "str<=300?", "default": null },
+      "totalMs": { "kind": "lww", "type": "int>=0", "default": 0 },
+      "finishedAt": { "kind": "min", "type": "ms?", "default": null }
+    } },
+    "device": { "sync": "B", "id": "device:<deviceId>", "fields": {
+      "name": { "kind": "lww", "type": "str1<=80", "key": true },
+      "platform": { "kind": "lww", "type": "enum:macos,windows,linux,ios,android", "key": true },
+      "app": { "kind": "lww", "type": "enum:studio,bible", "key": true },
+      "appVersion": { "kind": "lww", "type": "str1<=32", "key": true },
+      "formatVersion": { "kind": "lww", "type": "formatVersion", "key": true },
+      "instance": { "kind": "lww", "type": "hex32", "key": true },
+      "ackRev": { "kind": "lww", "type": "int>=0", "default": 0 },
+      "lastSyncAt": { "kind": "lww", "type": "ms", "default": 0 }
+    } },
+    "pref": { "sync": "B", "id": "pref:<key>", "fields": {
+      "value": { "kind": "lww", "type": "prefValue", "key": true }
+    } }
+  },
+  "prefs": {
+    "shared.bibleByLang.de": { "type": "edition", "studio": "sozzini.settings bibleByLang.de", "app": "settings preferredVersion.de" },
+    "shared.bibleByLang.en": { "type": "edition", "studio": "sozzini.settings bibleByLang.en", "app": "settings preferredVersion.en" },
+    "shared.bibleByLang.pl": { "type": "edition", "studio": "sozzini.settings bibleByLang.pl", "app": "settings preferredVersion.pl" },
+    "shared.redLetters": { "type": "bool", "studio": "sozzini.settings redLetters", "app": "redLetter" },
+    "shared.markStyle": { "type": "enum:fill,underline", "studio": "reader mark style", "app": "marking mode style" },
+    "shared.markColor": { "type": "color", "studio": "sozzini.markColor", "app": "last mark colour" },
+    "studio.reader.verseNumbers": { "type": "bool", "studio": "sozzini.settings verseNumbers" },
+    "studio.reader.paragraphs": { "type": "bool", "studio": "sozzini.settings paragraphs" },
+    "studio.reader.versePerLine": { "type": "bool", "studio": "sozzini.settings versePerLine" },
+    "studio.reader.showHighlights": { "type": "bool", "studio": "sozzini.settings showHighlights" },
+    "studio.reader.headings": { "type": "bool", "studio": "sozzini.settings headings" },
+    "studio.reader.notes": { "type": "bool", "studio": "sozzini.settings notes" },
+    "studio.reader.hebrewAccents": { "type": "bool", "studio": "sozzini.settings hebrewAccents" },
+    "studio.reader.hebrewVowels": { "type": "bool", "studio": "sozzini.settings hebrewVowels" },
+    "studio.editionOrder": { "type": "editions<=50", "studio": "sozzini.settings editionOrder" },
+    "studio.appearance": { "type": "json<=1024", "studio": "sozzini.settings ReadingAppearance (readerFont, leadingMilli, measure, paraSpacingMilli, letterSpacingMilliEm, focusFullscreen)" },
+    "studio.copyverses": { "type": "json<=4096", "studio": "sozzini.copyverses options, editions, templates (not passage)" },
+    "studio.cite": { "type": "json<=1024", "studio": "sozzini.cite style, citeLang, footnoteFormat, errataAddress" },
+    "studio.speech": { "type": "json<=256", "studio": "sozzini.speech rateMilli, continueChapters, headings (never voices)" },
+    "app.copyFormat": { "type": "json<=1024", "app": "copyFormat" },
+    "app.readAloud": { "type": "json<=256", "app": "readAloudSettings without voice" },
+    "app.strongDisplay": { "type": "json<=256", "app": "strongDisplaySetting" },
+    "app.mechanicalStrongs": { "type": "bool", "app": "mechanicalStrongsSetting" },
+    "app.dictionaryPrefs": { "type": "json<=2048", "app": "dictionaryPrefs" }
+  }
+}

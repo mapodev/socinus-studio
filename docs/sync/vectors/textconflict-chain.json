@@ -1,0 +1,101 @@
+{
+  "vector": "textconflict-chain",
+  "kind": "textconflict",
+  "spec": "§5.5",
+  "description": "A device keeps the foreign base while it edits its own value again, so the phone that wrote v1 sees no conflict when the desktop continued twice.",
+  "local": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": "v1",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "incoming": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400300.0000.cccccccccccccccc",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400300.0000.cccccccccccccccc",
+            "v": "v3",
+            "pb": "1796774400100.0000.bbbbbbbbbbbbbbbb"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400300.0000.cccccccccccccccc",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400300.0000.cccccccccccccccc",
+            "v": "v3",
+            "pb": "1796774400100.0000.bbbbbbbbbbbbbbbb"
+          }
+        }
+      }
+    ]
+  },
+  "copies": [],
+  "stateHash": "0d0f188f6a1df3cfbef2e2cbcf3d0fbf1a6f14ec6b3537c449db161e8f2647c6"
+}

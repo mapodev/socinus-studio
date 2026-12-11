@@ -1,0 +1,14 @@
+{
+  "vector": "file-foreign",
+  "kind": "file",
+  "spec": "§9.6",
+  "description": "A file that is not a sync file is never overwritten.",
+  "file": "file-foreign.sscloud",
+  "generate": {
+    "raw": "%PDF-1.7\n%âãÏÓ\n1 0 obj\n"
+  },
+  "expect": {
+    "error": "E_MAGIC",
+    "class": "foreign"
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "vector": "scenario-two-sets",
+  "kind": "scenario",
+  "spec": "§9.5",
+  "description": "H6b: two devices create a sync file at once; the second write becomes a sibling. After an explicit merge both sets are one: syncId = min, aliases = the other.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "99999999999999999999999999999999",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "22222222222222222222222222222222",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774401000,
+      "mode": {
+        "create": true,
+        "read": "missing",
+        "write": "conflict"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774402000,
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectError": "E_OTHER_SET",
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774404000,
+      "mode": {
+        "acceptOther": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774405000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "1d160b39aa67a80e047ac39dd70e53fd7f1beb3c8d24730b321c0a6921488dd0",
+    "syncId": "22222222222222222222222222222222",
+    "aliases": [
+      "99999999999999999999999999999999"
+    ],
+    "siblingsLeft": 0,
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000001": {},
+        "00000000000000000000000000000002": {}
+      }
+    }
+  }
+}

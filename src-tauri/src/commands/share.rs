@@ -284,20 +284,16 @@ pub fn share_protected(state: State<'_, AppState>, request: ShareProtectedReques
     })
 }
 
-/// Writes a finished PNG. Body: the PNG bytes; header `x-path`: the target path, UTF-8 hex-encoded.
+/// Writes a finished PNG. Body: the PNG bytes; header `x-ticket`: a save ticket for a PNG
+/// ([`crate::commands::approved::save_target`]), never a path.
 #[tauri::command]
 pub fn share_write_png(request: tauri::ipc::Request<'_>) -> Result<u64> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err(ContentError::Other("PNG-Daten fehlen".into()));
     };
-    let header = request
-        .headers()
-        .get("x-path")
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| ContentError::Other("Zielpfad fehlt".into()))?;
-    let bytes = hex::decode(header).map_err(|_| ContentError::Other("Zielpfad ungültig".into()))?;
-    let path = String::from_utf8(bytes).map_err(|_| ContentError::Other("Zielpfad ungültig".into()))?;
-    write_png(Path::new(&path), data)
+    let ticket = request.headers().get("x-ticket").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, "png").ok_or_else(|| ContentError::Other("[save-ticket] choose the file again".into()))?;
+    write_png(&path, data)
 }
 
 /// Saves a chart SVG (word-study charts: counts and short labels only) to a file the user picks

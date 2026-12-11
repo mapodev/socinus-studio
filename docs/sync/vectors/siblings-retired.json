@@ -1,0 +1,343 @@
+{
+  "vector": "siblings-retired",
+  "kind": "siblings",
+  "spec": "§9.2",
+  "description": "Retired siblings (<main stem>.merged-<sha256>.sscloud) and provider copies of retired or damaged files never match a sibling pattern again, for every provider pattern; names a sibling-based rename would have produced (the S1 finding: '-DESKTOP-ABC.merged-12' matched the OneDrive tag) are excluded too. `retired`: which names the retention rule counts. `retire`: the retired name of given bytes (hash computed with Python hashlib). Held names (<main stem> (retiring <16 lowercase hex>).sscloud), which a merged sibling holds between the two renames of its retirement, are siblings; `retiring`: which names are held names (only the second rename is left for them; a provider copy of a held file is a sibling but no held name).",
+  "main": "Socinus Sync.sscloud",
+  "cases": [
+    [
+      "Socinus Sync (conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (Marcin's conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync 2.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (1).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09 101500).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync_conflict-20261209-101500.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (Marcin's conflicted copy 2026-12-09).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync 2.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (1).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09 101500).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync_conflict-20261209-101500.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09).merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (Marcin's conflicted copy 2026-12-09).merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync 2.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (1).merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09 101500).merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync_conflict-20261209-101500.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (conflicted copy 2026-12-09).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (Marcin's conflicted copy 2026-12-09).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb-DESKTOP-ABC.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb 2.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (1).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (conflicted copy 2026-12-09 101500).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb_conflict-20261209-101500.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09 (conflicted copy 2026-12-09).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09 (Marcin's conflicted copy 2026-12-09).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09-DESKTOP-ABC.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09 2.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09 (1).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09 (conflicted copy 2026-12-09 101500).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09_conflict-20261209-101500.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.MERGED-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.damaged-2026-12-09.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-merged-PC.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef) (conflicted copy 2026-12-10).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef).merged-12.sscloud",
+      false
+    ]
+  ],
+  "retired": [
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-12.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (Marcin's conflicted copy 2026-12-09).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb-DESKTOP-ABC.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb 2.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (1).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb (conflicted copy 2026-12-09 101500).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb_conflict-20261209-101500.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sync-conflict-20261209-101500-ABCDEFG.sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (Marcin's conflicted copy 2026-12-09).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync-DESKTOP-ABC.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync 2.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (1).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (conflicted copy 2026-12-09 101500).merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync_conflict-20261209-101500.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sync-conflict-20261209-101500-ABCDEFG.merged-12.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (1).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.damaged-2026-12-09.sscloud",
+      false
+    ],
+    [
+      "Other.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.json",
+      false
+    ]
+  ],
+  "retiring": [
+    [
+      "Socinus Sync (retiring 0123456789abcdef).sscloud",
+      true
+    ],
+    [
+      "Socinus Sync (retiring 0123456789ABCDEF).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcde).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef0).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdeg).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef).SSCLOUD",
+      false
+    ],
+    [
+      "Socinus Sync (retiring 0123456789abcdef) (conflicted copy 2026-12-10).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync(retiring 0123456789abcdef).sscloud",
+      false
+    ],
+    [
+      "Andere Datei (retiring 0123456789abcdef).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync (1).sscloud",
+      false
+    ],
+    [
+      "Socinus Sync.sscloud",
+      false
+    ]
+  ],
+  "retire": [
+    {
+      "bytes": "example sibling bytes",
+      "name": "Socinus Sync.merged-23e38df88ea1c857a34ab06c027eccb7ea88052efb80e27dc2f421e559b1ebfb.sscloud"
+    }
+  ]
+}

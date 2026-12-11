@@ -250,6 +250,18 @@ impl RichBuilder {
     }
 }
 
+/// The text of an ATX heading after its opening hashes: closing hashes ("## Title ##") are no
+/// text, a hash glued to a word ("C#") is.
+pub fn heading_text(rest: &str) -> &str {
+    let full = rest.trim();
+    let bare = full.trim_end_matches('#');
+    if bare.is_empty() || bare.ends_with(' ') {
+        bare.trim_end()
+    } else {
+        full
+    }
+}
+
 /// Plain text of blocks (index and previews), one block per line.
 pub fn plain(blocks: &[Block]) -> String {
     let mut out = String::new();
@@ -689,8 +701,32 @@ pub fn rtf_walk(raw: &str, on: &mut dyn FnMut(RtfEvent)) {
 // ---------------------------------------------------------------------------------------------
 // Markdown and plain text
 
+/// The next `ch` at or after a position, remembered between calls: a line full of unclosed
+/// brackets is scanned once, not once per bracket (quadratic on a crafted file).
+struct NextOf {
+    ch: char,
+    /// No `ch` in `start..at`; `at` is the next one (the line's length: none).
+    start: usize,
+    at: usize,
+}
+
+impl NextOf {
+    fn new(ch: char) -> NextOf {
+        NextOf { ch, start: usize::MAX, at: 0 }
+    }
+
+    fn find(&mut self, chars: &[char], from: usize) -> Option<usize> {
+        if !(self.start <= from && from <= self.at) {
+            self.start = from;
+            self.at = chars[from..].iter().position(|&c| c == self.ch).map_or(chars.len(), |p| from + p);
+        }
+        (self.at < chars.len()).then_some(self.at)
+    }
+}
+
 fn md_inline(rb: &mut RichBuilder, line: &str) {
     let chars: Vec<char> = line.chars().collect();
+    let (mut next_bracket, mut next_paren) = (NextOf::new(']'), NextOf::new(')'));
     let mut i = 0;
     let mut buf = String::new();
     let (mut bold, mut ital) = (false, false);
@@ -721,12 +757,11 @@ fn md_inline(rb: &mut RichBuilder, line: &str) {
             continue;
         }
         if c == '[' {
-            if let Some(close) = chars[i..].iter().position(|&x| x == ']') {
-                let label: String = chars[i + 1..i + close].iter().collect();
-                if chars.get(i + close + 1) == Some(&'(') {
-                    if let Some(end) = chars[i + close..].iter().position(|&x| x == ')') {
-                        buf.push_str(&label);
-                        i += close + end + 1;
+            if let Some(close) = next_bracket.find(&chars, i) {
+                if chars.get(close + 1) == Some(&'(') {
+                    if let Some(end) = next_paren.find(&chars, close) {
+                        buf.extend(&chars[i + 1..close]);
+                        i = end + 1;
                         continue;
                     }
                 }
@@ -777,7 +812,7 @@ pub fn markdown_to_rich(text: &str) -> Vec<Block> {
                 2 => "h2",
                 _ => "h3",
             });
-            md_inline(&mut rb, trimmed[hashes..].trim());
+            md_inline(&mut rb, heading_text(&trimmed[hashes..]));
             rb.block("p");
             in_para = false;
             continue;
@@ -820,4 +855,33 @@ pub fn text_to_rich(text: &str) -> Vec<Block> {
         }
     }
     rb.finish()
+}
+
+#[cfg(test)]
+mod md_tests {
+    use super::*;
+
+    fn text_of(md: &str) -> String {
+        plain(&markdown_to_rich(md))
+    }
+
+    #[test]
+    fn markdown_links_keep_their_label() {
+        assert_eq!(text_of("See [Romans 8](https://x.y/r) and [John](j) here."), "See Romans 8 and John here.");
+        assert_eq!(text_of("A [note] (none) and [open"), "A [note] (none) and [open");
+        assert_eq!(text_of("[a](b [c](d) end"), "a end");
+    }
+
+    /// Security review 0.4.0: unclosed brackets and links without their closing parenthesis are
+    /// looked up once per line, not once per bracket (quadratic on a crafted line).
+    #[test]
+    fn unclosed_brackets_are_linear() {
+        let started = std::time::Instant::now();
+        let brackets = "[".repeat(200_000);
+        let links = "[](".repeat(100_000);
+        let _ = markdown_to_rich(&brackets);
+        let _ = markdown_to_rich(&links);
+        let bound = if cfg!(debug_assertions) { 20 } else { 1 };
+        assert!(started.elapsed() < std::time::Duration::from_secs(bound), "{:?}", started.elapsed());
+    }
 }

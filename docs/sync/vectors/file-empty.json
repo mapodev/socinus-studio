@@ -1,0 +1,14 @@
+{
+  "vector": "file-empty",
+  "kind": "file",
+  "spec": "§9.6",
+  "description": "A 0-byte placeholder (provider still downloading): wait, never write.",
+  "file": "file-empty.sscloud",
+  "generate": {
+    "raw": ""
+  },
+  "expect": {
+    "error": "E_EMPTY",
+    "class": "waiting"
+  }
+}

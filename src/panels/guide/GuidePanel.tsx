@@ -7,7 +7,7 @@
  * which sections are open is remembered.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookMarked, ChevronRight, PanelRight, Waypoints } from 'lucide-react';
+import { BookMarked, ChevronRight, Milestone, PanelRight, Waypoints } from 'lucide-react';
 import { api, entityApi, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
 import type { OriginalText, Outline } from '../../ipc/entity';
 import type { WordInfo } from '../../ipc/reader';
@@ -26,6 +26,7 @@ import { lemmaKey, repetitionSlots, type Selection } from './original';
 import './texts';
 import './guide.css';
 import { PresentButton } from '../slides/PresentMenu';
+import { errorText } from '../../app/userData';
 
 /** Main free versions shown in the text section. */
 const MAIN_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
@@ -112,7 +113,7 @@ export function GuidePanel(props: PanelProps) {
     setError(null);
     setSelection(null);
     const versions = effScope === 'verse' ? MAIN_VERSIONS : [bibleVersionForLang(uiLang)];
-    api.passageText(versions, from, to).then((r) => alive && setTexts(r)).catch((e) => alive && setError(String(e)));
+    api.passageText(versions, from, to).then((r) => alive && setTexts(r)).catch((e) => alive && setError(errorText(e, t)));
     api.guideCrossRefs(from, to, xrefVersion).then((r) => alive && setXrefs(r)).catch(() => alive && setXrefs([]));
     api.guideKeywords(from, to, uiLang).then((r) => alive && setKeywords(r)).catch(() => alive && setKeywords([]));
     entityApi.original(from, to, uiLang).then((r) => alive && setOriginal(r)).catch(() => alive && setOriginal(null));
@@ -142,7 +143,7 @@ export function GuidePanel(props: PanelProps) {
         setHits(r.hits);
         setTotal(r.total);
       })
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };
@@ -152,7 +153,7 @@ export function GuidePanel(props: PanelProps) {
     api
       .guideWorkRefs(from, to, lang, hits.length, PAGE)
       .then((r) => setHits((h) => [...h, ...r.hits]))
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorText(e, t)));
 
   const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const go = (p: Passage) => group && setPassage(group, p);
@@ -213,6 +214,9 @@ export function GuidePanel(props: PanelProps) {
           </button>
           <button type="button" className="gd-link" onClick={() => openPanel('crossrefs', { group, canonId: from % 1000 === 0 ? from + 1 : from, version: xrefVersion }, { reuse: true })}>
             <Waypoints size={14} aria-hidden="true" /> {t('guide.link.xrefs')}
+          </button>
+          <button type="button" className="gd-link" onClick={() => openPanel('timeline', { group, canonId: from % 1000 === 0 ? from + 1 : from }, { reuse: true })}>
+            <Milestone size={14} aria-hidden="true" /> {t('timeline.open')}
           </button>
         </nav>
 

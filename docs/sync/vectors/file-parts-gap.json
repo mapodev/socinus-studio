@@ -1,0 +1,29 @@
+{
+  "vector": "file-parts-gap",
+  "kind": "file",
+  "spec": "§6.2",
+  "description": "Part numbers of an entity start at 0 and have no gaps.",
+  "file": "file-parts-gap.sscloud",
+  "generate": {
+    "rawChunks": {
+      "bookmark": [
+        "{\"del\":{\"v\":false},\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}\n"
+      ],
+      "bookmark#2": [
+        "{\"del\":{\"v\":false},\"h\":\"1796774400003.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000003\"}\n"
+      ]
+    },
+    "opts": {
+      "syncId": "55555555555555555555555555555555",
+      "aliases": [],
+      "rev": 7,
+      "dropEpoch": 0,
+      "writtenBy": "aaaaaaaaaaaaaaaa",
+      "writtenAt": 1796774403000
+    }
+  },
+  "expect": {
+    "error": "E_HEADER",
+    "class": "waiting"
+  }
+}

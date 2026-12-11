@@ -40,22 +40,50 @@ pub struct Pull<R: BufRead> {
     pub total: u64,
 }
 
-fn local(name: &[u8]) -> String {
-    let s = String::from_utf8_lossy(name);
-    s.rsplit(':').next().unwrap_or(&s).to_string()
+fn local(name: &str) -> String {
+    name.rsplit(':').next().unwrap_or(name).to_string()
 }
 
 fn attrs_of(e: &BytesStart<'_>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for a in e.attributes().with_checks(false).flatten().take(64) {
         let key = local(a.key.as_ref());
-        let value = a.unescape_value().map(Cow::into_owned).unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned());
+        let value = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(Cow::into_owned).unwrap_or_else(|_| a.value.clone().into_owned());
         out.push((key, value));
     }
     out
 }
 
-/// Opens an XML file; UTF-16 and single-byte encodings are transcoded to UTF-8 in memory first.
+/// Whether the whole file is valid UTF-8 (checked in chunks, without loading it).
+fn is_utf8_file(path: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut f = File::open(path)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut carry = 0usize;
+    loop {
+        let n = f.read(&mut buf[carry..])?;
+        if n == 0 {
+            return Ok(carry == 0);
+        }
+        let len = carry + n;
+        match std::str::from_utf8(&buf[..len]) {
+            Ok(_) => carry = 0,
+            Err(e) if e.error_len().is_none() => {
+                let ok = e.valid_up_to();
+                buf.copy_within(ok..len, 0);
+                carry = len - ok;
+            }
+            Err(_) => return Ok(false),
+        }
+    }
+}
+
+/// Largest XML file transcoded in memory (UTF-16, a declared single-byte encoding, damaged UTF-8);
+/// valid UTF-8 streams from disk at any size.
+const MAX_TRANSCODE: u64 = 256 * 1024 * 1024;
+
+/// Opens an XML file; UTF-16, single-byte encodings and invalid UTF-8 are transcoded to UTF-8 in
+/// memory first (quick-xml only accepts valid UTF-8).
 pub fn open(path: &Path) -> Result<Pull<Box<dyn BufRead>>> {
     let total = std::fs::metadata(path)?.len();
     let mut head = vec![0u8; 256];
@@ -65,13 +93,14 @@ pub fn open(path: &Path) -> Result<Pull<Box<dyn BufRead>>> {
         f.read(&mut head)?
     };
     head.truncate(n);
-    let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]);
+    let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) || crate::modules::sniff::utf16_without_bom(&head).is_some();
     let decl = String::from_utf8_lossy(&head).to_ascii_lowercase();
-    let single_byte = decl.contains("encoding=\"iso-8859") || decl.contains("encoding='iso-8859") || decl.contains("windows-125") || decl.contains("latin1");
-    let reader: Box<dyn BufRead> = if utf16 || single_byte {
-        let bytes = std::fs::read(path)?;
-        let text = if single_byte && !utf16 { bytes.iter().map(|&b| crate::modules::rich::cp1252(b)).collect() } else { decode_text(&bytes) };
-        Box::new(Cursor::new(text.into_bytes()))
+    // A declared encoding other than UTF-8 (`decode_text` honours it).
+    let declared = decl.trim_start_matches('\u{feff}').trim_start().starts_with("<?xml")
+        && decl.split("?>").next().is_some_and(|prolog| prolog.contains("encoding=") && !prolog.contains("utf-8") && !prolog.contains("utf8"));
+    let reader: Box<dyn BufRead> = if utf16 || declared || !is_utf8_file(path)? {
+        let bytes = crate::modules::read_source(path, MAX_TRANSCODE, "XML file")?;
+        Box::new(Cursor::new(decode_text(&bytes).into_bytes()))
     } else {
         Box::new(BufReader::with_capacity(256 * 1024, File::open(path)?))
     };
@@ -123,12 +152,11 @@ impl<R: BufRead> Pull<R> {
                     Ev::End { name: local(e.name().as_ref()) }
                 }
                 Event::Text(t) => {
-                    let s = t.decode().map(Cow::into_owned).unwrap_or_else(|_| String::from_utf8_lossy(&t).into_owned());
-                    Ev::Text(s)
+                    Ev::Text(t.into_inner().into_owned())
                 }
-                Event::CData(t) => Ev::Text(String::from_utf8_lossy(&t).into_owned()),
+                Event::CData(t) => Ev::Text(t.into_inner().into_owned()),
                 Event::GeneralRef(r) => {
-                    let name = String::from_utf8_lossy(&r).into_owned();
+                    let name = r.to_string();
                     let s = if let Ok(Some(c)) = r.resolve_char_ref() {
                         c.to_string()
                     } else {

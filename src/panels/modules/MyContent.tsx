@@ -9,6 +9,7 @@ import { ArrowRight, Plus } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
+import { requestShelf } from '../mybooks/requests';
 import { inTauri } from '../../ipc/api';
 import { BOOK_FORMATS_LABEL } from '../../ipc/books';
 import { modulesApi, parseRich, type Devotion, type EntryHit } from '../../ipc/modules';
@@ -69,7 +70,7 @@ export function MyBooks({ query }: { query: string }) {
           </button>
         ))}
         {!q && (
-          <button type="button" className="lib-card my-book-add" onClick={() => openPanel('mybooks', { add: Date.now() }, { reuse: true })}>
+          <button type="button" className="lib-card my-book-add" onClick={() => requestShelf({ kind: 'pick' })}>
             <span className="lib-title">
               <Plus size={14} aria-hidden /> {t('book.add')}
             </span>

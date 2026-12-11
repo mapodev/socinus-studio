@@ -1,0 +1,165 @@
+{
+  "vector": "merge-unknown",
+  "kind": "merge",
+  "spec": "§12.2",
+  "description": "Unknown entities and fields merge like known ones (generic records); counters declare themselves with m.",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "mood": {
+              "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+              "v": "joy"
+            }
+          }
+        }
+      ],
+      "studyGroup": [
+        {
+          "id": "studyGroup:1",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "name": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": "Hauskreis"
+            },
+            "members": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": 3,
+              "m": "max"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400600.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "body": {
+              "h": "1796774400600.0000.bbbbbbbbbbbbbbbb",
+              "v": "B",
+              "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      ],
+      "studyGroup": [
+        {
+          "id": "studyGroup:1",
+          "del": {
+            "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "name": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": "Hauskreis"
+            },
+            "members": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": 5,
+              "m": "max"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400600.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "mood": {
+            "h": "1796774400500.0000.aaaaaaaaaaaaaaaa",
+            "v": "joy"
+          },
+          "body": {
+            "h": "1796774400600.0000.bbbbbbbbbbbbbbbb",
+            "v": "B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ],
+    "studyGroup": [
+      {
+        "id": "studyGroup:1",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "name": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "Hauskreis"
+          },
+          "members": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": 5,
+            "m": "max"
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "77cd710ace51013ff81e30cb4fc86237fcbc8fbdc01192e192d9b71df4044028"
+}

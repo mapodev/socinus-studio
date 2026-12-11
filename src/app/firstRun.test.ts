@@ -78,6 +78,15 @@ describe('first-run defaults', () => {
     expect(JSON.parse(localStorage.getItem('sozzini.settings')!).state).toMatchObject({ paragraphs: true, hintsDismissed: true });
   });
 
+  it('falls back to a known UI language when the saved one is unknown', async () => {
+    const { useSettings, handleSettingsStorage } = await import('./store');
+    const before = useSettings.getState().uiLang;
+    localStorage.setItem('sozzini.settings', JSON.stringify({ state: { uiLang: 'cs', paragraphs: true }, version: 0 }));
+    handleSettingsStorage('sozzini.settings');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useSettings.getState()).toMatchObject({ uiLang: before, paragraphs: true });
+  });
+
   it('keeps the first-steps strip dismissed against stale settings and syncs windows', async () => {
     const { useSettings, handleSettingsStorage, HINTS_DONE_KEY } = await import('./store');
     useSettings.getState().setHintsDismissed(true);

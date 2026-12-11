@@ -176,7 +176,8 @@ printf '%s\n' \
 ```
 
 `SOZZINI_DATA_DIR` points the server at a different app data directory, which is useful for
-testing without touching the real settings.
+testing without touching the real settings. A debug build never uses the real one anyway: like the
+debug app it runs under the identifier `de.mapodev.socinusstudio.dev` (`run_identifier` in `lib.rs`).
 
 ## Code
 

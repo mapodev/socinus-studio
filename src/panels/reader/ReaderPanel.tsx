@@ -13,6 +13,7 @@ import './texts';
 import './markTexts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useFindBar } from '../../app/find/FindBar';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
 import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { undoEntry } from '../../app/undo';
@@ -32,7 +33,8 @@ import { ContextRail } from '../context/ContextRail';
 import { canonOfPassage, heatByVerse, railMode } from '../context/rail';
 import { useRail } from '../context/railStore';
 import { InterlinearView } from './InterlinearView';
-import { ParallelView } from './ParallelView';
+import { ParallelView, type ParallelWord } from './ParallelView';
+import { clickWord, hoverKeys, hoverWord, leaveWord, parallelLemmas, parallelMatches, reliableLemmas, sharesVerse, useWordHover, type HoverWord } from './hover';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { EditionSwitch } from './EditionSwitch';
 import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
@@ -45,7 +47,8 @@ import { verseAnnouncement } from './announce';
 import { buildLookups, entriesForToken, entryForWord, mergeLookups, type WordEntry } from './words';
 import { versionLabel, versionOption } from '../../ipc/modules';
 import { marksBy, topMark, type VerseMark } from './marks';
-import { MarkToolbar, copySelectedVerses, type SelectedVerse } from './MarkToolbar';
+import { MarkToolbar, clearSelectionMarks, copySelectedVerses, lastMarkColor, markSelection, type SelectedVerse } from './MarkToolbar';
+import { markActionOf, type MarkAction } from '../../app/menu/markKeys';
 import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
@@ -128,6 +131,8 @@ export function ReaderPanel(props: PanelProps) {
   const hebrewVowels = useSettings((s) => s.hebrewVowels);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Find on page (⌘F / Ctrl+F while the reader is the active panel).
+  const find = useFindBar(props.api.id, scrollRef);
 
   // Context rail: remembered open state, panel width (auto-collapse), overlay in narrow panels,
   // verse peeked with ⌥ while hovering.
@@ -222,10 +227,10 @@ export function ReaderPanel(props: PanelProps) {
   const parallelKey = parallelVersions.join(',');
 
   useEffect(() => {
-    api.listVersions().then(setVersions).catch((e) => setError(String(e)));
+    api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
   }, []);
   useEffect(() => {
-    api.listBooks(booksVersion).then(setBooks).catch((e) => setError(String(e)));
+    api.listBooks(booksVersion).then(setBooks).catch((e) => setError(errorText(e, t)));
   }, [booksVersion]);
 
   /** Book and chapter of the rows on screen (`data` / `columns`), set together with them. */
@@ -241,7 +246,7 @@ export function ReaderPanel(props: PanelProps) {
         setData(d);
         setError(null);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -351,7 +356,7 @@ export function ReaderPanel(props: PanelProps) {
     readerApi
       .interlinear(version, passage.book, passage.chapter, uiLang)
       .then((d) => live && setInterlinear(d))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -395,7 +400,7 @@ export function ReaderPanel(props: PanelProps) {
         setError(null);
         if (c.length > 0) markStartup('chapter-ready', true);
       })
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -510,17 +515,40 @@ export function ReaderPanel(props: PanelProps) {
     return e ? [e] : [];
   }, []);
 
+  /** The word for Instant Details and corresponding-word highlighting (reliable links only). */
+  const panelId = props.api.id;
+  const hoverOf = useCallback(
+    (row: ReaderVerse, entries: WordEntry[]): HoverWord | null => {
+      const words = reliableLemmas(entries);
+      return words.length > 0 ? { source: panelId, version: latest.current.version, canonIds: row.canonIds, words } : null;
+    },
+    [panelId],
+  );
+
   const handlers = useMemo<VerseHandlers>(() => {
     return {
       onVerseNumber: (row, e) => latest.current.toggleVerse(row.canonIds, e),
       onWordEnter: (row, token, el) => {
         const entries = entriesOf(row, token);
         if (entries.length > 0) setTooltip({ anchor: anchorOf(el), entries });
+        const w = hoverOf(row, entries);
+        if (w) hoverWord(w);
       },
-      onWordLeave: () => setTooltip(null),
+      onWordLeave: () => {
+        setTooltip(null);
+        leaveWord();
+      },
+      onWordHover: (row, token) => {
+        const w = token ? hoverOf(row, entriesOf(row, token)) : null;
+        if (w) hoverWord(w);
+        else leaveWord();
+      },
       onWordClick: (row, token) => {
         const { group: g, setWord: sw } = latest.current;
-        const e = entriesOf(row, token).find((x) => x.strong != null);
+        const all = entriesOf(row, token);
+        const hw = hoverOf(row, all);
+        if (hw) clickWord(hw);
+        const e = all.find((x) => x.strong != null);
         if (!g || !e || e.strong == null) return;
         sw(g, { testament: e.testament, strong: e.strong, srcWordId: e.srcWordId ?? undefined, canonId: row.canonId });
       },
@@ -541,7 +569,24 @@ export function ReaderPanel(props: PanelProps) {
       },
       isLinked: (row, token) => token.srcWordIds.length > 0 || latest.current.lookups.tokenStrongs.has(`${row.canonId}:${token.index}`),
     };
-  }, [entriesOf]);
+  }, [entriesOf, hoverOf]);
+
+  /** Parallel mode: a tagged word of a column hovered or clicked. */
+  const onParallelWord = useCallback(
+    (hit: ParallelWord | null, click: boolean) => {
+      if (!hit) return leaveWord();
+      const tok = safeTokens(hit.verse.tokensJson)[hit.token];
+      const words = parallelLemmas(hit.verse.strongs, hit.token, tok?.srcWordIds);
+      if (words.length === 0) return leaveWord();
+      const w: HoverWord = { source: `${panelId}|${hit.version}`, version: hit.version, canonIds: hit.verse.canonIds, words };
+      if (!click) return hoverWord(w);
+      clickWord(w);
+      const { group: g, setWord: sw } = latest.current;
+      const first = words[0]!;
+      if (g) sw(g, { testament: first.testament, strong: first.strong, srcWordId: first.srcWordId ?? undefined, canonId: hit.verse.canonIds[0] });
+    },
+    [panelId],
+  );
 
   const onParallelVerse = useCallback((v: MappedVerse, e: ReactMouseEvent) => toggleVerse(v.canonIds, e), [toggleVerse]);
 
@@ -673,6 +718,26 @@ export function ReaderPanel(props: PanelProps) {
       .then((truncated) => setToast({ text: truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied') }))
       .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
   };
+  // Edit › Highlight (Alt/⌃⌥ 1–6, 0) on the selected verses, like the toolbar buttons; one at a time
+  // (a repeated key would act on highlights that are about to change).
+  const markBusy = useRef(false);
+  const markShortcut = (a: MarkAction) => {
+    if (selection.size === 0 || mode === 'interlinear' || markBusy.current) return;
+    markBusy.current = true;
+    const done =
+      a.kind === 'clear'
+        ? clearSelectionMarks(selection, highlights).then((n) => (n > 0 ? t('mark.cleared', { n }) : t('mark.noneToClear')))
+        : markSelection(selection, highlights, a.kind === 'fill' ? a.color : lastMarkColor(), a.kind === 'fill' ? 'fill' : 'underline').then(() => null);
+    done
+      .then((text) => {
+        if (text) setToast({ text });
+        if (a.kind !== 'clear') setSelection(new Set());
+      })
+      .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }))
+      .finally(() => {
+        markBusy.current = false;
+      });
+  };
   // Context menus on words, verses and the chapter (right-click, Shift+F10, context-menu key).
   const [toolRequest, setToolRequest] = useState<{ tool: 'note' | 'list'; n: number } | null>(null);
   const kbOpened = useRef(0);
@@ -796,12 +861,77 @@ export function ReaderPanel(props: PanelProps) {
     }
   }, [lemma, mode, data, interlinear, versePerLine, entriesOf]);
 
+  // Corresponding-word highlighting (V040, Accordance "sympathetic highlighting"): a word hovered
+  // in another reader, or in another column of this one, marks the words with the same Strong number
+  // in the same verse here. Applied straight to the DOM from the store subscription, so hovering
+  // never re-renders the reader; the work is bounded to the verse(s) of the hovered word.
+  const sympathetic = useSettings((s) => s.sympathetic);
+  const symState = useRef({ mode, data, columns, entriesOf });
+  symState.current = { mode, data, columns, entriesOf };
+  useEffect(() => {
+    if (!sympathetic) return;
+    let marked: Element[] = [];
+    const clear = () => {
+      for (const el of marked) el.classList.remove('sym-hl');
+      marked = [];
+    };
+    const mark = (el: Element | null | undefined) => {
+      if (!el) return;
+      el.classList.add('sym-hl');
+      marked.push(el);
+    };
+    const apply = (w: HoverWord | null) => {
+      clear();
+      const root = scrollRef.current;
+      if (!w || !root || w.words.length === 0) return;
+      const keys = hoverKeys(w);
+      const { mode: m, data: d, columns: cols, entriesOf: entries } = symState.current;
+      if (m === 'parallel') {
+        for (const col of cols) {
+          if (w.source === `${panelId}|${col.version}`) continue;
+          for (const v of col.verses) {
+            if (!v.strongs?.length || !sharesVerse(v.canonIds, w.canonIds)) continue;
+            const toks = parallelMatches(v.strongs, keys);
+            if (toks.length === 0) continue;
+            const verseEl = root.querySelector(`.rd-par-cell[data-version="${CSS.escape(col.version)}"] [data-ctx="verse"][data-canon="${v.canonIds[0]}"]`);
+            for (const tok of toks) mark(verseEl?.querySelector(`[data-tok="${tok}"]`));
+          }
+        }
+        return;
+      }
+      if (w.source === panelId || !d) return;
+      for (const row of d.verses) {
+        if (!sharesVerse(row.canonIds, w.canonIds)) continue;
+        const byIndex = new Map(safeTokens(row.tokensJson).map((tk) => [tk.index, tk]));
+        for (const verseEl of root.querySelectorAll(`[data-ctx="verse"][data-verse="${row.verse}"]`)) {
+          for (const el of verseEl.querySelectorAll<HTMLElement>('[data-ctx="word"].linked')) {
+            const token = byIndex.get(Number(el.dataset.tok));
+            if (token && reliableLemmas(entries(row, token)).some((x) => keys.has(`${x.testament}:${x.strong}`))) mark(el);
+          }
+        }
+      }
+    };
+    apply(useWordHover.getState().current);
+    const unsub = useWordHover.subscribe((s, prev) => {
+      if (s.current !== prev.current) apply(s.current);
+    });
+    return () => {
+      unsub();
+      clear();
+    };
+  }, [sympathetic, panelId, mode, data, columns, versePerLine]);
+
   const stepBook = (delta: 1 | -1) => {
     const idx = book ? books.indexOf(book) : -1;
     const next = books[idx + delta];
     if (next) go({ book: next.book, chapter: 1 });
   };
   menuActionRef.current = (id) => {
+    const markAction = markActionOf(id);
+    if (markAction) {
+      markShortcut(markAction);
+      return;
+    }
     if (id.startsWith('edition:')) {
       const code = id.slice('edition:'.length);
       if (mode === 'parallel') setParams({ parallel: [code, ...parallelVersions.filter((c) => c !== code)].slice(0, MAX_PARALLEL) });
@@ -1158,9 +1288,11 @@ export function ReaderPanel(props: PanelProps) {
             onVerse={onParallelVerse}
             highlights={highlights}
             onMark={onParallelMark}
+            onWord={onParallelWord}
           />
         )}
       </div>
+      {find.bar}
       <ScrollMarks scrollRef={scrollRef} marks={stripMarks} layoutKey={`${fontSize}-${versePerLine}`} />
       {toolVerses.length > 0 && (
         <MarkToolbar

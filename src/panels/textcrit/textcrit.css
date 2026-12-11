@@ -106,3 +106,46 @@
 .tc-role { font-weight: 600; color: var(--c-accent); }
 .tc-role-object, .tc-role-predicate, .tc-role-noun2, .tc-role-theos { text-decoration: underline; text-underline-offset: 4px; }
 .tc-more { align-self: center; }
+
+/* Key passages (V040 feature 4) */
+.tc-kp-row { align-items: flex-start; flex-wrap: wrap; }
+.tc-kp-row .tc-row-ref { flex: 0 0 auto; min-width: 72px; }
+.tc-kp-row-title { flex: 1 1 140px; color: var(--c-text-secondary); font-size: 12px; line-height: 1.35; }
+.tc-kp-dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--c-mark-line-yellow); box-shadow: 0 0 0 1px var(--c-separator); }
+.tc-kp-title { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--c-text); }
+.tc-kp-readings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tc-kp-reading { border-left: 2px solid var(--c-separator); padding-left: 10px; display: flex; flex-direction: column; gap: 3px; }
+.tc-kp-reading-head { display: flex; gap: 8px; align-items: baseline; }
+.tc-kp-letter {
+  display: inline-block; min-width: 18px; text-align: center; border-radius: 5px; background: var(--c-surface); color: var(--c-text);
+  font-family: var(--font-small); font-size: 11.5px; font-weight: 600;
+}
+.tc-kp-greek { font-family: var(--font-text); font-size: 15.5px; line-height: 1.55; color: var(--c-text); }
+.tc-kp-gloss, .tc-kp-line { margin: 0; font-family: var(--font-small); font-size: 12.5px; line-height: 1.5; color: var(--c-text); }
+.tc-kp-gloss { color: var(--c-text-secondary); font-style: italic; }
+.tc-kp-label { font-weight: 600; color: var(--c-text-secondary); }
+.tc-kp-witnesses { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.tc-kp-siglum { font-weight: 600; }
+.tc-kp-century { font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.tc-kp-wnote { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; line-height: 1.5; }
+.tc-kp-refs { margin-left: 3px; font-family: var(--font-small); font-size: 10px; font-style: normal; color: var(--c-reference); }
+.tc-kp-more summary, .tc-kp-sources summary { cursor: pointer; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-accent); }
+.tc-kp-more p { margin: 4px 0 0; font-family: var(--font-small); font-size: 12px; line-height: 1.5; color: var(--c-text-secondary); }
+.tc-kp-block h4 {
+  margin: 0 0 4px; font-family: var(--font-small); font-size: 11.5px; font-weight: 600; color: var(--c-text-secondary);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.tc-kp-table { border-collapse: collapse; font-family: var(--font-small); font-size: 12.5px; }
+.tc-kp-table th { text-align: left; font-weight: 500; color: var(--c-text); padding: 2px 12px 2px 0; white-space: nowrap; vertical-align: top; }
+.tc-kp-table td { padding: 2px 0; vertical-align: top; }
+.tc-kp-unchecked { margin: 4px 0 0; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.tc-kp-unchecked-tag { border-radius: 999px; padding: 0 7px; background: var(--c-surface); font-size: 11px; }
+.tc-kp-critics { margin: 0; padding-left: 18px; font-family: var(--font-small); font-size: 12.5px; line-height: 1.5; color: var(--c-text); }
+.tc-kp-uncertain { border-radius: 8px; padding: 8px 10px; background: var(--c-grouped-background); box-shadow: inset 3px 0 0 var(--c-mark-line-yellow); }
+.tc-kp-uncertain ul { margin: 0; padding-left: 18px; font-family: var(--font-small); font-size: 12px; line-height: 1.5; color: var(--c-text-secondary); }
+.tc-kp-unverified-badge {
+  border-radius: 999px; padding: 1px 8px; font-family: var(--font-small); font-size: 10.5px; font-weight: 600; text-transform: none; letter-spacing: 0;
+  color: var(--c-text); background: var(--c-surface); box-shadow: inset 0 0 0 1px var(--c-mark-line-yellow);
+}
+.tc-kp-sources ol { margin: 4px 0 0; padding-left: 22px; font-family: var(--font-small); font-size: 11.5px; line-height: 1.5; color: var(--c-text); }
+.tc-kp-url { color: var(--c-text-secondary); word-break: break-all; user-select: text; }

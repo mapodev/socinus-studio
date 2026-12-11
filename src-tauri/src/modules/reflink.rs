@@ -162,6 +162,83 @@ fn bare_lead(before: &str) -> bool {
         })
 }
 
+/// `t` ends with the word `w` (any case), with nothing alphanumeric glued in front.
+fn ends_with_word(t: &str, w: &str) -> bool {
+    t.len() >= w.len()
+        && t.is_char_boundary(t.len() - w.len())
+        && t[t.len() - w.len()..].eq_ignore_ascii_case(w)
+        && !t[..t.len() - w.len()].ends_with(char::is_alphanumeric)
+}
+
+/// Words before a book form that make its bare chapter a reference, besides [`BARE_LEAD`] ("Siehe
+/// dazu Ez 43", "beriefen sich auf Mi 6", "Man denke an Ex 20").
+const CHAPTER_LEAD: [&str; 4] = ["dazu", "auf", "an", "nach"];
+
+/// The text before a short or risky book form ("Mi", "Ez", "Ex", "Mal") names a passage to come:
+/// an opening bracket, a lead word ("vgl.", "siehe dazu", "in") or a label ("Zum Nachlesen:").
+/// Without such a cue these forms need chapter and verse ("am Mi 6 Uhr", "zum ersten Mal 3 Tage").
+fn chapter_cue(before: &str) -> bool {
+    let t = before.trim_end_matches([' ', '\u{a0}', '\u{202f}']);
+    if t.len() == before.len() && !t.ends_with(['(', '[']) {
+        return false;
+    }
+    bare_lead(before) || t.ends_with(':') || CHAPTER_LEAD.iter().any(|w| ends_with_word(t, w))
+}
+
+/// The candidate's chapter is written in Arabic digits ("Mi 6"), not as a lone Roman letter ("In
+/// Romans I think" is no chapter 1).
+fn arabic_chapter(text: &str, cand: &scan::Candidate) -> bool {
+    cand.toks.first().and_then(|t| text.get(t.start..t.end)).is_some_and(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Book forms that are also prepositions before ordinals and dates ("am 3. Mai", "na 3. stronie",
+/// "za 2. razem").
+const DATE_WORDS: [&str; 3] = ["am", "na", "za"];
+
+/// Lead words that only ever announce a passage (unlike "in", "an", "auf" or a colon).
+const REF_LEAD: [&str; 7] = ["vgl.", "siehe", "s.", "cf.", "see", "zob.", "por."];
+
+/// The text before ends with a word of [`REF_LEAD`] and a space.
+fn ref_lead(before: &str) -> bool {
+    let t = before.trim_end_matches([' ', '\u{a0}', '\u{202f}']);
+    t.len() < before.len() && REF_LEAD.iter().any(|w| ends_with_word(t, w))
+}
+
+/// After a number: a dot, a space and a word ("3. Tag", "24. Dezember"), as an ordinal or a date.
+fn ordinal_follows(after: &str) -> bool {
+    let Some(rest) = after.strip_prefix('.') else { return false };
+    let t = rest.trim_start_matches([' ', '\u{a0}', '\u{202f}']);
+    t.len() < rest.len() && t.starts_with(char::is_alphabetic)
+}
+
+/// Words that point back to the passage cited just before ("(ebd.)", "ibid.", "tamże").
+const IBID: [&str; 12] = ["ebd.", "Ebd.", "ebenda", "Ebenda", "ibid.", "Ibid.", "ibidem", "Ibidem", "ib.", "Ib.", "tamże", "Tamże"];
+
+/// What may follow such a word when it points to a page or a verse of its own ("ebd., S. 12",
+/// "ibid. p. 4", "ebd. V. 5"): then it is no link to the passage itself.
+const IBID_MORE: [&str; 10] = ["S.", "s.", "p.", "pp.", "Sp.", "V.", "v.", "vv.", "w.", "Vers"];
+
+/// Places of [`IBID`] words: (start, end).
+fn ibid_marks(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for w in IBID {
+        for (i, _) in text.match_indices(w) {
+            let end = i + w.len();
+            if text[..i].ends_with(char::is_alphanumeric) || text[end..].starts_with(char::is_alphabetic) {
+                continue;
+            }
+            let rest = text[end..].trim_start_matches([',', ' ', '\u{a0}', '\u{202f}']);
+            if rest.starts_with(|c: char| c.is_ascii_digit()) || IBID_MORE.iter().any(|m| rest.starts_with(m)) {
+                continue;
+            }
+            out.push((i, end));
+        }
+    }
+    out.sort_unstable();
+    out.dedup_by(|b, a| b.0 < a.1);
+    out
+}
+
 /// Words that name a chapter ("chapter 28, verse 20", "Kapitel 3, Vers 5", "rozdział 2, wiersz 4").
 const CHAPTER_MARKS: [&str; 10] = ["chapter", "chap.", "ch.", "cap.", "c.", "kapitel", "kap.", "rozdział", "rozdz.", "rozdziale"];
 
@@ -252,8 +329,11 @@ fn sentence_end(text: &str, from: usize, to: usize) -> Option<usize> {
 enum Found {
     Hit(Vec<(usize, usize, [i64; 2])>, Option<(i64, i64)>),
     Loose(Loose),
-    /// A book outside the canon ("Sir 24,8"): the text has left the passage before.
+    /// A book outside the canon ("Sir 24,8"), or a passage in a form that is not linked: the text
+    /// has left the passage before.
     Other,
+    /// "ebd.", "ibid.": the passage linked just before in the same block.
+    Ibid(usize, usize),
 }
 
 /// Links the references of one section's blocks; returns how many were linked. A note does not
@@ -310,7 +390,34 @@ pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::re
         // text is still about its passage.
         let pre = linked.iter().any(|&(a, b)| cand.start < b && a < cand.end);
         taken.push((cand.start, cand.end));
-        let Some(hit) = ctx.interpret(&line, &cand) else { continue };
+        let hit = match ctx.interpret(&line, &cand) {
+            Some(hit) => hit,
+            // A short or risky form ("Mi 6", "Ez 43", "Mal 3") with a chapter only: a passage when
+            // the text announces one; otherwise the text has still left the passage before (a "V. 5"
+            // after "Wer Mi 6 liest" is not a verse of the chapter before).
+            None if cand.needs_verse && text[cand.start..].starts_with(char::is_uppercase) && arabic_chapter(&text, &cand) => {
+                // "Am 3. Tag", "(Am 24. Dezember)", "Na 3. stronie": a preposition before an ordinal
+                // (a date, a page), no chapter; it neither links nor leaves the passage before.
+                // After "vgl.", "siehe" … it is the passage at the end of a sentence ("vgl. Am 3.
+                // Dort …").
+                if DATE_WORDS.contains(&cand.name.to_lowercase().as_str())
+                    && cand.toks.first().is_some_and(|t| ordinal_follows(&text[t.end..]))
+                    && !ref_lead(&text[..cand.start])
+                {
+                    continue;
+                }
+                let relaxed = scan::Candidate { needs_verse: false, ..cand.clone() };
+                match ctx.interpret(&line, &relaxed) {
+                    Some(hit) if chapter_cue(&text[..cand.start]) => hit,
+                    Some(_) => {
+                        events.push((cand.start, Found::Other));
+                        continue;
+                    }
+                    None => continue,
+                }
+            }
+            None => continue,
+        };
         if unit_follows(&text[cand.end..]) {
             continue;
         }
@@ -370,6 +477,12 @@ pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::re
         }
     }
     events.extend(other_books(&text).into_iter().map(|i| (i, Found::Other)));
+    for (start, end) in ibid_marks(&text) {
+        let k = spans.partition_point(|t| t.1 <= start);
+        if !spans.get(k).is_some_and(|t| t.0 < end) {
+            events.push((start, Found::Ibid(start, end)));
+        }
+    }
     for l in loose_refs(&text) {
         let k = spans.partition_point(|t| t.1 <= l.start);
         if !spans.get(k).is_some_and(|t| t.0 < l.end) && !unit_follows(&text[l.end..]) {
@@ -378,15 +491,31 @@ pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::re
     }
     events.sort_by_key(|e| e.0);
     let mut found: Vec<(usize, usize, [i64; 2])> = Vec::new();
+    // The passage linked last in this block and where its link ends (for "ebd.").
+    let mut here: Option<([i64; 2], usize)> = None;
     for (_, f) in events {
         match f {
             Found::Hit(links, after) => {
+                if let Some(l) = links.last() {
+                    here = Some((l.2, l.1));
+                }
                 found.extend(links);
                 if after.is_some() {
                     trail.last = after;
                 }
             }
-            Found::Other => trail.last = None,
+            Found::Other => {
+                trail.last = None;
+                here = None;
+            }
+            // Only right after the passage: numbers in between (a page, a year, another source)
+            // make it point elsewhere.
+            Found::Ibid(start, end) => {
+                if let Some((r, _)) = here.filter(|(_, at)| text.get(*at..start).is_some_and(|t| !t.bytes().any(|b| b.is_ascii_digit()))) {
+                    push_link(&mut found, &text, start, end, r);
+                    here = Some((r, end));
+                }
+            }
             Found::Loose(l) => {
                 let Some((book, chapter)) = trail.last else { continue };
                 // "as Isaiah says, chapter 28, verse 20": a chapter named in words belongs to a
@@ -399,6 +528,7 @@ pub fn link_block(block: &mut Block, ctx: &Context<'_>, tables: &[crate::mcp::re
                 if let Some(r) = ctx.resolve(&[p]).and_then(|r| link_range(&r)) {
                     push_link(&mut found, &text, l.start, l.end, r);
                     trail.last = Some((book, chapter));
+                    here = Some((r, l.end));
                 }
             }
         }
@@ -557,6 +687,10 @@ mod tests {
         assert!(ranges.contains(&[45_006_023, 45_006_023]), "continuation without book: {list:?}");
         assert!(ranges.contains(&[43_001_001, 43_001_003]), "{list:?}");
         assert_eq!(refs("cf. Ioan. 3, 16", DocLang::La).len(), 1);
+        // A numbered heading: "3.2" is the section, not "2 Johannes".
+        assert_eq!(refs("3.2 Johannes 1,1–18 im Zusammenhang", DocLang::De), vec![("Johannes 1,1–18".into(), [43_001_001, 43_001_018])]);
+        // After a verse, "N." is the end of a reference, not a section number.
+        assert_eq!(refs("Vgl. Röm 5,8.2 Kor 5,21.", DocLang::De), vec![("Röm 5,8".into(), [45_005_008, 45_005_008]), ("2 Kor 5,21".into(), [47_005_021, 47_005_021])]);
     }
 
     /// A footnote marker right after a reference ("Kol 2,16¹", "20,8-11.³") is no verse number.
@@ -695,6 +829,41 @@ mod tests {
             refs,
             vec![("Röm 8,28".into(), one(45_008_028)), ("V. 29".into(), one(45_008_029)), ("Joh 3,16".into(), one(43_003_016)), ("V. 30".into(), one(45_008_030))]
         );
+    }
+
+    /// Short or risky book forms ("Mi", "Ez", "Ex", "Mal") with a chapter only are passages when
+    /// the text announces one (a bracket, "vgl.", "siehe dazu", "in", a label with a colon);
+    /// without a cue they get no link, and the text has still left the passage before.
+    #[test]
+    fn short_forms_with_a_chapter_only_need_a_cue() {
+        let ch = |b: i64, c: i64| [b * 1_000_000 + c * 1000, b * 1_000_000 + c * 1000 + 999];
+        assert_eq!(linked_in(&["Siehe dazu Ez 43. Vgl. Mi 6 und (Ex 20)."], DocLang::De), vec![("Ez 43".into(), ch(26, 43)), ("Mi 6".into(), ch(33, 6)), ("Ex 20".into(), ch(2, 20))]);
+        assert_eq!(linked_in(&["- Zum Nachlesen: Mal 3", "Sie beriefen sich auf Mi 6."], DocLang::De), vec![("Mal 3".into(), ch(39, 3)), ("Mi 6".into(), ch(33, 6))]);
+        assert_eq!(linked_in(&["Joh 3,16 ist bekannt. Wer Mi 6 liest, sieht V. 8."], DocLang::De), vec![("Joh 3,16".into(), one(43_003_016))]);
+        assert_eq!(linked_in(&["Zum ersten Mal 3 Tage frei, am Mi 6 Uhr (Am 3 km), vgl. mal 3."], DocLang::De), vec![]);
+        assert_eq!(linked_in(&["Przyjdzie (na 3 sposoby), zob. za 5 dni."], DocLang::Pl), vec![]);
+        // A date after a cue is no chapter of Amos, and does not leave the passage before.
+        assert_eq!(linked_in(&["Termin: Am 3. Tag (Am 24. Dezember)."], DocLang::De), vec![]);
+        assert_eq!(linked_in(&["Joh 3,16 ist bekannt. Am 3. Tag lesen wir V. 17."], DocLang::De), vec![("Joh 3,16".into(), one(43_003_016)), ("V. 17".into(), one(43_003_017))]);
+        // After "vgl." it is Amos 3 at the end of a sentence.
+        assert_eq!(linked_in(&["Das Gericht kommt, vgl. Am 3. Dort heißt es mehr."], DocLang::De), vec![("Am 3".into(), ch(30, 3))]);
+        // A lone Roman letter after a book name is a word, not chapter 1.
+        assert_eq!(linked_in(&["In Romans I think Paul is clear, and in John I see it too."], DocLang::En), vec![]);
+    }
+
+    /// "ebd.", "ibid.", "tamże" right after a passage (same paragraph, no numbers in between) link
+    /// to that passage; with a page or a verse of their own, after other numbers or in another
+    /// paragraph they stay text.
+    #[test]
+    fn ibid_points_to_the_passage_just_before() {
+        assert_eq!(linked_in(&["Die Worte (Lk 22,45) stehen betont am Anfang (ebd.)."], DocLang::De), vec![("Lk 22,45".into(), one(42_022_045)), ("ebd".into(), one(42_022_045))]);
+        assert_eq!(linked_in(&["As John 1:14 says (ibid.)."], DocLang::En), vec![("John 1:14".into(), one(43_001_014)), ("ibid".into(), one(43_001_014))]);
+        assert_eq!(linked_in(&["Jak mówi J 1,14 (tamże)."], DocLang::Pl), vec![("J 1,14".into(), one(43_001_014)), ("tamże".into(), one(43_001_014))]);
+        assert_eq!(
+            linked_in(&["Joh 3,16 zitiert Harnack (S. 12; ebd.), vgl. Joh 3,17 (ebd., S. 4) und (ebd. V. 18)."], DocLang::De),
+            vec![("Joh 3,16".into(), one(43_003_016)), ("Joh 3,17".into(), one(43_003_017)), ("V. 18".into(), one(43_003_018))]
+        );
+        assert_eq!(linked_in(&["Joh 3,16 steht dort.", "Später heißt es (ebd.)."], DocLang::De), vec![("Joh 3,16".into(), one(43_003_016))]);
     }
 
     /// Quantities and pages after a lead word are no chapter and verse of the passage before.

@@ -100,3 +100,4 @@
   .study-body { padding: 12px 16px 60px; }
   .study-new { padding: 20px 16px; }
 }
+.study-backlinks { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--c-separator); }

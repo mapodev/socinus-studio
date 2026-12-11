@@ -52,6 +52,8 @@ export interface ReaderOptions {
   hebrewAccents: boolean;
   /** Hebrew editions (WLC): show the vowel points (off = consonantal text). */
   hebrewVowels: boolean;
+  /** Hovering a word marks the words with the same Strong number in the other open editions (V040). */
+  sympathetic: boolean;
 }
 
 export const FONT_SIZE_DEFAULT = 18;
@@ -150,6 +152,7 @@ export const useSettings = create<Settings>()(
       notes: true,
       hebrewAccents: true,
       hebrewVowels: true,
+      sympathetic: true,
       hintsDismissed: false,
       targetEdition: '',
       ...APPEARANCE_DEFAULTS,
@@ -189,6 +192,10 @@ export const useSettings = create<Settings>()(
         if (!Array.isArray(merged.editionOrder)) merged.editionOrder = [];
         Object.assign(merged, sanitizeAppearance(merged));
         merged.bibleByLang = { ...DEFAULT_BIBLE, ...(p.bibleByLang ?? (p.uiLang && p.defaultVersion ? { [p.uiLang]: p.defaultVersion } : {})) };
+        // A language this version does not know (a newer version, a damaged entry) would leave the
+        // window blank: every text lookup needs a known language. (`DEFAULT_BIBLE` has one entry per
+        // UI language; `i18n` imports this module, so its list is not ready while settings load.)
+        if (typeof merged.uiLang !== 'string' || !Object.hasOwn(DEFAULT_BIBLE, merged.uiLang)) merged.uiLang = current.uiLang;
         return merged;
       },
     },

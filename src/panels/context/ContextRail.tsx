@@ -19,7 +19,10 @@ import { passageOf, refLabel } from '../work/refs';
 import { hitMeta } from './rail';
 import { RailCommentaries } from '../modules/CommentaryPanel';
 import { CitedInBooks } from '../modules/CitedIn';
+import { VerseNotes } from '../notes/VerseNotes';
+import { StudyLinksRail } from '../openviews/StudyLinksRail';
 import '../search/meaningTexts';
+import '../timeline/texts';
 
 const MORE_PAGE = 5;
 /** Skeleton only for loads that take noticeably long (no flicker on fast verse changes). */
@@ -251,7 +254,9 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
             )}
 
             <RailCommentaries canonId={canonId} group={group} />
+            <VerseNotes canonId={canonId} className="cx-sec" />
             <CitedInBooks canonId={canonId} className="cx-cited" />
+            <StudyLinksRail canonId={canonId} group={group} className="cx-sec" />
 
             {view.xrefCount > 0 && (
               <section className="cx-sec">
@@ -267,6 +272,13 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
                 </button>
               </section>
             )}
+
+            <section className="cx-sec">
+              <button type="button" className="cx-xrefs" onClick={() => openPanel('timeline', { group, canonId }, { reuse: true })}>
+                <span className="cx-sec-title">{t('timeline.open')}</span>
+                <ChevronRight size={14} />
+              </button>
+            </section>
 
             <section className="cx-sec">
               <button

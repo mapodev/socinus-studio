@@ -1,0 +1,104 @@
+# Rules for scripts/open-data/fathers.py: the first pattern matching "anfNN / <headings> [/ #version=…]" decides.
+# include=yes keeps the citation; year sorts the timeline; author_dates and the date source (Wikipedia revision) are shown.
+# depth = headings naming author and work (the rest becomes the locus).
+pattern	include	author	author_dates	year	work	depth	work_note	date_source
+^anf01 / Clement of Rome / 	yes	Clement of Rome	† c. 100	96	First Epistle to the Corinthians (1 Clement)	2		https://en.wikipedia.org/wiki/Clement_of_Rome?oldid=1381177456
+^anf01 / Mathetes / 	yes	Epistle to Diognetus (anonymous)	dated c. 130 – c. 180	150	Epistle to Diognetus	2		https://en.wikipedia.org/wiki/Epistle_to_Diognetus?oldid=1388459971
+^anf01 / Polycarp / The Epistle of Polycarp	yes	Polycarp of Smyrna	69–155	120	Letter to the Philippians	2		https://en.wikipedia.org/wiki/Polycarp?oldid=1386533591
+^anf01 / Polycarp / The Encyclical Epistle	yes	Church of Smyrna	2nd c., after Polycarp’s death (155)	156	Martyrdom of Polycarp	2		https://en.wikipedia.org/wiki/Martyrdom_of_Polycarp?oldid=1384244646
+^anf01 / Ignatius / The Epistle of Ignatius (to the \w+)[^/]*Shorter and Longer Versions.* / #version=shorter$	yes	Ignatius of Antioch	† c. 108	108	Letter \1	2	Shorter (middle) recension; the longer recension printed beside it in ANF is a 4th-century expansion and is not used.	https://en.wikipedia.org/wiki/Ignatius_of_Antioch?oldid=1390489063
+^anf01 / Ignatius / 	no	longer recension and spurious letters of Ignatius (4th c.)				2		
+^anf01 / Barnabas / 	yes	Epistle of Barnabas (anonymous)	written 70–135	100	Epistle of Barnabas	2		https://en.wikipedia.org/wiki/Epistle_of_Barnabas?oldid=1390445903
+^anf01 / Papias / 	yes	Papias of Hierapolis	c. 65 – c. 140	120	Fragments	2	Preserved only in quotations by later writers.	https://en.wikipedia.org/wiki/Papias_of_Hierapolis?oldid=1389920699
+^anf01 / Justin Martyr / The First Apology	yes	Justin Martyr	c. 100 – 165	155	First Apology (c. 155–160)	2		https://en.wikipedia.org/wiki/Dialogue_with_Trypho?oldid=1388459956
+^anf01 / Justin Martyr / The Second Apology	yes	Justin Martyr	c. 100 – 165	157	Second Apology (c. 155–160)	2		https://en.wikipedia.org/wiki/Dialogue_with_Trypho?oldid=1388459956
+^anf01 / Justin Martyr / Dialogue	yes	Justin Martyr	c. 100 – 165	158	Dialogue with Trypho (c. 155–160)	2		https://en.wikipedia.org/wiki/Dialogue_with_Trypho?oldid=1388459956
+^anf01 / Justin Martyr / 	no	works attributed to Justin, authorship doubtful				2		
+^anf01 / IRENÆUS / Against Heresies: (Book [IV]+)	yes	Irenaeus of Lyon	2nd c.	180	Against Heresies (c. 180), \1	2	Most of the work survives only in an early Latin translation. Book I reports the Gnostics’ exegesis; a quotation there can be theirs.	https://en.wikipedia.org/wiki/Against_Heresies?oldid=1376368116
+^anf01 / IRENÆUS / 	no	fragments attributed to Irenaeus (partly spurious)				2		
+^anf02 / THE PASTOR OF HERMAS / 	yes	Hermas	first half of the 2nd c.	140	The Shepherd	2		https://en.wikipedia.org/wiki/The_Shepherd_of_Hermas?oldid=1386510650
+^anf02 / TATIAN’S ADDRESS TO THE GREEKS / ADDRESS	yes	Tatian	c. 112 – c. 180	170	Address to the Greeks	2		https://en.wikipedia.org/wiki/Tatian?oldid=1387816420
+^anf02 / TATIAN	no	fragments attributed to Tatian				2		
+^anf02 / THEOPHILUS OF ANTIOCH / 	yes	Theophilus of Antioch	† 183/185	180	To Autolycus	1		https://en.wikipedia.org/wiki/Theophilus_of_Antioch?oldid=1386534622
+^anf02 / WRITINGS OF ATHENAGORAS / A PLEA	yes	Athenagoras of Athens	c. 115 – c. 190	177	A Plea for the Christians	2		https://en.wikipedia.org/wiki/Athenagoras_of_Athens?oldid=1382773802
+^anf02 / WRITINGS OF ATHENAGORAS / THE TREATISE	yes	Athenagoras of Athens	c. 115 – c. 190	178	On the Resurrection of the Dead	2		https://en.wikipedia.org/wiki/Athenagoras_of_Athens?oldid=1382773802
+^anf02 / CLEMENT OF ALEXANDRIA / EXHORTATION	yes	Clement of Alexandria	c. 147 – c. 215	195	Exhortation to the Heathen	2		https://en.wikipedia.org/wiki/Clement_of_Alexandria?oldid=1386533329
+^anf02 / CLEMENT OF ALEXANDRIA / THE INSTRUCTOR	yes	Clement of Alexandria	c. 147 – c. 215	198	The Instructor	2		https://en.wikipedia.org/wiki/Clement_of_Alexandria?oldid=1386533329
+^anf02 / CLEMENT OF ALEXANDRIA / THE STROMATA	yes	Clement of Alexandria	c. 147 – c. 215	200	Stromata	2		https://en.wikipedia.org/wiki/Clement_of_Alexandria?oldid=1386533329
+^anf02 / CLEMENT OF ALEXANDRIA / .*RICH MAN	yes	Clement of Alexandria	c. 147 – c. 215	201	Who Is the Rich Man That Shall Be Saved?	2		https://en.wikipedia.org/wiki/Clement_of_Alexandria?oldid=1386533329
+^anf02 / CLEMENT OF ALEXANDRIA / FRAGMENTS	no	fragments of Clement of Alexandria (partly in later Latin translation)				2		
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Apology	yes	Tertullian	c. 155 – c. 220	205	Apology	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Idolatry	yes	Tertullian	c. 155 – c. 220	205	On Idolatry	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. The Shows	yes	Tertullian	c. 155 – c. 220	205	The Shows	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. The Chaplet	yes	Tertullian	c. 155 – c. 220	205	The Chaplet	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. To Scapula	yes	Tertullian	c. 155 – c. 220	205	To Scapula	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Ad Nationes	yes	Tertullian	c. 155 – c. 220	205	To the Nations	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. An Answer to the Jews	yes	Tertullian	c. 155 – c. 220	205	An Answer to the Jews	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. The Soul’s Testimony	yes	Tertullian	c. 155 – c. 220	205	The Soul’s Testimony	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. A Treatise on the Soul	yes	Tertullian	c. 155 – c. 220	205	A Treatise on the Soul	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. The Prescription Against Heretics	yes	Tertullian	c. 155 – c. 220	205	The Prescription Against Heretics	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. The Five Books Against Marcion	yes	Tertullian	c. 155 – c. 220	205	Against Marcion	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Against Hermogenes	yes	Tertullian	c. 155 – c. 220	205	Against Hermogenes	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Against the Valentinians	yes	Tertullian	c. 155 – c. 220	205	Against the Valentinians	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On the Flesh of Christ	yes	Tertullian	c. 155 – c. 220	205	On the Flesh of Christ	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On the Resurrection of the Flesh	yes	Tertullian	c. 155 – c. 220	205	On the Resurrection of the Flesh	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Against Praxeas	yes	Tertullian	c. 155 – c. 220	205	Against Praxeas	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Scorpiace	yes	Tertullian	c. 155 – c. 220	205	Scorpiace	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Repentance	yes	Tertullian	c. 155 – c. 220	205	On Repentance	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Baptism	yes	Tertullian	c. 155 – c. 220	205	On Baptism	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Prayer	yes	Tertullian	c. 155 – c. 220	205	On Prayer	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Ad Martyras	yes	Tertullian	c. 155 – c. 220	205	To the Martyrs	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. Of Patience	yes	Tertullian	c. 155 – c. 220	205	Of Patience	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On the Pallium	yes	Tertullian	c. 155 – c. 220	205	On the Pallium	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On the Apparel of Women	yes	Tertullian	c. 155 – c. 220	205	On the Apparel of Women	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On the Veiling of Virgins	yes	Tertullian	c. 155 – c. 220	205	On the Veiling of Virgins	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. To His Wife	yes	Tertullian	c. 155 – c. 220	205	To His Wife	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Exhortation to Chastity	yes	Tertullian	c. 155 – c. 220	205	On Exhortation to Chastity	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Monogamy	yes	Tertullian	c. 155 – c. 220	205	On Monogamy	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN[^/]* / [IVX]+\. On Modesty	yes	Tertullian	c. 155 – c. 220	205	On Modesty	2		https://en.wikipedia.org/wiki/Tertullian?oldid=1388452330
+^anf0[34] / TERTULLIAN	no	pseudo-Tertullian appendices (Against All Heresies, poems)				2		
+^anf04 / MINUCIUS FELIX / 	yes	Minucius Felix	† c. 250	200	Octavius	2		https://en.wikipedia.org/wiki/Marcus_Minucius_Felix?oldid=1385556330
+^anf04 / COMMODIANUS / 	yes	Commodian	fl. c. 250	250	Instructions	2		https://en.wikipedia.org/wiki/Commodian?oldid=1385556294
+^anf04 / ORIGEN / Origen De Principiis	yes	Origen	c. 185 – c. 253	225	On First Principles (c. 220–230)	2	Mostly preserved only in Rufinus’ Latin translation (c. 398), which is known to have adjusted trinitarian passages.	https://en.wikipedia.org/wiki/On_the_First_Principles?oldid=1330080980
+^anf04 / ORIGEN / Origen Against Celsus	yes	Origen	c. 185 – c. 253	248	Against Celsus (c. 248)	2	A reply to Celsus; quotations can be part of Origen’s report of his opponent.	https://en.wikipedia.org/wiki/Contra_Celsum?oldid=1375355175
+^anf04 / ORIGEN / A Letter to Origen from Africanus	yes	Julius Africanus	c. 160 – c. 240	238	Letter to Origen on Susanna	2		https://en.wikipedia.org/wiki/Sextus_Julius_Africanus?oldid=1383251880
+^anf04 / ORIGEN	no	other items in the Origen part				2		
+^anf05 / HIPPOLYTUS / CYPRIAN / The Seventh Council of Carthage	no	Council of Carthage (256): bishops’ votes, not Cyprian’s text				2		
+^anf05 / HIPPOLYTUS / CYPRIAN / The Life and Passion	yes	Pontius the Deacon	† mid-3rd c.	259	Life of Cyprian	3		https://en.wikipedia.org/wiki/Pontius_of_Carthage?oldid=1386548888
+^anf05 / HIPPOLYTUS / CYPRIAN / The Epistles of Cyprian	yes	Cyprian of Carthage	c. 210 – 258	252	Letters	3		https://en.wikipedia.org/wiki/Cyprian?oldid=1385556306
+^anf05 / HIPPOLYTUS / CYPRIAN / (?:The Treatises of Cyprian / )?Treatise (XII)	yes	Cyprian of Carthage	c. 210 – 258	248	Testimonies against the Jews (Treatise \1)	3		https://en.wikipedia.org/wiki/Cyprian?oldid=1385556306
+^anf05 / HIPPOLYTUS / CYPRIAN / (?:The Treatises of Cyprian / )?Treatise ([IVX]+)	yes	Cyprian of Carthage	c. 210 – 258	251	Treatise \1	3		https://en.wikipedia.org/wiki/Cyprian?oldid=1385556306
+^anf05 / HIPPOLYTUS / CYPRIAN	no	other items in the Cyprian part				2		
+^anf05 / HIPPOLYTUS / The Refutation of All Heresies / Appendix	no	spurious works attributed to Hippolytus				2		
+^anf05 / HIPPOLYTUS / The Refutation of All Heresies / The Extant Works.* / (Against the Heresy of One Noetus|Treatise on Christ and Antichrist)	yes	Hippolytus of Rome	c. 165 – c. 235	210	\1	4		https://en.wikipedia.org/wiki/Hippolytus_of_Rome?oldid=1386533963
+^anf05 / HIPPOLYTUS / The Refutation of All Heresies / The Extant Works	no	fragments attributed to Hippolytus (authenticity mixed)				2		
+^anf05 / HIPPOLYTUS / The Refutation of All Heresies / 	yes	Hippolytus of Rome (attributed)	c. 165 – c. 235	228	Refutation of All Heresies	2	Attribution to Hippolytus is disputed. Books V–IX report the teachings of the groups refuted; a quotation there can be theirs.	https://en.wikipedia.org/wiki/Refutation_of_All_Heresies?oldid=1359696346
+^anf05 / NOVATIAN / A Treatise of Novatian Concerning the Trinity	yes	Novatian	c. 200 – c. 258	250	On the Trinity	2		https://en.wikipedia.org/wiki/Novatian?oldid=1388234777
+^anf05 / NOVATIAN / 	yes	Novatian	c. 200 – c. 258	250	On the Jewish Meats	2		https://en.wikipedia.org/wiki/Novatian?oldid=1388234777
+^anf05 / APPENDIX	no	anonymous treatises (date unsourced)				2		
+^anf05 / CAIUS	no	fragments of Caius				2		
+^anf06 / GREGORY THAUMATURGUS / Part I\.—Acknowledged Writings / A Metaphrase	yes	Gregory Thaumaturgus	c. 213 – c. 270	250	Metaphrase of Ecclesiastes	3		https://en.wikipedia.org/wiki/Gregory_Thaumaturgus?oldid=1386535801
+^anf06 / GREGORY THAUMATURGUS / Part I\.—Acknowledged Writings / ([^/]+)	yes	Gregory Thaumaturgus	c. 213 – c. 270	250	\1	3		https://en.wikipedia.org/wiki/Gregory_Thaumaturgus?oldid=1386535801
+^anf06 / GREGORY THAUMATURGUS / DIONYSIUS / 	yes	Dionysius of Alexandria	bishop 248–264	255	Extant fragments	3		https://en.wikipedia.org/wiki/Dionysius_of_Alexandria?oldid=1389655896
+^anf06 / GREGORY THAUMATURGUS / The Epistle of Theonas[^/]* / Fragments of the Epistle of Phileas	yes	Phileas of Thmuis	† c. 306	305	Letter to the people of Thmuis (fragments)	3		https://en.wikipedia.org/wiki/Phileas_and_Philoromus?oldid=1386574944
+^anf06 / GREGORY THAUMATURGUS	no	dubious or spurious writings in the Gregory part (incl. the Epistle of Theonas)				2		
+^anf06 / ARCHELAUS	no	Acts of Archelaus (4th c., after Nicaea)				2		
+^anf06 / ALEXANDER / Fragments from the Writings of Peter	yes	Peter of Alexandria	bishop 300–311	306	Fragments	2		https://en.wikipedia.org/wiki/Peter_I_of_Alexandria?oldid=1383366474
+^anf06 / ALEXANDER / 	no	Genuine Acts of Peter (later legend), Canonical Epistle with Balsamon’s 12th-c. commentary				2		
+^anf06 / Epistles on the Arian Heresy	yes	Alexander of Alexandria	bishop 313–326/328	320	Letters on the Arian heresy	1	Written before the Council of Nicaea (325).	https://en.wikipedia.org/wiki/Pope_Alexander_I_of_Alexandria?oldid=1383998689
+^anf06 / (Discourse [IVX]+\.—|The Banquet)	yes	Methodius of Olympus	† c. 311	300	The Banquet of the Ten Virgins	1		https://en.wikipedia.org/wiki/Methodius_of_Olympus?oldid=1378724648
+^anf06 / (Concerning Free-Will|From the Discourse on the Resurrection|Fragments / Extracts from the Work on Things Created|From His Discourse Concerning Martyrs)	yes	Methodius of Olympus	† c. 311	300	\1	1		https://en.wikipedia.org/wiki/Methodius_of_Olympus?oldid=1378724648
+^anf06 / (Oration Concerning Simeon and Anna|Oration on the Palms)	no	orations attributed to Methodius (spurious)				2		
+^anf06 / The Seven Books of Arnobius	yes	Arnobius	† c. 330	300	Against the Heathen	1	Written under Diocletian (284–305).	https://en.wikipedia.org/wiki/Arnobius?oldid=1385556473
+^anf07 / LACTANTIUS / THE DIVINE INSTITUTES	yes	Lactantius	c. 250 – c. 325	307	The Divine Institutes (303–311)	2		https://en.wikipedia.org/wiki/The_Divine_Institutes?oldid=1385983386
+^anf07 / LACTANTIUS / A TREATISE ON THE ANGER OF GOD	yes	Lactantius	c. 250 – c. 325	310	On the Anger of God	2		https://en.wikipedia.org/wiki/Lactantius?oldid=1388723054
+^anf07 / LACTANTIUS	no	other items in the Lactantius part				2		
+^anf07 / VICTORINUS / COMMENTARY ON THE APOCALYPSE	yes	Victorinus of Pettau	† 303/304, fl. c. 270	270	Commentary on the Apocalypse	2		https://en.wikipedia.org/wiki/Victorinus_of_Pettau?oldid=1386540944
+^anf07 / VICTORINUS / ON THE CREATION	yes	Victorinus of Pettau	† 303/304, fl. c. 270	270	On the Creation of the World	2		https://en.wikipedia.org/wiki/Victorinus_of_Pettau?oldid=1386540944
+^anf07 / DIONYSIUS / AGAINST THE SABELLIANS	yes	Dionysius of Rome	bishop 259–268	262	Against the Sabellians	2		https://en.wikipedia.org/wiki/Pope_Dionysius?oldid=1371743047
+^anf07 / THE TEACHING OF THE TWELVE APOSTLES	yes	Didache (anonymous)	1st or 2nd c.	100	Didache	2		https://en.wikipedia.org/wiki/Didache?oldid=1388459968
+^anf07 / 	no	Apostolic Constitutions (late 4th c.) and other items				2		
+^anf08 / 	no	vol. 8: Clementine literature, apocrypha, later documents				2		
+^anf09 / EPISTLE TO GREGORY AND ORIGEN’S COMMENTARY ON THE GOSPEL OF JOHN / Origen’s Commentary on the Gospel of John	yes	Origen	c. 185 – c. 253	231	Commentary on John	2		https://en.wikipedia.org/wiki/Origen?oldid=1387100419
+^anf09 / ORIGEN’S COMMENTARY ON THE GOSPEL OF MATTHEW	yes	Origen	c. 185 – c. 253	246	Commentary on Matthew	2		https://en.wikipedia.org/wiki/Origen?oldid=1387100419
+^anf09 / 	no	vol. 9: Diatessaron (Gospel text), 1 Clement (also in vol. 1), apocrypha				2		

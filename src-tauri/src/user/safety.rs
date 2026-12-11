@@ -201,6 +201,7 @@ fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
     }
     super::migrate(&mut conn)?;
     super::undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
     if last_version.as_deref() != Some(app_version) {
         std::fs::create_dir_all(backup_dir(db))?;
         std::fs::write(&version_file, app_version)?;

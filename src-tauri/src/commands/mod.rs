@@ -12,9 +12,13 @@ pub mod xref_anchor;
 pub mod slides;
 pub mod today;
 pub mod wordstudy;
+pub mod wordlist;
+pub mod lexica;
+pub mod openviews;
 pub mod pdf;
 pub mod context;
 pub mod modules;
+pub mod catalog;
 pub mod study;
 pub mod entity;
 pub mod semantic;
@@ -25,9 +29,11 @@ pub mod quick;
 pub mod pack;
 pub mod cite;
 pub mod clipboard;
+pub mod confirm;
 pub mod perf;
 pub mod dossier;
 pub mod textcrit;
+pub mod grammar;
 pub mod audit;
 pub mod plans;
 pub mod undo;
@@ -36,6 +42,7 @@ pub mod undo_custom;
 pub mod lookup;
 pub mod modindex;
 pub mod personal;
+pub mod notelinks;
 pub mod prayer;
 pub mod updates;
 pub mod visual_filters;
@@ -43,10 +50,14 @@ pub mod highlights;
 pub mod memory;
 pub mod bookmarks;
 pub mod searches;
+pub mod hits;
 pub mod bookbuilder;
 pub mod speech;
 pub mod approved;
 pub mod applog;
+pub mod sync;
+pub mod timeline;
+pub mod instant;
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -94,6 +105,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         modules::modules_rename,
         modules::modules_delete,
         modules::modules_reorder,
+        // Module catalogue (ADR 0007): refresh and download only on the user's click
+        catalog::catalog_list,
+        catalog::catalog_refresh,
+        catalog::catalog_download,
         modules::module_commentary_verse,
         modules::module_commentary_chapter,
         modules::module_commentary_marks,
@@ -111,6 +126,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         bible::get_chapter,
         bible::get_strong,
         bible::get_src_words,
+        lexica::open_lexica, lexica::open_lexicon_entry, lexica::open_lexica_search, lexica::open_data_licenses,
+        // Study views over the open data package (V040 features 7–10).
+        openviews::study_links, openviews::atlas_map, openviews::atlas_place, openviews::atlas_places_at,
+        openviews::harmony_sections, openviews::ot_quotes, openviews::nave_search, openviews::nave_topic, openviews::nave_topics_at,
         search::search_bible,
         search::search_strong,
         search::search_strong_entries,
@@ -124,8 +143,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         cite::cite_work_quote,
         cite::errata_context,
         cite::cite_save_file,
+        approved::save_target,
+        approved::save_text_file,
         cite::errata_open_mail,
         clipboard::clipboard_write,
+        confirm::confirm_dialog,
         library::list_works,
         library::get_work_toc,
         library::get_work_section,
@@ -142,7 +164,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         user::user_get_note, user::user_add_note, user::user_update_note, user::user_delete_note,
         user::user_list_documents, user::user_get_document, user::user_create_document, user::user_update_document,
         user::user_delete_document, user::user_search_notes, user::user_list_tags, user::user_rename_tag,
-        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_update_collection,
+        user::user_delete_tag, user::user_list_collections, user::user_create_collection, user::user_create_collection_with_items, user::user_update_collection,
         user::user_delete_collection, user::user_reorder_collections, user::user_collection_items,
         user::user_add_collection_item, user::user_update_collection_item, user::user_remove_collection_item,
         user::user_reorder_collection_items, user::user_list_bookmarks, user::user_add_bookmark,
@@ -159,7 +181,12 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
         fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
         fullbackup::backup_auto_run_now,
+        sync::sync_status, sync::sync_targets, sync::sync_pick_folder, sync::sync_pick_file, sync::sync_inspect,
+        sync::sync_create, sync::sync_join, sync::sync_unlink, sync::sync_now, sync::sync_rename_device,
+        sync::sync_devices, sync::sync_forget_device, sync::sync_resolve_held, sync::sync_resolve_deletes, sync::sync_conflicts,
+        sync::sync_conflict_dismiss, sync::sync_repair, sync::sync_start_over, sync::sync_set_passphrase,
         study::study_sources,
+        instant::instant_word,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,
         // Multilingual passage lookup (F11)
         lookup::lookup_book_names, lookup::lookup_verses,
@@ -189,6 +216,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         applog::log_report_issue,
         wordstudy::lexicon_entry,
         wordstudy::word_study,
+        wordlist::word_list,
         wordstudy::word_concordance,
         wordstudy::word_works,
         wordstudy::chart::word_chart,
@@ -203,9 +231,13 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         context::context_for_verse,
         context::context_passages,
         context::context_heat,
+        timeline::verse_timeline,
         locate::locate_works,
         textcrit::witness_books, textcrit::witness_verses, textcrit::witness_chapter, textcrit::witness_marks,
         textcrit::construction_run,
+        // Grammar search (0.4.0, V040-ACCORDANCE #1)
+        grammar::grammar_search, grammar::grammar_facets, grammar::grammar_paradigm,
+        hits::search_hit_analysis,
         // Visual filters: source words for morphology colouring (V030 F9)
         visual_filters::vf_source_words,
         entity::entity_word,
@@ -251,6 +283,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         pack::pack_cancel,
         pack::user_document_uid,
         pack::user_document_by_uid,
+        // Links between documents and the Markdown mirror (V040 §1–2)
+        notelinks::links_backlinks, notelinks::links_for_passage, notelinks::links_targets, notelinks::links_resolve_title,
+        notelinks::mirror_get, notelinks::mirror_set, notelinks::mirror_pick_folder, notelinks::mirror_run_now, notelinks::mirror_open_folder,
         perf::perf_mark,
         dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
@@ -266,7 +301,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Custom reading plans (V030-PLAN F7)
         plans::custom_plans_list, plans::custom_plans_create, plans::custom_plans_update, plans::custom_plans_delete,
         // Personal books (F13)
-        personal::books_list, personal::books_meta, personal::books_pick, personal::books_create, personal::books_from_clipboard,
+        personal::books_list, personal::books_meta, personal::books_pick, personal::books_pick_many, personal::books_create, personal::books_from_clipboard,
         personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
@@ -284,6 +319,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)
         searches::saved_searches, searches::saved_search_create, searches::saved_search_rename, searches::saved_search_delete,
+        searches::search_ranges, searches::search_range_create, searches::search_range_update, searches::search_range_delete,
         // Book builder (V030 F17)
         bookbuilder::book_projects, bookbuilder::book_project_create, bookbuilder::book_project_update,
         bookbuilder::book_project_delete, bookbuilder::book_blocks, bookbuilder::book_blocks_add, bookbuilder::book_block_update,

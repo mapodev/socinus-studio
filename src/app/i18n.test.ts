@@ -31,14 +31,14 @@ const FILES = sources(SRC).map((path) => ({ path, rel: relative(SRC, path), text
  */
 const SAME_AS_EN: Record<'de' | 'pl', ReadonlySet<string>> = {
   de: new Set([
-    'Banner', 'Code', 'Design', 'Form', 'Format', 'Illustration', 'Interlinear', 'Layout', 'Layouts', 'Live', 'Minimal', 'Name', 'Parallel',
+    'Banner', 'Code', 'Design', 'Passphrase', 'Form', 'Format', 'Illustration', 'Interlinear', 'Layout', 'Layouts', 'Lemma', 'Live', 'Minimal', 'Name', 'Parallel',
     'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'System',
     'Testament', 'Text', 'Version', 'Website socinianism.com',
   ]),
   pl: new Set(['Format', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),
 };
 /** Proper names and product names, the same everywhere. */
-const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Textus Receptus', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)']);
+const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Textus Receptus', 'Textus Receptus (TR)', 'Nestle-Aland (NA)', 'ἐγώ εἰμι', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)']);
 /** Keys whose text is deliberately the same in every UI language (each language named in itself). */
 const ENDONYMS = /^(action\.lang\.|(menu\.)?lang-)/;
 

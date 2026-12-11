@@ -13,19 +13,20 @@ import { mcpSnippets, splitAfterSeparators, type SnippetId } from './mcpSnippets
 import './mcpSettings.css';
 import { useDialogFocus } from './focusTrap';
 import { recordMcp, RUST_SETTINGS_CHANGED } from './undo/handlers/settings';
+import { errorText } from './userData';
 
 addTexts({
   de: {
     'settings.tab.ai': 'KI-Zugriff (MCP)',
     'mcp.intro':
-      'KI-Programme wie Claude, Cursor oder VS Code können über das Model Context Protocol (MCP) in Sozzini Studio nachschlagen: Bibelstellen, Lexikon, Grundtext, Suche, Werke und Zitate – immer mit genauer Quellenangabe. Das Programm startet dafür einen kleinen Dienst ohne Fenster; die Inhalte bleiben verschlüsselt auf diesem Rechner.',
+      'KI-Programme wie Claude, Cursor oder VS Code können über das Model Context Protocol (MCP) in Socinus Studio nachschlagen: Bibelstellen, Lexikon, Grundtext, Suche, Werke und Zitate – immer mit genauer Quellenangabe. Das Programm startet dafür einen kleinen Dienst ohne Fenster; die Inhalte bleiben verschlüsselt auf diesem Rechner.',
     'mcp.enable': 'KI-Zugriff erlauben',
     'mcp.enableHint': 'Ausgeschaltet beantwortet der Dienst keine Anfragen. Änderungen gelten sofort, auch für laufende KI-Programme.',
     'mcp.userData': 'Notizen und Markierungen',
     'mcp.userDataHint': 'Erlaubt das Lesen deiner eigenen Notizen und Markierungen (nur lesen, nie ändern).',
     'mcp.connect': 'Verbinden',
     'mcp.claudeDesktop': 'Claude Desktop',
-    'mcp.claudeDesktopHint': 'Trägt Sozzini Studio in die Einstellungen von Claude Desktop ein. Danach Claude Desktop neu starten.',
+    'mcp.claudeDesktopHint': 'Trägt Socinus Studio in die Einstellungen von Claude Desktop ein. Danach Claude Desktop neu starten.',
     'mcp.claudeDesktopAdd': 'Zu Claude Desktop hinzufügen',
     'mcp.claudeDesktopUpdate': 'Eintrag erneuern',
     'mcp.claudeDesktopDone': 'Eingerichtet',
@@ -33,7 +34,7 @@ addTexts({
     'mcp.confirmText': 'Die Datei wird geändert; andere Einträge bleiben erhalten. Vorher wird eine Sicherungskopie angelegt.',
     'mcp.confirm': 'Hinzufügen',
     'mcp.cancel': 'Abbrechen',
-    'mcp.installed': 'Hinzugefügt. Starte Claude Desktop neu, dann steht Sozzini Studio dort als Werkzeug bereit.',
+    'mcp.installed': 'Hinzugefügt. Starte Claude Desktop neu, dann steht Socinus Studio dort als Werkzeug bereit.',
     'mcp.backup': 'Sicherungskopie',
     'mcp.snippet.claudeCode': 'Claude Code (Terminal)',
     'mcp.snippet.json': 'Claude Desktop, Cursor, Windsurf und andere (JSON)',
@@ -224,7 +225,7 @@ export function McpSettings() {
 
   useEffect(() => {
     if (!inTauri()) return;
-    const load = () => void mcpApi.status().then(setStatus).catch((e) => setError(String(e)));
+    const load = () => void mcpApi.status().then(setStatus).catch((e) => setError(errorText(e, t)));
     load();
     refreshLog();
     const id = window.setInterval(refreshLog, LOG_POLL_MS);
@@ -241,7 +242,7 @@ export function McpSettings() {
   const update = (enabled: boolean, userData: boolean) => {
     setError(null);
     if (status) recordMcp({ enabled: status.enabled, userData: status.userData }, { enabled, userData });
-    mcpApi.set(enabled, userData).then(setStatus).catch((e) => setError(String(e)));
+    mcpApi.set(enabled, userData).then(setStatus).catch((e) => setError(errorText(e, t)));
   };
   const install = () => {
     setError(null);
@@ -254,7 +255,7 @@ export function McpSettings() {
       })
       .catch((e) => {
         setConfirming(false);
-        setError(String(e));
+        setError(errorText(e, t));
       });
   };
 

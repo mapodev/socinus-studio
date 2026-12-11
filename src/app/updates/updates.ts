@@ -10,6 +10,7 @@ import { updatesApi, type UpdateInfo } from '../../ipc/updates';
 import { currentLabel } from '../../ipc/windows';
 import { settleSaves } from '../autosave';
 import { useSettings } from '../store';
+import { errorTextNow } from '../userData';
 import { dueForCheck, percent, shouldOffer } from './logic';
 
 /** When the last check ran and which version the user skipped (not undoable, not in Settings). */
@@ -51,7 +52,7 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
   } catch (e) {
     // The quiet check stays quiet (offline is normal); it tries again the next day.
     useUpdatePrefs.setState({ lastCheck: Date.now() });
-    if (manual) setPhase({ kind: 'error', message: String(e), info: null });
+    if (manual) setPhase({ kind: 'error', message: errorTextNow(e), info: null });
   }
 }
 
@@ -86,7 +87,7 @@ export async function installUpdate(info: UpdateInfo): Promise<void> {
     setPhase({ kind: 'installing', info });
     await updatesApi.restart();
   } catch (e) {
-    setPhase({ kind: 'error', message: String(e), info });
+    setPhase({ kind: 'error', message: errorTextNow(e), info });
   } finally {
     stop();
   }

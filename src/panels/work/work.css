@@ -22,7 +22,7 @@ button.crumb:hover { color: var(--c-accent); }
 }
 .work-tab.active { background: var(--c-background); color: var(--c-text); box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 12%, transparent); }
 
-.work-body { flex: 1; min-height: 0; display: flex; }
+.work-body { position: relative; flex: 1; min-height: 0; display: flex; }
 .work-toc {
   width: 270px; flex-shrink: 0; overflow: auto; border-right: 1px solid var(--c-separator);
   background: var(--c-grouped-background); padding: 8px 4px 40px;

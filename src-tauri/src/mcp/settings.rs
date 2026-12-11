@@ -40,14 +40,15 @@ pub fn save(data_dir: &Path, settings: &McpSettings) -> std::io::Result<()> {
     std::fs::rename(tmp, settings_path(data_dir))
 }
 
-/// The app data directory as Tauri computes it (`<data dir>/<identifier>`), for the headless server.
+/// The app data directory as Tauri computes it (`<data dir>/<identifier>`, debug builds with
+/// [`crate::run_identifier`]), for the headless server.
 pub fn app_data_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("SOZZINI_DATA_DIR") {
         return Some(PathBuf::from(dir));
     }
     let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).ok()?;
     let identifier = conf.get("identifier")?.as_str()?;
-    Some(dirs::data_dir()?.join(identifier))
+    Some(dirs::data_dir()?.join(crate::run_identifier(identifier, cfg!(debug_assertions))))
 }
 
 // ---------------------------------------------------------------------------------------------

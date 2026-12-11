@@ -50,6 +50,9 @@ type Archive = zip::ZipArchive<std::fs::File>;
 
 /// One part of the archive (bounded); `None` if it is missing.
 fn part(a: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    if a.index_for_name(name).is_some_and(|i| crate::modules::import::member_encrypted(a, i)) {
+        return Err(ModuleError::new("encrypted", "the document is password-protected"));
+    }
     let Ok(file) = a.by_name(name) else { return Ok(None) };
     if file.size() > MAX_PART {
         return Err(ModuleError::new("too-large", "document part too large"));
@@ -229,8 +232,6 @@ struct Sec {
     title: String,
     body: Vec<Block>,
     sub: Vec<(String, String)>,
-    /// Anchors of the heading that opened the section (its block is not in the body).
-    head_ids: Vec<String>,
 }
 
 /// Collects sections; a section that would exceed [`MAX_BODY_CHARS`] continues in the next one
@@ -247,7 +248,7 @@ struct Sections {
 
 impl Sections {
     fn start(&mut self, level: i64, title: String) {
-        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
+        let next = Sec { level, title: title.clone(), body: Vec::new(), sub: Vec::new() };
         let prev = std::mem::replace(&mut self.cur, next);
         if !prev.body.is_empty() || !prev.sub.is_empty() || (!self.fresh && !prev.title.trim().is_empty()) {
             self.done.push(prev);
@@ -263,7 +264,7 @@ impl Sections {
         if self.chars + n > MAX_BODY_CHARS && !self.cur.body.is_empty() {
             self.part += 1;
             let title = format!("{} ({})", self.base, self.part);
-            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() };
+            let next = Sec { level: self.cur.level, title, body: Vec::new(), sub: Vec::new() };
             self.done.push(std::mem::replace(&mut self.cur, next));
             self.chars = 0;
         }
@@ -288,7 +289,7 @@ impl Sections {
 /// Moves a cut at a space back while the next word starts with a digit or the word before is a
 /// short number or a book-like word followed by numbers ("1 Kor | 13,4" → "| 1 Kor 13,4"), so a
 /// Bible reference stays in one block and is linked. At most three words back.
-fn ref_safe_cut(text: &str, cut: usize) -> usize {
+pub(crate) fn ref_safe_cut(text: &str, cut: usize) -> usize {
     // Only numbers right after the cut (chapter and verse) pull the book name along.
     if !text[cut..].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
         return cut;
@@ -311,7 +312,7 @@ fn ref_safe_cut(text: &str, cut: usize) -> usize {
 
 /// Cuts a block longer than `max` characters into blocks of the same kind (at a space where
 /// possible), so a paragraph without breaks still keeps all its text.
-fn split_long_block(b: Block, max: usize) -> Vec<Block> {
+pub(crate) fn split_long_block(b: Block, max: usize) -> Vec<Block> {
     let Block { k, s, ids } = b;
     let mut out = Vec::new();
     let mut cur = Block { k: k.clone(), s: Vec::new(), ids };
@@ -349,14 +350,16 @@ fn split_long_block(b: Block, max: usize) -> Vec<Block> {
 /// continue in numbered sections, so nothing is cut.
 pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>, notes_title: &str, sink: &mut dyn Sink) -> Result<()> {
     let headed = blocks.iter().any(|b| b.k == "h1" || b.k == "h2");
-    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new(), head_ids: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
+    let mut secs = Sections { done: Vec::new(), cur: Sec { level: 1, title: fallback_title.to_string(), body: Vec::new(), sub: Vec::new() }, chars: 0, base: fallback_title.to_string(), part: 1, fresh: true };
     let mut anchor_n = 0;
     for mut b in blocks {
         let text = plain(std::slice::from_ref(&b));
         let n = text.chars().count();
         if (b.k == "h1" || b.k == "h2") && !text.trim().is_empty() {
             secs.start(if b.k == "h1" { 1 } else { 2 }, heading_title(&b));
-            secs.cur.head_ids = b.ids;
+            // The heading opens the body as well: references in it are linked like any text and
+            // its anchors stay in place. The reader shows it as the section's title.
+            secs.push(b, n);
             continue;
         }
         if !headed && secs.cur.body.len() >= BLOCKS_PER_SECTION && b.k != "h3" {
@@ -388,7 +391,7 @@ pub fn emit_sections(blocks: Vec<Block>, fallback_title: &str, notes: Vec<Block>
     let Sections { mut done, cur, .. } = secs;
     done.push(cur);
     // A document without any text (an empty template) is no book.
-    if done.iter().all(|s| s.body.is_empty() && s.sub.is_empty()) && done.len() < 2 {
+    if done.iter().all(|s| s.body.iter().all(|b| b.k == "h1" || b.k == "h2") && s.sub.is_empty()) && done.len() < 2 {
         return Err(ModuleError::new("empty", "no text"));
     }
     let linked = resolve_links(&mut done);
@@ -439,7 +442,7 @@ fn resolve_links(secs: &mut [Sec]) -> bool {
     }
     let mut at: HashMap<String, usize> = HashMap::new();
     for (i, s) in secs.iter().enumerate() {
-        for id in s.head_ids.iter().chain(s.body.iter().flat_map(|b| b.ids.iter())) {
+        for id in s.body.iter().flat_map(|b| b.ids.iter()) {
             at.entry(id.clone()).or_insert(i);
         }
     }
@@ -931,7 +934,7 @@ fn promote_manual_subheadings(blocks: &mut [Block], paras: &[ParaLook]) {
 
 /// A line short enough for a heading: 2–150 characters, at most 16 words, some letters, not
 /// ending like a sentence.
-fn short_line(text: &str) -> bool {
+pub(crate) fn short_line(text: &str) -> bool {
     let t = text.trim();
     let sentence = t.ends_with(['.', ',', ';', ':']) && !t.ends_with("...");
     (2..=150).contains(&t.chars().count()) && t.split_whitespace().count() <= 16 && t.chars().any(char::is_alphabetic) && !sentence
@@ -943,7 +946,7 @@ const CHAPTER_WORDS: [&str; 12] = ["kapitel", "teil", "abschnitt", "lektion", "c
 /// Kinds of outline lines, in level order: "IV. Schluss", "3. TEIL 1: Identität", "Kapitel 2 –
 /// …", "1.2 Gebet".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Outline {
+pub(crate) enum Outline {
     Roman,
     Number,
     Chapter,
@@ -958,7 +961,7 @@ const ALL_TABLES: [crate::mcp::refs::Table; 4] = [crate::mcp::refs::Table::De, c
 /// ("3. TEIL 1: Identität (ca. 10 Min.)", "Kapitel 2–3 – Shaliah", "II. The Love of God", "1.2
 /// Modlitwa"). Like a manual heading it is short and does not end like a sentence; a line that
 /// opens with a reference ("2. Mose 20,8: …", "1. Kor 13,4 sagt") is no heading.
-fn outline_line(t: &str) -> Option<(Outline, i64)> {
+pub(crate) fn outline_line(t: &str) -> Option<(Outline, i64)> {
     if !short_line(t) {
         return None;
     }

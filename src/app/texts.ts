@@ -9,7 +9,7 @@ addTexts({
     'layout.parallel': 'Parallel (Luther · RNT · KJV)',
     'action.palette': 'Befehlsfeld',
     'action.settings': 'Einstellungen',
-    'action.about': 'Über Sozzini Studio',
+    'action.about': 'Über Socinus Studio',
     'action.aiSettings': 'KI-Zugang (MCP)',
     'action.shortcuts': 'Tastenkürzel',
     'action.hints': 'Erste Schritte zeigen',

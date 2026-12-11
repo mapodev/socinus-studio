@@ -106,15 +106,28 @@ fn sha_str(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
-fn token() -> String {
+/// A fresh random token (staged imports, catalogue downloads).
+pub(crate) fn new_token() -> String {
     use rand::RngCore;
     let mut b = [0u8; 8];
     rand::thread_rng().fill_bytes(&mut b);
     hex::encode(b)
 }
 
+/// Whether member `i` is password-protected: read from its header without decrypting, because
+/// opening it for reading fails on encryption with an error that looks like damage (R2b-N7).
+pub(crate) fn member_encrypted<R: Read + std::io::Seek>(a: &mut zip::ZipArchive<R>, i: usize) -> bool {
+    a.by_index_raw(i).is_ok_and(|f| f.encrypted())
+}
+
 /// Unpacks a ZIP archive into `dest` with the limits above. Returns the extracted files.
 pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
+    unpack_limited(zip_path, dest, MAX_UNPACKED)
+}
+
+/// [`unpack`] with a lower total for the unpacked contents (catalogue downloads).
+fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
+    let max_unpacked = max_unpacked.min(MAX_UNPACKED);
     let mut a = zip::ZipArchive::new(File::open(zip_path)?).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
     if a.len() > MAX_ARCHIVE_MEMBERS {
         return Err(ModuleError::new("unsafe-archive", "archive with too many files"));
@@ -123,6 +136,9 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
     let mut total = 0u64;
     let mut out = Vec::new();
     for i in 0..a.len() {
+        if member_encrypted(&mut a, i) {
+            return Err(ModuleError::new("encrypted", "the archive is password-protected"));
+        }
         let mut f = a.by_index(i).map_err(|_| ModuleError::new("corrupt", "archive member damaged"))?;
         if f.is_dir() {
             continue;
@@ -146,7 +162,7 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
             return Err(ModuleError::new("unsafe-archive", "archive member expands implausibly (zip bomb?)"));
         }
         total += declared;
-        if total > MAX_UNPACKED {
+        if total > max_unpacked {
             return Err(ModuleError::new("too-large", "archive contents too large"));
         }
         let target = dest.join(&rel);
@@ -202,11 +218,15 @@ fn archive_sources(work: &Path, files: &[PathBuf], archive: &str, archive_sha: &
     sources_in(work, files)?
         .into_iter()
         .map(|(mut s, key)| {
-            if super::readers::file_stem(&s.name).is_empty() {
+            // A USFM set is named after its folder, here the random work folder: use the archive.
+            let usfm_set = matches!(s.input, Input::UsfmSet(_));
+            if usfm_set || super::readers::file_stem(&s.name).is_empty() {
                 s.name = archive_inner_name(archive);
             }
             let sha = match &s.input {
                 Input::File(p) => sha_file(p)?,
+                // The same archive is the same module (duplicate check), whatever the work folder.
+                _ if usfm_set => sha_str(&format!("{archive_sha}:usfm")),
                 _ => sha_str(&format!("{archive_sha}:{key}")),
             };
             Ok((s, key, sha))
@@ -285,7 +305,9 @@ fn sources_in(root: &Path, files: &[PathBuf]) -> Result<Vec<(Source, String)>> {
     Ok(out)
 }
 
-fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+/// Lists the regular files of a folder (6 levels deep, no links) with the limits of an archive:
+/// no file larger than a single import, all together no more than an archive may unpack to.
+fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, total: &mut u64) -> Result<()> {
     if depth > 6 || out.len() > MAX_ARCHIVE_MEMBERS {
         return Ok(());
     }
@@ -295,8 +317,16 @@ fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
             continue;
         }
         if ft.is_dir() {
-            list_dir(&e.path(), depth + 1, out)?;
+            list_dir(&e.path(), depth + 1, out, total)?;
         } else if ft.is_file() {
+            let len = e.metadata()?.len();
+            *total = total.saturating_add(len);
+            if len > MAX_SOURCE {
+                return Err(ModuleError::new("too-large", "a file in the folder is larger than 2 GiB"));
+            }
+            if *total > MAX_UNPACKED {
+                return Err(ModuleError::new("too-large", "the folder's files are too large together"));
+            }
             out.push(e.path());
         }
     }
@@ -305,8 +335,14 @@ fn list_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
 
 /// Detects and converts everything in `path` (file, archive or folder).
 pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn) -> Result<StageResult> {
+    stage_limited(store, pending, path, refs, progress, MAX_UNPACKED)
+}
+
+/// [`stage`] with a lower total for unpacked archive contents (catalogue downloads, whose size is
+/// known: `catalog::unpack_limit`).
+pub fn stage_limited(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdition], progress: ProgressFn, max_unpacked: u64) -> Result<StageResult> {
     let meta = std::fs::metadata(path).map_err(|_| ModuleError::new("not-found", "the file cannot be opened"))?;
-    let tok = token();
+    let tok = new_token();
     let display = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let report = |phase: &str, item: usize, items: usize, name: &str, percent: u64| {
         progress(Progress { token: tok.clone(), phase: phase.into(), item, items, name: name.into(), percent });
@@ -322,7 +358,7 @@ pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdi
             archive_sources(&work, &[file], &display, &sha_file(path)?)?
         } else if meta.is_dir() {
             let mut files = Vec::new();
-            list_dir(path, 0, &mut files)?;
+            list_dir(path, 0, &mut files, &mut 0)?;
             let base = sha_str(&path.display().to_string());
             sources_in(path, &files)?.into_iter().map(|(s, key)| (s, key.clone(), sha_str(&format!("{base}:{key}")))).collect()
         } else {
@@ -340,7 +376,7 @@ pub fn stage(store: &ModuleStore, pending: &Pending, path: &Path, refs: &[RefEdi
                 }
                 Detected::Zip => {
                     report("unpacking", 1, 1, &display, 0);
-                    let files = unpack(path, &work)?;
+                    let files = unpack_limited(path, &work, max_unpacked)?;
                     archive_sources(&work, &files, &display, &file_sha)?
                 }
                 Detected::Unsupported(what) => return Err(ModuleError::new("unsupported", what)),
@@ -554,6 +590,29 @@ pub fn commit(store: &ModuleStore, pending: &Pending, tok: &str, index: usize, t
         return store.rename(id, &title, &short);
     }
     store.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
+}
+
+/// Rewrites or drops the staged items of an import (catalogue downloads: origin and licence, and
+/// members that are not the module); dropped items lose their files. Returns what is left.
+pub fn relabel(pending: &Pending, tok: &str, mut f: impl FnMut(&mut Staged) -> bool) -> StageResult {
+    let mut map = pending.map.lock();
+    let mut items = Vec::new();
+    if let Some(list) = map.get_mut(tok) {
+        list.retain_mut(|s| {
+            let keep = f(&mut s.preview);
+            if !keep {
+                if let Some(p) = &s.path {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            keep
+        });
+        items = list.iter().map(|s| s.preview.clone()).collect();
+        if list.is_empty() {
+            map.remove(tok);
+        }
+    }
+    StageResult { token: tok.to_string(), items }
 }
 
 /// Removes the staged files of an import (all items still waiting).

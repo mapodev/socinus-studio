@@ -1,0 +1,196 @@
+{
+  "vector": "protect-block",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Attack: book blocks carrying work text are refused; quote blocks hold a work anchor and the own comment only.",
+  "cases": [
+    {
+      "entity": "bookBlock",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "project": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "quote"
+          },
+          "data": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "anchor": {
+                "k": "w",
+                "work": "ueber-jesus-christus-den-retter",
+                "lang": "de",
+                "sec": "k01",
+                "ord": 4
+              },
+              "note": "Mein Kommentar"
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "bookBlock",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "project": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "quote"
+          },
+          "data": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "anchor": {
+                "k": "w",
+                "work": "ueber-jesus-christus-den-retter",
+                "lang": "de",
+                "sec": "k01",
+                "ord": 4
+              },
+              "note": "",
+              "text": "Werktext"
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "quote keys"
+    },
+    {
+      "entity": "bookBlock",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "project": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "quote"
+          },
+          "data": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "anchor": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              },
+              "note": ""
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "quote anchor"
+    },
+    {
+      "entity": "bookBlock",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "project": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "bible"
+          },
+          "data": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "passages": [
+                {
+                  "from": 43003016,
+                  "to": 43003016
+                }
+              ],
+              "versions": [
+                "RNT1630"
+              ],
+              "text": "x"
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "bible block"
+    },
+    {
+      "entity": "bookBlock",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "project": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "00000000000000000000000000000005"
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "text"
+          },
+          "data": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "text": "Eigener Text"
+            }
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    }
+  ]
+}

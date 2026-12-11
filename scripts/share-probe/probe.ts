@@ -65,7 +65,7 @@ async function post(name: string, canvas: HTMLCanvasElement): Promise<void> {
 }
 
 const jobs: [string, () => Promise<{ canvas: HTMLCanvasElement; fitted: boolean }>][] = [];
-const add = (name: string, q: Quote, style: (typeof CARD_STYLES)[number], f: ShareFormat, brand = 'Sozzini Studio') =>
+const add = (name: string, q: Quote, style: (typeof CARD_STYLES)[number], f: ShareFormat, brand = 'Socinus Studio') =>
   jobs.push([`card-${name}-${style}-${f}`, async () => (cardFits(f, cardTextOf(q)) ? renderCard(cardTextOf(q), style, f, brand) : Promise.reject(new Error('does not fit')))]);
 for (const style of CARD_STYLES) for (const f of SHARE_FORMATS) add('verses3', quotes.verses3 as Quote, style, f);
 for (const f of SHARE_FORMATS) {
@@ -80,7 +80,7 @@ const segs3 = verseSegments(john);
 const imageContent = { segments: segs3, reference: passageReference(JOHN, john, 'de'), edition: 'Lutherbibel 1912' };
 for (const t of IMAGE_TEMPLATES)
   for (const f of SHARE_FORMATS)
-    jobs.push([`image-3verses-${t.id}-${f}`, () => renderVerseImage(imageContent, t, f, { numbers: true, hint: true, brand: 'Sozzini Studio' })]);
+    jobs.push([`image-3verses-${t.id}-${f}`, () => renderVerseImage(imageContent, t, f, { numbers: true, hint: true, brand: 'Socinus Studio' })]);
 const one = { segments: verseSegments(john1), reference: 'Johannes 3,16', edition: 'Lutherbibel 1912' };
 for (const f of SHARE_FORMATS) {
   jobs.push([`image-1verse-night-${f}`, () => renderVerseImage(one, IMAGE_TEMPLATES[3] as (typeof IMAGE_TEMPLATES)[number], f, { numbers: false, hint: true, brand: 'Socinus Studio' })]);

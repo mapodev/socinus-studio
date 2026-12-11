@@ -1,0 +1,123 @@
+{
+  "vector": "merge-ak",
+  "kind": "merge",
+  "spec": "§5.7",
+  "description": "Acknowledgements (ak) and the seen text origins (bt) belong to the winning delete register: union (maximum per field) over equal registers; a newer delete starts anew.",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "aaaaaaaaaaaaaaaa"
+          ],
+          "bt": {
+            "body": {
+              "o": "1796774400050.0000.aaaaaaaaaaaaaaaa"
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "aaaaaaaaaaaaaaaa"
+          ],
+          "bt": {}
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "bbbbbbbbbbbbbbbb",
+            "cccccccccccccccc"
+          ],
+          "bt": {
+            "body": {
+              "o": "1796774400060.0000.bbbbbbbbbbbbbbbb",
+              "pb": "1796774400050.0000.aaaaaaaaaaaaaaaa"
+            }
+          }
+        },
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400400.0000.bbbbbbbbbbbbbbbb",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "bbbbbbbbbbbbbbbb"
+          ]
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "cccccccccccccccc"
+          ]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa",
+          "bbbbbbbbbbbbbbbb",
+          "cccccccccccccccc"
+        ],
+        "bt": {
+          "body": {
+            "o": "1796774400060.0000.bbbbbbbbbbbbbbbb",
+            "pb": "1796774400050.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400400.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "bbbbbbbbbbbbbbbb"
+        ]
+      }
+    ]
+  },
+  "stateHash": "568e38bf880e2d2edf2fc8106172072f3a009c755cf7afef2848aae8843264b6"
+}

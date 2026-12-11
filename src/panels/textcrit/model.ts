@@ -30,9 +30,14 @@ export interface VerseFilter {
   curatedOnly: boolean;
 }
 
-export function filterVerses(list: readonly WitnessVerseSummary[], f: VerseFilter): WitnessVerseSummary[] {
+/** `isCurated` decides what `curatedOnly` keeps (default: the six curated variants). */
+export function filterVerses(
+  list: readonly WitnessVerseSummary[],
+  f: VerseFilter,
+  isCurated: (canonId: number) => boolean = (c) => !!variantFor(c),
+): WitnessVerseSummary[] {
   return list.filter((v) => {
-    if (f.curatedOnly && !variantFor(v.canonId)) return false;
+    if (f.curatedOnly && !isCurated(v.canonId)) return false;
     if (f.majorOnly && !v.major) return false;
     switch (f.kind) {
       case 'tr':

@@ -324,9 +324,9 @@ function ListView({
                 group={group}
                 initial={item}
                 onCancel={onEdited}
-                onSave={(input) =>
+                onSave={(input, base) =>
                   act(async () => {
-                    await prayerApi.updateItem(item.id, input);
+                    await prayerApi.updateItem(item.id, input, base);
                     onEdited();
                   })
                 }
@@ -533,8 +533,25 @@ function SchedulePicker({ value, onChange }: { value: Schedule; onChange: (s: Sc
   );
 }
 
-function ItemEditor({ initial, group, onSave, onCancel }: { initial?: PrayerItem; group: LinkGroup | null; onSave: (input: PrayerItemInput) => Promise<void>; onCancel: () => void }) {
+/**
+ * Form for a new or an existing item. An existing item is saved on top of the version it was
+ * opened with (`base`); if it changes elsewhere meanwhile, the form says so and the user keeps
+ * their text or takes the current one (never overwritten unseen).
+ */
+export function ItemEditor({
+  initial,
+  group,
+  onSave,
+  onCancel,
+}: {
+  initial?: PrayerItem;
+  group: LinkGroup | null;
+  onSave: (input: PrayerItemInput, base: number | null) => Promise<void>;
+  onCancel: () => void;
+}) {
   const t = useT();
+  const [base, setBase] = useState(initial?.updatedAt ?? null);
+  const stale = initial != null && base != null && initial.updatedAt !== base;
   const uiLang = useSettings((s) => s.uiLang);
   const passage = useLinks((s) => s.passage[group ?? 'A']);
   const [title, setTitle] = useState(initial?.title ?? '');
@@ -546,7 +563,7 @@ function ItemEditor({ initial, group, onSave, onCancel }: { initial?: PrayerItem
 
   const addRef = (r: PrayerRef) => setRefs((rs) => (rs.some((x) => x.canonFrom === r.canonFrom && x.canonTo === r.canonTo) || rs.length >= 30 ? rs : [...rs, r]));
   const addTyped = () => {
-    const parsed = parseQuery(ref, uiLang === 'en' ? 'en' : 'de');
+    const parsed = parseQuery(ref, uiLang);
     if (!parsed) {
       setRefError(true);
       return;
@@ -561,9 +578,36 @@ function ItemEditor({ initial, group, onSave, onCancel }: { initial?: PrayerItem
       className="prayer-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        if (title.trim()) void onSave({ title: title.trim(), body, refs, schedule: formatSchedule(schedule) });
+        if (title.trim()) void onSave({ title: title.trim(), body, refs, schedule: formatSchedule(schedule) }, base);
       }}
     >
+      {stale && initial && (
+        <div className="prayer-conflict" role="alert">
+          <p>{t('userdata.conflict')}</p>
+          <p className="muted prayer-small">
+            {t('userdata.conflictCurrent')} {initial.title}
+            {initial.body ? ` – ${initial.body.length > 160 ? `${initial.body.slice(0, 160)}…` : initial.body}` : ''}
+          </p>
+          <div className="prayer-conflict-actions">
+            <button type="button" className="prayer-btn" onClick={() => setBase(initial.updatedAt)}>
+              {t('userdata.keepMine')}
+            </button>
+            <button
+              type="button"
+              className="prayer-btn"
+              onClick={() => {
+                setTitle(initial.title);
+                setBody(initial.body);
+                setRefs(initial.refs);
+                setSchedule(parseSchedule(initial.schedule));
+                setBase(initial.updatedAt);
+              }}
+            >
+              {t('userdata.takeCurrent')}
+            </button>
+          </div>
+        </div>
+      )}
       <input autoFocus className="prayer-editor-title" value={title} maxLength={200} placeholder={t('prayer.title')} aria-label={t('prayer.title')} onChange={(e) => setTitle(e.target.value)} />
       <textarea rows={3} maxLength={20000} value={body} placeholder={t('prayer.body')} aria-label={t('prayer.body')} onChange={(e) => setBody(e.target.value)} />
       <div className="prayer-editor-refs">

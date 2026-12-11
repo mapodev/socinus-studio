@@ -10,7 +10,7 @@ export const UI_LANGS: readonly UiLang[] = ['de', 'en', 'pl'];
 type Dict = Record<string, string>;
 
 const de: Dict = {
-  'app.name': 'Sozzini Studio',
+  'app.name': 'Socinus Studio',
   'app.search': 'Stelle, Wort, Werk oder Befehl …',
   'app.layout': 'Layout',
   'app.theme.light': 'Hell',
@@ -20,6 +20,8 @@ const de: Dict = {
   'app.theme.system': 'Automatisch (System)',
   'app.theme.evening': 'Automatisch (Tageszeit)',
   'content.missing': 'Inhaltspaket nicht geladen',
+  'content.openUnavailable': 'Offene Daten (Grundtextwörter, Querverweise, Lexika, Atlas) nicht verfügbar: Das Paket fehlt oder wurde abgelehnt. Bibeltexte und eigene Daten funktionieren weiter; eine Neuinstallation stellt es wieder her.',
+  'content.openPending': 'Offene Daten werden geprüft …',
   'panel.home': 'Start',
   'panel.reader': 'Bibel',
   'panel.lexicon': 'Lexikon',
@@ -46,6 +48,8 @@ const en: Dict = {
   'app.theme.system': 'Automatic (System)',
   'app.theme.evening': 'Automatic (time of day)',
   'content.missing': 'Content package not loaded',
+  'content.openUnavailable': 'Open data (source words, cross references, lexica, atlas) not available: the package is missing or was refused. Bible texts and your own data keep working; reinstalling restores it.',
+  'content.openPending': 'Checking the open data …',
   'panel.home': 'Home',
   'panel.reader': 'Bible',
   'panel.lexicon': 'Lexicon',
@@ -72,6 +76,8 @@ const pl: Dict = {
   'app.theme.system': 'Automatycznie (system)',
   'app.theme.evening': 'Automatycznie (pora dnia)',
   'content.missing': 'Pakiet treści nie został wczytany',
+  'content.openUnavailable': 'Otwarte dane (słowa tekstu źródłowego, odsyłacze, leksykony, atlas) są niedostępne: brak pakietu lub został odrzucony. Teksty Biblii i własne dane działają dalej; ponowna instalacja go przywróci.',
+  'content.openPending': 'Sprawdzanie otwartych danych …',
   'panel.home': 'Start',
   'panel.reader': 'Biblia',
   'panel.lexicon': 'Leksykon',
@@ -92,6 +98,15 @@ const DICTS: Record<UiLang, Dict> = { de, en, pl };
 /** Fügt Texte eines Bereichs hinzu (Panels registrieren ihre Texte selbst). */
 export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
   for (const lang of UI_LANGS) Object.assign(DICTS[lang], texts[lang] ?? {});
+}
+
+const pluralRules = new Map<UiLang, Intl.PluralRules>();
+
+/** Key of the plural form of `base` for `n` (`base.one`, `.few`, `.many`, `.other`). */
+export function plural(base: string, n: number, lang: UiLang): string {
+  let r = pluralRules.get(lang);
+  if (!r) pluralRules.set(lang, (r = new Intl.PluralRules(lang)));
+  return `${base}.${r.select(n)}`;
 }
 
 /** All registered texts per language (read-only view; used by the i18n completeness check). */

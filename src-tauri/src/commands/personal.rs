@@ -8,9 +8,11 @@
 //! queries (`module_book_toc`, `module_book_section`, `module_search`).
 //!
 //! The UI cannot name an arbitrary file: `books_create` and `books_update` read a path only if Rust
-//! approved it in this run — chosen in the open dialog Rust shows ([`books_pick`]), dropped onto a
-//! workspace window (Rust sees the drop, `windows::on_window_event` → [`approve_paths`]) or written by
-//! the book builder for the library (`bookbuilder::book_library_file`).
+//! approved it in this run (`commands::approved`, ADR 0009) — chosen in the open dialog Rust shows
+//! ([`books_pick`], [`books_pick_many`]), dropped onto a workspace window (Rust sees the drop,
+//! `windows::on_window_event`) or written by the book builder for the library
+//! (`bookbuilder::book_library_file`). A document that is not (or no longer) approved — after a
+//! restart, say — is chosen again in the dialog, which opens at it (`hint`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,7 +20,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::commands::approved::Approved;
+use crate::commands::approved;
 use crate::commands::modules::PROGRESS_EVENT;
 use crate::commands::undo::UNDO_CHANGED_EVENT;
 use crate::content::{ContentError, Result};
@@ -36,39 +38,48 @@ fn me(e: modules::ModuleError) -> ContentError {
     e.into()
 }
 
-/// Approved files kept.
-const MAX_APPROVED: usize = 64;
-/// Files the user chose or dropped (or the book builder wrote) in this run.
-static APPROVED: Approved = Approved::new(MAX_APPROVED);
-
-/// Records files the user picked or dropped; only absolute paths of book documents are kept.
-pub fn approve_paths(paths: &[PathBuf]) {
-    APPROVED.approve(paths, is_book_file);
-}
-
-/// The path, if it was approved in this run (screenshot scripts of debug builds add their demo
+/// The approved book document `path` names (screenshot scripts of debug builds add their demo
 /// documents directly, as in `commands/modules.rs`; `crate::shots`).
 fn approved(path: &str) -> Result<PathBuf> {
     if crate::shots::enabled() {
         return Ok(PathBuf::from(path));
     }
-    APPROVED.get(path).ok_or_else(|| ContentError::Other("[module:pick] choose the document again (open it or drop it onto the window)".into()))
+    approved::lookup(path, is_book_file).ok_or_else(|| ContentError::Other("[module:pick] choose the document again (open it or drop it onto the window)".into()))
+}
+
+/// The open dialog for documents; `name` labels the filter, `hint` (a document or folder the UI
+/// names, e.g. one to choose again) only sets where it opens.
+fn dialog(app: &AppHandle, name: &str, hint: Option<&str>) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    approved::start_at(app.dialog().file().add_filter(name, &BOOK_EXTENSIONS), hint, is_book_file)
 }
 
 /// Open dialog for one document (shown by Rust, so the chosen path is known to be the user's
-/// choice). `name` labels the filter. Returns the path, `None` if cancelled.
+/// choice), opened at `hint` with that document selected when given. Returns the path, `None` if
+/// cancelled.
 #[tauri::command]
-pub async fn books_pick(app: AppHandle, name: String) -> Result<Option<String>> {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-    let Some(file) = app.dialog().file().add_filter(name, &BOOK_EXTENSIONS).blocking_pick_file() else {
+pub async fn books_pick(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
+    let Some(file) = dialog(&app, &name, hint.as_deref()).blocking_pick_file() else {
         return Ok(None);
     };
     let path = file.into_path().map_err(|e| ContentError::Other(format!("[module:io] {e}")))?;
     if !is_book_file(&path) {
         return Err(ContentError::Other("[module:unknown-format] not a document".into()));
     }
-    approve_paths(std::slice::from_ref(&path));
+    approved::approve(std::slice::from_ref(&path));
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// The same dialog for several documents (opened in `hint`'s folder): the chosen documents, `None`
+/// if cancelled. Files of other kinds are left out.
+#[tauri::command]
+pub async fn books_pick_many(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<Vec<String>>> {
+    let Some(files) = dialog(&app, &name, hint.as_deref()).blocking_pick_files() else {
+        return Ok(None);
+    };
+    let paths: Vec<PathBuf> = files.into_iter().filter_map(|f| f.into_path().ok()).filter(|p| is_book_file(p)).collect();
+    approved::approve(&paths);
+    Ok(Some(paths.iter().map(|p| p.to_string_lossy().into_owned()).collect()))
 }
 
 /// Progress of a book compile, with a `book-` token so the shelf shows only its own jobs (and
@@ -189,17 +200,24 @@ mod tests {
         let doc = dir.join("Predigt.DOCX");
         let page = dir.join("notes.html");
         assert!(approved(doc.to_str().unwrap()).is_err(), "nothing approved yet");
-        approve_paths(&[doc.clone(), page.clone(), dir.join("secret_key"), PathBuf::from("relative.md"), dir.join("keys.txt.png")]);
+        approved::approve(&[doc.clone(), page.clone(), dir.join("secret_key"), PathBuf::from("relative.md"), dir.join("keys.txt.png")]);
         assert_eq!(approved(doc.to_str().unwrap()).unwrap(), doc);
         assert_eq!(approved(page.to_str().unwrap()).unwrap(), page);
+        // Approved, but no book document (another command may read it), or never approved.
         for other in [dir.join("secret_key"), PathBuf::from("relative.md"), dir.join("keys.txt.png"), dir.join("other.md")] {
             let e = approved(other.to_str().unwrap()).unwrap_err().to_string();
             assert!(e.contains("[module:pick]"), "{other:?}: {e}");
         }
-        // The list is bounded (one test: the list is process-wide).
-        let many: Vec<PathBuf> = (0..=MAX_APPROVED).map(|i| dir.join(format!("b{i}.md"))).collect();
-        approve_paths(&many);
-        assert!(approved(many[0].to_str().unwrap()).is_err(), "the oldest falls out");
-        assert!(approved(many[MAX_APPROVED].to_str().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_dropped_document_whose_name_comes_back_composed_is_still_read() {
+        use unicode_normalization::UnicodeNormalization;
+        // 0.3.1 on an Intel Mac: the folder and file names as macOS stores them (decomposed).
+        let dir = std::env::temp_dir().join(format!("books-nfd-{}", std::process::id())).join("ARTIEKLN UND BÜCHER/Trinität");
+        let nfd: String = dir.join("Studium Trójcy Świętej – notatki do wystąpienia.docx").to_string_lossy().nfd().collect();
+        approved::approve(&[PathBuf::from(&nfd)]);
+        let nfc: String = nfd.nfc().collect();
+        assert_eq!(approved(&nfc).unwrap(), PathBuf::from(&nfd), "the approved path is read");
     }
 }

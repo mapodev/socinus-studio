@@ -1,0 +1,27 @@
+{
+  "vector": "file-unsorted-records",
+  "kind": "file",
+  "spec": "§6.3",
+  "description": "Record ids in a chunk must be strictly ascending.",
+  "file": "file-unsorted-records.sscloud",
+  "generate": {
+    "rawChunks": {
+      "bookmark": [
+        "{\"del\":{\"v\":false},\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}\n",
+        "{\"del\":{\"v\":false},\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}\n"
+      ]
+    },
+    "opts": {
+      "syncId": "55555555555555555555555555555555",
+      "aliases": [],
+      "rev": 7,
+      "dropEpoch": 0,
+      "writtenBy": "aaaaaaaaaaaaaaaa",
+      "writtenAt": 1796774403000
+    }
+  },
+  "expect": {
+    "error": "E_CHUNK_ORDER",
+    "class": "waiting"
+  }
+}

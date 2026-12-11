@@ -1,0 +1,133 @@
+{
+  "vector": "scenario-unknown-readonly",
+  "kind": "scenario",
+  "spec": "§6.4",
+  "description": "R6a: a file with more data of unknown entities than the quota (lowered here) puts an older device into read-only mode: it merges the entities it knows and writes nothing, instead of stopping.",
+  "devices": {
+    "E": {
+      "deviceId": "ffffffffffffffff",
+      "app": "studio"
+    },
+    "O": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible",
+      "catalogueWithout": [
+        "document"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "E",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "E",
+      "entity": "document",
+      "id": "00000000000000000000000000000022",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Synthetic sample document text"
+                }
+              ]
+            }
+          ]
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "E",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000023",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "E",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "O",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774640000,
+      "expectReadOnly": true,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "O",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000024",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774700000,
+      "expectReadOnly": true,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774760000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "95ac24563ca32d618582d321447ba7ff0d8ea8dfaa69b34adbe7cd567c71fe94",
+    "devices": [
+      "E"
+    ],
+    "liveOn": {
+      "O": [
+        "bookmark 00000000000000000000000000000023",
+        "bookmark 00000000000000000000000000000024"
+      ]
+    },
+    "goneOn": {
+      "E": [
+        "bookmark 00000000000000000000000000000024"
+      ]
+    }
+  },
+  "params": {
+    "unknownRawLimit": 50
+  }
+}

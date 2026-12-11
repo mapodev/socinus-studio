@@ -1,0 +1,110 @@
+{
+  "vector": "scenario-no-revive",
+  "kind": "scenario",
+  "spec": "§9.3",
+  "description": "M3: reordering a bookmark (position, a noRevive field) on a device that has not seen its deletion does not bring it back.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "position": 3
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000,
+      "mode": {
+        "read": "stale"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774407000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774408000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "3d7893c3a26dd369fda81665f880ab8b2c45baaacbf30bf115a4706b59fc8f4d",
+    "count": {
+      "bookmark": 0
+    },
+    "gone": [
+      "bookmark 00000000000000000000000000000001"
+    ]
+  }
+}

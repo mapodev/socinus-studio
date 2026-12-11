@@ -303,7 +303,13 @@ fn try_at(line: &str, lx: &[Lex<'_>], i: usize, tables: &[Table]) -> Option<(Can
     if i > 0 && matches!(lx[i - 1].kind, Kind::Word | Kind::Num) {
         return None;
     }
-    let (ordinal, j) = match ordinal_at(lx, i) {
+    // A number after "3." belongs to a section number ("3.2 Johannes 1,1–18"), not to the book;
+    // after "5,8." it is an ordinal again ("Röm 5,8.2 Kor 5,21": a verse ends there).
+    let section_number = i >= 2
+        && lx[i - 1].kind == Kind::Punct('.')
+        && lx[i - 2].kind == Kind::Num
+        && !(i >= 3 && matches!(lx[i - 3].kind, Kind::Punct(',') | Kind::Punct(':')));
+    let (ordinal, j) = match ordinal_at(lx, i).filter(|_| !section_number) {
         Some((o, j)) => (Some(o), j),
         None => (None, i),
     };

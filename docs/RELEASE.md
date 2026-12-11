@@ -18,7 +18,7 @@ These are open for v0.2.0 and block the steps named in brackets.
 
 - [ ] **Repository visibility** [§7]: `mapodev/socinus-studio` is private. Release assets of a private repository cannot be downloaded by the public. Either make the repository public with this release (the "Go" of PLAN §8: then switch `LICENSING.md` from "draft" to final and set `license = "AGPL-3.0-or-later"` in `src-tauri/Cargo.toml`), or publish the installers somewhere else.
 - [ ] **Key material** [§2]: `--reuse` keeps the current key material; `scripts/release.mjs` refuses reused material, and PLAN §4.2 asks for fresh material per release. Decide: fresh material (drop `--reuse`, ~same command) or reuse for this preview.
-- [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs the Apple credentials) and an Authenticode certificate.
+- [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs `APPLE_SIGNING_IDENTITY` and the App Store Connect API key in `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`, see `docs/BUILD-INSTALLERS.md`) and an Authenticode certificate.
 - [ ] **Platforms** [§3]: proposal for 0.2.0: macOS universal, Windows x64, Linux x64 (AppImage + deb). ARM64 for Windows and Linux later.
 - [ ] **`main` branch** [§6]: `origin` has no `main` yet (checked 2026-12-07; the default branch is `develop`). Proposal: create it once at the root commit so that the release PR shows all of 0.2.0: `git push origin f18a081:refs/heads/main`.
 
@@ -67,13 +67,15 @@ The installers bundle `content/` (`bundle.resources` in `tauri.conf.json`), abou
 npm run pack -- --from "$PIPELINE_OUT" --reuse \
   --website "$WEBSITE" \
   --source-texts "$SOURCE_TEXTS" \
-  --dossiers "$SOCINUS_BIBLE"
+  --dossiers "$SOCINUS_BIBLE" \
+  --open-data "$OPEN_DATA"
 ```
 
 - Without `--reuse` the packer writes fresh key material (`src-tauri/src/keys/material.generated.rs`) — see decision §0. Packages and binary must come from the same material: after a fresh pack, rebuild every installer.
 - `--source-texts` needs `$SOURCE_TEXTS` from `python3 -I scripts/source-texts/build.py --cache <cache> --out <dir> --download` (pinned sources, SHA-256 checked).
 - Optional `--lexicon-overlay <dir>` adds DE/PL lexicon corrections (`<table>.tsv`).
-- [ ] The packer lists every package with ✓: `bible`, `library`, `lxx_grc`, `lxx_en`, `semantic`, `studio`, `bibles`, `dossiers`. A missing optional package (`bibles`, `dossiers`) means the README promises too much: stop.
+- The packer always splits `bible.szdb` and writes the unencrypted open data package `open.sqlite` (ADR 0006; checked against `scripts/open-data/schema.json` and sealed with its SHA-256 in `bible.szdb`): STEPBible words (`src_word`), the English half of `strong` and `morph_code`, TSK cross references (`xref`) and a `license` table. `--open-data "$OPEN_DATA"` (or `SOZZINI_OPEN_DATA`) adds the full lexica Abbott-Smith, LSJ and BDB; build `$OPEN_DATA` with `python3 -I scripts/open-data/build.py --cache <cache> --out <dir> --download` (sources pinned by URL and SHA-256 in `scripts/open-data/manifest.json`; never commit the downloads). Into the same `$OPEN_DATA` write the pre-Nicene citations: `python3 -I scripts/open-data/fathers.py --cache <cache> --out "$OPEN_DATA" --download` (Ante-Nicene Fathers TEI and KJV pinned in `scripts/open-data/fathers-manifest.json`, work rules and dates in `fathers-works.tsv`; it stops on any work without a rule). Their table `father_cite` is part of the allow-list `scripts/open-data/schema.json`.
+- [ ] The packer lists every package with ✓: `bible`, `open`, `library`, `lxx_grc`, `lxx_en`, `semantic`, `studio`, `bibles`, `dossiers`, and for `open` the lexicon rows (`abbott-smith`, `lsj`, `bdb`, `bdb-oshb`) and `pre-Nicene citations` (about 640). A missing optional package (`bibles`, `dossiers`) means the README promises too much: stop.
 - [ ] `content/manifest.json` has the new `buildId` and a SHA-256 per file.
 - [ ] Never commit `content/` or the key material (the pre-commit hook blocks it).
 
@@ -92,7 +94,7 @@ codesign --verify --deep --strict "$B/macos/Socinus Studio.app" && codesign -dv 
 cp "$B"/dmg/*.dmg dist-release/Socinus-Studio-$VERSION-macOS.dmg
 ```
 
-`Signature=adhoc` is expected. With Developer ID and notarisation instead: `APPLE_SIGNING_IDENTITY=… node scripts/release.mjs mac` (it also staples and runs `spctl`; `--allow-reused-material` lets it accept a package packed with `--reuse`).
+`Signature=adhoc` is expected. With Developer ID and notarisation instead: set `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH` and run `node scripts/release.mjs mac`, or `sh scripts/release/build-macos.sh <arch>` per architecture: separate aarch64 and x86_64 `.dmg`s, each `.app` and `.dmg` notarised, stapled and checked with `spctl` (`docs/BUILD-INSTALLERS.md`, "macOS: signing, notarisation"); `--allow-reused-material` lets `release.mjs` accept a package packed with `--reuse`.
 
 Host architecture only (no `rustup`, e.g. Homebrew Rust): `sh scripts/release/build-macos.sh` builds, verifies and checks the `.app`/`.dmg`; `sh scripts/release/smoke-macos.sh <dmg>` launches it headless-safe (`docs/BUILD-INSTALLERS.md`).
 

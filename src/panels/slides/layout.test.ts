@@ -5,7 +5,7 @@ import type { Slide } from './deck';
 
 /** Monospace stand-in: every character half an em wide. */
 const measure: Measure = (text, font) => text.length * font.size * 0.5;
-const LABELS = { wordmark: 'Sozzini Studio', wordStudy: 'Wortstudie', quotePending: '…' };
+const LABELS = { wordmark: 'Socinus Studio', wordStudy: 'Wortstudie', quotePending: '…' };
 
 function texts(ops: DrawOp[]) {
   return ops.filter((o): o is Extract<DrawOp, { t: 'text' }> => o.t === 'text');
@@ -65,7 +65,7 @@ describe('layoutSlide', () => {
     expect(t.find((o) => o.text === '28')).toMatchObject({ color: 'rubric', align: 'right' });
     expect(t.find((o) => o.text === 'Rö 8,28')).toMatchObject({ color: 'rubric' });
     expect(t.find((o) => o.text === 'Lutherbibel 1912')).toMatchObject({ color: 'secondary' });
-    expect(t.find((o) => o.text === 'Sozzini Studio')?.rotate).toBeCloseTo(-Math.PI / 2);
+    expect(t.find((o) => o.text === 'Socinus Studio')?.rotate).toBeCloseTo(-Math.PI / 2);
     expect(l.ops.filter((o) => o.t === 'rect' && o.color === 'rubric')).toHaveLength(1);
   });
 

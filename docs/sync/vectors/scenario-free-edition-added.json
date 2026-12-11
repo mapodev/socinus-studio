@@ -1,0 +1,119 @@
+{
+  "vector": "scenario-free-edition-added",
+  "kind": "scenario",
+  "spec": "§12.1",
+  "description": "N5: a newer minor adds ASV to the free editions; an older device still refuses a document whose ASV embed carries its text. Thanks to the refusal rule of the write decision both reach quiescence; the newer device keeps the document.",
+  "devices": {
+    "N": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "O": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible",
+      "freeWithout": [
+        "ASV"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "N",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "N",
+      "entity": "document",
+      "id": "00000000000000000000000000000025",
+      "fields": {
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "verseEmbed",
+              "attrs": {
+                "anchor": {
+                  "k": "v",
+                  "ed": "ASV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "text": "Synthetic sample verse text"
+              }
+            }
+          ]
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "N",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "O",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774640000,
+      "expectRefused": 1
+    },
+    {
+      "op": "put",
+      "dev": "O",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000026",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "O",
+      "at": 1796774700000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774760000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "ecc0131cd5acb576f1bcd75f77c9afbb2bca58ee1ee2ec3bd0cf2b8bf038c562",
+    "devices": [
+      "N"
+    ],
+    "liveOn": {
+      "N": [
+        "document 00000000000000000000000000000025",
+        "bookmark 00000000000000000000000000000026"
+      ],
+      "O": [
+        "bookmark 00000000000000000000000000000026"
+      ]
+    },
+    "goneOn": {
+      "O": [
+        "document 00000000000000000000000000000025"
+      ]
+    }
+  }
+}

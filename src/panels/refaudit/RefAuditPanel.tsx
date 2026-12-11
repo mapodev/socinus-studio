@@ -12,6 +12,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { inTauri } from '../../ipc/api';
 import { modulesApi } from '../../ipc/modules';
+import { claimDrops } from '../../app/dropClaims';
 import {
   auditApi,
   filterHits,
@@ -30,6 +31,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './refaudit.css';
 import './texts';
+import { errorText } from '../../app/userData';
 
 const LANGS: { id: AuditLang; label: string }[] = [
   { id: 'auto', label: '' },
@@ -131,7 +133,7 @@ export function RefAuditPanel(props: PanelProps) {
         setFilter(firstFilter(r.counts));
       } catch (e) {
         setReport(null);
-        setError(String(e));
+        setError(errorText(e, t));
       } finally {
         setBusy(false);
       }
@@ -155,18 +157,26 @@ export function RefAuditPanel(props: PanelProps) {
     [props.api],
   );
 
-  // Files dropped onto the window while this panel is visible.
+  // A manuscript dropped onto the window while this panel is visible is read here, not turned into
+  // a personal book (`ModuleDrop` routes only unclaimed files).
+  useEffect(
+    () =>
+      claimDrops((paths) => {
+        if (!props.api.isVisible) return [];
+        const p = paths.find(isManuscript);
+        if (!p) return [];
+        openPath(p);
+        return [p];
+      }),
+    [openPath, props.api],
+  );
   useEffect(() => {
     if (!inTauri()) return;
     let off: (() => void) | undefined;
     let alive = true;
     void modulesApi
       .onDrop(
-        (paths) => {
-          if (!props.api.isVisible) return;
-          const p = paths.find(isManuscript);
-          if (p) openPath(p);
-        },
+        () => undefined,
         (o) => setOver(o && props.api.isVisible),
       )
       .then((u) => {
@@ -177,10 +187,10 @@ export function RefAuditPanel(props: PanelProps) {
       alive = false;
       off?.();
     };
-  }, [openPath, props.api]);
+  }, [props.api]);
 
-  const pick = async () => {
-    const p = await auditApi.pickFile(t('refaudit.files'));
+  const pick = async (hint?: string) => {
+    const p = await auditApi.pickFile(t('refaudit.files'), hint);
     if (p) openPath(p);
   };
 
@@ -197,7 +207,7 @@ export function RefAuditPanel(props: PanelProps) {
       const saved = await auditApi.exportTo(source, options, ui, format);
       if (saved) setNote(t('refaudit.saved', { path: saved }));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e, t));
     }
   };
 
@@ -281,7 +291,19 @@ export function RefAuditPanel(props: PanelProps) {
           </div>
         )}
         {busy && <p className="ra-status muted">{t('refaudit.busy')}</p>}
-        {error && <p className="ra-status ra-error-text">{error.includes('[audit:format]') ? t('refaudit.unsupported') : error.includes('[audit:pick]') ? t('refaudit.pickAgain') : error}</p>}
+        {error && (
+          <p className="ra-status ra-error-text">
+            {error.includes('[audit:format]') ? t('refaudit.unsupported') : error.includes('[audit:pick]') ? t('refaudit.pickAgain') : error}
+            {error.includes('[audit:pick]') && source && 'path' in source && (
+              <>
+                {' '}
+                <button type="button" className="ra-btn" onClick={() => void pick(source.path)}>
+                  {t('refaudit.chooseAgain')}
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {note && <p className="ra-status muted">{note}</p>}
         {report && !busy && (
           <>

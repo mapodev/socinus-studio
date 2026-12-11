@@ -182,7 +182,8 @@
 .mb-toc > div[data-vi] { padding-bottom: 6px; }
 .mb-main { overflow: auto; padding: 18px 28px 64px; }
 .mb-main .mr-rich { max-width: 72ch; font-size: 15.5px; line-height: 1.68; }
-.mb-section-title { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; margin: 0 0 4px; }
+.mb-section-title,
+.mb-section-head :is(.mr-h1, .mr-h2, .mr-h3) { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; margin: 0 0 4px; overflow-wrap: anywhere; hyphens: auto; }
 .mb-section-meta { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); margin-bottom: 14px; }
 .mb-nav { display: flex; justify-content: space-between; max-width: 72ch; margin-top: 24px; }
 .mb-hit { display: flex; flex-direction: column; gap: 2px; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
@@ -210,3 +211,39 @@
 .my-books-hits button:hover { background: var(--c-surface); }
 .my-books-hit-book { font-family: var(--font-small); font-size: 11.5px; font-weight: 600; }
 .my-books-hit-snippet { font-size: 12.5px; color: var(--c-text-secondary); line-height: 1.4; }
+
+/* Module manager tabs and catalogue (ADR 0007) ---------------------------------------------- */
+.mm-tabs { align-self: flex-start; flex-shrink: 0; }
+.mm-installed, .mc-catalog { display: flex; flex-direction: column; gap: 12px; }
+.mm-installed[hidden], .mc-catalog[hidden] { display: none; }
+.mc-net {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 10px;
+  background: var(--c-grouped-background); border: 1px solid var(--c-separator);
+}
+.mc-net > div { flex: 1; min-width: 220px; }
+.mc-net-status { font-weight: 600; font-size: 13px; color: var(--c-text); }
+.mc-net-note { font-family: var(--font-small); font-size: 11.5px; line-height: 1.45; color: var(--c-text-secondary); margin-top: 2px; }
+.mc-catalog .spin { animation: mc-spin 1s linear infinite; }
+@keyframes mc-spin { to { transform: rotate(360deg); } }
+.mc-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mc-filters select, .mc-search {
+  height: 30px; border-radius: 7px; border: 1px solid var(--c-separator); background: var(--c-background);
+  color: var(--c-text); font-family: var(--font-small); font-size: 12.5px; padding: 0 8px;
+}
+.mc-search { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 200px; color: var(--c-text-secondary); }
+.mc-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--c-text); font: inherit; }
+.mc-search:focus-within { border-color: var(--c-accent); }
+.mc-count { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.mc-license { color: var(--c-accent); background: var(--c-accent-surface); font-weight: 600; }
+.mc-desc {
+  margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--c-text-secondary);
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mc-rights { display: flex; flex-direction: column; gap: 2px; font-family: var(--font-small); font-size: 11.5px; line-height: 1.45; }
+.mc-rights-label { font-weight: 600; color: var(--c-text); }
+.mc-copyright { color: var(--c-text-secondary); white-space: pre-line; max-height: 6.5em; overflow: auto; }
+.mc-status { margin: 0; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.mc-status.ok, .mc-installed { color: var(--c-accent); }
+.mc-installed { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-small); font-size: 12.5px; font-weight: 600; }
+.mc-more { align-self: center; }
+.mc-origin { margin-left: 0; }

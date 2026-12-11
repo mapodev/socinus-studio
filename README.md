@@ -179,16 +179,16 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-Current version: **0.3.1** (preview). Direct downloads:
+Current version: **0.4.0** (preview). Direct downloads:
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.3.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-aarch64.dmg) | macOS 12 or newer |
-| macOS, Intel processor | [`Socinus-Studio-0.3.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-x86_64.dmg) | macOS 12 or newer |
-| Windows 10/11 (64-bit) | [`Socinus-Studio-0.3.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Windows-x64-setup.exe) | Installer, needs WebView2 |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-arm64.deb) | glibc 2.35 or newer |
-| Linux ARM64 (any distribution) | [`Socinus-Studio-0.3.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.4.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.4.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.4.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.4.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
 
 Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
@@ -206,10 +206,8 @@ On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-x64-setup.exe` in P
 ### macOS
 
 1. Download the `.dmg` that matches your Mac (Apple silicon `aarch64` or Intel `x86_64`), open it and drag **Socinus Studio** into **Applications**.
-2. Preview builds are not notarised by Apple, so macOS blocks the first start ("Socinus Studio" Not Opened / cannot be checked for malicious software). Allow it once:
-   - **macOS 15 Sequoia and newer:** open the app once and close the message with **Done**. Open **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to Socinus Studio and confirm with your password.
-   - **macOS 14 and older:** in Applications, right-click (or Control-click) **Socinus Studio**, choose **Open**, then **Open** again.
-3. From then on the app opens normally. Updates are installed the same way (a new download replaces the app in Applications; your notes stay).
+2. Since 0.4.0 the app is signed with an Apple Developer ID and notarised by Apple, so it opens like any other app; macOS asks once whether you want to open an app downloaded from the internet. (0.3.1 and older were not notarised: open them once via **System Settings › Privacy & Security › Open Anyway**, or right-click › **Open** on macOS 14 and older.)
+3. Installed versions update themselves (Socinus Studio › Check for Updates…); a new download can also simply replace the app in Applications. Your notes stay.
 
 ### Windows
 
@@ -244,7 +242,7 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 ## Privacy
 
 - **No telemetry, no tracking, no account.** Socinus Studio sends nothing about you or your use anywhere.
-- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app's only network connection is the update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates (details: [`docs/UPDATER.md`](docs/UPDATER.md)).
+- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app connects to the network in two cases only. The update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates. The module catalogue (from 0.4.0): Module Manager › Catalogue lists free modules offline; only when you click "Update list" or "Download" does the app contact crosswire.org or ebible.org, never by itself (details: [`docs/UPDATER.md`](docs/UPDATER.md), [ADR 0007](docs/adr/0007-module-catalogue.md)).
 - **Your data stays yours.** Notes, highlights and history are kept in the app data folder above. Backups and study packs are files you create and pass on yourself; backups can be password-protected.
 - Things leave your computer only when you do it: a link you click opens in your browser, an errata report opens your mail program, a study pack or PDF is a file you share. The AI access (MCP) is off by default and, when on, answers only AI clients on the same computer.
 

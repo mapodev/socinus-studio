@@ -22,6 +22,7 @@ import { BookStrip } from './BookStrip';
 import { parseEntity, type EntityRef } from './entityRef';
 import './texts';
 import './entity.css';
+import { errorText } from '../../app/userData';
 
 const HISTORY_MAX = 30;
 
@@ -77,6 +78,7 @@ export function EntityPanel(props: PanelProps) {
 // Shared pieces
 
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null } {
+  const t = useT();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -85,7 +87,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
     setError(null);
     load()
       .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };
@@ -210,7 +212,7 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
         <div className="en-chips">
           {topBooks.map((b) => (
             <button key={b.book} type="button" className="en-chip" onClick={() => openEntity('book', b.book)}>
-              {bookName(b.book, uiLang === 'de' ? 'de' : 'en')} <span className="en-chip-n">{b.n}</span>
+              {bookName(b.book, uiLang)} <span className="en-chip-n">{b.n}</span>
             </button>
           ))}
         </div>
@@ -396,7 +398,7 @@ function BookView({ book, props }: { book: number; props: PanelProps }) {
   const page = useLoad<BookPage>(() => entityApi.book(book, lang, bibleVersionForLang(uiLang)), [book, lang, uiLang]);
   if (!page.data) return <Status error={page.error} />;
   const b = page.data;
-  const name = bookName(book, uiLang === 'de' ? 'de' : 'en') ?? String(book);
+  const name = bookName(book, uiLang) ?? String(book);
   const g = bookGroupOf(book);
   const outline = b.outline.items.filter((i) => i.level === 1);
   const go = (canonId: number) => setPassage(group ?? 'A', passageOf(canonId, canonId));

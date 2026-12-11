@@ -40,11 +40,18 @@ describe('guard errors', () => {
     expect(parseGuardError('[read-pause:3] Reading pause …')).toEqual({ kind: 'readPause', minutes: 3 });
     expect(parseGuardError('[export-pause:12] Export pause …')).toEqual({ kind: 'exportPause', minutes: 12 });
     expect(parseGuardError('[guard-blocked] Protected content is locked')).toEqual({ kind: 'blocked' });
+    expect(parseGuardError('[guard-unsaved] Protected content is paused')).toEqual({ kind: 'unsaved' });
     expect(parseGuardError('other')).toBeNull();
   });
 
   it('localizes pauses and passes other errors through', () => {
     expect(errorText('[read-pause:2] …', t)).toBe('guard.readPause:2');
+    expect(errorText('[guard-unsaved] …', t)).toBe('guard.unsaved:');
     expect(errorText('not found', t)).toBe('not found');
+  });
+
+  it('localizes an expired save ticket', () => {
+    expect(errorText('[save-ticket] choose the file again', t)).toBe('userdata.saveTicket:');
+    expect(errorText(new Error('[save-ticket] choose the file again'), t)).toBe('userdata.saveTicket:');
   });
 });

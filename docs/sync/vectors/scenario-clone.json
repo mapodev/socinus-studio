@@ -1,0 +1,117 @@
+{
+  "vector": "scenario-clone",
+  "kind": "scenario",
+  "spec": "§9.5",
+  "description": "M5: a backup of the desktop is restored on a second machine; the clone notices before folding anything (another instance on its own device record), takes a new deviceId and keeps its edit, captured before the check, under the new id.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774404000
+    },
+    {
+      "op": "clone",
+      "dev": "A",
+      "as": "A2",
+      "instance": "ffffffffffffffffffffffffffffffff"
+    },
+    {
+      "op": "put",
+      "dev": "A2",
+      "entity": "note",
+      "id": "00000000000000000000000000000027",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "on the second machine",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A2",
+      "at": 1796774460000,
+      "expectIdentity": "clone",
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774461000,
+      "expectIdentity": null
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774462000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "bb0fb5070c94fca9a51bb0743bfdb0eb3301eeff405e2097d325453733c0d517",
+    "live": {
+      "note": {
+        "00000000000000000000000000000027": {
+          "body": "on the second machine"
+        }
+      }
+    },
+    "count": {
+      "device": 3
+    }
+  }
+}

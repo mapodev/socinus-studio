@@ -1,0 +1,101 @@
+{
+  "vector": "merge-revive",
+  "kind": "merge",
+  "spec": "§5.4",
+  "description": "An edit newer than a delete revives the record, but values older than the delete stay covered (dh); the record is incomplete until a holder repairs it (§5.4).",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774402000.0000.aaaaaaaaaaaaaaaa",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+              "v": "neu",
+              "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "alt"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "body": {
+            "h": "1796774403000.0000.bbbbbbbbbbbbbbbb",
+            "v": "neu",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        },
+        "dh": "1796774402000.0000.aaaaaaaaaaaaaaaa"
+      }
+    ]
+  },
+  "stateHash": "f6b4bbdd914c578761fc1fb14b626b2fdf326ba2078185867438914ad95481d9"
+}

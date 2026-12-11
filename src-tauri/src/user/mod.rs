@@ -14,8 +14,10 @@ pub mod bookbuilder;
 pub mod doc;
 pub mod drill;
 pub mod highlights;
+pub mod links;
 pub mod fullbackup;
 pub mod memory;
+pub mod mirror;
 pub mod mobile;
 pub mod model;
 pub mod pack;
@@ -24,6 +26,7 @@ pub mod prayer;
 pub mod safety;
 pub mod schema;
 pub mod searches;
+pub mod ranges;
 pub mod structured;
 pub mod undo;
 
@@ -55,6 +58,10 @@ pub enum UserError {
     Unavailable(String),
     #[error("{0}")]
     Content(String),
+    /// An editor saved over a version it had not seen (sync, another window, undo); nothing was
+    /// overwritten.
+    #[error("changed elsewhere")]
+    ChangedElsewhere,
 }
 
 impl Serialize for UserError {
@@ -210,6 +217,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     safety::configure(&conn)?;
     migrate(&mut conn)?;
     undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
     Ok(conn)
 }
 
@@ -218,6 +226,7 @@ pub fn open_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     migrate(&mut conn)?;
     undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
     Ok(conn)
 }
 
@@ -352,6 +361,76 @@ mod tests {
         assert_eq!(kind, "note");
         assert_eq!(folder, None);
         assert!(conn.execute("UPDATE note_document SET kind = 'poem'", []).is_err());
+    }
+
+    /// A user.db as 0.3.1 leaves it (schema 13: steps V1–V13 are unchanged since v0.3.1) with
+    /// notes, a study, highlights, saved searches and a book project migrates to the current
+    /// schema in one start and keeps everything; the 0.4.0 parts (link index, sync, ranges) work.
+    #[test]
+    fn version_13_database_of_0_3_1_migrates_with_its_data() {
+        const V031: i64 = 13;
+        let dir = std::env::temp_dir().join(format!("sozzini-v031-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("user.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            let tx = conn.transaction().unwrap();
+            for step in &schema::MIGRATIONS[..V031 as usize] {
+                for ddl in *step {
+                    tx.execute_batch(ddl).unwrap();
+                }
+            }
+            tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [V031]).unwrap();
+            let note = r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Joh 3,16","marks":[{"type":"passageLink","attrs":{"from":43003016,"to":43003016}}]}]}]}"#;
+            tx.execute(
+                "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at, kind) VALUES ('Alte Notiz', ?1, 'Joh 3,16', 1, 1, 'note')",
+                [note],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at, kind) VALUES ('Römerbrief', '{\"blocks\":[{\"canonFrom\":45003023,\"canonTo\":45003024}]}', '', 2, 2, 'study')",
+                [],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO highlight (anchor_type, version, canon_from, canon_to, color, style, created_at, updated_at) VALUES ('bible', 'LUT1912', 43003016, 43003016, 'yellow', 'fill', 1, 1)",
+                [],
+            )
+            .unwrap();
+            for (name, kind, query) in [("Liebe", "bible", "Liebe"), ("Elohim", "strong", "H430"), ("Rechtfertigung", "works", "Rechtfertigung")] {
+                tx.execute(
+                    "INSERT INTO saved_search (name, kind, query, filters_json, created_at, updated_at) VALUES (?1, ?2, ?3, '{\"version\":\"LUT1912\"}', 1, 1)",
+                    [name, kind, query],
+                )
+                .unwrap();
+            }
+            tx.execute("INSERT INTO book_project (title, created_at, updated_at) VALUES ('Mein Buch', 1, 1)", []).unwrap();
+            tx.commit().unwrap();
+        }
+        let mut conn = Connection::open(&path).unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), schema::current_version());
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM note_document"), 2);
+        assert_eq!(count("SELECT count(*) FROM highlight"), 1);
+        assert_eq!(count("SELECT count(*) FROM book_project"), 1);
+        // Saved searches of 0.3.1 read as before, next to the new grammar kind.
+        let saved = searches::list(&conn).unwrap();
+        assert_eq!(saved.len(), 3);
+        assert!(saved.iter().any(|s| s.kind == "strong" && s.query == "H430" && s.filters["version"] == "LUT1912"));
+        // The link index is built for documents written before it existed.
+        let linked = links::docs_for_passage(&conn, 43003016, 43003016).unwrap();
+        assert!(linked.complete);
+        assert_eq!(linked.docs.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Alte Notiz"]);
+        assert_eq!(links::docs_for_passage(&conn, 45003023, 45003023).unwrap().docs.len(), 1);
+        // Sync stays off and records nothing until it is set up; ranges start empty.
+        assert!(!crate::sync::db::has_captures(&conn).unwrap());
+        conn.execute("UPDATE note_document SET title = 'Alte Notiz 2' WHERE title = 'Alte Notiz'", []).unwrap();
+        assert!(!crate::sync::db::has_captures(&conn).unwrap());
+        assert!(ranges::list(&conn).unwrap().is_empty());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

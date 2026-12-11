@@ -38,6 +38,9 @@ import { openDossier } from '../../app/workspaceApi';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
 import '../slides/ctxItems';
 import './markTexts';
+import { grammarFromWord } from '../search/grammar/fromWord';
+import '../search/grammar/texts';
+import '../wordstudy/paradigmTexts';
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
 const groupOf = (t: { host?: { group: LinkGroup | null } }): LinkGroup => t.host?.group ?? 'A';
@@ -66,6 +69,11 @@ function focusWord(t: WordTarget, g: LinkGroup): boolean {
 }
 
 const tagged = (t: WordTarget) => mainWord(t) != null;
+
+/** "Find this lemma (with the same form)": the grammar tab of the search panel, prefilled. */
+function openGrammar(w: WordInfo & { strong: number }, sameForm: boolean): void {
+  openPanel('search', { tab: 'grammar', grammar: grammarFromWord(w, sameForm), grammarAt: Date.now() }, { reuse: true });
+}
 
 const wordItems: CtxItem<'word'>[] = [
   {
@@ -124,6 +132,33 @@ const wordItems: CtxItem<'word'>[] = [
     order: 35,
     label: (t, trl) => trl('ctx.word.searchText', { word: t.text }),
     run: (t) => openPanel('search', { query: t.text, tab: 'bible', version: t.version }, { reuse: true }),
+  },
+  {
+    id: 'word.grammarLemma',
+    kinds: ['word'],
+    group: 'study',
+    order: 36,
+    visible: tagged,
+    label: 'grammar.ctx.lemma',
+    run: (t) => openGrammar(mainWord(t)!, false),
+  },
+  {
+    id: 'word.grammarForm',
+    kinds: ['word'],
+    group: 'study',
+    order: 37,
+    visible: (t) => mainWord(t)?.morph != null,
+    label: 'grammar.ctx.form',
+    run: (t) => openGrammar(mainWord(t)!, true),
+  },
+  {
+    id: 'word.paradigm',
+    kinds: ['word'],
+    group: 'study',
+    order: 38,
+    visible: tagged,
+    label: 'paradigm.ctx',
+    run: (t) => focusWord(t, groupOf(t)) && openInGroup('wordstudy', groupOf(t), { section: 'paradigm', sectionAt: Date.now() }),
   },
   {
     id: 'word.highlightLemma',

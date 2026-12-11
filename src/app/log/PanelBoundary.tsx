@@ -5,6 +5,7 @@
  */
 import { Component, type ErrorInfo, type FunctionComponent, type ReactNode } from 'react';
 import { useT } from '../i18n';
+import { useOpenDataEpoch } from '../openData';
 import { logUiError } from './forward';
 import { showLog } from './report';
 import './log.css';
@@ -46,12 +47,16 @@ export class PanelBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 }
 
-/** `Panel` wrapped in a [`PanelBoundary`]. */
-export function withBoundary<P extends object>(Panel: FunctionComponent<P>): FunctionComponent<P> {
+/** Mounts the panel again after each finished check of the open data package. */
+function Reloading<P extends object>({ Panel, props }: { Panel: FunctionComponent<P>; props: P }) {
+  const epoch = useOpenDataEpoch();
+  return <Panel key={epoch} {...props} />;
+}
+
+/** `Panel` wrapped in a [`PanelBoundary`]; `openData`: it reads open data (see `openData.ts`). */
+export function withBoundary<P extends object>(Panel: FunctionComponent<P>, openData = false): FunctionComponent<P> {
   const Wrapped = (props: P) => (
-    <PanelBoundary>
-      <Panel {...props} />
-    </PanelBoundary>
+    <PanelBoundary>{openData ? <Reloading Panel={Panel} props={props} /> : <Panel {...props} />}</PanelBoundary>
   );
   Wrapped.displayName = `Boundary(${Panel.displayName ?? Panel.name})`;
   return Wrapped;

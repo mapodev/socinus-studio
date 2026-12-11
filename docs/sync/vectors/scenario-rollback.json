@@ -1,0 +1,140 @@
+{
+  "vector": "scenario-rollback",
+  "kind": "scenario",
+  "spec": "§5.6",
+  "description": "Provider rollback to an older revision: nothing is inferred from what the old file lacks; the next write restores the newer state.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774409000
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003018,
+          "to": 43003018
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "expectWrite": true
+    },
+    {
+      "op": "provider",
+      "action": "rollback",
+      "to": 1
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774412000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774420000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "b7992342205fb2f181a07a1bfdeb5ab299b9457a37eaf8b2d4e2cdf4ae3dd35f",
+    "gone": [
+      "bookmark 00000000000000000000000000000001"
+    ],
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000002": {},
+        "00000000000000000000000000000003": {}
+      }
+    }
+  }
+}

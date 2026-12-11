@@ -1,0 +1,110 @@
+{
+  "vector": "scenario-cap-bytes",
+  "kind": "scenario",
+  "spec": "§5.7",
+  "description": "R3: the hard cap also applies by raw tombstone size per entity (lowered here to 0 bytes with a high count limit).",
+  "devices": {
+    "X": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "Y": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "X",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "X",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "Y",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774640000
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774700000
+    },
+    {
+      "op": "remove",
+      "dev": "X",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774760000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774820000
+    },
+    {
+      "op": "put",
+      "dev": "Y",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775600000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "30ace1b311c18b5705dcd6f142378bfa308d8ccde66bef1e5264ecc3dc723076",
+    "count": {
+      "bookmark": 1
+    },
+    "dropEpoch": 1
+  },
+  "params": {
+    "tombstoneCap": 1000000,
+    "tombstoneCapBytes": 0,
+    "tombstoneMinAgeMs": 0
+  }
+}

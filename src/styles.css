@@ -1,4 +1,4 @@
-/* Sozzini Studio – Grundstil. Farben ausschließlich über --c-* (src/theme/theme.ts). */
+/* Socinus Studio – Grundstil. Farben ausschließlich über --c-* (src/theme/theme.ts). */
 :root {
   --font-text: 'Inter Text', system-ui, sans-serif;
   --font-small: 'Inter Small', system-ui, sans-serif;

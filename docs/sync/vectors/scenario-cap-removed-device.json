@@ -1,0 +1,190 @@
+{
+  "vector": "scenario-cap-removed-device",
+  "kind": "scenario",
+  "spec": "§5.7",
+  "description": "R3, M5: a device that never syncs again blocks drops until it is removed from the device list; then its id leaves every acknowledgement set and the tombstones are dropped. The removed device stops when it finds its own record deleted, before folding anything.",
+  "devices": {
+    "X": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "Y": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "studio"
+    },
+    "Z": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "X",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "X",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "Y",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774640000
+    },
+    {
+      "op": "link",
+      "dev": "Z",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774700000
+    },
+    {
+      "op": "sync",
+      "dev": "Z",
+      "at": 1796774760000
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796774820000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796774880000
+    },
+    {
+      "op": "remove",
+      "dev": "X",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796775000000
+    },
+    {
+      "op": "sync",
+      "dev": "Y",
+      "at": 1796775060000
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796775120000
+    },
+    {
+      "op": "remove",
+      "dev": "X",
+      "entity": "device",
+      "id": "device:cccccccccccccccc"
+    },
+    {
+      "op": "sync",
+      "dev": "X",
+      "at": 1796775180000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775240000,
+      "order": [
+        "X",
+        "Y"
+      ]
+    },
+    {
+      "op": "put",
+      "dev": "Y",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775600000,
+      "order": [
+        "X",
+        "Y"
+      ]
+    },
+    {
+      "op": "put",
+      "dev": "Z",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003018,
+          "to": 43003018
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "Z",
+      "at": 1796776200000,
+      "expectError": "E_REMOVED",
+      "expectWrite": false
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "9ec06755623d07dc09f1e3a2d78d70403732007b3aa1a92822aa3b50d41e7ebf",
+    "devices": [
+      "X",
+      "Y"
+    ],
+    "goneOn": {
+      "X": [
+        "bookmark 00000000000000000000000000000001"
+      ],
+      "Y": [
+        "bookmark 00000000000000000000000000000001"
+      ]
+    },
+    "dropEpoch": 1
+  },
+  "params": {
+    "tombstoneCap": 0,
+    "tombstoneMinAgeMs": 0
+  }
+}

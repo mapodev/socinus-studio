@@ -1,0 +1,147 @@
+{
+  "vector": "protect-deck",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Attack: slide decks with protected slide or column text are refused.",
+  "cases": [
+    {
+      "entity": "slideDeck",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "deck": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "slides": [
+                {
+                  "kind": "verse",
+                  "text": "Also hat Gott"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "slideDeck",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "deck": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "slides": [
+                {
+                  "kind": "quote",
+                  "text": "Werktext"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "protected slide"
+    },
+    {
+      "entity": "slideDeck",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "deck": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "slides": [
+                {
+                  "kind": "verse",
+                  "protected": true,
+                  "text": "RNT"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "protected slide"
+    },
+    {
+      "entity": "slideDeck",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "deck": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "slides": [
+                {
+                  "kind": "compare",
+                  "columns": [
+                    {
+                      "protected": true,
+                      "text": "RNT"
+                    },
+                    {
+                      "text": "KJV"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "refuse",
+      "reason": "column"
+    },
+    {
+      "entity": "slideDeck",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "deck": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "slides": [
+                {
+                  "kind": "compare",
+                  "columns": [
+                    {
+                      "protected": true
+                    },
+                    {
+                      "text": "KJV"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": "accept"
+    }
+  ]
+}

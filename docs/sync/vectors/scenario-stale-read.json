@@ -1,0 +1,208 @@
+{
+  "vector": "scenario-stale-read",
+  "kind": "scenario",
+  "spec": "§9.4",
+  "description": "B reads a stale local copy for three cycles while A writes each time; nothing is lost after quiescence (H7).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000064",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001001,
+          "to": 1001001
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "000000000000000000000000000000c8",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 2001001,
+          "to": 2001001
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "mode": {
+        "read": "stale"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000065",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001002,
+          "to": 1001002
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774412000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "000000000000000000000000000000c9",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 2001002,
+          "to": 2001002
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774413000,
+      "mode": {
+        "read": "stale"
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000066",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001003,
+          "to": 1001003
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774414000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmark",
+      "id": "000000000000000000000000000000ca",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 2001003,
+          "to": 2001003
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774415000,
+      "mode": {
+        "read": "stale"
+      }
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774430000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "f6cd2bf6bd27399b4a5f07bc3b57674bdbde8739fdaf5f678a9da0a1476447c6",
+    "count": {
+      "bookmark": 7
+    },
+    "live": {
+      "bookmark": {
+        "00000000000000000000000000000064": {},
+        "00000000000000000000000000000066": {},
+        "000000000000000000000000000000c8": {},
+        "000000000000000000000000000000ca": {}
+      }
+    }
+  }
+}

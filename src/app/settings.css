@@ -100,3 +100,8 @@
 .set-order li { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 6px; background: var(--c-surface); }
 .set-order li span { flex: 1; font-size: 13px; }
 .set-order .set-step:disabled { opacity: 0.35; cursor: default; }
+.set-about-reason {
+  display: block;
+  margin-top: 4px;
+  word-break: break-word;
+}

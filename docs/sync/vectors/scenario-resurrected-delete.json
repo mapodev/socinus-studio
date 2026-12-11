@@ -1,0 +1,155 @@
+{
+  "vector": "scenario-resurrected-delete",
+  "kind": "scenario",
+  "spec": "§5.6",
+  "description": "H3: a phone offline for 8 months still gets the tombstone of a deleted note; a note it edited after the delete is revived on purpose and repaired (§5.4).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "P": {
+      "deviceId": "dddddddddddddddd",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "eins",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "zwei",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "P",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "P",
+      "at": 1796774403000
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002"
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796860800000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000009",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 1001001,
+          "to": 1001001
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1799366400000
+    },
+    {
+      "op": "put",
+      "dev": "P",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "offline bearbeitet"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "P",
+      "at": 1817510400000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1817596800000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "834b0cee4f4346c1abb0407968a5d56fbb287a8ad6507ae6dda2ac28002d6ba6",
+    "gone": [
+      "note 00000000000000000000000000000001"
+    ],
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "offline bearbeitet",
+          "anchor": {
+            "k": "v",
+            "ed": "LUT1912",
+            "from": 43003017,
+            "to": 43003017
+          },
+          "createdAt": 1796774400000
+        }
+      },
+      "bookmark": {
+        "00000000000000000000000000000009": {}
+      }
+    }
+  }
+}

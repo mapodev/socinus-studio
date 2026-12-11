@@ -739,14 +739,20 @@ pub fn word_chart_with_in(
 }
 
 /// Two meanings with the same localised label (`God` and `god` both `Gott`) keep the English form
-/// in brackets on the less frequent one(s): `Gott (god)`.
+/// in brackets on the less frequent one(s), marked as English so the label does not read as mixed
+/// up: `Gott (engl. god)`, `Bóg (ang. god)`.
 fn disambiguate(slices: &mut [ChartSlice], clusters: &HashMap<String, SenseCluster>) {
     let mut seen: HashSet<String> = HashSet::new();
     for s in slices.iter_mut() {
         let Some(label) = s.label.as_mut() else { continue };
         if !seen.insert(label.text.to_lowercase()) && label.lang != "en" {
             if let Some(c) = clusters.get(&s.key) {
-                label.text = format!("{} ({})", label.text, c.display());
+                let marker = match label.lang {
+                    "de" => "engl. ",
+                    "pl" => "ang. ",
+                    _ => "",
+                };
+                label.text = format!("{} ({marker}{})", label.text, c.display());
             }
         }
     }
@@ -962,7 +968,14 @@ mod tests {
         ];
         disambiguate(&mut slices, &clusters);
         assert_eq!(slices[0].label.as_ref().unwrap().text, "Gott");
-        assert_eq!(slices[1].label.as_ref().unwrap().text, "Gott (god)");
+        assert_eq!(slices[1].label.as_ref().unwrap().text, "Gott (engl. god)");
+        let pl = |t: &str| Some(LText { text: t.into(), lang: "pl", fallback: false });
+        let mut slices = vec![
+            ChartSlice { key: "God".into(), label: pl("Bóg"), n: 2, variants: vec![] },
+            ChartSlice { key: "god".into(), label: pl("Bóg"), n: 1, variants: vec![] },
+        ];
+        disambiguate(&mut slices, &clusters);
+        assert_eq!(slices[1].label.as_ref().unwrap().text, "Bóg (ang. god)");
     }
 
     #[test]

@@ -5,7 +5,7 @@
  * (protected text only for display, never stored).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { userApi, type Collection, type CollectionItem, type ResolvedQuote } from '../../ipc/api';
 import { parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings } from '../../app/store';
@@ -261,7 +261,7 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
   const addCurrent = () => act(() => userApi.addCollectionItem(collection.id, passageAnchor(passage)));
   const addTyped = () =>
     act(async () => {
-      const parsed = parseQuery(ref, uiLang === 'en' ? 'en' : 'de');
+      const parsed = parseQuery(ref, uiLang);
       if (!parsed) {
         setError(t('collections.invalid'));
         return;
@@ -290,6 +290,9 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
             }}
           >
             <input autoFocus value={newName} aria-label={t('collections.name')} onChange={(e) => setNewName(e.target.value)} />
+            <button type="submit" className="col-icon" title={t('collections.rename')} aria-label={t('collections.rename')} disabled={!newName.trim()}>
+              <Check size={16} />
+            </button>
             <button type="button" className="col-icon" aria-label={t('collections.cancel')} onClick={() => setRenaming(false)}>
               <X size={16} />
             </button>

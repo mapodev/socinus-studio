@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, Quote, Trash2 } from 'lucide-react';
+import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2 } from 'lucide-react';
 import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
@@ -22,6 +22,9 @@ import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 import { createAutosave, flushOnHide } from '../../app/autosave';
 import { Floating } from '../../app/floating';
+import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
+import { openWikiLink, wikiAttrsOf } from './wikiOpen';
+import { Backlinks, WikiSuggestPopup } from './WikiParts';
 
 
 function splitTags(s: string): string[] {
@@ -31,8 +34,26 @@ function splitTags(s: string): string[] {
     .filter(Boolean);
 }
 
-export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; group: LinkGroup | null; onDeleted: () => void; panelApi?: DockviewPanelApi }) {
+export function NoteEditor({
+  id,
+  group,
+  onDeleted,
+  onRedirect,
+  panelApi,
+}: {
+  id: number;
+  group: LinkGroup | null;
+  onDeleted: () => void;
+  /** A save became a conflict copy: the panel follows it (and passes its id as `id` next); also
+   * back to the original when app undo removed the copy. */
+  onRedirect?: (copyId: number) => void;
+  panelApi?: DockviewPanelApi;
+}) {
   const t = useT();
+  /** The document shown: `id`, or after a conflict copy the copy. Every action acts on it. */
+  const [shown, setShown] = useState(id);
+  const onRedirectRef = useRef(onRedirect);
+  onRedirectRef.current = onRedirect;
   const [title, setTitle] = useState('');
   const [tags, setTags] = useState('');
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -49,6 +70,10 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const knownDoc = useRef('');
+  /** The open `[[` query (autocomplete) and the key handler of its popup. */
+  const [suggest, setSuggest] = useState<WikiQueryState | null>(null);
+  const suggestKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  const [showBacklinks, setShowBacklinks] = useState(true);
 
   const editor = useEditor({
     extensions: [
@@ -57,10 +82,18 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       PassageAutolink.configure({ lang: () => (useSettings.getState().uiLang === 'en' ? 'en' : 'de') }),
       VerseEmbed,
       DossierEmbed,
+      WikiLink.configure({ lang: () => useSettings.getState().uiLang }),
+      WikiSuggest.configure({ onChange: (s) => setSuggest(s), onKey: (e) => suggestKeys.current(e) }),
     ],
     editorProps: {
       attributes: { class: 'note-prose', spellcheck: 'true' },
       handleClick: (_view, _pos, event) => {
+        const wiki = (event.target as HTMLElement | null)?.closest('a.wiki-link') as HTMLElement | null;
+        if (wiki) {
+          void openWikiLink(wikiAttrsOf(wiki), groupRef.current).catch((e: unknown) => setError(errorText(e, t)));
+          event.preventDefault();
+          return true;
+        }
         const link = (event.target as HTMLElement | null)?.closest('a.passage-link') as HTMLElement | null;
         if (!link) return false;
         const canonFrom = Number(link.dataset.passageFrom);
@@ -91,7 +124,24 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
             setTitle(auto);
           }
         }
-        const saved = await userApi.updateDocument(id, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current));
+        const target = targetOf(id);
+        const base = baseRef.current.id === target ? baseRef.current.at : null;
+        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base);
+        const copy = saved.conflictCopy;
+        if (copy) {
+          // the document changed while this edit waited (e.g. on another device): the edit is a
+          // conflict copy now and the editor goes on in it; the other text stays untouched
+          redirect.current = { from: id, to: copy.id };
+          baseRef.current = { id: copy.id, at: copy.updatedAt };
+          knownDoc.current = JSON.stringify(copy.doc);
+          setStatus('saved');
+          setError(t('notes.savedAsCopy'));
+          setShown(copy.id);
+          setFolderId(copy.folderId);
+          onRedirectRef.current?.(copy.id);
+          return;
+        }
+        baseRef.current = { id: target, at: saved.updatedAt };
         knownDoc.current = JSON.stringify(saved.doc);
         setStatus('saved');
         setError(null);
@@ -109,6 +159,11 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
   const editorReady = useRef(false);
+  /** The version the editor shows (`updatedAt`): saves are written on top of it. */
+  const baseRef = useRef<{ id: number; at: number | null }>({ id, at: null });
+  /** After a conflict copy, the editor of `from` edits the copy `to`. */
+  const redirect = useRef<{ from: number; to: number } | null>(null);
+  const targetOf = (doc: number) => (redirect.current?.from === doc ? redirect.current.to : doc);
   const titleRef = useRef(title);
   titleRef.current = title;
   const tagsRef = useRef(tags);
@@ -120,8 +175,15 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   // Load the document when the selection changes; save the previous one first.
   useEffect(() => {
     if (!editor) return;
+    if (redirect.current?.to === id) {
+      // the panel follows the conflict copy this editor already shows: keep the editor as it is
+      // (pending edits of the original id still go to the copy through `redirect`)
+      return () => void flush();
+    }
     let alive = true;
     editorReady.current = false;
+    redirect.current = null;
+    setShown(id);
     setLoaded(false);
     userApi
       .getDocument(id)
@@ -134,6 +196,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         // Not in the typing history: ⌘Z in the editor never steps back into another state.
         editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
         knownDoc.current = JSON.stringify(d.doc);
+        baseRef.current = { id, at: d.updatedAt };
         editorReady.current = true;
         setLoaded(true);
         setStatus('idle');
@@ -157,14 +220,18 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
 
   // App undo/redo or another window changed this document: show it, unless there are unsaved edits
   // (typing). A focused editor without pending edits reloads too, or its next save would write the
-  // stale text over the undone state. Undoing its creation closes it.
-  useUserDataChanged(['documents'], () => {
+  // stale text over the undone state. Undoing its creation closes it; undoing the save that made
+  // the conflict copy shown here goes back to the original.
+  const refresh = (force: boolean) => {
     if (!editor || !editorReady.current || autosave.pending()) return;
+    const target = targetOf(id);
     userApi
-      .getDocument(id)
+      .getDocument(target)
       .then((d) => {
         const json = JSON.stringify(d.doc);
-        if (autosave.pending() || json === knownDoc.current) return;
+        if (autosave.pending() || targetOf(id) !== target) return;
+        baseRef.current = { id: target, at: d.updatedAt };
+        if (json === knownDoc.current && !force) return;
         knownDoc.current = json;
         // Not in the typing history: ⌘Z in the editor never steps back into another state.
         editor.chain().setMeta('addToHistory', false).setContent(d.doc as JSONContent, { emitUpdate: false }).run();
@@ -173,9 +240,21 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
         setFolderId(d.folderId);
       })
       .catch((e: unknown) => {
-        if (String(e).includes('not found')) onDeleted();
+        if (!String(e).includes('not found')) return;
+        const back = redirect.current?.to === target ? redirect.current.from : null;
+        if (back == null || (back !== id && !onRedirectRef.current)) {
+          onDeleted();
+          return;
+        }
+        redirect.current = null;
+        setShown(back);
+        setError(null);
+        // the panel follows back (and passes `back` as `id`, which reloads); otherwise reload here
+        if (back === id) refresh(true);
+        else onRedirectRef.current?.(back);
       });
-  });
+  };
+  useUserDataChanged(['documents'], () => refresh(false));
 
   /** Leaving the editor ends its undo entry: the next typing becomes a new one. */
   const onBlurEditor = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -199,7 +278,7 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
   const remove = async () => {
     autosave.cancel();
     try {
-      await userApi.deleteDocument(id);
+      await userApi.deleteDocument(shown);
       onDeleted();
     } catch (e) {
       setError(errorText(e, t));
@@ -253,9 +332,19 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
-        {loaded && <FolderSelect key={`f-${id}`} documentId={id} folderId={folderId} />}
-        <ExportButtons documentId={id} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
-        <CopyDocLinkButton documentId={id} />
+        {loaded && <FolderSelect key={`f-${shown}`} documentId={shown} folderId={folderId} />}
+        <ExportButtons documentId={shown} beforeExport={flush} panelApi={panelApi} onStatus={(m, isError) => (isError ? setError(m) : setExportStatus(m))} />
+        <button
+          type="button"
+          className={`note-tool${showBacklinks ? ' active' : ''}`}
+          title={t('backlinks.toggle')}
+          aria-label={t('backlinks.toggle')}
+          aria-pressed={showBacklinks}
+          onClick={() => setShowBacklinks((v) => !v)}
+        >
+          <PanelRight size={16} />
+        </button>
+        <CopyDocLinkButton documentId={shown} />
         {confirmDelete ? (
           <button type="button" className="note-delete confirm" onClick={() => void remove()} onBlur={() => setConfirmDelete(false)}>
             {t('notes.deleteConfirm')}
@@ -268,7 +357,22 @@ export function NoteEditor({ id, group, onDeleted, panelApi }: { id: number; gro
       </div>
       {error && <p className="error note-error">{error}</p>}
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
-      <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+      <div className="note-body-row">
+        <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+        {showBacklinks && <Backlinks documentId={shown} className="note-backlinks" />}
+      </div>
+      {editor && suggest && (
+        <WikiSuggestPopup
+          editor={editor}
+          state={suggest}
+          documentId={shown}
+          keys={suggestKeys}
+          onClose={() => {
+            suggestKeys.current = () => false;
+            setSuggest(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -284,7 +388,7 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const [version, setVersion] = useState(defaultVersion);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const lang = uiLang === 'en' ? 'en' : 'de';
+  const lang = uiLang; // the field is parsed back (`parseQuery` reads the Polish forms too)
   const box = useRef<HTMLSpanElement>(null);
   const popId = useId();
 

@@ -21,6 +21,8 @@ import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
 import { closePanel } from './undo/handlers/panels';
 import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
+import { openFindInActivePanel } from './find/registry';
+import './find/texts';
 
 export interface ActionDef {
   /** i18n key of the label. */
@@ -36,7 +38,7 @@ export interface ActionDef {
 
 const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
-const refLang = () => (lang() === 'en' ? 'en' : 'de');
+const refLang = () => (lang() === 'en' ? 'en' : 'de'); // de/en: parsed back by the palette (`parseQuery`)
 
 /** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16"). */
 export function currentPassageText(): string {
@@ -53,7 +55,7 @@ export async function newNote(ref?: Ref | null): Promise<void> {
     openPanel('notes', {}, { reuse: true });
     return;
   }
-  const title = ref ? formatReference(ref.canonFrom, ref.canonTo, refLang(), 'short') : tr('notes.untitled');
+  const title = ref ? formatReference(ref.canonFrom, ref.canonTo, lang(), 'short') : tr('notes.untitled');
   const doc = await userApi.createDocument(title, { type: 'doc', content: [{ type: 'paragraph' }] });
   openPanel('notes', { documentId: doc.id }, { reuse: true });
 }
@@ -64,7 +66,7 @@ export async function newNote(ref?: Ref | null): Promise<void> {
  */
 export async function newSlideDeck(passage?: string): Promise<void> {
   const text = passage?.trim() ?? '';
-  const ranges = text ? parseCanonRanges(text, refLang()) : [];
+  const ranges = text ? parseCanonRanges(text, refLang(), lang()) : [];
   const first = ranges[0];
   if (first && inTauri()) {
     const source: PresentSource =
@@ -166,7 +168,17 @@ registerAction('share', {
   keywords: 'share teilen udostępnij image bild',
   run: () => useUi.getState().openPalette(`${tr('intent.share.prefix')} ${currentPassageText()}`),
 });
-registerAction('search', { labelKey: 'action.search', keys: 'mod+f', keywords: 'search find suche szukaj', run: () => openPanel('search', {}, { reuse: true }) });
+// ⌘F / Ctrl+F: find on page in the active reader or work panel, elsewhere the search panel;
+// the search panel itself has ⇧⌘S / Ctrl+Shift+S.
+registerAction('search', { labelKey: 'action.search', keys: 'mod+shift+s', keywords: 'search find suche szukaj', run: () => openPanel('search', {}, { reuse: true }) });
+registerAction('find-in-panel', {
+  labelKey: 'action.findInPanel',
+  keys: 'mod+f',
+  keywords: 'find on page in panel chapter auf der seite im panel suchen znajdź na stronie w panelu',
+  run: () => {
+    if (!openFindInActivePanel()) openPanel('search', {}, { reuse: true });
+  },
+});
 registerAction('home', { labelKey: 'action.home', keys: 'mod+shift+h', keywords: 'home start startseite', run: () => openPanel('home', {}, { reuse: true }) });
 registerAction('context-rail', { labelKey: 'action.contextRail', keys: 'mod+\\', hidden: true, run: () => undefined });
 registerAction('close-panel', {
@@ -233,6 +245,7 @@ for (const [key, labelKey] of [
   ['notes', 'action.toggle.notes'],
   ['hebrewAccents', 'action.toggle.hebrewAccents'],
   ['hebrewVowels', 'action.toggle.hebrewVowels'],
+  ['sympathetic', 'action.toggle.sympathetic'],
 ] as const) {
   registerAction(`toggle-${key}`, {
     labelKey,
@@ -288,6 +301,8 @@ export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' 
   if (byCode[key] && e.code === byCode[key]) return true;
   // ⌥ on macOS turns letters into other characters (⌥⌘P gives "π"): match the physical key.
   if (mac && e.altKey && /^[a-z]$/.test(key) && e.code === `Key${key.toUpperCase()}`) return true;
+  // ⌥1 gives "¡" on macOS, Alt+digit other characters on some layouts: match the digit key.
+  if (e.altKey && /^[0-9]$/.test(key) && (e.code === `Digit${key}` || e.code === `Numpad${key}`)) return true;
   return key === '=' && k === '+';
 }
 

@@ -5,6 +5,7 @@
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, EyeOff, Play, Plus, X } from 'lucide-react';
 import { useT } from '../../app/i18n';
+import { errorText } from '../../app/userData';
 import { useSettings } from '../../app/store';
 import { inTauri } from '../../ipc/api';
 import { parsePassages, randomId, verseSlides } from './deck';
@@ -30,7 +31,7 @@ export function LiveView() {
   const show = async (text: string, code: string) => {
     const edition = versions.find((v) => v.code === code);
     if (!edition) return setMessage(t('content.missing'));
-    const ranges = parsePassages(text, refLang(edition));
+    const ranges = parsePassages(text, refLang(edition), useSettings.getState().uiLang);
     if (ranges.length === 0) return setMessage(t('slides.badPassage'));
     setBusy(true);
     setMessage(null);
@@ -42,7 +43,7 @@ export function LiveView() {
       if (!useSlides.getState().presenting && inTauri()) await startPresentation();
       setQuery('');
     } catch (e) {
-      setMessage(String(e));
+      setMessage(errorText(e, t));
     } finally {
       setBusy(false);
       input.current?.focus();

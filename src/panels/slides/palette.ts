@@ -37,11 +37,11 @@ function item(id: string, label: string, source: PresentSource): PaletteItem {
 }
 
 function refLabel(from: number, to: number): string {
-  return formatReference(from, to === from ? undefined : to, refLang(), 'short').replace(/(\d)-(\d)/g, '$1–$2');
+  return formatReference(from, to === from ? undefined : to, lang(), 'short').replace(/(\d)-(\d)/g, '$1–$2');
 }
 
 function passageItems(text: string, only?: Sub): PaletteItem[] {
-  const ranges = parseCanonRanges(text, refLang());
+  const ranges = parseCanonRanges(text, refLang(), lang());
   const r = ranges[0];
   if (!r || ranges.length > 1) return [];
   const label = refLabel(r.from, r.to);

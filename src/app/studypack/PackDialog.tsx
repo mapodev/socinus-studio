@@ -262,6 +262,11 @@ function ImportView({ path, nonce, onClose }: { path: string | null; nonce: numb
     setPicked({});
     packApi
       .preview(p)
+      .catch((e: unknown) => {
+        // Not (or no longer) approved in Rust (ADR 0009): the dialog opens at the pack.
+        if (p && String(e).includes('[pack-unapproved]')) return packApi.preview(null, p);
+        throw e;
+      })
       .then((pv) => {
         if (pv) setPreview(pv);
         else if (!preview) onClose();

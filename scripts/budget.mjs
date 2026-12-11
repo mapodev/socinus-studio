@@ -13,11 +13,17 @@
  * identifier (`de.mapodev.socinusstudio.budget`), so it never touches the real user data and
  * never hands over to a running Socinus Studio.
  *
+ * The app lock (directory lock, one app instance on the machine) is taken before anything starts
+ * and released at the end, on errors and on signals. `SOZZINI_APP_LOCK` names the lock directory
+ * (default: the shared agent lock on the maintainer's machine, if present; otherwise no lock);
+ * `--lock-timeout MIN` (default 60).
+ *
  * Options: --runs N, --port P (default 1469), --skip-backend, --skip-cold.
  * Environment: SOZZINI_CONTENT_DIR (content package), CARGO_TARGET_DIR (shared target dir).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { acquireLock } from './applock.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -179,12 +185,22 @@ function printTable() {
   for (const b of body) console.log(fmt(b));
 }
 
+const lockDir = process.env.SOZZINI_APP_LOCK ?? (existsSync('/Users/mapo/Projekte/sozzini-studio-targets') ? '/Users/mapo/Projekte/sozzini-studio-targets/app.lock' : null);
+let releaseLock = () => {};
 try {
+  if (lockDir && !args.includes('--skip-cold')) {
+    releaseLock = await acquireLock(lockDir, {
+      timeoutMs: Number(opt('--lock-timeout', '60')) * 60_000,
+      onWait: (d) => console.log(`» waiting for the app lock ${d} …`),
+    });
+  }
   if (!args.includes('--skip-backend')) backend();
   if (!args.includes('--skip-cold')) await coldStart();
 } catch (e) {
   failed = true;
   console.error(String(e instanceof Error ? e.message : e));
+} finally {
+  releaseLock();
 }
 printTable();
 process.exit(failed ? 1 : 0);

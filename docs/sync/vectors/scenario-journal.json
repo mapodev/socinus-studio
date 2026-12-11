@@ -1,0 +1,143 @@
+{
+  "vector": "scenario-journal",
+  "kind": "scenario",
+  "spec": "§9.4",
+  "description": "N10: the app is killed after writing and before the read-back (once with the write stored, once lost). The journal flag marks the write unconfirmed; the next cycle reads first and writes again only if needed.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000002a",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "one",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774410000,
+      "mode": {
+        "crash": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774411000,
+      "expectJournal": true,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "0000000000000000000000000000002b",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "two",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774412000,
+      "mode": {
+        "crash": true,
+        "write": "lost"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774413000,
+      "expectJournal": true,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774414000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "56afbacd4712ec1ca76e1552752b1a2d5d62b0b782a2321db33702d7d28e01fc",
+    "live": {
+      "note": {
+        "0000000000000000000000000000002a": {
+          "body": "one"
+        },
+        "0000000000000000000000000000002b": {
+          "body": "two"
+        }
+      }
+    }
+  }
+}

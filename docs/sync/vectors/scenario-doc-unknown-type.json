@@ -1,0 +1,157 @@
+{
+  "vector": "scenario-doc-unknown-type",
+  "kind": "scenario",
+  "spec": "§11.3",
+  "description": "Bible studies and document types a device does not show (here a later minor's \"outline\") pass the protection check, reach the other device and come back unchanged after that device writes its own change.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "document",
+      "id": "00000000000000000000000000000030",
+      "fields": {
+        "doc": {
+          "type": "study",
+          "passage": {
+            "canonFrom": 59001019,
+            "canonTo": 59001027
+          },
+          "version": "LUT1912",
+          "lang": "de",
+          "intro": "Hören und Tun",
+          "sections": [
+            {
+              "kind": "catechism",
+              "title": "Katechismus",
+              "questions": [
+                {
+                  "id": "k1",
+                  "text": "",
+                  "answer": "eigene Antwort",
+                  "label": "Vom Gehorsam",
+                  "anchor": {
+                    "k": "w",
+                    "work": "ueber-jesus-christus-den-retter",
+                    "lang": "de",
+                    "sec": "k01",
+                    "ord": 4
+                  }
+                }
+              ]
+            }
+          ],
+          "quotes": [],
+          "noteLines": 0
+        },
+        "kind": "study",
+        "title": "Jakobus 1",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "document",
+      "id": "00000000000000000000000000000031",
+      "fields": {
+        "doc": {
+          "type": "outline",
+          "nodes": [
+            {
+              "title": "Einleitung",
+              "children": [
+                {
+                  "anchor": {
+                    "k": "v",
+                    "ed": "LUT1912",
+                    "from": 43003016,
+                    "to": 43003016
+                  },
+                  "text": "Also hat Gott die Welt geliebt"
+                }
+              ]
+            }
+          ]
+        },
+        "kind": "note",
+        "title": "Gliederung",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "bookmarkCategory",
+      "id": "00000000000000000000000000000032",
+      "fields": {
+        "name": "Trost",
+        "color": "green",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774700000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774760000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774820000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "b29970ae980b06d177a0a48593b3f2508dbf192648c921614391285920489056",
+    "liveOn": {
+      "B": [
+        "document 00000000000000000000000000000030",
+        "document 00000000000000000000000000000031"
+      ],
+      "A": [
+        "bookmarkCategory 00000000000000000000000000000032"
+      ]
+    }
+  }
+}

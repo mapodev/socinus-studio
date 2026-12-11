@@ -64,7 +64,7 @@ pub fn labels(lang: Lang) -> Value {
         ("book", l(["Buch", "Book", "Książka"])),
         ("bookMissing", l(["Ausgabe nicht installiert", "Edition not installed", "Wydanie niezainstalowane"])),
         ("bookProtectedRef", l([
-            "Geschützter Text: nur als Verweis; in Sozzini Studio nachlesen.",
+            "Geschützter Text: nur als Verweis; in Socinus Studio nachlesen.",
             "Protected text: reference only; read it in Socinus Studio.",
             "Tekst chroniony: tylko odnośnik; przeczytaj w Socinus Studio.",
         ])),
@@ -135,7 +135,7 @@ pub fn labels(lang: Lang) -> Value {
         ("answer", l(["Antwort / Notiz", "Answer / Note", "Odpowiedź / notatka"])),
         ("socinianQuotes", l(["Stimmen der Sozinianer", "Socinian Voices", "Głosy socynian"])),
         ("referenceOnly", l([
-            "Nur als Verweis: Die Ausgaberegel begrenzt geschützten Text je Dokument; diese Stelle bitte in Sozzini Studio nachlesen.",
+            "Nur als Verweis: Die Ausgaberegel begrenzt geschützten Text je Dokument; diese Stelle bitte in Socinus Studio nachlesen.",
             "Reference only: the export rule limits protected text per document; please read this passage in Socinus Studio.",
             "Tylko odnośnik: zasada eksportu ogranicza chroniony tekst w dokumencie; ten fragment przeczytaj w Socinus Studio.",
         ])),
@@ -225,5 +225,14 @@ mod tests {
         assert_eq!(civil_from_days(20_794), (2026, 12, 7));
         assert_eq!(format_date(Lang::De, (2026, 12, 7)), "7. Dezember 2026");
         assert_eq!(format_date(Lang::Pl, (2026, 12, 7)), "7 grudnia 2026");
+    }
+
+    #[test]
+    fn the_product_is_socinus_studio_in_every_language() {
+        for lang in [Lang::De, Lang::En, Lang::Pl] {
+            let text = labels(lang).to_string();
+            assert!(!text.contains("Sozzini Studio"), "{lang:?}");
+            assert!(text.contains("Socinus Studio"), "{lang:?}");
+        }
     }
 }

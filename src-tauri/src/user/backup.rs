@@ -85,6 +85,10 @@ pub struct BackupData {
     /// leaves them untouched). JSON values, so one book this version cannot read is skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub books: Option<Vec<serde_json::Value>>,
+    /// Named search ranges (`user::ranges::SearchRange`, 0.4.0); absent in older backups (then
+    /// `Replace` leaves them untouched). Counted with the saved searches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranges: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -138,7 +142,7 @@ impl BackupData {
             prayer: self.prayer.as_ref().map_or(0, |ls| ls.iter().map(|l| l.items.len()).sum()),
             memory: self.memory.as_ref().map_or(0, Vec::len),
             highlight_labels: self.highlight_labels.as_ref().map_or(0, Vec::len),
-            searches: self.searches.as_ref().map_or(0, Vec::len),
+            searches: self.searches.as_ref().map_or(0, Vec::len) + self.ranges.as_ref().map_or(0, Vec::len),
             searches_skipped: 0,
             books: self.books.as_ref().map_or(0, Vec::len),
             books_skipped: 0,
@@ -203,6 +207,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         highlight_labels: Some(super::highlights::labels(c)?),
         searches: Some(
             super::searches::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        ranges: Some(
+            super::ranges::list(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -305,6 +316,9 @@ pub enum ImportMode {
 pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Result<Counts> {
     let tx = c.transaction()?;
     if mode == ImportMode::Replace {
+        // Sync (plan D12): a replacing restore must not send its deletions to every device. Capture
+        // stops here; the sync joins the file again with merge on its next cycle.
+        crate::sync::db::suspend_for_restore(&tx)?;
         tx.execute_batch(
             "DELETE FROM highlight; DELETE FROM note; DELETE FROM note_document; DELETE FROM folder; DELETE FROM tag;
              DELETE FROM tag_link; DELETE FROM collection; DELETE FROM collection_item;
@@ -339,6 +353,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             // Searches of tabs this version does not know (from a newer version) stay.
             let known = super::searches::KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", ");
             tx.execute_batch(&format!("DELETE FROM saved_search WHERE kind IN ({known});"))?;
+        }
+        if data.ranges.is_some() {
+            tx.execute_batch("DELETE FROM search_range;")?;
         }
     }
     let mut n = Counts::default();
@@ -471,6 +488,12 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             super::searches::Merged::Added => n.searches += 1,
             super::searches::Merged::Same => {}
             super::searches::Merged::Skipped => n.searches_skipped += 1,
+        }
+    }
+    for value in data.ranges.iter().flatten() {
+        match serde_json::from_value::<super::ranges::SearchRange>(value.clone()) {
+            Ok(r) if super::ranges::merge(&tx, &r)? => {}
+            _ => n.searches_skipped += 1,
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();

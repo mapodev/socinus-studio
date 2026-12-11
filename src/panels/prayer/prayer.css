@@ -142,3 +142,7 @@
   .prayer-side { width: 160px; }
   .prayer-view { padding: 14px 14px 20px; }
 }
+/* An edit that met a change from elsewhere: the user keeps theirs or takes the current one. */
+.prayer-conflict { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--c-separator); background: var(--c-grouped-background); }
+.prayer-conflict p { margin: 0 0 4px; }
+.prayer-conflict-actions { display: flex; gap: 6px; }

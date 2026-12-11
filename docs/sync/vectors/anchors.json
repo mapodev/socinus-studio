@@ -1,0 +1,497 @@
+{
+  "vector": "anchors",
+  "kind": "anchors",
+  "spec": "§11.1",
+  "description": "Canonical anchors (addresses only), protected classes, UTF-16 offsets, normalization and the whole-unit text check tc.",
+  "cases": [
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003018,
+        "r": [
+          5,
+          12
+        ]
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016,
+        "r": [
+          12,
+          5
+        ]
+      },
+      "expect": "r"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016,
+        "r": [
+          0,
+          0
+        ]
+      },
+      "expect": "r"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003018,
+        "to": 43003016
+      },
+      "expect": "from/to"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": null,
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "M_LXXG",
+        "from": 19022001,
+        "to": 19022001
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "U_A1B2C3D4E5",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "U_my_bible_2",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "U_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": "ed"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "ASV",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "0123456789abcdef"
+      },
+      "expect": "tc on"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "TR1550",
+        "from": 40001001,
+        "to": 40001001,
+        "tc": "0123456789abcdef"
+      },
+      "expect": "tc on"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "lut1912",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": "ed"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": "ed"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "RNT1630",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "54945bec31329693"
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "0123456789abcdef"
+      },
+      "expect": "tc on"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": null,
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "0123456789abcdef"
+      },
+      "expect": "tc on"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "RNT1630",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "0123456789ABCDEF"
+      },
+      "expect": "tc"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016,
+        "snippet": "Also hat Gott die Welt geliebt"
+      },
+      "expect": "keys"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "v",
+        "ed": "RNT1630",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "54945bec31329693",
+        "text": "Synthetic"
+      },
+      "expect": "keys"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "w",
+        "work": "ueber-jesus-christus-den-retter",
+        "lang": "de",
+        "sec": "k01",
+        "ord": 4
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "w",
+        "work": "ueber-jesus-christus-den-retter",
+        "lang": "de",
+        "sec": "k01",
+        "ord": 4,
+        "r": [
+          10,
+          250
+        ],
+        "tc": "395990ff9e3b5823"
+      },
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "w",
+        "work": "ueber-jesus-christus-den-retter",
+        "lang": "DE",
+        "sec": "k01",
+        "ord": 4
+      },
+      "expect": "lang"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "w",
+        "work": "ueber-jesus-christus-den-retter",
+        "lang": "de",
+        "sec": "k 01",
+        "ord": 4
+      },
+      "expect": "sec"
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "x",
+        "t": "H",
+        "n": 430
+      },
+      "kinds": [
+        "v",
+        "w",
+        "x"
+      ],
+      "expect": null
+    },
+    {
+      "op": "valid",
+      "anchor": {
+        "k": "x",
+        "t": "H",
+        "n": 430
+      },
+      "expect": "kind"
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "RNT1630",
+        "from": 43003016,
+        "to": 43003016,
+        "tc": "54945bec31329693"
+      },
+      "expect": true
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "LUT1912",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "M_LXXG",
+        "from": 19022001,
+        "to": 19022001
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": null,
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": true
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "WEB",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "ASV",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "TR1550",
+        "from": 40001001,
+        "to": 40001001
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "WLC",
+        "from": 1001001,
+        "to": 1001001
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "M_LXXE",
+        "from": 19022001,
+        "to": 19022001
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "U_A1B2C3D4E5",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": false
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "v",
+        "ed": "NEW2030",
+        "from": 43003016,
+        "to": 43003016
+      },
+      "expect": true
+    },
+    {
+      "op": "protected",
+      "anchor": {
+        "k": "w",
+        "work": "ueber-jesus-christus-den-retter",
+        "lang": "de",
+        "sec": "k01",
+        "ord": 4
+      },
+      "expect": true
+    },
+    {
+      "op": "normalize",
+      "text": "a  \n\tb  c",
+      "expect": "a b c"
+    },
+    {
+      "op": "normalize",
+      "text": "„Gott“ sprach: ‚ja‘ ´x`",
+      "expect": "\"Gott\" sprach: 'ja' 'x'"
+    },
+    {
+      "op": "tc",
+      "units": [
+        "Synthetic sample verse text"
+      ],
+      "expect": "54945bec31329693"
+    },
+    {
+      "op": "tc",
+      "units": [
+        "Synthetic  sample\nverse text"
+      ],
+      "expect": "54945bec31329693"
+    },
+    {
+      "op": "tc",
+      "units": [
+        "Vers eins.",
+        "Vers zwei."
+      ],
+      "expect": "e3e2e361c8a3bacd"
+    },
+    {
+      "op": "tc",
+      "units": [
+        "„Zitat“"
+      ],
+      "expect": "a959afe717d03f60"
+    },
+    {
+      "op": "charToUtf16",
+      "text": "a😀b",
+      "chars": 2,
+      "expect": 3
+    },
+    {
+      "op": "charToUtf16",
+      "text": "a😀b",
+      "chars": 3,
+      "expect": 4
+    },
+    {
+      "op": "charToUtf16",
+      "text": "a😀b",
+      "chars": 4,
+      "error": "E_RANGE"
+    },
+    {
+      "op": "utf16ToChar",
+      "text": "a😀b",
+      "units": 3,
+      "expect": 2
+    },
+    {
+      "op": "utf16ToChar",
+      "text": "a😀b",
+      "units": 2,
+      "error": "E_RANGE"
+    },
+    {
+      "op": "utf16ToChar",
+      "text": "בְּרֵאשִׁית",
+      "units": 4,
+      "expect": 4
+    }
+  ]
+}

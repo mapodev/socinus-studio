@@ -1,7 +1,8 @@
 /**
  * Drag-and-drop of files anywhere on the window (Tauri file drop): shows an overlay while files
  * hover; documents (DOCX, ODT, Markdown, text, HTML, PDF, EPUB) become personal books in one step
- * on the shelf, everything else is queued for the module manager.
+ * on the shelf, everything else is queued for the module manager. Rust approved the dropped files
+ * before this runs (`windows::on_window_event`, ADR 0009).
  */
 import './modules.css';
 import './texts';
@@ -13,6 +14,8 @@ import { useUi } from '../../app/ui';
 import { inTauri } from '../../ipc/api';
 import { modulesApi } from '../../ipc/modules';
 import { isBookFile } from '../mybooks/model';
+import { requestShelf } from '../mybooks/requests';
+import { unclaimed } from '../../app/dropClaims';
 import { useModuleImport } from './importStore';
 import { usePack } from '../../app/studypack/store';
 
@@ -34,13 +37,15 @@ export function ModuleDrop() {
     let cancelled = false;
     modulesApi
       .onDrop(
-        (dropped) => {
-          // Study packs (N53) open the pack import; everything else is a module.
+        (all) => {
+          // A visible reference auditor takes its manuscript; study packs (N53) open the pack
+          // import, documents become books, everything else is a module.
+          const dropped = unclaimed(all);
           const pack = dropped.find((p) => /\.sstudy$/i.test(p));
           if (pack) usePack.getState().openImport(pack);
           const rest = dropped.filter((p) => !/\.sstudy$/i.test(p));
           const books = rest.filter(isBookFile);
-          if (books.length > 0) openPanel('mybooks', { drop: books, nav: Date.now() }, { reuse: true });
+          if (books.length > 0) requestShelf({ kind: 'files', paths: books });
           const paths = rest.filter((p) => !isBookFile(p));
           if (paths.length === 0) return;
           useModuleImport.getState().enqueue(paths);

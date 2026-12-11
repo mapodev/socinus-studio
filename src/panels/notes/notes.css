@@ -31,6 +31,7 @@
 .notes-item.active { background: var(--c-sheet); box-shadow: inset 2px 0 0 var(--c-accent); }
 .notes-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-item-kind { font-family: var(--font-small); font-size: 11px; color: var(--c-reference); }
+.notes-item-conflict { align-self: flex-start; font-family: var(--font-small); font-size: 11px; padding: 0 6px; border-radius: 999px; color: var(--c-danger); background: color-mix(in srgb, var(--c-danger) 12%, transparent); }
 .notes-item-snippet { font-size: 12px; color: var(--c-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .notes-item-tags { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
 .notes-panel .small { font-size: 12px; }
@@ -141,3 +142,35 @@
 .doc-folder select { max-width: 150px; padding: 2px 6px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-sheet); color: var(--c-text); font-size: 12px; }
 .doc-export { display: inline-flex; align-items: center; gap: 1px; }
 .doc-export-label { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin: 0 4px 0 8px; }
+
+/* Wiki links, autocomplete and "Linked from" (V040 §1). */
+.note-prose a.wiki-link {
+  color: var(--c-accent); text-decoration: none; cursor: pointer;
+  border-bottom: 1px dashed var(--c-accent); border-radius: 2px; padding: 0 1px;
+}
+.note-prose a.wiki-link::before { content: '[['; color: var(--c-text-secondary); font-size: 0.85em; }
+.note-prose a.wiki-link::after { content: ']]'; color: var(--c-text-secondary); font-size: 0.85em; }
+.note-prose a.wiki-link:hover { background: var(--c-accent-surface); }
+.note-prose a.wiki-link.ProseMirror-selectednode { outline: 2px solid var(--c-accent); }
+.note-body-row { flex: 1; display: flex; min-height: 0; }
+.note-body-row > .note-body { min-width: 0; }
+.note-backlinks { width: 230px; flex: none; overflow: auto; border-left: 1px solid var(--c-separator); padding: 10px 12px; background: var(--c-grouped-background); }
+/* Narrow panels: the column moves below the text. */
+@container (max-width: 620px) {
+  .note-body-row { flex-direction: column; }
+  .note-backlinks { width: auto; max-height: 35%; border-left: none; border-top: 1px solid var(--c-separator); }
+}
+.notes-main { container-type: inline-size; }
+.wiki-suggest {
+  position: fixed; z-index: 1000; min-width: 260px; max-width: 380px; padding: 4px;
+  background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 8px; box-shadow: 0 6px 24px color-mix(in srgb, var(--c-shadow) 20%, transparent);
+}
+.wiki-suggest-list { list-style: none; margin: 0; padding: 0; }
+.wiki-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; border-radius: 6px;
+  background: transparent; color: var(--c-text); cursor: pointer; text-align: left;
+}
+.wiki-option.active { background: var(--c-accent-surface); color: var(--c-accent); }
+.wiki-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-option-kind { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); }
+.wiki-suggest-empty { margin: 4px 8px; font-size: 12px; color: var(--c-text-secondary); }

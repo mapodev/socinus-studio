@@ -3,7 +3,7 @@
   {
    "id": "app",
    "label": [
-    "Sozzini Studio",
+    "Socinus Studio",
     "Socinus Studio",
     "Socinus Studio"
    ],
@@ -12,7 +12,7 @@
      "kind": "item",
      "id": "about",
      "label": [
-      "Über Sozzini Studio",
+      "Über Socinus Studio",
       "About Socinus Studio",
       "O Socinus Studio"
      ]
@@ -68,7 +68,7 @@
      "kind": "role",
      "id": "hide",
      "label": [
-      "Sozzini Studio ausblenden",
+      "Socinus Studio ausblenden",
       "Hide Socinus Studio",
       "Ukryj Socinus Studio"
      ],
@@ -103,7 +103,7 @@
      "kind": "role",
      "id": "quit",
      "label": [
-      "Sozzini Studio beenden",
+      "Socinus Studio beenden",
       "Quit Socinus Studio",
       "Zakończ Socinus Studio"
      ],
@@ -535,6 +535,90 @@
      "accel": "CmdOrCtrl+A"
     },
     {
+     "kind": "submenu",
+     "id": "mark",
+     "label": [
+      "Markieren",
+      "Highlight",
+      "Zaznacz"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "mark-yellow",
+       "label": [
+        "Gelb markieren",
+        "Highlight Yellow",
+        "Zaznacz na żółto"
+       ],
+       "accel": "Ctrl+Alt+1"
+      },
+      {
+       "kind": "item",
+       "id": "mark-green",
+       "label": [
+        "Grün markieren",
+        "Highlight Green",
+        "Zaznacz na zielono"
+       ],
+       "accel": "Ctrl+Alt+2"
+      },
+      {
+       "kind": "item",
+       "id": "mark-teal",
+       "label": [
+        "Türkis markieren",
+        "Highlight Teal",
+        "Zaznacz na turkusowo"
+       ],
+       "accel": "Ctrl+Alt+3"
+      },
+      {
+       "kind": "item",
+       "id": "mark-blue",
+       "label": [
+        "Blau markieren",
+        "Highlight Blue",
+        "Zaznacz na niebiesko"
+       ],
+       "accel": "Ctrl+Alt+4"
+      },
+      {
+       "kind": "item",
+       "id": "mark-violet",
+       "label": [
+        "Violett markieren",
+        "Highlight Violet",
+        "Zaznacz na fioletowo"
+       ],
+       "accel": "Ctrl+Alt+5"
+      },
+      {
+       "kind": "item",
+       "id": "mark-underline",
+       "label": [
+        "Unterstreichen",
+        "Underline",
+        "Podkreśl"
+       ],
+       "accel": "Ctrl+Alt+6"
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "mark-clear",
+       "label": [
+        "Markierungen entfernen",
+        "Remove Highlights",
+        "Usuń zaznaczenia"
+       ],
+       "accel": "Ctrl+Alt+0"
+      }
+     ]
+    },
+    {
      "kind": "sep"
     },
     {
@@ -546,6 +630,16 @@
       "Znajdź w panelu…"
      ],
      "accel": "CmdOrCtrl+F"
+    },
+    {
+     "kind": "item",
+     "id": "open-search",
+     "label": [
+      "Suche öffnen …",
+      "Open Search…",
+      "Otwórz wyszukiwanie…"
+     ],
+     "accel": "CmdOrCtrl+Shift+S"
     },
     {
      "kind": "item",
@@ -865,6 +959,16 @@
       "Hebräisch: Akzente",
       "Hebrew: Cantillation",
       "Hebrajski: akcenty"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
+     "id": "toggle-sympathetic",
+     "label": [
+      "Entsprechende Wörter hervorheben",
+      "Highlight Corresponding Words",
+      "Podświetlaj odpowiadające słowa"
      ],
      "check": true
     },
@@ -1395,6 +1499,26 @@
     },
     {
      "kind": "item",
+     "id": "word-list",
+     "label": [
+      "Wortliste",
+      "Word List",
+      "Lista słów"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "instant-details",
+     "label": [
+      "Sofortdetails",
+      "Instant Details",
+      "Szczegóły od razu"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "lexicon",
      "label": [
       "Lexikon",
@@ -1443,11 +1567,61 @@
     },
     {
      "kind": "item",
+     "id": "timeline",
+     "label": [
+      "Auslegungs-Zeitleiste",
+      "Interpretation Timeline",
+      "Oś czasu interpretacji"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "constructions",
      "label": [
       "Konstruktionen im Grundtext",
       "Greek Constructions",
       "Konstrukcje w tekście greckim"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "atlas",
+     "label": [
+      "Bibelatlas",
+      "Bible Atlas",
+      "Atlas biblijny"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "synopsis",
+     "label": [
+      "Synopse",
+      "Synopsis",
+      "Synopsa"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "topical",
+     "label": [
+      "Themen-Konkordanz (Nave)",
+      "Topical Concordance (Nave)",
+      "Konkordancja tematyczna (Nave)"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "ot-quotes",
+     "label": [
+      "AT-Zitate im NT",
+      "OT Quotations in the NT",
+      "Cytaty ze ST w NT"
      ],
      "requires": true
     },

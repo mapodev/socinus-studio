@@ -329,6 +329,7 @@ function StatusFooter() {
   return (
     <footer className="home-foot">
       {status && !status.ok && <span className="error">{t('content.missing')}: {status.error}</span>}
+      {status?.ok && status.openData === 'unavailable' && <span className="error">{t('content.openUnavailable')}</span>}
       {status?.ok && (
         <span>
           <span className="home-dot" aria-hidden />

@@ -21,7 +21,7 @@ use crate::content::{ContentStore, Db, Result};
 type Key = (bool, i64);
 
 /// Alignments below this confidence (percent) do not name an anchor word.
-const MIN_CONFIDENCE: i64 = 50;
+pub(crate) const MIN_CONFIDENCE: i64 = 50;
 /// Surface words shown for one anchor at most.
 const MAX_WORDS: usize = 4;
 
@@ -45,15 +45,15 @@ pub struct LocalAnchor {
     pub kind: AnchorKind,
 }
 
-struct Tok {
-    start: usize,
-    end: usize,
-    words: Vec<i64>,
-    confidence: Option<i64>,
+pub(crate) struct Tok {
+    pub start: usize,
+    pub end: usize,
+    pub words: Vec<i64>,
+    pub confidence: Option<i64>,
 }
 
 /// Decodes `verse.tokens_json` (ADR 0004; port of `src/core/tokens.ts`). Offsets are UTF-16 units.
-fn decode_tokens(json: &str) -> Vec<Tok> {
+pub(crate) fn decode_tokens(json: &str) -> Vec<Tok> {
     let rows: Vec<Vec<i64>> = serde_json::from_str(json).unwrap_or_default();
     let mut out = Vec::with_capacity(rows.len());
     let (mut cursor, mut last) = (0usize, 0i64);

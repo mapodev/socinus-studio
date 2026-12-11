@@ -14,6 +14,8 @@
  * platform is written `{ mac, other }`. Top-level labels carry their Alt mnemonic as `&`.
  */
 
+import { CLEAR_MARK_KEYS, MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_KEYS, MARK_UNDERLINE_ID, UNDERLINE_KEYS } from './markKeys';
+
 /** Label in German, English and Polish. */
 export type Label = readonly [de: string, en: string, pl: string];
 export type Plat = 'mac' | 'other';
@@ -113,10 +115,10 @@ const NONE: Label = ['(keine)', '(none)', '(brak)'];
 export const MENUS: readonly TopMenu[] = [
   {
     id: 'app',
-    label: ['Sozzini Studio', 'Socinus Studio', 'Socinus Studio'],
+    label: ['Socinus Studio', 'Socinus Studio', 'Socinus Studio'],
     only: 'mac',
     items: [
-      item('about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio']),
+      item('about', ['Über Socinus Studio', 'About Socinus Studio', 'O Socinus Studio']),
       item('check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…']),
       SEP,
       item('settings', ['Einstellungen …', 'Settings…', 'Ustawienia…'], { keys: 'mod+,' }),
@@ -124,11 +126,11 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       role('services', 'services', ['Dienste', 'Services', 'Usługi'], 'settings'),
       SEP,
-      role('hide', 'hide', ['Sozzini Studio ausblenden', 'Hide Socinus Studio', 'Ukryj Socinus Studio'], 'window-minimize', { keys: 'mod+h', native: true }),
+      role('hide', 'hide', ['Socinus Studio ausblenden', 'Hide Socinus Studio', 'Ukryj Socinus Studio'], 'window-minimize', { keys: 'mod+h', native: true }),
       role('hide-others', 'hideOthers', ['Andere ausblenden', 'Hide Others', 'Ukryj pozostałe'], 'window-minimize', { keys: 'mod+alt+h', native: true }),
       role('show-all', 'showAll', ['Alle einblenden', 'Show All', 'Pokaż wszystkie'], 'window-minimize'),
       SEP,
-      role('quit', 'quit', ['Sozzini Studio beenden', 'Quit Socinus Studio', 'Zakończ Socinus Studio'], 'quit', { keys: 'mod+q', native: true }),
+      role('quit', 'quit', ['Socinus Studio beenden', 'Quit Socinus Studio', 'Zakończ Socinus Studio'], 'quit', { keys: 'mod+q', native: true }),
     ],
   },
   {
@@ -193,8 +195,25 @@ export const MENUS: readonly TopMenu[] = [
       item('copy-footnote', ['Als Fußnote kopieren', 'Copy as Footnote', 'Kopiuj jako przypis'], { enabled: 'selection' }),
       item('copy-verses', ['Bibelverse kopieren …', 'Copy Bible Verses…', 'Kopiuj wersety…'], { keys: 'mod+alt+c' }),
       role('select-all', 'selectAll', ['Alles auswählen', 'Select All', 'Zaznacz wszystko'], 'edit-select-all', { keys: 'mod+a', native: true }),
+      // Highlight the selected verses of the active reader (keys: `markKeys.ts`).
+      sub(
+        'mark',
+        ['Markieren', 'Highlight', 'Zaznacz'],
+        [
+          item(MARK_COLOR_IDS[0], ['Gelb markieren', 'Highlight Yellow', 'Zaznacz na żółto'], { keys: MARK_KEYS[0], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[1], ['Grün markieren', 'Highlight Green', 'Zaznacz na zielono'], { keys: MARK_KEYS[1], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[2], ['Türkis markieren', 'Highlight Teal', 'Zaznacz na turkusowo'], { keys: MARK_KEYS[2], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[3], ['Blau markieren', 'Highlight Blue', 'Zaznacz na niebiesko'], { keys: MARK_KEYS[3], enabled: 'selection' }),
+          item(MARK_COLOR_IDS[4], ['Violett markieren', 'Highlight Violet', 'Zaznacz na fioletowo'], { keys: MARK_KEYS[4], enabled: 'selection' }),
+          item(MARK_UNDERLINE_ID, ['Unterstreichen', 'Underline', 'Podkreśl'], { keys: UNDERLINE_KEYS, enabled: 'selection' }),
+          SEP,
+          item(MARK_CLEAR_ID, ['Markierungen entfernen', 'Remove Highlights', 'Usuń zaznaczenia'], { keys: CLEAR_MARK_KEYS, enabled: 'selection' }),
+        ],
+        { enabled: 'selection' },
+      ),
       SEP,
-      item('find-in-panel', ['Im Panel suchen …', 'Find in Panel…', 'Znajdź w panelu…'], { action: 'search', keys: 'mod+f' }),
+      item('find-in-panel', ['Im Panel suchen …', 'Find in Panel…', 'Znajdź w panelu…'], { keys: 'mod+f' }),
+      item('open-search', ['Suche öffnen …', 'Open Search…', 'Otwórz wyszukiwanie…'], { action: 'search', keys: 'mod+shift+s' }),
       item('find-everywhere', ['Überall suchen …', 'Find Everywhere…', 'Szukaj wszędzie…'], { keys: 'mod+shift+f' }),
     ],
   },
@@ -236,6 +255,7 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-showHighlights', ['Markierungen', 'Highlights', 'Zakreślenia'], { action: 'toggle-showHighlights', check: 'set:showHighlights' }),
       item('toggle-hebrewVowels', ['Hebräisch: Vokalzeichen', 'Hebrew: Vowel Points', 'Hebrajski: samogłoski'], { check: 'set:hebrewVowels' }),
       item('toggle-hebrewAccents', ['Hebräisch: Akzente', 'Hebrew: Cantillation', 'Hebrajski: akcenty'], { check: 'set:hebrewAccents' }),
+      item('toggle-sympathetic', ['Entsprechende Wörter hervorheben', 'Highlight Corresponding Words', 'Podświetlaj odpowiadające słowa'], { check: 'set:sympathetic' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
       item('view-read-aloud', ['Vorlesen', 'Read Aloud', 'Czytaj na głos'], { action: 'read-aloud', enabled: 'reader', keys: 'mod+alt+r' }),
@@ -309,12 +329,19 @@ export const MENUS: readonly TopMenu[] = [
     label: ['&Studium', '&Study', '&Studium'],
     items: [
       item('word-study', ['Wortstudie', 'Word Study', 'Studium słowa'], { keys: 'mod+shift+u' }),
+      item('word-list', ['Wortliste', 'Word List', 'Lista słów'], { action: 'panel-wordlist', requires: ['wordlist'] }),
+      item('instant-details', ['Sofortdetails', 'Instant Details', 'Szczegóły od razu'], { action: 'panel-instant', requires: ['instant'] }),
       item('lexicon', ['Lexikon', 'Lexicon', 'Leksykon']),
       item('word-page', ['Nachschlageseite des Wortes', 'Word Entry Page', 'Strona hasła słowa'], { enabled: 'word' }),
       item('commentaries', ['Kommentare', 'Commentaries', 'Komentarze'], { action: 'panel-commentary', requires: ['commentary'] }),
       item('dictionaries', ['Wörterbücher', 'Dictionaries', 'Słowniki'], { action: 'panel-dictionary', requires: ['dictionary'] }),
       item('witnesses', ['Textzeugen (TR/NA)', 'Text Witnesses (TR/NA)', 'Świadkowie tekstu (TR/NA)'], { action: 'panel-witnesses', requires: ['witnesses'] }),
+      item('timeline', ['Auslegungs-Zeitleiste', 'Interpretation Timeline', 'Oś czasu interpretacji'], { action: 'panel-timeline', requires: ['timeline'] }),
       item('constructions', ['Konstruktionen im Grundtext', 'Greek Constructions', 'Konstrukcje w tekście greckim'], { action: 'panel-constructions', requires: ['constructions'] }),
+      item('atlas', ['Bibelatlas', 'Bible Atlas', 'Atlas biblijny'], { action: 'panel-atlas', requires: ['atlas'] }),
+      item('synopsis', ['Synopse', 'Synopsis', 'Synopsa'], { action: 'panel-synopsis', requires: ['synopsis'] }),
+      item('topical', ['Themen-Konkordanz (Nave)', 'Topical Concordance (Nave)', 'Konkordancja tematyczna (Nave)'], { action: 'panel-topical', requires: ['topical'] }),
+      item('ot-quotes', ['AT-Zitate im NT', 'OT Quotations in the NT', 'Cytaty ze ST w NT'], { action: 'panel-quotes', requires: ['quotes'] }),
       SEP,
       item('search-panel', ['Suche', 'Search', 'Wyszukiwanie'], { action: 'search' }),
       item('meaning-search', ['Bedeutungssuche', 'Meaning Search', 'Wyszukiwanie znaczeniowe']),
@@ -422,7 +449,7 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       item('licences', ['Lizenzen', 'Licences', 'Licencje']),
       item('help-check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…'], { action: 'check-updates', only: 'other' }),
-      item('help-about', ['Über Sozzini Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
+      item('help-about', ['Über Socinus Studio', 'About Socinus Studio', 'O Socinus Studio'], { action: 'about', only: 'other' }),
     ],
   },
 ];

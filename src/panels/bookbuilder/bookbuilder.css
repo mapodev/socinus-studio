@@ -161,3 +161,7 @@
 }
 .bb-menu-item:hover, .bb-menu-item:focus-visible { background: var(--c-accent-surface); color: var(--c-accent); }
 .bb-menu-sep { height: 1px; margin: 4px 6px; background: var(--c-separator); }
+/* An edit that met a change from elsewhere: the user keeps theirs or takes the current one. */
+.bb-conflict { margin: 6px 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--c-separator); background: var(--c-grouped-background); }
+.bb-conflict p { margin: 0 0 4px; }
+.bb-conflict-actions { display: flex; gap: 6px; }

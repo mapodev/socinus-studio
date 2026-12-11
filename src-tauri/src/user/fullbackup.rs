@@ -965,6 +965,9 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
                 }
             }
             name if name.starts_with("modules/") => {
+                if by_entry.is_none() {
+                    modules_fit(m, want, staging)?;
+                }
                 let index = by_entry.get_or_insert_with(|| m.modules.iter().enumerate().map(|(i, me)| (me.entry.clone(), i)).collect());
                 let Some(me) = index.get(name).map(|&i| &m.modules[i]) else { return Ok(()) };
                 if !(if me.is_book() { want.books } else { want.modules }) {
@@ -974,7 +977,11 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
                 let dest = staging.join(format!("module-{n}.db.part"));
                 staged.push(dest.clone());
                 let mut out = BufWriter::with_capacity(1 << 20, File::create(&dest)?);
-                io::copy(data, &mut out).map_err(io_err)?;
+                // Bounded by the entry size itself (the module's own limit), not only by the
+                // container read around it: a module never writes more to disk than it declared.
+                if io::copy(&mut data.take(me.size.saturating_add(1)), &mut out).map_err(io_err)? > me.size {
+                    return Err(damaged("module entry too large"));
+                }
                 out.flush().map_err(io_err)?;
                 x.modules.push((me.clone(), dest));
             }
@@ -994,6 +1001,29 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
             Err(e)
         }
     }
+}
+
+/// Largest module file taken from a backup (an import unpacks at most this much as well).
+const MAX_MODULE_FILE: u64 = 4 * 1024 * 1024 * 1024;
+/// Free space left over on the staging volume after the modules of a restore (QA 0.4.0 R2-N5).
+const STAGING_RESERVE: u64 = 256 * 1024 * 1024;
+
+/// Checks the modules a restore takes before the first byte is staged: at most as many as a module
+/// folder holds, none larger than an import may be, and room for all of them on the staging
+/// volume (where the free space can be read).
+fn modules_fit(m: &Manifest, want: Want, staging: &Path) -> Result<()> {
+    let wanted: Vec<u64> = m.modules.iter().filter(|e| if e.is_book() { want.books } else { want.modules }).map(|e| e.size).collect();
+    if wanted.len() > crate::modules::MAX_MODULES {
+        return Err(damaged("too many modules"));
+    }
+    if wanted.iter().any(|&s| s > MAX_MODULE_FILE) {
+        return Err(damaged("module entry too large"));
+    }
+    let need = wanted.iter().fold(STAGING_RESERVE, |a, &s| a.saturating_add(s));
+    if crate::commands::fullbackup::space(staging).is_some_and(|(free, _)| free < need) {
+        return Err(UserError::Invalid(NO_SPACE.into()));
+    }
+    Ok(())
 }
 
 fn read_limited(data: &mut dyn Read, size: u64, max: u64) -> Result<Vec<u8>> {
@@ -1111,6 +1141,26 @@ mod tests {
             slides: vec![("predigt-1".into(), deck)],
             modules: ms.backup_rows().unwrap().into_iter().map(|(info, path, sha)| ModuleSource { info, sha, path }).collect(),
         }
+    }
+
+    /// QA 0.4.0 R2-N5: a backup that lists more modules than a module folder may hold is refused
+    /// before its module entries are copied into the staging folder.
+    #[test]
+    fn restore_refuses_more_modules_than_allowed() {
+        let dir = tmp("many");
+        let c = user_db();
+        let ms = modules(&dir);
+        let mut src = sources(&c, &ms, &dir);
+        let one = src.modules.remove(0);
+        src.modules = (0..=crate::modules::MAX_MODULES).map(|_| ModuleSource { info: one.info.clone(), sha: one.sha.clone(), path: one.path.clone() }).collect();
+        let file = dir.join("many.szbackup");
+        write(&file, &src, None, FAST, "0.4.0", &mut |_, _| true).unwrap();
+        let staging = dir.join("staging");
+        let err = extract(&file, None, &staging, Want { books: true, modules: true }, &mut |_, _| true).unwrap_err();
+        assert!(err.to_string().contains("too many modules"), "{err}");
+        let left = std::fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0);
+        assert_eq!(left, 0, "nothing staged");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn roundtrip(password: Option<&str>) {

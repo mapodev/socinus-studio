@@ -51,6 +51,10 @@ describe('Bible blocks', () => {
       { from: 19_023_000, to: 19_023_999 },
     ]);
     expect(passagesLabel(p, 'de')).toMatch(/^Joh 1,1.5; Ps 23$/);
+    // Polish interface (QA 0.4.0 round 4): typed and shown with Polish short forms.
+    const pl = parseBookPassages('J 1,1-5; Ps 23', 'pl');
+    expect(pl).toEqual(p);
+    expect(passagesLabel(pl, 'pl')).toMatch(/^J 1,1.5; Ps 23$/);
   });
 
   it('limits editions and keeps four side by side', () => {

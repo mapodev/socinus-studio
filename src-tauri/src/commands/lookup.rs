@@ -125,6 +125,7 @@ fn span_verses(c: &Connection, vid: i64, lo: i64, hi: i64, limit: usize) -> Resu
             tokens_json: String::new(),
             canon_ids: ids.unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect(),
             aligns: vec![],
+            strongs: vec![],
         })
     })?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
@@ -259,7 +260,7 @@ mod tests {
 
     #[test]
     fn chapter_keys_use_the_canon_chapter() {
-        let v = |book, chapter, canon: Vec<i64>| MappedVerse { book, chapter, verse: 1, text: String::new(), tokens_json: String::new(), canon_ids: canon, aligns: vec![] };
+        let v = |book, chapter, canon: Vec<i64>| MappedVerse { book, chapter, verse: 1, text: String::new(), tokens_json: String::new(), canon_ids: canon, aligns: vec![], strongs: vec![] };
         let keys = chapter_keys("RNT1630", &[v(43, 1, vec![43_001_001]), v(43, 1, vec![43_001_002]), v(64, 1, vec![]), v(45, 16, vec![45_016_025])]);
         assert_eq!(keys, vec!["RNT1630:43001", "RNT1630:43001", "RNT1630:64001", "RNT1630:45016"]);
     }

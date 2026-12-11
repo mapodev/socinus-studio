@@ -83,6 +83,7 @@ export {
   DOUBTFUL_ANAPHORA_CONFIDENCE,
   commaSpaceHeadLength,
   parseQuery,
+  parsePolishReferences,
   parseReferences,
 } from './parser';
 

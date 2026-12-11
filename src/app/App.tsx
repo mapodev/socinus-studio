@@ -3,7 +3,7 @@
  * panels (session restored on start, one window of several — see `windows/workspace.ts`), one box (⌘K), settings (⌘,), keyboard shortcuts and the
  * native macOS menu.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { FunctionComponent } from 'react';
 import { DockviewReact, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
 import { Search, Settings2 } from 'lucide-react';
@@ -23,7 +23,7 @@ import { applyTheme, msUntilEveningSwitch, resolveScheme } from '../theme/theme'
 import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
-import { openPanel, setDockApi } from './workspaceApi';
+import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
 import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
@@ -43,10 +43,14 @@ import { connectFocusMode, useFocusMode } from './appearance/focusMode';
 import { FocusBar } from './appearance/FocusBar';
 import { useReadingVars } from './appearance/ReadingAppearance';
 import { withBoundary } from './log/PanelBoundary';
+import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
 
 // Every panel behind an error boundary: a failing panel shows a notice and logs, the window stays.
-const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component)])) as Record<string, FunctionComponent<IDockviewPanelProps>>;
+const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component, OPEN_DATA_PANELS.has(p.id))])) as Record<
+  string,
+  FunctionComponent<IDockviewPanelProps>
+>;
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
 installMenuActions();
@@ -54,7 +58,7 @@ installMenuActions();
 /** Shortcuts that also work while typing in a text field. */
 const GLOBAL_IN_INPUTS = new Set([
   'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
-  'find-everywhere', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
 ]);
 
 export function App() {
@@ -107,9 +111,13 @@ export function App() {
   useEffect(() => applyZoom(zoom), [zoom]);
   useReadingVars();
   useEffect(() => setEditionOrder(editionOrder), [editionOrder]);
+  const prevLang = useRef(uiLang);
   useEffect(() => {
     document.documentElement.lang = uiLang;
     setEditionTitleLang(uiLang);
+    const dock = getDockApi();
+    if (dock && prevLang.current !== uiLang) retitlePanels(dock, prevLang.current, uiLang);
+    prevLang.current = uiLang;
   }, [uiLang]);
   useEffect(() => {
     const c = document.documentElement.classList;

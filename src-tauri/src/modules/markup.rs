@@ -90,6 +90,9 @@ fn tag_at(raw: &str, start: usize) -> Option<(Option<Tok<'_>>, usize)> {
 pub fn attr(attrs: &str, key: &str) -> Option<String> {
     let lower = attrs.to_ascii_lowercase();
     let key = key.to_ascii_lowercase();
+    if key.is_empty() {
+        return None;
+    }
     let mut from = 0;
     while let Some(p) = lower[from..].find(&key) {
         let at = from + p;

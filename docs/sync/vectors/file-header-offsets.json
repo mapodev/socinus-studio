@@ -1,0 +1,25 @@
+{
+  "vector": "file-header-offsets",
+  "kind": "file",
+  "spec": "§6.2",
+  "description": "Chunk offsets must be contiguous.",
+  "file": "file-header-offsets.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "replaceHeader",
+        "chunk": {
+          "index": 1,
+          "set": {
+            "offset": 3
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_HEADER",
+    "class": "waiting"
+  }
+}

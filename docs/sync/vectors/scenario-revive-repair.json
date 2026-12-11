@@ -1,0 +1,150 @@
+{
+  "vector": "scenario-revive-repair",
+  "kind": "scenario",
+  "spec": "§5.4",
+  "description": "A deletes a note while B, reading a stale copy, edits it and overwrites the file: the edit revives the note, covered fields are gone in the merge, and B (which holds the note) repairs them.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "Text",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406000
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002"
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774407000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "Text, ergänzt"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774408000,
+      "mode": {
+        "read": "stale"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774409000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774410000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774411000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "d76f40e5b216b1ba240a2fa8e8ed1ac854d09f85e6cd55b56b67b33238a0badb",
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "Text, ergänzt",
+          "anchor": {
+            "k": "v",
+            "ed": "LUT1912",
+            "from": 43003016,
+            "to": 43003016
+          },
+          "createdAt": 1796774400000
+        }
+      }
+    }
+  }
+}

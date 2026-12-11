@@ -107,11 +107,11 @@ function fileName(title: string): string {
 
 /** Saves the PDF to a file chosen in the save dialog; `null` if cancelled. */
 export async function savePdf(d: NoteDocument, ctx: Pick<ExportContext, 'lang' | 'leader'>, suffix = ''): Promise<PdfSaved | null> {
-  const path = await api.pickPdfPath(fileName(suffix ? `${d.title} – ${suffix}` : d.title));
-  if (!path) return null;
+  const target = await api.pickSaveTarget('pdf', fileName(suffix ? `${d.title} – ${suffix}` : d.title));
+  if (!target) return null;
   // Dossier text is granted only once the user has chosen where it goes.
   const { template, data } = await documentPdf(d, ctx.leader, ctx.lang);
-  return api.pdfSave(template, data, pdfOptions(ctx.lang), path);
+  return api.pdfSave(template, data, pdfOptions(ctx.lang), target.ticket);
 }
 
 /** Opens the PDF in the system viewer (print from there). */

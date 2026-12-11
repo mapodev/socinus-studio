@@ -18,11 +18,20 @@ export interface LText {
   fallback: boolean;
 }
 
+/** A file chosen in the save dialog: `ticket` for the writing command, `path` to show. */
+export interface SaveTarget {
+  ticket: string;
+  path: string;
+}
+
 export interface ContentStatus {
   ok: boolean;
   error: string | null;
   buildId: string | null;
   files: string[];
+  /** The open data package: being checked, missing or refused (`openDataError`), or not needed. */
+  openData: 'available' | 'pending' | 'unavailable' | 'absent';
+  openDataError: string | null;
 }
 
 /** Verses of a protected chapter that may be read aloud (contiguous from the start verse). */
@@ -99,7 +108,7 @@ export interface SrcWord {
 }
 
 export interface SearchAlt {
-  kind: 'term' | 'phrase' | 'prefix';
+  kind: 'term' | 'phrase' | 'prefix' | 'wild';
   text: string;
 }
 export interface SearchQueryDto {
@@ -113,6 +122,8 @@ export interface SearchScope {
   bookTo?: number;
   chapterFrom?: number;
   chapterTo?: number;
+  /** Named search range: canon ID spans (inclusive), any of them (0.4.0). */
+  ranges?: [number, number][];
 }
 export interface Seg {
   t: string;
@@ -215,10 +226,6 @@ export interface ShareProtected {
 export type ShareProtectedRequest =
   | { kind: 'rnt'; book: number; chapter: number; verses: number[] }
   | { kind: 'work'; workId: number; blocks: { blockId: number; start?: number; end?: number }[] };
-
-function hexOf(text: string): string {
-  return Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 // --- Library (commands/library.rs) ----------------------------------------------------------
 
@@ -683,6 +690,53 @@ export function sortEditions<T extends { code: string }>(versions: readonly T[],
   return versions.map((v, i) => ({ v, i })).sort((a, b) => rank(a.v.code) - rank(b.v.code) || a.i - b.i).map((x) => x.v);
 }
 
+/** Entry of a full open lexicon (`commands/lexica.rs`); `body` is rich-text JSON (`RichBlock[]`). */
+export interface FullLexEntry {
+  id: number;
+  dataset: string;
+  headword: string;
+  translit: string | null;
+  body: string;
+  truncated: boolean;
+  /** Only the sub-article of the Strong number (BDB root article); `openLexiconEntry` loads the whole. */
+  part: boolean;
+}
+
+export interface FullLexDataset {
+  dataset: string;
+  title: string;
+  license: string;
+  attribution: string;
+  entries: FullLexEntry[];
+  more: boolean;
+}
+
+export interface FullLexica {
+  /** The open data package is installed. */
+  available: boolean;
+  datasets: FullLexDataset[];
+}
+
+export interface FullLexHit {
+  id: number;
+  dataset: string;
+  headword: string;
+  translit: string | null;
+  strongs: string[];
+}
+
+/** A dataset of the open data package with its licence (About). */
+export interface OpenDataset {
+  dataset: string;
+  title: string;
+  tables: string;
+  source: string;
+  license: string;
+  licenseUrl: string;
+  attribution: string;
+  changes: string;
+}
+
 export const api = {
   contentStatus: () => invoke<ContentStatus>('content_status'),
   listVersions: () =>
@@ -711,8 +765,8 @@ export const api = {
   speechCharge: (version: string, book: number, chapter: number, fromVerse: number) =>
     invoke<SpeechGrant>('speech_charge', { version, book, chapter, fromVerse }),
   /** Writes a finished PNG to `path` (an absolute .png path chosen in the save dialog). */
-  shareWritePng: (path: string, png: Uint8Array) =>
-    invoke<number>('share_write_png', png, { headers: { 'x-path': hexOf(path) } }),
+  /** Writes a PNG to the file of a save ticket (`pickSaveTarget('png', …)`). */
+  shareWritePng: (ticket: string, png: Uint8Array) => invoke<number>('share_write_png', png, { headers: { 'x-ticket': ticket } }),
   /** Writes a chart SVG (aggregates only) to `path` (an absolute .svg path chosen in the save dialog). */
   /** Saves a chart SVG; Rust opens the save dialog. The path, or null when cancelled. */
   shareSaveSvg: (name: string, svg: string) => invoke<string | null>('share_save_svg', { name, svg }),
@@ -751,6 +805,11 @@ export const api = {
   lexiconEntry: (testament: Testament, number: number, lang: UiLang) =>
     invoke<LexiconEntry | null>('lexicon_entry', { testament, number, lang }),
   wordStudy: (testament: Testament, number: number) => invoke<WordStudy>('word_study', { testament, number }),
+  /** Full open lexica (Abbott-Smith, LSJ, BDB) of one Strong number. */
+  openLexica: (testament: Testament, number: number) => invoke<FullLexica>('open_lexica', { testament, number }),
+  openLexiconEntry: (id: number) => invoke<FullLexEntry | null>('open_lexicon_entry', { id }),
+  openLexicaSearch: (query: string, limit?: number) => invoke<FullLexHit[]>('open_lexica_search', { query, limit: limit ?? null }),
+  openDataLicenses: () => invoke<OpenDataset[]>('open_data_licenses'),
   /** `version` is a free Bible version or `SRC` (source text); at most 200 rows per page. */
   wordConcordance: (
     testament: Testament,
@@ -773,14 +832,19 @@ export const api = {
     invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
   pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
     invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
-  pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, path: string) =>
-    invoke<PdfSaved>('pdf_save', { template, data, options, path }),
+  /** Writes the PDF to the file of a save ticket (`pickSaveTarget('pdf', …)`). */
+  pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, ticket: string) =>
+    invoke<PdfSaved>('pdf_save', { template, data, options, ticket }),
   pdfOpen: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions) => invoke<PdfSaved>('pdf_open', { template, data, options }),
-  /** System save dialog for a PDF; null when cancelled. */
-  pickPdfPath: async (defaultName: string) => {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    return save({ defaultPath: defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-  },
+  /** Native confirmation (`commands/confirm.rs`); use `confirmStep` (`src/app/confirm.ts`). */
+  confirmDialog: (message: string, ok: string, cancel: string) => invoke<boolean>('confirm_dialog', { message, ok, cancel }),
+  /**
+   * The save dialog, shown by Rust: a one-time ticket for the chosen file (the writing commands take
+   * only tickets, never paths) and the path for the status line; null when cancelled.
+   */
+  pickSaveTarget: (kind: 'pdf' | 'md' | 'png' | 'csv' | 'json', defaultName: string) => invoke<SaveTarget | null>('save_target', { kind, name: defaultName }),
+  /** Writes a text export to the file of a save ticket of the same kind; resolves to the path. */
+  saveTextFile: (ticket: string, kind: 'md' | 'csv' | 'json', content: string) => invoke<string>('save_text_file', { ticket, kind, content }),
 };
 
 export interface TodayVerse {
@@ -1082,8 +1146,14 @@ export const userApi = {
   getDocument: (id: number) => invoke<NoteDocument>('user_get_document', { id }),
   createDocument: (title: string, doc: DocJson | object, tags: string[] = [], kind: DocumentKind = 'note', folderId: number | null = null) =>
     invoke<NoteDocument>('user_create_document', { title, doc, tags, kind, folderId }),
-  updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[]) =>
-    invoke<NoteDocument>('user_update_document', { id, title, doc, tags }),
+  /**
+   * Saves an editor's state written on top of the version it loaded (`base` = its `updatedAt`).
+   * If the document changed meanwhile (sync, undo, another window), the edit is kept as a
+   * conflict copy (`conflictCopy`, holding the edit) and the result is the current document. The
+   * editor goes on in the copy, so nothing overwrites the other text.
+   */
+  updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[], base: number | null = null) =>
+    invoke<NoteDocument & { conflictCopy: NoteDocument | null }>('user_update_document', { id, title, doc, tags, base }),
   deleteDocument: (id: number) => invoke<number | null>('user_delete_document', { id }),
   moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
   listFolders: () => invoke<Folder[]>('user_list_folders'),
@@ -1236,6 +1306,132 @@ export const mcpApi = {
   installClaudeDesktop: () => invoke<McpInstallResult>('mcp_install_claude_desktop'),
 };
 
+/** Sync through a `.sscloud` file in a cloud folder (0.4.0, `commands/sync.rs`). */
+export type SyncState =
+  | 'unlinked' | 'syncing' | 'synced' | 'waiting' | 'missing' | 'key' | 'newer' | 'foreign' | 'otherSet'
+  | 'security' | 'tooLarge' | 'removed' | 'readOnly' | 'error';
+
+export interface SyncStatus {
+  linked: boolean;
+  state: SyncState;
+  error: string | null;
+  file: string | null;
+  deviceName: string;
+  deviceId: string;
+  encrypted: boolean;
+  lastSyncAt: number | null;
+  lastCycleMs: number | null;
+  rev: number;
+  /** Changed entries not yet in the file. */
+  pendingChanges: number;
+  /** Entries this device keeps but cannot place (missing works, editions). */
+  unplaced: number;
+  notSynced: number;
+  refused: number;
+  conflicts: number;
+  /** Returning-device prompt: entries that may have been deleted elsewhere. */
+  held: number;
+  /** Many deletes from the file at once wait for the user (the entries stay meanwhile). */
+  heldDeletes: number;
+  readOnly: boolean;
+  repairOffered: boolean;
+  /** A replacing restore waits for the re-join with the sync file (nothing is synced meanwhile). */
+  rejoin: boolean;
+  warnings: string[];
+  /** Newest write of another device: name and time. */
+  lastForeign: [string, number] | null;
+  /** Conflicted copies of the sync file that wait to be merged (new, incomplete, locked, online only). */
+  siblingsWaiting: number;
+  /** Conflicted copies that will not merge as they are (another sync file, other encryption, damaged …). */
+  siblingsRefused: number;
+  /** Up to 10 of them, those that will not merge first, then those whose rename waits. */
+  siblingList: SyncSibling[];
+}
+
+/** A conflicted copy of the sync file made by the cloud service (spec §9.2). */
+export interface SyncSibling {
+  name: string;
+  /** `retiring`: merged; the rename waits until the cloud service releases the file (or, with
+   * `E_NAME_TOO_LONG`, cannot happen while the sync file's name is that long). */
+  state: 'waiting' | 'refused' | 'retiring';
+  code: string | null;
+}
+
+export interface SyncTarget {
+  name: string;
+  path: string;
+  /** A sync file already in that folder. */
+  existing: string | null;
+}
+
+export interface SyncPreview {
+  toFile: Record<string, number>;
+  toHere: Record<string, number>;
+  matched: Record<string, number>;
+}
+
+export interface SyncInspect {
+  valid: boolean;
+  error: string | null;
+  encrypted: boolean;
+  devices: string[];
+  preview: SyncPreview | null;
+}
+
+export interface SyncDevice {
+  id: string;
+  name: string;
+  platform: string;
+  app: string;
+  appVersion: string;
+  lastSyncAt: number;
+  own: boolean;
+  clockAhead: boolean;
+}
+
+export interface SyncConflict {
+  entity: string;
+  id: string;
+  title: string;
+  createdAt: number;
+}
+
+export const syncApi = {
+  status: () => invoke<SyncStatus>('sync_status'),
+  targets: () => invoke<SyncTarget[]>('sync_targets'),
+  /** Native folder dialog, opened by the user's click; `null` if cancelled. */
+  pickFolder: () => invoke<string | null>('sync_pick_folder'),
+  pickFile: () => invoke<string | null>('sync_pick_file'),
+  inspect: (file: string, passphrase?: string | null) => invoke<SyncInspect>('sync_inspect', { file, passphrase: passphrase || null }),
+  create: (folder: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_create', { folder, deviceName, passphrase: passphrase || null }),
+  join: (file: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_join', { file, deviceName, passphrase: passphrase || null }),
+  unlink: () => invoke<SyncStatus>('sync_unlink'),
+  now: () => invoke<void>('sync_now'),
+  renameDevice: (name: string) => invoke<void>('sync_rename_device', { name }),
+  devices: () => invoke<SyncDevice[]>('sync_devices'),
+  forgetDevice: (deviceId: string) => invoke<void>('sync_forget_device', { deviceId }),
+  resolveHeld: (keep: boolean) => invoke<void>('sync_resolve_held', { keep }),
+  /** Many deletes arrived at once: apply them here too, or keep the entries everywhere. */
+  resolveDeletes: (apply: boolean) => invoke<void>('sync_resolve_deletes', { apply }),
+  conflicts: (limit?: number) => invoke<SyncConflict[]>('sync_conflicts', { limit }),
+  keepConflict: (entity: string, id: string) => invoke<boolean>('sync_conflict_dismiss', { entity, id }),
+  repair: () => invoke<SyncStatus>('sync_repair'),
+  startOver: (passphrase?: string | null) => invoke<SyncStatus>('sync_start_over', { passphrase: passphrase || null }),
+  setPassphrase: (passphrase: string) => invoke<void>('sync_set_passphrase', { passphrase }),
+};
+
+/** Subscribes to `sync-status-changed`; resolves to the unsubscribe function. */
+export async function listenSyncStatus(cb: (s: SyncStatus) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<SyncStatus>('sync-status-changed', (e) => cb(e.payload));
+}
+
+/** Subscribes to `open-data-changed` (the background check of the open data package is done). */
+export async function onOpenDataChanged(cb: (available: boolean) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<boolean>('open-data-changed', (e) => cb(e.payload));
+}
+
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
 export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
@@ -1243,17 +1439,19 @@ export async function listenUserDataChanged(cb: (area: UserDataArea) => void): P
 }
 
 /** Parsed guard error (read/export pause, locked content); `null` for other errors. */
-export type GuardError = { kind: 'readPause' | 'exportPause'; minutes: number } | { kind: 'blocked' };
+export type GuardError = { kind: 'readPause' | 'exportPause'; minutes: number } | { kind: 'blocked' } | { kind: 'unsaved' };
 
 export function parseGuardError(error: unknown): GuardError | null {
   const msg = String(error);
   const pause = /\[(read|export)-pause:(\d+)\]/.exec(msg);
   if (pause) return { kind: pause[1] === 'read' ? 'readPause' : 'exportPause', minutes: Number(pause[2]) };
   if (msg.includes('[guard-blocked]')) return { kind: 'blocked' };
+  if (msg.includes('[guard-unsaved]')) return { kind: 'unsaved' };
   return null;
 }
 export { readerApi } from './reader';
 export { contextApi } from './context';
+export { timelineApi } from './timeline';
 export { dossierApi } from './dossier';
 export { prayerApi } from './prayer';
 export { entityApi } from './entity';

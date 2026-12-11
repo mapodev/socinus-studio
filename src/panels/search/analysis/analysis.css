@@ -1,0 +1,46 @@
+/* Hit analysis and KWIC views of the search panel (V040-ACCORDANCE #6). */
+.hits-an { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.hits-an-top { flex: none; max-height: 58%; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.hits-an-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.hits-an-bar select { max-width: 260px; }
+.hits-bars { position: relative; height: 82px; display: flex; flex-direction: column; }
+.hits-bars .search-chart { height: 66px; flex: none; }
+.hits-bars-max { position: absolute; top: -2px; left: 2px; font-size: 10.5px; pointer-events: none; }
+.hits-bars-ends { display: flex; justify-content: space-between; font-size: 10.5px; margin-top: 2px; }
+.hits-caption { margin: 0; font-size: 11px; }
+.hits-form-tables { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.hits-forms { min-width: 180px; flex: 1 1 220px; }
+.hits-forms h4, .hits-combine h4 {
+  margin: 0 0 4px; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+.hits-forms table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.hits-forms th { text-align: right; font-weight: 600; font-size: 11px; color: var(--c-text-secondary); padding: 0 6px 2px; }
+.hits-forms td { padding: 1px 6px; border-bottom: 1px solid var(--c-separator); }
+.hits-forms td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.hits-forms tr.on td { background: var(--c-accent-surface); }
+.hits-form { border: none; background: transparent; color: var(--c-text); font-family: var(--font-text); font-size: 14px; cursor: pointer; padding: 0; text-align: left; }
+.hits-form:hover { color: var(--c-accent); }
+.hits-form[lang='hbo'] { font-family: var(--font-hebrew); direction: rtl; font-size: 15px; }
+.hits-combine .search-note { margin: 4px 0 0; }
+.hits-an-status { display: flex; gap: 8px; align-items: center; font-size: 13px; min-height: 24px; border-top: 1px solid var(--c-separator); padding-top: 6px; }
+.hits-an-status strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hits-actions { margin-left: auto; display: inline-flex; gap: 2px; align-items: center; flex: none; }
+.hits-actions .icon-btn:disabled { opacity: 0.4; cursor: default; }
+
+.hits-kwic-sort { display: inline-flex; gap: 4px; align-items: center; }
+.hits-kwic-row {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: center;
+  width: 100%; height: 100%; padding: 0 12px; border: none; border-bottom: 1px solid var(--c-separator);
+  background: transparent; color: var(--c-text); font: inherit; text-align: left; cursor: pointer;
+}
+.hits-kwic-row:hover { background: var(--c-surface); }
+.hits-kwic-row .ref { font-family: var(--font-small); font-size: 11.5px; font-weight: 600; color: var(--c-reference); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hits-kwic-row .l, .hits-kwic-row .r, .hits-kwic-row .k { font-family: var(--font-text); font-size: 13.5px; white-space: nowrap; overflow: hidden; }
+.hits-kwic-row .l { display: flex; justify-content: flex-end; color: var(--c-text-secondary); }
+/* Long left context overflows towards the line start and is clipped there, so the words next to the keyword stay visible. */
+.hits-kwic-row .l > span { flex: none; }
+.hits-kwic-row .r { color: var(--c-text-secondary); text-overflow: ellipsis; }
+.hits-kwic-row .k { background: var(--c-highlight); color: var(--c-on-highlight); border-radius: 2px; padding: 0 3px; max-width: 220px; text-overflow: ellipsis; }
+.hits-kwic-row.rtl { direction: rtl; }
+.hits-kwic-row [lang='hbo'] { font-family: var(--font-hebrew); }

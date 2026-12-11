@@ -123,8 +123,15 @@ pub const MAX_PAYLOAD_BYTES: usize = 256 << 10;
 pub const CONFLICT: &str = "undo.conflict";
 /// Error of a step that failed otherwise (custom op, unreadable journal, ...): `undo.failed:<id>`.
 pub const FAILED: &str = "undo.failed";
-/// Tables never journaled.
-const EXCLUDED: &[&str] = &["schema_version", "undo_action", "undo_change"];
+/// Tables never journaled. `doc_link*` is the derived link index (`user::links`): it follows the
+/// documents by itself, so undo must not replay it. `sync_*` is the sync bookkeeping (`sync::db`):
+/// never undone; projections of the sync run outside any action. Except `sync_conflict`: the mark of
+/// a conflict copy an edit made (or a deletion removed) belongs to that action, so redo brings the
+/// copy back as a conflict copy, not as a plain document.
+const EXCLUDED: &[&str] = &[
+    "schema_version", "undo_action", "undo_change", "doc_link", "doc_link_src",
+    "sync_record", "sync_map", "sync_capture", "sync_dirty", "sync_snap", "sync_local", "sync_ctx", "sync_meta",
+];
 
 /// Most entries one `list` call returns.
 pub const MAX_LIST: u32 = 200;
@@ -819,6 +826,8 @@ pub fn action_mut<T>(c: &mut Connection, act: Act, f: impl FnOnce(&mut Connectio
             }
         }
     };
+    // Only effective where panics unwind (debug builds, tests): the release build aborts on a panic
+    // (`panic = "abort"`), and then nothing of this connection outlives the process anyway.
     let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c))) {
         Ok(r) => r,
         Err(panic) => {

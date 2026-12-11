@@ -1,0 +1,21 @@
+{
+  "vector": "siblings-nfc",
+  "kind": "siblings",
+  "spec": "§9.2",
+  "description": "Names are compared after NFC normalization (macOS may report decomposed names).",
+  "main": "Über Sync.sscloud",
+  "cases": [
+    [
+      "Über Sync (1).sscloud",
+      true
+    ],
+    [
+      "Über Sync 2.sscloud",
+      true
+    ],
+    [
+      "Uber Sync (1).sscloud",
+      false
+    ]
+  ]
+}

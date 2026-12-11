@@ -1,0 +1,137 @@
+{
+  "vector": "textconflict-three-way",
+  "kind": "textconflict",
+  "spec": "§5.5",
+  "description": "Three devices: the winner built on a third value; the loser is kept as a copy (no loss; with three or more writers a copy may be spurious).",
+  "local": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": "v1 by B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "incoming": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": "v2 by A",
+            "pb": "1796774400150.0000.cccccccccccccccc"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.aaaaaaaaaaaaaaaa",
+            "v": "v2 by A",
+            "pb": "1796774400150.0000.cccccccccccccccc"
+          }
+        }
+      },
+      {
+        "id": "7fd8bc70860021f87287da89a95b4132",
+        "del": {
+          "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": "v1 by B"
+          },
+          "conflictOf": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "field": "body",
+              "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+              "id": "00000000000000000000000000000001"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "copies": [
+    "7fd8bc70860021f87287da89a95b4132"
+  ],
+  "stateHash": "d8308dd1c220fa8512918c39f01992145204f1248d194d2efb060b2b150fd9eb"
+}

@@ -3,7 +3,7 @@
  * (`verse_map`). One grid, so all columns scroll together. Highlights (stored for all editions)
  * show in every column; one click on a highlighted verse removes its newest mark.
  */
-import { memo, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import type { MappedVerse, VersionColumn } from '../../ipc/reader';
 import { isMarkClick, safeTokens } from './ChapterView';
 import { markClass, markOf, type VerseMark } from './marks';
@@ -21,9 +21,54 @@ interface Props {
   onVerse: (v: MappedVerse, e: ReactMouseEvent) => void;
   highlights?: readonly Highlight[];
   onMark?: (mark: VerseMark) => void;
+  /** A word with Strong numbers was hovered (`null`: the mouse left it) or clicked. */
+  onWord?: (hit: ParallelWord | null, click: boolean) => void;
+}
+
+export interface ParallelWord {
+  version: string;
+  verse: MappedVerse;
+  token: number;
+}
+
+/** Text of a verse with its Strong-tagged words as spans (corresponding-word highlighting). */
+function TaggedText({ v }: { v: MappedVerse }) {
+  const parts = useMemo(() => {
+    const tokens = safeTokens(v.tokensJson);
+    // Rewritten text (Hebrew without points) no longer fits the offsets: plain text then.
+    if (tokens.length === 0 || (tokens.at(-1)?.end ?? 0) > v.text.length) return null;
+    const tagged = new Set((v.strongs ?? []).map((s) => s[0]));
+    const out: (string | { tok: number; text: string; it: boolean; linked: boolean })[] = [];
+    let pos = 0;
+    for (const t of tokens) {
+      if (t.start > pos) out.push(v.text.slice(pos, t.start));
+      out.push({ tok: t.index, text: v.text.slice(t.start, t.end), it: t.italic, linked: tagged.has(t.index) });
+      pos = t.end;
+    }
+    out.push(v.text.slice(pos));
+    return out;
+  }, [v]);
+  if (!parts) return <PlainText v={v} />;
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (typeof p === 'string') return p;
+        const Tag = p.it ? 'i' : 'span';
+        return (
+          <Tag key={i} data-tok={p.tok} className={p.linked ? 'w linked' : 'w'}>
+            {p.text}
+          </Tag>
+        );
+      })}
+    </>
+  );
 }
 
 function VerseText({ v }: { v: MappedVerse }) {
+  return v.strongs && v.strongs.length > 0 ? <TaggedText v={v} /> : <PlainText v={v} />;
+}
+
+function PlainText({ v }: { v: MappedVerse }) {
   const parts = useMemo(() => {
     const tokens = safeTokens(v.tokensJson).filter((t) => t.italic);
     if (tokens.length === 0) return [v.text];
@@ -41,7 +86,7 @@ function VerseText({ v }: { v: MappedVerse }) {
   return <>{parts.map((p, i) => (typeof p === 'string' ? p : <i key={i}>{p.it}</i>))}</>;
 }
 
-export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark }: Props) {
+export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark, onWord }: Props) {
   const t = useT();
   const rows = useMemo(() => alignParallel(columns.map((c) => c.verses)), [columns]);
   const marks = useMemo(() => {
@@ -56,8 +101,45 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
     return out;
   }, [columns, highlights]);
   const template = `repeat(${columns.length}, minmax(9em, 1fr))`;
+  // One listener for the whole grid (no handler per word): the tagged word under the mouse.
+  const byKey = useMemo(() => {
+    const m = new Map<string, MappedVerse>();
+    for (const c of columns) for (const v of c.verses) if (v.strongs?.length) m.set(`${c.version}|${v.canonIds[0]}`, v);
+    return m;
+  }, [columns]);
+  const hovered = useRef<Element | null>(null);
+  const wordAt = (target: EventTarget | null) => {
+    const el = (target as HTMLElement | null)?.closest?.('.w.linked[data-tok]');
+    if (!el) return null;
+    const version = el.closest<HTMLElement>('.rd-par-cell')?.dataset.version;
+    const canon = el.closest<HTMLElement>('[data-ctx="verse"]')?.dataset.canon;
+    const v = version ? byKey.get(`${version}|${canon}`) : undefined;
+    return v && version ? { el, word: { version, verse: v, token: Number((el as HTMLElement).dataset.tok) } } : null;
+  };
+  const onOver = (e: ReactMouseEvent) => {
+    if (!onWord) return;
+    const hit = wordAt(e.target);
+    if (hit?.el === hovered.current) return;
+    hovered.current = hit?.el ?? null;
+    onWord(hit?.word ?? null, false);
+  };
+  const onClick = (e: ReactMouseEvent) => {
+    const hit = onWord ? wordAt(e.target) : null;
+    if (hit) onWord!(hit.word, true);
+  };
   return (
-    <div data-ctx="chapter" className="rd-parallel" style={{ gridTemplateColumns: template }}>
+    // a11y-ignore: word hover/click is a mouse shortcut (as in ChapterView); verses stay keyboard-selectable
+    <div
+      data-ctx="chapter"
+      className="rd-parallel"
+      style={{ gridTemplateColumns: template }}
+      onMouseOver={onWord && byKey.size > 0 ? onOver : undefined}
+      onMouseLeave={onWord && byKey.size > 0 ? () => {
+              hovered.current = null;
+              onWord(null, false);
+            } : undefined}
+      onClick={onWord && byKey.size > 0 ? onClick : undefined}
+    >
       {columns.map((c) => (
         <div key={c.version} className="rd-par-head" title={c.title}>
           {c.version}

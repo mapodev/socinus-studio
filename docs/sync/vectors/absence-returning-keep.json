@@ -1,0 +1,187 @@
+{
+  "vector": "absence-returning-keep",
+  "kind": "scenario",
+  "spec": "§5.7",
+  "description": "The same returning device chooses \"Keep\": its entries are sent to all devices again (nothing is lost that the user has not seen).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "Q": {
+      "deviceId": "eeeeeeeeeeeeeeee",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "n1",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "n2",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003018,
+          "to": 43003018
+        },
+        "body": "n3",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000004",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003019,
+          "to": 43003019
+        },
+        "body": "n4",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "Q",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "Q",
+      "at": 1796774403000
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001"
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002"
+    },
+    {
+      "op": "remove",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000003"
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796860800000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000005",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003020,
+          "to": 43003020
+        },
+        "body": "n5",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1805414400000
+    },
+    {
+      "op": "sync",
+      "dev": "Q",
+      "at": 1805500800000,
+      "expectPrompt": 3
+    },
+    {
+      "op": "resolve",
+      "dev": "Q",
+      "choice": "keep"
+    },
+    {
+      "op": "quiesce",
+      "at": 1805587200000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "53edbbe2442076097ccff441608d8b2e24a91f4730c18153d2e85a8d028ddea1",
+    "count": {
+      "note": 5
+    },
+    "live": {
+      "note": {
+        "00000000000000000000000000000001": {
+          "body": "n1"
+        },
+        "00000000000000000000000000000004": {},
+        "00000000000000000000000000000005": {}
+      }
+    }
+  },
+  "params": {
+    "tombstoneCap": 2,
+    "tombstoneMinAgeMs": 2592000000,
+    "activeMs": 5184000000
+  }
+}

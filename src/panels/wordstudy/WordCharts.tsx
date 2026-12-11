@@ -11,6 +11,7 @@ import { X } from 'lucide-react';
 import { api, type ChartDim, type LexiconEntry, type OccFilter, type Testament, type WordChart, type WordStudy } from '../../ipc/api';
 import { useT, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import { errorText } from '../../app/userData';
 import { bookName } from '../../core/bibleref';
 import { LangBadge } from '../lexicon/LangBadge';
 import { parseMorph } from '../lexicon/morph';
@@ -46,8 +47,9 @@ interface Selection {
   keys?: string[];
 }
 
-function refLang(ui: UiLang): 'de' | 'en' {
-  return ui === 'en' ? 'en' : 'de';
+/** Book names in the interface language (Polish has its own). */
+function refLang(ui: UiLang): UiLang {
+  return ui;
 }
 
 function parseStrong(text: string): { testament: Testament; number: number } | null {
@@ -152,7 +154,7 @@ export function WordCharts({
     api
       .wordChart(testament, strong, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null, with: extra })
       .then((c) => live && setChart(c))
-      .catch((e) => live && (setChart(null), setError(String(e))));
+      .catch((e) => live && (setChart(null), setError(errorText(e, t))));
     return () => {
       live = false;
     };
@@ -254,13 +256,12 @@ export function WordCharts({
         if (saved) setStatus(t('wordstudy.chart.export.saved', { path: saved }));
         return;
       }
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({ defaultPath: `${stem}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
-      if (!path) return;
-      await api.shareWritePng(path, await svgToPng(svg, width, height));
-      setStatus(t('wordstudy.chart.export.saved', { path }));
+      const target = await api.pickSaveTarget('png', `${stem}.png`);
+      if (!target) return;
+      await api.shareWritePng(target.ticket, await svgToPng(svg, width, height));
+      setStatus(t('wordstudy.chart.export.saved', { path: target.path }));
     } catch (e) {
-      setStatus(t('wordstudy.chart.export.error', { message: String(e instanceof Error ? e.message : e) }));
+      setStatus(t('wordstudy.chart.export.error', { message: errorText(e instanceof Error ? e.message : e, t) }));
     }
   };
 
@@ -459,7 +460,7 @@ function CompareChart({ word, dim, edition, sub, onClose }: { word: { testament:
     api
       .wordChart(word.testament, word.number, dim, { lang: uiLang, version: dim === 'rendering' ? edition : null, sub: dim === 'form' ? sub : null })
       .then((c) => live && setChart(c))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     api
       .lexiconEntry(word.testament, word.number, uiLang)
       .then((e) => live && setLemma(e?.lemma ?? null))

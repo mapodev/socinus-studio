@@ -1,14 +1,7 @@
 /** UI texts of the translation variants, related words and Septuagint sections of the word study. */
-import { addTexts, type UiLang } from '../../app/i18n';
+import { addTexts } from '../../app/i18n';
 
-const rules = new Map<UiLang, Intl.PluralRules>();
-
-/** Key of the plural form of `base` for `n` (`base.one`, `.few`, `.many`, `.other`). */
-export function plural(base: string, n: number, lang: UiLang): string {
-  let r = rules.get(lang);
-  if (!r) rules.set(lang, (r = new Intl.PluralRules(lang)));
-  return `${base}.${r.select(n)}`;
-}
+export { plural } from '../../app/i18n';
 
 addTexts({
   de: {

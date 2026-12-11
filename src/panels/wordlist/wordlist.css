@@ -1,0 +1,33 @@
+/* Word list manager. Colors via --c-* only. */
+.wl-panel { min-height: 0; display: flex; flex-direction: column; }
+.wl-small { font-size: 12px; }
+.wl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px 0; font-family: var(--font-small); font-size: 12px; color: var(--c-text); }
+.wl-bar label { display: inline-flex; align-items: center; gap: 5px; color: var(--c-text-secondary); }
+.wl-bar select, .wl-bar input { font-size: 12px; padding: 2px 6px; }
+.wl-bar input[type='number'] { width: 4.5em; }
+.wl-bar input[type='text'] { width: 13em; }
+.wl-bar input[aria-invalid='true'] { border-color: var(--c-danger); }
+.wl-grow { flex: 1; }
+.wl-sum { color: var(--c-text-secondary); }
+.wl-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-sheet); color: var(--c-text); font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.wl-btn:hover:not(:disabled) { border-color: var(--c-accent); color: var(--c-accent); }
+.wl-btn:disabled { opacity: 0.45; cursor: default; }
+.wl-msg { margin: 6px 14px 0; font-family: var(--font-small); font-size: 12px; }
+.wl-msg.error { color: var(--c-danger); }
+.wl-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 14px 32px; }
+.wl-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--c-text); }
+.wl-table th {
+  position: sticky; top: 0; background: var(--c-sheet); text-align: left; font-family: var(--font-small); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.04em; color: var(--c-text-secondary); padding: 4px 8px; border-bottom: 1px solid var(--c-separator);
+}
+.wl-table td { padding: 4px 8px; border-bottom: 1px solid var(--c-separator); vertical-align: baseline; }
+.wl-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.wl-lemma { border: none; background: none; padding: 0; color: var(--c-accent); cursor: pointer; font-family: var(--font-text); font-size: 15px; }
+.wl-lemma[lang='hbo'] { font-family: var(--font-hebrew); font-size: 17px; }
+.wl-lemma:hover { text-decoration: underline; }
+.wl-translit { margin-left: 8px; font-style: italic; color: var(--c-text-secondary); font-size: 12px; }
+.wl-fallback { color: var(--c-text-secondary); font-style: italic; }
+.wl-strong, .wl-first { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); white-space: nowrap; }

@@ -1,0 +1,31 @@
+/* Instant Details. Colors via --c-* only. */
+.id-panel { min-height: 0; display: flex; flex-direction: column; }
+.id-grow { flex: 1; }
+.id-pin.active { color: var(--c-accent); }
+.id-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 28px; font-family: var(--font-small); font-size: 13px; line-height: 1.45; color: var(--c-text); }
+.id-empty { margin: 8px 0; font-size: 12px; }
+.id-word + .id-word { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--c-separator); }
+.id-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; }
+.id-lemma { font-family: var(--font-text); font-size: 22px; line-height: 1.2; color: var(--c-text); }
+.id-lemma.hebrew, .id-surface.hebrew { font-family: var(--font-hebrew); direction: rtl; unicode-bidi: isolate; }
+.id-lemma.hebrew { font-size: 26px; }
+.id-translit { font-style: italic; color: var(--c-text-secondary); }
+.id-strong { font-size: 12px; font-weight: 700; color: var(--c-accent); }
+.id-badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--c-accent-surface); color: var(--c-text-secondary); }
+.id-field { display: flex; align-items: baseline; gap: 8px; margin: 2px 0; }
+.id-label { flex: none; width: 6.5em; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--c-text-secondary); }
+.id-value { min-width: 0; }
+.id-surface { font-family: var(--font-text); font-size: 16px; }
+.id-code { font-size: 11px; color: var(--c-text-secondary); }
+.id-count { margin: 6px 0 0; font-size: 12px; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.id-lex, .id-lxx { margin-top: 10px; }
+.id-lex-title { margin: 0 0 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--c-text-secondary); }
+.id-licence { font-weight: 400; opacity: 0.8; }
+.id-lex-text { margin: 0; font-family: var(--font-text); font-size: 13.5px; }
+.id-lxx-text { margin: 0; font-family: var(--font-text); font-size: 15px; }
+.id-actions { margin-top: 10px; }
+.id-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-sheet); color: var(--c-text); font-size: 12px; cursor: pointer;
+}
+.id-btn:hover { border-color: var(--c-accent); color: var(--c-accent); }

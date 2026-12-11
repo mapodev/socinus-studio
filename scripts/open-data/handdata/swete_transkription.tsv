@@ -1,0 +1,178 @@
+# Manual transcription of H. B. Swete, An Introduction to the Old Testament in Greek (1900),
+# Part III ch. II, "Table of O.T. passages quoted in the N.T." (pp. 382-386), read from the page
+# images of archive.org item introductiontool00swet. Notation exactly as printed (LXX book names
+# and numbering: Regn., Psalm = LXX Psalter, Jer. = LXX order); NT book carried down as printed.
+page	ot_book	ot_ref	ot_paren	nt
+382	Gen.	i. 27	v. 2	Mt. xix. 4, Mc. x. 6
+382	Gen.	ii. 2		Heb. iv. 4
+382	Gen.	ii. 7		1 Cor. xv. 45
+382	Gen.	ii. 24		Mt. xix. 5 f., Mc. x. 7 f., 1 Cor. vi. 16, Eph. v. 31
+382	Gen.	v. 24		Heb. xi. 5
+382	Gen.	xii. 1		Acts vii. 3
+382	Gen.	xii. 3b	xxii. 18	Acts iii. 25, Gal. iii. 8
+382	Gen.	xv. 5		Rom. iv. 18
+382	Gen.	xv. 6		Jas. ii. 23, Rom. iv. 3, Gal. iii. 6
+382	Gen.	xv. 13 f.		Acts vii. 6 f.
+382	Gen.	xvii. 5		Rom. iv. 17
+382	Gen.	xviii. 10, 14		Rom. ix. 9
+382	Gen.	xxi. 10		Gal. iv. 30
+382	Gen.	xxi. 12		Rom. ix. 7, Heb. xi. 18
+382	Gen.	xxii. 16 f.		Heb. vi. 13 f.
+382	Gen.	xxv. 23		Rom. ix. 12
+382	Gen.	xlvii. 31		Heb. xi. 21
+382	Exod.	ii. 14		Acts vii. 27 f.
+382	Exod.	iii. 5 ff.		Mt. xxii. 32, Mc. xii. 26, Lc. xx. 37, Acts vii. 32 ff.
+382	Exod.	ix. 16		Rom. ix. 17
+382	Exod.	xii. 46	Num. ix. 12, Ps. xxxiii. 20	John xix. 36
+382	Exod.	xiii. 12		Lc. ii. 23
+382	Exod.	xvi. 4, 15	Ps. lxxvii. 24	John vi. 31 ff.
+382	Exod.	xvi. 18		2 Cor. viii. 15
+382	Exod.	xix. 13		Heb. xii. 20
+382	Exod.	xx. 12—17	Deut. v. 16 ff.	Mt. v. 21, 27, xv. 4—6, xix. 18 f., Mc. vii. 10, x. 19, Lc. xviii. 20, James ii. 11, Rom. vii. 7, xiii. 9, Eph. vi. 2 f.
+382	Exod.	xxi. 16	17	Mt. xv. 4, Mc. vii. 10
+383	Exod.	xxi. 24	Lev. xxiv. 20, Deut. xix. 21	Mt. v. 38
+383	Exod.	xxii. 28		Acts xxiii. 5
+383	Exod.	xxiv. 8		Heb. ix. 19 f.
+383	Exod.	xxv. 40		Heb. viii. 5
+383	Exod.	xxxii. 1		Acts vii. 40
+383	Exod.	xxxii. 6		1 Cor. x. 7
+383	Exod.	xxxiii. 19		Rom. ix. 15
+383	Lev.	xi. 44 f.	xix. 2, xx. 7, 26	1 Pet. i. 16
+383	Lev.	xii. 6, 8		Lc. ii. 22 ff.
+383	Lev.	xviii. 5	2 Esdr. xix. 29	Rom. x. 5, Gal. iii. 12
+383	Lev.	xix. 18		Mt. v. 43, xix. 19, xxii. 39, Mc. xii. 31, Lc. x. 27, James ii. 8, Rom. xiii. 9, Gal. v. 14
+383	Lev.	xxvi. 11 f.	Ezek. xxxvii. 27	2 Cor. vi. 16
+383	Num.	xvi. 5		2 Tim. ii. 19
+383	Deut.	iv. 35		Mc. xii. 32
+383	Deut.	vi. 4 f.		Mt. xxii. 37 f., Mc. xii. 29—33, Lc. x. 27
+383	Deut.	vi. 13, 16		Mt. iv. 7, 10, Lc. iv. 8, 12
+383	Deut.	viii. 3		Mt. iv. 4, Lc. iv. 4
+383	Deut.	ix. 19		Heb. xii. 21 (?)
+383	Deut.	xviii. 15, 18 f.		Acts iii. 22 f., vii. 37
+383	Deut.	xix. 15		Mt. xviii. 16, Jo. viii. 17, 2 Cor. xiii. 1
+383	Deut.	xxi. 23		Gal. iii. 13
+383	Deut.	xxiv. 1		Mt. v. 31, xix. 7, Mc. x. 4
+383	Deut.	xxv. 4		1 Cor. ix. 9, 1 Tim. v. 18
+383	Deut.	xxvii. 26		Gal. iii. 10
+383	Deut.	xxix. 4		Rom. xi. 8
+383	Deut.	xxix. 18		Heb. xii. 15
+383	Deut.	xxx. 12—14		Rom. x. 6—8
+383	Deut.	xxxi. 6, 8	Jos. i. 5	Heb. xiii. 5
+383	Deut.	xxxii. 21		Rom. x. 19
+383	Deut.	xxxii. 35		Rom. xii. 19, Heb. x. 30
+383	Deut.	xxxii. 36	Ps. cxxxiv. 14	Heb. x. 30
+383	Deut.	xxxii. 43	Ps. xcvi. 7	Heb. i. 6
+383	2 Regn.	vii. 8, 14		2 Cor. vi. 18, Heb. i. 5
+383	3 Regn.	xix. 10, 14, 18		Rom. xi. 3 f.
+383	Psalm	ii. 1 f.		Acts iv. 25 f.
+383	Psalm	ii. 7		Acts xiii. 33, Heb. i. 5, v. 5
+383	Psalm	viii. 2		Mt. xxi. 16
+383	Psalm	viii. 7—9		1 Cor. xv. 27, Heb. ii. 6—8
+383	Psalm	xiii. 3	v. 10, ix. 28, xxxv. 2, lii. 1—3, cxxxix. 4, Isa. lix. 7 f.	Rom. iii. 10—18
+384	Psalm	xv. 8—11		Acts ii. 25—28
+384	Psalm	xvii. 50		Rom. xv. 9
+384	Psalm	xviii. 5		Rom. x. 18
+384	Psalm	xxi. 2		Mt. xxvii. 46, Mc. xv. 34
+384	Psalm	xxi. 9		Mt. xxvii. 43
+384	Psalm	xxi. 19		Jo. xix. 24
+384	Psalm	xxi. 23		Heb. ii. 12
+384	Psalm	xxiii. 1		1 Cor. x. 26, 28
+384	Psalm	xxxi. 1 f.		Rom. iv. 6—8
+384	Psalm	xxxiii. 13—17		1 Pet. iii. 10—12
+384	Psalm	xxxiv. 19	lxviii. 5	Jo. xv. 25
+384	Psalm	xxxix. 7—9		Heb. x. 5—7
+384	Psalm	xl. 10		Jo. xiii. 18
+384	Psalm	xliii. 22		Rom. viii. 36
+384	Psalm	xliv. 7 f.		Heb. i. 8 f.
+384	Psalm	l. 6		Rom. iii. 4
+384	Psalm	liv. 23		1 Pet. v. 7
+384	Psalm	lxvii. 19		Eph. iv. 8
+384	Psalm	lxviii. 10		Jo. ii. 17, Rom. xv. 3
+384	Psalm	lxviii. 23 f.		Rom. xi. 9 f.
+384	Psalm	lxviii. 26		Acts i. 20
+384	Psalm	lxxvii. 2		Mt. xiii. 35
+384	Psalm	lxxxi. 6		Jo. x. 34
+384	Psalm	lxxxviii. 21		Acts xiii. 22
+384	Psalm	xc. 11 f.		Mt. iv. 6, Lc. iv. 10 f.
+384	Psalm	xciii. 11		1 Cor. iii. 20
+384	Psalm	xciv. 8—11		Heb. iii. 7—11
+384	Psalm	ci. 26—28		Heb. i. 10—12
+384	Psalm	ciii. 4		Heb. i. 7
+384	Psalm	cviii. 8		Acts i. 20
+384	Psalm	cix. 1		Mt. xxii. 44, Mc. xii. 36, Lc. xx. 42 f., Acts ii. 34 f., Heb. i. 13
+384	Psalm	cix. 4		Heb. v. 6 (vii. 17, 21)
+384	Psalm	cxi. 9		2 Cor. ix. 9
+384	Psalm	cxv. 1		2 Cor. iv. 13
+384	Psalm	cxvi. 1		Rom. xv. 11
+384	Psalm	cxvii. 6		Heb. xiii. 6
+384	Psalm	cxvii. 22 f.		Mt. xxi. 42, Mc. xii. 10 f., Lc. xx. 17, 1 Pet. ii. 7
+384	Prov.	iii. 11 f.		Heb. xii. 5 f.
+384	Prov.	iii. 34		Jas. iv. 6, 1 Pet. v. 5
+384	Prov.	xi. 31		1 Pet. iv. 18
+384	Prov.	xxv. 21 f.		Rom. xii. 20
+384	Prov.	xxvi. 11		2 Pet. ii. 22
+384	Job	v. 13		1 Cor. iii. 19
+384	Hos.	i. 10		Rom. ix. 26
+385	Hos.	ii. 23		Rom. ix. 25
+385	Hos.	vi. 6		Mt. ix. 13, xii. 7
+385	Hos.	xi. 1		Mt. ii. 15
+385	Hos.	xiii. 14		1 Cor. xv. 55 f.
+385	Amos	v. 25, 27		Acts vii. 42 f.
+385	Amos	ix. 11 f.		Acts xv. 15—17
+385	Mic.	v. 2		Mt. ii. 5 f. (Jo. vii. 42)
+385	Joel	ii. 28—32		Acts ii. 17—21
+385	Hab.	i. 5		Acts xiii. 41
+385	Hab.	ii. 3 f.		Rom. i. 17, Gal. iii. 11, Heb. x. 37 f.
+385	Zech.	iii. 2		Jude 9
+385	Zech.	ix. 9		Mt. xxi. 5, Jo. xii. 15
+385	Zech.	xi. 13		Mt. xxvii. 9 f.
+385	Zech.	xii. 10		Jo. xix. 37
+385	Zech.	xiii. 7		Mt. xxvi. 31, Mc. xiv. 27
+385	Mal.	i. 2 f.		Rom. ix. 13
+385	Mal.	iii. 1		Mt. xi. 10, Mc. i. 2, Lc. vii. 27
+385	Isa.	i. 9		Rom. ix. 29
+385	Isa.	vi. 9 f.		Mt. xiii. 14 f., Mc. iv. 12, Lc. viii. 10, Jo. xii. 40 f., Acts xxviii. 26 f.
+385	Isa.	vii. 14		Mt. i. 23
+385	Isa.	viii. 14		Rom. ix. 33, 1 Pet. ii. 8
+385	Isa.	viii. 17		Heb. ii. 13
+385	Isa.	ix. 1 f.		Mt. iv. 15 f.
+385	Isa.	x. 22 f.		Rom. ix. 27 f.
+385	Isa.	xi. 10		Rom. xv. 12
+385	Isa.	xxii. 13		1 Cor. xv. 32
+385	Isa.	xxv. 8		1 Cor. xv. 54
+385	Isa.	xxviii. 11 f.		1 Cor. xiv. 21
+385	Isa.	xxviii. 16		Rom. ix. 33, x. 11, 1 Pet. ii. 6
+385	Isa.	xxix. 10		Rom. xi. 8
+385	Isa.	xxix. 13		Mt. xv. 8 f., Mc. vii. 6 f.
+385	Isa.	xxix. 14		1 Cor. i. 19
+385	Isa.	xl. 3—5		Mt. iii. 3, Mc. i. 3, Lc. iii. 4—6, Jo. i. 23
+385	Isa.	xl. 6—8		1 Pet. i. 24 f.
+385	Isa.	xl. 13 f.		Rom. xi. 34 f., 1 Cor. ii. 16
+385	Isa.	xlii. 1—4		Mt. xii. 18—21
+385	Isa.	xlv. 23		Rom. xiv. 11
+385	Isa.	xlix. 6		Acts xiii. 47
+385	Isa.	xlix. 8		2 Cor. vi. 2
+385	Isa.	lii. 5		Rom. ii. 24
+385	Isa.	lii. 7	Nah. i. 15	Rom. x. 15
+385	Isa.	lii. 11		2 Cor. vi. 17
+386	Isa.	lii. 15		Rom. xv. 21
+386	Isa.	liii. 1		Jo. xii. 38, Rom. x. 16
+386	Isa.	liii. 4		Mt. viii. 17
+386	Isa.	liii. 5 f.		1 Pet. ii. 24 f.
+386	Isa.	liii. 7 f.		Acts viii. 32 f.
+386	Isa.	liii. 12		Mc. xv. 28, Lc. xxii. 37
+386	Isa.	liv. 1		Gal. iv. 27
+386	Isa.	liv. 13		Jo. vi. 45
+386	Isa.	lv. 3		Acts xiii. 34
+386	Isa.	lvi. 7		Mt. xxi. 13, Mc. xi. 17, Lc. xix. 46
+386	Isa.	lix. 20 f.		Rom. xi. 26 f.
+386	Isa.	lxi. 1 f.		Lc. iv. 18 f.
+386	Isa.	lxiv. 4		1 Cor. ii. 9 (?)
+386	Isa.	lxv. 1 f.		Rom. x. 20 f.
+386	Isa.	lxvi. 1 f.		Acts vii. 49 f.
+386	Isa.	lxvi. 24		Mc. ix. 48
+386	Jer.	vii. 11		Mt. xxi. 13, Mc. xi. 17, Lc. xix. 46
+386	Jer.	ix. 23 f.	1 Regn. ii. 10	1 Cor. i. 31, 2 Cor. x. 17
+386	Jer.	xxxviii. 15		Mt. ii. 18
+386	Jer.	xxxviii. 31—34		Heb. viii. 8—12
+386	Dan.	xii. 11	ix. 27, xi. 31	Mt. xxiv. 15, Mc. xiii. 14

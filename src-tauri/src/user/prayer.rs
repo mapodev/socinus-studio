@@ -440,6 +440,17 @@ pub fn create_item(c: &Connection, list_id: i64, input: &ItemInput) -> Result<Pr
 }
 
 pub fn update_item(c: &Connection, id: i64, input: &ItemInput) -> Result<PrayerItem> {
+    update_item_from(c, id, input, None)
+}
+
+/// `update_item` for an editor that loaded the item at `base` (`updated_at`): refused when the
+/// item changed meanwhile, so a synced or undone change is never overwritten unseen.
+pub fn update_item_from(c: &Connection, id: i64, input: &ItemInput, base: Option<i64>) -> Result<PrayerItem> {
+    if let Some(base) = base {
+        if get_item(c, id)?.updated_at != base {
+            return Err(UserError::ChangedElsewhere);
+        }
+    }
     let schedule = check_input(input)?;
     ensure_changed(c.execute(
         "UPDATE prayer_item SET title = ?2, body = ?3, schedule = ?4, updated_at = ?5 WHERE id = ?1",

@@ -3,7 +3,7 @@
  * layout reset, keyboard shortcuts and the About box (version, content build, licences).
  * Every change applies at once and persists in the settings store; there is no "Save".
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
@@ -19,6 +19,7 @@ import { CiteSettings } from './cite/CiteSettings';
 import { SpeechSettings } from './speech/SpeechSettings';
 import { ReadingAppearance } from './appearance/ReadingAppearance';
 import { UpdateSettings } from './updates/UpdateSettings';
+import { MirrorSettings } from './mirror/MirrorSettings';
 import { reportProblem, showLog } from './log/report';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { clockMinutes, clockText } from '../theme/theme';
@@ -31,6 +32,7 @@ import { FONT_SIZE_DEFAULT, useSettings } from './store';
 import { useUi, type SettingsTab } from './ui';
 import './settings.css';
 import { ModuleLicenses } from '../panels/modules/ModulesPanel';
+import { OpenDataLicenses } from './OpenDataLicenses';
 import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
@@ -41,7 +43,9 @@ addTexts({
     'settings.tab.general': 'Allgemein',
     'settings.tab.reader': 'Lesen',
     'settings.tab.shortcuts': 'Tastenkürzel',
+    'settings.tab.sync': 'Synchronisierung',
     'settings.tab.about': 'Über',
+    'settings.news.englishOnly': 'Die Änderungsliste wird nur auf Englisch geführt. Kurz zu 0.4.0: Synchronisierung über einen Cloud-Ordner, Grammatiksuche mit Suchbereichen und Trefferanalyse, Wortliste, Bibelatlas, Synopse, Themenkonkordanz, ausführliche Lexika und offene Daten mit Lizenzangaben.',
     'settings.language': 'Sprache der Oberfläche',
     'settings.theme': 'Darstellung',
     'settings.themeAuto': 'Automatisch wechseln',
@@ -82,7 +86,9 @@ addTexts({
     'settings.tab.general': 'General',
     'settings.tab.reader': 'Reading',
     'settings.tab.shortcuts': 'Shortcuts',
+    'settings.tab.sync': 'Sync',
     'settings.tab.about': 'About',
+    'settings.news.englishOnly': 'The change log is kept in English.',
     'settings.language': 'Interface language',
     'settings.theme': 'Appearance',
     'settings.themeAuto': 'Switch automatically',
@@ -123,7 +129,9 @@ addTexts({
     'settings.tab.general': 'Ogólne',
     'settings.tab.reader': 'Czytanie',
     'settings.tab.shortcuts': 'Skróty',
+    'settings.tab.sync': 'Synchronizacja',
     'settings.tab.about': 'O programie',
+    'settings.news.englishOnly': 'Lista zmian jest prowadzona tylko po angielsku. W skrócie 0.4.0: synchronizacja przez folder w chmurze, wyszukiwanie gramatyczne z zakresami i analizą trafień, lista słów, atlas biblijny, synopsa, konkordancja tematyczna, pełne leksykony i otwarte dane z licencjami.',
     'settings.language': 'Język interfejsu',
     'settings.theme': 'Wygląd',
     'settings.themeAuto': 'Przełączaj automatycznie',
@@ -162,7 +170,9 @@ addTexts({
 });
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
-const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'ai', 'news', 'about'];
+const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'sync', 'ai', 'news', 'about'];
+/** Settings › Sync, loaded on first open (0.4.0). */
+const SyncSettings = lazy(() => import('./sync/SyncSettings'));
 const FALLBACK_BIBLES = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -303,6 +313,7 @@ function General({ versions }: { versions: VersionInfo[] }) {
         <button type="button" className="set-button" onClick={() => s.setHintsDismissed(false)} disabled={!s.hintsDismissed}>{t('action.hints')}</button>
       </Row>
       <QuickSettingsSection />
+      <MirrorSettings />
     </>
   );
 }
@@ -317,6 +328,9 @@ function Reader() {
       </Row>
       <Row label={t('settings.redLetters')}>
         <Toggle label={t('settings.redLetters')} checked={s.redLetters} onChange={(v) => s.setReaderOption('redLetters', v)} />
+      </Row>
+      <Row label={t('settings.sympathetic')} hint={t('settings.sympatheticHint')}>
+        <Toggle label={t('settings.sympathetic')} checked={s.sympathetic} onChange={(v) => s.setReaderOption('sympathetic', v)} />
       </Row>
       <Row label={t('settings.paragraphs')} hint={t('settings.paragraphsHint')}>
         <Toggle label={t('settings.paragraphs')} checked={s.paragraphs} onChange={(v) => s.setReaderOption('paragraphs', v)} />
@@ -405,6 +419,24 @@ export function Markdown({ source }: { source: string }) {
   return <div className="set-md">{blocks}</div>;
 }
 
+/** The CHANGELOG is kept in English: in DE/PL a short note in the UI language comes first. */
+export function News() {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  return (
+    <>
+      {uiLang !== 'en' && (
+        <p className="set-hint" role="note">
+          {t('settings.news.englishOnly')}
+        </p>
+      )}
+      <div lang="en">
+        <Markdown source={changelog} />
+      </div>
+    </>
+  );
+}
+
 function About({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -427,6 +459,13 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <dt>{t('settings.about.build')}</dt>
         <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
       </dl>
+      {status?.openData === 'pending' && <p className="set-hint">{t('content.openPending')}</p>}
+      {status?.openData === 'unavailable' && (
+        <p className="set-hint" role="status">
+          {t('content.openUnavailable')}
+          {status.openDataError ? <code className="set-about-reason">{status.openDataError}</code> : null}
+        </p>
+      )}
       <UpdateSettings />
       <div className="set-group-title">{t('log.about.title')}</div>
       <div className="set-row">
@@ -471,6 +510,7 @@ function About({ versions }: { versions: VersionInfo[] }) {
       <ModuleLicenses />
       <div className="set-group-title">{t('tc.attribution')}: STEPBible</div>
       <p className="set-hint">{STEPBIBLE_ATTRIBUTION[uiLang]}</p>
+      <OpenDataLicenses />
       <div className="set-group-title">{t('settings.about.licensing')}</div>
       <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
     </div>
@@ -522,8 +562,13 @@ export function SettingsDialog() {
             {tab === 'general' && <General versions={versions} />}
             {tab === 'reader' && <Reader />}
             {tab === 'shortcuts' && <Shortcuts />}
+            {tab === 'sync' && (
+              <Suspense fallback={null}>
+                <SyncSettings />
+              </Suspense>
+            )}
             {tab === 'ai' && <McpSettings />}
-            {tab === 'news' && <Markdown source={changelog} />}
+            {tab === 'news' && <News />}
             {tab === 'about' && <About versions={versions} />}
           </div>
         </section>

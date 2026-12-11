@@ -1,0 +1,65 @@
+{
+  "vector": "merge-repaired-covered",
+  "kind": "merge",
+  "spec": "§5.4",
+  "description": "A second delete newer than the repair stamp covers the repaired values again.",
+  "inputs": [
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "label": {
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+              "o": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": "neu"
+            },
+            "position": {
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+              "v": 7
+            }
+          },
+          "dh": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400250.0000.cccccccccccccccc",
+            "v": true
+          },
+          "f": {},
+          "ak": [
+            "cccccccccccccccc"
+          ]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "position": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": 7
+          }
+        },
+        "dh": "1796774400250.0000.cccccccccccccccc"
+      }
+    ]
+  },
+  "stateHash": "7d75a81bfe70d34c606ef311c9011104b3cfd9ea6427cceb6092188de3687321"
+}

@@ -18,6 +18,7 @@ import { arcPath, arcWidth, bookAxis, DOT_LABEL_H, heatPercent, heatStep, layout
 import '../entity/texts';
 import './texts';
 import './explore.css';
+import { errorText } from '../../app/userData';
 
 type Tab = 'books' | 'intertext' | 'arcs';
 type Metric = 'words' | 'verses' | 'chapters' | 'refs' | 'xrefs';
@@ -48,8 +49,8 @@ const activate = (fn: () => void) => ({
   },
 });
 
-const abbr = (book: number, ui: UiLang) => bookAbbr(book, ui === 'de' ? 'de' : 'en') ?? String(book);
-const name = (book: number, ui: UiLang) => bookName(book, ui === 'de' ? 'de' : 'en') ?? String(book);
+const abbr = (book: number, ui: UiLang) => bookAbbr(book, ui) ?? String(book);
+const name = (book: number, ui: UiLang) => bookName(book, ui) ?? String(book);
 const GROUP_SLOT = new Map(CANON_BOOK_GROUPS.map((g, i) => [g.id, i % 5]));
 
 export function ExplorePanel(props: PanelProps) {
@@ -97,7 +98,7 @@ function BooksExplorer() {
   const [ref, width] = useWidth<HTMLDivElement>();
 
   useEffect(() => {
-    entityApi.books().then(setStats).catch((e) => setError(String(e)));
+    entityApi.books().then(setStats).catch((e) => setError(errorText(e, t)));
   }, []);
 
   const items = useMemo(() => (stats ?? []).map((s) => ({ book: s.book, value: s[metric] })), [stats, metric]);
@@ -186,7 +187,7 @@ function Intertext() {
     entityApi
       .intertext(lang)
       .then((w) => alive && setWorks(w))
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };
@@ -291,7 +292,7 @@ function Arcs({ props }: { props: PanelProps }) {
   const [ref, width] = useWidth<HTMLDivElement>(480);
 
   useEffect(() => {
-    entityApi.otNt().then(setLinks).catch((e) => setError(String(e)));
+    entityApi.otNt().then(setLinks).catch((e) => setError(errorText(e, t)));
   }, []);
   useEffect(() => {
     setVerses(null);
@@ -300,7 +301,7 @@ function Arcs({ props }: { props: PanelProps }) {
     entityApi
       .pairVerses(pair.ot, pair.nt)
       .then((v) => alive && setVerses(v))
-      .catch((e) => alive && setError(String(e)));
+      .catch((e) => alive && setError(errorText(e, t)));
     return () => {
       alive = false;
     };

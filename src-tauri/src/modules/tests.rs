@@ -323,10 +323,12 @@ fn mybible_commentary_lookup_for_verse_and_chapter() {
     c.execute("INSERT INTO commentaries VALUES (500, 3, 14, 3, 18, '2', 'Abschnitt über den Glauben')", []).unwrap();
     c.execute("INSERT INTO commentaries VALUES (500, 3, 0, 3, 0, NULL, 'Einleitung zu Kapitel 3')", []).unwrap();
     c.execute("INSERT INTO commentaries VALUES (500, 4, 1, 4, 1, NULL, 'Anderes Kapitel')", []).unwrap();
+    // Hoffnung für Alle writes single-verse notes without an end (chapter_number_to = 0).
+    c.execute("INSERT INTO commentaries VALUES (500, 3, 15, 0, 0, NULL, 'Andere Handschriften')", []).unwrap();
     drop(c);
     let m = env.one(&p);
     assert_eq!(m.kind, ModuleKind::Commentary);
-    assert_eq!(m.stats.entries, 4);
+    assert_eq!(m.stats.entries, 5);
     let groups = query::commentary_for_verse(&env.store, 43_003_016);
     assert_eq!(groups.len(), 1);
     let items = &groups[0].items;
@@ -335,8 +337,10 @@ fn mybible_commentary_lookup_for_verse_and_chapter() {
     assert!(items[0].body.contains("\"b\":true"));
     assert!(items[0].body.contains("45005008"), "Bible link resolved: {}", items[0].body);
     let ch = query::commentary_chapter(&env.store, m.id, 43, 3).unwrap();
-    assert_eq!(ch.items.len(), 3);
-    assert_eq!(query::commentary_marks(&env.store, 43, 3), vec![43_003_014, 43_003_016]);
+    assert_eq!(ch.items.len(), 4);
+    let single = ch.items.iter().find(|i| i.canon_from == 43_003_015).unwrap();
+    assert_eq!(single.canon_to, 43_003_015, "a note without an end covers its own verse only");
+    assert_eq!(query::commentary_marks(&env.store, 43, 3), vec![43_003_014, 43_003_015, 43_003_016]);
     let hits = query::search_entries(&env.store, "Liebe", None, &[], 10);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].canon_from, Some(43_003_016));
@@ -417,6 +421,21 @@ fn zefania_bible_with_strongs_styles_notes_captions() {
     assert_eq!(env.count(&m, "SELECT count(*) FROM verse_note"), 1);
     assert_eq!(env.count(&m, "SELECT count(*) FROM verse_style WHERE kind = 'i'"), 1);
     assert_eq!(env.count(&m, "SELECT count(*) FROM red_letter"), 1);
+}
+
+#[test]
+fn zefania_with_invalid_utf8_falls_back_to_cp1252() {
+    // quick-xml only reads valid UTF-8: a stray single-byte character must not fail the import.
+    let env = env("zefania-cp1252");
+    let mut xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<XMLBIBLE biblename="Zef Latin1"><INFORMATION><title>Zef Latin1</title><language>GER</language></INFORMATION>
+<BIBLEBOOK bnumber="1"><CHAPTER cnumber="1"><VERS vnumber="1">H"#
+        .to_vec();
+    xml.push(0xE4); // 'ä' in Windows-1252
+    xml.extend_from_slice(b"user &amp; Hof</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>");
+    let m = env.one(&env.file("zef1252.xml", &xml));
+    assert_eq!(m.format, "zefania");
+    assert_eq!(env.verse_text(&m, 1, 1, 1), "H\u{e4}user & Hof");
 }
 
 #[test]
@@ -565,7 +584,7 @@ fn theword_nt_bible_and_commentary() {
 // ---------------------------------------------------------------------------------------------
 // Archives: SWORD, EPUB, safety
 
-fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
+pub(crate) fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
     let f = std::fs::File::create(path).unwrap();
     let mut z = zip::ZipWriter::new(f);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -577,7 +596,7 @@ fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
 }
 
 /// RawText (or zText) NT data for John 3:16 and Romans 5:8.
-fn sword_nt(z: bool) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn sword_nt(z: bool) -> Vec<(String, Vec<u8>)> {
     let verses = [(43, 3, 16, "<w lemma=\"strong:G2316\">God</w> so loved the world"), (45, 5, 8, "But God commendeth his love")];
     let max = super::readers::sword::kjv_index(66, 22, 21) + 1;
     if !z {
@@ -883,3 +902,7 @@ mod docx;
 // #14: dictionary modules as published (MyBible zips and word forms, MySword, theWord, Zefania).
 #[path = "tests_dict.rs"]
 mod dict;
+
+// Import matrix of real documents (manual, docs/import-matrix.md).
+#[path = "tests_matrix.rs"]
+mod matrix;

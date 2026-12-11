@@ -1,0 +1,11 @@
+/* Linking documents ("Linked from", "In your notes", V040 §1). Colors via --c-* only. */
+.backlinks-title { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.backlinks .small { font-size: 12px; }
+.linked-doc {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 6px 8px; margin-bottom: 2px;
+  border: none; border-radius: 6px; background: transparent; color: var(--c-text); cursor: pointer;
+}
+.linked-doc:hover { background: var(--c-surface); }
+.linked-doc-title { font-weight: 600; font-size: 13px; }
+.linked-doc-kind { font-family: var(--font-small); font-size: 11px; color: var(--c-reference); }
+.linked-doc-context { font-size: 12px; color: var(--c-text-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

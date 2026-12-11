@@ -3,7 +3,7 @@
  * Markdown-subset toolbar of own text and the labels of blocks. No React, no IPC — tested in
  * `model.test.ts`. Blocks hold references only; texts are fetched in Rust when typesetting.
  */
-import { formatReference } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import { parsePassages } from '../pdf/model';
 import { MAX_PARALLEL, MAX_PASSAGES, MAX_VERSIONS, type BlockData, type BlockKind, type BookPassage, type BookSettings } from '../../ipc/bookbuilder';
 
@@ -51,8 +51,8 @@ export function parseBookPassages(input: string, uiLang: string): BookPassage[] 
     .map(({ from, to }) => ({ from, to }));
 }
 
-function refLang(uiLang: string): 'de' | 'en' {
-  return uiLang === 'en' ? 'en' : 'de';
+function refLang(uiLang: string): DisplayLang {
+  return uiLang === 'en' || uiLang === 'pl' ? uiLang : 'de';
 }
 
 /** „Joh 1,1-5; Ps 23“ — the input form of stored passages. */

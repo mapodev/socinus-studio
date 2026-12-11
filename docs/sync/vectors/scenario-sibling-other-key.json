@@ -1,0 +1,114 @@
+{
+  "vector": "scenario-sibling-other-key",
+  "kind": "scenario",
+  "spec": "§9.2",
+  "description": "In an encrypted set, a sibling encrypted with another passphrase and salt (with the set's syncId) is refused on its header before any key is derived: a warning, never merged, never renamed; the main file stays as it is.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio",
+      "passphrase": "correct horse battery staple",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "iter": 100000
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "privat",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "provider",
+      "action": "forge",
+      "name": "Socinus Sync (1).sscloud",
+      "state": {
+        "note": [
+          {
+            "id": "00000000000000000000000000000001",
+            "del": {
+              "h": "1796860800000.0000.eeeeeeeeeeeeeeee",
+              "v": true
+            },
+            "f": {},
+            "ak": [
+              "eeeeeeeeeeeeeeee"
+            ]
+          }
+        ]
+      },
+      "opts": {
+        "syncId": "55555555555555555555555555555555",
+        "aliases": [],
+        "rev": 99,
+        "writtenBy": "eeeeeeeeeeeeeeee",
+        "writtenAt": 1796774400000,
+        "enc": {
+          "passphrase": "another passphrase entirely",
+          "salt": "f0e0d0c0b0a090807060504030201000",
+          "iter": 100000
+        },
+        "nonces": {
+          "note": "00000000000000000000001d"
+        }
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774580000,
+      "expectWarnings": 1,
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774640000,
+      "expectWarnings": 1,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774700000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "998ec5615a4c180a829714e8f5e3716a5e3b5b3c5ec391f76512e50a65acb07f",
+    "encrypted": true,
+    "siblingsLeft": 1,
+    "live": {
+      "note": {
+        "00000000000000000000000000000001": {
+          "body": "privat"
+        }
+      }
+    },
+    "syncId": "55555555555555555555555555555555"
+  }
+}

@@ -3,14 +3,14 @@
  * Release ohne GitHub-CI (lokal): baut, prüft, signiert und lädt die Installer als Entwurf einer
  * GitHub-Release hoch (mapodev/socinus-studio). Ablauf je System:
  *
- *   macOS   node scripts/release.mjs mac     → .dmg (Universal), signiert + notarisiert
+ *   macOS   node scripts/release.mjs mac     → .dmg + updater .app.tar.gz (aarch64 + x86_64), signed + notarised (scripts/release/build-macos.sh)
  *   Linux   node scripts/release.mjs linux   → .AppImage + .deb (amd64 + arm64, Docker, scripts/release/build-linux.sh)
  *   Windows node scripts/release.mjs windows → NSIS-.exe (in der Windows-VM ausführen)
  *   Upload  node scripts/release.mjs upload  → gh release create v<version> --draft + alle Dateien aus dist-release/
  *
- * Voraussetzungen macOS: Zertifikat „Developer ID Application“ im Schlüsselbund
- * (APPLE_SIGNING_IDENTITY), Notarisierung per `xcrun notarytool store-credentials sozzini-notary`
- * (APPLE_NOTARY_PROFILE, Standard „sozzini-notary“), Rust-Ziele aarch64 + x86_64.
+ * macOS prerequisites: a "Developer ID Application" certificate in the keychain (APPLE_SIGNING_IDENTITY),
+ * an App Store Connect API key for notarisation (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH),
+ * the x86_64-apple-darwin standard library (docs/BUILD-INSTALLERS.md).
  * Immer: frisches Material (content/manifest.json materialReused=false; Vorschau: --allow-reused-material),
  * check-repo, check-package auf den entpackten Paketen (scripts/release/check-bundle.sh).
  */
@@ -62,22 +62,12 @@ function checkPackage(path) {
 
 function mac() {
   preflight();
-  const identity = process.env.APPLE_SIGNING_IDENTITY;
-  if (!identity) fail('APPLE_SIGNING_IDENTITY fehlt (Developer ID Application: …)');
-  run('npx', ['tauri', 'build', '--target', 'universal-apple-darwin', '--bundles', 'app,dmg'], {
-    env: { ...process.env, APPLE_SIGNING_IDENTITY: identity },
-  });
-  const base = join(TARGET, 'universal-apple-darwin/release/bundle');
-  const app = join(base, 'macos', 'Socinus Studio.app');
-  checkPackage(app);
-  const dmgDir = join(base, 'dmg');
-  const dmg = readdirSync(dmgDir).find((f) => f.endsWith('.dmg'));
-  if (!dmg) fail('kein .dmg gebaut');
-  const dmgPath = join(dmgDir, dmg);
-  run('xcrun', ['notarytool', 'submit', dmgPath, '--keychain-profile', process.env.APPLE_NOTARY_PROFILE ?? 'sozzini-notary', '--wait']);
-  run('xcrun', ['stapler', 'staple', dmgPath]);
-  run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '-v', dmgPath]);
-  copyFileSync(dmgPath, join(OUT, `Socinus-Studio-${version}-macOS.dmg`));
+  // build-macos.sh builds, notarises, staples and checks each architecture (docs/BUILD-INSTALLERS.md).
+  const missing = ['APPLE_SIGNING_IDENTITY', 'APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_PATH'].filter((v) => !process.env[v]);
+  if (missing.length) fail(`missing for a signed, notarised build: ${missing.join(', ')}`);
+  for (const arch of ['aarch64', 'x86_64']) {
+    run('sh', ['scripts/release/build-macos.sh', arch], { env: { ...process.env, SOZZINI_RELEASE_DIR: join(process.cwd(), OUT) } });
+  }
 }
 
 function linux() {

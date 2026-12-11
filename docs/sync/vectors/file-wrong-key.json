@@ -1,0 +1,16 @@
+{
+  "vector": "file-wrong-key",
+  "kind": "file",
+  "spec": "§10.3",
+  "description": "A wrong passphrase is told apart from damage by keyCheck; no write.",
+  "file": "file-wrong-key.sscloud",
+  "generate": {
+    "from": "file-enc.sscloud",
+    "transforms": []
+  },
+  "expect": {
+    "error": "E_WRONG_KEY",
+    "class": "key"
+  },
+  "passphrase": "Correct horse battery staple"
+}

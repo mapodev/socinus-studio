@@ -1,0 +1,95 @@
+{
+  "vector": "scenario-clock-skew",
+  "kind": "scenario",
+  "spec": "§4.4",
+  "description": "H1: a device one year ahead writes a note; an edit made later on a correct clock still wins because local writes are causal.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "F": {
+      "deviceId": "ffffffffffffffff",
+      "app": "bible",
+      "skewMs": 31536000000
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "F",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "put",
+      "dev": "F",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "from the future",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "F",
+      "at": 1796774403000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774404000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "corrected now"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774405000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774406000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "2c1fa614b386a4c0c0275578ebb469ecc7120fcdf680ad0f3236ef61562c5146",
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "corrected now"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,244 @@
+{
+  "vector": "merge-permutations-5",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Five device states with edits, a delete and a revive merge to one state in all 120 orders and with duplicates.",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "one"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400100.0000.bbbbbbbbbbbbbbbb",
+              "v": "two",
+              "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ],
+      "highlight": [
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 19023001,
+                "to": 19023001
+              }
+            },
+            "color": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": "yellow"
+            },
+            "createdAt": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": 1796774400050
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400200.0000.cccccccccccccccc",
+            "v": true
+          },
+          "f": {}
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+              "v": "three"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": "one"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ],
+      "highlight": [
+        {
+          "id": "00000000000000000000000000000002",
+          "del": {
+            "h": "1796774400400.0000.cccccccccccccccc",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 19023001,
+                "to": 19023001
+              }
+            },
+            "color": {
+              "h": "1796774400400.0000.cccccccccccccccc",
+              "v": "green"
+            },
+            "createdAt": {
+              "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+              "v": 1796774400050
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "body": {
+            "h": "1796774400300.0000.aaaaaaaaaaaaaaaa",
+            "v": "three"
+          }
+        },
+        "dh": "1796774400200.0000.cccccccccccccccc"
+      }
+    ],
+    "highlight": [
+      {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400400.0000.cccccccccccccccc",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 19023001,
+              "to": 19023001
+            }
+          },
+          "color": {
+            "h": "1796774400400.0000.cccccccccccccccc",
+            "v": "green"
+          },
+          "createdAt": {
+            "h": "1796774400050.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400050
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "e024979fcc0f2d252e74a8d2bdb72cca64520ea6f8158d80c5f8afbbc53d3be5"
+}

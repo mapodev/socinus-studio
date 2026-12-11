@@ -1,0 +1,225 @@
+{
+  "vector": "record-wire",
+  "kind": "record",
+  "spec": "§6.3",
+  "description": "Wire form of records: stamps equal to the record stamp are omitted, tombstones carry dr, normal form is enforced.",
+  "cases": [
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"anchor\":{\"h\":\"1796774400000.0000.aaaaaaaaaaaaaaaa\",\"v\":{\"ed\":\"LUT1912\",\"from\":43003016,\"k\":\"v\",\"to\":43003016}},\"label\":{\"v\":\"Gnade\"}},\"h\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "label": {
+            "h": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+            "v": "Gnade"
+          }
+        }
+      }
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbb\"],\"bt\":{\"body\":{\"o\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"pb\":\"1796774400002.0000.bbbbbbbbbbbbbbbb\"}},\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000002",
+        "del": {
+          "h": "1796774400009.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa",
+          "bbbbbbbbbbbbbbbb"
+        ],
+        "bt": {
+          "body": {
+            "o": "1796774400005.0000.aaaaaaaaaaaaaaaa",
+            "pb": "1796774400002.0000.bbbbbbbbbbbbbbbb"
+          }
+        }
+      }
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"bt\":{},\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000003\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000003",
+        "del": {
+          "h": "1796774400009.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ],
+        "bt": {}
+      }
+    },
+    {
+      "line": "{\"ak\":[\"bbbbbbbbbbbbbbbb\"],\"del\":{\"h\":\"1796774400005.0000.bbbbbbbbbbbbbbbb\",\"v\":true},\"f\":{\"position\":{\"v\":3}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000005\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000005",
+        "del": {
+          "h": "1796774400005.0000.bbbbbbbbbbbbbbbb",
+          "v": true
+        },
+        "f": {
+          "position": {
+            "h": "1796774400009.0000.aaaaaaaaaaaaaaaa",
+            "v": 3
+          }
+        },
+        "ak": [
+          "bbbbbbbbbbbbbbbb"
+        ]
+      }
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"dh\":\"1796774400004.0000.bbbbbbbbbbbbbbbb\",\"f\":{\"label\":{\"h\":\"1796774400004.0000.bbbbbbbbbbbbbbbb\",\"o\":\"1796774400002.0000.aaaaaaaaaaaaaaaa\",\"v\":\"repariert\"},\"note\":{\"v\":\"neu\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000004\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000004",
+        "del": {
+          "h": "1796774400009.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "label": {
+            "h": "1796774400004.0000.bbbbbbbbbbbbbbbb",
+            "o": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+            "v": "repariert"
+          },
+          "note": {
+            "h": "1796774400009.0000.aaaaaaaaaaaaaaaa",
+            "v": "neu"
+          }
+        },
+        "dh": "1796774400004.0000.bbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "line": "{\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"bbbbbbbbbbbbbbbb\",\"aaaaaaaaaaaaaaaa\"],\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"bt\":{\"body\":{\"o\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\"}},\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"bt\":{\"body\":{\"o\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"pb\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\"}},\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"bt\":{\"body\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\"},\"del\":{\"v\":true},\"h\":\"1796774400009.0000.bbbbbbbbbbbbbbbb\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"bt\":{},\"del\":{\"v\":false},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"label\":{\"o\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"n\":{\"m\":\"max\",\"o\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"v\":1}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"h\":\"1796774400002.0000.aaaaaaaaaaaaaaaa\",\"v\":false},\"f\":{\"listenedMs\":{\"m\":\"max\",\"v\":90}},\"h\":\"1796774400003.0000.aaaaaaaaaaaaaaaa\",\"id\":\"listeningDay:x\"}",
+      "expanded": {
+        "id": "listeningDay:x",
+        "del": {
+          "h": "1796774400002.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "listenedMs": {
+            "h": "1796774400003.0000.aaaaaaaaaaaaaaaa",
+            "v": 90,
+            "m": "max"
+          }
+        }
+      }
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"dh\":\"1796774400004.0000.bbbbbbbbbbbbbbbb\",\"f\":{\"body\":{\"pb\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"v\":\"neu\"}},\"h\":\"1796774400006.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000003\"}",
+      "expanded": {
+        "id": "00000000000000000000000000000003",
+        "del": {
+          "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "body": {
+            "h": "1796774400006.0000.aaaaaaaaaaaaaaaa",
+            "v": "neu",
+            "pb": "1796774400001.0000.aaaaaaaaaaaaaaaa"
+          }
+        },
+        "dh": "1796774400004.0000.bbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "line": "{\"del\":{\"h\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"v\":false},\"f\":{\"label\":{\"v\":\"x\"}},\"h\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000001\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":true},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"del\":{\"v\":false},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"v\":false},\"f\":{\"label\":{\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"dh\":\"1796774400005.0000.aaaaaaaaaaaaaaaa\",\"f\":{\"label\":{\"h\":\"1796774400004.0000.aaaaaaaaaaaaaaaa\",\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"ak\":[\"aaaaaaaaaaaaaaaa\"],\"del\":{\"v\":true},\"f\":{\"label\":{\"h\":\"1796774400001.0000.aaaaaaaaaaaaaaaa\",\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"Label\":{\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"bad id\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"n\":{\"m\":\"max\",\"v\":1.5}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_CANON"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"n\":{\"m\":\"sum\",\"v\":1}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"f\":{\"b\":{\"pb\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"v\":\"x\"}},\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    },
+    {
+      "line": "{\"del\":{\"v\":false},\"extra\":1,\"h\":\"1796774400009.0000.aaaaaaaaaaaaaaaa\",\"id\":\"00000000000000000000000000000002\"}",
+      "error": "E_RECORD"
+    }
+  ]
+}

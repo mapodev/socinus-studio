@@ -1,4 +1,4 @@
-//! Sozzini Studio – Rust-Kern.
+//! Socinus Studio – Rust core.
 
 #[cfg(test)]
 mod budget;
@@ -7,6 +7,8 @@ pub mod audit;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
+pub mod fileio;
+pub mod navlock;
 pub mod guard;
 pub mod keys;
 pub mod mcp;
@@ -16,13 +18,35 @@ pub mod user;
 pub mod pdf;
 pub mod sessions;
 pub mod shots;
+#[cfg(debug_assertions)]
+pub mod qahook;
+pub mod sync;
 pub mod quick;
 pub mod windows;
 
 use std::sync::Arc;
 
 use parking_lot::RwLock;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
+
+/// Identifier of release builds (`tauri.conf.json`): their data lives in `<data dir>/<this>`.
+pub const RELEASE_IDENTIFIER: &str = "de.mapodev.socinusstudio";
+/// Appended to the release identifier by debug builds.
+pub const DEV_SUFFIX: &str = ".dev";
+
+/// The identifier a build runs under. Tauri derives the app data, log and cache directories from
+/// it, and so do the keychain service (`sync::machine`) and the single-instance id. A debug build
+/// never runs under the release identifier: a dev build once migrated the owner's real `user.db`
+/// to a newer schema (2026-12-10). Other identifiers (`--config`, e.g. `.p1420`, `.shots`) are
+/// already separate and stay as they are. Web storage is apart anyway: dev builds load from the dev
+/// server's origin, release builds from `tauri://localhost`.
+pub fn run_identifier(configured: &str, debug: bool) -> String {
+    if debug && configured == RELEASE_IDENTIFIER {
+        format!("{configured}{DEV_SUFFIX}")
+    } else {
+        configured.to_string()
+    }
+}
 
 /// Zustand des Programms: geöffnete Inhaltspakete oder der Grund, warum sie fehlen.
 pub struct AppState {
@@ -39,6 +63,14 @@ impl AppState {
     }
 }
 
+/// The generated context with the identifier of this build ([`run_identifier`]).
+fn context() -> tauri::Context {
+    let mut context = tauri::generate_context!();
+    let identifier = run_identifier(&context.config().identifier, cfg!(debug_assertions));
+    context.config_mut().identifier = identifier;
+    context
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     commands::perf::mark("process-main");
@@ -50,6 +82,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(navlock::plugin())
         .plugin(tauri_plugin_opener::init())
         // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -81,12 +114,12 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             applog::on_error(move || {
-                use tauri::Emitter;
                 let _ = handle.emit("app-log-error", ());
             });
             log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
+            app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));
             deeplink::install(app);
             match app.path().app_data_dir() {
                 Ok(dir) => {
@@ -99,6 +132,8 @@ pub fn run() {
                     commands::perf::mark("user-db-ready");
                     // Undo of module files and session windows; trashed modules nobody can undo go.
                     commands::undo_custom::install(app.handle());
+                    // Markdown mirror of the notes (off by default): follows every data change.
+                    commands::notelinks::install(app.handle());
                     let handle = app.handle().clone();
                     std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
                 }
@@ -110,11 +145,37 @@ pub fn run() {
             commands::perf::mark("content-start");
             let resource_dir = app.path().resource_dir().ok();
             match content::locate_content_dir(resource_dir) {
-                Some(dir) => match content::ContentStore::open(&dir) {
+                // Never hashes the open data package in full here (150 MB): a package not verified
+                // before is checked in the background and available once it passed.
+                Some(dir) => match content::ContentStore::open_deferred(&dir) {
                     Ok(store) => {
                         let store = Arc::new(store);
                         guard::attach_content(store.clone());
-                        *state.content.write() = Some(store);
+                        *state.content.write() = Some(store.clone());
+                        if let Some(e) = store.open_data_error() {
+                            log::error!("{}: {e}", content::open::FILE);
+                        }
+                        if store.open_data_pending() {
+                            let handle = app.handle().clone();
+                            std::thread::spawn(move || {
+                                let started = std::time::Instant::now();
+                                let available = match store.verify_open_data() {
+                                    Ok(ok) => {
+                                        log::info!("{}: verified in the background in {} ms (available: {ok})", content::open::FILE, started.elapsed().as_millis());
+                                        ok
+                                    }
+                                    Err(e) => {
+                                        log::error!("{}: {e}", content::open::FILE);
+                                        false
+                                    }
+                                };
+                                if let Some(e) = store.open_data_error() {
+                                    log::error!("{}: {e}", content::open::FILE);
+                                }
+                                // Panels that asked while the check ran load again (or show why not).
+                                let _ = handle.emit(commands::bible::OPEN_DATA_EVENT, available);
+                            });
+                        }
                     }
                     Err(e) => *state.content_error.write() = Some(e.to_string()),
                 },
@@ -122,10 +183,14 @@ pub fn run() {
             }
             commands::perf::mark("content-ready");
             commands::modindex::start_pending(app.handle());
-            // The windows of the last session (bounds of the main window, the other windows).
-            windows::restore(app.handle());
+            sync::runtime::start(app.handle());
+            // The windows of the last session, the main window included (or a fresh main window).
+            windows::reopen(app.handle());
             // Quick-lookup hotkey, menu-bar/tray item and the hidden popup.
             quick::init(app.handle());
+            // Debug builds: in-process QA requests (drops, UI scripts, snapshots), only with SOZZINI_QA_DIR.
+            #[cfg(debug_assertions)]
+            qahook::install(app.handle());
             commands::perf::mark("setup-done");
             // Fallback: never leave the window hidden, even if the page load event is missed.
             let handle = app.handle().clone();
@@ -146,8 +211,8 @@ pub fn run() {
         })
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
-        .build(tauri::generate_context!())
-        .expect("Sozzini Studio konnte nicht starten");
+        .build(context())
+        .expect("Socinus Studio could not start");
     shots::prepare(&mut app);
     app.run(|app, event| match event {
         // macOS: closing the last window keeps the app running, like a browser.
@@ -157,7 +222,12 @@ pub fn run() {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => windows::save_all(app),
+        tauri::RunEvent::Exit => {
+            if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
+                s.flush();
+            }
+            windows::save_all(app)
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
         _ => {}
@@ -181,12 +251,40 @@ mod tests {
         assert_eq!(mac["label"], "main");
         assert_eq!(mac["titleBarStyle"], "Overlay");
         assert_eq!(mac["hiddenTitle"], true);
+        // Built in `windows::open` (new-window lock), never created by Tauri from the config.
+        assert_eq!(mac["create"], false);
         for other in [include_str!("../tauri.windows.conf.json"), include_str!("../tauri.linux.conf.json")] {
             let win = main_window(other);
             assert_eq!(win["decorations"], false);
-            for key in ["label", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
+            for key in ["label", "create", "title", "width", "height", "minWidth", "minHeight", "resizable"] {
                 assert_eq!(win[key], mac[key], "{key} differs from tauri.conf.json");
             }
+        }
+    }
+
+    /// Dev builds never touch the owner's real data (incident 2026-12-10): the identifier, and so the
+    /// data, log and cache directories, keychain service and single-instance id, differ in debug.
+    #[test]
+    fn debug_builds_never_use_the_release_data_dir() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let configured = conf["identifier"].as_str().unwrap();
+        assert_eq!(configured, super::RELEASE_IDENTIFIER, "keep RELEASE_IDENTIFIER in step with tauri.conf.json");
+        let base = dirs::data_dir().unwrap();
+        let real = base.join(super::RELEASE_IDENTIFIER);
+        // Release builds keep the directory existing users have.
+        assert_eq!(base.join(super::run_identifier(configured, false)), real);
+        let dev = base.join(super::run_identifier(configured, true));
+        assert_ne!(dev, real);
+        assert_eq!(dev, base.join("de.mapodev.socinusstudio.dev"));
+        // This test binary is a debug build: what it would resolve is never the real directory.
+        assert!(cfg!(debug_assertions));
+        assert_ne!(base.join(super::run_identifier(configured, cfg!(debug_assertions))), real);
+        // Identifiers given with `--config` (dev ports, screenshot and budget runs) stay as they are.
+        assert_eq!(super::run_identifier("de.mapodev.socinusstudio.p1420", true), "de.mapodev.socinusstudio.p1420");
+        assert_eq!(crate::sync::machine::keyring_service(&super::run_identifier(configured, true)), "de.mapodev.socinusstudio.dev.sync");
+        // The headless MCP server of a debug build resolves the same separate directory.
+        if std::env::var_os("SOZZINI_DATA_DIR").is_none() {
+            assert_eq!(crate::mcp::settings::app_data_dir().unwrap(), dev);
         }
     }
 }

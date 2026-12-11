@@ -60,7 +60,8 @@ export const prayerApi = {
   reorderLists: (ids: number[]) => invoke<void>('prayer_lists_reorder', { ids }),
   items: (listId: number) => invoke<PrayerItem[]>('prayer_items', { listId }),
   createItem: (listId: number, input: PrayerItemInput) => invoke<PrayerItem>('prayer_item_create', { listId, input }),
-  updateItem: (id: number, input: PrayerItemInput) => invoke<PrayerItem>('prayer_item_update', { id, input }),
+  /** `base`: the `updatedAt` the editor started from; refused ("changed elsewhere") if it moved on. */
+  updateItem: (id: number, input: PrayerItemInput, base: number | null = null) => invoke<PrayerItem>('prayer_item_update', { id, input, base }),
   setStatus: (id: number, status: PrayerStatus, note?: string | null) => invoke<PrayerItem>('prayer_item_status', { id, status, note: note ?? null }),
   deleteItem: (id: number) => invoke<void>('prayer_item_delete', { id }),
   reorderItems: (listId: number, ids: number[]) => invoke<void>('prayer_items_reorder', { listId, ids }),

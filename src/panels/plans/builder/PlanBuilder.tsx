@@ -57,7 +57,6 @@ interface Props {
 export function PlanBuilder({ plan, progress, today, onDone }: Props) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const refLang = lang === 'en' ? 'en' : 'de';
   const old = plan?.custom?.spec;
   /** Days already read stay exactly as they are (all days up to the last one marked). */
   const kept = plan && progress ? Math.min(plan.days.length, Math.max(0, ...progress.completed.map((c) => c.day))) : 0;
@@ -67,7 +66,7 @@ export function PlanBuilder({ plan, progress, today, onDone }: Props) {
   const [scopeKind, setScopeKind] = useState<ScopeKind>(old?.scope.kind ?? 'nt');
   const [books, setBooks] = useState<number[]>(old?.scope.kind === 'books' ? old.scope.books : []);
   const [rangesText, setRangesText] = useState(
-    old?.scope.kind === 'ranges' ? old.scope.ranges.map(([f, to]) => formatReference(f, to, refLang, 'short')).join('; ') : '',
+    old?.scope.kind === 'ranges' ? old.scope.ranges.map(([f, to]) => formatReference(f, to, lang, 'short')).join('; ') : '',
   );
   const [paceKind, setPaceKind] = useState<PaceKind>(old?.pace.kind ?? 'days');
   const [days, setDays] = useState(old?.pace.kind === 'days' ? old.pace.days : 90);
@@ -137,10 +136,10 @@ export function PlanBuilder({ plan, progress, today, onDone }: Props) {
       type="button"
       className="pb-chip"
       aria-pressed={books.includes(b)}
-      title={bookName(b, refLang)}
+      title={bookName(b, lang)}
       onClick={() => setBooks(books.includes(b) ? books.filter((x) => x !== b) : [...books, b])}
     >
-      {bookAbbr(b, refLang)}
+      {bookAbbr(b, lang)}
     </button>
   );
 
@@ -188,7 +187,7 @@ export function PlanBuilder({ plan, progress, today, onDone }: Props) {
         {scopeKind === 'ranges' && (
           <div className="pb-ranges">
             <input type="text" value={rangesText} placeholder={t('plans.builder.rangesHint')} aria-label={t('plans.builder.scope.ranges')} onChange={(e) => setRangesText(e.target.value)} />
-            {parsed.ranges.length > 0 && <span className="muted small">{parsed.ranges.map(([f, to]) => formatReference(f, to, refLang, 'short')).join('; ')}</span>}
+            {parsed.ranges.length > 0 && <span className="muted small">{parsed.ranges.map(([f, to]) => formatReference(f, to, lang, 'short')).join('; ')}</span>}
             {parsed.bad.length > 0 && <span className="error small">{t('plans.builder.rangesBad', { parts: parsed.bad.join('; ') })}</span>}
           </div>
         )}

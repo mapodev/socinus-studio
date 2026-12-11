@@ -87,11 +87,17 @@ fn target_path(path: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
+/// The file of a save ticket ([`crate::commands::approved::save_target`]); never a path from the UI.
+fn ticket_target(ticket: &str) -> Result<PathBuf> {
+    let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, "pdf").ok_or_else(|| ContentError::Other("[save-ticket] choose the file again".into()))?;
+    target_path(&path.to_string_lossy())
+}
+
 #[tauri::command]
-pub async fn pdf_save(state: State<'_, AppState>, template: Template, data: PdfData, options: PdfOptions, path: String) -> Result<PdfSaved> {
+pub async fn pdf_save(state: State<'_, AppState>, template: Template, data: PdfData, options: PdfOptions, ticket: String) -> Result<PdfSaved> {
     let template = panel_template(template)?;
     let store = state.store()?;
-    let target = target_path(&path)?;
+    let target = ticket_target(&ticket)?;
     blocking(move || {
         let (bytes, page_count) = render_pdf(&store, template, &data, &options)?;
         std::fs::write(&target, bytes).map_err(|e| ContentError::Other(format!("PDF nicht gespeichert: {e}")))?;

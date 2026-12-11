@@ -14,7 +14,7 @@ addTexts({
     'updates.openPage': 'Downloadseite öffnen',
     'updates.noticeHint': 'Diese Installation (z. B. ein .deb-Paket) kann sich nicht selbst aktualisieren. Laden Sie die neue Version von der Downloadseite.',
     'updates.checking': 'Suche nach einer neuen Version …',
-    'updates.current': 'Sozzini Studio ist auf dem neuesten Stand (Version {version}).',
+    'updates.current': 'Socinus Studio ist auf dem neuesten Stand (Version {version}).',
     'updates.error': 'Die Suche nach Updates oder die Installation ist fehlgeschlagen.',
     'updates.downloading': 'Wird geladen … {percent} %',
     'updates.downloadingUnknown': 'Wird geladen …',

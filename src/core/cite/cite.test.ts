@@ -93,8 +93,8 @@ describe('citation styles – work quotes (golden DE/EN)', () => {
     },
     chicago: {
       de: [
-        'Fausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1',
-        'Fausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.',
+        'Fausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1',
+        'Fausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.',
       ],
       en: [
         'Faustus Socinus, On the Civil Magistrate, trans. Marcin Poholski (Socinus Studio, rev. 8ad3cac), Chapter 1',
@@ -103,8 +103,8 @@ describe('citation styles – work quotes (golden DE/EN)', () => {
     },
     sbl: {
       de: [
-        'Fausto Sozzini, Über die Obrigkeit (übers. v. Marcin Poholski; Sozzini Studio, Rev. 8ad3cac), Kapitel 1',
-        'Fausto Sozzini, Über die Obrigkeit (übers. v. Marcin Poholski; Sozzini Studio, Rev. 8ad3cac), Kapitel 1.',
+        'Fausto Sozzini, Über die Obrigkeit (übers. v. Marcin Poholski; Socinus Studio, Rev. 8ad3cac), Kapitel 1',
+        'Fausto Sozzini, Über die Obrigkeit (übers. v. Marcin Poholski; Socinus Studio, Rev. 8ad3cac), Kapitel 1.',
       ],
       en: [
         'Faustus Socinus, On the Civil Magistrate (trans. Marcin Poholski; Socinus Studio, rev. 8ad3cac), Chapter 1',
@@ -115,8 +115,8 @@ describe('citation styles – work quotes (golden DE/EN)', () => {
     mla: { de: ['Sozzini, Kapitel 1', '(Sozzini, Kapitel 1)'], en: ['Socinus, Chapter 1', '(Socinus, Chapter 1)'] },
     din: {
       de: [
-        'Sozzini, Fausto: Über die Obrigkeit. Übers. von Marcin Poholski. Sozzini Studio, Rev. 8ad3cac. Kapitel 1',
-        'Sozzini, Fausto: Über die Obrigkeit. Übers. von Marcin Poholski. Sozzini Studio, Rev. 8ad3cac. Kapitel 1.',
+        'Sozzini, Fausto: Über die Obrigkeit. Übers. von Marcin Poholski. Socinus Studio, Rev. 8ad3cac. Kapitel 1',
+        'Sozzini, Fausto: Über die Obrigkeit. Übers. von Marcin Poholski. Socinus Studio, Rev. 8ad3cac. Kapitel 1.',
       ],
       en: [
         'Socinus, Faustus: On the Civil Magistrate. Transl. by Marcin Poholski. Socinus Studio, rev. 8ad3cac. Chapter 1',
@@ -134,7 +134,7 @@ describe('citation styles – work quotes (golden DE/EN)', () => {
     expect(cite(workDe, 'chicago', 'de').note).toEqual([
       { text: 'Fausto Sozzini, ' },
       { text: 'Über die Obrigkeit', italic: true },
-      { text: ', übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1' },
+      { text: ', übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1' },
     ]);
   });
   it('Polish, no author, no revision, original year, section equal to title', () => {
@@ -201,12 +201,12 @@ describe('copy formats (golden)', () => {
   it('cited: inline or own line', () => {
     expect(en('cited').plain).toBe('“For God so loved the world” (John 3:16 KJV)');
     expect(en('cited').html).toBe('<p>“For God so loved the world” (John 3:16 KJV)</p>');
-    expect(de('cited').plain).toBe('„Gott ist einer.“\nFausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.');
+    expect(de('cited').plain).toBe('„Gott ist einer.“\nFausto Sozzini, Über die Obrigkeit, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.');
     expect(de('cited').html).toBe(
-      '<p>„Gott ist einer.“<br>Fausto Sozzini, <i>Über die Obrigkeit</i>, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.</p>',
+      '<p>„Gott ist einer.“<br>Fausto Sozzini, <i>Über die Obrigkeit</i>, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.</p>',
     );
     expect(de('cited').rtf).toBe(
-      '{\\rtf1\\ansi\\uc1\\ftnbj \\pard\\plain \\u8222?Gott ist einer.\\u8220?\\line Fausto Sozzini, {\\i \\u220?ber die Obrigkeit}, \\u252?bers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.\\par}',
+      '{\\rtf1\\ansi\\uc1\\ftnbj \\pard\\plain \\u8222?Gott ist einer.\\u8220?\\line Fausto Sozzini, {\\i \\u220?ber die Obrigkeit}, \\u252?bers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.\\par}',
     );
   });
 
@@ -221,11 +221,11 @@ describe('copy formats (golden)', () => {
   });
 
   it('LaTeX, biblatex, Markdown', () => {
-    expect(de('latex').plain).toBe('„Gott ist einer.“\\footnote{Fausto Sozzini, \\emph{Über die Obrigkeit}, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.}');
+    expect(de('latex').plain).toBe('„Gott ist einer.“\\footnote{Fausto Sozzini, \\emph{Über die Obrigkeit}, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.}');
     expect(en('latex').plain).toBe('“For God so loved the world”\\footnote{John 3:16 KJV.}');
     expect(de('biblatex').plain).toBe('„Gott ist einer.“\\cite[][Kapitel 1]{ueber-die-obrigkeit-de}');
     expect(en('biblatex').plain).toBe('“For God so loved the world”\\cite[][John 3:16]{kjv}');
-    expect(de('markdown', 4).plain).toBe('„Gott ist einer.“[^4]\n\n[^4]: Fausto Sozzini, *Über die Obrigkeit*, übers. v. Marcin Poholski (Sozzini Studio, Rev. 8ad3cac), Kapitel 1.');
+    expect(de('markdown', 4).plain).toBe('„Gott ist einer.“[^4]\n\n[^4]: Fausto Sozzini, *Über die Obrigkeit*, übers. v. Marcin Poholski (Socinus Studio, Rev. 8ad3cac), Kapitel 1.');
     expect(en('markdown').plain).toBe('“For God so loved the world”[^2]\n\n[^2]: John 3:16 KJV.');
     // Without a locator biblatex cites the key alone; a lexicon entry is not quoted.
     const anon: CiteSource = { ...workEn, section: null };
@@ -236,7 +236,7 @@ describe('copy formats (golden)', () => {
 
   it('.bib entries for works, editions and the lexicon', () => {
     expect(de('bibtex').plain).toBe(
-      '@book{ueber-die-obrigkeit-de,\n  author = {Sozzini, Fausto},\n  title = {Über die Obrigkeit},\n  translator = {Poholski, Marcin},\n  publisher = {Sozzini Studio},\n  version = {8ad3cac},\n  langid = {german},\n}\n',
+      '@book{ueber-die-obrigkeit-de,\n  author = {Sozzini, Fausto},\n  title = {Über die Obrigkeit},\n  translator = {Poholski, Marcin},\n  publisher = {Socinus Studio},\n  version = {8ad3cac},\n  langid = {german},\n}\n',
     );
     expect(bibEntry(kjv, 'en')).toBe('@book{kjv,\n  title = {King James Version},\n  shorttitle = {KJV},\n  date = {1769},\n  langid = {english},\n}\n');
     expect(bibEntry(lut, 'de')).toBe('@book{lut1912,\n  title = {Lutherbibel 1912},\n  shorttitle = {LUT},\n  date = {1912},\n  langid = {german},\n}\n');

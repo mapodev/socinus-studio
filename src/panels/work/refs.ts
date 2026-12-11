@@ -27,10 +27,10 @@ export function passageOf(canonFrom: number, canonTo: number): Passage {
   return verse === 0 ? { book, chapter: Math.max(1, chapter) } : { book, chapter, verse, ...(verseTo ? { verseTo } : {}) };
 }
 
-/** Reference label 'Joh 1,1' or 'John 1:1' (Polish uses English abbreviations and a colon). */
+/** Reference label 'Joh 1,1' or 'John 1:1' (Polish: own book forms). */
 export function refLabel(canonFrom: number, canonTo: number, lang: UiLang | string): string {
   try {
-    return formatReference(canonFrom, canonTo, lang === 'de' ? 'de' : 'en', 'short');
+    return formatReference(canonFrom, canonTo, lang === 'de' || lang === 'pl' ? lang : 'en', 'short');
   } catch {
     return String(canonFrom);
   }

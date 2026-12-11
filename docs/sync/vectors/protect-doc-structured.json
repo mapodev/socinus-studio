@@ -1,0 +1,814 @@
+{
+  "vector": "protect-doc-structured",
+  "kind": "protect",
+  "spec": "§11.3",
+  "description": "Rule 4 for document types other than doc (Bible studies, sermon outlines, types of a later minor): every object with an anchor has a valid wire anchor; a protected one carries no text, html, content or quote. Own text (answers, notes, free verses) may travel.",
+  "cases": [
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "Ein jeglicher Mensch sei schnell zu hören",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "v",
+                        "ed": "LUT1912",
+                        "from": 59001019,
+                        "to": 59001019
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "w",
+                        "work": "ueber-jesus-christus-den-retter",
+                        "lang": "de",
+                        "sec": "k01",
+                        "ord": 4
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "v",
+                        "ed": "RNT1630",
+                        "from": 43003016,
+                        "to": 43003016,
+                        "tc": "54945bec31329693"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "Was soll jeder Mensch sein?",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19"
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": []
+                }
+              ],
+              "quotes": [
+                {
+                  "anchor": {
+                    "k": "w",
+                    "work": "ueber-jesus-christus-den-retter",
+                    "lang": "de",
+                    "sec": "k01",
+                    "ord": 4
+                  },
+                  "label": "Sozzini, Kap. 1",
+                  "note": "eigene Notiz"
+                }
+              ],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "Werktext",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "w",
+                        "work": "ueber-jesus-christus-den-retter",
+                        "lang": "de",
+                        "sec": "k01",
+                        "ord": 4
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "Synthetic sample",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "v",
+                        "ed": "RNT1630",
+                        "from": 43003016,
+                        "to": 43003016,
+                        "tc": "54945bec31329693"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": []
+                }
+              ],
+              "quotes": [
+                {
+                  "anchor": {
+                    "k": "w",
+                    "work": "ueber-jesus-christus-den-retter",
+                    "lang": "de",
+                    "sec": "k01",
+                    "ord": 4
+                  },
+                  "label": "Sozzini",
+                  "note": "",
+                  "quote": "Werktext"
+                }
+              ],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": []
+                }
+              ],
+              "quotes": [
+                {
+                  "anchor": {
+                    "k": "w",
+                    "work": "ueber-jesus-christus-den-retter",
+                    "lang": "de",
+                    "sec": "k01",
+                    "ord": 4
+                  },
+                  "label": "Sozzini",
+                  "note": "",
+                  "html": "<p>Werktext</p>"
+                }
+              ],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "type": "work",
+                        "workSlug": "sozzini",
+                        "lang": "de",
+                        "blockId": 5,
+                        "charStart": 0,
+                        "charEnd": 9
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "study",
+              "passage": {
+                "canonFrom": 59001019,
+                "canonTo": 59001027
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "intro": "Hören und Tun",
+              "sections": [
+                {
+                  "kind": "observe",
+                  "title": "Beobachten",
+                  "questions": [
+                    {
+                      "id": "q1",
+                      "text": "",
+                      "answer": "eigene Antwort",
+                      "label": "Jak 1,19",
+                      "anchor": {
+                        "k": "w",
+                        "work": "ueber-jesus-christus-den-retter",
+                        "lang": "de",
+                        "sec": "k01",
+                        "ord": 4,
+                        "snippet": "Werktext"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "quotes": [],
+              "noteLines": 0
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "study"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "sermon",
+              "passage": {
+                "canonFrom": 43003016,
+                "canonTo": 43003016
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "items": [
+                {
+                  "id": "i1",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Gottes Liebe",
+                  "refs": [
+                    {
+                      "canonFrom": 43003016,
+                      "canonTo": 43003017
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "sermon"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "outline",
+              "nodes": [
+                {
+                  "children": [
+                    {
+                      "anchor": {
+                        "k": "w",
+                        "work": "ueber-jesus-christus-den-retter",
+                        "lang": "de",
+                        "sec": "k01",
+                        "ord": 4
+                      },
+                      "text": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "note"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "outline",
+              "nodes": [
+                {
+                  "children": [
+                    {
+                      "anchor": {
+                        "k": "w",
+                        "work": "ueber-jesus-christus-den-retter",
+                        "lang": "de",
+                        "sec": "k01",
+                        "ord": 4
+                      },
+                      "text": "Werktext"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "note"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": 42,
+              "content": []
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "note"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    },
+    {
+      "entity": "document",
+      "record": {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "doc": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "type": "",
+              "content": []
+            }
+          },
+          "kind": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": "note"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "refuse"
+    }
+  ]
+}

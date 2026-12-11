@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canonId } from './canon';
 import { findPericopes, interpretQuery, parseReferenceHits, parseTail, normalizeTail, type QueryLang } from './query';
 import { PERICOPES } from './pericopes';
+import { parsePolishReferences, parseQuery } from './parser';
 
 const c = (book: number, chapter: number, verse: number) => canonId({ book, chapter, verse });
 
@@ -185,5 +186,50 @@ describe('passages by name', () => {
     const hits = interpretQuery('Joh 3,16', 'de');
     expect(hits[0]!.kind).toBe('reference');
     expect(interpretQuery('Bergpredigt', 'de')[0]!.kind).toBe('pericope');
+  });
+});
+
+describe('parseQuery in Polish (QA 0.4.0 round 4)', () => {
+  // Fields that take one typed passage (verse lists, prayer list, note embeds, studies, sermons)
+  // use `parseQuery` with the UI language; Polish users type the Polish forms.
+  it.each([
+    ['J 3,16', 43, 3, 16],
+    ['Jana 3,16', 43, 3, 16],
+    ['Rz 8,28', 45, 8, 28],
+    ['Dz 2,1', 44, 2, 1],
+    ['Łk 2,1', 42, 2, 1],
+    ['Rdz 1,1', 1, 1, 1],
+    ['Hbr 1,8', 58, 1, 8],
+    ['Joh 3,16', 43, 3, 16],
+    ['Mt 5,3', 40, 5, 3],
+  ])('%s', (input, book, chapter, verse) => {
+    const r = parseQuery(input, 'pl');
+    expect(r && [r.book, r.chapter, r.verseFrom]).toEqual([book, chapter, verse]);
+  });
+  it('keeps German and English unchanged', () => {
+    expect(parseQuery('J 3,16', 'de')).toBeNull();
+    expect(parseQuery('Joh 3,16', 'de')?.book).toBe(43);
+    expect(parseQuery('John 3:16', 'en')?.book).toBe(43);
+  });
+});
+
+describe('long input (review 0.4.0 round 4)', () => {
+  // "1" + 40,000 spaces + "!" took 3.4 s: `\s*\.?\s*` after the book number backtracked quadratically.
+  it.each([
+    ['digit + spaces', '1' + ' '.repeat(40_000) + '!'],
+    ['numeral + spaces', 'ii' + ' '.repeat(40_000) + '!'],
+    ['words', 'Jana '.repeat(8_000) + '!'],
+  ])('stays fast: %s', (_, input) => {
+    const t0 = performance.now();
+    expect(parseReferenceHits(input, 'pl')).toEqual([]);
+    expect(parsePolishReferences(input)).toEqual([]);
+    expect(parsePolishReferences(`${input};${input}`)).toEqual([]);
+    expect(parseQuery(input, 'pl')).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+  it('still reads numbered books with a dot', () => {
+    expect(parseReferenceHits('1. Kor 13,4', 'de')[0]?.ref.book).toBe(46);
+    expect(parseReferenceHits('1.Kor 13', 'de')[0]?.ref.book).toBe(46);
+    expect(parseReferenceHits('II Kor 3', 'pl')[0]?.ref.book).toBe(47);
   });
 });

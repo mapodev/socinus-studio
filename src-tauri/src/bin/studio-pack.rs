@@ -15,12 +15,22 @@
 //!   Without it the optional package is skipped.
 //! - `--only dossiers` (with `--reuse`): builds just `dossiers.szdb` and leaves the other packages
 //!   and the material untouched (development; releases need a full run).
+//! - `--only open` (with `--reuse`, `--out <dir>`): `<dir>/bible.szdb` must be a package of the same
+//!   material that has not been split yet (e.g. copied from the previous release). Splits it into
+//!   `open.sqlite` with `--open-data`, seals the hash and updates `manifest.json` and the file hashes
+//!   of the material; the other packages in `<dir>` stay byte for byte as they are.
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
 //! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
 //!   Morphologie-Labels) in das Paket mit der Tabelle `strong` ein (`apply_lexicon_overlay`);
 //!   statt dieser Dateien liest es auch die Ausgabe des Lexikonlaufs C5-studio (`tabellen/strong-de.tsv`
 //!   usw., `EXPORT_TABLES`); fehlt das Verzeichnis, wird es übersprungen.
+//! - `--open-data <dir>` (or `SOZZINI_OPEN_DATA`): output of `scripts/open-data/build.py` (normalised
+//!   lexica `lexika/*.jsonl`) and `scripts/open-data/fathers.py` (pre-Nicene citations
+//!   `fathers/ante-nicene.jsonl`, same `--out`). The open data package `open.sqlite` (ADR 0006, `content::open`) is
+//!   always built: the STEPBible words, the TSK cross references and the open lexicon columns move
+//!   out of `bible.szdb` into it; with `--open-data` it also gets the full lexica (Abbott-Smith, LSJ,
+//!   BDB) and the pre-Nicene citation index. It stays unencrypted and carries a `license` table.
 
 use std::fs;
 use std::io::Read;
@@ -33,6 +43,7 @@ use rand::RngCore;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use studio_lib::content::open;
 use studio_lib::keys::{derive_file_key, share_mask, sqlcipher_key_literal, xor32, Material};
 
 struct Source {
@@ -469,6 +480,60 @@ fn lexicon_counts(db: &Path, key: &[u8; 32]) -> rusqlite::Result<Vec<(&'static s
     Ok(out)
 }
 
+/// Moves the open data out of the encrypted `bible` (key `key`) into the plain package `dst` and adds
+/// the full lexica from `open_data` (ADR 0006, `studio_lib::content::open`).
+fn build_open(bible: &Path, key: &[u8; 32], dst: &Path, open_data: Option<&Path>, build_id: &str) -> Result<(), String> {
+    let conn = Connection::open_with_flags(bible, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    let report = open::split_bible(&conn, dst).map_err(|e| e.to_string())?;
+    for (t, n) in &report {
+        println!("    {t}: {n} rows → {}", open::FILE);
+    }
+    conn.execute_batch("VACUUM;").map_err(|e| e.to_string())?;
+    drop(conn);
+    let o = Connection::open(dst).map_err(|e| e.to_string())?;
+    let lexica = match open_data {
+        Some(dir) if dir.is_dir() => open::import_lexica(&o, dir)?,
+        Some(dir) => {
+            println!("    --open-data {} fehlt, Lexika übersprungen", dir.display());
+            Vec::new()
+        }
+        None => {
+            println!("    – full lexica skipped (--open-data <dir> fehlt)");
+            Vec::new()
+        }
+    };
+    for (d, n) in &lexica {
+        println!("    lexicon {d}: {n} entries");
+    }
+    let mut lexica = lexica;
+    if let Some(dir) = open_data.filter(|d| d.is_dir()) {
+        let n = open::import_fathers(&o, dir)?;
+        println!("    pre-Nicene citations: {n} ({})", open::FATHERS_FILE);
+        if n > 0 {
+            lexica.push((open::FATHERS_DATASET.to_string(), n));
+        }
+    }
+    // Study datasets (atlas, harmonies, Nave, OT quotations; `content::open_study`).
+    let study = match open_data {
+        Some(dir) if dir.is_dir() => studio_lib::content::open_study::import(&o, dir)?,
+        _ => Vec::new(),
+    };
+    for (d, n) in &study {
+        println!("    study {d}: {n} rows");
+    }
+    let lexica: Vec<(String, usize)> = lexica.into_iter().chain(study).collect();
+    open::finish(&o, build_id, &lexica).map_err(|e| e.to_string())?;
+    // The app refuses anything outside the allow-list: fail here, not on the user's machine.
+    open::validate(&o, "main").map_err(|e| e.to_string())?;
+    drop(o);
+    // Seal: the package hash goes into the authenticated bible.szdb, which the app compares.
+    let conn = Connection::open_with_flags(bible, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?;
+    conn.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(key))).map_err(|e| e.to_string())?;
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", [open::META_SHA256, &sha256_file(dst)]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Builds `bibles.szdb` from the website's Bible reader data (see `studio_lib::content::editions`).
 fn build_bibles(website: &Path, source_texts: Option<&Path>, from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> Result<(), String> {
     use studio_lib::content::editions::{build, WebsiteSource};
@@ -545,8 +610,33 @@ fn build_dossiers(checkout: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
     Ok(())
 }
 
+/// `studio-pack catalog-snapshot <mods.d.tar.gz> <translations.csv> <fetched-ms> <out.json>`: the
+/// bundled module catalogue (ADR 0007) from upstream index files that `scripts/catalog/snapshot.mjs`
+/// downloaded and checked against its pinned SHA-256. Same parser as the app's refresh.
+fn catalog_snapshot(args: &[String]) {
+    use studio_lib::modules::catalog::{self, Catalog, SourceId, FORMAT};
+    let [crosswire, ebible, fetched, out] = args else {
+        eprintln!("usage: studio-pack catalog-snapshot <mods.d.tar.gz> <translations.csv> <fetched-ms> <out.json>");
+        std::process::exit(2);
+    };
+    let fetched: i64 = fetched.parse().expect("fetched-ms");
+    let mut c = Catalog { format: FORMAT, sources: vec![], entries: vec![] };
+    for (source, path) in [(SourceId::CrossWire, crosswire), (SourceId::EBible, ebible)] {
+        let bytes = fs::read(path).expect("index file");
+        let (state, entries) = catalog::from_index(source, &bytes, fetched).expect("index parses");
+        println!("{}: {} modules (sha256 {})", source.as_str(), state.count, state.sha256);
+        catalog::merge(&mut c, state, entries);
+    }
+    let mut json = serde_json::to_string_pretty(&c).expect("json");
+    json.push('\n');
+    fs::write(out, json).expect("write snapshot");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "catalog-snapshot") {
+        return catalog_snapshot(&args[2..]);
+    }
     let mut from: Option<PathBuf> = None;
     let mut overlay: Option<PathBuf> = None;
     let mut out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../content");
@@ -555,6 +645,7 @@ fn main() {
     let mut source_texts: Option<PathBuf> = std::env::var("SOZZINI_SOURCE_TEXTS").ok().map(PathBuf::from);
     let mut dossiers: Option<PathBuf> = std::env::var("SOZZINI_DOSSIERS").ok().map(PathBuf::from);
     let mut only: Option<String> = None;
+    let mut open_data: Option<PathBuf> = std::env::var("SOZZINI_OPEN_DATA").ok().map(PathBuf::from);
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -583,6 +674,10 @@ fn main() {
                 dossiers = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
+            "--open-data" => {
+                open_data = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
             "--only" => {
                 only = Some(args[i + 1].clone());
                 i += 1;
@@ -591,8 +686,47 @@ fn main() {
         }
         i += 1;
     }
+    if only.as_deref() == Some("open") {
+        assert!(reuse, "--only needs --reuse (the other packages keep their key)");
+        let (m, salt) = reuse_material();
+        let bible = out.join("bible.szdb");
+        assert!(bible.is_file(), "--only open needs {} (unsplit, same material)", bible.display());
+        let key = derive_file_key(&m, "bible.szdb").unwrap();
+        let open_dst = out.join(open::FILE);
+        build_open(&bible, &key, &open_dst, open_data.as_deref(), &m.build_id).unwrap_or_else(|e| panic!("{}: {e}", open::FILE));
+        let manifest_path = out.join("manifest.json");
+        let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&manifest_path).expect("manifest.json")).expect("manifest JSON");
+        assert_eq!(manifest["buildId"].as_str(), Some(m.build_id.as_str()), "manifest.json belongs to other material");
+        let mut hashes: Vec<(String, String)> = manifest["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .map(|f| (f["file"].as_str().unwrap().to_string(), f["sha256"].as_str().unwrap().to_string()))
+            .filter(|(f, _)| out.join(f).is_file())
+            .collect();
+        for (file, path) in [("bible.szdb", &bible), (open::FILE, &open_dst)] {
+            let h = sha256_file(path);
+            match hashes.iter_mut().find(|(f, _)| f == file) {
+                Some(e) => e.1 = h,
+                None => hashes.push((file.to_string(), h)),
+            }
+        }
+        for (f, h) in &hashes {
+            assert_eq!(&sha256_file(&out.join(f)), h, "{f}: hash differs from manifest.json");
+        }
+        manifest["files"] = serde_json::Value::Array(hashes.iter().map(|(f, h)| serde_json::json!({"file": f, "sha256": h})).collect());
+        fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        write_material(&m, &salt, &hashes);
+        println!(
+            "  ✓ {} ({:.1} MB) split from bible.szdb ({:.1} MB); manifest and material updated",
+            open::FILE,
+            fs::metadata(&open_dst).unwrap().len() as f64 / 1e6,
+            fs::metadata(&bible).unwrap().len() as f64 / 1e6
+        );
+        return;
+    }
     if let Some(what) = only {
-        assert_eq!(what, "dossiers", "--only supports: dossiers");
+        assert_eq!(what, "dossiers", "--only supports: dossiers, open");
         assert!(reuse, "--only needs --reuse (the other packages keep their key)");
         let checkout = dossiers.expect("--only dossiers needs --dossiers <socinus-bible checkout>");
         let (m, _) = reuse_material();
@@ -609,6 +743,7 @@ fn main() {
     println!("Paket {} ({})", m.build_id, if reuse { "Material übernommen" } else { "neues Material" });
 
     let mut hashes = Vec::new();
+    let mut open_hash: Option<String> = None;
     for s in SOURCES {
         let src = from.join(s.src);
         if !src.exists() {
@@ -631,8 +766,24 @@ fn main() {
             let counts = lexicon_counts(&dst, &key).expect("Lexikontabellen zählen");
             println!("    Lexikon: {}", counts.iter().map(|(t, n)| format!("{t} {n}")).collect::<Vec<_>>().join(", "));
         }
+        if s.dst == "bible.szdb" {
+            let t = Instant::now();
+            let open_dst = out.join(open::FILE);
+            build_open(&dst, &key, &open_dst, open_data.as_deref(), &m.build_id).unwrap_or_else(|e| panic!("{}: {e}", open::FILE));
+            open_hash = Some(sha256_file(&open_dst));
+            println!(
+                "  ✓ {} (unencrypted, {:.1} s, {:.1} MB; bible.szdb now {:.1} MB)",
+                open::FILE,
+                t.elapsed().as_secs_f32(),
+                fs::metadata(&open_dst).unwrap().len() as f64 / 1e6,
+                fs::metadata(&dst).unwrap().len() as f64 / 1e6
+            );
+        }
         hashes.push((s.dst.to_string(), sha256_file(&dst)));
         println!("  ✓ {} → {} ({:.1} s)", s.src, s.dst, t.elapsed().as_secs_f32());
+    }
+    if let Some(h) = open_hash {
+        hashes.push((open::FILE.to_string(), h));
     }
     let t = Instant::now();
     let dst = out.join("studio.szdb");

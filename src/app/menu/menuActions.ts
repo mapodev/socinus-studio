@@ -12,9 +12,10 @@ import { changeSaved } from '../undo/handlers/layout';
 import { useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openEntity, openPanel } from '../workspaceApi';
+import { requestShelf } from '../../panels/mybooks/requests';
 import { mergeAllWindows, movePanelToNewWindow, newWindow } from '../windows/workspace';
 import { duplicateSession, promptRename } from '../sessions/sessions';
-import { passageAnchor, anchorLabel } from '../userData';
+import { errorTextNow, passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
@@ -32,6 +33,7 @@ import { isEnabled } from './state';
 import { menuEnv } from './env';
 import { reportProblem, showLog } from '../log/report';
 import './texts';
+import { MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_UNDERLINE_ID } from './markKeys';
 // Actions of menu entries that live in their own feature modules.
 import '../updates/actions';
 
@@ -110,7 +112,7 @@ async function exportSlides(handout: boolean): Promise<void> {
     });
     if (r) notice(tr('slides.exported', { path: r.path }));
   } catch (e) {
-    notice(String(e), true);
+    notice(errorTextNow(e), true);
   }
 }
 
@@ -123,7 +125,7 @@ function newCollection(): void {
       void userApi
         .createCollection(name)
         .then((c) => openPanel('collections', { collectionId: c.id }, { reuse: true }))
-        .catch((e: unknown) => notice(String(e), true));
+        .catch((e: unknown) => notice(errorTextNow(e), true));
     },
   });
 }
@@ -200,8 +202,8 @@ export function installMenuActions(): void {
   menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
   menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
   // Personal books (F13): pick a file → book in one step; the clipboard (web page or text) → book.
-  menuAction('new-book', () => openPanel('mybooks', { add: Date.now() }, { reuse: true }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
-  menuAction('book-from-clipboard', () => openPanel('mybooks', { paste: Date.now() }, { reuse: true }), { item: 'import-book-clip', keywords: 'paste clipboard einfügen zwischenablage schowek wklej web page webseite personal book eigenes buch' });
+  menuAction('new-book', () => requestShelf({ kind: 'pick' }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
+  menuAction('book-from-clipboard', () => requestShelf({ kind: 'paste' }), { item: 'import-book-clip', keywords: 'paste clipboard einfügen zwischenablage schowek wklej web page webseite personal book eigenes buch' });
   for (const id of ['export-pdf', 'export-markdown', 'print'] as const) menuAction(id, () => undefined, { hidden: true }); // handled by the active document panel
   menuAction('export-slides', () => exportSlides(false), { hidden: true });
   menuAction('export-handout', () => exportSlides(true), { hidden: true });
@@ -215,6 +217,7 @@ export function installMenuActions(): void {
   menuAction('edit-paste', paste, { item: 'paste', hidden: true });
   menuAction('edit-select-all', () => exec('selectAll'), { item: 'select-all', hidden: true });
   for (const id of ['copy-cited', 'copy-footnote'] as const) menuAction(id, () => undefined, { hidden: true }); // the active reader copies its selection
+  for (const id of [...MARK_COLOR_IDS, MARK_UNDERLINE_ID, MARK_CLEAR_ID]) menuAction(id, () => undefined, { hidden: true }); // the active reader highlights its selection
   menuAction('find-everywhere', () => useUi.getState().openPalette(), { keywords: 'find everywhere überall suchen szukaj wszędzie' });
 
   // View

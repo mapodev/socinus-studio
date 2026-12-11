@@ -1,0 +1,147 @@
+{
+  "vector": "scenario-conflicted-copy",
+  "kind": "scenario",
+  "spec": "§9.2",
+  "description": "Provider conflicted copy: B's write lands in a sibling; the desktop merges it into the main file and deletes it after the read-back.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    },
+    "C": {
+      "deviceId": "cccccccccccccccc",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "C",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774404000
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774405000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000004",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "von B",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "C",
+      "entity": "note",
+      "id": "00000000000000000000000000000005",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "von C",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "C",
+      "at": 1796774406000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774406500,
+      "mode": {
+        "write": "conflict"
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774407000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774408000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "bc7cbab96c9f45c9582c8bd4b771a2123790e48dcd89bca3154c71996cd2ba3e",
+    "siblingsLeft": 0,
+    "live": {
+      "note": {
+        "00000000000000000000000000000004": {
+          "body": "von B"
+        },
+        "00000000000000000000000000000005": {
+          "body": "von C"
+        }
+      }
+    }
+  }
+}

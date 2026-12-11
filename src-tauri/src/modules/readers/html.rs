@@ -12,7 +12,7 @@ use crate::modules::readers::office::{emit_sections, infer_headings, looks_of, n
 use crate::modules::rich::{html_to_rich_tables, Link, MAX_DOCUMENT_CHARS};
 use crate::modules::sniff::decode_text;
 use crate::modules::writer::{Meta, Sink};
-use crate::modules::{ModuleError, Result};
+use crate::modules::Result;
 
 /// Largest HTML file (a saved page or a long article; a whole book is a few MB).
 const MAX_HTML: u64 = 32 * 1024 * 1024;
@@ -20,10 +20,7 @@ const MAX_HTML: u64 = 32 * 1024 * 1024;
 const MAX_HEAD: usize = 64 * 1024;
 
 fn load(path: &Path) -> Result<String> {
-    if std::fs::metadata(path)?.len() > MAX_HTML {
-        return Err(ModuleError::new("too-large", "HTML file too large"));
-    }
-    Ok(decode_text(&std::fs::read(path)?))
+    Ok(decode_text(&crate::modules::read_source(path, MAX_HTML, "HTML file")?))
 }
 
 /// `<title>`, `<meta name="author|description|copyright">` and `<html lang>`.

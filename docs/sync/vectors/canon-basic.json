@@ -1,0 +1,68 @@
+{
+  "vector": "canon-basic",
+  "kind": "canon",
+  "spec": "§3",
+  "description": "Canonical encoding: key order by UTF-16 code units, no whitespace, JSON.stringify string escapes, integers only.",
+  "cases": [
+    {
+      "value": {
+        "b": 1,
+        "a": [
+          true,
+          false,
+          null
+        ],
+        "A": "",
+        "_": {}
+      },
+      "canonical": "{\"A\":\"\",\"_\":{},\"a\":[true,false,null],\"b\":1}",
+      "sha256": "54c7f8f742d6de1510536406f38cde0815c738c1952450b51387abbf0b6e6e5d"
+    },
+    {
+      "value": "tab\tnl\ncr\rbs\\quote\"slash/",
+      "canonical": "\"tab\\tnl\\ncr\\rbs\\\\quote\\\"slash/\"",
+      "sha256": "ed88015998aef841c4e6681f6de97ca38cd070fd6454f3a5d3c0bafaa5f30df5"
+    },
+    {
+      "value": "\u0000\u0001\u001f ",
+      "canonical": "\"\\u0000\\u0001\\u001f \"",
+      "sha256": "6e22b39885b75477861db0cdd6fc119a232c16689424ffef51dc42ee29556772"
+    },
+    {
+      "value": "Zażółć 😀 עברית",
+      "canonical": "\"Zażółć 😀 עברית\"",
+      "sha256": "4b53cc51e70f2ed5562bc51588bc102019e172d46a32f7a2d03c8aa88fa7e91d"
+    },
+    {
+      "value": {
+        "ﬁ": 1,
+        "😀": 2,
+        "z": 3
+      },
+      "canonical": "{\"z\":3,\"😀\":2,\"ﬁ\":1}",
+      "sha256": "ab6100d253cb4c4150785e30d4faa3022ed6910e357e0352cf32ad674e107e7f"
+    },
+    {
+      "value": [
+        9007199254740991,
+        -9007199254740991,
+        0,
+        -5
+      ],
+      "canonical": "[9007199254740991,-9007199254740991,0,-5]",
+      "sha256": "d736b49f4a424f46ab69fa7e17efab8cdd5d3c4c5f0ace3791711a429a19033c"
+    },
+    {
+      "value": {
+        "del": {
+          "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {},
+        "id": "00000000000000000000000000000001"
+      },
+      "canonical": "{\"del\":{\"h\":\"1796774400000.0000.aaaaaaaaaaaaaaaa\",\"v\":false},\"f\":{},\"id\":\"00000000000000000000000000000001\"}",
+      "sha256": "65e7ec3e83be1361f1c6f473f657e89d6c9ee09936eb8a2e6c0589eba660e8a9"
+    }
+  ]
+}

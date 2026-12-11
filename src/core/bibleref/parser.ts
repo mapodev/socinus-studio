@@ -15,6 +15,8 @@ import type { AliasEntry } from './alias-types';
 import { MAX_VERSE_IN_CANON, bookAbbr, chapterCount, getBook } from './books';
 import { MAX_VERSE_SLOT, canonId } from './canon';
 import { foldForLookup, normalizeWithMap } from './normalize';
+// Import cycle by design: `query.ts` uses `parseQuery` only inside functions, never at load time.
+import { parseReferenceHits } from './query';
 import type { DisplayLang, Lang, ParseOptions, QueryOptions, Ref, RefKind } from './types';
 
 /** Untergrenze, unterhalb derer eine Stelle gar nicht erst gemeldet wird. */
@@ -1463,8 +1465,35 @@ interface QueryNumber {
  * geprüft, und `canonFrom`/`canonTo` kodieren dann die eingegebenen Nummern, keine Kanon-Stelle.
  * Ob es die Stelle gibt, entscheidet der Aufrufer an seiner Ausgabe (ADR 0005).
  */
+/**
+ * Polish passages typed by the user („J 3,16–21; Rz 8“): each part separated by „;“ through the
+ * multilingual interpreter (`query.ts`). All parts or nothing, so that a typo is not dropped silently;
+ * a part that may mean several books („Ph 1“) counts as not understood instead of taking a guess.
+ * Whole chapters come back like `parseReferences` gives them (verse 0), not up to one edition's last verse.
+ */
+export function parsePolishReferences(input: string): Ref[] {
+  const parts = input.split(';').map((p) => p.trim()).filter(Boolean);
+  const refs: Ref[] = [];
+  for (const part of parts) {
+    const hits = parseReferenceHits(part, 'pl');
+    const hit = hits.length === 1 ? hits[0] : undefined;
+    if (!hit) return [];
+    const r = hit.ref;
+    const base = r.book * 1_000_000;
+    refs.push(r.verseFrom === undefined ? { ...r, canonFrom: base + r.chapter * 1000, canonTo: base + (r.chapterTo ?? r.chapter) * 1000 } : r);
+  }
+  return refs;
+}
+
 export function parseQuery(input: string, queryLang: DisplayLang, options: QueryOptions = {}): Ref | null {
-  // Polish has no table here (see `query.ts`) but writes references the German way ("J 3,16").
+  // Polish has no alias table here: its book names and short forms ("J 3,16", "Rz 8,28", "Dz 2,1")
+  // come from the multilingual interpreter of the one box (`query.ts`), which falls back to the
+  // German and English tables itself. Whole-input references only (no trailing words).
+  // An ambiguous Polish reading ("Ph 1") is no guess: the German table decides as before.
+  if (queryLang === 'pl') {
+    const hits = parseReferenceHits(input, 'pl');
+    if (hits.length === 1) return hits[0]!.ref;
+  }
   const lang: Lang = queryLang === 'en' ? 'en' : 'de';
   const primary = parseQueryInLang(input, lang, options);
   if (primary !== null) {

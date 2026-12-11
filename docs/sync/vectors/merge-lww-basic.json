@@ -1,0 +1,103 @@
+{
+  "vector": "merge-lww-basic",
+  "kind": "merge",
+  "spec": "§5.3",
+  "description": "Two devices edit different fields of one bookmark; both edits survive.",
+  "inputs": [
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "label": {
+              "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+              "v": "Gnade"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bookmark": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            },
+            "note": {
+              "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+              "v": "siehe Röm 5"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "bookmark": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "label": {
+            "h": "1796774401000.0000.aaaaaaaaaaaaaaaa",
+            "v": "Gnade"
+          },
+          "note": {
+            "h": "1796774402000.0000.bbbbbbbbbbbbbbbb",
+            "v": "siehe Röm 5"
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "983f40732ede32f49b74afa092ec1a95f3fb732a0b71e21cc7e2f309ee5d2b33"
+}

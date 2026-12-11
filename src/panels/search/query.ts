@@ -1,11 +1,13 @@
 /**
  * Sucheingabe → gegliederte Abfrage (an Rust; dort entsteht der sichere FTS-Ausdruck).
  *
- * Syntax: Wörter (UND), „Phrase“, a ODER b / a OR b / a|b, NICHT x / NOT x / -x, Platzhalter wort*,
+ * Syntax: Wörter (UND), „Phrase“, a ODER b / a OR b / a|b, NICHT x / NOT x / -x, Platzhalter wort*, und
+ * mitten im Wort *heit, gl?ube (`*` beliebig viele Buchstaben, `?` genau einer; ein `?` am Wortende ohne
+ * weiteren Platzhalter ist ein Fragezeichen),
  * a NEAR b bzw. a NEAR/5 b (höchstens 5 Wörter dazwischen; Standard 10). ODER/NICHT/NEAR nur in
  * Großbuchstaben; klein geschrieben bleiben es Suchwörter.
  */
-export type AltKind = 'term' | 'phrase' | 'prefix';
+export type AltKind = 'term' | 'phrase' | 'prefix' | 'wild';
 export interface Alt {
   kind: AltKind;
   text: string;
@@ -41,7 +43,22 @@ export const DEFAULT_NEAR = 10;
 
 type Item = { k: 'alt'; alt: Alt; neg: boolean } | { k: 'or' } | { k: 'not' } | { k: 'near'; d: number };
 
+/** One word with `*`/`?` wildcards anywhere (letters, digits, marks and wildcards only). */
+const WILD_WORD = /^[\p{L}\p{N}\p{M}*?]+$/u;
+
+function wildOf(raw: string): Alt | null {
+  // Punctuation around the word does not count; a lone trailing "?" is a question mark.
+  let w = raw.replace(/^[^\p{L}\p{N}*?]+/u, '').replace(/[^\p{L}\p{N}\p{M}*?]+$/u, '');
+  if (w.endsWith('?') && !/[*?]/u.test(w.slice(0, -1))) w = w.slice(0, -1);
+  if (!WILD_WORD.test(w) || !/[*?]/u.test(w) || !/[\p{L}\p{N}]/u.test(w)) return null;
+  // `wort*` stays the plain prefix search.
+  if (/^[^*?]+\*$/u.test(w)) return null;
+  return { kind: 'wild', text: w };
+}
+
 function altOf(raw: string): Alt | null {
+  const wild = wildOf(raw);
+  if (wild) return wild;
   const words = raw.match(WORD) ?? [];
   if (words.length === 0) return null;
   if (words.length > 1) return { kind: 'phrase', text: words.join(' ') };

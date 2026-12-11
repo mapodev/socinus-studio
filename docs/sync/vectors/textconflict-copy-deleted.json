@@ -1,0 +1,123 @@
+{
+  "vector": "textconflict-copy-deleted",
+  "kind": "textconflict",
+  "spec": "§5.5",
+  "description": "A conflict copy the user deleted is not created again.",
+  "local": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": "from A",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      {
+        "id": "e6e0c59040964433df8b6224b3d4897b",
+        "del": {
+          "h": "1796774400900.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ]
+      }
+    ]
+  },
+  "incoming": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "from B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "from B",
+            "pb": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      {
+        "id": "e6e0c59040964433df8b6224b3d4897b",
+        "del": {
+          "h": "1796774400900.0000.aaaaaaaaaaaaaaaa",
+          "v": true
+        },
+        "f": {},
+        "ak": [
+          "aaaaaaaaaaaaaaaa"
+        ]
+      }
+    ]
+  },
+  "copies": [],
+  "stateHash": "aeb681743efab1fb683ea7f66d0e5d65efc324ca256dc905649148f12dce54f2"
+}

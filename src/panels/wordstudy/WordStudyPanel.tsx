@@ -3,7 +3,7 @@
  * translations per version with alignment level, morphology distribution, concordance (KWIC) and
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   api,
@@ -31,16 +31,28 @@ import { WordCharts, type ChartFilter } from './WordCharts';
 import { RelatedWords, SeptuagintSection } from './RelatedWords';
 import { toggleIncluded } from './variantModel';
 import './texts';
+import './paradigmTexts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
+import { errorText } from '../../app/userData';
+
+/** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
+const FullLexica = lazy(() => import('./FullLexica'));
+const Paradigm = lazy(() => import('./Paradigm'));
 
 /** Free versions offered in the concordance (the protected RNT never is). */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
 const DEFAULT_KWIC: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: 'KJV', pl: 'PLBG' };
 const VISIBLE_RENDERINGS = 8;
 
-function refLang(ui: UiLang): 'de' | 'en' {
+/** References in the interface language (Polish has its own book forms). */
+function refLang(ui: UiLang): UiLang {
+  return ui;
+}
+
+/** The works exist in German and English only. */
+function worksLang(ui: UiLang): 'de' | 'en' {
   return ui === 'en' ? 'en' : 'de';
 }
 
@@ -81,7 +93,7 @@ export function WordStudyPanel(props: PanelProps) {
     api
       .wordStudy(testament, strong)
       .then((s) => live && setStudy(s))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };
@@ -156,6 +168,12 @@ export function WordStudyPanel(props: PanelProps) {
             </dl>
             <p className="ws-basis">{t(`wordstudy.basis.${testament}`)}</p>
 
+            <Section id="lexica" title={t('wordstudy.section.lexica')} closed>
+              <Suspense fallback={<p className="muted">{t('wordstudy.loading')}</p>}>
+                <FullLexica testament={testament} strong={strong} group={group} onStudy={studyWord} />
+              </Suspense>
+            </Section>
+
             <Section id="charts" title={t('wordstudy.section.charts')}>
               <WordCharts testament={testament} strong={strong} study={study} entry={entry} filter={chartFilter} onFilter={setChartFilter}
                 initial={{ dim: props.params.devDim as string | undefined, compare: props.params.devCompare as string | undefined }}
@@ -197,6 +215,12 @@ export function WordStudyPanel(props: PanelProps) {
               <MorphDistribution study={study} />
             </Section>
 
+            <Section id="paradigm" title={t('wordstudy.section.paradigm')} closed reveal={revealAt(props.params, 'paradigm')}>
+              <Suspense fallback={<p className="muted">{t('wordstudy.loading')}</p>}>
+                <Paradigm testament={testament} strong={strong} lemma={entry?.lemma} />
+              </Suspense>
+            </Section>
+
             <Section id="kwic" title={t('wordstudy.section.concordance')}>
               <KwicSection
                 testament={testament}
@@ -225,6 +249,12 @@ export function WordStudyPanel(props: PanelProps) {
   );
 }
 
+/** Time stamp of a recent "show section" request (a few seconds old at most, so later word changes do not jump). */
+function revealAt(params: Record<string, unknown>, id: string): number | undefined {
+  const at = params.sectionAt;
+  return params.section === id && typeof at === 'number' && Date.now() - at < 5000 ? at : undefined;
+}
+
 function Figure({ label, value }: { label: string; value: number | string }) {
   const uiLang = useSettings((s) => s.uiLang);
   return (
@@ -236,11 +266,18 @@ function Figure({ label, value }: { label: string; value: number | string }) {
 }
 
 /** Foldable section with a heading button (mouse and keyboard). */
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+function Section({ id, title, closed = false, reveal, children }: { id: string; title: string; closed?: boolean; reveal?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(!closed || reveal != null);
   const bodyId = `ws-sec-${id}-${useId()}`;
+  const ref = useRef<HTMLElement>(null);
+  // `reveal` (a time stamp from the opener, e.g. the reader's "Paradigm" menu item): open and show.
+  useEffect(() => {
+    if (reveal == null) return;
+    setOpen(true);
+    ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [reveal]);
   return (
-    <section className={`ws-section${open ? '' : ' closed'}`}>
+    <section ref={ref} className={`ws-section${open ? '' : ' closed'}`}>
       <h3 className="ws-section-head">
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
@@ -414,7 +451,7 @@ function KwicSection(props: {
     if (!aligned) setKind(null);
   }, [aligned]);
   const lang = refLang(uiLang);
-  const sep = lang === 'de' ? ',' : ':';
+  const sep = lang === 'en' ? ':' : ',';
   const refLabel = useCallback(
     (row: KwicRow) => `${bookAbbr(fromCanonId(row.canonId).book, lang) ?? row.book} ${row.chapter}${sep}${row.verse}`,
     [lang, sep],
@@ -483,7 +520,7 @@ function KwicSection(props: {
 function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
-  const [lang, setLang] = useState<'de' | 'en'>(refLang(uiLang));
+  const [lang, setLang] = useState<'de' | 'en'>(worksLang(uiLang));
   const [res, setRes] = useState<WorksResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -492,7 +529,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
     api
       .wordWorks(testament, strong, lang)
       .then((r) => live && (setRes(r), setError(null)))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(errorText(e, t)));
     return () => {
       live = false;
     };

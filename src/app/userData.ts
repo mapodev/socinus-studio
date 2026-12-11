@@ -12,27 +12,51 @@ import { useCallback, useEffect, useRef, useState, type DependencyList } from 'r
 import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
 import { bookAbbr, formatReference, fromCanonIdExtended } from '../core/bibleref';
 import { extendedBookOf } from '../core/bibleref/books.extended';
-import type { Passage } from './store';
-import { addTexts, type UiLang } from './i18n';
+import { useSettings, type Passage } from './store';
+import { addTexts, translate, type UiLang } from './i18n';
 
 addTexts({
   de: {
     'guard.readPause': 'Lesepause: In kurzer Zeit wurde sehr viel geschützter Text geöffnet. Bitte in {n} Min. weiterlesen.',
     'guard.exportPause': 'Ausgabepause: In kurzer Zeit wurde viel geschützter Text kopiert oder geteilt. Bitte in {n} Min. erneut versuchen.',
     'guard.blocked': 'Geschützte Inhalte sind gesperrt, weil Entwicklerwerkzeuge oder fremder Code erkannt wurden. Bitte das Programm normal neu starten.',
+    'guard.unsaved': 'Geschützte Inhalte sind angehalten: Die Lesezähler lassen sich nicht speichern (Speicher voll oder Programmdaten-Ordner schreibgeschützt). Bitte Platz schaffen bzw. Schreibrechte wiederherstellen.',
     'userdata.unavailable': 'Nutzerdaten nicht verfügbar',
+    'userdata.conflict': 'Während du bearbeitest, wurde dies anderswo geändert (anderes Gerät, Fenster oder Rückgängig). Nichts wurde überschrieben.',
+    'userdata.conflictCurrent': 'Aktuell:',
+    'userdata.conflictMine': 'Deine Fassung:',
+    'userdata.keepMine': 'Meine behalten',
+    'userdata.takeCurrent': 'Aktuelle übernehmen',
+    'userdata.changedElsewhere': 'Inzwischen anderswo geändert (anderes Gerät, anderes Fenster oder Rückgängig). Nichts wurde überschrieben; bitte die aktuelle Fassung ansehen und erneut ändern.',
+    'userdata.saveTicket': 'Die gewählte Datei ist nicht mehr zum Speichern freigegeben. Bitte die Datei noch einmal auswählen.',
   },
   en: {
     'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
     'guard.exportPause': 'Export pause: a lot of protected text was copied or shared in a short time. Please try again in {n} min.',
     'guard.blocked': 'Protected content is locked because developer tools or injected code were detected. Please restart the program normally.',
+    'guard.unsaved': 'Protected content is paused: the reading counters cannot be saved (disk full or the app data folder is read-only). Please free up space or restore write access.',
     'userdata.unavailable': 'User data unavailable',
+    'userdata.conflict': 'This was changed elsewhere while you were editing (another device, window or undo). Nothing was overwritten.',
+    'userdata.conflictCurrent': 'Current:',
+    'userdata.conflictMine': 'Yours:',
+    'userdata.keepMine': 'Keep mine',
+    'userdata.takeCurrent': 'Take the current one',
+    'userdata.changedElsewhere': 'Changed elsewhere in the meantime (another device, another window or undo). Nothing was overwritten; please look at the current version and edit again.',
+    'userdata.saveTicket': 'The chosen file is no longer approved for saving. Please choose the file again.',
   },
   pl: {
     'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
     'guard.exportPause': 'Przerwa w eksporcie: w krótkim czasie skopiowano lub udostępniono dużo chronionego tekstu. Spróbuj ponownie za {n} min.',
     'guard.blocked': 'Chronione treści są zablokowane, ponieważ wykryto narzędzia deweloperskie lub obcy kod. Uruchom program ponownie w zwykły sposób.',
+    'guard.unsaved': 'Chronione treści są wstrzymane: nie można zapisać liczników czytania (pełny dysk lub folder danych programu tylko do odczytu). Zwolnij miejsce lub przywróć prawo zapisu.',
     'userdata.unavailable': 'Dane użytkownika niedostępne',
+    'userdata.conflict': 'Podczas edycji zmieniono to gdzie indziej (inne urządzenie, okno lub cofnięcie). Nic nie zostało nadpisane.',
+    'userdata.conflictCurrent': 'Aktualnie:',
+    'userdata.conflictMine': 'Twoja wersja:',
+    'userdata.keepMine': 'Zachowaj moją',
+    'userdata.takeCurrent': 'Weź aktualną',
+    'userdata.changedElsewhere': 'W międzyczasie zmieniono gdzie indziej (inne urządzenie, inne okno lub cofnięcie). Nic nie zostało nadpisane; sprawdź aktualną wersję i zmień ponownie.',
+    'userdata.saveTicket': 'Wybrany plik nie jest już zatwierdzony do zapisu. Wybierz plik ponownie.',
   },
 });
 
@@ -119,7 +143,16 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   if (g?.kind === 'readPause') return t('guard.readPause', { n: g.minutes });
   if (g?.kind === 'exportPause') return t('guard.exportPause', { n: g.minutes });
   if (g?.kind === 'blocked') return t('guard.blocked');
+  if (g?.kind === 'unsaved') return t('guard.unsaved');
+  if (String(error) === 'changed elsewhere') return t('userdata.changedElsewhere');
+  // Save tickets expire or are used once (`commands::approved`): the file has to be chosen again.
+  if ((error instanceof Error ? error.message : String(error)).includes('[save-ticket]')) return t('userdata.saveTicket');
   return String(error);
+}
+
+/** `errorText` in the current UI language, for code outside components (stores, actions, effects). */
+export function errorTextNow(error: unknown): string {
+  return errorText(error, (key, vars) => translate(useSettings.getState().uiLang, key, vars));
 }
 
 /** Bible anchor for a passage of a link group (whole chapter if no verse). */

@@ -13,6 +13,7 @@
 
 pub mod books;
 pub mod canon;
+pub mod catalog;
 pub mod explore;
 pub mod import;
 pub mod indexer;
@@ -29,6 +30,10 @@ pub mod writer;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_fuzz;
+#[cfg(test)]
+mod tests_limits;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -189,6 +194,12 @@ impl From<quick_xml::Error> for ModuleError {
 }
 
 pub type Result<T> = std::result::Result<T, ModuleError>;
+
+/// Reads a whole import source of at most `max` bytes: opened first and checked on the handle
+/// (regular file only, never a FIFO), read with a hard limit. Larger files fail with `too-large`.
+pub(crate) fn read_source(path: &Path, max: u64, what: &str) -> Result<Vec<u8>> {
+    crate::fileio::read_capped(path, max).map_err(|e| if crate::fileio::is_too_large(&e) { ModuleError::new("too-large", format!("{what} too large")) } else { e.into() })
+}
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)

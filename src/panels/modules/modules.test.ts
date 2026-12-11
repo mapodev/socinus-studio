@@ -93,6 +93,10 @@ describe('module IPC helpers', () => {
     expect(opensWithTitle(body, 'Anderer Titel')).toBe(false);
     expect(opensWithTitle(parseRich('[{"k":"p","s":[{"t":"1. Was Glaube ist"}]}]'), '1. Was Glaube ist')).toBe(false);
     expect(opensWithTitle([], 'x')).toBe(false);
+    // A note mark in the heading, linked or not, is no part of the title.
+    expect(opensWithTitle(parseRich('[{"k":"h2","s":[{"t":"Einleitung"},{"t":"1","sup":true}]}]'), 'Einleitung')).toBe(true);
+    expect(opensWithTitle(parseRich('[{"k":"h2","s":[{"t":"Einleitung"},{"t":"12","sup":true,"a":"#fn12"}]}]'), 'Einleitung')).toBe(true);
+    expect(opensWithTitle(parseRich('[{"k":"h2","s":[{"t":"E = mc"},{"t":"2","sup":true}]}]'), 'E = mc2')).toBe(true);
   });
 
   it('extracts module error codes', () => {

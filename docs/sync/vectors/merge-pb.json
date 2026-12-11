@@ -1,0 +1,102 @@
+{
+  "vector": "merge-pb",
+  "kind": "merge",
+  "spec": "§5.5",
+  "description": "The base stamp pb of a text value travels with the value it belongs to.",
+  "inputs": [
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa",
+              "v": "x",
+              "pb": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "note": [
+        {
+          "id": "00000000000000000000000000000001",
+          "del": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": false
+          },
+          "f": {
+            "anchor": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": {
+                "k": "v",
+                "ed": "LUT1912",
+                "from": 43003016,
+                "to": 43003016
+              }
+            },
+            "body": {
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+              "v": "y",
+              "pb": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "createdAt": {
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+              "v": 1796774400000
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "note": [
+      {
+        "id": "00000000000000000000000000000001",
+        "del": {
+          "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "anchor": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": {
+              "k": "v",
+              "ed": "LUT1912",
+              "from": 43003016,
+              "to": 43003016
+            }
+          },
+          "body": {
+            "h": "1796774400200.0000.bbbbbbbbbbbbbbbb",
+            "v": "y",
+            "pb": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+          },
+          "createdAt": {
+            "h": "1796774400000.0000.aaaaaaaaaaaaaaaa",
+            "v": 1796774400000
+          }
+        }
+      }
+    ]
+  },
+  "stateHash": "0d5ce634e6e70217e3fdb8a3ed73f5642c79ccc77067059461cda047bc5601c3"
+}

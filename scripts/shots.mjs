@@ -16,11 +16,11 @@
  * Needs the content packages (`SOZZINI_CONTENT_DIR` or `content/`) and macOS.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -95,6 +95,28 @@ process.on('exit', stopVite);
 const home = mkdtempSync(join(tmpdir(), 'socinus-shots-'));
 const raw = join(home, 'raw');
 mkdirSync(raw);
+// `"demoSync": true` in the script: a Dropbox folder in the throw-away home with an unencrypted
+// sync file that two other (made-up) devices wrote, for the Settings › Sync shot. Written with the
+// reference implementation of the format (scripts/sync-vectors/ref.mjs).
+if (JSON.parse(readFileSync(script, 'utf8')).demoSync) {
+  const { newState, putRec, hlcFmt, encodeFile } = await import(pathToFileURL(join(root, 'scripts/sync-vectors/ref.mjs')).href);
+  const now = Date.now();
+  const state = newState();
+  const devices = [
+    ['a1b2c3d4e5f60718', 'MacBook Air', 'macos', 26 * 60_000, '0f1e2d3c4b5a69788796a5b4c3d2e1f0'],
+    ['9c8b7a6f5e4d3c2b', 'Office PC', 'windows', 192 * 60_000, '11223344556677889900aabbccddeeff'],
+  ];
+  for (const [id, name, platform, ago, instance] of devices) {
+    const h = hlcFmt(now - ago, 0, id);
+    const f = Object.fromEntries(
+      Object.entries({ name, platform, app: 'studio', appVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, formatVersion: { major: 1, minor: 0 }, instance, ackRev: 3, lastSyncAt: now - ago }).map(([k, v]) => [k, { v, h }]),
+    );
+    putRec(state, 'device', { id: `device:${id}`, del: { v: false, h }, f });
+  }
+  mkdirSync(join(home, 'Dropbox'));
+  const file = encodeFile(state, { syncId: '5d0c1a2b3c4d5e6f708192a3b4c5d6e7', rev: 3, writtenBy: devices[0][0], writtenAt: now - devices[0][3] });
+  writeFileSync(join(home, 'Dropbox', 'Socinus Sync.sscloud'), file);
+}
 let code = 1;
 try {
   await waitForHttp(devUrl, 60_000);

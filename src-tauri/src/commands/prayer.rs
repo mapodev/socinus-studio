@@ -49,9 +49,9 @@ pub fn prayer_item_create(app: AppHandle, store: State<'_, UserStore>, list_id: 
 }
 
 #[tauri::command]
-pub fn prayer_item_update(app: AppHandle, store: State<'_, UserStore>, id: i64, input: ItemInput) -> Result<PrayerItem> {
+pub fn prayer_item_update(app: AppHandle, store: State<'_, UserStore>, id: i64, input: ItemInput, base: Option<i64>) -> Result<PrayerItem> {
     let act = Act::new("undo.prayer.edit").coalesce(format!("prayer-item:{id}"));
-    undoable(&app, &store, AREA, act, |tx| prayer::update_item(tx, id, &input))
+    undoable(&app, &store, AREA, act, |tx| prayer::update_item_from(tx, id, &input, base))
 }
 
 /// Status `open` | `answered` | `archived`; `note` is the answer note (answered only).

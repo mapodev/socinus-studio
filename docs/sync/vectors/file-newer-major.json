@@ -1,0 +1,21 @@
+{
+  "vector": "file-newer-major",
+  "kind": "file",
+  "spec": "§12.1",
+  "description": "A higher format major: stop writing, ask for an update.",
+  "file": "file-newer-major.sscloud",
+  "generate": {
+    "from": "file-plain.sscloud",
+    "transforms": [
+      {
+        "op": "setByte",
+        "offset": 7,
+        "value": 2
+      }
+    ]
+  },
+  "expect": {
+    "error": "E_MAJOR",
+    "class": "newer"
+  }
+}

@@ -110,7 +110,7 @@ export function ConstructionPanel(props: PanelProps) {
     textcritApi
       .constructionRun(presetId, basis, { broad }, book)
       .then((r) => live && setResult(r))
-      .catch((e) => live && setError(String(e)))
+      .catch((e) => live && setError(errorText(e, t)))
       .finally(() => live && setBusy(false));
     return () => {
       live = false;
@@ -159,9 +159,9 @@ export function ConstructionPanel(props: PanelProps) {
         await api.pdfOpen('document', data, pdfOptions(lang));
         return;
       }
-      const path = await api.pickPdfPath(`${title.replace(/[^\p{L}\p{N} -]/gu, '_').slice(0, 80)}.pdf`);
-      if (!path) return;
-      const saved = await api.pdfSave('document', data, pdfOptions(lang), path);
+      const target = await api.pickSaveTarget('pdf', `${title.replace(/[^\p{L}\p{N} -]/gu, '_').slice(0, 80)}.pdf`);
+      if (!target) return;
+      const saved = await api.pdfSave('document', data, pdfOptions(lang), target.ticket);
       setStatus(t('tc.exported', { path: saved.path }));
     } catch (e) {
       setStatus(errorText(e, t));

@@ -372,3 +372,63 @@ fn notes_of_a_web_page_are_linked_both_ways() {
         assert!(refs.contains(&[id, id]), "{id}: {refs:?}");
     }
 }
+
+/// A reference in a heading is linked like one in the text: the heading opens its section's body
+/// (the reader shows it as the section's title), and the TOC keeps the plain title.
+#[test]
+fn references_in_headings_are_linked() {
+    let env = env("p3-headings");
+    let html = env.dir.join("Predigt.html");
+    std::fs::write(&html, "<html><body><h1>Zur Auslegung von Röm 9,5</h1><p>Paulus nennt in Röm 9,5 den Christus.</p><h2>Joh 17 im Zusammenhang</h2><p>Das Gebet des Sohnes zum Vater.</p></body></html>").unwrap();
+    let md = env.dir.join("Predigt.md");
+    std::fs::write(&md, "# Zur Auslegung von Röm 9,5\n\nPaulus nennt in Röm 9,5 den Christus.\n\n## Joh 17 im Zusammenhang\n\nDas Gebet des Sohnes zum Vater.\n").unwrap();
+    for src in [html, md] {
+        let (info, _) = personal::create(&env.store, &src, &BookMeta::default(), &[], quiet()).unwrap();
+        let toc: Vec<String> = query::book_toc(&env.store, info.id).unwrap().into_iter().map(|t| t.title).collect();
+        assert_eq!(toc, vec!["Zur Auslegung von Röm 9,5".to_string(), "Joh 17 im Zusammenhang".into()], "{src:?}");
+        let secs = sections(&env, info.id);
+        assert!(secs.iter().all(|s| s.2.first().is_some_and(|b| b.k.starts_with('h') && text(b) == s.0)), "{src:?}: {secs:?}");
+        assert_eq!(
+            linked(&secs),
+            vec![("Röm 9,5".to_string(), [45_009_005, 45_009_005]), ("Röm 9,5".into(), [45_009_005, 45_009_005]), ("Joh 17".into(), [43_017_000, 43_017_999])],
+            "{src:?}"
+        );
+    }
+}
+
+/// Plain text with underlined headings ("Title" over "====", "Part" over "----") and Markdown
+/// headings with emphasis, escapes and closing hashes: the section title is the heading as the
+/// reader shows it, and the underline is no text.
+#[test]
+fn underlined_and_marked_up_headings_become_clean_titles() {
+    let env = env("p3-underlined");
+    let txt = env.dir.join("Notizen.txt");
+    std::fs::write(&txt, "Notizen Hauskreis\n=================\n\nStand: Abend Nr. 7\n\nThema 1: Der Prolog (Joh 1)\n---------------------------\n\nJoh 1,1-18 lesen.\n\nThema 2: Römer\n--------------\n\nRöm 9,5 lesen.\n").unwrap();
+    let (info, _) = personal::create(&env.store, &txt, &BookMeta::default(), &[], quiet()).unwrap();
+    assert_eq!(info.title, "Notizen Hauskreis");
+    let toc: Vec<String> = query::book_toc(&env.store, info.id).unwrap().into_iter().map(|t| t.title).collect();
+    assert_eq!(toc, vec!["Notizen Hauskreis".to_string(), "Thema 1: Der Prolog (Joh 1)".into(), "Thema 2: Römer".into()]);
+    let secs = sections(&env, info.id);
+    assert!(secs.iter().all(|s| s.2.iter().all(|b| !text(b).contains("===") && !text(b).contains("---"))), "{secs:?}");
+    assert!(linked(&secs).contains(&("Joh 1".to_string(), [43_001_000, 43_001_999])), "{:?}", linked(&secs));
+
+    let md = env.dir.join("Studie.md");
+    std::fs::write(&md, "# Studie\n\n## Über *Röm 9,5* und \\[Komma\\] ##\n\nText.\n\n## Lernen mit C#\n\nMehr.\n").unwrap();
+    let (info, _) = personal::create(&env.store, &md, &BookMeta::default(), &[], quiet()).unwrap();
+    let toc: Vec<String> = query::book_toc(&env.store, info.id).unwrap().into_iter().map(|t| t.title).collect();
+    assert_eq!(toc, vec!["Über Röm 9,5 und [Komma]".to_string(), "Lernen mit C#".into()], "the title alone before the first section is no section");
+    let secs = sections(&env, info.id);
+    assert!(secs.iter().all(|s| s.2.first().is_some_and(|b| b.k.starts_with('h') && text(b) == s.0)), "{secs:?}");
+}
+
+/// A pasted text with chapter lines: the text before the first chapter is named after its first
+/// line, not after the file the paste was saved under ("A – B: C" showed as "A _ B_ C").
+#[test]
+fn a_pasted_text_with_chapters_opens_with_its_first_line() {
+    let env = env("p3-paste-title");
+    let text = "Vortrag – Offenbarung: Absender, Gesandter und Ziel\n\nEinleitung mit Offb 1,1.\n\nKapitel 1 – Die Hierarchie\n\nText zu Offb 1,4.\n\nKapitel 2 – Die Sendung\n\nText zu Offb 22,16.\n";
+    let (info, _) = personal::create_from_paste(&env.store, text, None, "Pasted", &[], quiet()).unwrap();
+    assert_eq!(info.title, "Vortrag – Offenbarung: Absender, Gesandter und Ziel");
+    let toc: Vec<String> = query::book_toc(&env.store, info.id).unwrap().into_iter().map(|t| t.title).collect();
+    assert_eq!(toc, vec!["Vortrag – Offenbarung: Absender, Gesandter und Ziel".to_string(), "Kapitel 1 – Die Hierarchie".into(), "Kapitel 2 – Die Sendung".into()]);
+}

@@ -55,8 +55,15 @@ pub fn localized(lang: Lang, de: Option<String>, en: Option<String>, pl: Option<
         .or_else(|| de.map(|text| LText { text, lang: "de", fallback: lang != Lang::De }))
 }
 
+/// Whether `name` exists as a table, or as a temporary view (tables split by the open data package,
+/// `content::open::attach`).
 pub(crate) fn has_table(c: &Connection, name: &str) -> bool {
-    c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |_| Ok(()))
+    c.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1
+         UNION ALL SELECT 1 FROM sqlite_temp_master WHERE type = 'view' AND name = ?1 LIMIT 1",
+        [name],
+        |_| Ok(()),
+    )
         .optional()
         .ok()
         .flatten()

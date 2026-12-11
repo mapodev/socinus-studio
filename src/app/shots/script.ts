@@ -61,7 +61,13 @@ export type Step =
    * Snapshot of a window (`window` default `main`) into `<out>/<capture>`; `crop` = selector of the
    * element to cut out (main window only). Names starting with `_` are intermediates for `compose`.
    */
-  | { capture: string; window?: string; crop?: string };
+  | { capture: string; window?: string; crop?: string }
+  /** Logs the visible text of all elements matching `text`, each cut at `max` (audit aid). */
+  | { text: string; max?: number }
+  /** Dispatches a DOM event (`contextmenu`, `dblclick`, `mousedown`, `keydown` with `k` …) on an element (audit aid). */
+  | { fire: string; type: string; has?: string; nth?: number; k?: string; soft?: boolean }
+  /** Fails the shot unless an element matching `expect` (optionally containing `has`) appears. */
+  | { expect: string; has?: string; timeout?: number };
 
 export interface Shot {
   name: string;
@@ -79,6 +85,8 @@ export interface Compose {
 export interface Script {
   /** Steps run once before the shots (demo notes, highlights, verse lists …). */
   setup?: Step[];
+  /** `scripts/shots.mjs` puts a demo sync file with two other devices into `~/Dropbox` of the throw-away home. */
+  demoSync?: boolean;
   shots: Shot[];
   compose?: Compose[];
 }

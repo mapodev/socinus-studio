@@ -1,15 +1,122 @@
-//! Paths the user approved in this run: chosen in a dialog Rust showed, or dropped onto a
-//! workspace window (Rust sees the drop, `windows::on_window_event`). Commands that read a file the
-//! UI names accept only such paths, so a script in the web view cannot make them read any file.
+//! Files the user approved in this run, for every command that reads a file the UI names
+//! (ADR 0009): chosen in a dialog Rust showed, dropped onto a workspace window (Rust sees the drop,
+//! `windows::on_window_event`), opened with the app by the OS, or written by the app itself for the
+//! user (the book builder's library copy). A script in the web view cannot add to this list, so it
+//! cannot make Rust read any other file.
+//!
+//! One list serves every reader; each command accepts only its own kinds of file ([`lookup`]'s
+//! `accept`, applied to the approved path). A path the UI hands back is matched by what it names,
+//! not by its bytes: the same name can arrive composed or decomposed ("Trinität" as `a` + U+0308),
+//! in another case, through `/private` or a linked folder. The command then reads the APPROVED path
+//! (what the user chose), never the string it was given.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use unicode_normalization::UnicodeNormalization;
+
+/// One approved file or folder. Approving never touches the file system (a drop is handled on the
+/// main thread, and a network or iCloud folder may be slow); links and file identity are resolved
+/// only for a lookup that found nothing by name.
+#[derive(Debug, Clone)]
+struct Grant {
+    /// The path as the dialog, the drop or the OS gave it: what the commands read.
+    path: PathBuf,
+    /// [`key`] of `path`.
+    key: String,
+}
 
 /// A bounded list of approved paths, most recent last.
 pub struct Approved {
-    list: Mutex<VecDeque<PathBuf>>,
+    list: Mutex<VecDeque<Grant>>,
     max: usize,
+}
+
+/// How a requested path matched an approved one (for the log; never the path itself).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Match {
+    /// The same string.
+    Exact,
+    /// The same [`key`]: another Unicode form, case or spelling of the same path.
+    Normalised,
+    /// The same path once links are resolved (`/tmp` and `/private/tmp`, a linked folder).
+    Canonical,
+    /// The same file (device and inode) under another path with the same name (a firmlink such
+    /// as `/System/Volumes/Data` on macOS, a bind mount).
+    SameFile,
+}
+
+/// The normalised key of a path: composed Unicode (NFC), `/` as separator, `.` components and
+/// repeated or trailing separators gone, a Windows verbatim prefix (`\\?\`) dropped, and the case
+/// folded where file systems ignore it by default (macOS, Windows). `..` stays: only
+/// [`std::fs::canonicalize`] may resolve it.
+pub fn key(path: &Path) -> String {
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Verbatim(s) => out.push_str(&s.to_string_lossy()),
+                Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => {
+                    out.push_str("//");
+                    out.push_str(&server.to_string_lossy());
+                    out.push('/');
+                    out.push_str(&share.to_string_lossy());
+                }
+                Prefix::VerbatimDisk(d) | Prefix::Disk(d) => {
+                    out.push(char::from(d));
+                    out.push(':');
+                }
+                Prefix::DeviceNS(s) => {
+                    out.push_str("//./");
+                    out.push_str(&s.to_string_lossy());
+                }
+            },
+            Component::RootDir => out.push('/'),
+            Component::CurDir => {}
+            Component::ParentDir | Component::Normal(_) => {
+                if !out.is_empty() && !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(&c.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    let nfc: String = out.nfc().collect();
+    if cfg!(any(target_os = "macos", windows)) {
+        nfc.chars().flat_map(char::to_lowercase).collect()
+    } else {
+        nfc
+    }
+}
+
+/// A path on this computer: no network share (`\\server\share`, `//server/share`) and no device or
+/// verbatim namespace. The file system is never asked about anything else: on Windows, merely
+/// looking at a share opens a network session with the user's credentials.
+pub fn local(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    if s.starts_with("\\\\") || s.starts_with("//") {
+        return false;
+    }
+    !matches!(path.components().next(), Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_)))
+}
+
+/// [`key`] of the last component alone (the file or folder name).
+fn name_key(path: &Path) -> Option<String> {
+    path.file_name().map(|n| key(Path::new(n)))
+}
+
+/// Device and inode of the file `path` names.
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(_path: &Path) -> Option<(u64, u64)> {
+    None
 }
 
 impl Approved {
@@ -17,23 +124,256 @@ impl Approved {
         Approved { list: Mutex::new(VecDeque::new()), max }
     }
 
-    /// Approves the absolute paths among `paths` that `keep` accepts.
-    pub fn approve(&self, paths: &[PathBuf], keep: impl Fn(&Path) -> bool) {
+    /// Approves the absolute paths among `paths` (most recent last; the oldest fall out).
+    pub fn approve(&self, paths: &[PathBuf]) {
+        let grants: Vec<Grant> = paths.iter().filter(|p| p.is_absolute()).map(|p| Grant { path: p.clone(), key: key(p) }).collect();
         let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
-        for p in paths.iter().filter(|p| p.is_absolute() && keep(p)) {
-            list.retain(|q| q != p);
+        for g in grants {
+            list.retain(|q| q.path != g.path);
             if list.len() >= self.max {
                 list.pop_front();
             }
-            list.push_back(p.clone());
+            list.push_back(g);
         }
     }
 
-    /// The path, if it was approved in this run.
-    pub fn get(&self, path: &str) -> Option<PathBuf> {
-        let p = PathBuf::from(path);
-        self.list.lock().unwrap_or_else(|e| e.into_inner()).contains(&p).then_some(p)
+    /// The approved path that `path` names, if `accept` takes it, and how it matched: the same
+    /// string, the same normalised [`key`], the same path once links are resolved, or the same file.
+    /// The file system is consulted only for a local path ([`local`]) that matched nothing by its
+    /// key but has the name of an approved file, so a script cannot make Rust touch a network share
+    /// or probe arbitrary paths; a path that names nothing matches nothing.
+    pub fn find(&self, path: &str, accept: impl Fn(&Path) -> bool) -> Option<(PathBuf, Match)> {
+        let wanted = Path::new(path);
+        if !wanted.is_absolute() {
+            return None;
+        }
+        let list: Vec<Grant> = {
+            let list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+            list.iter().rev().filter(|g| accept(&g.path)).cloned().collect()
+        };
+        if list.is_empty() {
+            return None;
+        }
+        if let Some(g) = list.iter().find(|g| g.path == wanted) {
+            return Some((g.path.clone(), Match::Exact));
+        }
+        let k = key(wanted);
+        if let Some(g) = list.iter().find(|g| g.key == k) {
+            return Some((g.path.clone(), Match::Normalised));
+        }
+        if !local(wanted) {
+            return None;
+        }
+        let name = name_key(wanted)?;
+        let same_name: Vec<&Grant> = list.iter().filter(|g| name_key(&g.path).as_deref() == Some(name.as_str())).collect();
+        if same_name.is_empty() {
+            return None;
+        }
+        let real = key(&std::fs::canonicalize(wanted).ok()?);
+        if let Some(g) = same_name.iter().find(|g| g.key == real || (local(&g.path) && std::fs::canonicalize(&g.path).is_ok_and(|r| key(&r) == real))) {
+            return Some((g.path.clone(), Match::Canonical));
+        }
+        let id = file_id(wanted)?;
+        same_name.iter().find(|g| local(&g.path) && file_id(&g.path) == Some(id)).map(|g| (g.path.clone(), Match::SameFile))
     }
+
+    /// Number of approved paths.
+    pub fn len(&self) -> usize {
+        self.list.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Nothing approved yet.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Approved paths kept per run (dialog choices, drops, files opened with the app).
+const MAX_APPROVED: usize = 1024;
+
+/// The approved files and folders of this run.
+static FILES: Approved = Approved::new(MAX_APPROVED);
+
+/// Approves files or folders the user chose in a dialog Rust showed, dropped onto a workspace
+/// window or opened with the app, or that the app wrote for the user (absolute paths only).
+pub fn approve(paths: &[PathBuf]) {
+    FILES.approve(paths);
+}
+
+/// The approved path that `path` names, if `accept` takes it (see [`Approved::find`]). Logs how a
+/// path that came back in another form was matched, and a miss (never the path itself).
+pub fn lookup(path: &str, accept: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    match FILES.find(path, accept) {
+        Some((p, how)) => {
+            if how != Match::Exact {
+                log::info!("approved file matched by {how:?}: the path came back in another form");
+            }
+            Some(p)
+        }
+        None => {
+            log::warn!("file not approved in this run ({} approved, absolute: {})", FILES.len(), Path::new(path).is_absolute());
+            None
+        }
+    }
+}
+
+/// An open dialog that starts at `hint`, a file or folder the UI names (a file to choose again):
+/// in that folder, with the file preselected if `accept` takes its kind (a kind this dialog opens;
+/// any other file only sets the folder, so a script cannot put an unrelated file one click away).
+/// Only sets where the dialog opens; nothing is read or approved until the user chooses. A relative
+/// hint, or one on a network share ([`local`]), changes nothing.
+pub fn start_at<R: tauri::Runtime>(dialog: tauri_plugin_dialog::FileDialogBuilder<R>, hint: Option<&str>, accept: impl Fn(&Path) -> bool) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    let Some(hint) = hint.map(Path::new).filter(|p| p.is_absolute() && local(p)) else {
+        return dialog;
+    };
+    if hint.is_dir() {
+        return dialog.set_directory(hint);
+    }
+    let folder = hint.parent().filter(|d| d.is_dir());
+    if !accept(hint) || !hint.is_file() {
+        return match folder {
+            Some(dir) => dialog.set_directory(dir),
+            None => dialog,
+        };
+    }
+    // macOS: an open panel has no name field (a preset name is ignored), but a panel whose folder
+    // is the file itself opens that folder with the file selected, so one click on "Open" adds it.
+    if cfg!(target_os = "macos") {
+        return dialog.set_directory(hint);
+    }
+    match (folder, hint.file_name()) {
+        (Some(dir), Some(name)) => dialog.set_directory(dir).set_file_name(name.to_string_lossy()),
+        _ => dialog,
+    }
+}
+
+/// One-time tickets for files the user chose in a save dialog Rust showed ([`save_target`]):
+/// commands that write a file take a ticket, never a path, so a script in the web view cannot make
+/// them write anywhere (QA 0.4.0 R2-N7). A ticket is for one kind of file, used once, and expires.
+pub struct SaveTickets {
+    list: Mutex<Vec<Ticket>>,
+}
+
+struct Ticket {
+    id: String,
+    kind: &'static str,
+    path: PathBuf,
+    issued: Instant,
+}
+
+/// How long a ticket stays valid (the PDF of a long book renders after the dialog closed).
+pub const TICKET_TTL: Duration = Duration::from_secs(600);
+/// Tickets kept at most (older ones fall out).
+const MAX_TICKETS: usize = 16;
+
+impl SaveTickets {
+    pub const fn new() -> SaveTickets {
+        SaveTickets { list: Mutex::new(Vec::new()) }
+    }
+
+    /// A new ticket for writing `path` as a file of `kind`.
+    pub fn issue(&self, kind: &'static str, path: PathBuf) -> String {
+        self.issue_at(kind, path, Instant::now())
+    }
+
+    fn issue_at(&self, kind: &'static str, path: PathBuf, now: Instant) -> String {
+        let id = format!("{:032x}", rand::random::<u128>());
+        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|t| now.saturating_duration_since(t.issued) < TICKET_TTL);
+        if list.len() >= MAX_TICKETS {
+            list.remove(0);
+        }
+        list.push(Ticket { id: id.clone(), kind, path, issued: now });
+        id
+    }
+
+    /// The path of a valid ticket for `kind`; the ticket is used up. Anything else (a path, an
+    /// unknown, used, expired ticket or one for another kind of file) is `None`.
+    pub fn redeem(&self, ticket: &str, kind: &str) -> Option<PathBuf> {
+        self.redeem_at(ticket, kind, Instant::now())
+    }
+
+    fn redeem_at(&self, ticket: &str, kind: &str, now: Instant) -> Option<PathBuf> {
+        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        let i = list.iter().position(|t| t.id == ticket && t.kind == kind)?;
+        let t = list.remove(i);
+        (now.saturating_duration_since(t.issued) < TICKET_TTL).then_some(t.path)
+    }
+}
+
+/// The save tickets of this run.
+pub static SAVE_TICKETS: SaveTickets = SaveTickets::new();
+
+/// File kinds a save ticket can be issued for: (kind, extension, filter label).
+const SAVE_KINDS: [(&str, &str, &str); 5] =
+    [("pdf", "pdf", "PDF"), ("md", "md", "Markdown"), ("png", "png", "PNG"), ("csv", "csv", "CSV"), ("json", "json", "JSON")];
+
+/// Text file kinds [`save_text_file`] writes.
+const TEXT_KINDS: [&str; 3] = ["md", "csv", "json"];
+/// Largest text file [`save_text_file`] writes.
+pub const MAX_TEXT_FILE_BYTES: usize = 8 * 1024 * 1024;
+
+/// A file the user chose to save to: the ticket for the writing command, the path for the status.
+#[derive(serde::Serialize)]
+pub struct SaveTarget {
+    pub ticket: String,
+    pub path: String,
+}
+
+/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`) named `name`; returns a ticket
+/// for that file, `None` if the dialog was cancelled.
+#[tauri::command]
+pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> Result<Option<SaveTarget>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (kind, ext, label) = SAVE_KINDS.into_iter().find(|(k, _, _)| *k == kind).ok_or_else(|| format!("unknown file kind {kind}"))?;
+    let file = crate::commands::cite::safe_file_name(&name, ext);
+    let Some(picked) = app.dialog().file().add_filter(label, &[ext]).set_file_name(file).blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    if !path.is_absolute() {
+        return Err("the target must be an absolute path".into());
+    }
+    let shown = path.to_string_lossy().into_owned();
+    Ok(Some(SaveTarget { ticket: SAVE_TICKETS.issue(kind, path), path: shown }))
+}
+
+/// The path a text export of `kind` is written to: the file of a valid ticket for that kind, with
+/// the kind's extension. An extension the dialog dropped is added; a file of that new name is never
+/// replaced (the dialog confirmed overwriting the chosen file only).
+/// The second value says the file must be new (an extension was added).
+fn text_target(ticket: &str, kind: &str, content_len: usize) -> Result<(PathBuf, bool), String> {
+    if !TEXT_KINDS.contains(&kind) {
+        return Err(format!("unknown text file kind {kind}"));
+    }
+    if content_len > MAX_TEXT_FILE_BYTES {
+        return Err("[export-too-large] the export is too large".into());
+    }
+    let mut path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
+    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(kind)) != Some(true);
+    if fresh {
+        path.set_extension(kind);
+    }
+    Ok((path, fresh))
+}
+
+/// Writes a text export (Markdown, CSV, JSON) to the file of a save ticket ([`save_target`]); a
+/// path from the UI is never written to. The caller built `content` from references and from
+/// texts the export guard granted (`user_export_quotes`); returns the written path.
+#[tauri::command]
+pub fn save_text_file(ticket: String, kind: String, content: String) -> Result<String, String> {
+    use std::io::Write;
+    let (path, fresh) = text_target(&ticket, &kind, content.len())?;
+    // A name the dialog did not confirm is created, never replaced (no check-then-write race).
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(!fresh)
+        .create_new(fresh)
+        .open(&path)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
+    file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -41,17 +381,155 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_kept_absolute_paths_are_approved_and_the_list_is_bounded() {
-        let list = Approved::new(3);
+    fn a_save_ticket_is_for_one_kind_once_and_expires() {
+        let tickets = SaveTickets::new();
         let dir = std::env::temp_dir();
+        let t0 = Instant::now();
+        let a = tickets.issue_at("pdf", dir.join("a.pdf"), t0);
+        // A path or an unknown ticket is no ticket.
+        assert!(tickets.redeem_at(dir.join("a.pdf").to_str().unwrap(), "pdf", t0).is_none());
+        assert!(tickets.redeem_at("0123", "pdf", t0).is_none());
+        // Another kind of file is refused and does not use the ticket up.
+        assert!(tickets.redeem_at(&a, "png", t0).is_none());
+        assert_eq!(tickets.redeem_at(&a, "pdf", t0), Some(dir.join("a.pdf")));
+        assert!(tickets.redeem_at(&a, "pdf", t0).is_none(), "used once");
+        let late = tickets.issue_at("md", dir.join("b.md"), t0);
+        assert!(tickets.redeem_at(&late, "md", t0 + TICKET_TTL).is_none(), "expired");
+        // Bounded: the oldest of many falls out.
+        let first = tickets.issue_at("png", dir.join("0.png"), t0);
+        let rest: Vec<String> = (1..=MAX_TICKETS).map(|i| tickets.issue_at("png", dir.join(format!("{i}.png")), t0)).collect();
+        assert!(tickets.redeem_at(&first, "png", t0).is_none());
+        assert!(rest.iter().all(|t| tickets.redeem_at(t, "png", t0).is_some()));
+    }
+
+    #[test]
+    fn a_text_export_needs_a_ticket_of_its_kind_and_a_text_kind() {
+        let dir = std::env::temp_dir().join(format!("ss-text-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let csv = SAVE_TICKETS.issue("csv", dir.join("list.csv"));
+        assert!(save_text_file(csv.clone(), "json".into(), "x".into()).is_err(), "other kind");
+        assert_eq!(save_text_file(csv.clone(), "csv".into(), "a;b\n".into()).unwrap(), dir.join("list.csv").to_string_lossy());
+        assert_eq!(std::fs::read_to_string(dir.join("list.csv")).unwrap(), "a;b\n");
+        assert!(save_text_file(csv, "csv".into(), "again".into()).is_err(), "used once");
+        let png = SAVE_TICKETS.issue("png", dir.join("x.png"));
+        assert!(save_text_file(png, "png".into(), "x".into()).is_err(), "no text kind");
+        let big = SAVE_TICKETS.issue("md", dir.join("big.md"));
+        assert!(save_text_file(big, "md".into(), "x".repeat(MAX_TEXT_FILE_BYTES + 1)).is_err(), "too large");
+        // A dropped extension is added, but an existing file of that name is not replaced.
+        std::fs::write(dir.join("taken.json"), "keep").unwrap();
+        let json = SAVE_TICKETS.issue("json", dir.join("taken"));
+        assert!(save_text_file(json, "json".into(), "{}".into()).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("taken.json")).unwrap(), "keep");
+        let fresh = SAVE_TICKETS.issue("json", dir.join("fresh"));
+        assert_eq!(save_text_file(fresh, "json".into(), "{}".into()).unwrap(), dir.join("fresh.json").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn absolute_paths_are_approved_each_command_takes_its_kinds_and_the_list_is_bounded() {
+        let list = Approved::new(3);
+        let dir = std::env::temp_dir().join("approved-bounded");
         let (a, b) = (dir.join("a.md"), dir.join("b.txt"));
-        list.approve(&[a.clone(), b.clone(), PathBuf::from("rel.md")], |p| p.extension().is_some_and(|e| e == "md"));
-        assert_eq!(list.get(a.to_str().unwrap()), Some(a.clone()));
-        assert!(list.get(b.to_str().unwrap()).is_none());
-        assert!(list.get("rel.md").is_none());
+        list.approve(&[a.clone(), b.clone(), PathBuf::from("rel.md")]);
+        let md = |p: &Path| p.extension().is_some_and(|e| e == "md");
+        assert_eq!(list.find(a.to_str().unwrap(), md), Some((a.clone(), Match::Exact)));
+        assert!(list.find(b.to_str().unwrap(), md).is_none(), "approved, but not a kind this command reads");
+        assert!(list.find(b.to_str().unwrap(), |_| true).is_some());
+        assert!(list.find("rel.md", |_| true).is_none(), "relative paths are never approved");
+        assert!(list.find(dir.join("other.md").to_str().unwrap(), |_| true).is_none());
         let more: Vec<PathBuf> = (0..3).map(|i| dir.join(format!("m{i}.md"))).collect();
-        list.approve(&more, |_| true);
-        assert!(list.get(a.to_str().unwrap()).is_none(), "the oldest falls out");
-        assert!(more.iter().all(|p| list.get(p.to_str().unwrap()).is_some()));
+        list.approve(&more);
+        assert_eq!(list.len(), 3);
+        assert!(list.find(a.to_str().unwrap(), |_| true).is_none(), "the oldest falls out");
+        assert!(more.iter().all(|p| list.find(p.to_str().unwrap(), |_| true).is_some()));
+    }
+
+    /// A scratch folder with the given files (created empty).
+    fn scratch(name: &str, files: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("approved-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in files {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn a_path_in_another_unicode_form_or_spelling_is_the_approved_file() {
+        // The tester's folder and file names (0.3.1, Intel Mac), approved decomposed, asked composed
+        // and the other way round; the command gets the approved path back.
+        let nfd: String = "/Users/t/ARTIEKLN UND BÜCHER/Bibel Projekt/Trinität/Studium Trójcy Świętej – notatki.docx".nfd().collect();
+        let nfc: String = nfd.nfc().collect();
+        assert_ne!(nfd, nfc);
+        let list = Approved::new(8);
+        list.approve(&[PathBuf::from(&nfd)]);
+        assert_eq!(list.find(&nfc, |_| true), Some((PathBuf::from(&nfd), Match::Normalised)));
+        assert_eq!(list.find(&nfd, |_| true), Some((PathBuf::from(&nfd), Match::Exact)));
+        let list = Approved::new(8);
+        list.approve(&[PathBuf::from(&nfc)]);
+        assert_eq!(list.find(&nfd, |_| true), Some((PathBuf::from(&nfc), Match::Normalised)));
+        // `.`, doubled and trailing separators are spelling, `..` is not.
+        let list = Approved::new(8);
+        list.approve(&[PathBuf::from("/Users/t/Docs/a.docx")]);
+        for same in ["/Users/t/./Docs//a.docx", "/Users/t/Docs/a.docx/"] {
+            assert!(list.find(same, |_| true).is_some(), "{same}");
+        }
+        assert!(list.find("/Users/t/Docs/x/../a.docx", |_| true).is_none(), "`..` resolves only on disk (and x does not exist)");
+        assert_eq!(key(Path::new("/A/B.DOCX")) == key(Path::new("/a/b.docx")), cfg!(any(target_os = "macos", windows)));
+    }
+
+    #[test]
+    fn a_path_through_a_link_or_to_the_same_file_is_the_approved_file() {
+        let dir = scratch("links", &["Predigt.docx", "Andere.docx"]);
+        let doc = dir.join("Predigt.docx");
+        let list = Approved::new(8);
+        list.approve(std::slice::from_ref(&doc));
+        // The canonical path (on macOS the temp folder lies behind /private).
+        let real = std::fs::canonicalize(&doc).unwrap();
+        let got = list.find(real.to_str().unwrap(), |_| true).unwrap();
+        assert_eq!(got.0, doc);
+        assert!(matches!(got.1, Match::Exact | Match::Canonical), "{got:?}");
+        #[cfg(unix)]
+        {
+            // A linked folder, and a second (hard) link of the same file.
+            let linked = dir.with_extension("link");
+            let _ = std::fs::remove_file(&linked);
+            std::os::unix::fs::symlink(&dir, &linked).unwrap();
+            assert_eq!(list.find(linked.join("Predigt.docx").to_str().unwrap(), |_| true), Some((doc.clone(), Match::Canonical)));
+            // The same file (a second hard link) under the same name elsewhere; under another name
+            // the file system is not asked at all.
+            std::fs::create_dir_all(dir.join("sub")).unwrap();
+            std::fs::hard_link(&doc, dir.join("sub").join("Predigt.docx")).unwrap();
+            assert_eq!(list.find(dir.join("sub").join("Predigt.docx").to_str().unwrap(), |_| true), Some((doc.clone(), Match::SameFile)));
+            std::fs::hard_link(&doc, dir.join("Kopie.docx")).unwrap();
+            assert!(list.find(dir.join("Kopie.docx").to_str().unwrap(), |_| true).is_none());
+            std::os::unix::fs::symlink(&doc, dir.join("Alias.docx")).unwrap();
+            assert!(list.find(dir.join("Alias.docx").to_str().unwrap(), |_| true).is_none());
+            // Approved through the link, asked for the real path.
+            let list = Approved::new(8);
+            list.approve(&[linked.join("Predigt.docx")]);
+            assert_eq!(list.find(real.to_str().unwrap(), |_| true), Some((linked.join("Predigt.docx"), Match::Canonical)));
+            let _ = std::fs::remove_file(&linked);
+        }
+        // Another file in the same folder, or a path that names nothing, stays unapproved.
+        assert!(list.find(dir.join("Andere.docx").to_str().unwrap(), |_| true).is_none());
+        assert!(list.find(dir.join("missing.docx").to_str().unwrap(), |_| true).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_network_path_is_matched_by_its_key_only_and_never_looked_up() {
+        assert!(local(Path::new("/Users/t/a.docx")));
+        assert!(!local(Path::new("//server/share/a.docx")));
+        assert!(!local(Path::new("\\\\server\\share\\a.docx")));
+        #[cfg(windows)]
+        {
+            assert!(local(Path::new("C:\\Users\\t\\a.docx")));
+            assert!(!local(Path::new("\\\\?\\UNC\\server\\share\\a.docx")));
+        }
+        let list = Approved::new(4);
+        list.approve(&[PathBuf::from("/Users/t/a.docx")]);
+        assert!(list.find("//server/share/a.docx", |_| true).is_none());
+        assert!(list.find("\\\\server\\share\\a.docx", |_| true).is_none());
     }
 }

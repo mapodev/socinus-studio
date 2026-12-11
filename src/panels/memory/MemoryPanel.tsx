@@ -8,6 +8,7 @@
  * displayed: copying is blocked for protected editions, and nothing of the text is stored or
  * exported.
  */
+import { confirmStep } from '../../app/confirm';
 import './memory.css';
 import './texts';
 import '../drill/texts';
@@ -459,8 +460,8 @@ export function MemoryPanel(props: PanelProps) {
   }, [counts, deck]);
 
   const remove = useCallback((id: number) => void memoryApi.remove([id]).catch((e: unknown) => setMessage(errorText(e, t))), [t]);
-  const reset = () => {
-    if (!window.confirm(t(deck == null ? 'memory.reset.confirmAll' : 'memory.reset.confirm'))) return;
+  const reset = async () => {
+    if (!(await confirmStep(t(deck == null ? 'memory.reset.confirmAll' : 'memory.reset.confirm')))) return;
     void memoryApi.reset(deck, today).catch((e: unknown) => setMessage(errorText(e, t)));
   };
 

@@ -1,0 +1,141 @@
+{
+  "vector": "scenario-partial-read",
+  "kind": "scenario",
+  "spec": "§9.6",
+  "description": "A partial read and a 0-byte placeholder never lead to a write; the dirty change survives and is written once the file is whole (H5).",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "bookmark",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      },
+      "expectWrite": true
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "A",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774409000
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "B",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774410000,
+      "mode": {
+        "read": "partial"
+      },
+      "expectError": "E_TRUNCATED",
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774411000,
+      "mode": {
+        "read": "placeholder"
+      },
+      "expectError": "E_EMPTY",
+      "expectWrite": false
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774412000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774420000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "4706d918f7b79b1bdcba7db7a36d04800707761243cc544ba6f8a5270d9ac28e",
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "A"
+        },
+        "00000000000000000000000000000003": {
+          "body": "B"
+        }
+      }
+    }
+  }
+}

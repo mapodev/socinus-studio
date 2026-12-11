@@ -51,14 +51,11 @@ pub fn parse_conf(text: &str) -> HashMap<String, String> {
 const MAX_CONF_BYTES: u64 = 1024 * 1024;
 
 fn conf(path: &Path) -> Result<HashMap<String, String>> {
-    if std::fs::metadata(path)?.len() > MAX_CONF_BYTES {
-        return Err(ModuleError::new("corrupt", "SWORD .conf file too large"));
-    }
-    let bytes = std::fs::read(path)?;
+    let bytes = crate::modules::read_source(path, MAX_CONF_BYTES, "SWORD .conf file")?;
     Ok(parse_conf(&crate::modules::sniff::decode_text(&bytes)))
 }
 
-fn rtf_like(s: &str) -> String {
+pub(crate) fn rtf_like(s: &str) -> String {
     // About= uses \par and RTF escapes.
     plain_of(&s.replace("\\par", "\n").replace("\\pard", ""))
 }
@@ -115,13 +112,15 @@ struct Testament {
     data: Vec<u8>,
     index: Vec<u8>,
     blocks: Vec<u8>,
-    cache: HashMap<u32, Vec<u8>>,
+    /// Inflated blocks by (start, length) of their compressed bytes.
+    cache: HashMap<u64, Vec<u8>>,
+    /// Bytes inflated so far and the most allowed (all blocks of a testament together).
+    inflated: u64,
+    budget: u64,
 }
 
 fn read_file(p: &Path, limit: u64) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    std::fs::File::open(p)?.take(limit).read_to_end(&mut out)?;
-    Ok(out)
+    crate::modules::read_source(p, limit, "SWORD data file")
 }
 
 fn le32(b: &[u8], at: usize) -> Option<u32> {
@@ -133,6 +132,9 @@ fn le16(b: &[u8], at: usize) -> Option<u16> {
 }
 
 const MAX_FILE: u64 = 512 * 1024 * 1024;
+/// Most bytes inflated from the blocks of one testament: a whole Bible is a few MB, so this only
+/// stops an index that makes every verse inflate a large block again (QA 0.4.0 R2-N4).
+const MAX_INFLATED: u64 = 1024 * 1024 * 1024;
 
 impl Testament {
     fn open(dir: &Path, prefix: &str, driver: Driver) -> Result<Option<Testament>> {
@@ -142,14 +144,14 @@ impl Testament {
                 if !d.exists() || !i.exists() {
                     return Ok(None);
                 }
-                Some(Testament { data: read_file(&d, MAX_FILE)?, index: read_file(&i, MAX_FILE)?, blocks: vec![], cache: HashMap::new() })
+                Some(Testament { data: read_file(&d, MAX_FILE)?, index: read_file(&i, MAX_FILE)?, blocks: vec![], cache: HashMap::new(), inflated: 0, budget: MAX_INFLATED })
             }
             Driver::Z { .. } => {
                 let (z, v, s) = (dir.join(format!("{prefix}.bzz")), dir.join(format!("{prefix}.bzv")), dir.join(format!("{prefix}.bzs")));
                 if !z.exists() || !v.exists() || !s.exists() {
                     return Ok(None);
                 }
-                Some(Testament { data: read_file(&z, MAX_FILE)?, index: read_file(&v, MAX_FILE)?, blocks: read_file(&s, MAX_FILE)?, cache: HashMap::new() })
+                Some(Testament { data: read_file(&z, MAX_FILE)?, index: read_file(&v, MAX_FILE)?, blocks: read_file(&s, MAX_FILE)?, cache: HashMap::new(), inflated: 0, budget: MAX_INFLATED })
             }
         })
     }
@@ -178,20 +180,28 @@ impl Testament {
                 if size == 0 {
                     return Ok(None);
                 }
-                if !self.cache.contains_key(&block) {
-                    let b = block as usize * 12;
-                    let (Some(start), Some(len), Some(ulen)) = (le32(&self.blocks, b), le32(&self.blocks, b + 4), le32(&self.blocks, b + 8)) else {
-                        return Err(ModuleError::new("corrupt", "SWORD block index damaged"));
-                    };
+                let b = block as usize * 12;
+                let (Some(start), Some(len), Some(ulen)) = (le32(&self.blocks, b), le32(&self.blocks, b + 4), le32(&self.blocks, b + 8)) else {
+                    return Err(ModuleError::new("corrupt", "SWORD block index damaged"));
+                };
+                // Cached by the compressed bytes, not the block number: entries naming the same
+                // bytes inflate them once, however the verses jump between them.
+                let key = (u64::from(start) << 32) | u64::from(len);
+                if !self.cache.contains_key(&key) {
                     let comp = start.checked_add(len).and_then(|end| self.data.get(start as usize..end as usize)).ok_or_else(|| ModuleError::new("corrupt", "SWORD block outside the data file"))?;
-                    let mut out = Vec::with_capacity(ulen.min(64 * 1024 * 1024) as usize);
-                    flate2::read::ZlibDecoder::new(comp).take(64 * 1024 * 1024).read_to_end(&mut out).map_err(|_| ModuleError::new("corrupt", "SWORD block cannot be decompressed"))?;
+                    let room = self.budget.saturating_sub(self.inflated).min(64 * 1024 * 1024);
+                    let mut out = Vec::with_capacity(ulen.min(room as u32) as usize);
+                    flate2::read::ZlibDecoder::new(comp).take(room + 1).read_to_end(&mut out).map_err(|_| ModuleError::new("corrupt", "SWORD block cannot be decompressed"))?;
+                    self.inflated += out.len() as u64;
+                    if out.len() as u64 > room {
+                        return Err(ModuleError::new("too-large", "SWORD module inflates to too much text"));
+                    }
                     if self.cache.len() > 8 {
                         self.cache.clear();
                     }
-                    self.cache.insert(block, out);
+                    self.cache.insert(key, out);
                 }
-                let data = &self.cache[&block];
+                let data = &self.cache[&key];
                 let bytes = off.checked_add(size).and_then(|end| data.get(off as usize..end as usize)).ok_or_else(|| ModuleError::new("corrupt", "SWORD verse outside its block"))?;
                 Ok(Some(((block, off, size), bytes.to_vec())))
             }
@@ -444,6 +454,58 @@ pub fn read(root: &Path, conf_path: &Path, sink: &mut dyn Sink) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// zText data: one compressed block of `ulen` zero bytes per `ranges` entry, a block index
+    /// with `blocks` entries cycling over the ranges, and `verses` verse entries cycling over the
+    /// blocks (each verse = the first 4 bytes of its block).
+    fn ztext(ranges: usize, blocks: usize, verses: usize, ulen: usize) -> Testament {
+        use std::io::Write;
+        let mut data = Vec::new();
+        let mut spans = Vec::new();
+        for _ in 0..ranges {
+            let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            z.write_all(&vec![0u8; ulen]).unwrap();
+            let c = z.finish().unwrap();
+            spans.push((data.len() as u32, c.len() as u32));
+            data.extend_from_slice(&c);
+        }
+        let mut bzs = Vec::new();
+        for b in 0..blocks {
+            let (start, len) = spans[b % ranges];
+            bzs.extend_from_slice(&start.to_le_bytes());
+            bzs.extend_from_slice(&len.to_le_bytes());
+            bzs.extend_from_slice(&(ulen as u32).to_le_bytes());
+        }
+        let mut bzv = Vec::new();
+        for v in 0..verses {
+            bzv.extend_from_slice(&((v % blocks) as u32).to_le_bytes());
+            bzv.extend_from_slice(&0u32.to_le_bytes());
+            bzv.extend_from_slice(&4u16.to_le_bytes());
+        }
+        Testament { data, index: bzv, blocks: bzs, cache: HashMap::new(), inflated: 0, budget: MAX_INFLATED }
+    }
+
+    /// QA 0.4.0 R2-N4: block entries that name the same compressed bytes inflate them once, however
+    /// the verses jump between the entries (the cache holds only a few blocks).
+    #[test]
+    fn ztext_blocks_with_the_same_bytes_inflate_once() {
+        let mut t = ztext(1, 20, 400, 64 * 1024);
+        for v in 0..400 {
+            assert!(t.entry(v, Driver::Z { wide: false }).unwrap().is_some());
+        }
+        assert_eq!(t.inflated, 64 * 1024);
+    }
+
+    /// QA 0.4.0 R2-N4: an index that makes the verses inflate distinct blocks over and over stops at
+    /// the testament's budget instead of inflating without end.
+    #[test]
+    fn ztext_inflation_has_a_budget() {
+        let mut t = ztext(20, 20, 400, 64 * 1024);
+        t.budget = 4 * 1024 * 1024;
+        let err = (0..400).map(|v| t.entry(v, Driver::Z { wide: false })).find_map(|r| r.err()).expect("budget reached");
+        assert_eq!(err.code(), "too-large");
+        assert!(t.inflated <= t.budget + 64 * 1024);
+    }
+
     use super::*;
 
     #[test]

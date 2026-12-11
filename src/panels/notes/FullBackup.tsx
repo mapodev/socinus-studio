@@ -528,6 +528,7 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
               <input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> {t('backup.replace')}
             </label>
           </fieldset>
+          {mode === 'replace' && <p className="muted small">{t('fullBackup.replaceSync')}</p>}
           {confirm && (
             <p className="small fb-warn" role="alert">
               {t('fullBackup.replaceWarn')}

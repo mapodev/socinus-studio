@@ -82,28 +82,26 @@ Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
 
 Die Installationsdateien stehen auf der **[GitHub-Release-Seite](https://github.com/mapodev/socinus-studio/releases)**, zusammen mit `SHA256SUMS` zum Prüfen. Platzbedarf mit allen Inhalten: etwa 1 GB.
 
-Aktuelle Fassung **0.3.1** (Vorabfassung), direkte Downloads:
+Aktuelle Fassung **0.4.0** (Vorabfassung), direkte Downloads:
 
 | System | Download |
 |---|---|
-| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.3.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-aarch64.dmg) |
-| macOS mit Intel-Prozessor | [`Socinus-Studio-0.3.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-macOS-x86_64.dmg) |
-| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.3.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Windows-x64-setup.exe) |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-amd64.deb) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.3.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-arm64.deb) |
-| Linux ARM64 (AppImage) | [`Socinus-Studio-0.3.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.3.1/Socinus-Studio-0.3.1-Linux-aarch64.AppImage) |
+| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.4.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-macOS-aarch64.dmg) |
+| macOS mit Intel-Prozessor | [`Socinus-Studio-0.4.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-macOS-x86_64.dmg) |
+| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.4.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Windows-x64-setup.exe) |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-amd64.deb) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-arm64.deb) |
+| Linux ARM64 (AppImage) | [`Socinus-Studio-0.4.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.0/Socinus-Studio-0.4.0-Linux-aarch64.AppImage) |
 
 Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M…“ oder „Prozessor: … Intel …“).
 
-- **macOS** (Apple Silicon und Intel, je eigene Datei): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Vorabfassungen sind nicht von Apple beglaubigt, daher blockiert macOS den ersten Start:
-  - **ab macOS 15:** Programm einmal öffnen, Meldung mit **Fertig** schließen, dann **Systemeinstellungen › Datenschutz & Sicherheit**, unter **Sicherheit** auf **Trotzdem öffnen** klicken und mit dem Passwort bestätigen;
-  - **bis macOS 14:** im Ordner Programme Rechtsklick auf **Socinus Studio › Öffnen**, dann erneut **Öffnen**.
+- **macOS** (Apple Silicon und Intel, je eigene Datei): `.dmg` öffnen, **Socinus Studio** in **Programme** ziehen. Ab 0.4.0 ist das Programm mit einer Apple-Entwickler-ID signiert und von Apple beglaubigt (notarisiert) und startet wie jedes andere Programm; macOS fragt nur einmal, ob ein aus dem Internet geladenes Programm geöffnet werden soll. (Bis 0.3.1: einmal über **Systemeinstellungen › Datenschutz & Sicherheit › Trotzdem öffnen** bzw. bis macOS 14 per Rechtsklick › **Öffnen** freigeben.)
 - **Windows 10/11:** `…-Windows-x64-setup.exe` starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
 - **Linux:** AppImage (vorerst nur ARM64) ausführbar machen (`chmod +x …AppImage`) und starten (bei Bedarf `libfuse2` installieren) oder das Debian-Paket mit `sudo apt install ./….deb` installieren. Voraussetzung glibc 2.35 (z. B. Ubuntu 22.04, Debian 12).
 
 ## Datenschutz
 
-Keine Telemetrie, kein Konto. Die einzige Verbindung ins Netz ist die Updatesuche (ab 0.3.0): höchstens einmal am Tag lädt das Programm die kleine Datei `latest.json` aus den GitHub-Releases dieses Projekts; die Anfrage enthält keine Version, keine Kennung und keine Daten über Sie. Ein Update wird nur geladen und installiert, wenn Sie „Installieren und neu starten“ wählen; abschalten lässt sich die Suche unter Einstellungen › Über › Aktualisierungen. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
+Keine Telemetrie, kein Konto. Ins Netz geht das Programm nur in zwei Fällen. Die Updatesuche (ab 0.3.0): höchstens einmal am Tag lädt es die kleine Datei `latest.json` aus den GitHub-Releases dieses Projekts; die Anfrage enthält keine Version, keine Kennung und keine Daten über Sie. Ein Update wird nur geladen und installiert, wenn Sie „Installieren und neu starten“ wählen; abschalten lässt sich die Suche unter Einstellungen › Über › Aktualisierungen. Der Modul-Katalog (ab 0.4.0): Module › Katalog zeigt freie Module ohne Netz; nur wenn Sie „Liste aktualisieren“ oder „Laden“ klicken, verbindet sich das Programm mit crosswire.org bzw. ebible.org, nie von selbst. Alle Texte, Indizes und die Bedeutungssuche liegen auf dem eigenen Rechner. Notizen, Markierungen und Einstellungen bleiben im Programmdatenordner (macOS `~/Library/Application Support/de.mapodev.socinusstudio`, Windows `%APPDATA%\de.mapodev.socinusstudio`, Linux `~/.local/share/de.mapodev.socinusstudio`). Etwas verlässt den Rechner nur, wenn man es selbst tut (Link im Browser, Fehlermeldung per Mail, weitergegebene Datei).
 
 ## Schutz der Inhalte
 
