@@ -257,6 +257,90 @@ export function recordMove(snap: PanelSnapshot, target: string, targetId: string
   recordUi({ type: 'panel.move', labelKey: 'undo.panel.move', args: { title: snap.panel.title ?? '' }, scope: 'session', undo: move, redo: move });
 }
 
+// --- Moving within the window (tab drags) -------------------------------------------------------
+
+/**
+ * Where a panel sits for a move inside the window: its group and tab index, and — when it is the
+ * group's only panel, so the group goes once the panel leaves — the neighbour and side to build
+ * the group again.
+ */
+export interface DockPlace {
+  group: string;
+  index: number;
+  near?: { group: string; side: Side };
+}
+
+/** Undo of a tab dragged inside the window: back to `from`; redo: to `to`. */
+export interface PanelRelocate {
+  id: string;
+  from: DockPlace;
+  to: DockPlace;
+}
+
+/** Groups built again by undo/redo of a move (old id → id now), so later steps still find them. */
+const groupAs = new Map<string, string>();
+
+function groupNow(api: DockviewApi, id: string): string {
+  // A group with that id exists (again, e.g. after a layout undo): it is the one.
+  if (api.getGroup(id)) return id;
+  let g = id;
+  for (let i = 0; i < 8 && groupAs.has(g); i++) g = groupAs.get(g)!;
+  return g;
+}
+
+/** The place of a panel now (null when it has no group). */
+export function placeOf(api: DockviewApi, panel: IDockviewPanel): DockPlace | null {
+  const group = panel.group;
+  if (!group) return null;
+  const place: DockPlace = { group: group.id, index: Math.max(0, group.panels.findIndex((p) => p.id === panel.id)) };
+  if (group.panels.length === 1) {
+    try {
+      place.near = neighbourOf(api.toJSON().grid, group.id) ?? undefined;
+    } catch {
+      // Floating group: no neighbour in the grid.
+    }
+  }
+  return place;
+}
+
+const SIDE_POSITION = { left: 'left', right: 'right', above: 'top', below: 'bottom' } as const;
+
+/** Moves panel `id` to `place` (its group, or a new group beside the neighbour when it is gone). */
+export function moveToPlace(api: DockviewApi, id: string, place: DockPlace): void {
+  const panel = api.getPanel(currentId(id));
+  if (!panel) throw new Error('panel gone');
+  const group = api.getGroup(groupNow(api, place.group));
+  if (group) {
+    if (panel.group === group && group.panels.length === 1) return;
+    panel.api.moveTo({ group: group as DockviewGroupPanel, position: 'center', index: place.index });
+    return;
+  }
+  const near = place.near ? api.getGroup(groupNow(api, place.near.group)) : undefined;
+  if (!near || !place.near) throw new Error('place gone');
+  panel.api.moveTo({ group: near as DockviewGroupPanel, position: SIDE_POSITION[place.near.side] });
+  if (panel.group && panel.group.id !== place.group) groupAs.set(place.group, panel.group.id);
+}
+
+registerUndoHandler<PanelRelocate>('panel.relocate', {
+  undo: (p) => {
+    const api = getDockApi();
+    if (!api) throw new Error('no dock');
+    moveToPlace(api, p.id, p.from);
+  },
+  redo: (p) => {
+    const api = getDockApi();
+    if (!api) throw new Error('no dock');
+    moveToPlace(api, p.id, p.to);
+  },
+});
+
+/** Records a tab drag inside the window (nothing when the panel ended where it was). */
+export function recordRelocate(id: string, title: string, from: DockPlace, to: DockPlace): void {
+  if (from.group === to.group && from.index === to.index) return;
+  const move: PanelRelocate = { id, from, to };
+  recordUi({ type: 'panel.relocate', labelKey: 'undo.panel.move', args: { title }, scope: 'session', undo: move, redo: move });
+}
+
 // --- Link group of a panel ----------------------------------------------------------------------
 
 interface GroupChange {

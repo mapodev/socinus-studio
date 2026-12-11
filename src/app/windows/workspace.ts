@@ -5,8 +5,8 @@
  *   moved into it, or starts with the home page; the main window falls back to the layout in the
  *   local storage (older versions) and the study preset.
  * - Moving panels: tab context menu ("Move to new window", "Move to window …"), Window menu, and
- *   dragging a tab out of the window (new window at the drop point) or onto another window (added
- *   where it was dropped). A secondary window closes with its last panel.
+ *   dragging a tab (`tabDrag.ts`): out of the window (new window at the drop point) or onto another
+ *   window (added where it was dropped). A secondary window closes with its last panel.
  * - Sessions: every window hosts its own session (`../sessions/`): link groups, layout, name.
  * - Shared state: settings everywhere, link groups only between windows linked on purpose
  *   (`sync.ts`); user data already reaches every window (`user-data-changed` is sent to all).
@@ -44,6 +44,8 @@ import { startStateSync, type SyncMessage, type SyncedStore } from './sync';
 import { sessionWindowTitle } from '../sessions/model';
 import { attachLinkSync, beginSession, currentLinks, initialLinkChannel, newSessionWindow, startSession, useSession } from '../sessions/sessions';
 import { addTransfers, allTransfers, panelTransfer, validTransfer } from './transfer';
+import { connectTabDrag } from './tabDrag';
+import { NEW_PANEL_MIME } from './mime';
 import { awaitPlacement, captureTabClose, closePanel, notePlaced, quietly, recordMove, removingQuietly, snapshotPanel } from '../undo/handlers/panels';
 import { noteReceived, trackMerge } from '../undo/handlers/layout';
 
@@ -70,6 +72,21 @@ addTexts({
 
 /** MIME type of a tab dragged to another window (same origin, so WebKit passes it along). */
 export const PANEL_MIME = 'application/x-socinus-panel';
+
+/** Adds the panel a `NEW_PANEL_MIME` drag (`mime.ts`) describes where it was dropped. */
+export function dropNewPanel(api: DockviewApi, raw: string, known: ReadonlySet<string>, at: Parameters<typeof addTransfers>[3]): string | null {
+  try {
+    const { from, component, title, params } = JSON.parse(raw) as { from?: unknown; component?: unknown; title?: unknown; params?: unknown };
+    // Only from this window: its link groups are not those of another window.
+    if (from !== currentLabel() || typeof component !== 'string' || !known.has(component)) return null;
+    const p = params && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+    const transfer: PanelTransfer = { id: `${component}-${Date.now()}`, component, title: typeof title === 'string' ? title : component, params: p };
+    if (!validTransfer(transfer, known)) return null;
+    return addTransfers(api, [transfer], known, at)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
 const fail = (e: unknown) => useUi.getState().showNotice({ text: tr('window.moveFailed', { error: errorTextNow(e) }), error: true });
@@ -262,38 +279,45 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
   // A new window enters the session right away (not only after its first change).
   scheduleSave();
 
-  // Tab dragged out of the window: dockview did not take it (drop effect "none"); Rust tells
-  // where the cursor is. Another window that accepted the drop reports the adoption instead.
-  subs.push(
-    api.onWillDragPanel((e) => {
-      const ev = e.nativeEvent;
+  // Tab drags: moves inside the window are undoable; a tab released outside the window goes to a
+  // new window at the cursor or to the window under it (Rust knows where the cursor is). Another
+  // window that took an HTML5 drop itself reports the adoption instead.
+  const stopDrag = connectTabDrag(api, {
+    onStart: (panel, ev) => {
       if (!tauri || !(ev instanceof DragEvent) || !ev.dataTransfer) return;
-      const panel = e.panel;
       try {
         ev.dataTransfer.setData(PANEL_MIME, JSON.stringify({ from: label, panel: panelTransfer(panel) }));
       } catch {
         // Without the payload only the drop-outside path works.
       }
-      const onEnd = (end: DragEvent) => {
-        document.removeEventListener('dragend', onEnd, true);
-        if (end.dataTransfer && end.dataTransfer.dropEffect !== 'none') return;
-        window.setTimeout(() => void detach(panel.id), 250);
-      };
-      document.addEventListener('dragend', onEnd, true);
-    }),
+    },
+    onOutside: (id) => {
+      if (tauri) window.setTimeout(() => void detach(id), 250);
+    },
+  });
+  subs.push(
     api.onUnhandledDragOver((e) => {
       const ev = e.nativeEvent;
-      if (ev instanceof DragEvent && ev.dataTransfer?.types.includes(PANEL_MIME) && !e.getData()) e.accept();
+      if (e.getData() || !(ev instanceof DragEvent)) return;
+      const types = ev.dataTransfer?.types ?? [];
+      // A new panel only from this window (`dropNewPanel`); the types are all a drag-over can read.
+      if (types.includes(PANEL_MIME) || types.includes(NEW_PANEL_MIME)) e.accept();
     }),
     api.onDidDrop((e) => {
       const ev = e.nativeEvent;
       if (e.getData() || !(ev instanceof DragEvent)) return;
+      const at = { group: e.group, position: e.position, index: e.index };
+      const fresh = ev.dataTransfer?.getData(NEW_PANEL_MIME);
+      if (fresh) {
+        dropNewPanel(api, fresh, known, at);
+        return;
+      }
       const raw = ev.dataTransfer?.getData(PANEL_MIME);
       if (!raw) return;
       try {
         const { from, panel } = JSON.parse(raw) as { from?: unknown; panel?: unknown };
         if (typeof from !== 'string' || from === label || !validTransfer(panel, known)) return;
-        const [id] = addTransfers(api, [panel], known, { group: e.group, position: e.position, index: e.index });
+        const [id] = addTransfers(api, [panel], known, at);
         // The source closes its copy and records the move (with the id the panel has here).
         void emitToWindow(from, PANEL_ADOPTED, { id: panel.id, by: label, as: id ?? panel.id });
       } catch {
@@ -360,6 +384,7 @@ export function connectWindow(api: DockviewApi, known: ReadonlySet<string>): () 
 
   return () => {
     subs.forEach((s) => s.dispose());
+    stopDrag();
     stopTabClose();
     unsubName();
     window.clearTimeout(titleTimer);

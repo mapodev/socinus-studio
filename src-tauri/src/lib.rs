@@ -9,6 +9,7 @@ pub mod audit;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
+pub mod dragroute;
 pub mod fileio;
 pub mod navlock;
 pub mod guard;

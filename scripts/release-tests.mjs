@@ -4,7 +4,8 @@
  * anything failed. `scripts/release.mjs` runs `source` in its preflight and the build scripts run
  * `bundle` on every bundle they built, so a release stops at the first red stage.
  *
- *   npm run test:release [source]              repository checks, TypeScript, vitest, Rust (all
+ *   npm run test:release [source]              repository checks, TypeScript, vitest, tab drag and
+ *                                              drop in headless WebKit/Chromium (e2e:dnd), Rust (all
  *                                              tests with the content package, budgets serially,
  *                                              the import matrix as golden test)
  *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
@@ -21,7 +22,8 @@
  * Environment: SOZZINI_CONTENT_DIR (default: ./content), SOZZINI_TESTFILES (private test documents
  * of the import matrix, default ../sozzini-studio-targets/testdateien next to the checkout's parent),
  * SOZZINI_RELEASE_NO_PRIVATE_DOCS=1 (no private documents on this machine: the matrix step is
- * reported as skipped instead of failing), SOZZINI_APP_LOCK (lock folder held while a bundle's
+ * reported as skipped instead of failing), SOZZINI_RELEASE_NO_E2E=1 (no Playwright browsers: the
+ * drag-and-drop step is reported as skipped), SOZZINI_APP_LOCK (lock folder held while a bundle's
  * GUI runs; default ~/Projekte/sozzini-studio-targets/app.lock when that folder's parent exists).
  */
 import { spawn } from 'node:child_process';
@@ -112,6 +114,11 @@ function cargoCount(text) {
   }
   return `${passed} passed${failed ? `, ${failed} failed` : ''}`;
 }
+/** "N passed" of scripts/e2e/dnd.mjs. */
+function e2eCount(text) {
+  const m = /e2e:dnd: (\d+) passed, (\d+) failed, (\d+) skipped/.exec(text);
+  return m ? `${m[1]} passed${m[2] !== '0' ? `, ${m[2]} failed` : ''}` : '';
+}
 function vitestCount(text) {
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   const m = plain.match(/Tests\s+(.*?)\s*\(\d+\)/);
@@ -167,6 +174,9 @@ async function source() {
   await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
   await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
   await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { count: vitestCount, min: 2000 });
+  // Tab drag and drop in the real frontend, headless WebKit + Chromium (scripts/e2e/dnd.mjs).
+  if (process.env.SOZZINI_RELEASE_NO_E2E === '1') skipped('tab drag and drop (e2e:dnd)', 'SOZZINI_RELEASE_NO_E2E=1');
+  else await step('tab drag and drop (e2e:dnd, WebKit + Chromium)', 'node', ['scripts/e2e/dnd.mjs'], { count: e2eCount, min: 20 });
   // Syntax of the bundle probes (parsed only: no __pycache__ in the tree).
   await step('python probes parse', 'python3', ['-I', '-c', 'import ast, sys\nfor f in sys.argv[1:]: ast.parse(open(f, encoding="utf-8").read(), f)', 'scripts/release/mcp_probe.py', 'scripts/release/old_data_probe.py']);
   // The timing budgets fail under parallel load: everything else in parallel, the budgets alone.

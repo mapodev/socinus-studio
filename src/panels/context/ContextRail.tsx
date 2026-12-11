@@ -6,10 +6,11 @@
 import './context.css';
 import './texts';
 import { useEffect, useState } from 'react';
-import { ChevronRight, Scale, X } from 'lucide-react';
+import { ChevronRight, GripVertical, PanelRightOpen, Scale, X } from 'lucide-react';
 import { contextApi, type ContextHit, type VerseContext } from '../../ipc/context';
 import { useT } from '../../app/i18n';
 import { useSettings, type LinkGroup, type Passage } from '../../app/store';
+import { startNewPanelDrag, type NewPanelDrag } from '../../app/windows/mime';
 import { errorText } from '../../app/userData';
 import { openDossier, openPanel, openWork } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
@@ -36,6 +37,11 @@ interface Props {
   /** Moves the reader/link group to a passage (note references, dossier). */
   onPassage: (p: Passage) => void;
   onClose?: () => void;
+  /**
+   * Beside the reader: the rail can become a dock panel of its own — by the button, or by dragging
+   * its head onto the dock (`asPanel` describes that panel; `onDetached` runs after the drop).
+   */
+  detach?: { asPanel: NewPanelDrag; onButton: () => void; onDetached: () => void };
 }
 
 function Skeleton() {
@@ -83,7 +89,7 @@ export function Hit({ hit }: { hit: ContextHit }) {
   );
 }
 
-export function ContextRail({ canonId, group, version, onPassage, onClose }: Props) {
+export function ContextRail({ canonId, group, version, onPassage, onClose, detach }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [data, setData] = useState<VerseContext | null>(null);
@@ -141,7 +147,14 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
 
   return (
     <div className="cx-rail" aria-busy={loading}>
-      <div className="cx-head">
+      <div
+        className={`cx-head${detach ? ' detachable' : ''}`}
+        draggable={detach ? true : undefined}
+        title={detach ? t('context.detach.drag') : undefined}
+        onDragStart={detach ? (e) => startNewPanelDrag(e.nativeEvent, detach.asPanel) : undefined}
+        onDragEnd={detach ? (e) => e.dataTransfer.dropEffect !== 'none' && detach.onDetached() : undefined}
+      >
+        {detach && <GripVertical className="cx-grip" size={14} aria-hidden />}
         <div className="cx-head-text">
           <span className="cx-verse" {...(canonId != null ? refAttrs(canonId, canonId, group) : {})}>
             {label}
@@ -150,6 +163,11 @@ export function ContextRail({ canonId, group, version, onPassage, onClose }: Pro
             <span className="cx-summary">{t('context.summary', { passages: view.passages.total, works: view.passages.works })}</span>
           )}
         </div>
+        {detach && (
+          <button type="button" className="icon-btn cx-detach" onClick={detach.onButton} aria-label={t('context.detach')} title={t('context.detach')}>
+            <PanelRightOpen size={15} />
+          </button>
+        )}
         {onClose && (
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('context.close')} title={t('context.close')}>
             <X size={15} />

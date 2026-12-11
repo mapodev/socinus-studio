@@ -8,10 +8,16 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 - **Continue reading from another device:** Studio keeps the place you read last (the passage of link group A after two seconds, or the section of a work you open) in the sync file, and the start page offers the place another computer or the Socinus Bible app read last — "Continue reading at John 3:16 · from iPhone" — above "Continue". Nothing moves by itself: one click opens the place, the cross hides the offer until that device reads somewhere else. The place restored when Studio starts is not sent. Places are kept per device and travel with the next sync (sync format 1.1, `lastRead`).
 - **Preferences travel with the sync file:** the Bible per language, words of Jesus in red, the highlight colour, the text size (as steps, so a phone and a computer keep their own scale), the reader options, the edition order, reading appearance, citation style and read-aloud settings (rate, not voices). After joining, the file's values win and the keys it lacks are filled from this computer; afterwards only what you change is sent. Window layout, panels and anything tied to one computer stay local.
+- **Drag tabs like in a browser**: drop a panel's tab on another group's tab bar and it joins there; the tabs slide apart where it will go. Drop it on a group's area and the group splits (left, right, above, below). Drag a tab within its bar to reorder it. Drop it outside the window and it opens in a new window at that spot. Drop it on another Studio window and it moves there. A group whose last tab leaves closes. Edit › Undo puts a moved tab or group back.
+- **Context rail as a panel**: the rail beside the reader ("The Socinians on this verse") has a button to open it as a panel of its own, or you can drag the rail by its header onto the dock. The panel follows the reader's link group, and the rail beside the reader closes.
 
 ### Changed
 
 - Verse lists, including those saved from the hit analysis, are synced as collections with passage entries, which the Socinus Bible app shows as collections (covered by a test now; the format did not change).
+
+### Fixed
+
+- **Drag and drop inside the app on macOS**: tabs, list rows (bookmarks, collections, prayer lists, slides, blocks of the book builder) and every other in-app drag did nothing. The file-drop handler took every drag and showed its "drop files here" overlay. Dropping files from Finder works as before.
 
 ## [0.4.0] – 2026-12-11
 

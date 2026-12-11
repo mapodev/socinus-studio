@@ -21,6 +21,9 @@
  *     no failed shelf command or panic in the app log, the saved session holds no dropped path,
  *     and the path of the last run is no longer approved (`[module:pick]`: the UI asks to choose
  *     the file again).
+ *  5. In-app drag (right after 1): a drag with a source in the app reaches the page as HTML5
+ *     events (tabs, list rows); a drag from another app goes to the file-drop handler instead
+ *     (`src-tauri/src/dragroute.rs`).
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -190,6 +193,41 @@ await flow('drop', async () => {
   check('the book keeps its title', list[0]?.title === 'Notizen über die Dreieinigkeit', list[0]?.title);
   check('its Bible references are linked at import', (list[0]?.stats?.refs ?? 0) >= 4 && list[0]?.stats?.refsLinked === true, list[0]?.stats);
   check('the shelf shows the book', books.shelf === true);
+});
+
+// In-app drags (tabs, list rows) must reach the page as HTML5 events, other apps' drags the
+// file-drop handler (src-tauri/src/dragroute.rs). The QA hook drags a text over the window
+// through the web view's drag-destination methods, once with a source in the app, once without.
+await flow('in-app drag', async () => {
+  const listen = `
+    window.__dnd = { dom: [], tauri: [], text: null };
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      window.addEventListener(type, (e) => {
+        window.__dnd.dom.push(type);
+        e.preventDefault();
+        if (type === 'drop') window.__dnd.text = e.dataTransfer?.getData('text/plain') ?? null;
+      }, true);
+    }
+    const I = window.__TAURI_INTERNALS__;
+    for (const event of ['tauri://drag-enter', 'tauri://drag-drop']) {
+      await invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler: I.transformCallback(() => window.__dnd.tauri.push(event)) });
+    }
+    return true;`;
+  const collect = `
+    for (let i = 0; i < 30 && !window.__dnd.dom.includes('drop') && !window.__dnd.tauri.includes('tauri://drag-drop'); i++) await sleep(150);
+    await sleep(400);
+    const r = { ...window.__dnd };
+    window.__dnd.dom = []; window.__dnd.tauri = []; window.__dnd.text = null;
+    return r;`;
+  await evaluate(listen);
+  writeFileSync(join(qa, 'drag.txt'), 'in-app\ntext:socinus-probe\n');
+  const inApp = await evaluate(collect);
+  check('an in-app drag reaches the page (HTML5 drop with its data)', inApp.text === 'socinus-probe', inApp);
+  check('an in-app drag does not go to the file-drop handler', inApp.tauri.length === 0, inApp);
+  writeFileSync(join(qa, 'drag.txt'), 'external\ntext:socinus-probe\n');
+  const external = await evaluate(collect);
+  check('a drag from another app goes to the file-drop handler', external.tauri.includes('tauri://drag-enter'), external);
+  check('a drag from another app does not reach the page', !external.dom.includes('drop'), external);
 });
 
 await flow('duplicate', async () => {

@@ -25,6 +25,7 @@ import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
+import { DOCK_THEME, dndStrategyFor } from './windows/tabDrag';
 import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
@@ -219,7 +220,14 @@ export function App() {
       <RecoveryNotice />
       <HintStrip />
       <main className="workspace">
-        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} getTabContextMenuItems={tabContextMenu} />
+        <DockviewReact
+          className="dockview-theme-light sozzini-dock"
+          theme={DOCK_THEME}
+          dndStrategy={dndStrategyFor(PLATFORM)}
+          components={components}
+          onReady={onReady}
+          getTabContextMenuItems={tabContextMenu}
+        />
       </main>
       <CommandPalette />
       <MenuDialogs />

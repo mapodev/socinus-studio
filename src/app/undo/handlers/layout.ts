@@ -69,6 +69,15 @@ export async function closeAllRecorded(closeAll: () => void): Promise<void> {
   await getCurrentWindow().close();
 }
 
+/** Records the change of the dock since `before` (a group dragged elsewhere) as one step. */
+export function recordLayoutSince(labelKey: string, before: SerializedDockview): void {
+  const api = getDockApi();
+  if (!api) return;
+  const after = api.panels.length > 0 ? api.toJSON() : null;
+  if (JSON.stringify(before) === JSON.stringify(after) || !fits(before, after)) return;
+  recordUi({ type: 'layout.snapshot', labelKey, args: {}, scope: 'session', undo: { layout: before }, redo: { layout: after } });
+}
+
 /** Runs `mutate` on the dock and records the layout before/after as one step of this window. */
 export function recordLayoutChange(labelKey: string, mutate: (api: DockviewApi) => void, args: Record<string, string | number> = {}): void {
   const api = getDockApi();
