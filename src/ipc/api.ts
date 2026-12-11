@@ -1396,6 +1396,17 @@ export interface SyncConflict {
   createdAt: number;
 }
 
+/** "Connect a phone": the join link for Socinus Bible and its QR code (no passphrase, no path). */
+export interface SyncPhoneLink {
+  link: string;
+  provider: 'icloud' | 'dropbox' | 'onedrive' | 'gdrive' | 'nextcloud' | 'other';
+  /** File name the phone looks for (`null` when the name cannot be carried). */
+  fileName: string | null;
+  /** Modules per side; `modules` holds `width * width` characters, `1` = dark, row by row. */
+  width: number;
+  modules: string;
+}
+
 export const syncApi = {
   status: () => invoke<SyncStatus>('sync_status'),
   targets: () => invoke<SyncTarget[]>('sync_targets'),
@@ -1418,6 +1429,7 @@ export const syncApi = {
   repair: () => invoke<SyncStatus>('sync_repair'),
   startOver: (passphrase?: string | null) => invoke<SyncStatus>('sync_start_over', { passphrase: passphrase || null }),
   setPassphrase: (passphrase: string) => invoke<void>('sync_set_passphrase', { passphrase }),
+  phoneLink: () => invoke<SyncPhoneLink>('sync_phone_link'),
 };
 
 /** Subscribes to `sync-status-changed`; resolves to the unsubscribe function. */

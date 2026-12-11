@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conflictKeys, copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf } from './logic';
+import { conflictKeys, copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, qrPath, QR_QUIET } from './logic';
 import type { SyncStatus } from '../../ipc/api';
 
 const status = (over: Partial<SyncStatus>): SyncStatus => ({
@@ -71,5 +71,18 @@ describe('sync settings logic', () => {
     expect(conflictKeys([{ entity: 'document', id: '7', title: '', createdAt: 0 }]).has('document:7')).toBe(true);
     expect(defaultDeviceName('MacIntel')).toBe('Mac');
     expect(defaultDeviceName('Win32')).toBe('Windows PC');
+  });
+
+  it('draws the dark modules of a QR code as row runs inside the quiet zone', () => {
+    const w = 21;
+    const row0 = '1111111' + '0'.repeat(7) + '1111111';
+    const modules = row0 + '0'.repeat(w * w - w - 2) + '11';
+    const d = qrPath(w, modules);
+    const q = QR_QUIET;
+    expect(d).toBe(`M${q} ${q}h7v1h-7zM${q + 14} ${q}h7v1h-7zM${q + 19} ${q + 20}h2v1h-2z`);
+    // a matrix of the wrong size or with other characters draws nothing
+    expect(qrPath(w, modules.slice(1))).toBe('');
+    expect(qrPath(20, '1'.repeat(400))).toBe('');
+    expect(qrPath(w, modules.slice(0, -1) + 'x')).toBe('');
   });
 });

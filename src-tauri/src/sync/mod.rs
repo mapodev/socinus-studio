@@ -18,6 +18,7 @@ pub mod hlc;
 pub mod machine;
 pub mod ids;
 pub mod merge;
+pub mod phone;
 pub mod protect;
 pub mod record;
 pub mod schema;

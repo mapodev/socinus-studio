@@ -91,6 +91,8 @@ tar = { version = "0.4", default-features = false }
 # Sync file (src/sync, docs/sync/SPEC.md): key derivation of encrypted .sscloud files, catalogue patterns.
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 regex = "1"
+# "Connect a phone" (Settings › Sync): QR code of the join link, made offline; no image backend.
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Free space of backup targets (F19, statvfs).

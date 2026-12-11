@@ -1,6 +1,6 @@
 /**
  * Pure helpers of Settings › Sync: passphrase rule, status line, preview totals, provider of a
- * detected cloud folder, conflict marks.
+ * detected cloud folder, conflict marks, the QR code of "Connect a phone".
  */
 import type { SyncConflict, SyncPreview, SyncSibling, SyncStatus } from '../../ipc/api';
 
@@ -112,4 +112,30 @@ export function errorKey(error: unknown): { key: string; code: string } {
   if (code === 'E_WRONG_KEY') return { key: 'sync.err.wrongKey', code };
   if (code === 'E_NEED_KEY') return { key: 'sync.err.needKey', code };
   return { key: 'sync.err.generic', code: code.slice(0, 80) };
+}
+
+/** Quiet zone around a QR code in modules (ISO/IEC 18004 asks for 4). */
+export const QR_QUIET = 4;
+
+/**
+ * SVG path of the dark modules of a QR code (`modules`: `width * width` characters, `1` = dark),
+ * one rectangle per run of dark modules in a row, shifted by the quiet zone. Empty for a matrix
+ * of the wrong size, so a broken answer never draws a code that scans to something else.
+ */
+export function qrPath(width: number, modules: string): string {
+  if (!Number.isInteger(width) || width < 21 || width > 177 || modules.length !== width * width || /[^01]/.test(modules)) return '';
+  const out: string[] = [];
+  for (let y = 0; y < width; y++) {
+    let x = 0;
+    while (x < width) {
+      if (modules[y * width + x] !== '1') {
+        x++;
+        continue;
+      }
+      const start = x;
+      while (x < width && modules[y * width + x] === '1') x++;
+      out.push(`M${start + QR_QUIET} ${y + QR_QUIET}h${x - start}v1h${start - x}z`);
+    }
+  }
+  return out.join('');
 }

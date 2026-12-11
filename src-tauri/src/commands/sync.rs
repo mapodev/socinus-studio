@@ -143,6 +143,12 @@ pub async fn sync_rename_device(app: AppHandle, name: String) -> Result<()> {
     runtime::rename_device(&app, bounded(&name, 400)?)
 }
 
+/// "Connect a phone": the join link of the linked file and its QR code (no passphrase, no path).
+#[tauri::command]
+pub async fn sync_phone_link(app: AppHandle) -> Result<crate::sync::phone::PhoneLink> {
+    runtime::phone_link(&app)
+}
+
 #[tauri::command]
 pub async fn sync_devices(app: AppHandle) -> Vec<DeviceView> {
     runtime::devices(&app)

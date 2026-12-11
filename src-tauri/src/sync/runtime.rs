@@ -812,6 +812,20 @@ pub fn unlink(app: &AppHandle) -> Result<Status> {
     Ok(st.status())
 }
 
+/// "Connect a phone": the join link of the linked file and its QR code (`sync::phone`).
+pub fn phone_link(app: &AppHandle) -> Result<super::phone::PhoneLink> {
+    let st = app.state::<SyncState>();
+    // Only copy under the lock (a running cycle holds it during file access); build outside.
+    let (sync_id, path) = {
+        let g = st.engine.lock();
+        let Some((e, cfg)) = g.as_ref() else { return Err(invalid("sync.err.notLinked")) };
+        (e.sync_id.clone(), cfg.path.clone())
+    };
+    let sync_id = sync_id.ok_or_else(|| invalid("sync.err.notLinked"))?;
+    let home = dirs::home_dir();
+    super::phone::phone_link(&sync_id, Path::new(&path), home.as_deref()).ok_or_else(|| invalid("sync.err.phoneLink"))
+}
+
 /// One device of the registry (§13).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
