@@ -92,6 +92,36 @@
       "key": "app.fontScale",
       "value": 1,
       "expect": "unknown"
+    },
+    {
+      "key": "shared.fontStep",
+      "value": 2,
+      "expect": "accept"
+    },
+    {
+      "key": "shared.fontStep",
+      "value": -1,
+      "expect": "accept"
+    },
+    {
+      "key": "shared.fontStep",
+      "value": 1.5,
+      "expect": "reject"
+    },
+    {
+      "key": "shared.fontStep",
+      "value": "2",
+      "expect": "reject"
+    },
+    {
+      "key": "app.contentLanguage",
+      "value": "pl",
+      "expect": "accept"
+    },
+    {
+      "key": "app.contentLanguage",
+      "value": "fr",
+      "expect": "reject"
     }
   ]
 }

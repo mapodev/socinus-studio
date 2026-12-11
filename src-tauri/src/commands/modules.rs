@@ -48,7 +48,7 @@ pub const PROGRESS_EVENT: &str = "modules://progress";
 
 /// The approved file or folder `path` names: any kind, the content decides the format (screenshot
 /// scripts of debug builds import their demo modules directly, `crate::shots`).
-fn approved(path: &str) -> Result<PathBuf> {
+pub(crate) fn approved(path: &str) -> Result<PathBuf> {
     if crate::shots::enabled() {
         return Ok(PathBuf::from(path));
     }

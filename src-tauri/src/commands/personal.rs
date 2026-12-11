@@ -40,7 +40,7 @@ fn me(e: modules::ModuleError) -> ContentError {
 
 /// The approved book document `path` names (screenshot scripts of debug builds add their demo
 /// documents directly, as in `commands/modules.rs`; `crate::shots`).
-fn approved(path: &str) -> Result<PathBuf> {
+pub(crate) fn approved(path: &str) -> Result<PathBuf> {
     if crate::shots::enabled() {
         return Ok(PathBuf::from(path));
     }

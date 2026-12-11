@@ -22,5 +22,5 @@ Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. 
 - Checks: `npx tsc -p tsconfig.json --noEmit`, `npx vitest run`, `cd src-tauri && cargo test --lib`.
 
 ## Git
-- `main` = released versions (tags `vX.Y.Z`), `develop` = integration branch. Work happens on short-lived local branches; each feature lands on `develop` as **one squashed commit** in Conventional Commits style (`feat(reader): …`, `fix(search): …`, `docs: …`). Remote feature branches are deleted after merge. No pull requests needed for internal work; no GitHub Actions.
+- `main` = released versions (tags `vX.Y.Z`), `develop` = integration branch. Work happens on short-lived local branches; each feature lands on `develop` as **one squashed commit** in Conventional Commits style (`feat(reader): …`, `fix(search): …`, `docs: …`). Remote feature branches are deleted after merge. No pull requests needed for internal work. GitHub Actions only for the release build (`.github/workflows/release.yml`: manual or tag `v*`, never on pull requests, always a draft; steps in `docs/RELEASING.md`); no other workflows. Installers are never built locally except in an emergency.
 - Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`

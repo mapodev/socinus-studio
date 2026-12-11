@@ -10,7 +10,12 @@
 # release identifier already runs (the single-instance plugin would hand the launch over to it).
 # Before the GUI start the binary runs once as MCP server and must return John 3:16 and hits from
 # the works (content found and decrypted; protected text goes through the guard).
+# Release tests (docs/RELEASE.md): the MCP probe calls every tool with expected results on a user.db
+# of 0.3.1 (mcp_probe.py --data-dir/--seed), and a second GUI start runs on the data folder of
+# 0.3.1 with the shelf request that broke every import in 0.3.1 (old_data_probe.py).
 set -eu
+# What the bundle finds must be its own: no content, data folder or screenshot mode from the shell.
+unset SOZZINI_CONTENT_DIR SOZZINI_DATA_DIR SOZZINI_SHOTS SOZZINI_QA_DIR
 target=$1
 limit=${2:-90}
 # Physical path: Tauri refuses an executable path containing a symlink (/var -> /private/var) and
@@ -47,8 +52,12 @@ mkdir -p "$work/home"
 data="$work/home/Library/Application Support/de.mapodev.socinusstudio"
 mkdir -p "$data"
 echo '{"enabled":true}' > "$data/mcp.json"
+here=$(cd "$(dirname "$0")" && pwd)
+fixture="$here/../../src-tauri/src/user/fixtures/user-0.3.1.sql"
 echo "smoke: MCP (--mcp) – bible_passage + search_works"
-HOME="$work/home" python3 -I "$(dirname "$0")/mcp_probe.py" "$app/Contents/MacOS/$bin"
+HOME="$work/home" python3 -I "$here/mcp_probe.py" "$app/Contents/MacOS/$bin"
+echo "smoke: MCP (--mcp) – every tool, user.db of 0.3.1"
+HOME="$work/home" python3 -I "$here/mcp_probe.py" --data-dir "$work/mcp-data" --seed "$fixture" "$app/Contents/MacOS/$bin"
 
 # 2. GUI: startup stages up to the first readable chapter.
 HOME="$work/home" SOZZINI_BUDGET=1 SOZZINI_BUDGET_EXIT=1 "$app/Contents/MacOS/$bin" > "$work/out.log" 2>&1 &
@@ -77,3 +86,29 @@ else
   tail -40 "$work/out.log" >&2
   exit 1
 fi
+
+# 3. GUI on the data folder of 0.3.1 (own HOME): upgrade with every row kept, and no replay of the
+#    saved shelf request (issue #16). The window stays open some seconds after the first chapter so
+#    the shelf mounts and the workspace is saved again, then the app is asked to quit.
+old="$work/old"
+odata="$old/Library/Application Support/de.mapodev.socinusstudio"
+mkdir -p "$old/Documents/Trinität"
+shelf_file="$old/Documents/Trinität/NT Die Formen des Gestzes.docx"
+python3 -I "$here/old_data_probe.py" prepare "$odata" "$fixture" "$shelf_file"
+HOME="$old" SOZZINI_BUDGET=1 "$app/Contents/MacOS/$bin" > "$work/old.log" 2>&1 &
+pid=$!
+t=0
+while kill -0 "$pid" 2>/dev/null && [ "$t" -lt "$limit" ] && ! grep -q '^STARTUP|chapter-ready|' "$work/old.log"; do
+  sleep 1
+  t=$((t + 1))
+done
+grep -q '^STARTUP|chapter-ready|' "$work/old.log" || { echo "smoke: FAILED – no chapter-ready on the data of 0.3.1" >&2; tail -40 "$work/old.log" >&2; exit 1; }
+sleep "${SMOKE_SETTLE:-12}"
+kill -TERM "$pid" 2>/dev/null || true
+t=0
+while kill -0 "$pid" 2>/dev/null && [ "$t" -lt 15 ]; do sleep 1; t=$((t + 1)); done
+kill -KILL "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+pid=""
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+python3 -I "$here/old_data_probe.py" check "$odata" "$old/Library/Logs/de.mapodev.socinusstudio" "$version"

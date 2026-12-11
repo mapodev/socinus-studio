@@ -692,6 +692,19 @@ export function ReaderPanel(props: PanelProps) {
     { id: 'interlinear', icon: Rows3 },
   ];
 
+  // The rail as a dock panel of its own (`context`): it follows this reader's link group (or, for
+  // an unlinked reader, stays at the verse shown now); the rail closes here.
+  const closeRail = () => (rail === 'overlay' ? setNarrowOpen(false) : setRailOpen(false));
+  const railPanelParams = { group, version, ...(group ? {} : { canonId: canonOfPassage(passage) }) };
+  const railDetach = {
+    asPanel: { component: 'context', title: t('panel.context'), params: railPanelParams },
+    onButton: () => {
+      openPanel('context', railPanelParams, { reuse: true });
+      closeRail();
+    },
+    onDetached: closeRail,
+  };
+
   /** ⌥ + hover over a verse shows it in the rail without selecting it. */
   const onPeek = (e: ReactMouseEvent) => {
     if (!e.altKey) return;
@@ -1327,6 +1340,7 @@ export function ReaderPanel(props: PanelProps) {
             version={version}
             onPassage={go}
             onClose={rail === 'overlay' ? () => setNarrowOpen(false) : () => setRailOpen(false)}
+            detach={railDetach}
           />
         </aside>
       )}

@@ -30,6 +30,10 @@ pub type Row = Map<String, Value>;
 /// from emptying every device at once.
 pub const MASS_DELETE_LIMIT: usize = 100;
 
+/// Entities a device keeps as plain rows beside its tables (`sync_local`): preferences (§7.4) and
+/// reading places (§7.6). Applying them refreshes no view; the caller reads `Engine::quiet_changed`.
+pub const QUIET: &[&str] = &["pref", "lastRead"];
+
 pub fn key(e: &str, id: &str) -> Key {
     (e.to_string(), id.to_string())
 }
@@ -198,6 +202,11 @@ pub struct Engine {
     pub not_synced: BTreeSet<Key>,
     /// Records that could not be placed (§7.2, anchors into missing content); retried each cycle.
     pub pending: BTreeSet<Key>,
+    /// [`QUIET`] entities whose rows a merge changed since the caller last took this set.
+    pub quiet_changed: BTreeSet<String>,
+    /// The minor this device implements, in its `device` record (§13; the scenario vectors were
+    /// written by minor 0 devices).
+    pub format_minor: u64,
     pub max_rev_seen: u64,
     pub ack_rev: u64,
     pub last_seen_h: Option<String>,
@@ -262,6 +271,8 @@ impl Engine {
             mass_delete_limit: params["massDeleteLimit"].as_u64().map_or(MASS_DELETE_LIMIT, |x| x as usize),
             not_synced: BTreeSet::new(),
             pending: BTreeSet::new(),
+            quiet_changed: BTreeSet::new(),
+            format_minor: params["formatMinor"].as_u64().unwrap_or(super::file::FORMAT_MINOR),
             max_rev_seen: 0,
             ack_rev: 0,
             last_seen_h: None,
@@ -333,7 +344,7 @@ impl Engine {
     fn device_fields(&self, last_sync_at: i64) -> Row {
         json!({
             "name": self.name, "platform": self.platform, "app": self.app,
-            "appVersion": self.app_version, "formatVersion": {"major": 1, "minor": 0},
+            "appVersion": self.app_version, "formatVersion": {"major": 1, "minor": self.format_minor},
             "instance": self.instance, "ackRev": 0, "lastSyncAt": last_sync_at,
         })
         .as_object()
@@ -869,16 +880,27 @@ impl Engine {
         for pass in 0..3 {
             let mut again = Vec::new();
             for (k, row) in set {
+                // preferences and reading places change no table: their own event, not a refresh
+                // of every view (`quiet`)
+                let quiet = QUIET.contains(&k.0.as_str());
                 match local.project(&k.0, &k.1, row.as_ref()) {
                     Projected::Done(back) => {
                         local.set_snap(&k.0, &k.1, Some(back));
                         self.pending.remove(&k);
-                        applied += 1;
+                        if quiet {
+                            self.quiet_changed.insert(k.0.clone());
+                        } else {
+                            applied += 1;
+                        }
                     }
                     Projected::Removed => {
                         local.set_snap(&k.0, &k.1, None);
                         self.pending.remove(&k);
-                        applied += 1;
+                        if quiet {
+                            self.quiet_changed.insert(k.0.clone());
+                        } else {
+                            applied += 1;
+                        }
                     }
                     Projected::Skipped => {}
                     Projected::Pending => {

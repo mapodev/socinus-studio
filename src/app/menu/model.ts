@@ -459,16 +459,20 @@ export const MENUS: readonly TopMenu[] = [
 
 export const LANG_INDEX = { de: 0, en: 1, pl: 2 } as const;
 
+/** The `&` mnemonic marker: an `&` right before a letter or digit ("&Datei"); any other `&` is text
+ * ("Personen & Geschichte"). `src-tauri/src/menu.rs` › `strip_mnemonic` agrees. */
+const MNEMONIC = /&(?=[\p{L}\p{N}])/u;
+
 /** Label text in a UI language, without the `&` mnemonic marker. */
 export function labelText(label: Label, lang: keyof typeof LANG_INDEX): string {
-  return label[LANG_INDEX[lang]].replace('&', '');
+  return label[LANG_INDEX[lang]].replace(MNEMONIC, '');
 }
 
 /** Alt mnemonic letter of a top-level label (lower case), or null. */
 export function mnemonic(label: Label, lang: keyof typeof LANG_INDEX): string | null {
   const s = label[LANG_INDEX[lang]];
-  const i = s.indexOf('&');
-  return i >= 0 && i + 1 < s.length ? s[i + 1]!.toLowerCase() : null;
+  const m = MNEMONIC.exec(s);
+  return m ? s[m.index + 1]!.toLowerCase() : null;
 }
 
 export function keysFor(keys: Keys | undefined, plat: Plat): string | undefined {

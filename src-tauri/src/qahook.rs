@@ -7,6 +7,10 @@
 //!   (`draggingEntered:`, `performDragOperation:`) are called with a dragging info whose pasteboard
 //!   holds file URLs, the way Finder publishes them, so the real wry → Tauri → Rust → web view
 //!   path runs (macOS).
+//! - `drag.txt` — `@<window label>` (optional), then `in-app` or `external`, then `text:<string>`:
+//!   a drag of that text over the window and dropped at its centre, through the same
+//!   drag-destination methods; `in-app` gives the drag a source in this process (a tab drag),
+//!   `external` none (another app). Shows which handler a drag reaches (`dragroute.rs`).
 //! - `eval.js` — JavaScript evaluated in the window `main` (UI actions, IPC calls).
 //! - `snap.txt` — a PNG path: an in-process WebKit snapshot of the window `main` (shell screenshots
 //!   of the window come out dark), written there.
@@ -50,6 +54,21 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
                 }
             }
             drop_files(&app, &label, paths);
+        }
+        if let Some(text) = take(&dir.join("drag.txt")) {
+            let mut label = "main".to_string();
+            let mut in_app = false;
+            let mut payload = String::new();
+            for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                if let Some(l) = line.strip_prefix('@') {
+                    label = l.to_string();
+                } else if let Some(t) = line.strip_prefix("text:") {
+                    payload = t.to_string();
+                } else {
+                    in_app = line == "in-app";
+                }
+            }
+            drag_text(&app, &label, in_app, payload);
         }
         if let Some(js) = take(&dir.join("eval.js")) {
             match app.get_webview_window("main") {
@@ -190,6 +209,10 @@ mod drag {
     pub struct Ivars {
         pub board: Retained<AnyObject>,
         pub at: NSPoint,
+        /// Source of the drag: nil for Finder (another process), an object of this app for an
+        /// in-app drag.
+        pub source: Option<Retained<AnyObject>>,
+        pub window: Option<Retained<AnyObject>>,
     }
 
     define_class!(
@@ -220,12 +243,80 @@ mod drag {
             fn dragging_sequence_number(&self) -> isize {
                 1
             }
+
+            // The rest of NSDraggingInfo, for WebKit's handler (in-app drags, `dragroute.rs`).
+            #[unsafe(method(draggingSource))]
+            fn dragging_source(&self) -> *mut AnyObject {
+                self.ivars().source.as_ref().map_or(std::ptr::null_mut(), |s| Retained::as_ptr(s) as *mut AnyObject)
+            }
+
+            #[unsafe(method(draggingDestinationWindow))]
+            fn dragging_destination_window(&self) -> *mut AnyObject {
+                self.ivars().window.as_ref().map_or(std::ptr::null_mut(), |s| Retained::as_ptr(s) as *mut AnyObject)
+            }
+
+            #[unsafe(method(draggedImageLocation))]
+            fn dragged_image_location(&self) -> NSPoint {
+                self.ivars().at
+            }
+
+            #[unsafe(method(draggedImage))]
+            fn dragged_image(&self) -> *mut AnyObject {
+                std::ptr::null_mut()
+            }
+
+            #[unsafe(method(numberOfValidItemsForDrop))]
+            fn number_of_valid_items_for_drop(&self) -> isize {
+                1
+            }
+
+            #[unsafe(method(setNumberOfValidItemsForDrop:))]
+            fn set_number_of_valid_items_for_drop(&self, _n: isize) {}
+
+            #[unsafe(method(draggingFormation))]
+            fn dragging_formation(&self) -> isize {
+                0
+            }
+
+            #[unsafe(method(setDraggingFormation:))]
+            fn set_dragging_formation(&self, _f: isize) {}
+
+            #[unsafe(method(animatesToDestination))]
+            fn animates_to_destination(&self) -> bool {
+                false
+            }
+
+            #[unsafe(method(setAnimatesToDestination:))]
+            fn set_animates_to_destination(&self, _a: bool) {}
+
+            #[unsafe(method(springLoadingHighlight))]
+            fn spring_loading_highlight(&self) -> isize {
+                0
+            }
+
+            #[unsafe(method(resetSpringLoading))]
+            fn reset_spring_loading(&self) {}
+
+            #[unsafe(method(slideDraggedImageTo:))]
+            fn slide_dragged_image_to(&self, _p: NSPoint) {}
+
+            #[unsafe(method(namesOfPromisedFilesDroppedAtDestination:))]
+            fn names_of_promised_files(&self, _url: *mut AnyObject) -> *mut AnyObject {
+                std::ptr::null_mut()
+            }
+
+            #[unsafe(method(enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:))]
+            fn enumerate_dragging_items(&self, _o: usize, _v: *mut AnyObject, _c: *mut AnyObject, _s: *mut AnyObject, _b: *mut AnyObject) {}
         }
     );
 
     impl DraggingInfo {
         pub fn new(board: Retained<AnyObject>, at: NSPoint) -> Retained<Self> {
-            let this = Self::alloc().set_ivars(Ivars { board, at });
+            Self::with_source(board, at, None, None)
+        }
+
+        pub fn with_source(board: Retained<AnyObject>, at: NSPoint, source: Option<Retained<AnyObject>>, window: Option<Retained<AnyObject>>) -> Retained<Self> {
+            let this = Self::alloc().set_ivars(Ivars { board, at, source, window });
             unsafe { msg_send![super(this), init] }
         }
     }
@@ -273,4 +364,46 @@ fn drop_files<R: Runtime>(app: &AppHandle<R>, label: &str, paths: Vec<String>) {
 #[cfg(not(target_os = "macos"))]
 fn drop_files<R: Runtime>(_app: &AppHandle<R>, _label: &str, _paths: Vec<String>) {
     log::warn!("qa hook: drops only on macOS");
+}
+
+#[cfg(target_os = "macos")]
+fn drag_text<R: Runtime>(app: &AppHandle<R>, label: &str, in_app: bool, text: String) {
+    let Some(w) = app.get_webview_window(label) else {
+        log::warn!("qa hook: no window {label}");
+        return;
+    };
+    log::info!("qa hook: {} text drag over {label}", if in_app { "in-app" } else { "external" });
+    let _ = w.with_webview(move |pv| unsafe {
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{class, msg_send};
+        use objc2_foundation::{NSPoint, NSRect, NSString};
+        let view = &*(pv.inner() as *const AnyObject);
+        let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), pasteboardWithUniqueName];
+        let _: isize = msg_send![&*board, clearContents];
+        let kind = NSString::from_str("public.utf8-plain-text");
+        let written: Bool = msg_send![&*board, setString: &*NSString::from_str(&text), forType: &*kind];
+        if !written.as_bool() {
+            log::warn!("qa hook: pasteboard refused the text");
+        }
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        // An in-app drag has a source in this process (here its window: the web view itself as
+        // source would make WebKit look for a drag it started).
+        let source: Option<Retained<AnyObject>> = if in_app { window.clone() } else { None };
+        let frame: NSRect = msg_send![view, frame];
+        // Window coordinates (origin bottom left) of the view's centre.
+        let at = NSPoint::new(frame.size.width / 2.0, frame.size.height / 2.0);
+        let info = drag::DraggingInfo::with_source(board.clone(), at, source, window);
+        let op: usize = msg_send![view, draggingEntered: &*info];
+        let up: usize = msg_send![view, draggingUpdated: &*info];
+        let done: Bool = msg_send![view, performDragOperation: &*info];
+        log::info!("qa hook: text drag delivered (entered op {op}, updated op {up}, performed {})", done.as_bool());
+        // The web process reads the pasteboard later; keep it (debug builds only).
+        std::mem::forget(board);
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn drag_text<R: Runtime>(_app: &AppHandle<R>, _label: &str, _in_app: bool, _text: String) {
+    log::warn!("qa hook: drags only on macOS");
 }

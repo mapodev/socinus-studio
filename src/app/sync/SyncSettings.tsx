@@ -22,6 +22,7 @@ import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAtten
 import './texts';
 import './sync.css';
 import { confirmPart, confirmStep } from '../confirm';
+import { PhoneConnect } from './PhoneConnect';
 
 type T = ReturnType<typeof useT>;
 
@@ -440,6 +441,7 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
         <span className="sync-tag">{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
       </Row>
       {!s.encrypted && <p className="set-hint sync-plain-warn">{t('sync.plainWarn')}</p>}
+      <PhoneConnect key={s.file ?? ''} encrypted={s.encrypted} />
       {error && <p className="sync-problem" role="alert">{error}</p>}
       <div className="sync-actions">
         <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing'} onClick={() => run(syncApi.now())}>

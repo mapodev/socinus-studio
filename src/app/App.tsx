@@ -25,11 +25,14 @@ import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
+import { DOCK_THEME, dndStrategyFor } from './windows/tabDrag';
 import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { startPlaceRecorder } from './sync/place';
+import { startPrefsSync } from './sync/prefs';
 import { SessionChip } from './sessions/SessionChip';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
@@ -151,6 +154,9 @@ export function App() {
     // Undo state of this window, ⌘Z routing between text fields and the app timeline.
     const stopUndo = startUndo();
     const stopHistory = startHistoryRecorder();
+    // Reading place and shared preferences for the other devices of the sync file (spec §7.4, §7.6).
+    const stopPlace = startPlaceRecorder();
+    const stopPrefs = startPrefsSync();
     // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
     const stopQuick = startQuickBridge();
     // Settings and link groups shared with the other windows; the window list for the menus.
@@ -165,6 +171,8 @@ export function App() {
       disconnect();
       stopUndo();
       stopHistory();
+      stopPlace();
+      stopPrefs();
       stopQuick();
       stopWindows();
       stopLinks();
@@ -212,7 +220,14 @@ export function App() {
       <RecoveryNotice />
       <HintStrip />
       <main className="workspace">
-        <DockviewReact className="dockview-theme-light sozzini-dock" components={components} onReady={onReady} getTabContextMenuItems={tabContextMenu} />
+        <DockviewReact
+          className="dockview-theme-light sozzini-dock"
+          theme={DOCK_THEME}
+          dndStrategy={dndStrategyFor(PLATFORM)}
+          components={components}
+          onReady={onReady}
+          getTabContextMenuItems={tabContextMenu}
+        />
       </main>
       <CommandPalette />
       <MenuDialogs />

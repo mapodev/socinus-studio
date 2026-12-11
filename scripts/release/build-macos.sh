@@ -17,6 +17,15 @@
 # `Socinus Studio.app.tar.gz` and signed after the build (the build itself never sees the key),
 # published as Socinus-Studio-<version>-macOS-<arch>.app.tar.gz + .sig.
 # Env: CARGO_TARGET_DIR (default src-tauri/target), SOZZINI_RELEASE_DIR, SOZZINI_LIBRARY_DB.
+# SOZZINI_MACOS_PHASE (GitHub Actions, one job each, .github/workflows/release.yml):
+#   compile – only builds the binary (`tauri build --no-bundle`); no Apple credential exists in this
+#             job: every build script, proc macro and the frontend build run here.
+#   sign    – bundles the compiled binary (`tauri bundle`, runs no build code), signs, notarises and
+#             staples .app and .dmg, writes the updater tarball; does not start the app.
+#   verify  – takes the .dmg and tarball of `sign` from SOZZINI_MACOS_SIGNED_DIR, checks signature,
+#             stapled tickets and Gatekeeper, then the package check and the release tests (which
+#             start the app) – in a job without Apple credentials.
+#   unset   – all in one run, as on the Mac.
 . "$(dirname "$0")/common.sh"
 . "$(dirname "$0")/notarize-macos.sh"
 preflight
@@ -51,20 +60,53 @@ else
   bundle="$target_dir/$arch-apple-darwin/release/bundle"
 fi
 
-log "tauri build (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
-rm -rf "$bundle/macos" "$bundle/dmg"
-# Stale tool binaries from `--features tools` runs must not be picked up by the bundler.
-rm -f "$target_dir/release/key-probe" "$target_dir/release/studio-pack" \
-  "$target_dir/$arch-apple-darwin/release/key-probe" "$target_dir/$arch-apple-darwin/release/studio-pack"
-# CI=true makes Tauri's bundle_dmg.sh skip the Finder AppleScript that lays out the DMG window.
-# shellcheck disable=SC2086
-CI=true npx tauri build $target_args --bundles app,dmg \
-  --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}"
+phase=${SOZZINI_MACOS_PHASE:-all}
+case "$phase" in
+  compile|sign|verify|all) ;;
+  *) die "SOZZINI_MACOS_PHASE must be compile, sign, verify or unset" ;;
+esac
+signed_name="Socinus-Studio-$VERSION-macOS-$arch"
 
-app="$bundle/macos/Socinus Studio.app"
-dmg=$(ls "$bundle"/dmg/*.dmg | head -1)
-[ -d "$app" ] || die "no .app built"
-[ -f "$dmg" ] || die "no .dmg built"
+if [ "$phase" = verify ]; then
+  in=${SOZZINI_MACOS_SIGNED_DIR:-}
+  [ -d "$in" ] || die "SOZZINI_MACOS_SIGNED_DIR is not a directory: $in"
+  dmg="$in/$signed_name.dmg"
+  tarball="$in/$signed_name.app.tar.gz"
+  [ -f "$dmg" ] && [ -f "$tarball" ] || die "$in holds no $signed_name.dmg and .app.tar.gz"
+  (cd "$in" && sha256_list -c SHA256SUMS) || die "signed files do not match their SHA256SUMS"
+  unpacked=$(mktemp -d "${TMPDIR:-/tmp}/macos-verify.XXXXXX")
+  tar -xzf "$tarball" -C "$unpacked"
+  app="$unpacked/Socinus Studio.app"
+  # Checked as notarised whenever the sign job ran with a Developer ID (GitHub Actions always does).
+  [ "${SOZZINI_EXPECT_NOTARIZED:-}" = true ] && mode=notarize || mode=adhoc
+else
+  rm -rf "$bundle/macos" "$bundle/dmg"
+  # Stale tool binaries from `--features tools` runs must not be picked up by the bundler.
+  rm -f "$target_dir/release/key-probe" "$target_dir/release/studio-pack" \
+    "$target_dir/$arch-apple-darwin/release/key-probe" "$target_dir/$arch-apple-darwin/release/studio-pack"
+  case "$phase" in
+    compile)
+      log "tauri build --no-bundle – macOS $arch"
+      # shellcheck disable=SC2086
+      CI=true npx tauri build $target_args --no-bundle
+      exit 0 ;;
+    sign)
+      log "tauri bundle (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
+      # CI=true makes Tauri's bundle_dmg.sh skip the Finder AppleScript that lays out the DMG window.
+      # shellcheck disable=SC2086
+      CI=true npx tauri bundle $target_args --bundles app,dmg \
+        --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}" ;;
+    all)
+      log "tauri build (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
+      # shellcheck disable=SC2086
+      CI=true npx tauri build $target_args --bundles app,dmg \
+        --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}" ;;
+  esac
+  app="$bundle/macos/Socinus Studio.app"
+  dmg=$(ls "$bundle"/dmg/*.dmg | head -1)
+  [ -d "$app" ] || die "no .app built"
+  [ -f "$dmg" ] || die "no .dmg built"
+fi
 
 log "signature and icon"
 codesign --verify --deep --strict --verbose=2 "$app"
@@ -87,23 +129,35 @@ if [ "$mode" = notarize ]; then
   xcrun stapler validate "$app" || die "no stapled notarisation ticket on the .app"
   spctl -a -vv "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID' \
     || die "Gatekeeper does not accept the .app as notarised"
-  notarize_and_staple "$dmg"
+  [ "$phase" = verify ] || notarize_and_staple "$dmg"
   xcrun stapler validate "$dmg" || die "no stapled notarisation ticket on the .dmg"
   spctl -a -t open --context context:primary-signature -vv "$dmg" 2>&1 | tee /dev/stderr \
     | grep -q 'source=Notarized Developer ID' || die "Gatekeeper does not accept the .dmg as notarised"
 fi
 
-log "package check (.app and .dmg)"
-sh "$ROOT/scripts/release/check-bundle.sh" "$app"
-sh "$ROOT/scripts/release/check-bundle.sh" "$dmg"
+if [ "$phase" != sign ]; then
+  log "package check (.app and .dmg)"
+  sh "$ROOT/scripts/release/check-bundle.sh" "$app"
+  sh "$ROOT/scripts/release/check-bundle.sh" "$dmg"
+  # Release tests, stage bundle (docs/RELEASE.md): MCP tools, GUI start, start on the data of 0.3.1.
+  log "release tests (bundle)"
+  node "$ROOT/scripts/release-tests.mjs" bundle "$dmg"
+fi
 
-publish "$dmg" "Socinus-Studio-$VERSION-macOS-$arch.dmg"
+if [ "$phase" = verify ]; then
+  # The files exactly as the sign job produced them.
+  publish "$dmg" "$signed_name.dmg"
+  publish "$tarball" "$signed_name.app.tar.gz"
+  rm -rf "$unpacked"
+  exit 0
+fi
+publish "$dmg" "$signed_name.dmg"
 if [ "$UPDATER_ARTIFACTS" = true ]; then
   # The updater package: the same .app (checked above) as tarball with the bundle as its one top
   # folder, the layout the updater unpacks; no AppleDouble files or macOS metadata.
   tarball="$bundle/macos/Socinus Studio.app.tar.gz"
   rm -f "$tarball"
   COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$tarball" -C "$bundle/macos" "Socinus Studio.app"
-  sign_update "$tarball" "Socinus-Studio-$VERSION-macOS-$arch.app.tar.gz"
-  publish "$tarball" "Socinus-Studio-$VERSION-macOS-$arch.app.tar.gz"
+  sign_update "$tarball" "$signed_name.app.tar.gz"
+  publish "$tarball" "$signed_name.app.tar.gz"
 fi

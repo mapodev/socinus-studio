@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.0 (2026-12-09, revised after three reviews the same day)
+- Status: normative, format 1.1 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -419,10 +419,11 @@ A device turns a live record of a catalogued entity into a local row ("projectio
 2. Each value MUST have its field type (§7.1); otherwise the record is **quarantined**: kept in the mirror, merged and written back unchanged, never projected. The device SHOULD log it.
 3. Entity rules: `collectionItem` has exactly one of `ref` and `anchor`.
 4. Fields the catalogue does not list are ignored by the projection and kept in the mirror (§12.2).
+5. A valid value a device cannot use fully (a playback rate above its player's limit, a size outside its own scale) is limited **only where it is used**. The local row keeps the value of the record, and the device writes the field only when its user sets it. Limiting is never a local change: it is not captured and not written back, so a device with a narrower range never overwrites the value of another device (scenario `scenario-clamp-no-echo`).
 
 A tombstone removes the local row. Vector `schema-projection`.
 
-Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`. Entities marked `volatile` (`history`, `readingPosition`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
+Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`. Entities marked `volatile` (`history`, `readingPosition`, `lastRead`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
 
 The **Sync** column says who projects: **B** both apps; **S** Studio only (the app keeps the records in its mirror); **A** the app only (Studio keeps them in its mirror). A device MUST keep and write back records of entities it does not project.
 
@@ -724,6 +725,15 @@ Last reading position per book or work. Sync: **A**. Id: `readingPosition:<hash>
 | `offset` | lww | `int>=0` |  | `0` |
 | `updatedAt` | lww | `ms` | yes |  |
 
+#### `lastRead`
+
+Where a device reads now: one record per device, written only by that device (§7.6). Sync: **B**. Id: `lastRead:<deviceId>`. Since minor 1.
+
+| Field | Kind | Type | Key | Default |
+|---|---|---|---|---|
+| `anchor` | lww | `anchor` | yes |  |
+| `updatedAt` | lww | `ms` | yes |  |
+
 #### `readChapter`
 
 Read chapters (first time read). Sync: **A**. Id: `readChapter:<canonId>`.
@@ -792,7 +802,7 @@ User cross references. Sync: **A**. Id: `uid`.
 
 #### `audiobookState`
 
-Audiobook progress. Sync: **A**. Id: `audiobookState:<hash>`.
+Audiobook progress. Sync: **A**. Id: `audiobookState:<hash>`. `ratePct` keeps the whole range 25 … 400; a player with a narrower range (the Socinus Bible app plays 75 … 200) plays the nearest rate it has and keeps the value (§7.2 rule 5).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -879,6 +889,7 @@ Preferences are records of entity `pref` with id `pref:<key>` and one field `val
 | `shared.redLetters` | `bool` | sozzini.settings redLetters | redLetter |
 | `shared.markStyle` | `enum:fill,underline` | reader mark style | marking mode style |
 | `shared.markColor` | `color` | sozzini.markColor | last mark colour |
+| `shared.fontStep` | `int` | sozzini.settings fontSize: step = round((fontSize − 18) / 2); applied as 18 + 2 × step px | fontScale: step = round((fontScale − 1) × 10); applied as 1 + step / 10 |
 | `studio.reader.verseNumbers` | `bool` | sozzini.settings verseNumbers | – |
 | `studio.reader.paragraphs` | `bool` | sozzini.settings paragraphs | – |
 | `studio.reader.versePerLine` | `bool` | sozzini.settings versePerLine | – |
@@ -897,12 +908,29 @@ Preferences are records of entity `pref` with id `pref:<key>` and one field `val
 | `app.strongDisplay` | `json<=256` | – | strongDisplaySetting |
 | `app.mechanicalStrongs` | `bool` | – | mechanicalStrongsSetting |
 | `app.dictionaryPrefs` | `json<=2048` | – | dictionaryPrefs |
+| `app.contentLanguage` | `enum:de,en,pl` | – | contentLanguage (language of the works) |
+
+`shared.fontStep` (since minor 1) is the reading text size as a step from each app's own default (0 = default; one step is 2 px in Studio and 10 % in the app), because the absolute sizes of a phone and a desktop differ. A device clamps an applied step to its own range and keeps its local value while that value still rounds to the synced step, so a size between two steps is not moved. `app.contentLanguage` (since minor 1) is the language of the works in the app; Studio has no such setting (its works follow the interface language). Interface language, theme, zoom and window sizes are device-specific and not in the list.
 
 Voices of read-aloud (`studio.speech`, `app.readAloud`) are device-specific and MUST NOT be included. A local setting whose value contains a non-integer number (a float in a `json` pref) MUST NOT be emitted: the device skips that key and logs it; scaled integers are the only way to sync fractions (§3.1).
 
 ### 7.5 Never synced
 
 A device MUST NOT write any of these to the sync file: content of any edition or work, glossaries, footnotes; content packages and key material; the export and speech guard state (`exportGuard`, `speechGuard`, `guard/` counters); the undo journal and snapshots; own books and imported modules (M6; records that point into them are synced and stay pending on devices without the book); full-backup settings and passwords; the sync settings themselves (file location, bookmark, passphrase); window and panel layout, sessions; read-aloud voices.
+
+### 7.6 Reading place of other devices (`lastRead`)
+
+Since minor 1. "Continue reading at John 3:16 (from iPhone)" without ever moving the reader on its own.
+
+**Writing.** A device writes only its own record `lastRead:<own deviceId>`, as a local change (§9.3), when the user's place changes: the chapter or verse shown in its main reader, or the section of a work opened. It MUST NOT write it for a place restored at start-up, so starting a device does not take the place away from the device that was really read on. `anchor` is a verse anchor (`from = to` = the verse at the top of the reading view, or verse 1 of the chapter; `ed` = the edition read) or a work anchor (the block at the top); writers SHOULD leave out `r` and `tc`. `updatedAt` is the writer's wall clock (for display only). The entity is `volatile` (§9.7): reading alone does not upload the file. Records of other devices are never projected into a device's own reading position.
+
+**Offer.** `offer(S, own)` over a merged state `S` and the device's own deviceId:
+1. `mine` = the live, complete and valid (§7.2) record `lastRead:<own>`, if any.
+2. Candidates: every live, complete and valid `lastRead` record whose id is `lastRead:` followed by a deviceId `d` (16 lowercase hex), `d ≠ own`, whose `device:<d>` record is live (a removed device is never offered, §13).
+3. `best` = the candidate with the newest record stamp `H` (§6.3; ties: the smaller id).
+4. Result: `best` if there is one, `mine` is absent or `H(best) > H(mine)`, and `best.anchor` differs from `mine.anchor` when both are compared without `ed`, `r` and `tc`; otherwise none.
+
+Ordering by the stamp, not by `updatedAt`, keeps the decision causal: a device that read after merging another device's place stamps its own place later (§4.4), whatever the wall clocks say. A device SHOULD show the result quietly (start page, reader) with the place, the device name (from `device:<d>`) and the time, MUST NOT navigate without the user's action, and MAY let the user dismiss it (kept locally, never in the file). Following the offer is a change of place and writes `mine`, which ends the offer. A verse place in an edition the device does not have opens in its default edition; a work place that cannot be placed (the work is missing) is not offered. Vector `lastread-offer`.
 
 ## 8. Ids
 
@@ -933,6 +961,7 @@ Records with a natural key have deterministic ids, so devices never create two r
 | `collectionItem` (ref items) | `h32(canon(["collectionItem", collection, ref.type, ref.uid]))`; anchor items have uids |
 | `history` | `"history:" + h32(canon(["history", anchorKey(target)]))` |
 | `readingPosition` | `"readingPosition:" + h32(canon(["readingPosition", anchorKey(anchor)]))` |
+| `lastRead` | `lastRead:<deviceId>` (the writing device, §7.6) |
 | `readSection` | `"readSection:" + h32(canon(["readSection", work, lang, sec]))` |
 | `moduleFavorite` | `"moduleFavorite:" + h32(canon(["moduleFavorite", moduleKind, moduleKey, entryKey]))` |
 | `audiobookState` | `"audiobookState:" + h32(canon(["audiobook", bookKey]))` |
@@ -1206,7 +1235,7 @@ See §16.
 
 ## 13. Device registry
 
-Each device writes only its own `device:<deviceId>` record (fields in §7.3): name, platform, app, appVersion, formatVersion, instance, `ackRev` (the `rev` of the last file it read successfully; diagnostics only, never used for decisions since acknowledgements moved into the tombstones, §5.7), `lastSyncAt` (its wall clock at its last write; decides which devices are active, §5.7). Devices MAY show the list with the time of the last write and the clock warning (§4.5). Removing a device from the list writes a tombstone for its record; a device that finds its own record deleted MUST unlink and tell the user (`E_REMOVED`); it checks this in §9.1 step 3, before folding anything. Removing a device also retires its id from all acknowledgement sets (§5.7).
+Each device writes only its own `device:<deviceId>` record (fields in §7.3): name, platform, app, appVersion, formatVersion, instance, `ackRev` (the `rev` of the last file it read successfully; diagnostics only, never used for decisions since acknowledgements moved into the tombstones, §5.7), `lastSyncAt` (its wall clock at its last write; decides which devices are active, §5.7). Devices MAY show the list with the time of the last write and the clock warning (§4.5). Removing a device from the list writes a tombstone for its record; a device that finds its own record deleted MUST unlink and tell the user (`E_REMOVED`); it checks this in §9.1 step 3, before folding anything. Removing a device also retires its id from all acknowledgement sets (§5.7) and ends offers of its reading place (§7.6).
 
 ## 14. Test vectors
 
@@ -1226,6 +1255,7 @@ Each device writes only its own `device:<deviceId>` record (fields in §7.3): na
 | `protect` | record → accept or refuse |
 | `schema` | record → projected fields, incomplete, quarantine or deleted |
 | `prefs` | key + value → accept, reject or unknown |
+| `offer` | state + own deviceId → the offered `lastRead` id or `null` (§7.6) |
 | `kdf` | passphrase, salt, iter → K, encKey, macKey, keyCheck |
 | `ids` | seed, derived and conflict ids; id syntax |
 | `scenario` | devices, provider actions and sync steps → converged state hash, rows per device, header fields |
@@ -1291,6 +1321,7 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
+- **1.1** (2026-12-11, minor 1): new entity `lastRead` (one record per device, `volatile`) and the offer rule of §7.6 ("Continue reading … from <device>"); pref keys `shared.fontStep` and `app.contentLanguage` (§7.4). Rule 5 of §7.2: a value a device cannot use fully is limited only where it is used, never written back (`audiobookState.ratePct` 25 … 400 against players up to 200). Vectors `lastread-offer` (new kind `offer`), `scenario-clamp-no-echo`, new cases in `schema-projection`, `prefs`, `ids`. Writers that implement them write `formatVersion.minor = 1`. Readers of minor 0 keep `lastRead` records and the new pref keys in their mirror and write them back (§12.2); nothing else changes, so devices of both minors sync with each other.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a merged sibling is retired in two checked renames through a held name (normative), a copy under a held name needs the second rename only, a sibling is never deleted instead of renamed, a retired name too long for the folder is not attempted (deviation 33). Vectors `siblings-retired` (held names, `retiring`) and `scenario-siblings-retired` (a copy left under a held name). Desktops and scenario runners must follow; phones are not affected; the file format is unchanged.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a sibling's encryption is compared on its header before any key is derived; a merged sibling is renamed only while it holds the merged bytes and may replace an existing retired file; a failed rename is retried without a new write; non-normative lifecycle of siblings in Studio (deviation 32). Vector `scenario-sibling-other-key`; the reference simulator checks a sibling's header first. Readers that implement siblings (desktops) and scenario runners must follow; the file format is unchanged.
 - **1.0** (2026-12-10, amendment before the first release): §11.3 rule 4 accepts document types other than `doc` (Bible studies, sermon outlines) with the anchor rule for structured documents; devices keep types they do not show unchanged. Before, Studio's Bible studies and sermon outlines never left the device (refused at fold time). Vectors `protect-doc-structured`, `scenario-doc-unknown-type`.

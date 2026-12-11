@@ -28,6 +28,8 @@ use super::engine::{CycleOpts, DeviceConfig, Engine, Report};
 use super::file::read_header;
 use super::machine;
 use super::merge::get;
+use super::place;
+use super::prefs;
 use super::service;
 use super::siblings::{Listed, View};
 use super::store::{FsFile, SyncFile};
@@ -480,6 +482,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     if report.applied > 0 {
         let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "all"}));
     }
+    emit_quiet(app, engine);
     let err = report.error;
     finish(app, &st, engine, cfg, Some(&report), err, started);
 }
@@ -787,9 +790,11 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
         let mut s = st.status.lock();
         *s = Status { linked: true, state: "synced".into(), file: Some(cfg.path.clone()), device_name: name, device_id, encrypted, last_sync_at: Some(at), ..Default::default() };
     }
+    engine.quiet_changed.clear();
     *st.engine.lock() = Some((engine, cfg));
     log::info!(target: "sync", "linked ({}, encrypted {encrypted})", if creating { "created" } else { "joined" });
     let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "all"}));
+    let _ = app.emit(SHARED_EVENT, json!({"prefs": true, "places": true, "linked": true}));
     emit_status(app, &st);
     Ok(st.status())
 }
@@ -810,6 +815,20 @@ pub fn unlink(app: &AppHandle) -> Result<Status> {
     log::info!(target: "sync", "unlinked");
     emit_status(app, &st);
     Ok(st.status())
+}
+
+/// "Connect a phone": the join link of the linked file and its QR code (`sync::phone`).
+pub fn phone_link(app: &AppHandle) -> Result<super::phone::PhoneLink> {
+    let st = app.state::<SyncState>();
+    // Only copy under the lock (a running cycle holds it during file access); build outside.
+    let (sync_id, path) = {
+        let g = st.engine.lock();
+        let Some((e, cfg)) = g.as_ref() else { return Err(invalid("sync.err.notLinked")) };
+        (e.sync_id.clone(), cfg.path.clone())
+    };
+    let sync_id = sync_id.ok_or_else(|| invalid("sync.err.notLinked"))?;
+    let home = dirs::home_dir();
+    super::phone::phone_link(&sync_id, Path::new(&path), home.as_deref()).ok_or_else(|| invalid("sync.err.phoneLink"))
 }
 
 /// One device of the registry (§13).
@@ -1133,6 +1152,141 @@ pub fn set_passphrase(app: &AppHandle, passphrase: &str) -> Result<()> {
     st.save_passphrase(Some(&p));
     st.sync_now();
     Ok(())
+}
+
+// ---- preferences (§7.4) and reading places (§7.6) ------------------------------------------------
+
+/// Preferences or reading places of other devices arrived (payload `{prefs, places, linked?}`).
+/// Applying them refreshes no view, so they have their own event instead of `user-data-changed`.
+pub const SHARED_EVENT: &str = "sync-shared-changed";
+
+fn emit_quiet(app: &AppHandle, engine: &mut Engine) {
+    if engine.quiet_changed.is_empty() {
+        return;
+    }
+    let q = std::mem::take(&mut engine.quiet_changed);
+    let _ = app.emit(SHARED_EVENT, json!({"prefs": q.contains("pref"), "places": q.contains(place::ENTITY)}));
+}
+
+/// A local edit of `sync_local` rows (preferences, the own reading place) in one transaction; `None`
+/// when this device is not linked (nothing to record).
+fn quiet_edit<T>(app: &AppHandle, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>) -> T) -> Result<Option<T>> {
+    let st = app.state::<SyncState>();
+    let user = app.state::<UserStore>();
+    let mut g = st.engine.lock();
+    let Some((e, _)) = g.as_mut() else { return Ok(None) };
+    let cat = e.cat.clone();
+    user.with(|c| {
+        let tx = c.transaction()?;
+        let mut local = db::DbLocal { c: &tx, content: &NoContent, cat: &cat };
+        let out = f(e, &mut local);
+        // local edits change the clock and the dirty list, never the mirror (no copy of it)
+        let r = db::save_state(&tx, e).and_then(|_| tx.commit());
+        if let Err(err) = r {
+            let _ = db::load_engine(c, e);
+            return Err(err.into());
+        }
+        Ok(Some(out))
+    })
+}
+
+/// §7.6: the place this device reads now (link group A, a work opened at a section). Volatile: no
+/// sync of its own, it rides with the next write (at the latest the periodic cycle).
+pub fn set_place(app: &AppHandle, anchor: &crate::user::Anchor) -> Result<()> {
+    anchor.validate()?;
+    if app.state::<SyncState>().engine.lock().is_none() {
+        return Ok(()); // not linked (most installations): no content lookup
+    }
+    let store = content_of(app);
+    let content: Box<dyn Content + '_> = match &store {
+        Some(s) => Box::new(StoreContent::new(s)),
+        None => Box::new(NoContent),
+    };
+    let Some(wire) = place::to_wire(anchor, &*content, global()) else { return Ok(()) };
+    drop(content);
+    quiet_edit(app, |e, l| place::record(e, l, wire, now_ms()))?;
+    Ok(())
+}
+
+/// A place another device offers to continue at (§7.6).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceOffer {
+    /// Record id and newest stamp: together they name this offer (a dismissal is kept per offer).
+    pub id: String,
+    pub stamp: String,
+    pub device_name: String,
+    pub platform: String,
+    pub app: String,
+    pub updated_at: i64,
+    /// Verse place: canon id and the edition read there (`None`: unknown edition).
+    pub canon_id: Option<i64>,
+    pub edition: Option<String>,
+    /// Work place, placed in this device's content.
+    pub work_slug: Option<String>,
+    pub lang: Option<String>,
+    pub block_id: Option<i64>,
+}
+
+pub fn place_offer(app: &AppHandle) -> Option<PlaceOffer> {
+    let st = app.state::<SyncState>();
+    let (rec, dev) = {
+        let g = st.engine.lock();
+        let (e, _) = g.as_ref()?;
+        let r = place::offer(&e.mirror, &e.device_id, &e.cat)?.clone();
+        let d = get(&e.mirror, "device", &format!("device:{}", r.id.trim_start_matches("lastRead:"))).cloned()?;
+        (r, d)
+    };
+    let s = |r: &super::record::Record, k: &str| r.f.get(k).and_then(|f| f.v.as_str()).unwrap_or("").to_string();
+    let a = &rec.f.get("anchor")?.v;
+    let mut out = PlaceOffer {
+        id: rec.id.clone(),
+        stamp: rec.max_h().to_string(),
+        device_name: s(&dev, "name"),
+        platform: s(&dev, "platform"),
+        app: s(&dev, "app"),
+        updated_at: rec.f.get("updatedAt").and_then(|f| f.v.as_i64()).unwrap_or(0),
+        canon_id: None,
+        edition: None,
+        work_slug: None,
+        lang: None,
+        block_id: None,
+    };
+    match a["k"].as_str() {
+        Some("v") => {
+            out.canon_id = a["from"].as_i64();
+            out.edition = a["ed"].as_str().map(str::to_string);
+        }
+        Some("w") => {
+            // a work this device cannot open is no offer (§7.6)
+            let store = content_of(app)?;
+            let b = StoreContent::new(&store).block_at(a["work"].as_str()?, a["lang"].as_str()?, a["sec"].as_str()?, a["ord"].as_i64()?)?;
+            out.work_slug = Some(b.work);
+            out.lang = Some(b.lang);
+            out.block_id = Some(b.block_id);
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// §7.4: the preferences of the sync set this device applies (`shared.*`, `studio.*`), valid by
+/// their key's type; `None` when not linked.
+pub fn prefs(app: &AppHandle) -> Option<serde_json::Map<String, Value>> {
+    let st = app.state::<SyncState>();
+    let user = app.state::<UserStore>();
+    let g = st.engine.lock();
+    let (e, _) = g.as_ref()?;
+    user.with(|c| Ok(prefs::applicable(c, &e.mirror, &e.cat))).ok()
+}
+
+/// Records local preference values (§7.4, [`prefs::record`]); returns the number of changed keys.
+pub fn put_prefs(app: &AppHandle, values: &serde_json::Map<String, Value>, only_missing: bool) -> Result<usize> {
+    let n = quiet_edit(app, |e, l| prefs::record(e, l, values, only_missing, now_ms()))?.unwrap_or(0);
+    if n > 0 {
+        changed(app);
+    }
+    Ok(n)
 }
 
 /// Local changes were made (commands may call this to shorten the wait; the worker also polls).

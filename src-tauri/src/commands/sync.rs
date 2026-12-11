@@ -15,7 +15,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::sync::db;
-use crate::sync::runtime::{self, DeviceView, Inspect, Status, SyncState};
+use crate::sync::runtime::{self, DeviceView, Inspect, PlaceOffer, Status, SyncState};
 use crate::user::{Result, UserError, UserStore};
 
 fn approved() -> &'static Mutex<HashSet<PathBuf>> {
@@ -143,9 +143,42 @@ pub async fn sync_rename_device(app: AppHandle, name: String) -> Result<()> {
     runtime::rename_device(&app, bounded(&name, 400)?)
 }
 
+/// "Connect a phone": the join link of the linked file and its QR code (no passphrase, no path).
+#[tauri::command]
+pub async fn sync_phone_link(app: AppHandle) -> Result<crate::sync::phone::PhoneLink> {
+    runtime::phone_link(&app)
+}
+
 #[tauri::command]
 pub async fn sync_devices(app: AppHandle) -> Vec<DeviceView> {
     runtime::devices(&app)
+}
+
+/// §7.6: the place this device reads now (sent by the reader, not at start-up).
+#[tauri::command]
+pub async fn sync_set_place(app: AppHandle, anchor: crate::user::Anchor) -> Result<()> {
+    runtime::set_place(&app, &anchor)
+}
+
+/// §7.6: where another device offers to continue reading (`null`: nothing to offer).
+#[tauri::command]
+pub async fn sync_place_offer(app: AppHandle) -> Option<PlaceOffer> {
+    runtime::place_offer(&app)
+}
+
+/// §7.4: the synced preferences Studio applies (`null` when not linked).
+#[tauri::command]
+pub async fn sync_prefs(app: AppHandle) -> Option<serde_json::Map<String, serde_json::Value>> {
+    runtime::prefs(&app)
+}
+
+/// §7.4: local preference values to record (at most 64 keys, 64 KiB); returns the changed count.
+#[tauri::command]
+pub async fn sync_put_prefs(app: AppHandle, values: serde_json::Map<String, serde_json::Value>, only_missing: bool) -> Result<usize> {
+    if values.len() > 64 || serde_json::to_string(&values).map_or(true, |t| t.len() > 65_536) {
+        return Err(invalid("sync.err.tooLong"));
+    }
+    runtime::put_prefs(&app, &values, only_missing)
 }
 
 #[tauri::command]

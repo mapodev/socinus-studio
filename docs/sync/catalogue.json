@@ -1,6 +1,7 @@
 {
   "catalogue": "sscloud-1",
-  "comment": "Normative, machine-readable entity catalogue of docs/sync/SPEC.md section 7. kind: lww | lwwText | max | min (a field never changes its kind). type: see SPEC.md section 7.1. key: the record cannot be projected without this field. default: value used when the field is absent (no default and not key = optional, absent means null). noRevive: a change of only such fields does not revive a deleted record (section 9.3). volatile: changes alone do not trigger a write (section 9.7). ephemeral: history window (section 5.9).",
+  "comment": "Normative, machine-readable entity catalogue of docs/sync/SPEC.md section 7. kind: lww | lwwText | max | min (a field never changes its kind). type: see SPEC.md section 7.1. key: the record cannot be projected without this field. default: value used when the field is absent (no default and not key = optional, absent means null). noRevive: a change of only such fields does not revive a deleted record (section 9.3). volatile: changes alone do not trigger a write (section 9.7). ephemeral: history window (section 5.9). since: the minor version that added an entity or pref key (absent = 0); minor: the highest minor this catalogue describes.",
+  "minor": 1,
   "historyWindow": 500,
   "frozen": "moduleCodeRe, editionRe, historyWindow, field kinds, noRevive marks and the protection rules of every field type are fixed for format major 1 (SPEC.md section 12.1); freeEditions may only grow in a minor version.",
   "freeEditions": ["KJV", "LUT1912", "BSB", "ELB1905", "PLBG", "TB1906", "ASV", "WEB", "YLT", "DARBY", "GNV1599", "DRB", "TYNDALE", "VULG", "LSG", "OST", "JND", "RV1909", "RIV1927", "DIO1885", "SVV", "SV1917", "BKR", "RUSV", "KULISH", "KAR1908", "TR1550", "ELZ1624", "SCR1894", "RP2018", "TISCH8", "WH1881", "NES1904", "WLC"],
@@ -178,6 +179,10 @@
       "offset": { "kind": "lww", "type": "int>=0", "default": 0 },
       "updatedAt": { "kind": "lww", "type": "ms", "key": true }
     } },
+    "lastRead": { "sync": "B", "id": "lastRead:<deviceId>", "volatile": true, "since": 1, "fields": {
+      "anchor": { "kind": "lww", "type": "anchor", "key": true },
+      "updatedAt": { "kind": "lww", "type": "ms", "key": true }
+    } },
     "readChapter": { "sync": "A", "id": "readChapter:<canonId>", "fields": {
       "canonId": { "kind": "lww", "type": "canon", "key": true },
       "readAt": { "kind": "min", "type": "ms", "key": true }
@@ -268,6 +273,7 @@
     "shared.redLetters": { "type": "bool", "studio": "sozzini.settings redLetters", "app": "redLetter" },
     "shared.markStyle": { "type": "enum:fill,underline", "studio": "reader mark style", "app": "marking mode style" },
     "shared.markColor": { "type": "color", "studio": "sozzini.markColor", "app": "last mark colour" },
+    "shared.fontStep": { "type": "int", "since": 1, "studio": "sozzini.settings fontSize (step = round((fontSize - 18) / 2))", "app": "fontScale (step = round((fontScale - 1) * 10))" },
     "studio.reader.verseNumbers": { "type": "bool", "studio": "sozzini.settings verseNumbers" },
     "studio.reader.paragraphs": { "type": "bool", "studio": "sozzini.settings paragraphs" },
     "studio.reader.versePerLine": { "type": "bool", "studio": "sozzini.settings versePerLine" },
@@ -285,6 +291,7 @@
     "app.readAloud": { "type": "json<=256", "app": "readAloudSettings without voice" },
     "app.strongDisplay": { "type": "json<=256", "app": "strongDisplaySetting" },
     "app.mechanicalStrongs": { "type": "bool", "app": "mechanicalStrongsSetting" },
-    "app.dictionaryPrefs": { "type": "json<=2048", "app": "dictionaryPrefs" }
+    "app.dictionaryPrefs": { "type": "json<=2048", "app": "dictionaryPrefs" },
+    "app.contentLanguage": { "type": "enum:de,en,pl", "since": 1, "app": "contentLanguage" }
   }
 }

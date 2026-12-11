@@ -19,9 +19,10 @@ import { formatKeys, runAction, sharePassage } from '../../app/actions';
 import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPalette';
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
+import { PlaceOfferRow } from './PlaceOffer';
 import { useUserDataChanged } from '../../app/userData';
 import type { PanelProps } from '../registry';
-import { continueItems, continueKindKey, greetingKey, localDate, type ContinueItem } from './home';
+import { continueItems, continueKindKey, greetingKey, localDate, relativeTime, type ContinueItem } from './home';
 import { TodayReading } from '../plans/TodayReading';
 import './texts';
 import './home.css';
@@ -29,16 +30,6 @@ import { TodayDevotions } from '../modules/MyContent';
 import { RecentSessions } from '../../app/sessions/RecentSessions';
 
 const refLang = (l: UiLang) => l;
-
-function relativeTime(ms: number, lang: UiLang): string {
-  const diff = (ms - Date.now()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
-  const abs = Math.abs(diff);
-  if (abs < 60) return rtf.format(0, 'minute');
-  if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
-  if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
-  return rtf.format(Math.round(diff / 86400), 'day');
-}
 
 let worksCache: Promise<WorkInfo[]> | null = null;
 const works = () => (worksCache ??= api.listWorks().catch(() => []));
@@ -136,6 +127,7 @@ function Continue() {
   return (
     <section className="home-section">
       <h2 className="home-h">{t('home.continue')}</h2>
+      <PlaceOfferRow works={works} />
       {items && items.length === 0 && (
         <div className="home-empty">
           <p className="muted">{t('home.continue.empty')}</p>

@@ -4,6 +4,27 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.4.1] – 2026-12-11
+
+A small update to 0.4.0. Studio offers the place another computer read last, takes your preferences along in the sync file and shows a QR code that connects a phone to the same file (the Socinus Bible app joins from its next version). Tabs can be dragged like browser tabs, and the context rail beside the reader can become a panel of its own. On macOS, dragging inside the app works again. This is the first release built, tested, signed and notarised entirely on GitHub, and Linux x86-64 gets an AppImage as well. Installations of 0.3.x and 0.4.0 update themselves (or use Check for Updates…).
+
+### Added
+
+- **Continue reading from another device:** Studio keeps the place you read last (the passage of link group A after two seconds, or the section of a work you open) in the sync file, and the start page offers the place another computer or the Socinus Bible app read last — "Continue reading at John 3:16 · from iPhone" — above "Continue". Nothing moves by itself: one click opens the place, the cross hides the offer until that device reads somewhere else. The place restored when Studio starts is not sent. Places are kept per device and travel with the next sync (sync format 1.1, `lastRead`).
+- **Preferences travel with the sync file:** the Bible per language, words of Jesus in red, the highlight colour, the text size (as steps, so a phone and a computer keep their own scale), the reader options, the edition order, reading appearance, citation style and read-aloud settings (rate, not voices). After joining, the file's values win and the keys it lacks are filled from this computer; afterwards only what you change is sent. Window layout, panels and anything tied to one computer stay local.
+- **Connect a phone with a QR code** (Settings › Sync › "Connect a phone"): Studio shows a QR code, drawn offline, with a three-step guide. Scan it with the Socinus Bible app to join the same sync file. The code carries only the sync file's ID, its file name and the cloud service it lives in, never a passphrase, key, folder path or entries. The app opens the guide for that service, you pick the file, and it checks the ID before it asks for a passphrase.
+- **Drag tabs like in a browser**: drop a panel's tab on another group's tab bar and it joins there; the tabs slide apart where it will go. Drop it on a group's area and the group splits (left, right, above, below). Drag a tab within its bar to reorder it. Drop it outside the window and it opens in a new window at that spot. Drop it on another Studio window and it moves there. A group whose last tab leaves closes. Edit › Undo puts a moved tab or group back.
+- **Context rail as a panel**: the rail beside the reader ("The Socinians on this verse") has a button to open it as a panel of its own, or you can drag the rail by its header onto the dock. The panel follows the reader's link group, and the rail beside the reader closes.
+
+### Changed
+
+- **Built on GitHub:** every installer of this release was built, checked, tested and (for macOS) signed and notarised on GitHub's servers, from the tagged source; the encrypted content and the signing keys never appear in the public repository or its logs. New download: an AppImage for Linux x86-64, which also updates itself.
+- Verse lists, including those saved from the hit analysis, are synced as collections with passage entries, which the Socinus Bible app shows as collections (covered by a test now; the format did not change).
+
+### Fixed
+
+- **Drag and drop inside the app on macOS**: tabs, list rows (bookmarks, collections, prayer lists, slides, blocks of the book builder) and every other in-app drag did nothing. The file-drop handler took every drag and showed its "drop files here" overlay. Dropping files from Finder works as before.
+
 ## [0.4.0] – 2026-12-11
 
 The third public preview, and the largest so far. Your computers sync through one file in a folder your cloud service already syncs, notes link to each other and can be mirrored as Markdown, word study gets full lexica, and the freely licensed data ship openly with their licences. Six new study views arrive (interpretation timeline, 29 key passages, Bible atlas, synopsis, topical concordance, OT quotations in the NT), and a set of original-language tools in the spirit of Accordance: grammar search with saved searches and search ranges, hit analysis, combined searches and KWIC, find on page, the paradigm explorer, Instant Details and corresponding words that light up across readers, a word list and a text differences report. Adding your own books from a file or by drag and drop works again (it could fail on 0.3.1), and references in them are found more reliably. Five rounds of review and testing went into this release; their fixes are listed below. macOS builds are now signed and notarised by Apple. Installations of 0.3.x update themselves (or use Check for Updates…).

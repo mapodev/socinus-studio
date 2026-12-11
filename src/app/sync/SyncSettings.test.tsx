@@ -172,4 +172,59 @@ describe('Settings › Sync', () => {
     await act(async () => undefined);
     expect(screen.getByRole('alert').textContent).toMatch(/E_DB/);
   });
+
+  it('shows a QR code to connect a phone, with the provider and no passphrase or path', async () => {
+    const width = 25;
+    const modules = Array.from({ length: width * width }, (_, i) => ((i * 7) % 3 === 0 ? '1' : '0')).join('');
+    answer({
+      sync_status: LINKED,
+      sync_devices: [],
+      sync_conflicts: [],
+      sync_phone_link: { link: 'socinusbible://sync/join?v=1&id=0123456789abcdef0123456789abcdef&name=Socinus%20Sync.sscloud&p=dropbox', provider: 'dropbox', fileName: 'Socinus Sync.sscloud', width, modules },
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    expect(screen.queryByRole('img', { name: 'QR code to connect the phone' })).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Show QR code/ })));
+    expect(invoke.mock.calls.some((c) => c[0] === 'sync_phone_link')).toBe(true);
+    const svg = screen.getByRole('img', { name: 'QR code to connect the phone' });
+    expect(svg.getAttribute('viewBox')).toBe(`0 0 ${width + 8} ${width + 8}`);
+    expect(svg.querySelector('path')?.getAttribute('d')).toMatch(/^M\d+ \d+h\d+v1h-\d+z/);
+    expect(screen.getByText(/choose the file "Socinus Sync.sscloud" under Dropbox/)).toBeTruthy();
+    // LINKED is encrypted: the passphrase is typed on the phone, it is not in the code
+    expect(screen.getByText(/enter the passphrase once on the phone/)).toBeTruthy();
+    expect(screen.queryByText(/Android has no iCloud Drive/)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Hide QR code/ })));
+    expect(screen.queryByRole('img', { name: 'QR code to connect the phone' })).toBeNull();
+  });
+
+  it('explains instead of drawing a code when the link cannot be made', async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'sync_phone_link') throw 'sync.err.notLinked';
+      return ({ sync_status: LINKED, sync_devices: [], sync_conflicts: [] } as Record<string, unknown>)[cmd];
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Show QR code/ })));
+    expect(screen.getByText('Sync is not set up.')).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('drops an open QR code when the linked file changes (start over: new file, new syncId)', async () => {
+    const width = 21;
+    const modules = '1'.repeat(width * width);
+    const OLD = { link: 'socinusbible://sync/join?v=1&id=0123456789abcdef0123456789abcdef&p=other', provider: 'other', fileName: null, width, modules };
+    answer({ sync_status: LINKED, sync_devices: [], sync_conflicts: [], sync_phone_link: OLD, sync_start_over: { ...LINKED, file: '/Users/x/Dropbox/Socinus Sync 2.sscloud' } });
+    vi.spyOn(await import('../confirm'), 'confirmStep').mockResolvedValue(true);
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Show QR code/ })));
+    expect(screen.getByRole('img', { name: 'QR code to connect the phone' })).toBeTruthy();
+    // without a carried name the guide names no file it cannot know
+    expect(screen.getByText(/In the file picker, choose this computer's sync file \(ending .sscloud\)\./)).toBeTruthy();
+    answer({ sync_status: { ...LINKED, file: '/Users/x/Dropbox/Socinus Sync 2.sscloud' }, sync_devices: [], sync_conflicts: [], sync_start_over: { ...LINKED, file: '/Users/x/Dropbox/Socinus Sync 2.sscloud' } });
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Start over/ })));
+    await act(async () => undefined);
+    expect(screen.queryByRole('img', { name: 'QR code to connect the phone' })).toBeNull();
+  });
 });

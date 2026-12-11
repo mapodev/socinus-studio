@@ -1,0 +1,96 @@
+{
+  "vector": "scenario-clamp-no-echo",
+  "kind": "scenario",
+  "spec": "§7.2",
+  "description": "A device that cannot use a valid value fully limits it only where it uses it (§7.2 rule 5). Device A plays the audiobook at ratePct 300; the phone B plays at most 200, so it plays at 2.0 but keeps 300 in its row, and when it saves its progress it writes positionMs and updatedAt only. A's rate survives; only an explicit change of the rate by B's user would replace it.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "bible"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "audiobookState",
+      "id": "audiobookState:5e0ce79d8c60e7e76ab1188c55fda17b",
+      "fields": {
+        "bookKey": "crell-ethik-de",
+        "title": "Christliche Ethik",
+        "totalMs": 126000000,
+        "positionMs": 3600000,
+        "ratePct": 300,
+        "updatedAt": 1796774490000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774650000,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "audiobookState",
+      "id": "audiobookState:5e0ce79d8c60e7e76ab1188c55fda17b",
+      "fields": {
+        "positionMs": 4200000,
+        "updatedAt": 1796775300000
+      },
+      "at": 1796775300000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775360000,
+      "expectWrite": true
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775400000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "b91e5810131d60b5927ee25a9180778360f9a4c8c815bae46d57b8704e4c64a5",
+    "live": {
+      "audiobookState": {
+        "audiobookState:5e0ce79d8c60e7e76ab1188c55fda17b": {
+          "ratePct": 300,
+          "positionMs": 4200000
+        }
+      }
+    }
+  }
+}

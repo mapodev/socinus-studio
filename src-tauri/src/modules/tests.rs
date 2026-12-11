@@ -906,3 +906,7 @@ mod dict;
 // Import matrix of real documents (manual, docs/import-matrix.md).
 #[path = "tests_matrix.rs"]
 mod matrix;
+
+// Release tests: the shelf import as users run it (approval spellings, formats, duplicates).
+#[path = "tests_release.rs"]
+mod release;

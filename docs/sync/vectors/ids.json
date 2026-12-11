@@ -151,6 +151,11 @@
       "op": "valid",
       "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "expect": false
+    },
+    {
+      "op": "valid",
+      "id": "lastRead:bbbbbbbbbbbbbbbb",
+      "expect": true
     }
   ]
 }

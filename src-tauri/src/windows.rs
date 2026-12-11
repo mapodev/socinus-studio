@@ -434,6 +434,8 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Optio
         rec.session = Some(id);
     }
     let window = WebviewWindowBuilder::from_config(app, &config)?.on_new_window(crate::navlock::deny_new_window).build()?;
+    // In-app drags (tabs, list rows) reach the page; files keep the Tauri drop path (ADR 0009).
+    crate::dragroute::install(&window);
     if fitted.is_some_and(|b| b.maximized) {
         let _ = window.maximize();
     }

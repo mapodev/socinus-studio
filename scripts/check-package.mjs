@@ -7,12 +7,17 @@
  *     Tabellen, Spalten und Indizes aber genau der Positivliste `scripts/open-data/schema.json`
  *     entsprechen müssen (keine eigenen DE/PL-Spalten, Alignments, Sichten oder Trigger).
  * Aufruf: node scripts/check-package.mjs <pfad> --library <pipeline/out/library.db> [--samples 300]
+ *     or: node scripts/check-package.mjs <pfad> --needles <file> [--material <material.generated.rs>]
+ * --needles takes text samples and keys from the encrypted needles file of a CI build
+ * (scripts/release/ci-needles.mjs) instead of library.db and key-probe; it is opened with the key
+ * material of the checkout (default src-tauri/src/keys/material.generated.rs).
  * Bricht mit Code 1 ab, wenn etwas gefunden wird.
  */
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readSchema, schemaFindings } from './open-data/check-schema.mjs';
+import { openNeedles, parseKeyProbe, sampleNeedles } from './release/ci-needles.mjs';
 
 const args = process.argv.slice(2);
 const target = args[0];
@@ -20,8 +25,12 @@ const libIdx = args.indexOf('--library');
 const library = libIdx >= 0 ? args[libIdx + 1] : null;
 const samplesIdx = args.indexOf('--samples');
 const nSamples = samplesIdx >= 0 ? Number(args[samplesIdx + 1]) : 300;
-if (!target || !library) {
-  console.error('Aufruf: check-package.mjs <pfad> --library <library.db> [--samples N]');
+const needlesIdx = args.indexOf('--needles');
+const needlesFile = needlesIdx >= 0 ? args[needlesIdx + 1] : null;
+const materialIdx = args.indexOf('--material');
+const materialFile = materialIdx >= 0 ? args[materialIdx + 1] : 'src-tauri/src/keys/material.generated.rs';
+if (!target || (!library && !needlesFile)) {
+  console.error('Aufruf: check-package.mjs <pfad> --library <library.db> [--samples N] | --needles <file> [--material <rs>]');
   process.exit(2);
 }
 
@@ -33,26 +42,30 @@ function walk(p, out = []) {
   return out;
 }
 
-// 1. Stichproben: Ausschnitte von 48 Zeichen aus zufälligen Absätzen aller Sprachen.
-const rows = execFileSync(
-  'sqlite3',
-  [library, `SELECT json_extract(json,'$.text') FROM block WHERE length(json_extract(json,'$.text')) > 160 ORDER BY random() LIMIT ${nSamples}`],
-  { encoding: 'utf8', maxBuffer: 64 << 20 },
-)
-  .split('\n')
-  .filter((l) => l.length > 160);
-const needles = rows.map((t) => {
-  const mid = Math.floor(t.length / 2);
-  return { kind: 'Werktext', text: t.slice(mid - 24, mid + 24) };
-});
-
-// 2. Schlüssel dieses Baus.
-const probe = execFileSync('cargo', ['run', '-q', '--release', '--manifest-path', 'src-tauri/Cargo.toml', '--features', 'tools', '--bin', 'key-probe'], { encoding: 'utf8' });
+let needles;
 const keyNeedles = [];
-for (const line of probe.split('\n').filter(Boolean)) {
-  const hex = line.split(' ').pop();
-  keyNeedles.push({ kind: `Schlüssel (${line.split(' ').slice(0, -1).join(' ')})`, bytes: Buffer.from(hex, 'hex') });
-  keyNeedles.push({ kind: `Schlüssel-Hex (${line.split(' ').slice(0, -1).join(' ')})`, bytes: Buffer.from(hex, 'utf8') });
+const addKey = (label, hex) => {
+  keyNeedles.push({ kind: `Schlüssel (${label})`, bytes: Buffer.from(hex, 'hex') });
+  keyNeedles.push({ kind: `Schlüssel-Hex (${label})`, bytes: Buffer.from(hex, 'utf8') });
+};
+if (needlesFile) {
+  // CI build: samples and keys from the encrypted needles file (never printed).
+  const payload = openNeedles(readFileSync(needlesFile), readFileSync(materialFile));
+  // Findings name the sample by number only: CI logs are public, the excerpt must not reach them.
+  needles = payload.samples.map((text, i) => ({ kind: 'Werktext', text, label: `#${i + 1}` }));
+  for (const k of payload.keys) addKey(k.label, k.hex);
+} else {
+  // 1. Stichproben: Ausschnitte von 48 Zeichen aus zufälligen Absätzen aller Sprachen.
+  const rows = execFileSync(
+    'sqlite3',
+    [library, `SELECT json_extract(json,'$.text') FROM block WHERE length(json_extract(json,'$.text')) > 160 ORDER BY random() LIMIT ${nSamples}`],
+    { encoding: 'utf8', maxBuffer: 64 << 20 },
+  ).split('\n');
+  needles = sampleNeedles(rows).map((text) => ({ kind: 'Werktext', text }));
+
+  // 2. Schlüssel dieses Baus.
+  const probe = execFileSync('cargo', ['run', '-q', '--release', '--manifest-path', 'src-tauri/Cargo.toml', '--features', 'tools', '--bin', 'key-probe'], { encoding: 'utf8' });
+  for (const k of parseKeyProbe(probe)) addKey(k.label, k.hex);
 }
 
 const files = walk(target);
@@ -65,7 +78,7 @@ for (const f of files) {
     else for (const s of schemaFindings(readSchema(f))) findings.push(`${f}: offenes Paket: ${s}`);
   }
   for (const n of needles) {
-    if (buf.includes(Buffer.from(n.text, 'utf8'))) findings.push(`${f}: ${n.kind} „${n.text}“`);
+    if (buf.includes(Buffer.from(n.text, 'utf8'))) findings.push(`${f}: ${n.kind} ${n.label ?? `„${n.text}“`}`);
   }
   for (const k of keyNeedles) {
     if (buf.includes(k.bytes)) findings.push(`${f}: ${k.kind}`);

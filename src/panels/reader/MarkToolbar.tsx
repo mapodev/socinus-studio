@@ -4,6 +4,7 @@
  * slides and favourite. Copying protected text (RNT 1630) goes through the export guard (`shareProtected`).
  */
 import { useEffect, useId, useRef, useState } from 'react';
+import { rememberMarkColor } from '../../app/sync/markColor';
 import { Check, Copy, ListPlus, Presentation, Quote, Share2, Star, StickyNote, Underline, X } from 'lucide-react';
 import { MARK_COLORS, userApi, type Anchor, type Highlight, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { formatReference } from '../../core/bibleref';
@@ -64,7 +65,7 @@ export async function markSelection(selection: ReadonlySet<number>, highlights: 
   const runs = runsOf(selection);
   await Promise.all(replacedBy(highlights, runs, style).map((h) => userApi.deleteHighlight(h.id)));
   for (const a of selectionAnchors(selection)) await userApi.addHighlight(a, color, style);
-  if (style === 'fill') localStorage.setItem(LAST_COLOR_KEY, color);
+  if (style === 'fill') rememberMarkColor(color);
 }
 
 /**

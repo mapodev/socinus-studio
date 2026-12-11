@@ -1,0 +1,1988 @@
+{
+  "vector": "lastread-offer",
+  "kind": "offer",
+  "spec": "§7.6",
+  "description": "Reading place of other devices: which lastRead record a device offers to continue at (newest record stamp of a live other device, newer than and not the same place as its own; never a removed device or an invalid record). Hand-written cases.",
+  "cases": [
+    {
+      "name": "nothing synced",
+      "state": {},
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "only the own place",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "the phone read later elsewhere",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "no own place yet",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "the phone read later at the same verse in another edition",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016,
+                  "r": [
+                    0,
+                    4
+                  ]
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "this device read later",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400300,
+                "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "stamp decides, not updatedAt: own stamp later by counter",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0001.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400200.0001.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400200.0001.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400900,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "a removed device is never offered",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": true,
+              "h": "1796774400050.0000.aaaaaaaaaaaaaaaa"
+            },
+            "ak": [
+              "aaaaaaaaaaaaaaaa"
+            ]
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "a device without device record is never offered",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "the newest of two other devices",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          },
+          {
+            "id": "device:cccccccccccccccc",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.cccccccccccccccc"
+            },
+            "f": {
+              "name": {
+                "v": "Desktop",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "platform": {
+                "v": "windows",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          },
+          {
+            "id": "lastRead:cccccccccccccccc",
+            "del": {
+              "v": false,
+              "h": "1796774400250.0000.cccccccccccccccc"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "ELB1905",
+                  "from": 45008001,
+                  "to": 45008001
+                },
+                "h": "1796774400250.0000.cccccccccccccccc"
+              },
+              "updatedAt": {
+                "v": 1796774400250,
+                "h": "1796774400250.0000.cccccccccccccccc"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:cccccccccccccccc"
+    },
+    {
+      "name": "equal stamps: the smaller id",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          },
+          {
+            "id": "device:cccccccccccccccc",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.cccccccccccccccc"
+            },
+            "f": {
+              "name": {
+                "v": "Desktop",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "platform": {
+                "v": "windows",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.cccccccccccccccc"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.cccccccccccccccc"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:cccccccccccccccc",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "ELB1905",
+                  "from": 45008001,
+                  "to": 45008001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "an incomplete place is skipped",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "an invalid place is skipped",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43003016
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "an invalid own place counts as none",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "lut",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400300,
+                "h": "1796774400300.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "a deleted place is not offered",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": true,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "ak": [
+              "bbbbbbbbbbbbbbbb"
+            ]
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "an id without a device id is ignored",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:iphone",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "LUT1912",
+                  "from": 43004001,
+                  "to": 43004001
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "a work place",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "v",
+                  "ed": "KJV",
+                  "from": 43003016,
+                  "to": 43003016
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "w",
+                  "work": "ueber-jesus-christus-den-retter",
+                  "lang": "de",
+                  "sec": "k01",
+                  "ord": 3
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": "lastRead:bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "the same work block is the same place",
+      "state": {
+        "device": [
+          {
+            "id": "device:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "name": {
+                "v": "Mac",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "platform": {
+                "v": "macos",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "app": {
+                "v": "studio",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "name": {
+                "v": "iPhone",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "platform": {
+                "v": "ios",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "app": {
+                "v": "bible",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "appVersion": {
+                "v": "1.1.0",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "formatVersion": {
+                "v": {
+                  "major": 1,
+                  "minor": 1
+                },
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              },
+              "instance": {
+                "v": "00000000000000000000000000000001",
+                "h": "1796774400000.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ],
+        "lastRead": [
+          {
+            "id": "lastRead:aaaaaaaaaaaaaaaa",
+            "del": {
+              "v": false,
+              "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "w",
+                  "work": "ueber-jesus-christus-den-retter",
+                  "lang": "de",
+                  "sec": "k01",
+                  "ord": 3
+                },
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              },
+              "updatedAt": {
+                "v": 1796774400100,
+                "h": "1796774400100.0000.aaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          {
+            "id": "lastRead:bbbbbbbbbbbbbbbb",
+            "del": {
+              "v": false,
+              "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+            },
+            "f": {
+              "anchor": {
+                "v": {
+                  "k": "w",
+                  "work": "ueber-jesus-christus-den-retter",
+                  "lang": "de",
+                  "sec": "k01",
+                  "ord": 3,
+                  "r": [
+                    0,
+                    5
+                  ]
+                },
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              },
+              "updatedAt": {
+                "v": 1796774400200,
+                "h": "1796774400200.0000.bbbbbbbbbbbbbbbb"
+              }
+            }
+          }
+        ]
+      },
+      "own": "aaaaaaaaaaaaaaaa",
+      "expect": null
+    }
+  ]
+}

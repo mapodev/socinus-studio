@@ -592,6 +592,40 @@ export function project(entity, rec, cat) {
   return { fields: out };
 }
 
+// ---- §7.6 reading place of other devices ----------------------------------------------------
+
+/** The anchor of a place without edition, range and text check (two places are the same place). */
+const placeKey = (a) => {
+  const { ed, r, tc, ...rest } = a;
+  return canon(rest);
+};
+
+/**
+ * §7.6: the `lastRead` record another device offers to continue at, or `null`. `state` is a
+ * merged state (Map entity → Map id → record), `own` this device's deviceId.
+ */
+export function readingOffer(state, own, cat) {
+  const places = state.get('lastRead') ?? new Map();
+  const devices = state.get('device') ?? new Map();
+  const valid = (r) => r && !r.del.v && project('lastRead', r, cat)?.fields;
+  const mine = places.get('lastRead:' + own);
+  const mineFields = valid(mine) ? project('lastRead', mine, cat).fields : null;
+  let best = null;
+  for (const r of places.values()) {
+    const d = r.id.slice('lastRead:'.length);
+    if (!r.id.startsWith('lastRead:') || !DEVICE_RE.test(d) || d === own || !valid(r)) continue;
+    const dev = devices.get('device:' + d);
+    if (!dev || dev.del.v) continue;
+    if (!best || recordMaxH(r) > recordMaxH(best) || (recordMaxH(r) === recordMaxH(best) && r.id < best.id)) best = r;
+  }
+  if (!best) return null;
+  if (mineFields) {
+    if (!(recordMaxH(best) > recordMaxH(mine))) return null;
+    if (placeKey(best.f.anchor.v) === placeKey(mineFields.anchor)) return null;
+  }
+  return best.id;
+}
+
 // ---- §8 derived ids, seed uids, conflict ids ------------------------------------------------
 
 export function anchorKey(a) {

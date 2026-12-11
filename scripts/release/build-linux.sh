@@ -7,6 +7,8 @@
 # takes several times longer. The frontend (dist/) is built on the host so the container needs no
 # node_modules; the repo is mounted at /src, the Cargo target dir is a host folder so it can be
 # deleted afterwards (LINUX_TARGET_DIR, default <CARGO_TARGET_DIR or src-tauri/target>/linux-<arch>).
+# The cargo registry is a Docker volume, or the host folder LINUX_CARGO_REGISTRY (GitHub Actions
+# caches it between runs).
 # Updater: with the updater key (common.sh `updater_signing`) the AppImage is signed on the host
 # after the build (`.AppImage.sig`) and doubles as the update package; the key never enters the
 # container. `.deb` installs are not replaced in place: the app shows a notice with the download page.
@@ -40,13 +42,25 @@ rm -rf "$target_dir/release/bundle"
 # Fat LTO of the app binary needs more memory than the default 8 GB Docker VM has (SIGKILL in
 # the final link since 0.3.0); thin LTO fits. CONTAINER_LTO=fat restores the host profile.
 docker run --rm --platform "linux/$arch" \
-  -v "$ROOT":/src -v "$target_dir":/target -v "sozzini-cargo-registry-$arch":/usr/local/cargo/registry \
+  -v "$ROOT":/src -v "$target_dir":/target -v "${LINUX_CARGO_REGISTRY:-sozzini-cargo-registry-$arch}":/usr/local/cargo/registry \
   -e CARGO_TARGET_DIR=/target -e CARGO_PROFILE_RELEASE_LTO="${CONTAINER_LTO:-thin}" \
   -w /src "sozzini-studio-linux:$arch" \
   tauri build --bundles "$bundles" \
   --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
 
 bundle="$target_dir/release/bundle"
+# Release tests, stage bundle (docs/RELEASE.md), before anything is published: the .deb (MCP tools,
+# GUI under Xvfb) and the AppImage (MCP tools) in Docker. The GUI test needs the .deb.
+deb=$(ls "$bundle/deb"/*.deb 2>/dev/null | head -1)
+[ -f "$deb" ] || die "release tests need the .deb bundle (BUNDLES must contain deb)"
+image=$(ls "$bundle/appimage"/*.AppImage 2>/dev/null | head -1)
+log "release tests (bundle)"
+if [ -f "$image" ]; then
+  node "$ROOT/scripts/release-tests.mjs" bundle "$deb" "$image"
+else
+  node "$ROOT/scripts/release-tests.mjs" bundle "$deb"
+fi
+
 log "package check"
 for kind in deb appimage; do
   case ",$bundles," in *",$kind,"*) ;; *) continue ;; esac
@@ -60,3 +74,4 @@ for kind in deb appimage; do
       publish "$file" "Socinus-Studio-$VERSION-Linux-$rust_arch.AppImage" ;;
   esac
 done
+

@@ -2,11 +2,14 @@
 
 #[cfg(test)]
 mod budget;
+#[cfg(test)]
+pub(crate) mod release_tests;
 pub mod applog;
 pub mod audit;
 pub mod commands;
 pub mod content;
 pub mod deeplink;
+pub mod dragroute;
 pub mod fileio;
 pub mod navlock;
 pub mod guard;
@@ -276,15 +279,20 @@ mod tests {
         let dev = base.join(super::run_identifier(configured, true));
         assert_ne!(dev, real);
         assert_eq!(dev, base.join("de.mapodev.socinusstudio.dev"));
-        // This test binary is a debug build: what it would resolve is never the real directory.
-        assert!(cfg!(debug_assertions));
-        assert_ne!(base.join(super::run_identifier(configured, cfg!(debug_assertions))), real);
+        // What this test binary resolves: never the real directory in a debug build; the real one in
+        // the release profile (`cargo test --lib --release`, the release preflight).
+        let this = base.join(super::run_identifier(configured, cfg!(debug_assertions)));
+        if cfg!(debug_assertions) {
+            assert_ne!(this, real);
+        } else {
+            assert_eq!(this, real);
+        }
         // Identifiers given with `--config` (dev ports, screenshot and budget runs) stay as they are.
         assert_eq!(super::run_identifier("de.mapodev.socinusstudio.p1420", true), "de.mapodev.socinusstudio.p1420");
         assert_eq!(crate::sync::machine::keyring_service(&super::run_identifier(configured, true)), "de.mapodev.socinusstudio.dev.sync");
-        // The headless MCP server of a debug build resolves the same separate directory.
+        // The headless MCP server resolves the same directory as the app (the separate one in debug).
         if std::env::var_os("SOZZINI_DATA_DIR").is_none() {
-            assert_eq!(crate::mcp::settings::app_data_dir().unwrap(), dev);
+            assert_eq!(crate::mcp::settings::app_data_dir().unwrap(), this);
         }
     }
 }

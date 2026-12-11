@@ -5,19 +5,111 @@ Windows, check every bundle and collect the files with `SHA256SUMS` outside the 
 build step of the release checklist (`docs/RELEASE.md` §4–§6); signing, notarisation, tag and upload
 stay there and in `scripts/release.mjs`.
 
+Releases are built only on GitHub's runners with the same scripts ([GitHub Actions](#github-actions-release-builds)
+below; the steps of a release: [`RELEASING.md`](RELEASING.md)). Building installers on the Mac is for
+emergencies only, when GitHub Actions cannot build.
+
 | Script | Result |
 |---|---|
 | `build-macos.sh [aarch64\|x86_64]` | `.app` + `.dmg` for one architecture (default: the host's), ad-hoc signed, or Developer ID signed and notarised with the Apple variables below |
 | `notarize-macos.sh` | sourced by `build-macos.sh`: decides ad-hoc vs. notarised from the environment (`apple_signing_mode`) and notarises + staples the `.dmg` (`notarize_and_staple`); tested by `notarize-macos.test.mjs` |
 | `build-linux.sh [arm64\|amd64]` | `.AppImage` + `.deb`, built in Docker (`linux.Dockerfile`, official `rust:1-bookworm` image) |
-| `build-windows.sh [gnu\|msvc]` | NSIS setup `.exe` for x64, cross-built in Docker (`windows.Dockerfile`) |
+| `build-windows.sh [gnu\|msvc\|native]` | NSIS setup `.exe` for x64, cross-built in Docker (`windows.Dockerfile`); `native` builds on Windows itself (CI runner) and runs the release tests natively |
 | `check-bundle.sh <file>` | unpacks a `.app`/`.dmg`/`.deb`/`.AppImage`/`.exe` and runs `scripts/check-package.mjs` on the tree |
 | `smoke-macos.sh <.app\|.dmg>` | launches the app with a throw-away `HOME` and waits until the first chapter is readable |
 | `smoke-linux.sh <.deb> <.AppImage> [arch]` | installs the `.deb` in a clean Debian 12 container, MCP probe + GUI under Xvfb, MCP probe of the AppImage |
 | `smoke-windows-wine.sh <setup.exe>` | unpacks the NSIS setup and runs `sozzini-studio.exe --mcp` under Wine 10 (linux/amd64 container); no GUI |
+| `smoke-windows.sh <setup.exe>` | on Windows: installs the setup silently, MCP probes, GUI start up to the first readable chapter (WebView2) |
 | `mcp_probe.py [launcher] <binary>` | runs `<binary> --mcp`: John 3:16 and a search in the works must come back |
 | `common.sh` | shared preflight (versions, key material ↔ content, `Assets.car`), updater signing after the build (`updater_signing`, `sign_update`) and `publish` (copy + `SHA256SUMS`) |
 | `make-latest-json.mjs` | writes `latest.json` (update manifest) from the signed updater packages in the release dir ([`UPDATER.md`](UPDATER.md) §3) |
+| `ci-prepare.mjs` | on the Mac: uploads the content package to the private content repository, stores the key material as secret, starts the release workflow |
+| `ci.mjs` | steps of the release workflow: plan, test version, key material, content download, cache pruning |
+| `ci-needles.mjs` | the encrypted text samples and keys the package check uses on runners without `library.db` |
+| `ci-assemble.sh` | release job: signs the updater packages, `SHA256SUMS`, `latest.json`, `verify-updater` |
+
+## GitHub Actions (release builds)
+
+`.github/workflows/release.yml` builds every installer of a release on GitHub's runners (free for
+public repositories) and leaves them as a **draft** release. It never publishes; Marcin publishes the
+draft. It starts only by hand (`workflow_dispatch`, normally through `ci-prepare.mjs`) or when a tag
+`v*` is pushed – never on pull requests, whose code must not reach the release secrets.
+
+| Job | Runner | Does |
+|---|---|---|
+| Plan | `ubuntu-24.04` | version, tag, content build id (`ci.mjs plan`); stops if the release is already published |
+| macOS-aarch64 | `macos-15` (Apple silicon) | `build-macos.sh aarch64` in three jobs: **Compile** (`build-macos`, `SOZZINI_MACOS_PHASE=compile`, `tauri build --no-bundle`; the job references no Apple secret, and every build script, proc macro and the frontend build run here) → **Sign** (`sign-macos`, `SOZZINI_MACOS_PHASE=sign`: the compiled binary, `npm ci --ignore-scripts`, `tauri bundle`, Developer ID signing in a temporary keychain with a non-exportable key, notarisation and stapling of `.app` and `.dmg`, updater `.app.tar.gz`; runs no build code and never starts the app) → **Verify** (`verify-macos`, `SOZZINI_MACOS_PHASE=verify`, no Apple secret: signature, stapled tickets and `spctl` of the signed files, package check, release tests `bundle` – MCP, GUI, data of 0.3.1) |
+| macOS-x86_64 | `macos-15-intel` | the same natively on Intel |
+| Windows-x64 | `windows-2025` | `build-windows.sh native` (MSVC, Strawberry Perl for the vendored OpenSSL), package check (7-Zip), `smoke-windows.sh`: silent install, MCP probes, GUI start with WebView2; unsigned as before |
+| Linux-amd64, Linux-arm64 | `ubuntu-24.04`, `ubuntu-24.04-arm` | `build-linux.sh` in the Debian 12 container as on the Mac, natively on both architectures (so the x86_64 AppImage exists now), package check, `smoke-linux.sh` |
+| Draft release | `ubuntu-24.04` | `ci-assemble.sh`: takes exactly the expected files of the five build jobs (any other file stops it), checks each job's `SHA256SUMS`, signs the updater packages with the minisign key, writes `SHA256SUMS` and `latest.json`, `verify-updater.mjs` against the key of the previous tag; replaces an earlier draft of the tag by a fresh one pointing at the built commit (`--prerelease` for test versions), uploads `latest.json` last, checks that it is still a draft, that name, size and SHA-256 of every asset match and that `releases/latest` is unchanged |
+| Delete build artifacts | `ubuntu-24.04` | always, also after a failure: deletes the run's artifacts (compiled macOS binaries, signed and checked installers between the jobs) |
+
+**Versions.** A tag push builds exactly the tag, which must equal `package.json`. A manual run builds
+`package.json`'s version, or a test version `X.Y.Z-ci.N` / `X.Y.Z-rc.N` where `X.Y.Z` is
+`package.json`'s version or its next patch, minor or major (`0.4.1-ci.1` for 0.4.0), which the run
+stamps into the five version files on the runner only (`ci.mjs version`). Test builds are signed with
+the real updater key; the bound keeps them close to the real line (`X.Y.Z-ci.N` sorts below the
+`X.Y.Z` it tests, and drafts or pre-releases are never `releases/latest`). A regular version that
+`package.json` does not declare cannot be built.
+
+**Secrets** live in the environment `release` (Settings › Environments), which only `develop`, `main`
+and tags `v*` may use:
+
+| Secret | What | Set by |
+|---|---|---|
+| `SOZZINI_KEY_MATERIAL` | `material.generated.rs`, base64; must belong to the content build id | `ci-prepare.mjs` (each new pack) |
+| `SOZZINI_CONTENT_TOKEN` | fine-grained token, `Contents: read` on `mapodev/socinus-studio-content` only | Marcin (expires, renew yearly) |
+| `APPLE_DEVID_P12_BASE64`, `APPLE_DEVID_P12_PASSWORD` | Developer ID Application certificate with key (`~/.config/socinus-studio/devid/devid.p12`) | once (`gh secret set --env release`) |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8_BASE64` | App Store Connect API key for `notarytool` | once |
+| `TAURI_UPDATER_KEY`, `TAURI_UPDATER_KEY_PASSWORD` | minisign updater key (`~/.config/socinus-studio/updater.key`, [`UPDATER.md`](UPDATER.md) §2) | once |
+
+The variable `SOZZINI_CONTENT_BUILD_ID` names the content package a tag push builds with.
+
+Who sees what: the build, sign and verify jobs get the key material and the content token. Only the
+two sign jobs get the Apple credentials – the `.p12` only while it is imported into a temporary
+keychain with a random password, the `.p8` only during the signing step – and they run no build code:
+code of a dependency runs in the compile jobs and the verify jobs (starting the app), and none of
+them references an Apple secret. Only the release job gets the updater
+key, and it runs no build code (`npm ci --ignore-scripts`, then the Tauri CLI signs). The plan job has
+no secrets. `ci.mjs material` masks every byte array of the material in the log, and the MCP probes
+print only check names, never tool output (`mcp_probe.py` when `GITHUB_ACTIONS=true`).
+
+**Content.** The encrypted package never enters this public repository. `ci-prepare.mjs` uploads it to
+the release `content-<build id>` of the private repository `mapodev/socinus-studio-content` (files of
+1.5 GiB and more in parts), with `manifest.json`, `content-assets.json` and the needles file. Each
+build job downloads it with the read token (`ci.mjs fetch-content`), checks every SHA-256 against
+`manifest.json` and the `FILE_HASHES` of the key material and refuses another build id. After the
+build, material, needles and `content/` are deleted.
+
+**Package check without plaintext.** Runners have no `library.db` and do not build `key-probe`. The
+package check reads its text samples and the content keys from `check-needles.bin`, which
+`ci-prepare.mjs` writes on the Mac (300 samples from `library.db`, the keys from `key-probe`) and
+encrypts with AES-256-GCM under a key derived from the key material ([`ci-needles.mjs`](../scripts/release/ci-needles.mjs)).
+Findings name a sample by number, never by its text: workflow logs are public.
+
+**Caches.** npm (`~/.npm`) and Cargo (registry and the target dir). Before the target dir is cached,
+`ci.mjs prune-cache` deletes this crate's build output (the key material is compiled into it), the
+bundles and the copied `content/`, then scans every remaining file for the build id and the five key
+arrays of the material (before the material is deleted) and refuses to cache anything that still
+contains one. Artifacts between the jobs live one day at most; the last job deletes them in any case.
+
+**LTO.** The runs use thin LTO by default (input `lto`): the macOS runners have 7 GB of memory, and
+the Linux and Windows releases have been built with thin LTO in Docker since 0.3.0.
+
+**Run a release build** (after `npm run pack`, from the checkout whose branch the runners shall build):
+
+```sh
+node scripts/release/ci-prepare.mjs                          # release: package.json version, source tests first
+node scripts/release/ci-prepare.mjs --version 0.4.1-ci.1 --skip-source-tests   # test build
+gh run watch <run id> --repo mapodev/socinus-studio
+```
+
+`ci-prepare.mjs` checks the package, runs the release tests stage `source` (private test documents,
+stays on the Mac), writes the needles (builds `key-probe` through `bin/slot.sh` unless `--key-probe`
+names one built with the same material), uploads, sets the secret and the variable and starts the
+workflow on the current branch (`--ref`, `--no-dispatch`, `--dry-run`). The tag push after the release
+PR then needs no further step: the variable still names the package.
 
 ## Prerequisites
 

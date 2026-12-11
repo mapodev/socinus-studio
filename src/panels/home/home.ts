@@ -82,3 +82,14 @@ export function continueItems(
   const chosen = [...firsts, ...rest.slice(0, Math.max(0, limit - firsts.length))];
   return chosen.sort((a, b) => b.at - a.at).slice(0, limit);
 }
+
+/** "5 minutes ago", "yesterday" … in the interface language. */
+export function relativeTime(ms: number, lang: string): string {
+  const diff = (ms - Date.now()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+  const abs = Math.abs(diff);
+  if (abs < 60) return rtf.format(0, 'minute');
+  if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
+  if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
+  return rtf.format(Math.round(diff / 86400), 'day');
+}

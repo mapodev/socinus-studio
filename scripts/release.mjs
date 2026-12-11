@@ -15,8 +15,9 @@
  * check-repo, check-package auf den entpackten Paketen (scripts/release/check-bundle.sh).
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { PASSED, sha256 } from './release-tests.mjs';
 
 const cmd = process.argv[2];
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -47,10 +48,12 @@ function preflight() {
   if (!existsSync('src-tauri/src/keys/material.generated.rs')) fail('Schlüsselmaterial fehlt');
   const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
   if (dirty) fail('Arbeitsverzeichnis nicht sauber');
-  run('node', ['scripts/check-repo.mjs', '--all']);
-  run('npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
-  run('npx', ['vitest', 'run']);
-  run('cargo', ['test', '--lib', '--release'], { cwd: 'src-tauri' });
+  // Release tests, stage source (docs/RELEASE.md): check-repo, tsc, vitest, every Rust test with
+  // the content package, timing budgets serially, the import matrix golden test.
+  if (process.env.SOZZINI_RELEASE_NO_PRIVATE_DOCS === '1' && !process.argv.includes('--allow-no-private-docs'))
+    fail('SOZZINI_RELEASE_NO_PRIVATE_DOCS=1 skips the import matrix: a release needs it (or pass --allow-no-private-docs)');
+  // The package that is bundled is the package that is tested.
+  run('node', ['scripts/release-tests.mjs', 'source'], { env: { ...process.env, SOZZINI_CONTENT_DIR: join(process.cwd(), 'content') } });
   mkdirSync(OUT, { recursive: true });
 }
 
@@ -65,6 +68,8 @@ function mac() {
   // build-macos.sh builds, notarises, staples and checks each architecture (docs/BUILD-INSTALLERS.md).
   const missing = ['APPLE_SIGNING_IDENTITY', 'APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_PATH'].filter((v) => !process.env[v]);
   if (missing.length) fail(`missing for a signed, notarised build: ${missing.join(', ')}`);
+  // Release tests, stage ui: user flows in a debug build of the same tree (QA hook, macOS).
+  run('node', ['scripts/release-tests.mjs', 'ui'], { env: { ...process.env, SOZZINI_CONTENT_DIR: join(process.cwd(), 'content') } });
   for (const arch of ['aarch64', 'x86_64']) {
     run('sh', ['scripts/release/build-macos.sh', arch], { env: { ...process.env, SOZZINI_RELEASE_DIR: join(process.cwd(), OUT) } });
   }
@@ -85,12 +90,22 @@ function windows() {
   const exe = readdirSync(dir).find((f) => f.endsWith('.exe'));
   if (!exe) fail('kein Installer gebaut');
   checkPackage(join(dir, exe));
+  // Release tests, stage bundle: the setup under Wine needs Docker; without it (the Windows VM)
+  // run `npm run test:release bundle <setup.exe>` on the Mac before the upload.
+  if (process.platform !== 'win32') run('node', ['scripts/release-tests.mjs', 'bundle', join(dir, exe)]);
+  else console.log(`release: run \`npm run test:release bundle ${OUT}/Socinus-Studio-${version}-Windows-Setup.exe\` on the Mac; upload refuses the setup until it passed`);
   copyFileSync(join(dir, exe), join(OUT, `Socinus-Studio-${version}-Windows-Setup.exe`));
 }
 
-function upload() {
-  const files = readdirSync(OUT).map((f) => join(OUT, f));
+async function upload() {
+  const files = readdirSync(OUT)
+    .map((f) => join(OUT, f))
+    .filter((f) => statSync(f).isFile());
   if (!files.length) fail(`${OUT}/ ist leer`);
+  // Every installer passed the release tests, stage bundle (a marker per SHA-256, docs/RELEASE.md).
+  for (const f of files.filter((f) => /\.(dmg|deb|AppImage|exe)$/.test(f))) {
+    if (!existsSync(join(PASSED, await sha256(f)))) fail(`${f} has not passed \`npm run test:release bundle\``);
+  }
   const notes = existsSync('docs/RELEASE-NOTES.md') ? ['--notes-file', 'docs/RELEASE-NOTES.md'] : ['--generate-notes'];
   run('gh', ['release', 'create', `v${version}`, '--repo', 'mapodev/socinus-studio', '--draft', '--title', `Socinus Studio ${version}`, ...notes, ...files]);
   console.log('Entwurf angelegt – veröffentlichen erst nach Freigabe durch Marcin.');
