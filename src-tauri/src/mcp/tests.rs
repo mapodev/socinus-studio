@@ -1240,8 +1240,10 @@ mod with_content {
         assert!(msg.starts_with("Export pause"), "{msg}");
     }
 
+    /// Paging through work excerpts ends in a pause: the export budget (every excerpt handed to
+    /// the AI client) or the read throttle, whichever runs out first.
     #[test]
-    fn work_excerpts_hit_the_read_throttle() {
+    fn work_excerpts_are_rate_limited() {
         let Some(ctx) = enabled("throttle") else { return };
         let mut paused = None;
         for _ in 0..400 {
@@ -1253,8 +1255,38 @@ mod with_content {
                 }
             }
         }
-        let msg = paused.expect("read pause reached");
-        assert!(msg.starts_with("Reading pause"), "{msg}");
+        let msg = paused.expect("pause reached");
+        assert!(msg.starts_with("Export pause") || msg.starts_with("Reading pause"), "{msg}");
+    }
+
+    /// Protected excerpts (work excerpts, catechism questions, echoes) count on the export budget
+    /// like quotes: the read throttle alone let a script page out works through search excerpts.
+    /// Bible search hits are free (RNT1630 too, ADR 0010).
+    #[test]
+    fn protected_excerpts_are_charged_as_exports() {
+        let Some(ctx) = enabled("excerpt-export") else { return };
+        let charged = |name: &str, args: Value| {
+            let before = crate::guard::export_units_recorded();
+            run(&ctx, name, args);
+            crate::guard::export_units_recorded() - before
+        };
+        assert_eq!(charged("bible_search", json!({ "query": "Christus", "edition": "RNT1630" })), 0, "the RNT is free (ADR 0010)");
+        assert_eq!(charged("bible_search", json!({ "query": "only begotten", "edition": "KJV" })), 0, "free editions cost nothing");
+        assert!(charged("search_works", json!({ "query": "Rechtfertigung", "lang": "de" })) > 0, "work excerpts");
+        assert!(charged("socinians_on_verse", json!({ "reference": "John 1:1", "lang": "en" })) > 0, "passages on a verse");
+        assert!(charged("passage_guide", json!({ "reference": "John 1:1-3", "lang": "de" })) > 0, "passages in the guide");
+        assert!(charged("cited_answer", json!({ "question": "Ist Christus der höchste Gott?", "lang": "de" })) > 0, "cited excerpts");
+        assert!(charged("library_echoes", json!({ "text": "Christus ist nicht von Natur Gott, sondern ein wahrer Mensch.", "lang": "de", "limit": 3 })) > 0, "echoes");
+
+        // Once the hourly export budget is used up (by quotes, shares or excerpts alike), protected
+        // excerpts stop; Bible search keeps working, the RNT too.
+        let budget = crate::guard::throttle::EXPORT_WINDOWS[0].limit;
+        let left = budget - crate::guard::export_units_recorded();
+        crate::guard::check_export_chars(left as usize * crate::guard::EXPORT_UNIT_CHARS).unwrap();
+        let msg = tools::call(&ctx, "search_works", json!({ "query": "Rechtfertigung", "lang": "de" }).as_object().unwrap()).unwrap_err().0;
+        assert!(msg.starts_with("Export pause"), "{msg}");
+        run(&ctx, "bible_search", json!({ "query": "only begotten", "edition": "KJV" }));
+        run(&ctx, "bible_search", json!({ "query": "Christus", "edition": "RNT1630" }));
     }
 
     #[tokio::test]
@@ -1430,7 +1462,8 @@ mod with_content {
 
     /// A saved Bible or Strong search runs through the app's search functions (references only,
     /// paged); as a smart list it yields the same verses as the app's evaluation (≤ 500, canon
-    /// order). A works search returns short excerpts, each charged to the read throttle.
+    /// order). A works search returns short excerpts, each charged to the read throttle and the
+    /// export budget.
     #[test]
     fn saved_searches_run_like_the_apps_search() {
         use crate::guard::{read_units_recorded, ReadKind};
@@ -1477,11 +1510,12 @@ mod with_content {
 
         // A works search: short excerpts, every one charged like in the app's search.
         let works = save("Grace", "works", "Gnade", json!({ "lang": "de" }));
-        let before = read_units_recorded(ReadKind::Excerpt);
+        let (before, exported) = (read_units_recorded(ReadKind::Excerpt), crate::guard::export_units_recorded());
         let w = run(&ctx, "saved_searches", json!({ "id": works, "limit": 8 }));
         let hits = w["hits"].as_array().unwrap();
         assert!(!hits.is_empty() && hits.len() <= 8);
         assert_eq!((read_units_recorded(ReadKind::Excerpt) - before) as usize, hits.len(), "every excerpt is charged");
+        assert!(crate::guard::export_units_recorded() > exported, "and counts on the export budget like search_works");
         assert!(hits.iter().all(|h| h["excerpt"].as_str().unwrap().chars().count() <= tools::EXCERPT_CHARS + 2 && h["citation"]["workId"].is_i64()));
         assert!(tools::call(&ctx, "saved_searches", &args(json!({ "id": works, "limit": 51 }))).is_err());
         let gone = save("Old edition", "bible", "x", json!({ "version": "NOPE" }));

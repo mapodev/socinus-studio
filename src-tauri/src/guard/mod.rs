@@ -422,6 +422,18 @@ pub fn check_dossier_export(chars: usize) -> Result<()> {
     charge(|c| &mut c.dossier_export, units, export_pause)
 }
 
+/// Export rate limit for protected text that leaves in pieces the export rule does not evaluate:
+/// search excerpts handed to an AI client by the MCP server (`crate::mcp::tools`). `chars`
+/// characters in units of [`EXPORT_UNIT_CHARS`] on the export budget the app shares, so excerpts
+/// carry no more out per hour and day than quotes do. Nothing is charged for no text.
+pub fn check_export_chars(chars: usize) -> Result<()> {
+    if chars == 0 {
+        return Ok(());
+    }
+    let units = chars.div_ceil(EXPORT_UNIT_CHARS).min(u32::MAX as usize) as u32;
+    charge(|c| &mut c.export, units, export_pause)
+}
+
 /// Applies the export rule and the export rate limit. Free texts are not counted.
 pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
     let (grant, pending) = evaluate_export(request)?;
@@ -872,6 +884,23 @@ mod tests {
         assert!(err.starts_with("[export-pause:"), "{err}");
         // The pot for protected works and the RNT is untouched.
         assert!(state().lock().counters.export.check(Instant::now(), 300).is_ok());
+    }
+
+    /// Excerpts handed to an AI client draw on the export budget quotes use, so paging through
+    /// search results ends at the same hourly limit as asking for quotes.
+    #[test]
+    fn ai_excerpts_draw_on_the_export_budget() {
+        check_export_chars(0).unwrap();
+        assert_eq!(export_units_recorded(), 0);
+        check_export_chars(1).unwrap();
+        check_export_chars(EXPORT_UNIT_CHARS + 1).unwrap();
+        assert_eq!(export_units_recorded(), 3);
+        let hour = throttle::EXPORT_WINDOWS[0].limit as usize;
+        check_export_chars((hour - 3) * EXPORT_UNIT_CHARS).unwrap();
+        let err = check_export_chars(1).unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+        // The same pot as quotes: an export of protected text is paused as well.
+        assert!(state().lock().counters.export.check(Instant::now(), 1).is_err());
     }
 
     /// The app and the MCP server are two processes with one `guard.state`: stamps written by the

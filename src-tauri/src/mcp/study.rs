@@ -26,7 +26,9 @@
 //! `tools::MAX_OUTPUT_CHARS`. No result contains protected text: user data holds references and the
 //! user's own words, quiz verses come from free editions only (`quiz::free_edition`), and echoes go
 //! through `commands::echoes` exactly as in the app (excerpts ≤ 300 characters, ≤ 20 per call, ≤ 30
-//! per source, every excerpt charged to `guard::check_read(Excerpt)` there).
+//! per source, every excerpt charged to `guard::check_read(Excerpt)` there). Work excerpts of
+//! `saved_searches` and `library_echoes` are also charged to the export budget
+//! (`tools::charge_excerpts`), like those of `search_works`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -1231,7 +1233,8 @@ fn saved_json(s: &searches::SavedSearch) -> Value {
 
 /// The saved searches, or one of them run now: verse searches as references in pages, works and
 /// meaning searches as short excerpts through the same search functions as the app, whose
-/// `guard::check_read(Excerpt)` counts every excerpt.
+/// `guard::check_read(Excerpt)` counts every excerpt; the excerpts are also charged to the export
+/// budget (`tools::charge_excerpts`), like those of `search_works`.
 fn saved_searches(ctx: &Context, dir: &Path, args: &Args) -> Out {
     let lang = lang_arg(args);
     let c = open_read(dir)?;
@@ -1291,8 +1294,9 @@ fn saved_searches(ctx: &Context, dir: &Path, args: &Args) -> Out {
                     json!({ "citation": tools::work_citation(ctx, store, h.work_id, h.section_id, h.section_title.as_deref(), h.block_id), "kind": h.kind, "excerpt": cap(t.trim(), tools::EXCERPT_CHARS) })
                 })
                 .collect::<Vec<_>>());
+            tools::charge_excerpts(tools::excerpt_chars(&out["hits"]))?;
             out["next"] = json!((p.more && !p.hits.is_empty()).then_some(offset + p.hits.len()));
-            out["note"] = json!("Protected text: short excerpts only, counted by the reading limit; quote them with their citations (get_quote for more).");
+            out["note"] = json!("Protected text: short excerpts only, counted by the reading and export limits; quote them with their citations (get_quote for more).");
         }
         "meaning" => {
             let limit = int_arg(args, "limit").unwrap_or(MAX_SEARCH_EXCERPTS as i64).clamp(1, MAX_SEARCH_EXCERPTS as i64) as usize;
@@ -1319,6 +1323,7 @@ fn saved_searches(ctx: &Context, dir: &Path, args: &Args) -> Out {
                 .take(MAX_SEARCH_EXCERPTS)
                 .map(|w| json!({ "citation": tools::work_citation(ctx, store, w.work_id, w.section_id, w.section_title.as_deref(), w.block_id), "excerpt": tools::excerpt_text(&w.excerpt) }))
                 .collect::<Vec<_>>());
+            tools::charge_excerpts(tools::excerpt_chars(&out["works"]))?;
             out["noMeaning"] = json!(r.no_meaning);
         }
         other => return Err(ToolError::new(format!("a saved {other} search comes from a newer version of Socinus Studio and does not run here"))),
@@ -1330,7 +1335,8 @@ fn saved_searches(ctx: &Context, dir: &Path, args: &Args) -> Out {
 // The library
 
 /// Echoes of a work paragraph or a text: `commands::echoes` exactly as the app calls it, so its
-/// bounds and the read throttle (`guard::check_read(Excerpt)` per excerpt) apply unchanged.
+/// bounds and the read throttle (`guard::check_read(Excerpt)` per excerpt) apply unchanged; the
+/// excerpts are also charged to the export budget (`tools::charge_excerpts`).
 pub fn library_echoes(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let scope = tools::scope_arg(args)?;
@@ -1354,6 +1360,7 @@ pub fn library_echoes(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             })
         })
         .collect();
+    tools::charge_excerpts(echo_rows.iter().map(tools::excerpt_chars).sum())?;
     Ok(json!({
         "source": r.source.as_ref().map(|s| tools::work_citation(ctx, store, s.work_id, s.section_id, None, s.block_id)),
         "lang": r.lang, "scopeWorks": r.scope_works, "noMeaning": r.no_meaning, "echoes": echo_rows, "nextCursor": r.next,

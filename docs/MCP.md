@@ -103,6 +103,10 @@ unchanged:
   at most 5–8 per call. Excerpts are counted by the read throttle (`guard::check_read`).
   `get_quote` returns one quote of at most 1,200 characters from a single section and goes
   through `check_export`.
+- **Excerpts are exports too.** Every protected character a tool hands to the AI client (work
+  excerpts, catechism questions, echoes, works hits of saved searches) is also charged to the export budget
+  (`guard::check_export_chars`, units of 600 characters), so paging through search results ends at
+  the same hourly and daily limit as asking for quotes.
 - **Rate limits are shared with the app.** The app and the server are separate processes. They
   share one budget through the HMAC-protected `guard.state` file in the app data directory: before
   each check, a process reloads the file under a file lock. When the budget runs out, the tool

@@ -447,6 +447,29 @@ pub(super) fn default_edition(lang: Lang) -> &'static str {
     semantic::default_version(lang.code())
 }
 
+/// Characters of protected text in a tool result: every `excerpt` and `question` string (work
+/// excerpts, catechism questions) at any depth. Citations, titles and links are not text of a work.
+pub(super) fn excerpt_chars(v: &Value) -> usize {
+    match v {
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, x)| match (k.as_str(), x) {
+                ("excerpt" | "question", Value::String(s)) => s.chars().count(),
+                _ => excerpt_chars(x),
+            })
+            .sum(),
+        Value::Array(a) => a.iter().map(excerpt_chars).sum(),
+        _ => 0,
+    }
+}
+
+/// Charges protected excerpts handed to the AI client to the export budget the app shares
+/// (`guard::check_export_chars`), as `get_quote` is. The read throttle alone let a script page out
+/// works through search excerpts ten times faster than quotes.
+pub(super) fn charge_excerpts(chars: usize) -> Result<(), ToolError> {
+    guard::check_export_chars(chars).map_err(ToolError::from)
+}
+
 /// The guard's export check, counted as text handed to an AI client.
 fn ai_check(req: &ExportRequest) -> crate::content::Result<ExportGrant> {
     let mut req = req.clone();
@@ -791,12 +814,14 @@ fn socinians_on_verse(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let offset = int_arg(args, "offset").unwrap_or(0).clamp(0, 10_000) as usize;
     let page = context::range_passages_in(store, from, to, &wlang, offset, MAX_EXCERPTS)?;
     let next = offset + page.hits.len();
+    let passages = Value::Array(page.hits.iter().map(|h| hit_json(ctx, store, h)).collect());
+    charge_excerpts(excerpt_chars(&passages))?;
     Ok(json!({
         "reference": list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "),
         "lang": wlang,
         "total": page.total,
         "works": page.works,
-        "passages": page.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>(),
+        "passages": passages,
         "nextOffset": if (next as u32) < page.total { Some(next) } else { None },
         "hint": "Excerpts are short by design; use get_quote with workId, sectionId and block for a longer quote.",
     }))
@@ -824,6 +849,7 @@ fn catechism_on_verse(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let (from, to) = span(&list)?;
     let wlang = work_lang_for(store, lang)?;
     let mut v = catechism_questions(ctx, store, from, to, &wlang)?;
+    charge_excerpts(excerpt_chars(&v))?;
     v["reference"] = json!(list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "));
     v["lang"] = json!(wlang);
     v["hint"] = json!("Read a question with its answer: get_quote(work = workId, block = block, following = 2).");
@@ -858,6 +884,8 @@ fn dispute_dossier(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let mut detail = dossier_json(first, lang);
     detail["works"] = json!({ "total": page.total, "passages": page.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>() });
     detail["catechism"] = catechism_questions(ctx, store, first.canon_from, first.canon_to, &wlang)?;
+    // only the excerpts: the dossier's own `question` is index text (`data/dossiers.json`)
+    charge_excerpts(excerpt_chars(&detail["works"]) + excerpt_chars(&detail["catechism"]))?;
     Ok(json!({ "dossier": detail, "others": chosen.iter().skip(1).map(|d| dossier_json(d, lang)).collect::<Vec<_>>() }))
 }
 
@@ -904,6 +932,8 @@ fn passage_guide(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let works = context::range_passages_in(store, from, to, &wlang, 0, 3)?;
     let dossiers: Vec<Value> = context::all_dossiers(lang.code()).iter().filter(|d| d.canon_from <= to && from <= d.canon_to).map(|d| dossier_json(d, lang)).collect();
     let xrefs: i64 = store.with(Db::Bible, |c| Ok(c.query_row("SELECT count(*) FROM xref WHERE canon_id BETWEEN ?1 AND ?2", params![from, to], |r| r.get(0))?))?;
+    let work_passages = Value::Array(works.hits.iter().map(|h| hit_json(ctx, store, h)).collect());
+    charge_excerpts(excerpt_chars(&work_passages))?;
     Ok(json!({
         "reference": list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "),
         "link": list[0].link(),
@@ -913,7 +943,7 @@ fn passage_guide(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         "repeatedPhrases": phrases,
         "dossiers": dossiers,
         "crossReferenceCount": xrefs,
-        "works": { "lang": wlang, "total": works.total, "distinctWorks": works.works, "passages": works.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>() },
+        "works": { "lang": wlang, "total": works.total, "distinctWorks": works.works, "passages": work_passages },
         "more": "socinians_on_verse for more work passages, catechism_on_verse, cross_references, original_text.",
     }))
 }
@@ -935,6 +965,7 @@ fn search_works(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             json!({ "citation": work_citation(ctx, store, h.work_id, h.section_id, h.section_title.as_deref(), h.block_id), "kind": h.kind, "excerpt": cap(text.trim(), EXCERPT_CHARS) })
         })
         .collect();
+    charge_excerpts(hits.iter().map(excerpt_chars).sum())?;
     let works: Vec<Value> = page.works.iter().take(12).map(|w| json!({ "workId": w.work_id, "work": w.title, "author": w.author, "lang": w.lang, "hits": w.count })).collect();
     Ok(json!({ "total": page.total, "hits": hits, "hitsPerWork": works, "hint": "Use get_quote(work, section, block) for a longer quote (≤ 1,200 characters)." }))
 }
@@ -1025,6 +1056,7 @@ fn meaning_search(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         .take(MAX_EXCERPTS)
         .map(|w| json!({ "citation": work_citation(ctx, store, w.work_id, w.section_id, w.section_title.as_deref(), w.block_id), "excerpt": excerpt_text(&w.excerpt) }))
         .collect();
+    charge_excerpts(works.iter().map(excerpt_chars).sum())?;
     Ok(json!({ "edition": r.version, "workLang": r.work_lang, "noMeaning": r.no_meaning, "verses": verses, "works": works }))
 }
 
@@ -1045,6 +1077,7 @@ fn cited_answer(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             })
         })
         .collect();
+    charge_excerpts(excerpts.iter().map(excerpt_chars).sum())?;
     let verses: Vec<Value> = a
         .verses
         .iter()
@@ -1242,6 +1275,20 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excerpt_chars_count_work_text_only() {
+        let v = json!({
+            "citation": { "text": "Crell, Ethica 1,2", "link": "socinusstudio://work/1" },
+            "passages": [
+                { "excerpt": "äöü", "citation": { "text": "long citation text" } },
+                { "question": "Wer?", "excerpt": "ab", "detail": { "excerpt": "c" } },
+                { "question": null, "excerpt": 7 },
+            ],
+        });
+        assert_eq!(excerpt_chars(&v), 3 + 4 + 2 + 1);
+        assert_eq!(excerpt_chars(&json!([])), 0);
+    }
 
     #[test]
     fn strong_numbers() {
