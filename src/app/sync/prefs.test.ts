@@ -57,6 +57,12 @@ describe('prefsToApply', () => {
     expect(prefsToApply(remote, local, () => true)).toEqual({ 'shared.redLetters': false, 'shared.bibleByLang.de': 'ELB1905' });
     expect(prefsToApply({ 'shared.bibleByLang.de': 'M_LXXE' }, local, (c) => c !== 'M_LXXE')).toEqual({});
   });
+  it('never takes names of Object.prototype for known keys', () => {
+    const remote = JSON.parse('{"__proto__": {"shared.redLetters": false}, "constructor": 1, "toString": "x", "hasOwnProperty": 2}') as PrefMap;
+    const out = prefsToApply(remote, local, () => true);
+    expect(out).toEqual({});
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+  });
   it('compares objects by content, not key order', () => {
     expect(samePref({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 })).toBe(true);
     expect(changedKeys({ x: { a: 1 } }, { x: { a: 1 }, y: 2 })).toEqual(['y']);

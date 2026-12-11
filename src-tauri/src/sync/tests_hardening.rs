@@ -115,3 +115,53 @@ fn a_capture_reads_only_the_captured_record_not_every_change() {
     assert_eq!(l.inner.dirty.len(), 50);
     assert_eq!(l.inner.dirty[7].1.len(), 2, "a later change of the same record adds its field");
 }
+
+/// Names of `Object.prototype` (`constructor`, `toString`, …) pass the name rule (§5.1). Here they
+/// are ordinary unknown names (the catalogue and records are `BTreeMap`s): an unknown entity and an
+/// unknown field of such a name stay in the file, and the cycle runs.
+#[test]
+fn names_of_object_prototype_are_ordinary_unknown_names() {
+    use super::engine::{CycleOpts, Inputs};
+    use super::file::{decode_file, encode_file, EncodeOpts, KeySource, PART_TARGET};
+    use super::merge::State;
+    const SET: &str = "55555555555555555555555555555555";
+    const NAMES: [&str; 5] = ["constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf"];
+    let h = format!("{T0:013}.0000.{}", "b".repeat(16));
+    let fs = |v: Value| FieldState::plain(v, &h);
+    let mut state = State::new();
+    for name in NAMES {
+        let mut f = BTreeMap::new();
+        f.insert("a".to_string(), fs(json!(1)));
+        put(&mut state, name, Record { id: "x1".into(), del: Del { v: false, h: h.clone() }, dh: None, f, ak: None, bt: None });
+    }
+    let note = "0".repeat(31) + "1";
+    let mut f = BTreeMap::new();
+    f.insert("anchor".to_string(), fs(json!({"k": "v", "ed": "LUT1912", "from": 43003016, "to": 43003016})));
+    f.insert("body".to_string(), fs(json!("fremd")));
+    f.insert("createdAt".to_string(), fs(json!(T0)));
+    f.insert("constructor".to_string(), fs(json!("k")));
+    put(&mut state, "note", Record { id: note.clone(), del: Del { v: false, h: h.clone() }, dh: None, f, ak: None, bt: None });
+    let opts = EncodeOpts {
+        sync_id: SET.into(),
+        aliases: vec![],
+        rev: 5,
+        drop_epoch: 0,
+        drop_acks: None,
+        restart_of: None,
+        written_by: "b".repeat(16),
+        written_at: T0,
+        enc: None,
+        part_raw: PART_TARGET,
+    };
+    let bytes = encode_file(&state, &opts).unwrap();
+    let mut e = engine();
+    let mut l = MemLocal::default();
+    e.link(&mut l, SET, T0);
+    let (report, job) = e.cycle(&mut l, &Inputs { main: Some(bytes), ..Default::default() }, T0 + 1000, &CycleOpts::default());
+    assert_eq!(report.error, None);
+    let written = decode_file(&job.expect("its device record is new").bytes, KeySource::None).unwrap().state;
+    for name in NAMES {
+        assert_eq!(get(&written, name, "x1").map(|r| r.f["a"].v.clone()), Some(json!(1)), "{name}");
+    }
+    assert_eq!(get(&written, "note", &note).map(|r| r.f["constructor"].v.clone()), Some(json!("k")));
+}

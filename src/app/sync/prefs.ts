@@ -142,12 +142,13 @@ export function changedKeys(prev: PrefMap, next: PrefMap): string[] {
 /**
  * The remote values to apply here: keys Studio knows whose remote value differs from the local
  * one. A text size step equal to the local size's step is no change (a size between two steps
- * stays); editions this computer does not have are left out (`hasEdition`).
+ * stays); editions this computer does not have are left out (`hasEdition`). Keys come from the
+ * sync file: only own keys of `local` count, never `constructor`, `__proto__` and the like.
  */
 export function prefsToApply(remote: PrefMap, local: PrefMap, hasEdition: (code: string) => boolean): PrefMap {
   const out: PrefMap = {};
   for (const [k, v] of Object.entries(remote)) {
-    if (!(k in local) && k !== 'shared.markColor' && k !== 'shared.markStyle') continue;
+    if (!Object.hasOwn(local, k) && k !== 'shared.markColor' && k !== 'shared.markStyle') continue;
     if (samePref(local[k], v)) continue;
     if (k.startsWith('shared.bibleByLang.') && !(typeof v === 'string' && hasEdition(v))) continue;
     if (k === 'studio.editionOrder' && !Array.isArray(v)) continue;
@@ -320,7 +321,7 @@ export function createPrefsBridge(port: PrefsPort) {
         const patch = Object.fromEntries(Object.entries(prefsToApply(remote, before, (c) => codes.get(c) ?? false)).filter(([k]) => !busy.has(k)));
         if (Object.keys(patch).length) port.apply(patch);
         const now = port.read();
-        for (const k of Object.keys(remote)) if (!busy.has(k) && k in now) origin.set(k, { file: remote[k], here: now[k] });
+        for (const k of Object.keys(remote)) if (!busy.has(k) && Object.hasOwn(now, k)) origin.set(k, { file: remote[k], here: now[k] });
         last = Object.fromEntries(Object.keys(now).map((k) => [k, busy.has(k) ? last[k] : now[k]]));
         if (fillMissing) await port.push(Object.fromEntries(Object.entries(now).filter(([k]) => !busy.has(k))), true);
       }),
