@@ -19,7 +19,14 @@ const FORBIDDEN = [
   /^content\//,
   /\.(db|sqlite|sqlite3)$/,
   /\.enc\.json$/,
+  // signing material: Apple keys and certificates, Windows certificates, keystores
+  /\.(p8|p12|pfx|pem|mobileprovision|keystore|jks)$/i,
+  /(^|\/)[^/]*\.key$/i,
 ];
+
+// Private keys in any file: PEM blocks and the updater's minisign secret key, as text or in the
+// base64 form `tauri signer` writes ("untrusted comment: rsign/minisign encrypted secret key").
+const SECRET_KEY = /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|encrypted secret key|dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5|dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIGVuY3J5cHRlZCBzZWNyZXQg/;
 
 const problems = [];
 for (const f of files) {
@@ -32,6 +39,7 @@ for (const f of files) {
   if (/SHARE_[ABC]_MASKED|PERM_MASKED/.test(text) && !f.endsWith('studio-pack.rs') && !f.endsWith('keys/mod.rs') && !f.endsWith('check-repo.mjs')) {
     problems.push(`${f}: enthält Schlüsselmaterial-Bezeichner`);
   }
+  if (SECRET_KEY.test(text) && !f.endsWith('check-repo.mjs')) problems.push(`${f}: enthält einen privaten Schlüssel`);
 }
 
 if (problems.length) {
