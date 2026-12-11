@@ -4,6 +4,10 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.4.1] – 2026-12-11
+
+A small update to 0.4.0. Studio offers the place another computer read last, takes your preferences along in the sync file and shows a QR code that connects a phone to the same file (the Socinus Bible app joins from its next version). Tabs can be dragged like browser tabs, and the context rail beside the reader can become a panel of its own. On macOS, dragging inside the app works again. This is the first release built, tested, signed and notarised entirely on GitHub, and Linux x86-64 gets an AppImage as well. Installations of 0.3.x and 0.4.0 update themselves (or use Check for Updates…).
+
 ### Added
 
 - **Continue reading from another device:** Studio keeps the place you read last (the passage of link group A after two seconds, or the section of a work you open) in the sync file, and the start page offers the place another computer or the Socinus Bible app read last — "Continue reading at John 3:16 · from iPhone" — above "Continue". Nothing moves by itself: one click opens the place, the cross hides the offer until that device reads somewhere else. The place restored when Studio starts is not sent. Places are kept per device and travel with the next sync (sync format 1.1, `lastRead`).
@@ -14,6 +18,7 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ### Changed
 
+- **Built on GitHub:** every installer of this release was built, checked, tested and (for macOS) signed and notarised on GitHub's servers, from the tagged source; the encrypted content and the signing keys never appear in the public repository or its logs. New download: an AppImage for Linux x86-64, which also updates itself.
 - Verse lists, including those saved from the hit analysis, are synced as collections with passage entries, which the Socinus Bible app shows as collections (covered by a test now; the format did not change).
 
 ### Fixed
