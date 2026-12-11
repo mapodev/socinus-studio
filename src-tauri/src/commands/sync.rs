@@ -39,16 +39,24 @@ fn bounded(s: &str, max: usize) -> Result<&str> {
 /// A folder or file the user picked, or a cloud folder of this computer (or a file in one).
 /// Compared after resolving symbolic links; `..` is refused outright. Returns the resolved path
 /// that was checked, so a link swapped after the check cannot redirect the command.
+///
+/// Network paths are never resolved (ADR 0009: on Windows, merely resolving `\\server\share`
+/// sends the user's credentials to that server): one counts only when the user picked exactly that
+/// path in the dialog, and picked network paths are left out when a local path is compared.
 fn allowed(path: &str) -> Result<String> {
     let p = Path::new(bounded(path, 4096)?);
     if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return Err(invalid("sync.err.path"));
     }
+    let local = crate::commands::approved::local;
+    if !local(p) {
+        return if approved().lock().iter().any(|a| a.as_path() == p) { Ok(path.to_string()) } else { Err(invalid("sync.err.path")) };
+    }
     let real = |q: &Path| -> Option<std::path::PathBuf> {
         q.canonicalize().ok().or_else(|| Some(q.parent()?.canonicalize().ok()?.join(q.file_name()?)))
     };
     let Some(rp) = real(p) else { return Err(invalid("sync.err.path")) };
-    let ok = approved().lock().iter().any(|a| a.as_path() == p || real(a).is_some_and(|a| a == rp))
+    let ok = approved().lock().iter().any(|a| a.as_path() == p || (local(a) && real(a).is_some_and(|a| a == rp)))
         || crate::commands::fullbackup::cloud_folders().into_iter().any(|(_, path)| {
             let root = real(&path).unwrap_or(path);
             rp.starts_with(&root)
@@ -342,5 +350,18 @@ mod tests {
         assert_eq!(PathBuf::from(got), real.canonicalize().unwrap());
         assert!(allowed("relative/path").is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Network paths are never resolved: one the user picked counts exactly as picked (resolving
+    /// `//server/…` would fail or change it), any other is refused. Only `//` paths here: on
+    /// Windows they are UNC paths, on Unix absolute paths that are still not local.
+    #[test]
+    fn network_paths_count_only_as_picked() {
+        let picked = "//nas/share/Socinus Sync.sscloud";
+        approved().lock().insert(PathBuf::from(picked));
+        assert_eq!(allowed(picked).unwrap(), picked);
+        assert!(allowed("//nas/share/other.sscloud").is_err());
+        assert!(allowed("//attacker/share/Socinus Sync.sscloud").is_err());
+        assert!(allowed("//nas/share/../share/Socinus Sync.sscloud").is_err());
     }
 }
