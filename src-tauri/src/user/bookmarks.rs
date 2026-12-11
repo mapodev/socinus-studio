@@ -739,6 +739,7 @@ mod tests {
 
     #[test]
     fn migration_keeps_existing_bookmarks() {
+        // By content: a `const` has no fixed address, so pointer identity depends on codegen.
         let step = schema::MIGRATIONS.iter().position(|s| *s == MIGRATION).expect("registered in MIGRATIONS");
         let mut c = Connection::open_in_memory().unwrap();
         let tx = c.transaction().unwrap();
