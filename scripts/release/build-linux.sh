@@ -7,6 +7,8 @@
 # takes several times longer. The frontend (dist/) is built on the host so the container needs no
 # node_modules; the repo is mounted at /src, the Cargo target dir is a host folder so it can be
 # deleted afterwards (LINUX_TARGET_DIR, default <CARGO_TARGET_DIR or src-tauri/target>/linux-<arch>).
+# The cargo registry is a Docker volume, or the host folder LINUX_CARGO_REGISTRY (GitHub Actions
+# caches it between runs).
 # Updater: with the updater key (common.sh `updater_signing`) the AppImage is signed on the host
 # after the build (`.AppImage.sig`) and doubles as the update package; the key never enters the
 # container. `.deb` installs are not replaced in place: the app shows a notice with the download page.
@@ -40,7 +42,7 @@ rm -rf "$target_dir/release/bundle"
 # Fat LTO of the app binary needs more memory than the default 8 GB Docker VM has (SIGKILL in
 # the final link since 0.3.0); thin LTO fits. CONTAINER_LTO=fat restores the host profile.
 docker run --rm --platform "linux/$arch" \
-  -v "$ROOT":/src -v "$target_dir":/target -v "sozzini-cargo-registry-$arch":/usr/local/cargo/registry \
+  -v "$ROOT":/src -v "$target_dir":/target -v "${LINUX_CARGO_REGISTRY:-sozzini-cargo-registry-$arch}":/usr/local/cargo/registry \
   -e CARGO_TARGET_DIR=/target -e CARGO_PROFILE_RELEASE_LTO="${CONTAINER_LTO:-thin}" \
   -w /src "sozzini-studio-linux:$arch" \
   tauri build --bundles "$bundles" \

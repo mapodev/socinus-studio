@@ -1,0 +1,135 @@
+# Releasing Socinus Studio
+
+Installers are built only on GitHub's runners, by `.github/workflows/release.yml`
+([`BUILD-INSTALLERS.md`](BUILD-INSTALLERS.md#github-actions-release-builds) explains the jobs, secrets
+and checks). The workflow never publishes anything. It leaves a complete **draft** release, and
+Marcin publishes it with one click. Every release, whether patch, minor or major, ships all of these
+files:
+
+| Target | Installer | Update package (auto-updater) |
+|---|---|---|
+| macOS Apple silicon | `Socinus-Studio-X.Y.Z-macOS-aarch64.dmg` (Developer ID signed, notarised, stapled) | `…-macOS-aarch64.app.tar.gz` + `.sig` |
+| macOS Intel | `Socinus-Studio-X.Y.Z-macOS-x86_64.dmg` (the same) | `…-macOS-x86_64.app.tar.gz` + `.sig` |
+| Windows x64 | `Socinus-Studio-X.Y.Z-Windows-x64-setup.exe` (no Authenticode signature: SmartScreen warns) | the setup itself + `.sig` |
+| Linux amd64 | `Socinus-Studio-X.Y.Z-Linux-amd64.deb`, `…-Linux-x86_64.AppImage` | the AppImage + `.sig` |
+| Linux arm64 | `Socinus-Studio-X.Y.Z-Linux-arm64.deb`, `…-Linux-aarch64.AppImage` | the AppImage + `.sig` |
+
+Each release also carries `SHA256SUMS` and `latest.json`. `latest.json` is the update manifest for all
+five platforms. It is signed with the updater key and checked against the key of the previous release.
+
+Before the draft exists, every installer has been package-checked, which proves it contains no
+plaintext, no keys and no build tools. Every installer has also been installed and started on its own
+OS: the MCP probes, the GUI start and the data of 0.3.1.
+
+## 1. Set the version (on `develop`)
+
+```sh
+node scripts/release/ci.mjs version X.Y.Z   # package.json, package-lock.json, tauri.conf.json, Cargo.toml, Cargo.lock
+```
+
+Add the `## [X.Y.Z] – YYYY-MM-DD` section to `CHANGELOG.md`, with an empty `## [Unreleased]` above
+it. It supplies the notes of `latest.json` and Help › What's New, and the release job stops without
+it. Commit the change as `chore(release): X.Y.Z`. The full checklist is in [`RELEASE.md`](RELEASE.md)
+§1–§3.
+
+## 2. Content package and source tests (on the Mac)
+
+```sh
+node scripts/release/ci-prepare.mjs --no-dispatch
+```
+
+This command:
+- checks `content/` against the key material;
+- runs the release tests stage `source` with the private test documents, which never leave the Mac;
+- uploads the encrypted package to the private repository `mapodev/socinus-studio-content` (files that
+  are already there are skipped);
+- sets the key material secret and the variable `SOZZINI_CONTENT_BUILD_ID`.
+
+Run it for every release, even when the package has not changed.
+
+## 3. Release PR, then tag
+
+Push `develop`, branch `release/X.Y.Z` from it and open the release PR from `release/X.Y.Z` to
+`main` (never from `develop`: the repository deletes a PR's branch when it is merged). Merge it with
+a merge commit:
+
+```sh
+git switch -c release/X.Y.Z origin/develop && git push -u origin release/X.Y.Z
+gh pr create --repo mapodev/socinus-studio --base main --head release/X.Y.Z --title "Release X.Y.Z"
+gh pr merge <number> --repo mapodev/socinus-studio --merge
+```
+
+Then tag `main`:
+
+```sh
+git fetch origin
+git tag -a vX.Y.Z -m "Socinus Studio X.Y.Z" origin/main
+git push origin vX.Y.Z
+```
+
+The tag push starts the workflow, which builds exactly the tagged commit. Use the tag push for
+releases: a draft created by a manual run would create its tag only when it is published.
+
+## 4. Watch the run
+
+```sh
+gh run list --repo mapodev/socinus-studio --workflow release.yml --limit 1
+gh run watch <run id> --repo mapodev/socinus-studio
+```
+
+With warm caches a run takes about an hour (the probe build 0.4.1-ci.1: 63 minutes; Linux jobs
+13–15 minutes, Windows 25, Mac compile 10 (Apple silicon) and 22 (Intel), signing and notarisation
+7–16, Gatekeeper and release tests 6–10, the draft 7). A failed job can be re-run from the run
+page. If it fails, nothing is published, and a later run
+replaces the draft.
+
+## 5. Check the draft
+
+- The run summary lists every asset with its size and SHA-256. The release must be a draft and must
+  not be the latest release.
+- `gh release view vX.Y.Z --repo mapodev/socinus-studio` must show 16 assets: 2 `.dmg`, 2
+  `.app.tar.gz`, the Windows setup, 2 `.deb`, 2 AppImages, 5 `.sig`, `SHA256SUMS` and `latest.json`.
+  The macOS update packages are separate files; for Windows and Linux the setup and the AppImage are
+  themselves the update packages.
+- Download at least one installer per OS and install it on a test machine. The `.dmg` must open
+  without "Open Anyway".
+- Write the release text: what is new, plus a download table with direct links.
+
+## 6. Publish (Marcin)
+
+Open GitHub › Releases › draft `vX.Y.Z` › **Publish release**, with "Set as the latest release" ticked.
+Then check the live updater:
+
+```sh
+npm run test:release updater --release vX.Y.Z --remote
+```
+
+## 7. After publishing
+
+- **studio.socinianism.com** reads the version and downloads from GitHub by itself. Rebuild it only
+  for the changelog and fallback texts.
+- **mapodev.de**: update the Studio version and the download list.
+- **sozinianismus.de, socinianism.com, socynianizm.pl** have no Studio pages of their own; they
+  redirect to studio.socinianism.com. Update only the "New: Studio X.Y" banner on their start pages.
+- Check that every download link answers with HTTP 200.
+- README EN/DE: update the direct download links if they name the version.
+
+## Test builds
+
+```sh
+node scripts/release/ci-prepare.mjs --version X.Y.Z-ci.N --skip-source-tests
+```
+
+This builds a test draft (a pre-release, never the latest) from the current branch, once the
+workflow is on `main`. A test version is `X.Y.Z-ci.N` or `X.Y.Z-rc.N`, where `X.Y.Z` is the current
+version or its next patch, minor or major. Delete the draft afterwards:
+
+```sh
+gh release delete vX.Y.Z-ci.N --repo mapodev/socinus-studio --yes
+```
+
+## Emergency only: local builds
+
+Build on the Mac only if GitHub Actions cannot build at all, for example during an outage or with a
+broken runner image. The local path is in [`BUILD-INSTALLERS.md`](BUILD-INSTALLERS.md) (scripts per
+OS) and [`RELEASE.md`](RELEASE.md) §4–§8.

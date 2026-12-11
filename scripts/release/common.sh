@@ -2,13 +2,17 @@
 # See docs/BUILD-INSTALLERS.md.
 set -eu
 
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# Git Bash on Windows: `pwd -W` gives D:/a/… (Node cannot read /d/a/… paths); elsewhere plain pwd.
+ROOT=$(cd "$(dirname "$0")/../.." && { pwd -W 2>/dev/null || pwd; })
 VERSION=$(node -p "require('$ROOT/package.json').version")
 # Artifacts live outside the repo (they contain the encrypted content package, ~1 GB each).
 OUT_DIR=${SOZZINI_RELEASE_DIR:-"$HOME/Projekte/sozzini-studio-release/$VERSION"}
 # Pipeline output with the plaintext library.db; only read by check-package for text samples.
 PIPELINE_OUT=${SOZZINI_PIPELINE_OUT:-$HOME/Projekte/socinus-bible/.claude/worktrees/release-1.0.8/pipeline/out}
 LIBRARY_DB=${SOZZINI_LIBRARY_DB:-"$PIPELINE_OUT/library.db"}
+# CI builds (docs/BUILD-INSTALLERS.md "GitHub Actions") have no library.db: the package check takes
+# its text samples and keys from this encrypted needles file instead (scripts/release/ci-needles.mjs).
+CHECK_NEEDLES=${SOZZINI_CHECK_NEEDLES:-}
 export CARGO_INCREMENTAL=0
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -30,7 +34,11 @@ preflight() {
     echo "note: content/ was packed with reused key material (fine for previews, not for releases)"
   fi
   [ -f src-tauri/icons/Assets.car ] || die "src-tauri/icons/Assets.car missing – run scripts/build-macos-icon.sh"
-  [ -f "$LIBRARY_DB" ] || die "plaintext library.db for check-package not found: $LIBRARY_DB (set SOZZINI_LIBRARY_DB)"
+  if [ -n "$CHECK_NEEDLES" ]; then
+    [ -f "$CHECK_NEEDLES" ] || die "SOZZINI_CHECK_NEEDLES is not a file: $CHECK_NEEDLES"
+  else
+    [ -f "$LIBRARY_DB" ] || die "plaintext library.db for check-package not found: $LIBRARY_DB (set SOZZINI_LIBRARY_DB)"
+  fi
   git diff --quiet HEAD -- src src-tauri/src || echo "warning: uncommitted changes in src/ or src-tauri/src are part of this build"
   mkdir -p "$OUT_DIR"
 }
@@ -42,8 +50,16 @@ preflight() {
 # ~/.config/socinus-studio/updater.key; password: TAURI_SIGNING_PRIVATE_KEY_PASSWORD or the file
 # <key>.password. Key and password files must be readable by their owner only (chmod 600).
 # Sets UPDATER_ARTIFACTS (true/false); without a key the installers are built but cannot be offered
-# as an update.
+# as an update. SOZZINI_UPDATER_SIGN=later (GitHub Actions): the build jobs never get the key; they
+# publish the unsigned updater packages and the release job signs them (scripts/release/ci-assemble.sh).
 updater_signing() {
+  if [ "${SOZZINI_UPDATER_SIGN:-}" = later ]; then
+    unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+    UPDATER_ARTIFACTS=true
+    UPDATER_SIGN_LATER=true
+    log "updater artifacts: published unsigned, signed by the release job"
+    return 0
+  fi
   UPDATER_KEY_CONTENT=${TAURI_SIGNING_PRIVATE_KEY:-}
   UPDATER_KEY=${TAURI_SIGNING_PRIVATE_KEY_PATH:-"$HOME/.config/socinus-studio/updater.key"}
   UPDATER_PASSWORD=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}
@@ -76,6 +92,7 @@ owner_only() {
 # `-p` (visible in the process list) or TAURI_SIGNING_PRIVATE_KEY_PASSWORD, not from a file or stdin.
 sign_update() {
   [ "$UPDATER_ARTIFACTS" = true ] || return 0
+  [ "${UPDATER_SIGN_LATER:-}" = true ] && return 0
   rm -f "$1.sig"
   if [ -n "$UPDATER_KEY_CONTENT" ]; then
     (cd "$ROOT" && TAURI_SIGNING_PRIVATE_KEY=$UPDATER_KEY_CONTENT TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_PASSWORD \
@@ -90,9 +107,14 @@ sign_update() {
   cp "$1.sig" "$OUT_DIR/$2.sig"
 }
 
+# SHA-256 list in `shasum -a 256` format (Git Bash on Windows has sha256sum only).
+sha256_list() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi
+}
+
 # Copies an artifact into OUT_DIR under its release name and refreshes SHA256SUMS.
 publish() {
   cp "$1" "$OUT_DIR/$2"
-  (cd "$OUT_DIR" && shasum -a 256 $(ls | grep -v '^SHA256SUMS$' | grep -v '\.log$' | grep -v '^README') > SHA256SUMS)
+  (cd "$OUT_DIR" && sha256_list $(ls | grep -v '^SHA256SUMS$' | grep -v '\.log$' | grep -v '^README' | grep -v '^latest\.json$') > SHA256SUMS)
   log "published $OUT_DIR/$2 ($(du -h "$OUT_DIR/$2" | cut -f1))"
 }

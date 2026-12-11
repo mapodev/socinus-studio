@@ -120,7 +120,8 @@ export function parseSha256Sums(text) {
   return { entries, bad };
 }
 
-const versionParts = (v) => v.split('.').map(Number);
+// A pre-release (0.4.1-ci.1) counts as its release: its previous tag is v0.4.0.
+const versionParts = (v) => v.replace(/[-+].*$/, '').split('.').map(Number);
 function compareVersions(a, b) {
   const x = versionParts(a);
   const y = versionParts(b);

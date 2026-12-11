@@ -1,0 +1,784 @@
+# Release build on GitHub's runners (docs/BUILD-INSTALLERS.md "GitHub Actions", docs/RELEASE.md).
+#
+# Builds every installer of a release, Developer ID signs and notarises the macOS builds, runs the
+# package check and the release tests (stage bundle) on every runner, signs the updater packages
+# and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It never publishes:
+# a person reviews and publishes the draft.
+#
+# Starts only by hand (scripts/release/ci-prepare.mjs) or by a pushed tag v*; never on pull
+# requests, whose code must not reach the release secrets. The secrets live in the environment
+# `release`, which only develop, main and tags v* may use.
+# Content protection: the encrypted content package comes from the private repository
+# mapodev/socinus-studio-content (read-only token), the key material from a secret; both are
+# deleted after the build, never cached, never uploaded except inside the installers.
+name: Release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build (empty = package.json; another one needs a pre-release suffix, e.g. 0.4.1-ci.1)
+        type: string
+        default: ''
+      build_id:
+        description: Content build id (empty = repository variable SOZZINI_CONTENT_BUILD_ID)
+        type: string
+        default: ''
+      lto:
+        description: Link-time optimisation of the release profile (fat needs more memory than the macOS runners have)
+        type: choice
+        options: [thin, fat]
+        default: thin
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-build
+  cancel-in-progress: false
+
+env:
+  CONTENT_REPO: mapodev/socinus-studio-content
+  RUST_TOOLCHAIN: 1.100.1
+  NODE_VERSION: '24'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '10'
+  # Apple's Developer ID G2 intermediate (https://www.apple.com/certificateauthority/), pinned.
+  APPLE_DEVID_G2_SHA256: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build_id: ${{ steps.plan.outputs.buildId }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      stamp: ${{ steps.plan.outputs.stamp }}
+      lto: ${{ steps.plan.outputs.lto }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version, tag and content build id
+        id: plan
+        env:
+          PLAN_EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD_ID: ${{ inputs.build_id }}
+          INPUT_LTO: ${{ inputs.lto }}
+          VAR_BUILD_ID: ${{ vars.SOZZINI_CONTENT_BUILD_ID }}
+        run: node scripts/release/ci.mjs plan
+      - name: No published release with this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" = false ]; then
+            echo "::error::release $TAG is already published"
+            exit 1
+          fi
+
+  build:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows-x64, runner: windows-2025, os: windows, arch: x64 }
+          - { name: Linux-amd64, runner: ubuntu-24.04, os: linux, arch: amd64 }
+          - { name: Linux-arm64, runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      # The build jobs never see the updater key; the release job signs (scripts/release/common.sh).
+      SOZZINI_UPDATER_SIGN: later
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.plan.outputs.lto }}
+      CONTAINER_LTO: ${{ needs.plan.outputs.lto }}
+    steps:
+      - name: Paths
+        run: |
+          # Windows runners check out with CRLF by default: the shell scripts and the version stamp
+          # need the files as they are in the repository.
+          if [ "$OS" = windows ]; then git config --global core.autocrlf false; git config --global core.eol lf; fi
+          tmp=$RUNNER_TEMP
+          if command -v cygpath >/dev/null 2>&1; then tmp=$(cygpath -m "$RUNNER_TEMP"); fi
+          {
+            echo "SOZZINI_RELEASE_DIR=$tmp/release"
+            echo "SOZZINI_CHECK_NEEDLES=$tmp/check-needles.bin"
+            case "$OS" in
+              linux)
+                echo "LINUX_TARGET_DIR=$tmp/linux-target"
+                echo "LINUX_CARGO_REGISTRY=$tmp/cargo-registry"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\nEOF\n' "$tmp/linux-target" "$tmp/cargo-registry" ;;
+              windows)
+                # C: has more room than the workspace drive for a release target dir.
+                echo "CARGO_TARGET_DIR=C:/cargo-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' C:/cargo-target '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+              macos)
+                echo "CARGO_TARGET_DIR=$tmp/cargo-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$tmp/cargo-target" '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+            esac
+          } >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        if: matrix.os == 'linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+          df -h / | tail -1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Rust cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: cargo-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Rust toolchain
+        if: matrix.os != 'linux'
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Compile (macOS)
+        if: matrix.os == 'macos'
+        # This job references no Apple secret: every build script, proc macro and the frontend
+        # build run here. Signing and notarisation are the job sign-macos, the tests verify-macos.
+        env:
+          SOZZINI_MACOS_PHASE: compile
+        run: sh scripts/release/build-macos.sh "$ARCH"
+
+      - name: Upload the compiled app (macOS)
+        if: matrix.os == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-${{ matrix.name }}
+          path: ${{ env.CARGO_TARGET_DIR }}/release/sozzini-studio
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build, check and test (Linux, Docker)
+        id: build_linux
+        if: matrix.os == 'linux'
+        run: sh scripts/release/build-linux.sh "$ARCH"
+
+      - name: Build, check and test (Windows, native)
+        id: build_windows
+        if: matrix.os == 'windows'
+        run: |
+          # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
+          perl=C:/Strawberry/perl/bin/perl.exe
+          [ -f "$perl" ] || perl=$(where.exe perl 2>/dev/null | tr -d '\r' | grep -iv '\\git\\' | head -1)
+          [ -n "$perl" ] || { echo "::error::no Windows Perl for the vendored OpenSSL"; exit 1; }
+          export OPENSSL_SRC_PERL="$perl"
+          echo "perl for OpenSSL: $OPENSSL_SRC_PERL"
+          sh scripts/release/build-windows.sh native
+
+      - name: Prune Rust cache
+        id: prune
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        # Runs while the key material still exists: it scans the cache for its bytes. A target dir
+        # that cannot be cleaned is not cached; the build itself is not affected.
+        continue-on-error: true
+        run: |
+          case "$OS" in
+            linux)
+              sudo chown -R "$(id -u):$(id -g)" "$LINUX_TARGET_DIR" "$LINUX_CARGO_REGISTRY" 2>/dev/null || true
+              dir=$LINUX_TARGET_DIR ;;
+            *) dir=$CARGO_TARGET_DIR ;;
+          esac
+          node scripts/release/ci.mjs prune-cache --build-id "$BUILD_ID" --material src-tauri/src/keys/material.generated.rs "$dir"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES"
+          rm -rf content
+
+      - name: Save Rust cache
+        if: always() && steps.prune.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          # The key of the restore step: Cargo.lock changes when a test version is stamped.
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload installers
+        if: matrix.os != 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.name }}
+          path: ${{ env.SOZZINI_RELEASE_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  build-macos:
+    # Compile only (see sign-macos and verify-macos); its own job, so signing starts as soon as
+    # both Macs are done.
+    name: Compile ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS-aarch64, runner: macos-15, os: macos, arch: aarch64 }
+          - { name: macOS-x86_64, runner: macos-15-intel, os: macos, arch: x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      # The build jobs never see the updater key; the release job signs (scripts/release/common.sh).
+      SOZZINI_UPDATER_SIGN: later
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.plan.outputs.lto }}
+      CONTAINER_LTO: ${{ needs.plan.outputs.lto }}
+    steps:
+      - name: Paths
+        run: |
+          # Windows runners check out with CRLF by default: the shell scripts and the version stamp
+          # need the files as they are in the repository.
+          if [ "$OS" = windows ]; then git config --global core.autocrlf false; git config --global core.eol lf; fi
+          tmp=$RUNNER_TEMP
+          if command -v cygpath >/dev/null 2>&1; then tmp=$(cygpath -m "$RUNNER_TEMP"); fi
+          {
+            echo "SOZZINI_RELEASE_DIR=$tmp/release"
+            echo "SOZZINI_CHECK_NEEDLES=$tmp/check-needles.bin"
+            case "$OS" in
+              linux)
+                echo "LINUX_TARGET_DIR=$tmp/linux-target"
+                echo "LINUX_CARGO_REGISTRY=$tmp/cargo-registry"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\nEOF\n' "$tmp/linux-target" "$tmp/cargo-registry" ;;
+              windows)
+                # C: has more room than the workspace drive for a release target dir.
+                echo "CARGO_TARGET_DIR=C:/cargo-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' C:/cargo-target '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+              macos)
+                echo "CARGO_TARGET_DIR=$tmp/cargo-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$tmp/cargo-target" '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+            esac
+          } >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        if: matrix.os == 'linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+          df -h / | tail -1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Rust cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: cargo-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Rust toolchain
+        if: matrix.os != 'linux'
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Compile (macOS)
+        if: matrix.os == 'macos'
+        # This job references no Apple secret: every build script, proc macro and the frontend
+        # build run here. Signing and notarisation are the job sign-macos, the tests verify-macos.
+        env:
+          SOZZINI_MACOS_PHASE: compile
+        run: sh scripts/release/build-macos.sh "$ARCH"
+
+      - name: Upload the compiled app (macOS)
+        if: matrix.os == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-${{ matrix.name }}
+          path: ${{ env.CARGO_TARGET_DIR }}/release/sozzini-studio
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build, check and test (Linux, Docker)
+        id: build_linux
+        if: matrix.os == 'linux'
+        run: sh scripts/release/build-linux.sh "$ARCH"
+
+      - name: Build, check and test (Windows, native)
+        id: build_windows
+        if: matrix.os == 'windows'
+        run: |
+          # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
+          perl=C:/Strawberry/perl/bin/perl.exe
+          [ -f "$perl" ] || perl=$(where.exe perl 2>/dev/null | tr -d '\r' | grep -iv '\\git\\' | head -1)
+          [ -n "$perl" ] || { echo "::error::no Windows Perl for the vendored OpenSSL"; exit 1; }
+          export OPENSSL_SRC_PERL="$perl"
+          echo "perl for OpenSSL: $OPENSSL_SRC_PERL"
+          sh scripts/release/build-windows.sh native
+
+      - name: Prune Rust cache
+        id: prune
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        # Runs while the key material still exists: it scans the cache for its bytes. A target dir
+        # that cannot be cleaned is not cached; the build itself is not affected.
+        continue-on-error: true
+        run: |
+          case "$OS" in
+            linux)
+              sudo chown -R "$(id -u):$(id -g)" "$LINUX_TARGET_DIR" "$LINUX_CARGO_REGISTRY" 2>/dev/null || true
+              dir=$LINUX_TARGET_DIR ;;
+            *) dir=$CARGO_TARGET_DIR ;;
+          esac
+          node scripts/release/ci.mjs prune-cache --build-id "$BUILD_ID" --material src-tauri/src/keys/material.generated.rs "$dir"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES"
+          rm -rf content
+
+      - name: Save Rust cache
+        if: always() && steps.prune.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          # The key of the restore step: Cargo.lock changes when a test version is stamped.
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload installers
+        if: matrix.os != 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.name }}
+          path: ${{ env.SOZZINI_RELEASE_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign-macos:
+    # Runs no build code: `npm ci --ignore-scripts`, the compiled binary of the build job,
+    # `tauri bundle`, codesign, notarytool, stapler. Never starts the app.
+    name: Sign ${{ matrix.name }}
+    needs: [plan, build-macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS-aarch64, runner: macos-15, arch: aarch64 }
+          - { name: macOS-x86_64, runner: macos-15-intel, arch: x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OS: macos
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      SOZZINI_UPDATER_SIGN: later
+    steps:
+      - name: Paths
+        run: |
+          {
+            echo "SOZZINI_RELEASE_DIR=$RUNNER_TEMP/release"
+            echo "SOZZINI_CHECK_NEEDLES=$RUNNER_TEMP/check-needles.bin"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/cargo-target"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Rust toolchain (cargo metadata for tauri bundle)
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-${{ matrix.name }}
+          path: ${{ runner.temp }}/cargo-target/release
+
+      - name: Compiled binary
+        run: |
+          bin="$CARGO_TARGET_DIR/release/sozzini-studio"
+          chmod 755 "$bin"
+          lipo -archs "$bin"
+          LC_ALL=C grep -a -c "$BUILD_ID" "$bin" >/dev/null || { echo "::error::the binary was not built with content build $BUILD_ID"; exit 1; }
+
+      - name: Signing identity (temporary keychain)
+        env:
+          APPLE_DEVID_P12_BASE64: ${{ secrets.APPLE_DEVID_P12_BASE64 }}
+          APPLE_DEVID_P12_PASSWORD: ${{ secrets.APPLE_DEVID_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          kc="$RUNNER_TEMP/release-signing.keychain-db"
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          p12="$RUNNER_TEMP/devid.p12"
+          printf '%s' "$APPLE_DEVID_P12_BASE64" | base64 --decode > "$p12"
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "$APPLE_DEVID_G2_SHA256  $RUNNER_TEMP/DeveloperIDG2CA.cer" | shasum -a 256 -c -
+          security create-keychain -p "$pw" "$kc"
+          # Locks itself after 2 h; notarising two files takes minutes, rarely an hour.
+          security set-keychain-settings -lut 7200 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          # -x: the private key cannot be exported from this keychain.
+          security import "$p12" -k "$kc" -f pkcs12 -P "$APPLE_DEVID_P12_PASSWORD" -x -T /usr/bin/codesign
+          rm -f "$p12"
+          # The .p12 may carry the intermediate already.
+          security find-certificate -c "Developer ID Certification Authority" "$kc" >/dev/null 2>&1 \
+            || security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::no Developer ID Application identity in the certificate"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "SIGNING_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          echo "signing as: $identity"
+
+      - name: Bundle, sign, notarise and staple
+        env:
+          SOZZINI_MACOS_PHASE: sign
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || { echo "::error::no signing identity"; exit 1; }
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$APPLE_API_KEY_PATH"
+          unset APPLE_API_KEY_P8_BASE64
+          sh scripts/release/build-macos.sh "$ARCH"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES" "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/devid.p12"
+          rm -rf content
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNING_KEYCHAIN" || true; fi
+
+      - name: Upload signed installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ matrix.name }}
+          path: ${{ env.SOZZINI_RELEASE_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  verify-macos:
+    # The checks and release tests start the app (with every crate in it): in a job that never
+    # had an Apple credential.
+    name: Verify ${{ matrix.name }}
+    needs: [plan, sign-macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS-aarch64, runner: macos-15, arch: aarch64 }
+          - { name: macOS-x86_64, runner: macos-15-intel, arch: x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OS: macos
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      SOZZINI_UPDATER_SIGN: later
+    steps:
+      - name: Paths
+        run: |
+          {
+            echo "SOZZINI_RELEASE_DIR=$RUNNER_TEMP/release"
+            echo "SOZZINI_CHECK_NEEDLES=$RUNNER_TEMP/check-needles.bin"
+            echo "SOZZINI_MACOS_SIGNED_DIR=$RUNNER_TEMP/signed"
+            echo "SOZZINI_EXPECT_NOTARIZED=true"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-${{ matrix.name }}
+          path: ${{ runner.temp }}/signed
+
+      - name: Gatekeeper, package check and release tests
+        env:
+          SOZZINI_MACOS_PHASE: verify
+        run: sh scripts/release/build-macos.sh "$ARCH"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES"
+          rm -rf content
+
+      - name: Upload installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.name }}
+          path: ${{ env.SOZZINI_RELEASE_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  release:
+    name: Draft release
+    needs: [plan, build, verify-macos]
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # verify-updater checks the signatures against the updater key of the previous tag.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci (no install scripts; only the Tauri CLI signs)
+        run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Sign updater packages, SHA256SUMS, latest.json, verify
+        env:
+          SOZZINI_RELEASE_DIR: ${{ runner.temp }}/release
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_UPDATER_KEY_PASSWORD }}
+        run: sh scripts/release/ci-assemble.sh "$RUNNER_TEMP/artifacts"
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo none)
+          if [ "$state" = false ]; then echo "::error::release $TAG is published already"; exit 1; fi
+          # Never reuse a draft: its commit, notes and files would mix with this build. A fresh draft
+          # points at the commit these installers come from.
+          if [ "$state" = true ]; then
+            echo "replacing the earlier draft $TAG"
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          # A tag that exists already must point at the commit these installers were built from.
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && [ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG exists and does not point at $GITHUB_SHA"; exit 1
+          fi
+          notes="$RUNNER_TEMP/draft-notes.md"
+          { cat "$RUNNER_TEMP/latest-notes.md"; printf '\n---\nDraft built by %s/%s/actions/runs/%s from %s.\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"; } > "$notes"
+          pre=""
+          [ "$PRERELEASE" = true ] && pre=--prerelease
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft $pre --target "$GITHUB_SHA" \
+            --title "Socinus Studio $VERSION" --notes-file "$notes"
+          # latest.json last: no client may ever see a manifest whose packages are missing.
+          find "$DIR" -maxdepth 1 -type f ! -name latest.json -print0 | xargs -0 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "$DIR/latest.json" --repo "$GITHUB_REPOSITORY"
+
+      - name: Check the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = true ] || { echo "::error::$TAG is not a draft"; exit 1; }
+          id=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId -q .databaseId)
+          # Name, size and SHA-256 of every asset as GitHub stores it, against the signed files here.
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" -q '.[] | "\(.name) \(.size) \(.digest)"' | sort)
+          local_list=$(cd "$DIR" && for f in *; do echo "$f $(wc -c < "$f" | tr -d ' ') sha256:$(sha256sum "$f" | cut -d' ' -f1)"; done | sort)
+          [ "$remote" = "$local_list" ] || { echo "::error::assets of the draft differ from the release dir"; diff <(echo "$local_list") <(echo "$remote") || true; exit 1; }
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name 2>/dev/null || echo none)
+          [ "$latest" != "$TAG" ] || { echo "::error::$TAG is the latest release"; exit 1; }
+          {
+            echo "### Draft $TAG ($(echo "$remote" | wc -l | tr -d ' ') assets, latest release stays $latest)"
+            echo
+            echo '| Asset | Bytes | SHA-256 |'
+            echo '|---|---:|---|'
+            echo "$remote" | awk '{ printf "| %s | %s | `%s` |\n", $1, $2, substr($3, 8, 16) }'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    # Also after a failed build or release job: the installers of this run must not stay
+    # downloadable from the public run page.
+    name: Delete build artifacts
+    needs: [build, build-macos, sign-macos, verify-macos, release]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the build artifacts of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].id')
+          for id in $ids; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
+          echo "deleted $(echo "$ids" | grep -c . || true) artifacts"

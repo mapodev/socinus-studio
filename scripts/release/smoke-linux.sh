@@ -26,7 +26,7 @@ fi
 
 docker run --rm --platform "linux/$arch" \
   -v "$dir":/in:ro -v "$here":/scripts:ro -v "$fixtures":/fixtures:ro -v "$imgdir":/img:ro \
-  -e DEB="$(basename "$deb")" -e APPIMAGE="$appimage" \
+  -e DEB="$(basename "$deb")" -e APPIMAGE="$appimage" -e GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" \
   debian:bookworm-slim sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq

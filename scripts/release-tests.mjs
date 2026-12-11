@@ -10,7 +10,8 @@
  *                                              the import matrix as golden test)
  *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
  *                                              .deb [+ .AppImage] (smoke-linux.sh, Docker), Windows
- *                                              setup .exe (smoke-windows-wine.sh, Docker + Wine)
+ *                                              setup .exe (smoke-windows.sh on Windows, else
+ *                                              smoke-windows-wine.sh, Docker + Wine)
  *   npm run test:release ui [<debug binary>]   user flows in the running app through the QA hook of
  *                                              debug builds (scripts/release/ui-flows.mjs); without a
  *                                              binary it builds one (tauri build --debug --no-bundle)
@@ -91,7 +92,16 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       results.push({ name, ok, ms, detail, log });
       console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
       if (!ok) {
-        const tail = text.trimEnd().split('\n').slice(-40).join('\n');
+        let lines = text.trimEnd().split('\n');
+        // GitHub Actions logs are public: only the lines of our own scripts (check names, stages,
+        // errors) – never app output, which may quote a protected work.
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          // Python tracebacks: only where it failed and the exception type, never its message.
+          lines = lines
+            .filter((l) => /^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|STARTUP\||==>|ci:|Traceback|  File "|[A-Za-z_.]*(Error|Exception)\b)/.test(l))
+            .map((l) => (/^[A-Za-z_.]*(Error|Exception)\b/.test(l) ? l.replace(/:.*$/, ': (message withheld in CI logs)') : l).slice(0, 200));
+        }
+        const tail = lines.slice(-40).join('\n');
         console.log(`${tail.replace(/^/gm, '    ')}\n    full log: ${log}`);
       }
       done(ok);
@@ -252,7 +262,9 @@ async function bundle() {
     const arch = /arm64|aarch64/.test(basename(first)) ? 'arm64' : 'amd64';
     await step(`Linux bundle ${basename(first)}${appimage ? ' + AppImage' : ''} (Docker)`, 'sh', [script('smoke-linux.sh'), resolve(first), appimage ? resolve(appimage) : '-', arch], { scrub: SCRUB_BUNDLE });
   } else if (first.endsWith('.exe')) {
-    await step(`Windows setup ${basename(first)} (Docker + Wine, MCP)`, 'sh', [script('smoke-windows-wine.sh'), resolve(first)], { scrub: SCRUB_BUNDLE });
+    // On Windows itself (CI runner) the setup is installed and started natively, GUI included.
+    if (process.platform === 'win32') await step(`Windows setup ${basename(first)} (install, MCP, GUI)`, 'sh', [script('smoke-windows.sh'), resolve(first), '180'], { scrub: SCRUB_BUNDLE });
+    else await step(`Windows setup ${basename(first)} (Docker + Wine, MCP)`, 'sh', [script('smoke-windows-wine.sh'), resolve(first)], { scrub: SCRUB_BUNDLE });
   } else {
     console.error(`release-tests: unknown bundle type ${first}`);
     process.exit(2);

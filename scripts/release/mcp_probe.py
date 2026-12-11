@@ -26,6 +26,11 @@ import threading
 
 # Longest wait for one answer (Wine under emulation is slow; a hung server must fail, not stall).
 REPLY_SECONDS = float(os.environ.get("MCP_PROBE_TIMEOUT", "120"))
+# Pipes on Windows default to the ANSI code page, which has no "→" for the check names (`-I` also
+# ignores PYTHONIOENCODING): write UTF-8 everywhere.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 args = sys.argv[1:]
 data_dir = data_dir_as = seed = None
@@ -46,7 +51,13 @@ if not args:
 failures = []
 
 
+# Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
+QUIET = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
 def check(name, ok, detail=""):
+    if QUIET:
+        detail = "details withheld in CI logs"
     print(f"smoke:   {name}: {'OK' if ok else 'FAILED'}{(' - ' + detail) if detail and not ok else ''}")
     if not ok:
         failures.append(name)
@@ -86,15 +97,21 @@ class Server:
         message = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
         if params is not None:
             message["params"] = params
-        self.send(message)
+        try:
+            self.send(message)
+        except OSError as e:  # the server is gone (crashed, or killed after a timeout)
+            return {"error": {"message": f"cannot send to the server: {type(e).__name__}"}, "transport": True}
         try:
             line = self.lines.get(timeout=REPLY_SECONDS)
         except queue.Empty:
             self.proc.kill()
             return {"error": {"message": f"no answer within {REPLY_SECONDS:.0f} s"}, "transport": True}
         if not line:
-            return {"error": {"message": "server closed the connection"}, "transport": True}
-        reply = json.loads(line)
+            return {"error": {"message": f"server closed the connection (exit code {self.proc.poll()})"}, "transport": True}
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            return {"error": {"message": "the server wrote a line that is not JSON-RPC to stdout"}, "transport": True}
         if reply.get("id") != self.next_id:
             return {"error": {"message": f"reply for id {reply.get('id')}, expected {self.next_id}"}}
         return reply

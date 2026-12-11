@@ -209,6 +209,7 @@ describe('verifyRelease on a generated release dir', () => {
 describe('previousTag', () => {
   it('picks the highest full release below the version', () => {
     expect(previousTag('0.4.0', ['v0.2.0', 'v0.3.1', 'v0.4.0', 'v0.3.0', 'v0.4.0-rc.1', 'v0.10.0', ''])).toBe('v0.3.1');
+    expect(previousTag('0.4.1-ci.1', ['v0.3.1', 'v0.4.0', 'v0.4.1'])).toBe('v0.4.0');
     expect(previousTag('0.10.0', ['v0.9.0', 'v0.10.0', 'v0.2.0'])).toBe('v0.9.0');
     expect(previousTag('0.1.0', ['v0.1.0'])).toBeNull();
   });

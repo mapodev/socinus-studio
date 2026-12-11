@@ -1,6 +1,6 @@
 # Release checklist
 
-How a version of Socinus Studio is released, written for **v0.3.0**, a public preview. There is no CI (PLAN §1): every step runs on the maintainer's machines, and nothing is published without Marcin's approval. Version semantics: PLAN §1a.
+How a version of Socinus Studio is released, written for **v0.3.0**, a public preview. Content packing, the release tests stage `source` and the decisions run on the maintainer's Mac; the installers are built only on GitHub's runners by `.github/workflows/release.yml` as a draft release (§4; short version of the steps: [`RELEASING.md`](RELEASING.md)). The local build scripts are for emergencies only. Nothing is published without Marcin's approval. Version semantics: PLAN §1a.
 
 Placeholders used below:
 
@@ -79,6 +79,23 @@ npm run pack -- --from "$PIPELINE_OUT" --reuse \
 
 ## 4. Build per OS
 
+**GitHub Actions** (`docs/BUILD-INSTALLERS.md`, "GitHub Actions"; steps in [`RELEASING.md`](RELEASING.md)). After §3:
+
+```sh
+node scripts/release/ci-prepare.mjs --no-dispatch   # checks content/, runs the release tests stage source,
+                                                    # uploads the encrypted package to the private content
+                                                    # repository, sets the key material secret
+# §7: merge the release PR, push the tag v$VERSION – the tag push starts the workflow
+gh run watch <run id> --repo mapodev/socinus-studio
+```
+
+The run builds all installers (macOS Apple silicon + Intel signed and notarised, Windows x64, Linux
+amd64 + arm64 `.deb` and AppImage), checks and smoke-tests each on its own OS and leaves a **draft**
+`v$VERSION` with the updater packages, their `.sig`, `SHA256SUMS` and `latest.json` (§8), built from
+exactly the tagged commit. A later run for the same tag replaces an unpublished draft with a fresh
+one. The rest of this section (and the local commands of §5, §8) is for **emergencies only**, when
+GitHub Actions cannot build.
+
 Disk: a universal macOS build needs ~20 GB of target directories; do not run it while other builds use the same disk. With `CARGO_TARGET_DIR` set, bundles land under that directory instead of `src-tauri/target`. Collect the finished files in `dist-release/` with the names below.
 
 ### macOS (universal, ad-hoc signed)
@@ -141,7 +158,7 @@ npm run test:release updater --release v$VERSION --remote
 | Stage | Runs | Where it is called |
 |---|---|---|
 | `source` | `check-repo --all`; `tsc`; `vitest run`; tab drag and drop in the real frontend (`npm run e2e:dnd`: Vite + Playwright, headless WebKit with HTML5 and pointer drags, Chromium with pointer drags; needs `npx playwright install webkit chromium` once, `SOZZINI_RELEASE_NO_E2E=1` reports it as skipped); the Python probes compile; `cargo test --lib` (release profile; `--debug` for the debug profile) with the content package **required** (`SOZZINI_CONTENT_DIR`, default `content/`; `SOZZINI_RELEASE_REQUIRE_CONTENT=1` turns every "no content, skipped" of the release tests into a failure); the timing budgets `budget_*` alone with `--test-threads=1` (they fail under parallel load); the import matrix golden test with the private test documents (`SOZZINI_TESTFILES`; on a machine without them `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` reports the step as skipped) | preflight of `scripts/release.mjs` (every platform; refuses `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` without `--allow-no-private-docs`), §1 |
-| `bundle` | `smoke-macos.sh` / `smoke-linux.sh` (Docker) / `smoke-windows-wine.sh` (Docker + Wine, MCP only) with the release probes below, without `SOZZINI_CONTENT_DIR`/`SOZZINI_DATA_DIR`/`SOZZINI_SHOTS` from the shell (the bundle must find its own content); holds the app lock (`SOZZINI_APP_LOCK`) while the GUI runs | `build-macos.sh` and `build-linux.sh` after each bundle and before it is published; the Windows setup built in the VM on the Mac (`upload` insists) |
+| `bundle` | `smoke-macos.sh` / `smoke-linux.sh` (Docker) / `smoke-windows.sh` (on Windows: install, MCP, GUI) or `smoke-windows-wine.sh` (Docker + Wine, MCP only) with the release probes below, without `SOZZINI_CONTENT_DIR`/`SOZZINI_DATA_DIR`/`SOZZINI_SHOTS` from the shell (the bundle must find its own content); holds the app lock (`SOZZINI_APP_LOCK`) while the GUI runs | `build-macos.sh`, `build-linux.sh` and `build-windows.sh native` after each bundle and before it is published (also on the GitHub runners); the Windows setup built in the VM on the Mac (`upload` insists) |
 | `ui` | builds a debug app (`tauri build --debug --no-bundle`) and runs `scripts/release/ui-flows.mjs` against it | `scripts/release.mjs mac` after the preflight, §1 |
 | `updater` | `scripts/release/verify-updater.mjs` (`--release v<version> [--remote]` or `--dir <release dir>`) | §8, before Marcin publishes |
 
@@ -170,11 +187,12 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
 
 ## 7. Release PR and tag
 
-- [ ] Push `develop` (with `$BUILT` at its tip) and open the one release PR; no other PRs are used (CLAUDE.md):
+- [ ] Push `develop` (with `$BUILT` at its tip) and open the one release PR from `release/$VERSION`, never from `develop` (the repository deletes a PR's branch on merge); no other PRs are used (CLAUDE.md):
   ```sh
   git push origin develop
-  gh pr create --repo mapodev/socinus-studio --base main --head develop \
-    --title "Release 0.3.0" --body-file <notes>      # body: the CHANGELOG section of 0.3.0
+  git push origin develop:refs/heads/release/$VERSION
+  gh pr create --repo mapodev/socinus-studio --base main --head release/$VERSION \
+    --title "Release $VERSION" --body-file <notes>      # body: the CHANGELOG section
   ```
 - [ ] **Marcin reviews and approves the PR** and merges it with a merge commit (not squash), so `main` keeps the history of `develop`.
 - [ ] The merged tree equals the built commit, then tag:
@@ -200,6 +218,7 @@ gh release create v$VERSION --repo mapodev/socinus-studio --draft --prerelease \
 - Each installer is about 1 GB (the encrypted content does not compress); GitHub allows up to 2 GiB per file.
 - [ ] Download every file from the draft and check: `shasum -a 256 -c SHA256SUMS`.
 - [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Then `npm run test:release updater --release v$VERSION --remote` must pass. Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).
+- With GitHub Actions (§4) the draft already holds every file including `latest.json`, and the release job has run `verify-updater.mjs` against the key of the previous tag. Replace its notes with the release notes, download and check as above, then `npm run test:release updater --release v$VERSION --remote` after publishing.
 - [ ] **Marcin publishes the draft.**
 
 ## 9. After the release

@@ -6,13 +6,27 @@
 #   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | directory>
 #
 # .AppImage and .exe are unpacked in a throw-away Docker container (squashfs-tools, 7-Zip), so this
-# also works on macOS. Exit code 1 on any finding.
+# also works on macOS; without Docker (Windows runners) or with SOZZINI_EXTRACT=local the local
+# `7z` / `unsquashfs` + python3 do it. Text samples come from the plaintext library.db
+# (SOZZINI_LIBRARY_DB) or, on CI runners, from the encrypted needles file SOZZINI_CHECK_NEEDLES.
+# Exit code 1 on any finding.
 . "$(dirname "$0")/common.sh"
 cd "$ROOT"
-[ -f "$LIBRARY_DB" ] || die "plaintext library.db not found: $LIBRARY_DB (set SOZZINI_LIBRARY_DB)"
+if [ -n "$CHECK_NEEDLES" ]; then
+  [ -f "$CHECK_NEEDLES" ] || die "needles file not found: $CHECK_NEEDLES"
+else
+  [ -f "$LIBRARY_DB" ] || die "plaintext library.db not found: $LIBRARY_DB (set SOZZINI_LIBRARY_DB)"
+fi
+extract=${SOZZINI_EXTRACT:-}
+if [ -z "$extract" ]; then
+  # Docker with Linux containers (Windows runners have Docker for Windows containers only).
+  if [ "$(docker info --format '{{.OSType}}' 2>/dev/null)" = linux ]; then extract=docker; else extract=local; fi
+fi
 target=$1
 [ -e "$target" ] || die "not found: $target"
 work=$(mktemp -d "${TMPDIR:-/tmp}/check-bundle.XXXXXX")
+# Git Bash: a mixed path (C:/…) that both its tools and native programs (node, 7z) understand.
+if command -v cygpath >/dev/null 2>&1; then work=$(cygpath -m "$work"); fi
 mnt=""
 cleanup() {
   [ -n "$mnt" ] && hdiutil detach -quiet "$mnt" 2>/dev/null || true
@@ -41,22 +55,38 @@ case "$target" in
     dir="$work/root"
     ;;
   *.AppImage)
-    extract_image
     # The squashfs image starts right after the ELF runtime (end of its section header table).
-    docker run --rm -v "$(cd "$(dirname "$target")" && pwd)":/in:ro -v "$work":/out sozzini-extract sh -c '
-      f="/in/$1"
-      off=$(python3 -c "
+    if [ "$extract" = local ]; then
+      off=$(python3 -I -c "
+import struct,sys
+d=open(sys.argv[1],'rb').read(64)
+shoff,=struct.unpack_from('<Q',d,0x28); shentsize,shnum=struct.unpack_from('<HH',d,0x3A)
+print(shoff+shentsize*shnum)" "$target")
+      unsquashfs -q -n -o "$off" -d "$work/root" "$target" >/dev/null
+      chmod -R u+rwX "$work/root"
+    else
+      extract_image
+      # Extracted as root in the container: hand the files back to this user (Linux hosts), or the
+      # cleanup cannot remove them.
+      docker run --rm -e HOST_IDS="$(id -u):$(id -g)" -v "$(cd "$(dirname "$target")" && pwd)":/in:ro -v "$work":/out sozzini-extract sh -c '
+        f="/in/$1"
+        off=$(python3 -c "
 import struct,sys
 d=open(sys.argv[1],\"rb\").read(64)
 shoff,=struct.unpack_from(\"<Q\",d,0x28); shentsize,shnum=struct.unpack_from(\"<HH\",d,0x3A)
 print(shoff+shentsize*shnum)" "$f")
-      unsquashfs -q -n -o "$off" -d /out/root "$f" && chmod -R u+rwX /out/root' _ "$(basename "$target")"
+        unsquashfs -q -n -o "$off" -d /out/root "$f" && chmod -R u+rwX /out/root && chown -R "$HOST_IDS" /out/root' _ "$(basename "$target")"
+    fi
     dir="$work/root"
     ;;
   *.exe)
-    extract_image
-    docker run --rm -v "$(cd "$(dirname "$target")" && pwd)":/in:ro -v "$work":/out sozzini-extract \
-      sh -c '7z x -y -bd -o/out/root "/in/$1" >/dev/null' _ "$(basename "$target")"
+    if [ "$extract" = local ]; then
+      7z x -y -bd "-o$work/root" "$target" >/dev/null
+    else
+      extract_image
+      docker run --rm -e HOST_IDS="$(id -u):$(id -g)" -v "$(cd "$(dirname "$target")" && pwd)":/in:ro -v "$work":/out sozzini-extract \
+        sh -c '7z x -y -bd -o/out/root "/in/$1" >/dev/null && chown -R "$HOST_IDS" /out/root' _ "$(basename "$target")"
+    fi
     dir="$work/root"
     ;;
   *)
@@ -74,5 +104,9 @@ fi
 if find "$dir" -name 'key-probe*' -o -name 'studio-pack*' | grep .; then
   die "build tool binary inside $target"
 fi
-node scripts/check-package.mjs "$dir" --library "$LIBRARY_DB" --samples "${SOZZINI_CHECK_SAMPLES:-300}"
+if [ -n "$CHECK_NEEDLES" ]; then
+  node scripts/check-package.mjs "$dir" --needles "$CHECK_NEEDLES"
+else
+  node scripts/check-package.mjs "$dir" --library "$LIBRARY_DB" --samples "${SOZZINI_CHECK_SAMPLES:-300}"
+fi
 echo "check-bundle: $target clean ($n_szdb encrypted content files)"
