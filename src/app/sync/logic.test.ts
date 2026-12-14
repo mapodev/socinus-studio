@@ -37,6 +37,7 @@ describe('sync settings logic', () => {
     expect(needsAttention(status({}))).toBe(false);
     expect(needsAttention(status({ state: 'waiting' }))).toBe(false);
     expect(needsAttention(status({ state: 'key' }))).toBe(true);
+    expect(needsAttention(status({ state: 'paused' }))).toBe(true);
     expect(needsAttention(status({ heldDeletes: 150 }))).toBe(true);
     expect(needsAttention(status({ held: 3 }))).toBe(true);
     expect(needsAttention(status({ repairOffered: true }))).toBe(true);

@@ -826,8 +826,7 @@ pub fn action_mut<T>(c: &mut Connection, act: Act, f: impl FnOnce(&mut Connectio
             }
         }
     };
-    // Only effective where panics unwind (debug builds, tests): the release build aborts on a panic
-    // (`panic = "abort"`), and then nothing of this connection outlives the process anyway.
+    // A panic inside the action leaves no open undo context behind (panics unwind in every build).
     let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c))) {
         Ok(r) => r,
         Err(panic) => {

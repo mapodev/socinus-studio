@@ -24,11 +24,11 @@ use serde_json::Value;
 use super::anchor::Content;
 use super::canon::sha256hex;
 use super::db::{self, DbLocal, Preview};
-use super::engine::{CycleOpts, Engine, Inputs, Report, WriteJob};
+use super::engine::{Base, CycleOpts, Engine, Inputs, Report, WriteJob};
 use super::file::{read_header, read_header_head, MAX_FILE, MAX_HEADER};
 use super::merge::State;
 use super::siblings::{Memo, Retire};
-use super::store::{is_retiring_name, retired_name_for, retired_to_prune, retiring_name, SyncFile, NAME_MAX};
+use super::store::{code_of, coded, is_retiring_name, retired_name_for, retired_to_prune, retiring_name, SyncFile, NAME_MAX};
 use super::SyncError;
 use crate::user::{Result, UserError, UserStore};
 
@@ -40,13 +40,25 @@ fn sync_err(e: SyncError) -> UserError {
 /// under the lock (Studio: [`UserStore`]; tests: a connection in a `RefCell`).
 pub trait Db {
     fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T>;
+    /// A safety snapshot of the database before a large merge (`user::safety`); never called
+    /// while the database is locked.
+    fn safety_snapshot(&self, _reason: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl Db for UserStore {
     fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         self.with(f)
     }
+    fn safety_snapshot(&self, reason: &str) -> Result<()> {
+        UserStore::snapshot(self, reason)
+    }
 }
+
+/// A merge that changes more records than this, or holds deletes, is committed only after a
+/// safety snapshot of `user.db` ([`apply_in`]).
+pub const SNAPSHOT_APPLIED: usize = 200;
 
 impl Db for RefCell<&mut Connection> {
     fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
@@ -81,7 +93,9 @@ fn io_code(e: &io::Error) -> &'static str {
 /// sibling that still holds the bytes of a confirmed merge (its rename waits) is not merged again.
 /// `at` is the memo's clock ([`Engine::sibling_now`]).
 pub fn read_inputs(file: &dyn SyncFile, siblings: Option<&mut Memo>, at: i64) -> io::Result<Inputs> {
-    let mut inputs = Inputs { main: file.read()?, ..Default::default() };
+    // stated before the read: a change between the two shows up as a changed base at the write
+    let main_stat = file.stat().ok().flatten();
+    let mut inputs = Inputs { main: file.read()?, main_stat, ..Default::default() };
     let Some(memo) = siblings.filter(|_| inputs.main.is_some()) else { return Ok(inputs) };
     let listed = match file.list_siblings() {
         Ok(l) => l,
@@ -137,31 +151,98 @@ pub fn apply(
     at: i64,
     opts: &CycleOpts,
 ) -> Result<(Report, Option<WriteJob>)> {
-    let run = |conn: &mut Connection, engine: &mut Engine| -> Result<(Report, Option<WriteJob>)> {
-        let tx = conn.transaction()?;
-        if db::meta(&tx, "rejoin")?.is_some() {
-            return Ok((Report { error: Some("E_REJOIN"), ..Default::default() }, None));
-        }
-        db::set_applying(&tx, true)?;
-        let cat = engine.cat.clone();
-        let mut local = DbLocal { c: &tx, content, cat: &cat };
-        db::stamp_captures(engine, &mut local)?;
-        let out = engine.cycle(&mut local, inputs, at, opts);
-        db::set_applying(&tx, false)?;
-        db::save_engine(&tx, engine, &before)?;
-        tx.commit()?;
-        Ok(out)
+    apply_tx(conn, engine, content, inputs, before, at, opts, false).map(Option::unwrap_or_default)
+}
+
+/// [`apply`]; with `guard`, a merge that wants a safety snapshot first ([`SNAPSHOT_APPLIED`],
+/// held deletes) is rolled back and `None` returned, so the caller takes the snapshot outside the
+/// transaction (SQLite cannot copy a database inside one) and runs the cycle again.
+#[allow(clippy::too_many_arguments)]
+fn apply_tx(
+    conn: &mut Connection,
+    engine: &mut Engine,
+    content: &dyn Content,
+    inputs: &Inputs,
+    before: State,
+    at: i64,
+    opts: &CycleOpts,
+    guard: bool,
+) -> Result<Option<(Report, Option<WriteJob>)>> {
+    let held_before = engine.held_deletes.len();
+    let copies_before = engine.copies.len();
+    let r = {
+        let before = &before;
+        let run = |conn: &mut Connection, engine: &mut Engine| -> Result<Option<(Report, Option<WriteJob>)>> {
+            let tx = conn.transaction()?;
+            if db::meta(&tx, "rejoin")?.is_some() {
+                return Ok(Some((Report { error: Some("E_REJOIN"), ..Default::default() }, None)));
+            }
+            db::set_applying(&tx, true)?;
+            let cat = engine.cat.clone();
+            let mut local = DbLocal { c: &tx, content, cat: &cat };
+            db::stamp_captures(engine, &mut local)?;
+            let out = engine.cycle(&mut local, inputs, at, opts);
+            if guard && (out.0.applied > SNAPSHOT_APPLIED || engine.held_deletes.len() > held_before) {
+                return Ok(None); // rolled back with the transaction
+            }
+            db::set_applying(&tx, false)?;
+            db::save_engine(&tx, engine, before)?;
+            tx.commit()?;
+            Ok(Some(out))
+        };
+        run(conn, engine)
     };
-    let r = run(conn, engine);
-    if r.is_err() {
+    if !matches!(r, Ok(Some(_))) {
         engine.mirror = before;
+        engine.copies.truncate(copies_before);
         let _ = db::load_engine(conn, engine);
     }
     r
 }
 
+/// Phase 2 with its own locks: a large merge (more than [`SNAPSHOT_APPLIED`] records, or one that
+/// holds deletes) takes a safety snapshot of `user.db` before it is committed.
+pub fn apply_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, inputs: &Inputs, at: i64, opts: &CycleOpts) -> Result<(Report, Option<WriteJob>)> {
+    let before = engine.mirror.clone();
+    if let Some(out) = db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, true))? {
+        return Ok(out);
+    }
+    match db.safety_snapshot("sync-merge") {
+        Ok(()) => log::info!(target: "sync", "safety snapshot taken before a large merge"),
+        Err(e) => log::warn!(target: "sync", "safety snapshot before a large merge failed: {e}"),
+    }
+    let before = engine.mirror.clone();
+    db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, false)).map(Option::unwrap_or_default)
+}
+
+/// Before a write (no database): the own bytes must decode with this device's keys, so a file
+/// Studio could not read back never reaches the cloud (`E_VERIFY`, writing pauses).
+pub fn check_own(engine: &Engine, job: &WriteJob) -> io::Result<()> {
+    engine.decode(&job.bytes).map(|_| ()).map_err(|e| {
+        log::error!(target: "sync", "the bytes to write do not decode ({e}): nothing written");
+        coded("E_VERIFY")
+    })
+}
+
+/// Whether the main file is still what the cycle read (compare-and-swap before the rename): the
+/// same size and time, or else the same bytes. `None`: there was no file, and there still is none.
+fn base_holds(file: &dyn SyncFile, base: Option<&Base>) -> io::Result<bool> {
+    let Some(base) = base else { return Ok(file.stat()?.is_none()) };
+    match file.stat()? {
+        None => Ok(false),
+        Some(s) if s.len == base.len && base.modified.is_some() && s.modified == base.modified => Ok(true),
+        Some(_) => Ok(file.read()?.is_some_and(|b| sha256hex(&b) == base.sha)),
+    }
+}
+
 /// Phase 3: writes the file and reads it back (no database).
+/// The file changed since the read (another device wrote): nothing is written (`E_CHANGED`, not a
+/// failure) and the caller reads it again at once.
 pub fn write_file(file: &dyn SyncFile, job: &WriteJob) -> std::io::Result<Option<Vec<u8>>> {
+    if !base_holds(file, job.base.as_ref())? {
+        log::info!(target: "sync", "the sync file changed since it was read: not written, read again");
+        return Err(coded("E_CHANGED"));
+    }
     file.write(&job.bytes)?;
     file.read()
 }
@@ -180,14 +261,42 @@ pub fn confirm(conn: &mut Connection, engine: &mut Engine, content: &dyn Content
 }
 
 /// Phase 4 with the outcome of phase 3: a failed write is reported as `E_WRITE` (the status shows
-/// it; the changes stay captured and are written by a later cycle).
+/// it; the changes stay captured and are written by a later cycle), a file that changed before the
+/// write as `E_CHANGED`, and a write that cannot be confirmed as `E_VERIFY`, never as synced.
 pub fn confirm_written(db: &impl Db, engine: &mut Engine, content: &dyn Content, job: &WriteJob, written: std::io::Result<Option<Vec<u8>>>, report: &mut Report) -> Result<bool> {
+    let wrote = written.is_ok();
     let back = written.unwrap_or_else(|e| {
-        log::warn!(target: "sync", "writing the sync file failed: {e}");
-        report.error = Some("E_WRITE");
+        match code_of(&e) {
+            Some("E_CHANGED") => report.error = Some("E_CHANGED"),
+            Some("E_VERIFY") => {
+                report.error = Some("E_VERIFY");
+                report.own_invalid = true;
+            }
+            _ => {
+                log::warn!(target: "sync", "writing the sync file failed: {e}");
+                report.error = Some("E_WRITE");
+            }
+        }
         None
     });
     report.confirmed = db.lock(|c| confirm(c, engine, content, job, back.as_deref()))?;
+    if wrote && !report.confirmed {
+        let (code, reason) = match back.as_deref() {
+            None => ("E_VERIFY", "the file is gone after the write"),
+            Some(b) if b == job.bytes.as_slice() => {
+                report.own_invalid = true;
+                ("E_VERIFY", "the own bytes do not decode")
+            }
+            Some(b) => match read_header(b) {
+                // another device's write took its place right after the rename: read it again
+                Ok(h) if h.rev != job.rev || h.written_by != engine.device_id => ("E_CHANGED", "another write took its place"),
+                Ok(_) => ("E_VERIFY", "the read-back differs from what was written"),
+                Err(_) => ("E_VERIFY", "the read-back is damaged"),
+            },
+        };
+        log::warn!(target: "sync", "the written sync file was not confirmed ({code}): {reason}");
+        report.error = Some(code);
+    }
     Ok(report.confirmed)
 }
 
@@ -295,13 +404,13 @@ pub fn cycle_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, file: 
     let now = engine.sibling_now(at);
     let inputs = read_inputs(file, opts.lists_siblings.then(|| engine.sibling_memo(now)), now)?;
     engine.predecode(&inputs);
-    let before = engine.mirror.clone();
-    let (mut report, job) = db.lock(|c| apply(c, engine, content, &inputs, before, at, opts))?;
+    let (mut report, job) = apply_in(db, engine, content, &inputs, at, opts)?;
     drop(inputs);
     let now = engine.sibling_now(at);
     engine.siblings.judged(&report.siblings, now);
     if let Some(job) = job {
-        if confirm_written(db, engine, content, &job, write_file(file, &job), &mut report)? {
+        let written = check_own(engine, &job).and_then(|_| write_file(file, &job));
+        if confirm_written(db, engine, content, &job, written, &mut report)? {
             engine.siblings.confirmed(now);
         }
     }

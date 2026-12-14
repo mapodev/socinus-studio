@@ -1,0 +1,111 @@
+/* The shell's sync indicator (top bar) and the Versions dialog. */
+.sync-ind {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.sync-ind-more {
+  width: 16px;
+  padding: 0;
+  opacity: 0.7;
+}
+.sync-ind-ok .sync-ind-main {
+  color: var(--c-text-secondary);
+}
+.sync-ind-warn .sync-ind-main {
+  color: var(--c-danger);
+}
+.sync-ind-spin {
+  animation: sync-ind-spin 1.4s linear infinite;
+}
+@keyframes sync-ind-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-ind-spin {
+    animation: none;
+  }
+}
+.sync-ind-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  min-width: 240px;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px var(--c-shadow);
+}
+.sync-ind-menu button {
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sync-ind-menu button:hover {
+  background: var(--c-accent-surface);
+}
+.sync-ind-state {
+  margin: 2px 8px 6px;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+.sync-versions {
+  width: min(620px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sync-versions h2 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+.sync-versions-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-text-secondary);
+}
+.sync-versions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border-top: 1px solid var(--c-separator);
+}
+.sync-versions-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--c-separator);
+}
+.sync-versions-list li.failed {
+  opacity: 0.6;
+}
+.sync-versions-when {
+  min-width: 150px;
+}
+.sync-versions-meta {
+  flex: 1;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+.sync-versions-msg {
+  margin: 0;
+}
+.sync-versions-msg.error {
+  color: var(--c-danger);
+}

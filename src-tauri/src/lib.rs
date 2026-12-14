@@ -114,6 +114,7 @@ pub fn run() {
             commands::perf::mark("setup-start");
             if let Ok(dir) = app.path().app_log_dir() {
                 applog::attach_file(&dir);
+                applog::crash::start(&dir);
             }
             let handle = app.handle().clone();
             applog::on_error(move || {
@@ -229,7 +230,8 @@ pub fn run() {
             if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
                 s.flush();
             }
-            windows::save_all(app)
+            windows::save_all(app);
+            applog::crash::clean_exit();
         }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),

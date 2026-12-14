@@ -360,6 +360,16 @@ pub fn resolve_deletes(engine: &mut Engine, local: &mut DbLocal<'_>, apply: bool
     set_applying(local.c, false)
 }
 
+/// Restores an older version of the file ([`Engine::restore_from`]) in `user.db`: the old rows are
+/// placed as projections (`applying` set, so the triggers capture nothing twice) and then captured
+/// as own changes of all their fields.
+pub fn restore(engine: &mut Engine, local: &mut DbLocal<'_>, old: &State, at: i64) -> rusqlite::Result<usize> {
+    set_applying(local.c, true)?;
+    let n = engine.restore_from(local, old, at);
+    set_applying(local.c, false)?;
+    Ok(n)
+}
+
 // ---- persistence ----------------------------------------------------------------------------------
 
 fn enc_json(e: &Option<Option<EncHeader>>) -> Value {
@@ -434,6 +444,7 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
     engine.pending = keys_from(&v["pending"]);
     engine.not_synced = keys_from(&v["notSynced"]);
     engine.restart_of = s("restartOf");
+    engine.recent_deletes = v["recentDeletes"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_i64()?, x[1].as_u64()? as usize))).take(1000).collect();
     if let Some(n) = s("name") {
         engine.name = n;
     }
@@ -480,7 +491,7 @@ pub fn save_state(c: &Connection, engine: &Engine) -> rusqlite::Result<()> {
         "maxRevSeen": engine.max_rev_seen, "ackRev": engine.ack_rev, "lastSeenH": engine.last_seen_h, "seenDropEpoch": engine.seen_drop_epoch,
         "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held), "heldDeletes": keys_json(&engine.held_deletes),
         "pending": keys_json(&engine.pending), "notSynced": keys_json(&engine.not_synced), "restartOf": engine.restart_of,
-        "status": engine.status,
+        "status": engine.status, "recentDeletes": engine.recent_deletes.iter().map(|(t, n)| json!([t, n])).collect::<Vec<_>>(),
     });
     set_meta(c, "state", &v)
 }
@@ -572,7 +583,11 @@ pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, 
             }
             studio::set_map(local.c, e, &lkey, &id)?;
             let t = studio::row_time(local.c, s, &lkey)?.clamp(0, wall);
-            let h = hlc::fmt(t, 0, &engine.device_id).unwrap_or_default();
+            // a time no stamp can carry: the row stays unsynced rather than captured with no stamp
+            let Ok(h) = hlc::fmt(t, 0, &engine.device_id) else {
+                log::warn!(target: "sync", "{e} {lkey}: no stamp for its time {t}; not captured");
+                continue;
+            };
             let entry: DirtyEntry = row.keys().map(|f| (f.clone(), h.clone())).collect();
             local.set_dirty(&key(e, &id), &entry);
         }

@@ -33,6 +33,9 @@ pub const MAX_RECORDS: usize = 1_000_000;
 pub const MAX_FILE: u64 = 50 * 1024 * 1024;
 pub const MAX_LINE: usize = 2 * 1024 * 1024;
 pub const MAX_UNKNOWN_RAW: u64 = 8 * 1024 * 1024;
+/// Studio's own soft limit on Σ `rawLen` (below the format's [`MAX_TOTAL_RAW`]): a file that would
+/// inflate to more is refused as too large before a chunk is inflated, and none is written.
+pub const CLIENT_MAX_RAW: u64 = 64 * 1024 * 1024;
 
 /// `enc` of the header (§6.2, §10).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +84,11 @@ impl Header {
     /// §6.4: Σ `rawLen` of the parts of entities the catalogue does not know.
     pub fn unknown_raw(&self, cat: &Catalogue) -> u64 {
         self.chunks.iter().filter(|c| !cat.entities.contains_key(&c.entity)).map(|c| c.raw_len).sum()
+    }
+
+    /// Σ `rawLen` of every part.
+    pub fn total_raw(&self) -> u64 {
+        self.chunks.iter().map(|c| c.raw_len).sum()
     }
 
     /// §9.5: whether a device with `sync_id` and `aliases` accepts this file.
@@ -289,6 +297,10 @@ fn read_header_at(buf: &[u8]) -> Result<(Header, usize), SyncError> {
 fn head_at(buf: &[u8]) -> Result<(Header, usize, u64), SyncError> {
     if buf.is_empty() {
         return fail("E_EMPTY", "");
+    }
+    // a file whose space a provider reserved but did not fill yet: still arriving, not foreign
+    if buf[..buf.len().min(12)].iter().all(|&b| b == 0) {
+        return fail("E_TRUNCATED", "zeros");
     }
     if buf.len() < 12 {
         let n = buf.len().min(7);

@@ -37,6 +37,7 @@ import { OpenDataLicenses } from './OpenDataLicenses';
 import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
+import { PanelBoundary } from './log/PanelBoundary';
 
 addTexts({
   de: {
@@ -560,6 +561,7 @@ export function SettingsDialog() {
             </button>
           </header>
           <div className="set-scroll">
+            <PanelBoundary key={tab}>
             {tab === 'general' && <General versions={versions} />}
             {tab === 'reader' && <Reader />}
             {tab === 'shortcuts' && <Shortcuts />}
@@ -571,6 +573,7 @@ export function SettingsDialog() {
             {tab === 'ai' && <McpSettings />}
             {tab === 'news' && <News />}
             {tab === 'about' && <About versions={versions} />}
+            </PanelBoundary>
           </div>
         </section>
       </div>

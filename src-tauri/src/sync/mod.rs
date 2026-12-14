@@ -14,6 +14,7 @@ pub mod db;
 pub mod engine;
 pub mod file;
 pub mod gc;
+pub mod history;
 pub mod hlc;
 pub mod machine;
 pub mod ids;
@@ -38,6 +39,8 @@ mod tests_db;
 mod tests_hardening;
 #[cfg(test)]
 mod tests_props;
+#[cfg(test)]
+mod tests_safety;
 #[cfg(test)]
 mod tests_shared;
 #[cfg(test)]

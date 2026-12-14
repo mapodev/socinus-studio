@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use super::canon::{same, sha256hex};
 use super::catalogue::{Catalogue, Kind};
 use super::crypto::Keys;
-use super::file::{check_enc_expected, decode_file, encode_file, read_header, Decoded, EncHeader, EncodeEnc, EncodeOpts, KeySource, MAX_UNKNOWN_RAW, PART_TARGET};
+use super::file::{check_enc_expected, decode_file, encode_file, read_header, Decoded, EncHeader, EncodeEnc, EncodeOpts, KeySource, CLIENT_MAX_RAW, MAX_UNKNOWN_RAW, PART_TARGET};
 use super::gc::{self, GcParams};
 use super::hlc::{self, author, Clock, HLC_MAX_MS, SKEW_LIMIT_MS};
 use super::merge::{get, merge_record, merge_with_conflicts, normalize, put, revive_repair, State};
@@ -29,6 +29,11 @@ pub type Row = Map<String, Value>;
 /// file can write tombstones (a plaintext set has no MAC); this keeps a hostile or mistaken writer
 /// from emptying every device at once.
 pub const MASS_DELETE_LIMIT: usize = 100;
+/// The guard's limit never drops below this many deletes (small sets).
+pub const MASS_DELETE_FLOOR: usize = 20;
+/// Other devices' applied deletes are summed over this window: many small merges of deletes count
+/// like one large one.
+pub const MASS_DELETE_WINDOW_MS: i64 = 86_400_000;
 
 /// Entities a device keeps as plain rows beside its tables (`sync_local`): preferences (§7.4) and
 /// reading places (§7.6). Applying them refreshes no view; the caller reads `Engine::quiet_changed`.
@@ -105,6 +110,9 @@ pub struct Inputs {
     /// Further siblings wait beside the file (the read stopped at its limits): the caller runs
     /// the next cycle soon instead of waiting for the file to change.
     pub more_siblings: bool,
+    /// The main file's size and time as stated before it was read (the base of the write's
+    /// compare-and-swap, [`Base`]); `None` where the platform cannot tell.
+    pub main_stat: Option<super::store::FileStat>,
 }
 
 /// What a cycle did (status, scenario expectations, log).
@@ -127,6 +135,17 @@ pub struct Report {
     pub not_synced: usize,
     /// Every sibling the cycle got, with the code that kept it out (`None`: merged, §9.2).
     pub siblings: Vec<(String, Option<&'static str>)>,
+    /// The own bytes of this cycle's write did not decode (`E_VERIFY`): kept aside, writing pauses.
+    pub own_invalid: bool,
+}
+
+/// What the main file was when the cycle read it: a write replaces it only while it still is
+/// (compare-and-swap, so another device's write that landed meanwhile is never overwritten unseen).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Base {
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+    pub sha: String,
 }
 
 /// A write the cycle decided on (§9.1 step 10): the caller writes `bytes`, reads the file back and
@@ -137,6 +156,8 @@ pub struct WriteJob {
     pub rev: u64,
     /// Names of the merged siblings, retired after a confirmed write (§9.2).
     pub siblings: Vec<String>,
+    /// The main file as read (`None`: there was none, the write creates it).
+    pub base: Option<Base>,
 }
 
 /// The device configuration.
@@ -196,8 +217,11 @@ pub struct Engine {
     /// Deletes that arrived in one merge in such numbers that the user decides first (a local
     /// guard, not part of the format): the rows stay until [`Engine::resolve_deletes`].
     pub held_deletes: BTreeSet<Key>,
-    /// More deletes than this from other devices in one merge are held ([`held_deletes`](Self::held_deletes)).
+    /// More deletes than this from other devices in one merge are held ([`held_deletes`](Self::held_deletes)):
+    /// the upper bound of the guard's limit (see [`Engine::mass_delete_threshold`]).
     pub mass_delete_limit: usize,
+    /// Other devices' deletes applied here (wall time, count) within [`MASS_DELETE_WINDOW_MS`].
+    pub recent_deletes: Vec<(i64, usize)>,
     /// Captured changes §11.3 refused at fold time (shown as "not synced").
     pub not_synced: BTreeSet<Key>,
     /// Records that could not be placed (§7.2, anchors into missing content); retried each cycle.
@@ -269,6 +293,7 @@ impl Engine {
             held: BTreeSet::new(),
             held_deletes: BTreeSet::new(),
             mass_delete_limit: params["massDeleteLimit"].as_u64().map_or(MASS_DELETE_LIMIT, |x| x as usize),
+            recent_deletes: Vec::new(),
             not_synced: BTreeSet::new(),
             pending: BTreeSet::new(),
             quiet_changed: BTreeSet::new(),
@@ -496,11 +521,27 @@ impl Engine {
         let old = self.device_id.clone();
         self.device_id = sha256hex(format!("{old}|{}|{}", self.instance, self.gen_outside).as_bytes())[..16].to_string();
         self.clock.dev = self.device_id.clone();
-        for (k, mut entry) in local.dirty() {
-            for h in entry.values_mut() {
-                *h = format!("{}{}", &h[..19], self.device_id);
+        for (k, entry) in local.dirty() {
+            // a stamp that is no stamp (a damaged row) is taken anew rather than cut apart
+            let mut moved = DirtyEntry::new();
+            for (f, h) in entry {
+                let h = match h.get(..19).filter(|_| hlc::is_stamp(&h)) {
+                    Some(head) => format!("{head}{}", self.device_id),
+                    None => match self.clock.now(self.wall(self.last_at)) {
+                        Ok(fresh) => fresh,
+                        Err(_) => {
+                            log::warn!(target: "sync", "a captured change of {}:{} without a valid stamp was dropped", k.0, k.1);
+                            continue;
+                        }
+                    },
+                };
+                moved.insert(f, h);
             }
-            local.set_dirty(&k, &entry);
+            if moved.is_empty() {
+                local.undirty(&k);
+            } else {
+                local.set_dirty(&k, &moved);
+            }
         }
         self.gen = self.gen_outside;
         self.last_own_write_h = None;
@@ -522,7 +563,12 @@ impl Engine {
 
     /// Decodes a file with this device's passphrase (no key needed for plaintext files).
     pub fn decode(&self, bytes: &[u8]) -> Result<Decoded, SyncError> {
-        match (&self.passphrase, read_header(bytes)?.enc) {
+        let header = read_header(bytes)?;
+        // Studio's soft limit, before any chunk is inflated
+        if header.total_raw() > CLIENT_MAX_RAW {
+            return Err(SyncError::new("E_TOO_LARGE", format!("{} raw bytes", header.total_raw())));
+        }
+        match (&self.passphrase, header.enc) {
             (Some(p), Some(enc)) => decode_file(bytes, KeySource::Keys(&keys_for(p, &enc.salt, enc.iter)?)),
             (Some(p), None) => decode_file(bytes, KeySource::Passphrase(p)),
             (None, _) => decode_file(bytes, KeySource::None),
@@ -687,7 +733,8 @@ impl Engine {
             self.seen_drop_epoch = Some(0);
         }
         // step 6: siblings (desktops)
-        let mut sources: Vec<Decoded> = file.iter().cloned().collect();
+        // the main file is merged first (index 0), the siblings after it; no copy of the file
+        let mut sources: Vec<Decoded> = Vec::new();
         let mut merged_siblings: Vec<String> = Vec::new();
         if opts.lists_siblings && file.is_some() {
             let mut opened = std::mem::take(&mut *inputs.siblings_decoded.borrow_mut());
@@ -715,7 +762,7 @@ impl Engine {
         // step 7: merge
         let before = self.mirror.clone();
         let mut refused: BTreeSet<Key> = BTreeSet::new();
-        for (i, src) in sources.iter().enumerate() {
+        for (i, src) in file.iter().chain(sources.iter()).enumerate() {
             let mut max_h: Option<String> = None;
             for (e, m) in &src.state {
                 for r in m.values() {
@@ -755,7 +802,7 @@ impl Engine {
             }
         }
         revive_repair(&mut self.mirror, &before);
-        self.hold_mass_deletes(&before, &mut report);
+        self.hold_mass_deletes(&before, &mut report, wall);
         gc::ack_tombstones(&mut self.mirror, &self.device_id, &self.held_deletes);
         report.applied = self.apply_projection(local, &before);
         if let Some(f) = &file {
@@ -825,11 +872,20 @@ impl Engine {
             Ok(b) => b,
             Err(e) => return self.fail(report, e.code),
         };
+        // never write what Studio itself would refuse to read
+        if read_header(&bytes).is_ok_and(|h| h.total_raw() > CLIENT_MAX_RAW) {
+            return self.fail(report, "E_TOO_LARGE");
+        }
+        let base = inputs.main.as_ref().map(|b| Base {
+            len: b.len() as u64,
+            modified: inputs.main_stat.as_ref().and_then(|s| s.modified),
+            sha: sha256hex(b),
+        });
         self.journal = true;
         self.max_rev_seen = rev;
         report.wrote = true;
         report.rev = rev;
-        (report, Some(WriteJob { bytes, rev, siblings: merged_siblings }))
+        (report, Some(WriteJob { bytes, rev, siblings: merged_siblings, base }))
     }
 
     /// §9.1 step 10.7 and 11: checks the read-back of an own write. Only a confirmed write clears
@@ -919,15 +975,36 @@ impl Engine {
         applied
     }
 
+    /// The mass-delete guard's limit for a mirror with `live` guarded records: a tenth of them,
+    /// at least [`MASS_DELETE_FLOOR`], at most [`Engine::mass_delete_limit`].
+    pub fn mass_delete_threshold(&self, live: usize) -> usize {
+        (live / 10).max(MASS_DELETE_FLOOR).min(self.mass_delete_limit)
+    }
+
+    /// Whether the mass-delete guard watches an entity (the device registry, preferences and
+    /// ephemeral entities are not).
+    fn guarded(&self, e: &str) -> bool {
+        e != "device" && e != "pref" && self.cat.entities.get(e).is_some_and(|s| !s.ephemeral)
+    }
+
     /// The mass-delete guard: records the merge turned from live into tombstones by other devices'
-    /// deletes. Over the limit, they are held (the rows stay) until the user answers. Held records
-    /// that are live again (revived anywhere) leave the set.
-    fn hold_mass_deletes(&mut self, before: &State, report: &mut Report) {
+    /// deletes. Over the limit ([`Engine::mass_delete_threshold`] of the records live before the
+    /// merge), alone or with the other devices' deletes applied here in the last 24 hours, they are
+    /// held (the rows stay) until the user answers. Held records that are live again (revived
+    /// anywhere) leave the set.
+    fn hold_mass_deletes(&mut self, before: &State, report: &mut Report, wall: i64) {
         let mirror = &self.mirror;
         self.held_deletes.retain(|(e, id)| get(mirror, e, id).is_some_and(|r| r.del.v));
         let mut gone: Vec<Key> = Vec::new();
-        for (e, m) in mirror {
-            if e == "device" || e == "pref" || self.cat.entities.get(e).is_none_or(|s| s.ephemeral) {
+        let mut live = 0usize;
+        for (e, m) in before {
+            if !self.guarded(e) {
+                continue;
+            }
+            live += m.values().filter(|r| !r.del.v).count();
+        }
+        for (e, m) in &self.mirror {
+            if !self.guarded(e) {
                 continue;
             }
             for r in m.values() {
@@ -937,9 +1014,17 @@ impl Engine {
                 }
             }
         }
-        if gone.len() > self.mass_delete_limit {
+        self.recent_deletes.retain(|(t, _)| *t > wall - MASS_DELETE_WINDOW_MS && *t <= wall + SKEW_LIMIT_MS);
+        if gone.is_empty() {
+            return;
+        }
+        let limit = self.mass_delete_threshold(live);
+        let recent: usize = self.recent_deletes.iter().map(|(_, n)| n).sum();
+        if gone.len() > limit || recent + gone.len() > limit {
             report.warnings.push(format!("E_MASS_DELETE {}", gone.len()));
             self.held_deletes.extend(gone);
+        } else {
+            self.recent_deletes.push((wall, gone.len()));
         }
     }
 
@@ -948,6 +1033,8 @@ impl Engine {
     /// the next write revives it over the tombstone).
     pub fn resolve_deletes(&mut self, local: &mut dyn Local, apply: bool, at: i64) {
         let wall = self.wall(at);
+        // the user answered: the deletes seen so far do not count against the next ones
+        self.recent_deletes.clear();
         for k in std::mem::take(&mut self.held_deletes) {
             if apply {
                 local.project(&k.0, &k.1, None);
@@ -958,6 +1045,54 @@ impl Engine {
                 self.capture_or_keep_local(local, &k, &names, wall);
             }
         }
+    }
+
+    /// Restores an older version of the file (`old`, a local copy of it): every record live there
+    /// but deleted or changed now gets the old values back as a local change of all its fields
+    /// (the same path as keeping held deletes), so the next write revives it everywhere. Records
+    /// that are new since stay; nothing is deleted. Returns the number of records restored.
+    pub fn restore_from(&mut self, local: &mut dyn Local, old: &State, at: i64) -> usize {
+        let wall = self.wall(at);
+        let mut set: Vec<(Key, Row)> = Vec::new();
+        for (e, m) in old {
+            if !self.guarded(e) || QUIET.contains(&e.as_str()) {
+                continue;
+            }
+            for r in m.values().filter(|r| !r.del.v) {
+                let Some(Projection::Fields(fields)) = project(e, r, &self.cat) else { continue };
+                let now = get(&self.mirror, e, &r.id).filter(|c| !c.del.v).and_then(|c| match project(e, c, &self.cat) {
+                    Some(Projection::Fields(f)) => Some(f),
+                    _ => None,
+                });
+                if now.is_some_and(|f| same(&Value::Object(f), &Value::Object(fields.clone()))) {
+                    continue;
+                }
+                set.push((key(e, &r.id), fields));
+            }
+        }
+        let mut restored = 0;
+        // a child placed before its parent is tried again
+        for pass in 0..3 {
+            let mut again = Vec::new();
+            for (k, fields) in set {
+                match local.project(&k.0, &k.1, Some(&fields)) {
+                    Projected::Done(_) => {
+                        local.set_snap(&k.0, &k.1, None);
+                        self.held_deletes.remove(&k);
+                        let names: Vec<String> = local.row(&k.0, &k.1).map_or_else(|| fields.keys().cloned().collect(), |row| row.keys().cloned().collect());
+                        self.capture_or_keep_local(local, &k, &names, wall);
+                        restored += 1;
+                    }
+                    Projected::Pending if pass < 2 => again.push((k, fields)),
+                    _ => {}
+                }
+            }
+            if again.is_empty() {
+                break;
+            }
+            set = again;
+        }
+        restored
     }
 
     /// §5.8 the user's answer to the returning-device prompt.

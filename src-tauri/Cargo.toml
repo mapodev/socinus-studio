@@ -129,7 +129,9 @@ codegen-units = 1
 lto = true
 opt-level = 3
 strip = true
-panic = "abort"
+# Panics unwind, so the sync worker catches one (`sync::runtime`), logs it and pauses instead of
+# taking the whole app down.
+panic = "unwind"
 
 [profile.dev.package."*"]
 opt-level = 2

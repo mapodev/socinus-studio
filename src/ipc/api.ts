@@ -1297,9 +1297,19 @@ export interface McpInstallResult {
   replaced: boolean;
 }
 
+/** The acting switches of Settings → AI access (`mcp.json`, both off by default). */
+export interface McpAccess {
+  /** "Allow changes to my data": the write tools (highlights, notes, documents, lists …). */
+  allowWrite: boolean;
+  /** "Allow controlling the app": `open_in_app` and `export_pdf`. */
+  allowControl: boolean;
+}
+
 export const mcpApi = {
   status: () => invoke<McpStatus>('mcp_status'),
   set: (enabled: boolean, userData: boolean) => invoke<McpStatus>('mcp_set', { enabled, userData }),
+  access: () => invoke<McpAccess>('mcp_access'),
+  setAccess: (write: boolean, control: boolean) => invoke<McpAccess>('mcp_set_access', { write, control }),
   log: (limit?: number) => invoke<McpLogEntry[]>('mcp_log', { limit }),
   clearLog: () => invoke<void>('mcp_clear_log'),
   /** Adds or replaces the `socinus-studio` entry in Claude Desktop's configuration (backup first). */
@@ -1309,7 +1319,9 @@ export const mcpApi = {
 /** Sync through a `.sscloud` file in a cloud folder (0.4.0, `commands/sync.rs`). */
 export type SyncState =
   | 'unlinked' | 'syncing' | 'synced' | 'waiting' | 'missing' | 'key' | 'newer' | 'foreign' | 'otherSet'
-  | 'security' | 'tooLarge' | 'removed' | 'readOnly' | 'error';
+  | 'security' | 'tooLarge' | 'removed' | 'readOnly' | 'error'
+  /** Writing stopped after repeated write/verify failures or an internal error, until "Sync now". */
+  | 'paused';
 
 export interface SyncStatus {
   linked: boolean;
@@ -1346,6 +1358,8 @@ export interface SyncStatus {
   siblingsRefused: number;
   /** Up to 10 of them, those that will not merge first, then those whose rename waits. */
   siblingList: SyncSibling[];
+  /** Failed cycles in a row (the retries back off from 15 s to 15 min). */
+  consecutiveFailures?: number;
 }
 
 /** A conflicted copy of the sync file made by the cloud service (spec §9.2). */

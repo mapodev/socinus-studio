@@ -32,7 +32,8 @@ use super::place;
 use super::prefs;
 use super::service;
 use super::siblings::{Listed, View};
-use super::store::{FsFile, SyncFile};
+use super::history;
+use super::store::{io_status, resolved, FsFile, SyncFile};
 use crate::user::{now_ms, Result, UserError, UserStore};
 
 pub const STATUS_EVENT: &str = "sync-status-changed";
@@ -45,6 +46,14 @@ const STAT_EVERY: Duration = Duration::from_secs(10);
 const PERIOD: Duration = Duration::from_secs(120);
 const DEBOUNCE: Duration = Duration::from_secs(5);
 const QUIT_BUDGET: Duration = Duration::from_secs(3);
+/// Retries after failed cycles back off from 15 s to this.
+const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// Consecutive write or verify failures after which writing pauses until "Sync now".
+const PAUSE_AFTER: u32 = 5;
+/// While paused, the file is read this rarely (nothing is written).
+const PAUSED_PERIOD: Duration = MAX_BACKOFF;
+/// How long [`place_offer`] waits for a running cycle before it offers nothing.
+const OFFER_WAIT: Duration = Duration::from_millis(250);
 
 /// What the Settings section shows.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -52,7 +61,8 @@ const QUIT_BUDGET: Duration = Duration::from_secs(3);
 pub struct Status {
     pub linked: bool,
     /// `unlinked`, `syncing`, `synced`, `waiting`, `missing`, `key`, `newer`, `foreign`, `otherSet`,
-    /// `security`, `tooLarge`, `removed`, `error`.
+    /// `security`, `tooLarge`, `removed`, `error`, `paused` (writing stopped after repeated
+    /// write/verify failures or an internal error, until "Sync now").
     pub state: String,
     pub error: Option<String>,
     pub file: Option<String>,
@@ -87,6 +97,8 @@ pub struct Status {
     pub sibling_list: Vec<View>,
     /// The newest foreign write: device name and time (honest status, plan §4.5).
     pub last_foreign: Option<(String, i64)>,
+    /// Failed cycles in a row (the retries back off from 15 s to 15 min).
+    pub consecutive_failures: u32,
 }
 
 /// Link settings stored in `sync_meta` (`config`).
@@ -98,6 +110,11 @@ struct Config {
     last_stat: Option<(u64, i64)>,
     /// The last cycle stopped with an error (not persisted: the first cycle after start reads).
     last_failed: bool,
+    /// Failed cycles in a row, and of them write or verify failures (not persisted).
+    failures: u32,
+    write_failures: u32,
+    /// Writing paused, with the code that paused it, until "Sync now" (not persisted).
+    paused: Option<&'static str>,
 }
 
 impl Config {
@@ -107,7 +124,7 @@ impl Config {
             encrypted: v["encrypted"] == true,
             first_invalid_at: v["firstInvalidAt"].as_i64(),
             last_stat: v["lastStat"].as_array().and_then(|a| Some((a.first()?.as_u64()?, a.get(1)?.as_i64()?))),
-            last_failed: false,
+            ..Default::default()
         }
     }
     fn to_json(&self) -> Value {
@@ -128,6 +145,9 @@ pub struct SyncState {
     status: Mutex<Status>,
     tx: Mutex<Option<Sender<Msg>>>,
     dir: Option<PathBuf>,
+    /// The newest reading place (§7.6) not recorded yet because a cycle held the engine
+    /// ([`set_place`]); the worker records it once the engine is free.
+    place: Mutex<Option<Value>>,
 }
 
 fn platform() -> &'static str {
@@ -154,7 +174,7 @@ fn content_of(app: &AppHandle) -> Option<std::sync::Arc<crate::content::ContentS
 
 impl SyncState {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir }
+        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None) }
     }
 
     fn device_file(&self) -> Option<PathBuf> {
@@ -255,6 +275,17 @@ impl SyncState {
         self.status.lock().clone()
     }
 
+    /// The folder of the local generations of the sync file (`sync::history`).
+    pub fn history_dir(&self) -> Option<PathBuf> {
+        self.dir.as_deref().map(history::dir)
+    }
+
+    /// Runs `f` on the linked engine (waits for a running cycle); `None` when not linked.
+    pub fn with_engine<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> Option<T> {
+        let mut g = self.engine.lock();
+        g.as_mut().map(|(e, _)| f(e))
+    }
+
     fn poke(&self, m: Msg) {
         if let Some(tx) = self.tx.lock().as_ref() {
             let _ = tx.send(m);
@@ -294,13 +325,22 @@ fn timed_in<T: Send + 'static>(slot: &'static AtomicBool, limit: Duration, f: im
     if slot.swap(true, Ordering::AcqRel) {
         return None;
     }
+    /// Frees the slot however the access ends, also by a panic.
+    struct Free(&'static AtomicBool);
+    impl Drop for Free {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("sync-io".into()).spawn(move || {
+        let free = Free(slot);
         let r = f();
-        slot.store(false, Ordering::Release);
+        drop(free);
         let _ = tx.send(r);
     });
-    if spawned.is_err() {
+    if let Err(e) = spawned {
+        log::warn!(target: "sync", "no worker for a file access: {e}");
         slot.store(false, Ordering::Release);
         return None;
     }
@@ -350,7 +390,9 @@ fn state_of(code: &str) -> &'static str {
     match code {
         "E_MISSING" => "missing",
         "E_OTHER_SET" => "otherSet",
-        "E_TIMEOUT" | "E_IO" | "E_REJOIN" => "waiting",
+        // E_VERIFY: an own write not confirmed; E_PLACEHOLDER: iCloud still downloads the file;
+        // E_CHANGED: another device wrote between the read and the write
+        "E_TIMEOUT" | "E_IO" | "E_REJOIN" | "E_VERIFY" | "E_PLACEHOLDER" | "E_CHANGED" => "waiting",
         c => match super::error_class(c) {
             Some("waiting") => "waiting",
             Some("foreign") => "foreign",
@@ -373,6 +415,11 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
     let Some((engine, cfg)) = guard.as_mut() else { return };
     if engine.status == "removed" {
         return;
+    }
+    if force && cfg.paused.take().is_some() {
+        // "Sync now" ends a pause
+        cfg.write_failures = 0;
+        log::info!(target: "sync", "writing resumed");
     }
     let path = PathBuf::from(&cfg.path);
     let store = content_of(app);
@@ -406,8 +453,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         Ok(i) => i,
         Err(e) => {
             cfg.last_stat = stat; // retried by the worker's backoff, not by the unchanged metadata
-            let code = if e.kind() == std::io::ErrorKind::TimedOut { "E_TIMEOUT" } else { "E_IO" };
-            finish(app, &st, engine, cfg, None, Some(code), started);
+            finish(app, &st, engine, cfg, None, Some(io_status(&e)), started);
             return;
         }
     };
@@ -441,10 +487,15 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         st.poke(Msg::Changed);
     }
     engine.predecode(&inputs); // outside the database lock
+    // a valid version of the file: kept locally (`sync::history`), once per content
+    if let (true, Some(bytes), Some(dir)) = (inputs.decoded.borrow().is_some(), &inputs.main, st.history_dir()) {
+        if let Err(e) = history::save(&dir, bytes, now_ms()) {
+            log::warn!(target: "sync", "keeping a version of the sync file failed: {e}");
+        }
+    }
     let at = now_ms();
     let opts = CycleOpts { create: false, accept_other: false, lists_siblings: true };
-    let before = engine.mirror.clone();
-    let applied = user.with(|c| service::apply(c, engine, &*content, &inputs, before, at, &opts));
+    let applied = service::apply_in(&*user, engine, &*content, &inputs, at, &opts);
     let (mut report, job) = match applied {
         Ok(x) => x,
         Err(e) => {
@@ -461,11 +512,36 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         st.status.lock().rejoin = true;
     }
     cfg.last_stat = stat;
-    if let Some(job) = job {
+    if let Some(job) = job.as_ref().filter(|_| cfg.paused.is_some()) {
+        // paused: nothing is written until "Sync now"; the changes stay captured
+        let _ = user.with(|c| service::confirm(c, engine, &*content, job, None));
+    } else if let Some(job) = job {
+        let history_dir = st.history_dir();
+        // the own bytes must decode before they leave; then they are kept locally like every version
+        let checked = service::check_own(engine, &job);
+        if let (Ok(()), Some(dir)) = (&checked, &history_dir) {
+            if let Err(e) = history::save(dir, &job.bytes, now_ms()) {
+                log::warn!(target: "sync", "keeping the written version failed: {e}");
+            }
+        }
         let (p, j) = (path.clone(), job.clone());
-        let written = timed(WRITE_TIMEOUT, move || service::write_file(&FsFile::new(p), &j))
-            .unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the folder does not answer")));
+        let written = checked.and_then(|_| {
+            timed(WRITE_TIMEOUT, move || service::write_file(&FsFile::new(p), &j))
+                .unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the folder does not answer")))
+        });
         let ok = service::confirm_written(&*user, engine, &*content, &job, written, &mut report).unwrap_or(false);
+        if report.own_invalid {
+            if let Some(dir) = &history_dir {
+                match history::save_failed(dir, &job.bytes, now_ms()) {
+                    Ok(p) => log::warn!(target: "sync", "own bytes that failed their check kept as {:?}", p.file_name().unwrap_or_default()),
+                    Err(e) => log::warn!(target: "sync", "keeping own bytes that failed their check failed: {e}"),
+                }
+            }
+        }
+        if report.error == Some("E_CHANGED") {
+            // another device wrote meanwhile: read again soon, nothing was overwritten
+            st.poke(Msg::Changed);
+        }
         if ok {
             st.save_gen(&engine.instance, engine.gen_outside);
             engine.siblings.confirmed(memo_at);
@@ -492,6 +568,26 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
     let now = now_ms();
     cfg.last_failed = err.is_some();
     match err {
+        None => {
+            cfg.failures = 0;
+            cfg.write_failures = 0;
+        }
+        // another device's write came first: no failure, the next cycle follows at once
+        Some("E_CHANGED") => {}
+        Some(e) => {
+            cfg.failures = cfg.failures.saturating_add(1);
+            if matches!(e, "E_WRITE" | "E_VERIFY") {
+                cfg.write_failures = cfg.write_failures.saturating_add(1);
+            }
+        }
+    }
+    let own_invalid = report.is_some_and(|r| r.own_invalid);
+    if cfg.paused.is_none() && (own_invalid || cfg.write_failures >= PAUSE_AFTER) {
+        let code = err.unwrap_or("E_VERIFY");
+        log::warn!(target: "sync", "writing paused after {} failed writes ({code}); \"Sync now\" resumes", cfg.write_failures);
+        cfg.paused = Some(code);
+    }
+    match err {
         // §9.6: only a file that stays invalid offers Repair, not one that cannot be read yet
         Some(e) if invalid_file(e) => {
             cfg.first_invalid_at.get_or_insert(now);
@@ -516,11 +612,13 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
         let mut s = st.status.lock();
         s.linked = true;
         s.state = match err {
+            _ if cfg.paused.is_some() => "paused".into(),
             Some(e) => state_of(e).into(),
             None if report.is_some_and(|r| r.read_only) => "readOnly".into(),
             None => "synced".into(),
         };
-        s.error = err.map(str::to_string);
+        s.error = err.or(cfg.paused).map(str::to_string);
+        s.consecutive_failures = cfg.failures;
         s.file = Some(cfg.path.clone());
         s.device_name = engine.name.clone();
         s.device_id = engine.device_id.clone();
@@ -573,17 +671,17 @@ pub fn start(app: &AppHandle) {
             let mut due: Option<Instant> = Some(Instant::now() + Duration::from_secs(3));
             let mut last_run = Instant::now();
             let mut last_focus = Instant::now() - PERIOD;
-            let mut backoff = Duration::from_secs(15);
             let mut last_stat = Instant::now();
             let mut forced = true; // the first cycle after start reads the file in any case
             loop {
                 let wait = due.map_or(TICK, |d| d.saturating_duration_since(Instant::now()).min(TICK));
                 let msg = rx.recv_timeout(wait);
                 let linked = app.state::<SyncState>().engine.lock().is_some();
+                record_parked_place(&app);
                 match msg {
                     Ok(Msg::Quit(ack)) => {
                         if linked {
-                            run_cycle(&app, false);
+                            caught(&app, "the last sync cycle", || run_cycle(&app, false));
                         }
                         let _ = ack.send(());
                         return;
@@ -608,7 +706,7 @@ pub fn start(app: &AppHandle) {
                 // local changes: stamp them now (§9.3) and sync 5 s later
                 let captured = app.try_state::<UserStore>().is_some_and(|u| u.with(|c| Ok(db::has_captures(c)?)).unwrap_or(false));
                 if captured {
-                    stamp_now(&app);
+                    caught(&app, "the stamp pass", || stamp_now(&app));
                     if due.is_none() {
                         due = Some(Instant::now() + DEBOUNCE);
                     }
@@ -619,17 +717,20 @@ pub fn start(app: &AppHandle) {
                     let g = st.engine.lock();
                     g.as_ref().is_some_and(|(_, cfg)| stat_timed(Path::new(&cfg.path)) != cfg.last_stat)
                 };
-                let periodic = last_run.elapsed() >= PERIOD;
-                if due.is_some_and(|d| Instant::now() >= d) || file_changed || periodic {
+                // paused: only rare read cycles until "Sync now" (which forces one)
+                let paused = !forced && app.state::<SyncState>().status.lock().state == "paused";
+                let periodic = last_run.elapsed() >= if paused { PAUSED_PERIOD } else { PERIOD };
+                let fire = if paused { periodic } else { due.is_some_and(|d| Instant::now() >= d) || file_changed || periodic };
+                if fire {
                     due = None;
                     last_run = Instant::now();
-                    run_cycle(&app, std::mem::take(&mut forced));
+                    let force = std::mem::take(&mut forced);
+                    caught(&app, "a sync cycle", || run_cycle(&app, force));
                     let status = app.state::<SyncState>().status();
-                    if status.state == "waiting" || status.state == "missing" {
-                        due = Some(Instant::now() + backoff);
-                        backoff = (backoff * 2).min(Duration::from_secs(300));
-                    } else {
-                        backoff = Duration::from_secs(15);
+                    if status.state == "paused" {
+                        due = Some(Instant::now() + PAUSED_PERIOD);
+                    } else if status.consecutive_failures > 0 {
+                        due = Some(Instant::now() + backoff_after(status.consecutive_failures));
                     }
                     // a sibling to read or rename again (§9.2): at its time, not before the
                     // debounce; a failed cycle keeps its own backoff
@@ -643,6 +744,38 @@ pub fn start(app: &AppHandle) {
             }
         })
         .ok();
+}
+
+/// The wait after `n` failed cycles in a row: 15 s, doubled per failure, at most [`MAX_BACKOFF`].
+fn backoff_after(n: u32) -> Duration {
+    Duration::from_secs(15).saturating_mul(1u32 << n.saturating_sub(1).min(10)).min(MAX_BACKOFF)
+}
+
+/// Runs a step of the sync worker so that a panic in it never takes the app down: it is logged,
+/// the engine is reloaded from `user.db` (memory may be half way through a cycle), and writing
+/// pauses with `E_PANIC` until "Sync now".
+fn caught(app: &AppHandle, what: &str, f: impl FnOnce()) {
+    let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) else { return };
+    let msg = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+    log::error!(target: "sync", "{what} panicked: {}", crate::applog::clip(&crate::applog::scrub_quotes(&msg), 300));
+    let (Some(st), Some(user)) = (app.try_state::<SyncState>(), app.try_state::<UserStore>()) else { return };
+    if let Some(mut g) = st.engine.try_lock_for(Duration::from_secs(5)) {
+        if let Some((e, cfg)) = g.as_mut() {
+            e.siblings = Default::default();
+            if let Err(err) = user.with(|c| Ok(db::load_engine(c, e)?)) {
+                log::warn!(target: "sync", "reloading the sync state after a panic failed: {err}");
+            }
+            cfg.paused = Some("E_PANIC");
+            cfg.failures = cfg.failures.saturating_add(1);
+            cfg.last_failed = true;
+        }
+    }
+    {
+        let mut s = st.status.lock();
+        s.state = "paused".into();
+        s.error = Some("E_PANIC".into());
+    }
+    emit_status(app, &st);
 }
 
 /// The stamp pass alone (§9.3): captured changes get their stamps within seconds.
@@ -690,7 +823,10 @@ fn check_path(p: &str) -> Result<PathBuf> {
     if p.is_empty() || p.len() > 4096 || p.contains('\0') {
         return Err(invalid("sync.err.path"));
     }
-    Ok(PathBuf::from(p))
+    // a link the user chose is followed once here, so the stored path is the real file or folder
+    let path = PathBuf::from(p);
+    let probe = path.clone();
+    Ok(timed(STAT_TIMEOUT, move || resolved(&probe)).unwrap_or(path))
 }
 
 /// What a file holds before joining it (no key needed for the header).
@@ -745,6 +881,11 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
             if meta_timed(&p)?.is_some() {
                 return Err(invalid("sync.err.exists"));
             }
+            // iCloud keeps the file online only, or a conflicted copy waits: the file exists
+            let probe = p.clone();
+            if timed(STAT_TIMEOUT, move || FsFile::new(probe).occupied()).ok_or_else(|| invalid("E_TIMEOUT"))? {
+                return Err(invalid("sync.err.exists"));
+            }
             p
         }
         (None, Some(file)) => {
@@ -784,7 +925,7 @@ pub fn link(app: &AppHandle, create_in: Option<&str>, open: Option<&str>, device
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
-    let cfg = Config { path: path.to_string_lossy().into_owned(), encrypted, first_invalid_at: None, last_stat: stat_timed(&path), last_failed: false };
+    let cfg = Config { path: path.to_string_lossy().into_owned(), encrypted, first_invalid_at: None, last_stat: stat_timed(&path), ..Default::default() };
     user.with(|c| Ok(db::set_meta(c, "config", &cfg.to_json())?))?;
     {
         let mut s = st.status.lock();
@@ -957,9 +1098,25 @@ pub fn repair(app: &AppHandle) -> Result<Status> {
         let (e, cfg) = g.as_mut().ok_or_else(|| invalid("sync.err.notLinked"))?;
         let path = PathBuf::from(&cfg.path);
         if let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) {
-            let day = chrono_day(now_ms());
-            let (from, to) = (path.clone(), dir.join(format!("{}.damaged-{day}.sscloud", stem.to_string_lossy())));
-            let _ = timed(WRITE_TIMEOUT, move || std::fs::rename(from, to));
+            // the damaged file is kept under a name of its own (never one an earlier repair took);
+            // a repair that cannot move it aside writes nothing over it
+            let bad = TimedFile::new(&path).read().map_err(|e| invalid(io_status(&e)))?;
+            if let Some(bad) = bad {
+                let now = now_ms();
+                let secs = now.rem_euclid(86_400_000) / 1000;
+                let sha8 = super::canon::sha256hex(&bad)[..8].to_string();
+                let name = format!("{}.damaged-{}-{:02}{:02}{:02}-{sha8}.sscloud", stem.to_string_lossy(), chrono_day(now), secs / 3600, secs % 3600 / 60, secs % 60);
+                let (from, to) = (path.clone(), dir.join(name));
+                // the same bytes kept aside already (a repair within the same second): the copy suffices
+                match timed(WRITE_TIMEOUT, move || if to.exists() { std::fs::remove_file(from) } else { std::fs::rename(from, to) }) {
+                    Some(Ok(())) => {}
+                    Some(Err(e)) => {
+                        log::warn!(target: "sync", "repair stopped: the damaged file could not be kept aside: {e}");
+                        return Err(invalid("sync.err.repairRename"));
+                    }
+                    None => return Err(invalid("E_TIMEOUT")),
+                }
+            }
         }
         let store = content_of(app);
         let content: Box<dyn Content + '_> = match &store {
@@ -1132,7 +1289,7 @@ pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
     }
     st.save_passphrase(pass.as_deref());
     st.save_gen(&engine.instance, engine.gen_outside);
-    let cfg = Config { path: target.to_string_lossy().into_owned(), encrypted: pass.is_some(), first_invalid_at: None, last_stat: stat_timed(&target), last_failed: false };
+    let cfg = Config { path: target.to_string_lossy().into_owned(), encrypted: pass.is_some(), first_invalid_at: None, last_stat: stat_timed(&target), ..Default::default() };
     user.with(|c| Ok(db::set_meta(c, "config", &cfg.to_json())?))?;
     *st.status.lock() = Status { linked: true, state: "synced".into(), file: Some(cfg.path.clone()), device_name: name, device_id, encrypted: cfg.encrypted, last_sync_at: Some(at), ..Default::default() };
     *st.engine.lock() = Some((engine, cfg));
@@ -1175,6 +1332,11 @@ fn quiet_edit<T>(app: &AppHandle, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'
     let user = app.state::<UserStore>();
     let mut g = st.engine.lock();
     let Some((e, _)) = g.as_mut() else { return Ok(None) };
+    quiet_edit_in(&user, e, f).map(Some)
+}
+
+/// [`quiet_edit`] on an engine the caller already holds.
+fn quiet_edit_in<T>(user: &UserStore, e: &mut Engine, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>) -> T) -> Result<T> {
     let cat = e.cat.clone();
     user.with(|c| {
         let tx = c.transaction()?;
@@ -1186,16 +1348,22 @@ fn quiet_edit<T>(app: &AppHandle, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'
             let _ = db::load_engine(c, e);
             return Err(err.into());
         }
-        Ok(Some(out))
+        Ok(out)
     })
 }
 
 /// §7.6: the place this device reads now (link group A, a work opened at a section). Volatile: no
 /// sync of its own, it rides with the next write (at the latest the periodic cycle).
+///
+/// Never waits for the engine: a cycle holds it during slow cloud file access (up to a minute),
+/// and the reader sends a place on every passage change. The place is parked (the newest wins)
+/// and recorded now if the engine is free, else by the worker once the cycle is done.
 pub fn set_place(app: &AppHandle, anchor: &crate::user::Anchor) -> Result<()> {
     anchor.validate()?;
-    if app.state::<SyncState>().engine.lock().is_none() {
-        return Ok(()); // not linked (most installations): no content lookup
+    let st = app.state::<SyncState>();
+    // not linked (most installations): no content lookup; a held engine means a linked one
+    if st.engine.try_lock().is_some_and(|g| g.is_none()) {
+        return Ok(());
     }
     let store = content_of(app);
     let content: Box<dyn Content + '_> = match &store {
@@ -1204,8 +1372,21 @@ pub fn set_place(app: &AppHandle, anchor: &crate::user::Anchor) -> Result<()> {
     };
     let Some(wire) = place::to_wire(anchor, &*content, global()) else { return Ok(()) };
     drop(content);
-    quiet_edit(app, |e, l| place::record(e, l, wire, now_ms()))?;
+    *st.place.lock() = Some(wire);
+    record_parked_place(app);
     Ok(())
+}
+
+/// Records the parked reading place ([`set_place`]) if the engine is free; otherwise it stays
+/// parked for the worker's next tick. Dropped when this device is no longer linked.
+fn record_parked_place(app: &AppHandle) {
+    let (Some(st), Some(user)) = (app.try_state::<SyncState>(), app.try_state::<UserStore>()) else { return };
+    let Some(mut g) = st.engine.try_lock() else { return };
+    let Some(wire) = st.place.lock().take() else { return };
+    let Some((e, _)) = g.as_mut() else { return };
+    if let Err(err) = quiet_edit_in(&user, e, |e, l| place::record(e, l, wire, now_ms())) {
+        log::warn!(target: "sync", "reading place not recorded: {err}");
+    }
 }
 
 /// A place another device offers to continue at (§7.6).
@@ -1231,7 +1412,9 @@ pub struct PlaceOffer {
 pub fn place_offer(app: &AppHandle) -> Option<PlaceOffer> {
     let st = app.state::<SyncState>();
     let (rec, dev) = {
-        let g = st.engine.lock();
+        // a cycle holding the engine (slow cloud file access): nothing to offer now; the UI asks
+        // again after the cycle (`SHARED_EVENT`, focus)
+        let g = st.engine.try_lock_for(OFFER_WAIT)?;
         let (e, _) = g.as_ref()?;
         let r = place::offer(&e.mirror, &e.device_id, &e.cat)?.clone();
         let d = get(&e.mirror, "device", &format!("device:{}", r.id.trim_start_matches("lastRead:"))).cloned()?;
@@ -1535,6 +1718,28 @@ mod tests {
         for code in ["E_TRUNCATED", "E_MAC", "E_EMPTY"] {
             assert!(invalid_file(code), "{code}");
         }
+    }
+
+    #[test]
+    fn a_panicking_file_access_frees_its_slot_and_failures_back_off() {
+        let _one = TIMED.lock();
+        assert_eq!(timed(Duration::from_secs(2), || -> u8 { panic!("access failed") }), None);
+        let mut got = None;
+        for _ in 0..100 {
+            got = timed(Duration::from_secs(1), || 7);
+            if got.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(got, Some(7), "the slot is free again after a panic");
+        assert_eq!(super::backoff_after(1), Duration::from_secs(15));
+        assert_eq!(super::backoff_after(3), Duration::from_secs(60));
+        assert_eq!(super::backoff_after(40), super::MAX_BACKOFF);
+        for code in ["E_VERIFY", "E_PLACEHOLDER", "E_CHANGED", "E_TRUNCATED"] {
+            assert_eq!(super::state_of(code), "waiting", "{code}");
+        }
+        assert!(!invalid_file("E_VERIFY") && !invalid_file("E_PLACEHOLDER"), "no Repair offer for them");
     }
 
     #[test]

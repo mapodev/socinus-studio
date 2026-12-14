@@ -48,6 +48,9 @@ import { useReadingVars } from './appearance/ReadingAppearance';
 import { withBoundary } from './log/PanelBoundary';
 import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
+import { SyncIndicator } from './sync/SyncIndicator';
+import { CrashHost } from './crash/CrashReportDialog';
+import { CrashNotice } from './crash/CrashNotice';
 
 // Every panel behind an error boundary: a failing panel shows a notice and logs, the window stays.
 const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component, OPEN_DATA_PANELS.has(p.id))])) as Record<
@@ -210,6 +213,7 @@ export function App() {
         </button>
         <div className="topbar-actions">
           <UndoButtons />
+          <SyncIndicator />
           <ThemeSwitch />
           <button type="button" className="icon-btn" onClick={() => runAction('settings')} aria-label={t('action.settings')} title={`${t('action.settings')} (${formatKeys('mod+,')})`}>
             <Settings2 size={16} />
@@ -218,6 +222,7 @@ export function App() {
         </div>
       </header>
       <RecoveryNotice />
+      <CrashNotice />
       <HintStrip />
       <main className="workspace">
         <DockviewReact
@@ -236,6 +241,7 @@ export function App() {
       <RefHoverHost />
       <UpdateDialog />
       <ReportHint />
+      <CrashHost />
     </div>
   );
 }
