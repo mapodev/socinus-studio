@@ -60,7 +60,7 @@ export interface VerseSlide extends SlideBase {
   source: VerseSource;
   /** Part of a split verse (1-based index), null if the verse fits on one slide. */
   part: { index: number; count: number } | null;
-  /** Protected edition (RNT 1630): text is never saved, only the reference. */
+  /** Protected edition (backend flag): text is never saved, only the reference. */
   protected: boolean;
   /** Quiet reading slide: the reference goes to the footer instead of below the text. */
   quiet?: boolean;

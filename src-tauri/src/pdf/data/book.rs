@@ -7,14 +7,13 @@
 //! granted stays a reference. For a copy that leaves the guard's reach for good (a personal book
 //! in the library) `free_only` leaves every protected text out as a reference.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{anchor_quote, clip, fetch_range, quote_json, split, verses_json, version_meta, Ctx, PdfData, Quote, Verse, MAX_NOTE_CHARS};
-use crate::commands::bible::is_protected;
 use crate::content::Result;
 use crate::guard::{self, ReadKind};
 use crate::pdf::Mode;
@@ -34,7 +33,7 @@ pub struct BookData {
     pub font: String,
     pub cover: bool,
     pub blocks: Vec<BlockData>,
-    /// Leave every protected text (Racovian NT, work quotes) out as a reference.
+    /// Leave every protected text (work quotes) out as a reference.
     #[serde(skip)]
     pub free_only: bool,
 }
@@ -164,8 +163,6 @@ enum Fetched {
     Rows(Vec<Verse>),
     /// The edition is not installed.
     Missing,
-    /// Protected and left out on purpose (free-only copy).
-    Protected,
     /// The document's verse budget was used up: shortened.
     Cut,
 }
@@ -178,13 +175,10 @@ enum Pending {
     Quote(Option<Quote>, bool),
 }
 
-/// Budgets of the on-screen preview: about the first dozen pages, never more protected text than
-/// a reader sees in a few chapters. The PDF itself is bounded by the export guard.
+/// Budgets of the on-screen preview: about the first dozen pages, never more protected work text
+/// than a reader sees in a few excerpts. The PDF itself is bounded by the export guard.
 const PREVIEW_VERSE_ROWS: usize = 400;
-const PREVIEW_PROTECTED_CHAPTERS: usize = 3;
 const PREVIEW_QUOTES: usize = 4;
-/// Protected verse rows fetched for one book at most (the guard grants far fewer).
-const MAX_PROTECTED_ROWS: usize = 3000;
 
 /// Title and language of an edition, read once per book (`None`: not installed).
 fn meta_of(cx: &Ctx, cache: &mut HashMap<String, Option<(String, String)>>, code: &str) -> Option<(String, String)> {
@@ -192,15 +186,13 @@ fn meta_of(cx: &Ctx, cache: &mut HashMap<String, Option<(String, String)>>, code
 }
 
 /// The body of a book (template `book`). In the preview only what the first pages need is fetched
-/// and the read throttle is charged once per protected unit (`guard::check_read_seen`), so editing
-/// a book never pauses reading.
+/// and the read throttle is charged once per protected work excerpt (`guard::check_read_seen`), so
+/// editing a book never pauses reading. Bible editions (also the Racovian NT) are free.
 pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     let empty = BookData::default();
     let bk = data.book.as_ref().unwrap_or(&empty);
     let preview = mode == Mode::Preview;
     let mut budget = if preview { PREVIEW_VERSE_ROWS } else { MAX_BOOK_VERSE_ROWS };
-    let mut protected_budget = MAX_PROTECTED_ROWS;
-    let mut chapters_shown: HashSet<String> = HashSet::new();
     let mut excerpts_shown: Vec<String> = Vec::new();
     let mut preview_cut = false;
     let mut missing: Vec<String> = Vec::new();
@@ -225,11 +217,6 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
                     let mut per_version = Vec::new();
                     for code in &codes {
                         let code = code.to_string();
-                        let protected = is_protected(&code);
-                        if bk.free_only && protected {
-                            per_version.push((code, Fetched::Protected));
-                            continue;
-                        }
                         if meta_of(cx, &mut metas, &code).is_none() {
                             if !missing.contains(&code) {
                                 missing.push(code.clone());
@@ -237,9 +224,7 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
                             per_version.push((code, Fetched::Missing));
                             continue;
                         }
-                        // Protected rows are bounded by the guard and do not use up the free budget.
-                        let left = if protected && !preview { protected_budget } else { budget };
-                        if left == 0 {
+                        if budget == 0 {
                             if preview {
                                 preview_cut = true;
                             } else {
@@ -248,46 +233,22 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
                             per_version.push((code, Fetched::Cut));
                             continue;
                         }
-                        let mut rows = match fetch_range(cx.store, &code, p.from, p.to, left + 1) {
+                        let mut rows = match fetch_range(cx.store, &code, p.from, p.to, budget + 1) {
                             Ok(rows) => rows,
                             Err(_) => {
                                 per_version.push((code, Fetched::Missing));
                                 continue;
                             }
                         };
-                        if rows.len() > left {
-                            rows.truncate(left);
+                        if rows.len() > budget {
+                            rows.truncate(budget);
                             if preview {
                                 preview_cut = true;
                             } else {
                                 cx.limited = true;
                             }
                         }
-                        if preview && protected {
-                            // A few chapters at most; the rest of the book is only in the PDF.
-                            let keep = rows
-                                .iter()
-                                .take_while(|v| {
-                                    let key = format!("{code}:{}", v.canon_id / 1000);
-                                    chapters_shown.contains(&key) || {
-                                        let fits = chapters_shown.len() < PREVIEW_PROTECTED_CHAPTERS;
-                                        if fits {
-                                            chapters_shown.insert(key);
-                                        }
-                                        fits
-                                    }
-                                })
-                                .count();
-                            if keep < rows.len() {
-                                rows.truncate(keep);
-                                preview_cut = true;
-                            }
-                        }
-                        if protected && !preview {
-                            protected_budget -= rows.len();
-                        } else {
-                            budget -= rows.len();
-                        }
+                        budget -= rows.len();
                         cx.gate.bible(&code, &rows);
                         cx.use_version(&code);
                         per_version.push((code, Fetched::Rows(rows)));
@@ -315,9 +276,7 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         pending.push(p);
     }
     if preview {
-        // Charged once per chapter and excerpt and hour, however often the preview is rendered.
-        let chapters: Vec<String> = chapters_shown.into_iter().collect();
-        guard::check_read_seen(ReadKind::RntChapter, &chapters)?;
+        // Charged once per excerpt and hour, however often the preview is rendered.
         guard::check_read_seen(ReadKind::Excerpt, &excerpts_shown)?;
         cx.gate.precharged = true;
     }
@@ -358,10 +317,6 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
                                 }
                             }
                             Fetched::Missing => (None, Some("bookMissing")),
-                            Fetched::Protected => {
-                                refs_only = true;
-                                (None, Some("bookProtectedRef"))
-                            }
                             Fetched::Cut => (None, Some("bookCut")),
                         };
                         columns.push((code, title, lang, rows, not_set));
@@ -872,7 +827,7 @@ mod with_content {
         let (pdf2, _) = book_pdf(&store, &d2, &o2).unwrap();
         assert!(assert_fonts_embedded("book-serif", &pdf2).iter().any(|f| f.contains("LibertinusSerif")));
 
-        // Markdown: same texts; the library copy leaves protected text out as references.
+        // Markdown: same texts; the library copy leaves protected work text out as references.
         let md = book_markdown(&store, &data, &options).unwrap();
         assert!(md.contains("Im Anfang war das Wort") && md.contains("| LUT1912 | PLBG |"), "{md}");
         let (free, free_opts) = request(&project, stored, true);
@@ -886,7 +841,7 @@ mod with_content {
             .flat_map(|g| g["texts"].as_array().into_iter().flatten())
             .find(|t| t["code"] == "RNT1630")
             .unwrap();
-        assert!(rnt["verses"].is_null());
+        assert!(rnt["verses"].is_array(), "the Racovian NT is free and stays in the library copy");
         let free_md = markdown(&free_doc);
         assert!(free_md.contains("Im Anfang war das Wort"));
         // The quote stays a reference that names work and section; no work text in the file.
@@ -894,30 +849,31 @@ mod with_content {
         let label = quote["label"].as_str().expect("work and section named");
         assert!(free_md.contains(&md_escape(label)), "{free_md}");
         assert!(!squeeze(&free_md).contains("WersichheutemitderAuslegungsgeschichte"), "{free_md}");
-        assert_eq!(rnt["notSet"], json!("bookProtectedRef"));
+        assert!(rnt["notSet"].is_null());
     }
 
     #[test]
-    fn protected_text_in_a_book_is_bounded_by_the_guard() {
+    fn rnt_in_a_book_is_not_cut_by_the_guard() {
         let Some(store) = store() else { return };
-        // The whole Gospel of Matthew of the Racovian NT: far beyond the per-action character limit.
+        // The whole Gospel of Matthew of the Racovian NT: free, so far beyond the per-action
+        // character limit of protected text and still complete.
         let data = PdfData {
             title: Some("RNT".into()),
             book: Some(BookData { blocks: vec![bible(40_001_001, 40_028_999, &["RNT1630"], Layout::Sequential)], ..BookData::default() }),
             ..PdfData::default()
         };
         let doc = crate::pdf::data::build(&store, Template::Book, &data, &crate::pdf::PdfOptions::default(), Mode::Export).unwrap();
-        assert_eq!(doc["truncated"], json!(true), "the cut is announced");
+        assert_eq!(doc["truncated"], json!(false), "no cut");
         let printed: usize = doc["body"]["blocks"][0]["groups"][0]["texts"][0]["verses"]
             .as_array()
             .map(|v| v.iter().map(|x| x["text"].as_str().unwrap().chars().count()).sum())
             .unwrap_or(0);
-        assert!(printed <= crate::guard::TOTAL_CHAR_LIMIT, "{printed} protected characters printed");
+        assert!(printed > crate::guard::TOTAL_CHAR_LIMIT, "{printed} characters printed");
     }
 
     /// The preview of a book with 44 Racovian NT chapters, many quotes and a long free passage
-    /// fetches only the beginning, charges the read brake for at most a few chapters and excerpts,
-    /// and renders again and again without a read pause.
+    /// fetches only the beginning, charges the read brake for at most a few excerpts (the Bible
+    /// text is free), and renders again and again without a read pause.
     #[test]
     fn preview_fetches_the_beginning_and_charges_once() {
         let Some(store) = store() else { return };
@@ -931,9 +887,10 @@ mod with_content {
             let doc = crate::pdf::data::build(&store, Template::Book, &data, &options, Mode::Preview).unwrap();
             assert_eq!(doc["body"]["previewCut"], json!(true));
             let verses = doc["body"]["blocks"][0]["groups"][0]["texts"][0]["verses"].as_array().map_or(0, Vec::len);
-            assert!(verses > 0 && verses < 200, "{verses} RNT verses in the preview");
+            assert!(verses > 0 && verses <= PREVIEW_VERSE_ROWS, "{verses} RNT verses in the preview");
         }
-        assert!(crate::guard::read_units_recorded(crate::guard::ReadKind::RntChapter) <= PREVIEW_PROTECTED_CHAPTERS as u32);
+        assert_eq!(crate::guard::read_units_recorded(crate::guard::ReadKind::RntChapter), 0, "Bible text is never charged");
+        assert!(crate::guard::read_units_recorded(crate::guard::ReadKind::Excerpt) <= PREVIEW_QUOTES as u32);
         // Several chapters: one paragraph each, the later ones open with their number.
         let doc = crate::pdf::data::build(&store, Template::Book, &data, &options, Mode::Preview).unwrap();
         let text = squeeze(&document_text(&typeset(Template::Book, &doc).unwrap()));

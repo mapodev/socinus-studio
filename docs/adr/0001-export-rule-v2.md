@@ -1,6 +1,7 @@
 # ADR 0001 — Export rule v2: many quotes per document
 
 - Status: accepted (2026-12-07)
+- Amended 2026-12-14: RNT1630 is no longer protected, see [ADR 0010](0010-rnt1630-free.md). The RNT-specific rows and text below describe the original decision; the guard now covers works, footnotes and glossaries only.
 - Decision by: owner („Viele, auf jeden Fall viele Zitate“)
 - Code: `src-tauri/src/guard/policy.rs`, `src-tauri/src/guard/throttle.rs`; TS mirror `fitToGuard`/`planQuotes` in `src/panels/slides/generators.ts`
 
@@ -17,7 +18,7 @@ Per export action (one `guard::check_export` call; a document export is one acti
 | Limit | Value | Constant |
 |---|---|---|
 | Distinct frames (RNT chapters + work sections) | **40** | `MAX_FRAMES` |
-| Per RNT chapter | 12 verses, 1,500 characters | `RNT_VERSE_LIMIT`, `RNT_CHAR_LIMIT` |
+| Per RNT chapter (obsolete, see ADR 0010) | 12 verses, 1,500 characters | `RNT_VERSE_LIMIT`, `RNT_CHAR_LIMIT` |
 | Per work section | 1,200 characters (several non-contiguous quotes allowed) | `PROTECTED_QUOTE_LIMIT` |
 | Protected characters in total | **30,000** | `TOTAL_CHAR_LIMIT` |
 | Share of one work (or one RNT book) | **25 %** of its protected characters | `WHOLE_SHARE_PERCENT` |

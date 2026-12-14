@@ -1,7 +1,7 @@
 //! Share cards: protected text for cards and quotes, and writing the finished PNG.
 //!
-//! Free Bible text (LUT1912, KJV, BSB, ELB1905, PLBG, LXX) is read by the UI through `get_chapter`.
-//! Protected text (RNT1630, works) only leaves through `share_protected`: the UI sends references, the
+//! Bible text (every edition is free, the Racovian NT 1630 too since 2026-12-14) is read by the UI
+//! through `get_chapter`. Protected text (works) only leaves through `share_protected`: the UI sends references, the
 //! guard (`crate::guard::check_export`) decides what may go out, and only that text comes back, capped
 //! at the share limits below (the guard may grant less, never more).
 
@@ -11,14 +11,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::commands::bible::version_id;
 use crate::content::{ContentError, Db, Result};
 use crate::guard::{check_export, ExportGrant, ExportKind, ExportRequest, ExportSource};
 use crate::AppState;
 
-/// Hard share limits for protected text, independent of the guard.
-pub const SHARE_RNT_MAX_VERSES: usize = 12;
-pub const SHARE_RNT_MAX_CHARS: usize = 1_500;
+/// Hard share limits for protected work text, independent of the guard.
 pub const SHARE_WORK_MAX_BLOCKS: usize = 12;
 pub const SHARE_WORK_MAX_CHARS: usize = 1_200;
 /// Largest PNG the app writes (bytes).
@@ -36,18 +33,8 @@ pub struct WorkBlockRef {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ShareProtectedRequest {
-    /// Verses of one chapter of the Racovian New Testament.
-    Rnt { book: i64, chapter: i64, verses: Vec<i64> },
     /// Passages of one work.
     Work { work_id: i64, blocks: Vec<WorkBlockRef> },
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ShareVerse {
-    pub chapter: i64,
-    pub verse: i64,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -71,7 +58,6 @@ pub struct ShareWorkMeta {
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShareProtected {
-    pub verses: Vec<ShareVerse>,
     pub parts: Vec<SharePart>,
     pub work: Option<ShareWorkMeta>,
     /// Shortened by the guard or the share limits (the UI shows a note).
@@ -99,31 +85,6 @@ pub fn cut_text(text: &str, limit: usize) -> String {
     format!("{}\u{00A0}…", cut.trim_end())
 }
 
-/// Keeps whole verses while the total stays within `max_chars`; a first verse that is too long is cut.
-pub fn cap_verses(mut verses: Vec<ShareVerse>, max_verses: usize, max_chars: usize) -> (Vec<ShareVerse>, bool) {
-    let mut truncated = false;
-    if verses.len() > max_verses {
-        verses.truncate(max_verses);
-        truncated = true;
-    }
-    let mut total = 0usize;
-    let mut out = Vec::new();
-    for mut v in verses {
-        let len = v.text.chars().count();
-        if total + len > max_chars {
-            truncated = true;
-            if out.is_empty() {
-                v.text = cut_text(&v.text, max_chars);
-                out.push(v);
-            }
-            break;
-        }
-        total += len;
-        out.push(v);
-    }
-    (out, truncated)
-}
-
 /// Keeps parts while the total stays within `max_chars`; the part that crosses the limit is cut.
 pub fn cap_parts(parts: Vec<SharePart>, max_chars: usize) -> (Vec<SharePart>, bool) {
     let mut total = 0usize;
@@ -146,51 +107,6 @@ pub fn cap_parts(parts: Vec<SharePart>, max_chars: usize) -> (Vec<SharePart>, bo
 
 /// Export check used by the loaders; injectable so unit tests do not depend on the global guard state.
 pub type ExportCheck<'a> = &'a dyn Fn(&ExportRequest) -> Result<ExportGrant>;
-
-/// Racovian NT verses of one chapter, after the guard.
-pub fn load_rnt(conn: &Connection, book: i64, chapter: i64, verses: &[i64]) -> Result<ShareProtected> {
-    load_rnt_with(conn, book, chapter, verses, &check_export)
-}
-
-pub fn load_rnt_with(conn: &Connection, book: i64, chapter: i64, verses: &[i64], check: ExportCheck) -> Result<ShareProtected> {
-    if verses.is_empty() {
-        return Err(ContentError::Other("keine Verse gewählt".into()));
-    }
-    let vid = version_id(conn, "RNT1630")?;
-    let mut stmt = conn.prepare_cached(
-        "SELECT canon_id, local_verse, text FROM verse
-          WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 AND local_verse = ?4",
-    )?;
-    let mut rows: Vec<(i64, ShareVerse)> = Vec::new();
-    for &verse in verses.iter().take(SHARE_RNT_MAX_VERSES * 4) {
-        if let Some(row) = stmt
-            .query_row(params![vid, book, chapter, verse], |r| {
-                Ok((r.get::<_, i64>(0)?, ShareVerse { chapter, verse: r.get(1)?, text: r.get(2)? }))
-            })
-            .optional()?
-        {
-            rows.push(row);
-        }
-    }
-    rows.sort_by_key(|(canon, _)| *canon);
-    rows.dedup_by_key(|(canon, _)| *canon);
-    let request = ExportRequest {
-        kind: ExportKind::Share,
-        sources: vec![ExportSource::Bible { version: "RNT1630".into(), canon_ids: rows.iter().map(|(c, _)| *c).collect() }],
-    };
-    let grant = check(&request)?;
-    let mut allowed: Vec<i64> = Vec::new();
-    for source in &grant.sources {
-        if let ExportSource::Bible { canon_ids, .. } = source {
-            allowed.extend(canon_ids);
-        }
-    }
-    let found = rows.len();
-    let granted: Vec<ShareVerse> = rows.into_iter().filter(|(c, _)| allowed.contains(c)).map(|(_, v)| v).collect();
-    let reduced = granted.len() < found;
-    let (verses, capped) = cap_verses(granted, SHARE_RNT_MAX_VERSES, SHARE_RNT_MAX_CHARS);
-    Ok(ShareProtected { verses, truncated: grant.truncated || reduced || capped, ..Default::default() })
-}
 
 /// Passages of one work, after the guard.
 pub fn load_work(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef]) -> Result<ShareProtected> {
@@ -279,7 +195,6 @@ pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], 
 pub fn share_protected(state: State<'_, AppState>, request: ShareProtectedRequest) -> Result<ShareProtected> {
     let store = state.store()?;
     store.with(Db::Library, |c| match &request {
-        ShareProtectedRequest::Rnt { book, chapter, verses } => load_rnt(c, *book, *chapter, verses),
         ShareProtectedRequest::Work { work_id, blocks } => load_work(c, *work_id, blocks),
     })
 }
@@ -434,24 +349,13 @@ mod tests {
     fn db() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
-            "CREATE TABLE version (id INTEGER PRIMARY KEY, code TEXT UNIQUE, lang TEXT, title TEXT, license_text TEXT, attribution TEXT);
-             CREATE TABLE verse (version_id INTEGER, local_book INTEGER, local_chapter INTEGER, local_verse INTEGER,
-                                 canon_id INTEGER, text TEXT, tokens_json TEXT);
-             CREATE TABLE work (id INTEGER PRIMARY KEY, title TEXT, author TEXT, lang TEXT);
+            "CREATE TABLE work (id INTEGER PRIMARY KEY, title TEXT, author TEXT, lang TEXT);
              CREATE TABLE section (id INTEGER PRIMARY KEY, work_id INTEGER, title TEXT);
              CREATE TABLE block (id INTEGER PRIMARY KEY, section_id INTEGER, ordinal INTEGER, type TEXT, json TEXT);
-             INSERT INTO version VALUES (1, 'RNT1630', 'de', 'RNT', '', '');
              INSERT INTO work VALUES (7, 'Über die Obrigkeit', 'Fausto Sozzini', 'de');
              INSERT INTO section VALUES (1, 7, 'Kapitel 1');",
         )
         .unwrap();
-        for v in 1..=20 {
-            c.execute(
-                "INSERT INTO verse VALUES (1, 43, 1, ?1, ?2, ?3, '[]')",
-                params![v, 43_001_000 + v, format!("Vers {v}")],
-            )
-            .unwrap();
-        }
         for (i, text) in ["Erster Absatz.", "Zweiter Absatz.", "Dritter Absatz."].iter().enumerate() {
             c.execute(
                 "INSERT INTO block VALUES (?1, 1, ?2, 'p', ?3)",
@@ -479,15 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_verses_and_parts() {
-        let verses: Vec<ShareVerse> = (1..=20).map(|v| ShareVerse { chapter: 1, verse: v, text: "x".repeat(10) }).collect();
-        let (out, cut) = cap_verses(verses, 12, 1500);
-        assert_eq!(out.len(), 12);
-        assert!(cut);
-        let long = vec![ShareVerse { chapter: 1, verse: 1, text: "wort ".repeat(500) }];
-        let (out, cut) = cap_verses(long, 12, 100);
-        assert_eq!(out.len(), 1);
-        assert!(out[0].text.chars().count() <= 100 && cut);
+    fn caps_parts() {
         let parts = vec![SharePart { text: "a ".repeat(400), adjacent: false }, SharePart { text: "b ".repeat(400), adjacent: false }];
         let (out, cut) = cap_parts(parts, 1200);
         assert!(cut);
@@ -500,24 +396,8 @@ mod tests {
         Ok(ExportGrant { sources: r.sources.clone(), truncated: false, citation_required: true, citation: None, citations: Vec::new() })
     }
 
-    fn load_rnt(c: &Connection, b: i64, ch: i64, v: &[i64]) -> Result<ShareProtected> {
-        load_rnt_with(c, b, ch, v, &pass)
-    }
-
     fn load_work(c: &Connection, w: i64, blocks: &[WorkBlockRef]) -> Result<ShareProtected> {
         load_work_with(c, w, blocks, &pass)
-    }
-
-    #[test]
-    fn loads_rnt_verses_capped() {
-        let c = db();
-        let r = load_rnt(&c, 43, 1, &(1..=20).collect::<Vec<_>>()).unwrap();
-        assert_eq!(r.verses.len(), SHARE_RNT_MAX_VERSES);
-        assert!(r.truncated);
-        let r = load_rnt(&c, 43, 1, &[3, 1]).unwrap();
-        assert_eq!(r.verses.iter().map(|v| v.verse).collect::<Vec<_>>(), vec![1, 3]);
-        assert!(!r.truncated);
-        assert!(load_rnt(&c, 43, 1, &[]).is_err());
     }
 
     #[test]

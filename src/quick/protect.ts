@@ -1,8 +1,7 @@
 /**
  * Copy protection of the quick-lookup popup (as in the reader: `.rd-scroll.protected` and
- * `blockCopy`). A preview of the Racovian NT cannot be selected, copied or cut, and the WebView
- * context menu (Copy, Look Up, Share …) never opens; ↩ copies through the guard
- * (`share_protected`) instead.
+ * `blockCopy`). A protected preview (backend flag) cannot be selected, copied or cut, and the
+ * WebView context menu (Copy, Look Up, Share …) never opens.
  */
 
 /** Copy/cut handler of the preview: cancels the event while a protected preview is shown. */

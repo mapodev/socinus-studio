@@ -249,13 +249,13 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 
 ## Content protection
 
-The translations of the Socinian works, the edition of the Racovian New Testament 1630 and the indexes built on them are the result of many years of work by the publisher, and the printed books and audiobooks fund that work. They are shipped with the app so that anyone can read them, but **only in encrypted form**.
+The translations of the Socinian works and the indexes built on them are the result of many years of work by the publisher, and the printed books and audiobooks fund that work. They are shipped with the app so that anyone can read them, but **only in encrypted form**.
 
 What this means in practice:
 
 - You can **read everything** in the app, without limits that a human reader would notice.
 - You can **quote generously:** copy, share cards, PDFs, slides and note exports may contain many verbatim quotes, each with its citation. Per export, at most 40 chapters or sections, 30,000 characters in total and a quarter of any one work; there is also an hourly and daily limit. The rules are documented in [`docs/adr/0001-export-rule-v2.md`](docs/adr/0001-export-rule-v2.md).
-- Public-domain Bible texts (Luther 1912, KJV, BSB, Elberfelder, Gdańska, Septuagint, the further editions and the Greek and Hebrew texts) have **no limits**.
+- Bible texts (Luther 1912, KJV, BSB, Elberfelder, Gdańska, Septuagint, the further editions, the Greek and Hebrew texts and, since 2026-12-14, the **Racovian New Testament 1630**) have **no limits**: read, quote and export them freely. The Racovian NT still ships inside the encrypted `library.szdb`, but it is outside the guard ([`docs/adr/0010-rnt1630-free.md`](docs/adr/0010-rnt1630-free.md)).
 - **No function hands out whole works.** The interface never receives raw database access.
 
 To be honest about the limits: a program that shows text can never be protected completely (screenshots or a debugger are always possible). The aim is that extracting whole works is far more effort than it is worth, and that no feature of the program does it for you. The protection method is public, like the rest of the code; it does not rely on secrecy of the code, only of the key material inside the official builds.

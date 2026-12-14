@@ -449,9 +449,6 @@ mod tests {
     /// The real export rule over a fake package: a long block is cut by the policy itself.
     struct Fake<'a>(&'a Connection);
     impl Lookup for Fake<'_> {
-        fn verse_len(&self, _: &str, _: i64) -> Option<usize> {
-            None
-        }
         fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo> {
             load_anchor(self.0, work_id, block_id).ok().map(|(a, text)| BlockInfo { section_id: a.section.id, text })
         }
@@ -459,9 +456,6 @@ mod tests {
             Some("Fausto Sozzini, Über die Obrigkeit – Kapitel 1".into())
         }
         fn version_title(&self, _: &str) -> Option<String> {
-            None
-        }
-        fn chapter_citation(&self, _: &str, _: i64) -> Option<String> {
             None
         }
         fn whole_len(&self, _: &Whole) -> Option<usize> {

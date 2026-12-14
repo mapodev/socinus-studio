@@ -264,7 +264,7 @@ pub fn definitions() -> Vec<ToolDef> {
                     "title": { "type": "string" },
                     "subtitle": { "type": "string" },
                     "reference": { "type": "string", "description": "Passage(s) for verse slides (optional), e.g. \"Ps 23\"." },
-                    "edition": { "type": "string", "description": "A free edition (default by lang: LUT1912, BSB, PLBG). Protected editions such as RNT1630 are refused here; add them in the app." },
+                    "edition": { "type": "string", "description": "Edition code from list_editions (default by lang: LUT1912, BSB, PLBG)." },
                     "outline": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "Points of an outline slide." },
                     "lang": lang_prop()
                 }),
@@ -317,7 +317,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "export_pdf",
-            description: "Typesets a PDF file on this computer, like the app's PDF export: either Bible passages (reference; one edition, or 2–3 editions side by side; at most 40 chapters) or one of the user's documents (documentId: note document, Bible study as handout, sermon outline). Saved to ~/Documents/Socinus Studio/ or to `path` inside the user's home folder; existing files are never overwritten. Protected text (RNT1630, works) is counted and limited by the app's export rule and may be cut. Returns the file path. Needs \"Allow controlling the app\".",
+            description: "Typesets a PDF file on this computer, like the app's PDF export: either Bible passages (reference; one edition, or 2–3 editions side by side; at most 40 chapters) or one of the user's documents (documentId: note document, Bible study as handout, sermon outline). Saved to ~/Documents/Socinus Studio/ or to `path` inside the user's home folder; existing files are never overwritten. Protected text (works quoted in documents) is counted and limited by the app's export rule and may be cut. Returns the file path. Needs \"Allow controlling the app\".",
             schema: object(
                 json!({
                     "reference": ref_prop(),
@@ -1154,9 +1154,6 @@ fn create_slide_deck(ctx: &Context, dir: &Path, args: &Args) -> Out {
         }
         let code = edition_or_default(ctx, args, lang)?;
         let info = tools::edition(ctx, store, &code)?.clone();
-        if info.protected {
-            return Err(ToolError::new(format!("{} is protected: its text is never written into a deck by AI. Use a free edition, or add these slides in the app.", info.title)));
-        }
         for p in &list {
             let rows = store.with(bible::locate_version(&info.code), |c| guide::verses_in(c, &info.code, p.canon_from(), p.canon_to(), MAX_DECK_VERSES + 1))?;
             for v in rows {

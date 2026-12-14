@@ -735,9 +735,8 @@ export function ReaderPanel(props: PanelProps) {
   const copySelection = (footnote: boolean) => {
     if (toolVerses.length === 0) return;
     const edition = toolEdition?.version ?? version;
-    const prot = toolEdition ? toolEdition.protected : (data?.protected ?? false);
     const format = footnote ? useCiteSettings.getState().footnoteFormat : 'cited';
-    copySelectedVerses({ verses: toolVerses, book: passage.book, chapter: passage.chapter, version: edition, protectedEdition: prot }, format)
+    copySelectedVerses({ verses: toolVerses, book: passage.book, chapter: passage.chapter, version: edition }, format)
       .then((truncated) => setToast({ text: truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied') }))
       .catch((e: unknown) => setToast({ text: errorText(e, t), error: true }));
   };
@@ -1324,7 +1323,6 @@ export function ReaderPanel(props: PanelProps) {
           book={passage.book}
           chapter={passage.chapter}
           version={toolEdition?.version ?? version}
-          protectedEdition={toolEdition ? toolEdition.protected : (data?.protected ?? false)}
           highlights={highlights}
           onClear={() => setSelection(new Set())}
           onMessage={(text, isError) => setToast({ text, error: isError })}

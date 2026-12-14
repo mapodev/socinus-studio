@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::reader::mapped_verses;
 use crate::content::{ContentStore, Db, Result};
 
@@ -269,7 +269,7 @@ pub fn localize_anchors(store: &ContentStore, canon_id: i64, version: &str, lang
         return Ok(out);
     }
     let kjv_raw = store.with(Db::Bible, |c| raw_verse(c, "KJV", canon_id))?;
-    let target_raw = if is_protected(version) { None } else { store.with(locate_version(version), |c| raw_verse(c, version, canon_id)).ok().flatten() };
+    let target_raw = store.with(locate_version(version), |c| raw_verse(c, version, canon_id)).ok().flatten();
     let verses = tokens_of(store, &[kjv_raw.as_ref(), target_raw.as_ref()])?;
     let (kjv, target) = (verses[0].as_ref(), verses[1].as_ref());
     let kjv_words: Vec<String> = kjv.map(|k| (0..k.toks.len()).map(|i| norm(&k.word(i))).collect()).unwrap_or_default();
@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn unmapped_anchor_falls_back_to_gloss_then_english() {
         let Some(s) = store() else { return };
-        // Protected edition (no mapping): gloss in the UI language, else English marked.
+        // Edition without the verse (the Racovian NT has no OT): gloss in the UI language, else English marked.
         let a = anchors(&s, 20015023);
         let rnt = localize_anchors(&s, 20015023, "RNT1630", "de", &a).unwrap();
         assert_eq!(rnt[&0].kind, AnchorKind::Gloss, "{:?}", rnt[&0]);

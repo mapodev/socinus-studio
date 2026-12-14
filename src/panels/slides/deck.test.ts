@@ -263,9 +263,9 @@ describe('word and quote slides', () => {
 
   it('keeps quote text out of storage and asks for it again', () => {
     const q = { ...quoteSlide({ workId: 7, blockId: 99, start: 0, end: 120 }, 'Fausto Sozzini', 'Über Christus', ids()), text: 'geschützter Text' };
-    const rnt: VerseSlide = { ...(slidesFromPassage(passage({ protected: true, version: 'RNT1630' }), LABELS, ids())[1] as VerseSlide) };
+    const guarded: VerseSlide = { ...(slidesFromPassage(passage({ protected: true, version: 'PROTECTED_TEST' }), LABELS, ids())[1] as VerseSlide) };
     const free = slidesFromPassage(passage(), LABELS, ids())[1] as VerseSlide;
-    const deck = newDeck('Predigt', [q, rnt, free], 1000, 'deck-a');
+    const deck = newDeck('Predigt', [q, guarded, free], 1000, 'deck-a');
     const stored = deckForStorage(deck);
     expect('text' in (stored.slides[0] as object)).toBe(false);
     expect('text' in (stored.slides[1] as object)).toBe(false);
@@ -273,7 +273,7 @@ describe('word and quote slides', () => {
     const loaded = parseDeck(JSON.parse(JSON.stringify(stored)));
     expect(loaded?.slides.map(needsText)).toEqual([true, true, false]);
     expect(textEditable(q)).toBe(false);
-    expect(textEditable(rnt)).toBe(false);
+    expect(textEditable(guarded)).toBe(false);
     expect(textEditable(free)).toBe(true);
   });
 
@@ -286,17 +286,17 @@ describe('word and quote slides', () => {
 
 describe('export guard', () => {
   it('collects only protected sources and filters by the grant', () => {
-    const rnt = slidesFromPassage(passage({ protected: true, version: 'RNT1630' }), LABELS, ids()).filter((s) => s.kind === 'verse');
+    const guarded = slidesFromPassage(passage({ protected: true, version: 'PROTECTED_TEST' }), LABELS, ids()).filter((s) => s.kind === 'verse');
     const q = quoteSlide({ workId: 7, blockId: 99, start: null, end: null }, 'A', 'W', ids());
     const free = slidesFromPassage(passage(), LABELS, ids());
-    const slides: Slide[] = [...free, ...rnt, q];
+    const slides: Slide[] = [...free, ...guarded, q];
     const sources = exportSources(slides);
     expect(sources).toEqual([
-      { type: 'bible', version: 'RNT1630', canon_ids: [45008028, 45008029, 45008030] },
+      { type: 'bible', version: 'PROTECTED_TEST', canon_ids: [45008028, 45008029, 45008030] },
       { type: 'work', work_id: 7, blocks: [[99, null]] },
     ]);
     const grant = { citationRequired: true, citation: null, citations: [] };
-    const kept = applyGrant(slides, { ...grant, sources: [{ type: 'bible', version: 'RNT1630', canon_ids: [45008028] }], truncated: true });
+    const kept = applyGrant(slides, { ...grant, sources: [{ type: 'bible', version: 'PROTECTED_TEST', canon_ids: [45008028] }], truncated: true });
     expect(kept.length).toBe(free.length + 1);
     expect(applyGrant(slides, { ...grant, sources, truncated: false })).toHaveLength(slides.length);
   });

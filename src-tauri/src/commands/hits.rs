@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::grammar::{engine, index};
 use crate::commands::search::{bible_refs, chapter_words, strong_refs, RefList, Scope, SearchQuery, VerseRef};
 use crate::commands::xref_anchor::{decode_tokens, MIN_CONFIDENCE};
@@ -160,7 +160,7 @@ fn strong_forms(store: &ContentStore, version: &str, testament: &str, number: i6
             }
         }
         let mut renderings: Vec<(u32, String)> = Vec::new();
-        if !is_protected(version) {
+        {
             let mut stmt = c.prepare("SELECT canon_id, text, tokens_json FROM verse WHERE version_id = ?1")?;
             let mut rows = stmt.query([vid])?;
             while let Some(r) = rows.next()? {
@@ -323,7 +323,7 @@ mod real {
         assert_eq!(a.refs.len() as i64, page.total);
         assert_eq!(a.refs[0].0, page.hits[0].canon_id);
         assert!(a.words.len() > 1000 && a.words.iter().all(|w| w.2 > 0), "{}", a.words.len());
-        // Rakow NT: references only, like the search.
+        // Racovian NT (free): searched like every edition.
         let r = analyse(&s, &HitSource::Bible { version: "RNT1630".into(), query: q, scope: Scope::default() }).unwrap();
         assert!(r.refs.iter().all(|v| v.1 >= 40));
         // θεός in the KJV: "god" is the main rendering, θεός/θεοῦ among the original forms.

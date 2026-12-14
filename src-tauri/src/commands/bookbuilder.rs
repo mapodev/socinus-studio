@@ -254,7 +254,7 @@ fn preview_key(generation: u64, data: &PdfData, options: &PdfOptions, max: usize
 /// locked (debug environment), no cached page is served and the cache is emptied.
 fn cached_preview(key: u64) -> Result<Option<PdfPreview>> {
     let mut cache = PREVIEW_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = guard::check_read_seen(ReadKind::RntChapter, &[]) {
+    if let Err(e) = guard::check_read_seen(ReadKind::Excerpt, &[]) {
         cache.clear();
         return Err(e.into());
     }
@@ -326,7 +326,7 @@ pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, store: St
 }
 
 /// Markdown file of a book: an editable text file, so only public-domain texts are written out;
-/// protected texts (Racovian NT, work quotes) stay references with work and section.
+/// protected texts (work quotes) stay references with work and section.
 #[tauri::command]
 pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<String> {
     let content = state.store()?;
@@ -341,8 +341,8 @@ pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, stor
     Ok(written_to)
 }
 
-/// Markdown copy of a book for the personal library (F13 "My books"): protected texts (Racovian
-/// NT, work quotes) are left out as references, because a personal book is read without the guard.
+/// Markdown copy of a book for the personal library (F13 "My books"): protected texts (work quotes)
+/// are left out as references, because a personal book is read without the guard.
 /// Returns the path of the file in the cache folder; the UI hands it to the personal-books import.
 #[tauri::command]
 pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64) -> Result<String> {

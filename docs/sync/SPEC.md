@@ -1162,7 +1162,7 @@ Without this rule anyone who can write into the folder could drop a plaintext fi
 
 ## 11. Content protection
 
-Protected text (RNT1630 and everything from `library.szdb`/`studio.szdb`: works, footnotes, glossaries) MUST NOT appear in the sync file, in any form, encrypted or not.
+Protected text (everything from `library.szdb`/`studio.szdb`: works, footnotes, glossaries) MUST NOT appear in the sync file, in any form, encrypted or not. RNT1630 is no longer protected (ADR 0010); it is shipped content, not user data, so the sync file still carries only references to it, never its text.
 
 ### 11.1 Anchors
 

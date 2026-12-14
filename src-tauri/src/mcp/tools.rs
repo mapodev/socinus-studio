@@ -2,9 +2,10 @@
 //!
 //! Every tool calls the same `*_in(store, …)` functions as the app's commands, so the guard
 //! applies unchanged: work excerpts pass `guard::check_read(Excerpt)` inside those functions,
-//! quotes and Racovian NT verses pass `guard::check_export` with [`ExportKind::Ai`] (one section or
-//! chapter, 1,200 / 1,500 characters, hourly/daily export budget shared with the app through `guard.state`).
-//! Free Bible editions are returned per passage, at most [`MAX_CHAPTERS`] chapters per call. No tool
+//! work quotes pass `guard::check_export` with [`ExportKind::Ai`] (one section, 1,200 characters,
+//! hourly/daily export budget shared with the app through `guard.state`). Bible editions are all
+//! free (the Racovian NT 1630 too, ADR 0010) and returned per passage, at most [`MAX_CHAPTERS`]
+//! chapters per call. No tool
 //! returns more than [`MAX_OUTPUT_CHARS`] characters.
 //!
 //! The acting tools (changes to the user's data, PDF export, `open_in_app`) live in
@@ -106,7 +107,7 @@ pub fn definitions() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "bible_passage",
-            description: "Text of a Bible passage in one edition, with exact citation and a socinusstudio:// link. Free editions (Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and further public-domain editions): up to 3 chapters per call. The Racovian New Testament 1630 (RNT1630) is protected: one chapter, at most 12 verses / 1,500 characters per call, rate-limited.",
+            description: "Text of a Bible passage in one edition, with exact citation and a socinusstudio:// link. Every edition (Luther 1912, the Racovian New Testament 1630, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and further public-domain editions) is free: up to 3 chapters per call.",
             schema: object(
                 json!({ "reference": ref_prop(), "edition": { "type": "string", "description": "Edition code from list_editions (e.g. KJV, BSB, LUT1912, ELB1905, PLBG, M_LXXG, RNT1630). Default: LUT1912 for de, BSB for en, PLBG for pl." }, "lang": lang_prop() }),
                 &["reference"],
@@ -114,7 +115,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "bible_search",
-            description: "Full-text search in one Bible edition. Words are combined with AND; \"quoted phrase\", prefix*, -excluded, a OR b. Returns verse references with text (protected RNT1630 hits are shortened).",
+            description: "Full-text search in one Bible edition. Words are combined with AND; \"quoted phrase\", prefix*, -excluded, a OR b. Returns verse references with text.",
             schema: object(
                 json!({ "query": { "type": "string" }, "edition": { "type": "string", "description": "Edition code (default by lang)." }, "limit": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Hits (default 10)." }, "lang": lang_prop() }),
                 &["query"],
@@ -130,7 +131,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_editions",
-            description: "All Bible editions in the installed packages: code, title, language, licence, testaments, and whether the text is protected.",
+            description: "All Bible editions in the installed packages: code, title, language, licence and testaments (all free to read and quote).",
             schema: object(json!({}), &[]),
         },
         ToolDef {
@@ -429,60 +430,27 @@ fn verse_label(lang: Lang, chapter: i64, verse: i64) -> String {
     format!("{chapter}{}{verse}", if lang == Lang::En { ':' } else { ',' })
 }
 
-/// Verses of one edition for the passages; protected RNT1630 goes through the export rule.
+/// Verses of one edition for the passages, within `max_chars` and `max_verses`.
 fn edition_verses(ctx: &Context, store: &ContentStore, code: &str, list: &[Passage], lang: Lang, max_chars: usize, max_verses: usize) -> Out {
     let info = edition(ctx, store, code)?;
     let code = info.code.clone();
     let db = bible::locate_version(&code);
     let mut out = Vec::new();
     let mut truncated = false;
-    let mut note: Option<String> = None;
-    if bible::is_protected(&code) {
-        let chapters: std::collections::BTreeSet<(i64, i64)> =
-            list.iter().flat_map(|p| (p.chapter_from..=p.chapter_to).map(move |c| (p.book, c))).collect();
-        if chapters.len() > 1 {
-            return Err(ToolError::new(format!(
-                "{} is protected: one chapter and at most {} verses per call. Ask for a smaller passage.",
-                info.title,
-                share::SHARE_RNT_MAX_VERSES
-            )));
-        }
-        let (from, to) = span(list)?;
-        let shared = store.with(db, |c| {
-            let rows = guide::verses_in(c, &code, from, to, share::SHARE_RNT_MAX_VERSES * 4)?;
-            let Some(first) = rows.first() else { return Ok(None) };
-            let (book, chapter) = (first.book, first.chapter);
-            let wanted: Vec<i64> = rows.iter().filter(|r| list.iter().any(|p| p.canon_from() <= r.canon_id && r.canon_id <= p.canon_to())).map(|r| r.verse).collect();
-            let canon: HashMap<i64, i64> = rows.iter().map(|r| (r.verse, r.canon_id)).collect();
-            let s = share::load_rnt_with(c, book, chapter, &wanted, &ai_check)?;
-            Ok(Some((s, canon)))
-        })?;
-        if let Some((s, canon)) = shared {
-            truncated = s.truncated;
-            for v in s.verses {
-                out.push(json!({ "verse": verse_label(lang, v.chapter, v.verse), "canonId": canon.get(&v.verse), "text": v.text }));
+    let mut chars = 0usize;
+    'outer: for p in list {
+        let rows = store.with(db, |c| guide::verses_in(c, &code, p.canon_from(), p.canon_to(), max_verses))?;
+        for r in rows {
+            if out.len() >= max_verses || chars + r.text.chars().count() > max_chars {
+                truncated = true;
+                break 'outer;
             }
-            note = Some(format!(
-                "Protected text: at most {} verses / 1,500 characters per call; quote it with this citation.",
-                share::SHARE_RNT_MAX_VERSES
-            ));
-        }
-    } else {
-        let mut chars = 0usize;
-        'outer: for p in list {
-            let rows = store.with(db, |c| guide::verses_in(c, &code, p.canon_from(), p.canon_to(), max_verses))?;
-            for r in rows {
-                if out.len() >= max_verses || chars + r.text.chars().count() > max_chars {
-                    truncated = true;
-                    break 'outer;
-                }
-                chars += r.text.chars().count();
-                out.push(json!({ "verse": verse_label(lang, r.chapter, r.verse), "canonId": r.canon_id, "text": r.text }));
-            }
+            chars += r.text.chars().count();
+            out.push(json!({ "verse": verse_label(lang, r.chapter, r.verse), "canonId": r.canon_id, "text": r.text }));
         }
     }
     let label = list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; ");
-    let mut v = json!({
+    Ok(json!({
         "edition": code,
         "editionTitle": info.title,
         "license": info.license,
@@ -491,11 +459,7 @@ fn edition_verses(ctx: &Context, store: &ContentStore, code: &str, list: &[Passa
         "link": format!("{}?edition={}", list[0].link(), info.code),
         "verses": out,
         "truncated": truncated,
-    });
-    if let Some(n) = note {
-        v["note"] = json!(n);
-    }
-    Ok(v)
+    }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -521,8 +485,7 @@ fn bible_search_tool(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let query = need_str(args, "query")?;
     let info = edition(ctx, store, &str_arg(args, "edition").unwrap_or_else(|| default_edition(lang).to_string()))?.clone();
-    let protected = info.protected;
-    let limit = if protected { limit_arg(args, 5, 5) } else { limit_arg(args, 10, 30) };
+    let limit = limit_arg(args, 10, 30);
     let q = search_query(&query);
     if q.all.is_empty() {
         return Err(ToolError::new("the query has no search words"));
@@ -537,7 +500,7 @@ fn bible_search_tool(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             json!({
                 "reference": p.label(lang),
                 "canonId": h.canon_id,
-                "text": if protected { cap(&text, EXCERPT_CHARS) } else { text },
+                "text": text,
                 "matches": h.segs.iter().filter(|s| s.h).map(|s| s.t.clone()).collect::<Vec<_>>(),
                 "link": format!("{}?edition={}", p.link(), info.code),
             })
@@ -578,7 +541,6 @@ fn list_editions(ctx: &Context, store: &ContentStore) -> Out {
             json!({
                 "code": v.code, "title": v.title, "lang": v.lang, "license": v.license, "testaments": v.testaments,
                 "protected": v.protected,
-                "access": if v.protected { "protected: one chapter, ≤ 12 verses / 1,500 characters per call, rate-limited" } else { "free: up to 3 chapters per call" },
             })
         })
         .collect();

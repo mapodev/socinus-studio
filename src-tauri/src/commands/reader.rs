@@ -8,8 +8,8 @@
 //! - `reader_compare`: a few verses in all versions, with alignments for RNT1630/LUT1912 (word diff).
 //! - `reader_crossrefs`: cross references (TSK) of a verse with a text preview.
 //!
-//! The Racovian NT (`library.szdb`) is protected: every delivery of its text first passes
-//! `crate::guard::check_read`.
+//! The Racovian NT (`library.szdb`) is free like every other edition (since 2026-12-14): no
+//! read throttle applies to the reader.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,10 +18,11 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::xref_anchor::{localize_anchors, AnchorKind};
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
 use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
+#[cfg(test)]
 use crate::guard::{self, ReadKind};
 use crate::AppState;
 
@@ -44,13 +45,6 @@ fn has_table(c: &Connection, name: &str) -> bool {
         .ok()
         .flatten()
         .is_some()
-}
-
-fn guard_protected(code: &str, kind: ReadKind) -> Result<()> {
-    if is_protected(code) {
-        guard::check_read(kind, 1)?;
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -438,7 +432,7 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
 
         Ok(ChapterData {
             version: version.to_string(),
-            protected: is_protected(version),
+            protected: false,
             verses,
             headings,
             layout,
@@ -515,11 +509,7 @@ fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result
 #[tauri::command]
 pub async fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
     let store = state.store()?;
-    blocking(move || {
-        guard_protected(&version, ReadKind::RntChapter)?;
-        load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
-    })
-    .await
+    blocking(move || load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -669,7 +659,7 @@ fn column(store: &ContentStore, code: &str, lo: i64, hi: i64, with_aligns: bool)
             version: code.to_string(),
             title,
             lang,
-            protected: is_protected(code),
+            protected: false,
             verses: mapped_verses(c, vid, lo, hi, with_aligns)?,
         })
     })
@@ -776,13 +766,7 @@ fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64)
 #[tauri::command]
 pub async fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
     let store = state.store()?;
-    blocking(move || {
-        for v in &versions {
-            guard_protected(v, ReadKind::RntChapter)?;
-        }
-        load_parallel(&store, &versions, book, chapter)
-    })
-    .await
+    blocking(move || load_parallel(&store, &versions, book, chapter)).await
 }
 
 /// All versions of the package in a fixed order.
@@ -817,18 +801,10 @@ pub fn load_compare(store: &ContentStore, canon_from: i64, canon_to: i64) -> Res
     Ok(out)
 }
 
-/// The comparison, charged to the read guard per protected verse it returns (at least one unit).
-pub fn compare_guarded(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
-    let cols = load_compare(store, canon_from, canon_to)?;
-    let protected: usize = cols.iter().filter(|c| c.protected).map(|c| c.verses.len()).sum();
-    guard::check_read(ReadKind::Excerpt, protected.max(1) as u32)?;
-    Ok(cols)
-}
-
 #[tauri::command]
 pub async fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
     let store = state.store()?;
-    blocking(move || compare_guarded(&store, canon_from, canon_to)).await
+    blocking(move || load_compare(&store, canon_from, canon_to)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -886,9 +862,6 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
     // Best effort: a missing table or verse leaves the English anchors.
     let local = localize_anchors(store, canon_id, version, lang, &anchors).unwrap_or_default();
     let fallback = if matches!(version, "M_LXXE" | "KJV" | "BSB") { "KJV" } else { "LUT1912" };
-    // Up to 2 × 200 previews would leave the read brake at one excerpt: a protected edition
-    // (RNT 1630) previews its targets in the free fallback edition instead.
-    let version = if crate::commands::bible::is_protected(version) { fallback } else { version };
     let mut cache = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for (anchor_ordinal, anchor_word, target_from, target_to) in rows {
@@ -931,11 +904,7 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
 #[tauri::command]
 pub async fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
     let store = state.store()?;
-    blocking(move || {
-        guard_protected(&version, ReadKind::Excerpt)?;
-        load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))
-    })
-    .await
+    blocking(move || load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))).await
 }
 
 #[cfg(test)]
@@ -1046,7 +1015,7 @@ mod tests {
     fn rnt_notes_have_letters() {
         let Some(s) = store() else { return };
         let ch = load_chapter(&s, "RNT1630", 43, 1, Lang::De).unwrap();
-        assert!(ch.protected);
+        assert!(!ch.protected, "the RNT is free since 2026-12-14");
         assert!(ch.verses.len() > 50);
         let v1: Vec<_> = ch.notes.iter().filter(|n| n.verse == 1).collect();
         assert_eq!(v1[0].letter.as_deref(), Some("a"));
@@ -1126,17 +1095,14 @@ mod tests {
     }
 
     #[test]
-    fn compare_charges_the_guard_per_protected_verse() {
+    fn compare_never_charges_the_read_guard() {
         let Some(s) = store() else { return };
         let before = guard::read_units_recorded(ReadKind::Excerpt);
-        let cols = compare_guarded(&s, 43001001, 43001010).unwrap();
-        let rnt = cols.iter().find(|c| c.version == "RNT1630").map_or(0, |c| c.verses.len()) as u32;
+        let cols = load_compare(&s, 43001001, 43001010).unwrap();
+        let rnt = cols.iter().find(|c| c.version == "RNT1630").map_or(0, |c| c.verses.len());
         assert!(rnt >= 10, "{rnt}");
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, rnt);
-        // Without protected verses (Old Testament: no RNT) one unit, as before.
-        let before = guard::read_units_recorded(ReadKind::Excerpt);
-        compare_guarded(&s, 1001001, 1001005).unwrap();
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, 1);
+        assert!(cols.iter().all(|c| !c.protected));
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), before);
     }
 
     #[test]
@@ -1146,7 +1112,7 @@ mod tests {
         let gen = refs.iter().find(|r| r.target_from == 1001001).expect("Gen 1,1");
         assert!(gen.preview.starts_with("Am Anfang"));
         assert_eq!(gen.preview_version, "LUT1912");
-        // The RNT has no OT: the preview falls back to Luther.
+        // The RNT has no OT: the preview of an Old Testament target falls back to Luther.
         let rnt = load_crossrefs(&s, 43001001, "RNT1630", "de").unwrap();
         assert_eq!(rnt.iter().find(|r| r.target_from == 1001001).unwrap().preview_version, "LUT1912");
     }

@@ -12,7 +12,7 @@ With --data-dir the probe owns that folder (it is the server's SOZZINI_DATA_DIR;
 the same folder as the binary sees it, e.g. `Z:\\tmp\\data` under Wine) and runs the release suite
 (docs/RELEASE.md, "Release tests"): every tool of docs/MCP.md with expected results from the shipped
 content (free editions LUT1912/KJV/BSB/PLBG, lexicon, original text, TSK, works, dossiers,
-catechism, semantic index), the limits of the protected RNT 1630 and of work excerpts, the
+catechism, semantic index), the free RNT 1630 and the limits of work excerpts, the
 protocol errors, and the two switches of mcp.json. --seed loads a user.db fixture (SQL, e.g.
 src-tauri/src/user/fixtures/user-0.3.1.sql) unless the folder already has a user.db: then
 `my_notes` and `my_highlights` must return the fixture's notes and highlights."""
@@ -196,7 +196,7 @@ def full():
     expect(server, "phrase", "bible_search", {"query": "\"only begotten\"", "edition": "KJV"}, lambda v: v["total"] >= 5)
     expect(server, "Liebe", "bible_search", {"query": "Liebe", "edition": "LUT1912", "limit": 30}, lambda v: v["total"] > 200 and len(v["hits"]) <= 30)
     expect(server, "John 1:1", "compare_editions", {"reference": "John 1:1", "editions": ["KJV", "LUT1912", "PLBG"]}, lambda v: v["editions"][0]["verses"][0]["text"] == "In the beginning was the Word, and the Word was with God, and the Word was God." and len(v["editions"]) == 3)
-    expect(server, "", "list_editions", {}, lambda v: any(e["code"] == "RNT1630" and e["protected"] is True for e in v["editions"]) and {"LUT1912", "KJV", "BSB", "ELB1905", "PLBG"} <= {e["code"] for e in v["editions"]})
+    expect(server, "", "list_editions", {}, lambda v: any(e["code"] == "RNT1630" and e["protected"] is False for e in v["editions"]) and {"LUT1912", "KJV", "BSB", "ELB1905", "PLBG"} <= {e["code"] for e in v["editions"]})
     # Lexicon and original text.
     expect(server, "G26", "word_study", {"strong": "G26", "lang": "en"}, lambda v: v["occurrences"] > 100)
     expect(server, "agape", "word_study", {"lemma": "agape"}, lambda v: v["strong"] == "G26")
@@ -219,10 +219,10 @@ def full():
     expect(server, "", "list_authors", {}, lambda v: len(v["authors"]) > 3)
     expect(server, "", "meaning_search", {"query": "Der Sohn empfängt alles vom Vater", "lang": "de", "limit": 5}, lambda v: v["verses"])
     expect(server, "", "cited_answer", {"question": "Ist Christus der höchste Gott?", "lang": "de"}, lambda v: all(len(e["excerpt"]) <= 300 for e in v["excerpts"]))
-    # Protected RNT 1630: one chapter, at most 12 verses and 1,500 characters.
-    expect(server, "RNT1630 is limited", "bible_passage", {"reference": "Joh 1", "edition": "RNT1630", "lang": "de"}, lambda v: 0 < len(v["verses"]) <= 12 and chars(v["verses"]) <= 1502 and v["truncated"] is True)
-    refused(server, "RNT1630 over two chapters", "bible_passage", {"reference": "Joh 1-2", "edition": "RNT1630"})
-    expect(server, "RNT1630 search", "bible_search", {"query": "Wort", "edition": "RNT1630"}, lambda v: 0 < len(v["hits"]) <= 5 and all(len(h["text"]) <= 302 for h in v["hits"]))
+    # RNT 1630 is a free edition like LUT1912 (ADR 0010): whole chapters, several chapters, untruncated hits.
+    expect(server, "RNT1630 is free", "bible_passage", {"reference": "Joh 1", "edition": "RNT1630", "lang": "de"}, lambda v: len(v["verses"]) >= 40 and chars(v["verses"]) > 1502 and v["truncated"] is False)
+    expect(server, "RNT1630 over two chapters", "bible_passage", {"reference": "Joh 1-2", "edition": "RNT1630"}, lambda v: len(v["verses"]) > 60 and v["truncated"] is False)
+    expect(server, "RNT1630 search", "bible_search", {"query": "Wort", "edition": "RNT1630", "limit": 30}, lambda v: len(v["hits"]) > 5)
     # Resources.
     res = server.request("resources/read", {"uri": "socinusstudio://catalogue/editions"})
     check("resources/read editions", "RNT1630" in json.dumps(res.get("result", {})), json.dumps(res)[:200])

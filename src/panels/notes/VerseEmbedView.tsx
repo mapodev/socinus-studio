@@ -37,7 +37,7 @@ export function VerseEmbedView({ node, selected }: ReactNodeViewProps) {
   }, [anchorKey, storedText, defaultVersion]);
 
   if (!anchor) return <NodeViewWrapper className="verse-embed broken" />;
-  const isProtected = quote?.protected ?? (anchor.type === 'work' || anchor.version === 'RNT1630');
+  const isProtected = quote?.protected ?? anchor.type === 'work';
   const parts = quote?.parts ?? [];
   const multi = parts.length > 1;
 

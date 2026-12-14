@@ -56,7 +56,7 @@ export interface ReaderHost {
 interface BibleBase {
   /** Edition code the target was taken from. */
   version: string;
-  /** The edition is protected (RNT 1630): every export goes through the guard. */
+  /** The edition is protected (backend flag): every export goes through the guard. */
   protected: boolean;
   book: number;
   chapter: number;

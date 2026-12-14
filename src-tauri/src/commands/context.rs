@@ -18,8 +18,8 @@
 //!   as `data/dossiers.json` (`scripts/import-dossiers.mjs`); the full texts live in the optional
 //!   `dossiers.szdb` and are served one at a time by `commands/dossier.rs` (ADR 0002).
 //!
-//! Content protection: work text and RNT notes leave only as short, bounded pieces after
-//! `guard::check_read(ReadKind::Excerpt, n)`; no call returns more than `MAX_PAGE` excerpts.
+//! Content protection: work text leaves only as short, bounded pieces after
+//! `guard::check_read(ReadKind::Excerpt, n)` (the Racovian NT notes are free since 2026-12-14); no call returns more than `MAX_PAGE` excerpts.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, OnceLock};
@@ -516,10 +516,8 @@ pub fn context_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result<
         let (cat, rest): (Vec<Cite>, Vec<Cite>) = cites(c, canon_id, &lang)?.into_iter().partition(|c| c.slug == CATECHISM_SLUG);
         let passages = passages_page(c, &rank_passages(rest), 0, FIRST_EXCERPTS)?;
         let catechism = catechism_in(c, cat)?;
+        // The Racovian NT notes belong to the free edition: no read charge.
         let notes = rnt_notes(c, canon_id)?;
-        if !notes.is_empty() {
-            guard::check_read(ReadKind::Excerpt, 1)?;
-        }
         Ok((passages, catechism, notes))
     })?;
     let tsk: Vec<(i64, i64)> = store.with(Db::Bible, |c| {

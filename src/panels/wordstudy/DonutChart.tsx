@@ -31,7 +31,7 @@ export interface DonutProps {
   slices: DisplaySlice[];
   title: string;
   selected: string | null;
-  /** Absent: the chart only shows (protected edition, comparison). */
+  /** Absent: the chart only shows (Racovian NT counts, comparison). */
   onSelect?: (slice: DisplaySlice) => void;
   onClear?: () => void;
   /** Second tooltip line (e.g. the raw glosses of a meaning). */

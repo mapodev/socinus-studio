@@ -273,8 +273,8 @@ export function WordCharts({
     return v && v.length ? t('wordstudy.chart.variants', { list: v.map((x) => `${x.key} (${x.n})`).join(', ') }) : null;
   };
   const badge = (s: DisplaySlice): ReactNode => (dim === 'sense' ? <LangBadge text={fallbackOf.get(s.key) ?? null} /> : null);
-  const protectedChart = chart?.protected ?? false;
-  const variants = dim === 'rendering' && !protectedChart;
+  const countsOnly = chart ? !chart.selectable : false;
+  const variants = dim === 'rendering' && !countsOnly;
   const card = variants
     ? (s: DisplaySlice) =>
         s.key === OTHER_KEY || s.key === NOTHING_KEY || s.key === RNT_UNLISTED ? null : (
@@ -292,7 +292,7 @@ export function WordCharts({
             </button>
           ))}
         </div>
-        {withKey && !protectedChart && (
+        {withKey && !countsOnly && (
           <span className="ws-chip static" title={t('wordstudy.variants.with.title')}>
             {t('wordstudy.variants.with', { n: withWords.length })}
           </span>
@@ -323,10 +323,10 @@ export function WordCharts({
         )}
         <span className="ws-chart-spacer" />
         <CompareInput value={compare} onChange={setCompare} />
-        <button type="button" className="ws-tool" disabled={protectedChart} title={protectedChart ? t('wordstudy.chart.export.protected') : t('wordstudy.chart.export.png')} onClick={() => exportChart('png')}>
+        <button type="button" className="ws-tool" title={t('wordstudy.chart.export.png')} onClick={() => exportChart('png')}>
           PNG
         </button>
-        <button type="button" className="ws-tool" disabled={protectedChart} title={protectedChart ? t('wordstudy.chart.export.protected') : t('wordstudy.chart.export.svg')} onClick={() => exportChart('svg')}>
+        <button type="button" className="ws-tool" title={t('wordstudy.chart.export.svg')} onClick={() => exportChart('svg')}>
           SVG
         </button>
       </div>
@@ -351,7 +351,7 @@ export function WordCharts({
         </nav>
       )}
       <p className="ws-hint">
-        {protectedChart ? t('wordstudy.chart.protected') : dim === 'corpus' ? t('wordstudy.chart.hint.corpus') : t('wordstudy.chart.hint')}
+        {countsOnly ? t('wordstudy.chart.countsOnly') : dim === 'corpus' ? t('wordstudy.chart.hint.corpus') : t('wordstudy.chart.hint')}
         {dim === 'sense' && ` ${t('wordstudy.chart.basis.sense')}.`}
         {variants && ` ${t('wordstudy.variants.hint')}`}
       </p>

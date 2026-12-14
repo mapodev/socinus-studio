@@ -28,7 +28,7 @@ use super::chart::{self, check_version, edition_lang, occurrences_with, renderin
 use super::check_testament;
 use super::morph;
 use super::text::{LText, Lang, WordText};
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
 use crate::commands::search::{index_fold, Fold};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
@@ -127,8 +127,8 @@ fn first_gloss(text: &str) -> String {
 
 fn free_edition(version: &str) -> Result<()> {
     check_version(version)?;
-    if is_protected(version) {
-        return Err(bad("no passages for protected text"));
+    if version == "RNT1630" {
+        return Err(bad("no passages for this edition (not aligned)"));
     }
     Ok(())
 }

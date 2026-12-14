@@ -60,7 +60,8 @@ pub struct VersionInfo {
     pub title: String,
     pub license: String,
     pub attribution: String,
-    /// Geschützter Text (Ausgaberegel mit Grenzen), z. B. das Rakower NT.
+    /// Protected text (export rule with limits). Always `false` since 2026-12-14: the Racovian NT
+    /// is free; the field stays for the serialized shape.
     pub protected: bool,
     pub testaments: Vec<String>,
     /// Imported by the user (module manager); `short` is its label in version lists.
@@ -81,9 +82,10 @@ pub fn locate_version(code: &str) -> Db {
     }
 }
 
-/// Free full Bible (not protected, not a module): the editions of `bible.szdb` and `bibles.szdb`.
+/// Free full Bible (not a module): the editions of `bible.szdb` and `bibles.szdb` and the Racovian
+/// NT 1630 (which lives in `library.szdb`).
 pub fn is_free_bible(code: &str) -> bool {
-    !is_protected(code) && matches!(locate_version(code), Db::Bible | Db::Bibles)
+    matches!(locate_version(code), Db::Bible | Db::Bibles | Db::Library)
 }
 
 /// Files that hold Bible editions, in the order of the version list.
@@ -93,10 +95,6 @@ pub fn version_id(conn: &Connection, code: &str) -> Result<i64> {
     conn.query_row("SELECT id FROM version WHERE code = ?1", [code], |r| r.get(0))
         .optional()?
         .ok_or_else(|| ContentError::Other(format!("Ausgabe {code} unbekannt")))
-}
-
-pub fn is_protected(code: &str) -> bool {
-    code == "RNT1630"
 }
 
 #[tauri::command]
@@ -123,7 +121,7 @@ pub fn versions_in(store: &ContentStore) -> Result<Vec<VersionInfo>> {
                 let code: String = r.get(0)?;
                 let t: Option<String> = r.get(5)?;
                 Ok(VersionInfo {
-                    protected: is_protected(&code),
+                    protected: false,
                     code,
                     lang: r.get(1)?,
                     title: r.get(2)?,

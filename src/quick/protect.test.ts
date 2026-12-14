@@ -7,7 +7,7 @@ import { allowsContextMenu, installContextMenuGuard, previewClipboardGuard } fro
 // happy-dom gives import.meta.url an http scheme; the tests run from the repository root.
 const file = (name: string) => readFileSync(join(process.cwd(), 'src/quick', name), 'utf8');
 
-describe('quick popup copy protection (RNT previews)', () => {
+describe('quick popup copy protection (protected previews)', () => {
   it('cancels copy and cut only for protected previews', () => {
     let cancelled = 0;
     const e = { preventDefault: () => void cancelled++ };

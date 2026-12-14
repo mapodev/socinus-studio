@@ -224,7 +224,6 @@ export interface ShareProtected {
 }
 
 export type ShareProtectedRequest =
-  | { kind: 'rnt'; book: number; chapter: number; verses: number[] }
   | { kind: 'work'; workId: number; blocks: { blockId: number; start?: number; end?: number }[] };
 
 // --- Library (commands/library.rs) ----------------------------------------------------------
@@ -429,7 +428,6 @@ export type ExportSource =
 
 /** Mirrors `guard::FrameCitation`: the source line of one granted chapter or section. */
 export type FrameCitation =
-  | { type: 'rnt'; version: string; chapter: number; canonIds: number[]; citation: string }
   | { type: 'work'; workId: number; sectionId: number; blockIds: number[]; citation: string };
 
 /** Mirrors `guard::ExportGrant`. */
@@ -472,7 +470,8 @@ export interface CountRow {
 
 export interface VersionRenderings {
   version: string;
-  protected: boolean;
+  /** Only the pre-computed word list, no alignment or passages (the Racovian NT is not aligned word by word). */
+  wordListOnly: boolean;
   total: number;
   forms: number;
   untranslated: number;
@@ -513,8 +512,8 @@ export interface WordChart {
   /** Slices beyond the list and their occurrences. */
   more: number;
   moreN: number;
+  /** Slices can filter the concordance (false for the Racovian NT: counts only, no passages). */
   selectable: boolean;
-  protected: boolean;
 }
 
 /** Restricts the concordance to the occurrences behind chart slices (or cited canon ranges). */

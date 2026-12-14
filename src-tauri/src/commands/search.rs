@@ -13,14 +13,13 @@ use rusqlite::{params_from_iter, types::Value, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::wordstudy::text::{localized, LText, Lang};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{check_read, ReadKind};
 use crate::AppState;
 
 const MAX_PAGE: i64 = 100;
-const EXCERPT_RNT: usize = 160;
 const EXCERPT_WORK: usize = 200;
 const FTS_VERSIONS: [&str; 5] = ["KJV", "LUT1912", "BSB", "ELB1905", "PLBG"];
 
@@ -674,7 +673,7 @@ pub struct BibleSearchPage {
     pub hits: Vec<VerseHit>,
     /// Hat die Ausgabe weitere Treffer hinter dieser Seite?
     pub more: bool,
-    /// Auszüge eines geschützten Textes (RNT).
+    /// Always `false` since 2026-12-14 (no edition is excerpt-only); kept for the serialized shape.
     pub protected: bool,
     pub ms: u64,
 }
@@ -736,6 +735,11 @@ fn verse_page(
     Ok(BibleSearchPage { total, by_book, hits, more, protected: false, ms: t0.elapsed().as_millis() as u64 })
 }
 
+/// The Racovian NT has no FTS index: it is searched through the in-memory token index.
+fn is_rnt(version: &str) -> bool {
+    version == "RNT1630"
+}
+
 fn fold_of(version: &str) -> Fold {
     if crate::modules::is_module_code(version) {
         Fold::Module
@@ -761,7 +765,7 @@ pub fn bible_search(
     let (offset, limit) = clamp_page(offset, limit);
     let fold = fold_of(version);
     let prepared = prepare(query, fold)?;
-    if is_protected(version) {
+    if is_rnt(version) {
         return rnt_search(store, version, &prepared, scope, offset, limit, with_stats);
     }
     if !has_fts(version) {
@@ -830,10 +834,10 @@ struct RntVerse {
     toks: Vec<Tok>,
 }
 
-/// In-memory token index of the Rakow NT (built on first search, lives only in this process).
+/// In-memory token index of the Racovian NT (built on first search, lives only in this process).
 static RNT_INDEX: std::sync::OnceLock<Vec<RntVerse>> = std::sync::OnceLock::new();
 
-/// The token index of the Rakow NT, built on first use.
+/// The token index of the Racovian NT, built on first use.
 fn rnt_index(store: &ContentStore, version: &str) -> Result<&'static [RntVerse]> {
     let fold = Fold::Bible;
     if RNT_INDEX.get().is_none() {
@@ -857,7 +861,7 @@ fn rnt_index(store: &ContentStore, version: &str) -> Result<&'static [RntVerse]>
     Ok(RNT_INDEX.get().map(Vec::as_slice).unwrap_or(&[]))
 }
 
-/// Rakow NT: no FTS index; verses are checked in Rust. Only reference and a short excerpt leave this function.
+/// Racovian NT (free): no FTS index; verses are checked in Rust.
 fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, offset: i64, limit: i64, with_stats: bool) -> Result<BibleSearchPage> {
     let t0 = Instant::now();
     let rows = rnt_index(store, version)?;
@@ -892,18 +896,17 @@ fn rnt_search(store: &ContentStore, version: &str, p: &Prepared, scope: &Scope, 
         }
         total += 1;
         if total > offset && (hits.len() as i64) <= limit {
-            hits.push((book, chapter, verse, canon, segments(&v.text, &v.toks, &marks, Some(EXCERPT_RNT))));
+            hits.push((book, chapter, verse, canon, segments(&v.text, &v.toks, &marks, None)));
         }
     }
     let more = hits.len() as i64 > limit;
     hits.truncate(limit as usize);
-    check_read(ReadKind::Excerpt, hits.len() as u32)?;
     Ok(BibleSearchPage {
         total: if with_stats { total } else { 0 },
         by_book: if with_stats { by_book } else { Vec::new() },
         hits: hits.into_iter().map(|(book, chapter, verse, canon_id, segs)| VerseHit { book, chapter, verse, canon_id, segs }).collect(),
         more,
-        protected: true,
+        protected: false,
         ms: t0.elapsed().as_millis() as u64,
     })
 }
@@ -919,7 +922,7 @@ pub fn strong_search(
     limit: i64,
     with_stats: bool,
 ) -> Result<BibleSearchPage> {
-    if is_protected(version) {
+    if is_rnt(version) {
         return Err(err("Für das Rakower NT gibt es keine Strong-Zuordnung."));
     }
     let (offset, limit) = clamp_page(offset, limit);
@@ -989,7 +992,7 @@ fn verse_refs(c: &Connection, src: &VerseSource, scope: &Scope, max: usize) -> R
 pub fn bible_refs(store: &ContentStore, version: &str, query: &SearchQuery, scope: &Scope, max: usize) -> Result<RefList> {
     let fold = fold_of(version);
     let prepared = prepare(query, fold)?;
-    if is_protected(version) {
+    if is_rnt(version) {
         let rows = rnt_index(store, version)?;
         let testament_books: Vec<i64> = match scope.testament.as_deref() {
             Some(t) => store.with(Db::Library, |c| {
@@ -1029,7 +1032,7 @@ pub fn bible_refs(store: &ContentStore, version: &str, query: &SearchQuery, scop
 
 /// Every verse of `version` with Strong number `number` inside `scope` (at most `max`).
 pub fn strong_refs(store: &ContentStore, version: &str, testament: &str, number: i64, scope: &Scope, max: usize) -> Result<RefList> {
-    if is_protected(version) {
+    if is_rnt(version) {
         return Err(err("Für das Rakower NT gibt es keine Strong-Zuordnung."));
     }
     store.with(locate_version(version), |c| {
@@ -1046,7 +1049,7 @@ pub fn chapter_words(store: &ContentStore, version: &str) -> Result<Vec<(i64, i6
         Some(x) if x.0 == book && x.1 == chapter => x.2 += n,
         _ => out.push((book, chapter, n)),
     };
-    if is_protected(version) {
+    if is_rnt(version) {
         for v in rnt_index(store, version)? {
             add(v.book, v.chapter, v.toks.len() as u32);
         }
@@ -1652,14 +1655,13 @@ mod real {
     }
 
     #[test]
-    fn rnt_search_excerpts() {
+    fn rnt_search_returns_whole_verses_and_is_not_charged() {
         let Some(s) = store() else { return };
+        let before = crate::guard::read_units_recorded(ReadKind::Excerpt);
         let p = timed("RNT Liebe", || bible_search(&s, "RNT1630", &q(&["Liebe"]), &Scope::default(), 0, 50, true).unwrap());
-        assert!(p.protected && p.total > 50, "{}", p.total);
-        for h in &p.hits {
-            let n: usize = h.segs.iter().map(|g| g.t.chars().count()).sum();
-            assert!(n <= EXCERPT_RNT + 2, "{n}");
-        }
+        assert!(!p.protected && p.total > 50, "{}", p.total);
+        assert!(p.hits.iter().any(|h| h.segs.iter().map(|g| g.t.chars().count()).sum::<usize>() > 160), "whole verses, not excerpts");
+        assert_eq!(crate::guard::read_units_recorded(ReadKind::Excerpt), before);
     }
 
     #[test]

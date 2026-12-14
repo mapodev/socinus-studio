@@ -148,7 +148,7 @@ export function HighlightsPanel(props: PanelProps) {
       const key = anchorKey(a);
       if (requested.current.has(key) || seen.has(key)) continue;
       seen.add(key);
-      const into = isProtectedAnchor(a, defaultVersion) ? guarded : free;
+      const into = isProtectedAnchor(a) ? guarded : free;
       if (into === guarded && paused) continue;
       if (into.length < RESOLVE_BATCH) into.push(a);
     }

@@ -1,16 +1,16 @@
 //! Export rule v2 ("many quotes per document", `docs/adr/0001-export-rule-v2.md`; based on
 //! `exportPolicy.ts` of the Socinus Bible app).
 //!
-//! - **Free**: Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska and the Septuagint — no
-//!   limit, no counting. For the Septuagint (a module) the source is still always attached.
-//! - **Protected**: the Racovian NT 1630 and the works. One action may take text from up to
-//!   [`MAX_FRAMES`] distinct **frames** (one RNT chapter or one work section each). Per frame:
-//!   several, also non-contiguous verses or quotes; RNT at most [`RNT_VERSE_LIMIT`] verses and
-//!   [`RNT_CHAR_LIMIT`] characters per chapter, works at most [`PROTECTED_QUOTE_LIMIT`] characters
-//!   per section. Per action at most [`TOTAL_CHAR_LIMIT`] protected characters, and at most
-//!   [`WHOLE_SHARE_PERCENT`] % of any single work (or RNT book), so no single action carries a
-//!   large part of a work however many sections it names. Anything beyond is dropped or cut at a
-//!   word boundary (`truncated`). The source is always attached: one citation per frame.
+//! - **Free**: Luther 1912, the Racovian NT 1630 (free since 2026-12-14), KJV, BSB, Elberfelder
+//!   1905, Biblia Gdańska and the Septuagint — no limit, no counting. For the Septuagint (a module)
+//!   the source is still always attached.
+//! - **Protected**: the works (and everything else from `library.szdb`/`studio.szdb`). One action
+//!   may take text from up to [`MAX_FRAMES`] distinct **frames** (one work section each). Per frame:
+//!   several, also non-contiguous quotes, at most [`PROTECTED_QUOTE_LIMIT`] characters per section.
+//!   Per action at most [`TOTAL_CHAR_LIMIT`] protected characters, and at most
+//!   [`WHOLE_SHARE_PERCENT`] % of any single work, so no single action carries a large part of a
+//!   work however many sections it names. Anything beyond is dropped or cut at a word boundary
+//!   (`truncated`). The source is always attached: one citation per frame.
 //!
 //! Sources are taken in request order; the same frame met again (in another source) counts once
 //! toward [`MAX_FRAMES`], its characters add up within the frame's limit.
@@ -20,22 +20,18 @@
 //!
 //! Pure logic without storage: content comes from a [`Lookup`], the rate limit lives in `throttle`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::{ExportGrant, ExportRequest, ExportSource, FrameCitation};
 use crate::content::{ContentError, Result};
 
 /// Maximum length of protected quotes from one work section per action.
 pub const PROTECTED_QUOTE_LIMIT: usize = 1200;
-/// Maximum number of Racovian NT verses per chapter and action.
-pub const RNT_VERSE_LIMIT: usize = 12;
-/// Maximum number of Racovian NT characters per chapter and action.
-pub const RNT_CHAR_LIMIT: usize = 1500;
-/// Maximum number of distinct frames (RNT chapters, work sections) per action.
+/// Maximum number of distinct frames (work sections) per action.
 pub const MAX_FRAMES: usize = 40;
 /// Maximum number of protected characters per action, all frames together.
 pub const TOTAL_CHAR_LIMIT: usize = 30_000;
-/// Largest share (percent) of one work's or one RNT book's protected characters per action.
+/// Largest share (percent) of one work's protected characters per action.
 pub const WHOLE_SHARE_PERCENT: usize = 25;
 /// A quote that would have to be cut to fewer characters than this is dropped instead.
 pub const MIN_CUT_CHARS: usize = 24;
@@ -43,16 +39,13 @@ pub const MIN_CUT_CHARS: usize = 24;
 pub const EXPORT_UNIT_CHARS: usize = 600;
 
 /// Public-domain / free editions (codes as in `version.code`).
-pub const FREE_VERSIONS: [&str; 7] = ["LUT1912", "KJV", "BSB", "ELB1905", "PLBG", "M_LXXG", "M_LXXE"];
-/// Protected Bible editions.
-pub const PROTECTED_VERSIONS: [&str; 1] = ["RNT1630"];
+pub const FREE_VERSIONS: [&str; 8] = ["LUT1912", "RNT1630", "KJV", "BSB", "ELB1905", "PLBG", "M_LXXG", "M_LXXE"];
 
-/// Whether a Bible edition is protected. Unknown codes are an error, never free. Bibles the user
-/// imported (`U_…`, served only from the module store) are the user's own data.
+/// Whether a Bible edition is protected: none is since 2026-12-14 (the Racovian NT 1630 is free
+/// now), so this is `Ok(false)` for every known edition. Unknown codes are an error, never free.
+/// Bibles the user imported (`U_…`, served only from the module store) are the user's own data.
 pub fn version_protection(code: &str) -> Result<bool> {
-    if PROTECTED_VERSIONS.contains(&code) {
-        Ok(true)
-    } else if FREE_VERSIONS.contains(&code)
+    if FREE_VERSIONS.contains(&code)
         || crate::content::editions::edition(code).is_some()
         || crate::modules::is_module_code(code)
     {
@@ -78,25 +71,19 @@ pub struct BlockInfo {
 /// The unit the share rule ([`WHOLE_SHARE_PERCENT`]) is measured against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Whole {
-    /// A book of a protected edition (`canon_id / 1_000_000`).
-    Book { version: String, book: i64 },
     /// A work (all its blocks).
     Work(i64),
 }
 
 /// Content access needed by the rule (`ContentStore` in the app, a fake in tests).
 pub trait Lookup {
-    /// Length (characters) of a verse of an edition; `None` if it does not exist.
-    fn verse_len(&self, version: &str, canon_id: i64) -> Option<usize>;
     /// Block of a work; `None` if it does not exist or belongs to another work.
     fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo>;
     /// Citation of a section ("author, title – section").
     fn work_citation(&self, work_id: i64, section_id: i64) -> Option<String>;
     /// Full title of an edition.
     fn version_title(&self, code: &str) -> Option<String>;
-    /// Citation of a chapter of an edition ("edition title – Joh 3"); `chapter` is `canon_id / 1000`.
-    fn chapter_citation(&self, version: &str, chapter: i64) -> Option<String>;
-    /// Total protected characters of a whole work or of a book of an edition; `None` if unknown
+    /// Total protected characters of a whole work; `None` if unknown
     /// (then nothing of it is granted).
     fn whole_len(&self, whole: &Whole) -> Option<usize>;
 }
@@ -120,10 +107,9 @@ impl Evaluation {
     }
 }
 
-/// A chapter or section frame an action takes protected text from.
+/// A section frame an action takes protected text from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Frame {
-    RntChapter(i64),
     Section { work_id: i64, section_id: i64 },
 }
 
@@ -185,22 +171,11 @@ impl Budget<'_> {
         allowed.saturating_sub(used)
     }
 
-    /// Records one granted verse or quote (`id`: canon id or block id); opens the frame with its
+    /// Records one granted quote (`id`: block id); opens the frame with its
     /// citation on first use.
     fn take(&mut self, frame: Frame, whole: &Whole, id: i64, verses: usize, chars: usize) {
         if !self.frames.contains_key(&frame) {
             self.citations.push(match frame {
-                Frame::RntChapter(chapter) => {
-                    let version = match whole {
-                        Whole::Book { version, .. } => version.clone(),
-                        Whole::Work(_) => String::new(),
-                    };
-                    let citation = self
-                        .lookup
-                        .chapter_citation(&version, chapter)
-                        .unwrap_or_else(|| format!("{version} {}:{}", chapter / 1000, chapter % 1000));
-                    FrameCitation::Rnt { version, chapter, canon_ids: Vec::new(), citation }
-                }
                 Frame::Section { work_id, section_id } => FrameCitation::Work {
                     work_id,
                     section_id,
@@ -217,7 +192,6 @@ impl Budget<'_> {
         }
         self.total += chars;
         let ids = self.citations.iter_mut().find_map(|c| match (c, frame) {
-            (FrameCitation::Rnt { chapter, canon_ids, .. }, Frame::RntChapter(f)) if *chapter == f => Some(canon_ids),
             (FrameCitation::Work { work_id, section_id, block_ids, .. }, Frame::Section { work_id: w, section_id: s })
                 if *work_id == w && *section_id == s =>
             {
@@ -243,61 +217,20 @@ pub fn evaluate(request: &ExportRequest, lookup: &dyn Lookup) -> Result<Evaluati
     let mut citations: Vec<String> = Vec::new();
     let mut has_protected = false;
     let mut needs_citation = false;
-    // Protected verses already granted in this action (a repeat passes without counting again).
-    let mut granted_verses: HashSet<(String, i64)> = HashSet::new();
 
     for source in &request.sources {
         match source {
-            ExportSource::Bible { version, canon_ids } => {
-                if !version_protection(version)? {
-                    if is_module(version) {
-                        needs_citation = true;
-                        let title = lookup.version_title(version).unwrap_or_else(|| version.clone());
-                        if !citations.contains(&title) {
-                            citations.push(title);
-                        }
-                    }
-                    out.push(source.clone());
-                    continue;
-                }
-                let mut kept = Vec::new();
-                let mut seen = HashSet::new();
-                for &id in canon_ids {
-                    if !seen.insert(id) {
-                        continue;
-                    }
-                    let len = lookup
-                        .verse_len(version, id)
-                        .ok_or_else(|| ContentError::Other(format!("verse {id} not found in {version}")))?;
-                    if granted_verses.contains(&(version.clone(), id)) {
-                        kept.push(id);
-                        continue;
-                    }
-                    let frame = Frame::RntChapter(id / 1000);
-                    let whole = Whole::Book { version: version.clone(), book: id / 1_000_000 };
-                    let (verses, chars) = b.frame_used(frame);
-                    if !b.frame_open(frame)
-                        || verses + 1 > RNT_VERSE_LIMIT
-                        || chars + len > RNT_CHAR_LIMIT
-                        || b.total + len > TOTAL_CHAR_LIMIT
-                        || len > b.whole_left(&whole)
-                    {
-                        b.truncated = true;
-                        continue;
-                    }
-                    b.take(frame, &whole, id, 1, len);
-                    granted_verses.insert((version.clone(), id));
-                    kept.push(id);
-                }
-                if !kept.is_empty() {
-                    has_protected = true;
+            ExportSource::Bible { version, .. } => {
+                // No Bible edition is protected; unknown codes are rejected here.
+                version_protection(version)?;
+                if is_module(version) {
                     needs_citation = true;
                     let title = lookup.version_title(version).unwrap_or_else(|| version.clone());
                     if !citations.contains(&title) {
                         citations.push(title);
                     }
-                    out.push(ExportSource::Bible { version: version.clone(), canon_ids: kept });
                 }
+                out.push(source.clone());
             }
             ExportSource::Work { work_id, blocks } => {
                 let mut kept = Vec::new();
@@ -370,14 +303,12 @@ pub(crate) mod tests {
     use crate::guard::ExportKind;
     use std::collections::HashMap;
 
-    /// Fake: RNT verses of fixed length; work 7 with sections 1 and 2 and the generated sections
+    /// Fake: work 7 with sections 1 and 2 and the generated sections
     /// 100..150 (one 300-character block each, block id = 1000 + section).
     pub struct Fake {
-        pub verse_len: usize,
         pub blocks: HashMap<i64, BlockInfo>,
-        /// Total length of work 7 and of every RNT book (share rule).
+        /// Total length of work 7 (share rule).
         pub work_len: usize,
-        pub book_len: usize,
     }
 
     /// A 300-character text of words.
@@ -399,14 +330,11 @@ pub(crate) mod tests {
                 blocks.insert(1000 + s, BlockInfo { section_id: s, text: words(s) });
                 blocks.insert(2000 + s, BlockInfo { section_id: s, text: words(s + 1) });
             }
-            Fake { verse_len: 100, blocks, work_len: 10_000_000, book_len: 10_000_000 }
+            Fake { blocks, work_len: 10_000_000 }
         }
     }
 
     impl Lookup for Fake {
-        fn verse_len(&self, version: &str, canon_id: i64) -> Option<usize> {
-            (version == "RNT1630" && canon_id > 40_000_000).then_some(self.verse_len)
-        }
         fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo> {
             (work_id == 7).then(|| self.blocks.get(&block_id).cloned()).flatten()
         }
@@ -419,14 +347,10 @@ pub(crate) mod tests {
                 other => other.into(),
             })
         }
-        fn chapter_citation(&self, version: &str, chapter: i64) -> Option<String> {
-            Some(format!("{} – {} {}", self.version_title(version)?, chapter / 1000, chapter % 1000))
-        }
         fn whole_len(&self, whole: &Whole) -> Option<usize> {
             match whole {
                 Whole::Work(7) => Some(self.work_len),
                 Whole::Work(_) => None,
-                Whole::Book { .. } => Some(self.book_len),
             }
         }
     }
@@ -510,60 +434,36 @@ pub(crate) mod tests {
         assert!(e.grant.citation_required);
     }
 
+    /// The Racovian NT 1630 is free like LUT1912 (since 2026-12-14): whole chapters and books pass
+    /// untruncated, nothing is counted, no citation is forced.
+    #[test]
+    fn rnt_is_free_whole_chapters_and_books() {
+        assert_eq!(version_protection("RNT1630").ok(), Some(false));
+        let book: Vec<i64> = (1..=21).flat_map(|c| (1..=60).map(move |v| 43_000_000 + c * 1000 + v)).collect();
+        let e = evaluate(&req(vec![rnt(book.clone())]), &Fake::new()).unwrap();
+        assert!(!e.grant.truncated);
+        assert!(!e.has_protected);
+        assert_eq!(e.units(), 0);
+        assert_eq!(e.protected_chars, 0);
+        assert!(!e.grant.citation_required);
+        assert!(e.grant.citation.is_none());
+        assert!(e.grant.citations.is_empty());
+        assert_eq!(granted_verses(&e), book);
+    }
+
+    #[test]
+    fn rnt_next_to_a_work_leaves_only_the_work_protected() {
+        let e = evaluate(&req(vec![rnt(vec![43_003_016]), work(vec![(10, None)])]), &Fake::new()).unwrap();
+        assert!(e.has_protected);
+        assert_eq!(e.grant.sources.len(), 2);
+        assert_eq!(e.grant.citations.len(), 1);
+        assert_eq!(e.grant.citation.as_deref(), Some("Sozzini, Work – section 1"));
+        assert_eq!(e.units(), 1);
+    }
+
     #[test]
     fn unknown_version_is_rejected() {
         assert!(evaluate(&req(vec![ExportSource::Bible { version: "XYZ".into(), canon_ids: vec![1] }]), &Fake::new()).is_err());
-    }
-
-    #[test]
-    fn rnt_noncontiguous_verses_of_one_chapter_pass() {
-        let e = evaluate(&req(vec![rnt(vec![43_003_016, 43_003_001, 43_003_036])]), &Fake::new()).unwrap();
-        assert!(!e.grant.truncated);
-        assert_eq!(e.protected_chars, 300);
-        assert_eq!(e.units(), 1);
-        assert_eq!(e.grant.citation.as_deref(), Some("Das Neue Testament (Raków 1630)"));
-        assert_eq!(
-            e.grant.citations,
-            vec![FrameCitation::Rnt {
-                version: "RNT1630".into(),
-                chapter: 43_003,
-                canon_ids: vec![43_003_016, 43_003_001, 43_003_036],
-                citation: "Das Neue Testament (Raków 1630) – 43 3".into()
-            }]
-        );
-    }
-
-    #[test]
-    fn rnt_verse_limit_per_chapter_truncates() {
-        let ids: Vec<i64> = (1..=20).map(|v| 43_003_000 + v).collect();
-        let e = evaluate(&req(vec![rnt(ids)]), &Fake::new()).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(granted_verses(&e).len(), RNT_VERSE_LIMIT);
-    }
-
-    #[test]
-    fn rnt_char_limit_per_chapter_truncates() {
-        let mut f = Fake::new();
-        f.verse_len = 390;
-        let ids: Vec<i64> = (1..=6).map(|v| 43_003_000 + v).collect();
-        let e = evaluate(&req(vec![rnt(ids)]), &f).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(e.protected_chars, 3 * 390);
-    }
-
-    #[test]
-    fn rnt_several_chapters_each_within_their_own_limits() {
-        // 15 verses from John 3, 2 from John 4, 1 more from John 3 in a second source.
-        let mut ids: Vec<i64> = (1..=15).map(|v| 43_003_000 + v).collect();
-        ids.extend([43_004_001, 43_004_002]);
-        let e = evaluate(&req(vec![rnt(ids), rnt(vec![43_003_020, 43_004_003])]), &Fake::new()).unwrap();
-        assert!(e.grant.truncated, "verses 13–15 and 20 of John 3 exceed the chapter limit");
-        let all = granted_verses(&e);
-        assert_eq!(all.iter().filter(|id| **id / 1000 == 43_003).count(), RNT_VERSE_LIMIT);
-        assert_eq!(all.iter().filter(|id| **id / 1000 == 43_004).count(), 3);
-        assert_eq!(e.grant.citations.len(), 2, "one citation per chapter");
-        assert_eq!(e.grant.citation_for_verse("RNT1630", 43_004_003), Some("Das Neue Testament (Raków 1630) – 43 4"));
-        assert_eq!(e.grant.citation_for_verse("RNT1630", 43_003_013), None);
     }
 
     #[test]
@@ -636,32 +536,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rnt_chapters_and_sections_share_the_frame_limit() {
-        let mut sources: Vec<ExportSource> = (1..=30).map(|c| rnt(vec![40_000_000 + c * 1000 + 1])).collect();
-        sources.extend(sections(15));
-        let e = evaluate(&req(sources), &Fake::new()).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(granted_verses(&e).len(), 30);
-        assert_eq!(granted_blocks(&e).len(), MAX_FRAMES - 30);
-    }
-
-    #[test]
     fn total_cap_per_action() {
-        // 40 RNT chapters × 12 verses × 100 characters = 48,000 asked; the cap is 30,000.
-        let ids: Vec<i64> = (1..=40).flat_map(|c| (1..=12).map(move |v| 45_000_000 + c * 1000 + v)).collect();
-        let e = evaluate(&req(vec![rnt(ids)]), &Fake::new()).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(e.protected_chars, TOTAL_CHAR_LIMIT);
-        assert_eq!(granted_verses(&e).len(), TOTAL_CHAR_LIMIT / 100);
-        assert_eq!(e.units(), 50);
-
-        // Works: a quote crossing the remaining budget is cut, later ones are dropped.
-        let mut sources = vec![rnt((1..=29).flat_map(|c| (1..=10).map(move |v| 45_000_000 + c * 1000 + v)).collect())];
-        sources.extend(sections(10));
-        let e = evaluate(&req(sources), &Fake::new()).unwrap();
+        // 40 sections of 1,200 characters would be 48,000; the total cap is 30,000, the quote
+        // crossing it is cut and the later ones are dropped.
+        let mut f = Fake::new();
+        f.work_len = 100_000_000;
+        for sec in 100..140 {
+            f.blocks.insert(3000 + sec, BlockInfo { section_id: sec, text: format!("{} ", "word").repeat(300) });
+        }
+        let sources: Vec<ExportSource> = (100..140).map(|sec| work(vec![(3000 + sec, None)])).collect();
+        let e = evaluate(&req(sources), &f).unwrap();
         assert!(e.grant.truncated);
         assert!(e.protected_chars <= TOTAL_CHAR_LIMIT);
-        assert_eq!(granted_blocks(&e).len(), 4, "29,000 + 3 × 300, the 4th cut to the rest");
+        assert!(e.protected_chars > TOTAL_CHAR_LIMIT - 2 * PROTECTED_QUOTE_LIMIT);
+        assert!(granted_blocks(&e).len() < 40);
     }
 
     #[test]
@@ -675,29 +563,6 @@ pub(crate) mod tests {
         // Unknown total length: nothing of the work is granted.
         f.work_len = 0;
         assert!(evaluate(&req(sections(1)), &f).is_err(), "nothing to export");
-    }
-
-    #[test]
-    fn at_most_a_quarter_of_an_rnt_book_per_action() {
-        let mut f = Fake::new();
-        f.book_len = 2_000;
-        // Philemon-sized book: 5 verses of 100 characters of 20 asked.
-        let ids: Vec<i64> = (1..=20).map(|v| 57_001_000 + v).collect();
-        let e = evaluate(&req(vec![rnt(ids)]), &f).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(granted_verses(&e).len(), 5);
-        // Another book has its own share.
-        let e = evaluate(&req(vec![rnt((1..=8).map(|v| 57_001_000 + v).collect()), rnt(vec![64_001_001])]), &f).unwrap();
-        assert_eq!(granted_verses(&e), vec![57_001_001, 57_001_002, 57_001_003, 57_001_004, 57_001_005, 64_001_001]);
-    }
-
-    #[test]
-    fn duplicate_verses_and_frames_count_once() {
-        let e = evaluate(&req(vec![rnt(vec![43_003_016, 43_003_016]), rnt(vec![43_003_016, 43_003_017])]), &Fake::new()).unwrap();
-        assert!(!e.grant.truncated);
-        assert_eq!(e.protected_chars, 200, "a repeated verse is counted once");
-        assert_eq!(granted_verses(&e), vec![43_003_016, 43_003_016, 43_003_017]);
-        assert_eq!(e.grant.citations.len(), 1);
     }
 
     #[test]
@@ -722,24 +587,4 @@ pub(crate) mod tests {
         assert!(evaluate(&req(vec![ExportSource::Work { work_id: 8, blocks: vec![(10, None)] }]), &Fake::new()).is_err());
     }
 
-    #[test]
-    fn rnt_and_work_in_one_action_both_pass() {
-        let e = evaluate(&req(vec![rnt(vec![43_003_016]), work(vec![(10, None)])]), &Fake::new()).unwrap();
-        assert!(!e.grant.truncated);
-        assert_eq!(e.grant.sources.len(), 2);
-        assert_eq!(e.grant.citations.len(), 2);
-        assert_eq!(e.grant.citation.as_deref(), Some("Das Neue Testament (Raków 1630); Sozzini, Work – section 1"));
-    }
-
-    #[test]
-    fn free_and_protected_mix() {
-        let e = evaluate(
-            &req(vec![ExportSource::Bible { version: "KJV".into(), canon_ids: vec![43_003_016] }, rnt(vec![43_003_016])]),
-            &Fake::new(),
-        )
-        .unwrap();
-        assert!(!e.grant.truncated);
-        assert_eq!(e.grant.sources.len(), 2);
-        assert_eq!(e.units(), 1);
-    }
 }

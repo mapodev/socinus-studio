@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::labels::{self, Lang};
 use super::{translit, Mode, PdfOptions, Template};
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::wordstudy::text::WordText;
 use crate::commands::wordstudy::{morph, morph_labels};
 use crate::content::{ContentError, ContentStore, Db, Result};
@@ -400,15 +400,11 @@ impl Gate {
             return Ok(());
         }
         let granted = match mode {
-            // On screen only: protected text counts as reading (reading brake), not as export.
+            // On screen only: protected work text counts as reading (reading brake), not as export.
             Mode::Preview if self.precharged => sources,
             Mode::Preview => {
                 for s in &sources {
                     match s {
-                        ExportSource::Bible { version, canon_ids } if is_protected(version) => {
-                            let chapters: HashSet<i64> = canon_ids.iter().map(|id| id / 1000).collect();
-                            guard::check_read(ReadKind::RntChapter, chapters.len() as u32)?;
-                        }
                         ExportSource::Work { blocks, .. } => guard::check_read(ReadKind::Excerpt, blocks.len() as u32)?,
                         ExportSource::Bible { .. } => {}
                     }

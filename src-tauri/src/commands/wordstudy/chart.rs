@@ -4,7 +4,8 @@
 //!   normalised and clustered (`of God`, `to God.`, `<the>/ God` → `God`), labelled in the
 //!   interface language through `src_gloss_de` / `src_gloss_pl` (English fallback, flagged).
 //! - `rendering`: the words a free edition links to each occurrence (`verse.tokens_json`); for the
-//!   protected Racovian NT only the pre-computed word counts of `library.szdb` (no passages).
+//!   Racovian NT (free, but not aligned word by word) only the pre-computed word counts of
+//!   `library.szdb` (no passages).
 //! - `form`: one morphology feature (case, tense, …) or the whole code.
 //! - `corpus`: occurrences per book (the UI groups books into OT/NT and book groups).
 //!
@@ -19,7 +20,7 @@ use tauri::State;
 
 use super::text::{self, LText, Lang};
 use super::{check_testament, morph, renderings_from_stats, Count};
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
 use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
@@ -69,9 +70,8 @@ pub struct WordChart {
     /// Slices beyond the list and their occurrences.
     pub more: i64,
     pub more_n: i64,
-    /// Slices can filter the concordance (false for the protected edition).
+    /// Slices can filter the concordance (false for the Racovian NT: counts only, no passages).
     pub selectable: bool,
-    pub protected: bool,
 }
 
 /// Restricts the concordance to the occurrences behind one or more slices.
@@ -603,11 +603,11 @@ pub fn count_keys(keys: &[String]) -> Vec<(String, i64)> {
     out
 }
 
-fn finish(dim: ChartDim, mut slices: Vec<ChartSlice>, selectable: bool, protected: bool) -> WordChart {
+fn finish(dim: ChartDim, mut slices: Vec<ChartSlice>, selectable: bool) -> WordChart {
     slices.sort_by(|a, b| b.n.cmp(&a.n).then_with(|| a.key.cmp(&b.key)));
     let total = slices.iter().map(|s| s.n).sum();
     let rest = slices.split_off(slices.len().min(MAX_SLICES));
-    WordChart { dim, total, slices, more: rest.len() as i64, more_n: rest.iter().map(|s| s.n).sum(), selectable, protected }
+    WordChart { dim, total, slices, more: rest.len() as i64, more_n: rest.iter().map(|s| s.n).sum(), selectable }
 }
 
 pub(crate) fn check_version(version: &str) -> Result<()> {
@@ -651,8 +651,8 @@ pub(crate) fn occurrences_with(bible: &Connection, testament: &str, number: i64,
     Ok(occs)
 }
 
-/// [`word_chart_in`] over the occurrences of `number` plus the related words `with` (the protected
-/// edition ignores them: its counts exist per word only).
+/// [`word_chart_in`] over the occurrences of `number` plus the related words `with` (the Racovian
+/// NT ignores them: its counts exist per word only).
 #[allow(clippy::too_many_arguments)]
 pub fn word_chart_with_in(
     store: &ContentStore,
@@ -668,7 +668,7 @@ pub fn word_chart_with_in(
     if dim == ChartDim::Rendering {
         let version = version.ok_or_else(|| ContentError::Other("edition missing".into()))?;
         check_version(version)?;
-        if is_protected(version) {
+        if version == RNT {
             return rnt_chart(store, testament, number);
         }
     }
@@ -710,7 +710,7 @@ pub fn word_chart_with_in(
                     slices.push(ChartSlice { key: key.clone(), label, n: cl.n, variants });
                 }
                 disambiguate(&mut slices, &clusters);
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Rendering => {
                 let version = version.unwrap_or_default();
@@ -723,17 +723,17 @@ pub fn word_chart_with_in(
                         ChartSlice { key, label, n, variants: Vec::new() }
                     })
                     .collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Form => {
                 let keys = form_keys(&occs, testament, sub.unwrap_or("case"))?;
                 let slices = count_keys(&keys).into_iter().map(|(key, n)| ChartSlice { key, label: None, n, variants: Vec::new() }).collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Corpus => {
                 let keys: Vec<String> = occs.iter().map(|o| (o.canon_id / 1_000_000).to_string()).collect();
                 let slices = count_keys(&keys).into_iter().map(|(key, n)| ChartSlice { key, label: None, n, variants: Vec::new() }).collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
         }
     })
@@ -788,7 +788,7 @@ fn rnt_chart(store: &ContentStore, testament: &str, number: i64) -> Result<WordC
             s
         })
         .unwrap_or_default();
-    Ok(finish(ChartDim::Rendering, slices, false, true))
+    Ok(finish(ChartDim::Rendering, slices, false))
 }
 
 #[tauri::command]
@@ -826,8 +826,8 @@ pub fn filter_ids(store: &ContentStore, testament: &str, number: i64, filter: &O
             "rendering" => {
                 let v = filter.version.as_deref().ok_or_else(|| ContentError::Other("edition missing".into()))?;
                 check_version(v)?;
-                if is_protected(v) {
-                    return Err(ContentError::Other("no passages for protected text".into()));
+                if v == RNT {
+                    return Err(ContentError::Other("no passages for this edition (not aligned)".into()));
                 }
                 rendering_keys(c, &occs, v, testament)?.0
             }
@@ -995,7 +995,7 @@ mod tests {
     #[test]
     fn slices_are_bounded() {
         let slices: Vec<ChartSlice> = (0..100).map(|i| ChartSlice { key: format!("k{i:03}"), label: None, n: 100 - i, variants: Vec::new() }).collect();
-        let c = finish(ChartDim::Sense, slices, true, false);
+        let c = finish(ChartDim::Sense, slices, true);
         assert_eq!(c.slices.len(), MAX_SLICES);
         assert_eq!(c.more, 40);
         assert_eq!(c.total, (1..=100).sum::<i64>());
@@ -1028,7 +1028,7 @@ mod content_tests {
         assert_eq!(r.total, c.total);
         assert!(r.slices.iter().take(2).any(|s| s.key == "gott"), "{:?}", &r.slices[..3]);
         let rnt = word_chart_in(&store, "NT", 2316, ChartDim::Rendering, Lang::De, Some("RNT1630"), None).unwrap();
-        assert!(rnt.protected && !rnt.selectable);
+        assert!(!rnt.selectable, "the Racovian NT has counts only, no passages");
         assert!(word_chart_in(&store, "NT", 2316, ChartDim::Rendering, Lang::De, Some("XYZ"), None).is_err());
     }
 

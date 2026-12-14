@@ -1,7 +1,7 @@
 /**
  * Context-menu contributions of the Bible reader: word, verse(s), chapter and book. Every export
- * of verse text goes through `copySelectedVerses` (protected editions via the export guard);
- * a single word of a protected edition is never copied.
+ * of verse text goes through `copySelectedVerses`; a single word
+ * of a protected edition is never copied.
  */
 import { MARK_COLORS, userApi, type Anchor, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { rememberMarkColor } from '../../app/sync/markColor';
@@ -302,9 +302,9 @@ const verseRef = (t: VerseTarget) => refText(first(t), last(t));
 const versePassage = (t: VerseTarget) => passageOf(first(t), last(t));
 const anchorOf = (t: VerseTarget): Anchor => ({ type: 'bible', version: null, canonFrom: first(t), canonTo: last(t) });
 
-const selectionOf = (t: VerseTarget): VerseSelection => ({ verses: t.verses, book: t.book, chapter: t.chapter, version: t.version, protectedEdition: t.protected });
+const selectionOf = (t: VerseTarget): VerseSelection => ({ verses: t.verses, book: t.book, chapter: t.chapter, version: t.version });
 
-/** Copies verses plain or in a citation format; protected editions go through the guard (`verseQuotable`). */
+/** Copies verses plain or in a citation format (`verseQuotable`). */
 async function copyVerses(t: VerseTarget, format: 'plain' | CopyFormat): Promise<void> {
   if (format === 'plain') {
     const q = await verseQuotable(selectionOf(t));
@@ -558,7 +558,6 @@ const chapterItems: CtxItem<'chapter'>[] = [
     order: 20,
     visible: (t) => t.verses.length > 0,
     label: 'ctx.chapter.copyText',
-    // Protected editions: the guard decides (it refuses more than its per-chapter share).
     run: (t) => {
       const canonIds = t.verses.flatMap((v) => v.canonIds).sort((a, b) => a - b);
       return copyVerses({ kind: 'verses', version: t.version, protected: t.protected, book: t.book, chapter: t.chapter, host: t.host, canonIds, verses: t.verses }, 'cited');

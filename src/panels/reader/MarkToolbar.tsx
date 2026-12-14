@@ -1,7 +1,7 @@
 /**
  * Floating mini toolbar over a verse selection (B07): five highlight colours and underline, a note
  * on the passage, add to a verse list, copy with citation (and "Copy as…" footnote formats), share,
- * slides and favourite. Copying protected text (RNT 1630) goes through the export guard (`shareProtected`).
+ * slides and favourite. Verse copies are formatted with a citation (`verseQuotable`).
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { rememberMarkColor } from '../../app/sync/markColor';
@@ -41,7 +41,6 @@ interface Props {
   book: number;
   chapter: number;
   version: string;
-  protectedEdition: boolean;
   highlights: readonly Highlight[];
   onClear: () => void;
   onMessage: (text: string, error?: boolean) => void;
@@ -80,14 +79,14 @@ export async function clearSelectionMarks(selection: ReadonlySet<number>, highli
 /**
  * Copies selected verses with their citation in the default style: `cited` for the toolbar and
  * Edit › Copy with Citation, the footnote format of the settings for Edit › Copy as Footnote.
- * Protected text (RNT 1630) is granted by the export guard first. Resolves to "shortened".
+ * Resolves to "shortened".
  */
 export async function copySelectedVerses(sel: VerseSelection, format: CopyFormat = 'cited'): Promise<boolean> {
   const r = await copyQuotable(await verseQuotable(sel), format);
   return r.truncated;
 }
 
-export function MarkToolbar({ selection, verses, book, chapter, version, protectedEdition, highlights, onClear, onMessage, request }: Props) {
+export function MarkToolbar({ selection, verses, book, chapter, version, highlights, onClear, onMessage, request }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const names = useColorNames();
@@ -124,7 +123,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
 
   const copy = () =>
     run(async () => {
-      const truncated = await copySelectedVerses({ verses, book, chapter, version, protectedEdition });
+      const truncated = await copySelectedVerses({ verses, book, chapter, version });
       return truncated ? `${t('mark.copied')} ${t('cite.truncated')}` : t('mark.copied');
     });
 
@@ -199,7 +198,7 @@ export function MarkToolbar({ selection, verses, book, chapter, version, protect
           {popup === 'note' && <NotePopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}
           {popup === 'cite' && (
             <div className="cite-pop">
-              <CopyMenu load={() => verseQuotable({ verses, book, chapter, version, protectedEdition })} onMessage={onMessage} onDone={() => setPopup(null)} />
+              <CopyMenu load={() => verseQuotable({ verses, book, chapter, version })} onMessage={onMessage} onDone={() => setPopup(null)} />
             </div>
           )}
           {popup === 'list' && <ListPopup anchor={passageAnchor} refText={ref} onDone={(m) => (setPopup(null), m && onMessage(m))} onError={(m) => onMessage(m, true)} />}

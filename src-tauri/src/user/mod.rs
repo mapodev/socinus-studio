@@ -137,8 +137,9 @@ impl Anchor {
         }
     }
 
-    /// Protected: work passages and Racovian NT passages. Bible anchors without edition count as
-    /// free here; code that resolves them picks the edition and decides.
+    /// Protected: work passages, and Bible passages of an unknown edition (never free by default).
+    /// Every known Bible edition is free, the Racovian NT 1630 too since 2026-12-14. Bible anchors
+    /// without edition count as free here; code that resolves them picks the edition and decides.
     pub fn is_protected(&self) -> bool {
         match self {
             Anchor::Work { .. } => true,
@@ -451,6 +452,8 @@ mod tests {
             serde_json::from_str(r#"{"type":"work","workSlug":"katechismus","lang":"de","blockId":5,"charStart":0,"charEnd":12}"#).unwrap();
         assert!(w.is_protected());
         assert_eq!(serde_json::to_value(&w).unwrap()["workSlug"], "katechismus");
+        let rnt = Anchor::Bible { version: Some("RNT1630".into()), canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None };
+        assert!(!rnt.is_protected(), "the Racovian NT is free since 2026-12-14");
     }
 
     #[test]

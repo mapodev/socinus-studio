@@ -100,7 +100,7 @@ pub fn sanitize_deck(deck: &mut Value) -> Result<()> {
         if is_quote || is_protected {
             obj.remove("text");
         }
-        // Comparison slides: protected editions keep only their reference.
+        // Comparison slides: columns flagged protected keep only their reference.
         if let Some(columns) = obj.get_mut("columns").and_then(Value::as_array_mut) {
             for column in columns.iter_mut().filter_map(Value::as_object_mut) {
                 if column.get("protected").and_then(Value::as_bool) == Some(true) {

@@ -114,7 +114,7 @@ export function CrossrefsPanel(props: PanelProps) {
               <button key={i} type="button" className="xr-item" onClick={() => go(r)}>
                 <span className="xr-ref">{refLabel(r.targetFrom, r.targetTo, lang)}</span>
                 {r.previewVersion !== version && <span className="xr-ver">{r.previewVersion}</span>}
-                <div className={`xr-preview${r.previewVersion === 'RNT1630' ? ' protected' : ''}`}>{r.preview}</div>
+                <div className="xr-preview">{r.preview}</div>
               </button>
             ))}
           </div>

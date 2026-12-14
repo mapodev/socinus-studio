@@ -83,11 +83,8 @@ function firstVisibleVerse(root: HTMLElement | null, panelId: string): number | 
 
 const placeOf = (version: string, p: Place) => `${version}|${p.book}|${p.chapter}`;
 
-/** Protected editions (Rust `guard::policy::PROTECTED_VERSIONS`), in case a chapter lacks the flag. */
-const PROTECTED_EDITIONS: ReadonlySet<string> = new Set(['RNT1630']);
-
 /** Whether reading `data` aloud must be charged to the export rule. */
-export const isGuarded = (data: ChapterData): boolean => data.protected || PROTECTED_EDITIONS.has(data.version);
+export const isGuarded = (data: ChapterData): boolean => data.protected;
 
 /** Whether `data` is the chapter of the place the reader shows (same edition, book and chapter). */
 export function showsPlace(data: ChapterData, at: { version: string } & Place): boolean {

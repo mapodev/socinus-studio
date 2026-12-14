@@ -336,7 +336,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       }
       return n;
     });
-  const rnt = versions.find((v) => v.code === version)?.protected ?? false;
+  const protectedEdition = versions.find((v) => v.code === version)?.protected ?? false;
   /** A free edition for verse text where the searched one is protected (analysis list). */
   const freeVersion = versions.some((v) => v.code === defaultVersion && !v.protected) ? defaultVersion : 'LUT1912';
   const chapterCount = single ? (books.find((b) => b.book === scope.bookFrom)?.chapterCount ?? 0) : 0;
@@ -442,7 +442,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             <strong>{page.total === 1 ? t('search.total1') : t('search.total', { n: page.total.toLocaleString(uiLang) })}</strong>
             {strongTarget && <span className="strong-no">{`${strongTarget.testament === 'OT' ? 'H' : 'G'}${strongTarget.number}`}</span>}
             <span className="muted">{t('search.ms', { ms: page.ms })}</span>
-            {rnt && <span className="muted">{t('search.protected')}</span>}
+            {protectedEdition && <span className="muted">{t('search.protected')}</span>}
             <span className="search-present">
               <PresentButton
                 disabled={page.hits.length === 0}
@@ -465,8 +465,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             tab={mode}
             label={hitLabel}
             bookName={bookName}
-            textVersion={rnt ? freeVersion : version}
-            textLang={rnt ? versions.find((v) => v.code === freeVersion)?.lang : versionLang}
+            textVersion={protectedEdition ? freeVersion : version}
+            textLang={protectedEdition ? versions.find((v) => v.code === freeVersion)?.lang : versionLang}
             edition={(() => { const v = versions.find((x) => x.code === version); return v ? versionLabel(v) : version; })()}
             onOpen={(id) => {
               commit();
@@ -476,7 +476,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         </Suspense>
       ) : view === 'kwic' && textMode && page.total > 0 ? (
         <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
-          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={rnt} textLang={versionLang} />
+          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={protectedEdition} textLang={versionLang} />
         </Suspense>
       ) : (
       <>
@@ -497,7 +497,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       {page.hits.length === 0 && !loading && !error && (strongTarget || (textMode && parsed.error == null && debounced.trim())) && <p className="muted search-empty">{t('search.none')}</p>}
       <DidYouMean
         text={queryText}
-        target={rnt ? null : { kind: 'bible', version }}
+        target={protectedEdition ? null : { kind: 'bible', version }}
         active={textMode && !loading && !error && parsed.error == null && inline.unknown.length === 0 && page.total === 0 && queryText.trim() !== ''}
         onPick={(s) => setInput([s, ...inline.raw].join(' '))}
       />

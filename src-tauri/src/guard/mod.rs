@@ -1,4 +1,6 @@
 //! Protection layer for protected content (PLAN §4.3, §9): read throttle and export rule.
+//! Protected content is the works and everything else from `library.szdb`/`studio.szdb`; no Bible
+//! edition is protected since 2026-12-14 (the Racovian NT 1630 is free like LUT1912).
 //!
 //! **Fixed interface** — other areas only call these functions:
 //! - `check_read(kind, units)` before delivering protected text for display;
@@ -36,8 +38,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{ContentError, ContentStore, Db, Result};
 
 pub use policy::{
-    BlockInfo, Lookup, Whole, EXPORT_UNIT_CHARS, MAX_FRAMES, PROTECTED_QUOTE_LIMIT, RNT_CHAR_LIMIT, RNT_VERSE_LIMIT, TOTAL_CHAR_LIMIT,
-    WHOLE_SHARE_PERCENT,
+    BlockInfo, Lookup, Whole, EXPORT_UNIT_CHARS, MAX_FRAMES, PROTECTED_QUOTE_LIMIT, TOTAL_CHAR_LIMIT, WHOLE_SHARE_PERCENT,
 };
 
 /// Kind of a read delivery of protected text.
@@ -46,7 +47,8 @@ pub use policy::{
 pub enum ReadKind {
     /// A section of a work.
     WorkSection,
-    /// A chapter of the Racovian NT.
+    /// Unused: no edition is charged per chapter since 2026-12-14. Kept for `guard.state`
+    /// compatibility (state-file key `rntChapter`).
     RntChapter,
     /// Footnotes/glossary of a section.
     Apparatus,
@@ -66,7 +68,7 @@ pub enum ExportKind {
     NoteExport,
     /// Text handed to an AI client through the MCP server (`crate::mcp`).
     Ai,
-    /// A protected chapter part read aloud in the reader (`commands::speech`).
+    /// A chapter part read aloud in the reader (`commands::speech`).
     Speech,
 }
 
@@ -74,7 +76,7 @@ pub enum ExportKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ExportSource {
-    /// Bible text; `canon_ids` are the verses.
+    /// Bible text; `canon_ids` are the verses (every Bible edition is free).
     Bible { version: String, canon_ids: Vec<i64> },
     /// Work text; blocks with optional character range [start, end).
     Work { work_id: i64, blocks: Vec<(i64, Option<(u32, u32)>)> },
@@ -103,13 +105,10 @@ pub struct ExportGrant {
     pub citations: Vec<FrameCitation>,
 }
 
-/// Source line of one granted frame (RNT chapter or work section) with what it covers.
+/// Source line of one granted frame (a work section) with what it covers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FrameCitation {
-    /// A chapter of a protected edition; `chapter` is `canon_id / 1000`.
-    #[serde(rename_all = "camelCase")]
-    Rnt { version: String, chapter: i64, canon_ids: Vec<i64>, citation: String },
     /// A section of a work.
     #[serde(rename_all = "camelCase")]
     Work { work_id: i64, section_id: i64, block_ids: Vec<i64>, citation: String },
@@ -120,14 +119,6 @@ impl ExportGrant {
     pub fn citation_for_block(&self, work_id: i64, block_id: i64) -> Option<&str> {
         self.citations.iter().find_map(|c| match c {
             FrameCitation::Work { work_id: w, block_ids, citation, .. } if *w == work_id && block_ids.contains(&block_id) => Some(citation.as_str()),
-            _ => None,
-        })
-    }
-
-    /// Source line of a granted protected verse.
-    pub fn citation_for_verse(&self, version: &str, canon_id: i64) -> Option<&str> {
-        self.citations.iter().find_map(|c| match c {
-            FrameCitation::Rnt { version: v, canon_ids, citation, .. } if v == version && canon_ids.contains(&canon_id) => Some(citation.as_str()),
             _ => None,
         })
     }
@@ -345,8 +336,8 @@ pub fn check_dossier(id: &str, lang: &str) -> Result<()> {
 /// units again; within this span that costs nothing.
 pub const PREVIEW_RECHARGE: Duration = Duration::from_secs(3600);
 
-/// Read throttle for re-rendering previews: charges `kind` once per unit `key` (e.g. one Racovian
-/// NT chapter, one work excerpt) not shown within [`PREVIEW_RECHARGE`]. New units are charged
+/// Read throttle for re-rendering previews: charges `kind` once per unit `key` (e.g. one
+/// work excerpt) not shown within [`PREVIEW_RECHARGE`]. New units are charged
 /// together and only remembered when the charge passed. `Err` with `[read-pause:…]` as
 /// [`check_read`].
 pub fn check_read_seen(kind: ReadKind, keys: &[String]) -> Result<()> {
@@ -426,9 +417,6 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
 struct NoContent;
 
 impl Lookup for NoContent {
-    fn verse_len(&self, _: &str, _: i64) -> Option<usize> {
-        None
-    }
     fn block(&self, _: i64, _: i64) -> Option<BlockInfo> {
         None
     }
@@ -436,9 +424,6 @@ impl Lookup for NoContent {
         None
     }
     fn version_title(&self, _: &str) -> Option<String> {
-        None
-    }
-    fn chapter_citation(&self, _: &str, _: i64) -> Option<String> {
         None
     }
     fn whole_len(&self, _: &Whole) -> Option<usize> {
@@ -459,20 +444,6 @@ fn version_db(code: &str) -> Db {
 }
 
 impl Lookup for ContentStore {
-    fn verse_len(&self, version: &str, canon_id: i64) -> Option<usize> {
-        self.with(version_db(version), |c| {
-            Ok(c.query_row(
-                "SELECT v.text FROM verse v JOIN version x ON x.id = v.version_id WHERE x.code = ?1 AND v.canon_id = ?2",
-                rusqlite::params![version, canon_id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?)
-        })
-        .ok()
-        .flatten()
-        .map(|t| t.chars().count())
-    }
-
     fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo> {
         self.with(Db::Library, |c| {
             Ok(c.query_row(
@@ -534,44 +505,12 @@ impl Lookup for ContentStore {
         }
     }
 
-    fn chapter_citation(&self, version: &str, chapter: i64) -> Option<String> {
-        let (title, lang): (String, String) = self
-            .with(version_db(version), |c| {
-                Ok(c.query_row("SELECT title, lang FROM version WHERE code = ?1", [version], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
-            })
-            .ok()
-            .flatten()?;
-        let (book, number) = (chapter / 1000, chapter % 1000);
-        let abbr: Option<String> = self
-            .with(Db::Bible, |c| {
-                Ok(c.query_row("SELECT abbr_de, abbr_en FROM book WHERE id = ?1", [book], |r| {
-                    let (de, en): (String, String) = match crate::modules::canon::display_abbr(book) {
-                        Some((de, en)) => (de.to_string(), en.to_string()),
-                        None => (r.get(0)?, r.get(1)?),
-                    };
-                    Ok(if lang == "de" { de } else { en })
-                })
-                .optional()?)
-            })
-            .ok()
-            .flatten();
-        Some(format!("{title} – {} {number}", abbr.unwrap_or_else(|| book.to_string())))
-    }
-
     fn whole_len(&self, whole: &Whole) -> Option<usize> {
         let n: Option<i64> = match whole {
             Whole::Work(work_id) => self.with(Db::Library, |c| {
                 Ok(c.query_row(
                     "SELECT SUM(length(json_extract(b.json, '$.text'))) FROM block b JOIN section s ON s.id = b.section_id WHERE s.work_id = ?1",
                     [work_id],
-                    |r| r.get(0),
-                )?)
-            }),
-            Whole::Book { version, book } => self.with(version_db(version), |c| {
-                Ok(c.query_row(
-                    "SELECT SUM(length(v.text)) FROM verse v JOIN version x ON x.id = v.version_id
-                      WHERE x.code = ?1 AND v.canon_id BETWEEN ?2 * 1000000 AND ?2 * 1000000 + 999999",
-                    rusqlite::params![version, book],
                     |r| r.get(0),
                 )?)
             }),
@@ -593,20 +532,15 @@ mod tests {
             truncated: true,
             citation_required: true,
             citation: Some("X".into()),
-            citations: vec![
-                FrameCitation::Work { work_id: 1, section_id: 9, block_ids: vec![2], citation: "A, W – S".into() },
-                FrameCitation::Rnt { version: "RNT1630".into(), chapter: 43_003, canon_ids: vec![43_003_016], citation: "R – Joh 3".into() },
-            ],
+            citations: vec![FrameCitation::Work { work_id: 1, section_id: 9, block_ids: vec![2], citation: "A, W – S".into() }],
         };
         let v = serde_json::to_value(&g).unwrap();
         assert_eq!(v["truncated"], true);
         assert_eq!(v["citationRequired"], true);
         assert_eq!(v["sources"][0]["type"], "work");
         assert_eq!(v["citations"][0], serde_json::json!({ "type": "work", "workId": 1, "sectionId": 9, "blockIds": [2], "citation": "A, W – S" }));
-        assert_eq!(v["citations"][1]["canonIds"], serde_json::json!([43_003_016]));
         assert_eq!(g.citation_for_block(1, 2), Some("A, W – S"));
         assert_eq!(g.citation_for_block(1, 3), None);
-        assert_eq!(g.citation_for_verse("RNT1630", 43_003_016), Some("R – Joh 3"));
     }
 
     #[test]
@@ -618,6 +552,23 @@ mod tests {
         let g = check_export(&req).unwrap();
         assert!(!g.truncated);
         assert!(!g.citation_required);
+    }
+
+    /// The Racovian NT 1630 is free: any amount of it passes untruncated and never touches the
+    /// export bucket (since 2026-12-14).
+    #[test]
+    fn rnt_export_never_charges_the_export_bucket() {
+        let book: Vec<i64> = (1..=28).flat_map(|c| (1..=80).map(move |v| 40_000_000 + c * 1000 + v)).collect();
+        for kind in [ExportKind::Copy, ExportKind::Pdf, ExportKind::Ai, ExportKind::Speech] {
+            for _ in 0..50 {
+                let req = ExportRequest { kind, sources: vec![ExportSource::Bible { version: "RNT1630".into(), canon_ids: book.clone() }] };
+                let g = check_export(&req).unwrap();
+                assert!(!g.truncated);
+                assert!(!g.citation_required);
+                assert!(g.citations.is_empty());
+            }
+        }
+        assert_eq!(state().lock().counters.export.recorded(), 0);
     }
 
     #[test]
@@ -647,16 +598,16 @@ mod tests {
     /// same chapters again and again never pauses, 40 new chapters in a minute still do.
     #[test]
     fn previews_charge_each_unit_once() {
-        let keys: Vec<String> = (0..3).map(|i| format!("rnt:{i}")).collect();
+        let keys: Vec<String> = (0..3).map(|i| format!("sec:{i}")).collect();
         for _ in 0..100 {
-            check_read_seen(ReadKind::RntChapter, &keys).unwrap();
+            check_read_seen(ReadKind::WorkSection, &keys).unwrap();
         }
-        assert_eq!(read_units_recorded(ReadKind::RntChapter), 3);
-        let more: Vec<String> = (3..40).map(|i| format!("rnt:{i}")).collect();
-        check_read_seen(ReadKind::RntChapter, &more).unwrap();
-        let err = check_read_seen(ReadKind::RntChapter, &["rnt:40".to_string()]).unwrap_err().to_string();
+        assert_eq!(read_units_recorded(ReadKind::WorkSection), 3);
+        let more: Vec<String> = (3..40).map(|i| format!("sec:{i}")).collect();
+        check_read_seen(ReadKind::WorkSection, &more).unwrap();
+        let err = check_read_seen(ReadKind::WorkSection, &["sec:40".to_string()]).unwrap_err().to_string();
         assert!(err.starts_with("[read-pause:"), "{err}");
-        assert!(check_read_seen(ReadKind::RntChapter, &keys).is_ok(), "already shown units stay free");
+        assert!(check_read_seen(ReadKind::WorkSection, &keys).is_ok(), "already shown units stay free");
     }
 
     #[test]
@@ -788,9 +739,9 @@ mod content_tests {
         Some(ContentStore::open(&dir).expect("open package"))
     }
 
-    /// The share rule's totals and the per-frame citations on the real package.
+    /// The share rule's totals on the real package.
     #[test]
-    fn whole_lengths_and_chapter_citations() {
+    fn whole_lengths() {
         let Some(s) = store() else { return };
         let blocks: Vec<(i64, String)> = s
             .with(Db::Library, |c| {
@@ -820,11 +771,5 @@ mod content_tests {
             sizes.iter().filter(|n| **n > 900_000).count()
         );
         assert_eq!(s.whole_len(&Whole::Work(-1)), None, "unknown work: no total, nothing granted");
-
-        let john = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 43 }).unwrap();
-        let jude = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 65 }).unwrap();
-        assert!(john > 50_000 && jude > 1_000 && jude < john, "John {john}, Jude {jude}");
-        eprintln!("RNT1630: John {john} characters, Jude {jude}");
-        assert_eq!(s.chapter_citation("RNT1630", 43_003).as_deref(), Some("Das Neue Testament (Raków 1630) – Joh 3"));
     }
 }

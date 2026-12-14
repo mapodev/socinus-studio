@@ -245,7 +245,7 @@ fn excerpt_of(hit: BlockHit, cites_verse: bool) -> TodayExcerpt {
 }
 
 /// Verse and excerpt of the day for `date` ("YYYY-MM-DD", local date of the user) in UI language
-/// `lang`; `version` is the preferred free edition (protected editions fall back to the default).
+/// `lang`; `version` is the preferred free edition (an edition that cannot be shown falls back to the default).
 pub fn today_in(store: &ContentStore, date: &str, lang: &str, version: Option<&str>) -> Result<Today> {
     let day = day_number(date).ok_or_else(|| ContentError::Other(format!("invalid date: {date}")))?;
     let canon_id = verse_for_day(day);

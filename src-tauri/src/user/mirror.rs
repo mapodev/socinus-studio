@@ -9,8 +9,8 @@
 //! Content protection: only the user's own text and references are written. The bodies come from
 //! `user.db`, which `doc::sanitize` / `structured::sanitize` already cleaned on save; they are run
 //! through the same sanitizers again here, and embedded passages keep their text only when
-//! `Anchor::is_protected` (the guard's edition policy) says the edition is free. Work quotes,
-//! Racovian NT passages and dossiers are written as links only, never as text, and nothing is
+//! `Anchor::is_protected` (the guard's edition policy) says the edition is free. Work quotes and
+//! dossiers are written as links only, never as text, and nothing is
 //! resolved through the content store, so the mirror never draws on the export budget.
 //!
 //! Safety for the user's folder: the mirror only removes or overwrites files it wrote itself
@@ -907,14 +907,15 @@ mod tests {
         let d = model::create_document(&mut c, "note", None, "Embeds", &doc, &[]).unwrap();
         // Text that slipped into the database anyway (older build, manual edit) is dropped again.
         let mut raw = d.doc.clone();
-        raw["content"][2]["attrs"]["text"] = json!("GEHEIMER RNT-TEXT");
+        raw["content"][2]["attrs"]["text"] = json!("Im Anfang war das Wort");
         raw["content"][3]["content"] = json!([{"type":"text","text":"GEHEIMER WERKTEXT"}]);
         c.execute("UPDATE note_document SET doc_json = ?1 WHERE id = ?2", rusqlite::params![raw.to_string(), d.id]).unwrap();
         let mut st = state(&dir);
         sync(&c, &mut st).unwrap();
         let md = std::fs::read_to_string(dir.join("Embeds.md")).unwrap();
         assert!(md.contains("> Also hat Gott die Welt geliebt\n> — [Johannes 3,16 (LUT1912)](socinusstudio://ref/John.3.16?v=LUT1912)"), "{md}");
-        assert!(md.contains("> [Johannes 1,1 (RNT1630)](socinusstudio://ref/John.1.1?v=RNT1630)"), "{md}");
+        // The Racovian NT is free since 2026-12-14: its text is written like Luther's.
+        assert!(md.contains("> Im Anfang war das Wort\n> — [Johannes 1,1 (RNT1630)](socinusstudio://ref/John.1.1?v=RNT1630)"), "{md}");
         assert!(md.contains("socinusstudio://work/katechismus?lang=de#b7"));
         assert!(md.contains("socinusstudio://dossier/joh-1-1"));
         assert!(!md.contains("GEHEIM"));

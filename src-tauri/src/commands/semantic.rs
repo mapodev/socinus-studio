@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::guide::{make_excerpt, Excerpt};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{block_text, check_read, ReadKind};
@@ -474,11 +474,11 @@ pub fn default_version(lang: &str) -> &'static str {
 }
 
 /// Edition and verse language for showing verses: the wanted free edition of a semantic language,
-/// otherwise the default of `lang` (protected editions are never used for these lists).
+/// otherwise the default of `lang` (imported modules are not used for these lists).
 fn display_version(store: &ContentStore, version: Option<&str>, lang: &str) -> Result<(String, &'static str)> {
     let free = |v: &str| {
         let db = locate_version(v);
-        !is_protected(v) && (db == Db::Bible || (db == Db::Bibles && store.has(Db::Bibles)))
+        db == Db::Bible || (matches!(db, Db::Bibles | Db::Library) && store.has(db))
     };
     if let Some(v) = version.filter(|v| free(v)) {
         let vlang: Option<String> = store.with(locate_version(v), |c| {
@@ -1359,7 +1359,8 @@ pub fn spelling_in(store: &ContentStore, text: &str, target: &SpellTarget) -> Re
     let text: String = text.chars().take(300).collect();
     let vocab = match target {
         SpellTarget::Bible { version } => {
-            if is_protected(version) {
+            if crate::commands::bible::locate_version(version) == Db::Library {
+                // The Racovian NT has no spelling vocabulary.
                 return Ok(None);
             }
             bible_vocab(store, version)?

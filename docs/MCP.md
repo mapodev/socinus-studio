@@ -93,9 +93,9 @@ unchanged:
 - **Free texts** (Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and the
   public-domain editions of `bibles.szdb`, lexicon) are returned per passage. A call can return at
   most **3 chapters** and 24,000 characters of verse text.
-- **Racovian NT 1630:** one chapter per call, at most 12 verses and 1,500 characters (the limits
-  of the app's share function). Every call is also counted by the export rule and its hourly and
-  daily rate limit (`guard::check_export`, kind `ai`; `docs/adr/0001-export-rule-v2.md`).
+- **Racovian NT 1630:** a free edition like LUT1912 since 2026-12-14 (`docs/adr/0010-rnt1630-free.md`):
+  the same per-call limits as the other editions (3 chapters, 24,000 characters), no export-rule
+  counting, no truncation.
 - **Works:** search results and passage lists return short excerpts of at most 300 characters,
   at most 5–8 per call. Excerpts are counted by the read throttle (`guard::check_read`).
   `get_quote` returns one quote of at most 1,200 characters from a single section and goes
@@ -143,8 +143,8 @@ Separate several references with `;`.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `bible_passage` | `reference`, `edition?`, `lang?` | Verses with citation and link. The default edition is LUT1912 for `de`, BSB for `en` and PLBG for `pl`. RNT1630 is limited as described above. |
-| `bible_search` | `query`, `edition?`, `limit?` (≤ 30), `lang?` | Matching verses. Search words are combined with AND; the syntax supports `"phrase"`, `prefix*`, `-excluded` and `a OR b`. RNT1630 returns at most 5 hits of ≤ 300 characters. |
+| `bible_passage` | `reference`, `edition?`, `lang?` | Verses with citation and link. The default edition is LUT1912 for `de`, BSB for `en` and PLBG for `pl`. RNT1630 behaves like any free edition. |
+| `bible_search` | `query`, `edition?`, `limit?` (≤ 30), `lang?` | Matching verses. Search words are combined with AND; the syntax supports `"phrase"`, `prefix*`, `-excluded` and `a OR b`. |
 | `compare_editions` | `reference` (≤ 1 chapter), `editions[]` (≤ 6) | The passage side by side, up to 40 verses per edition. |
 | `list_editions` | — | Code, title, language, licence, testaments and protection of each edition. |
 | `word_study` | `strong` or `lemma`, `lang?` | Lexicon summary, occurrences, books, renderings per edition, morphology, forms, and the works citing verses with the word (titles and ids). A lemma also matches without diacritics, so `agape` finds `agapē`. |
@@ -289,6 +289,6 @@ Tests:
 - `cargo test --lib mcp`: protocol round trips over an in-memory pipe, the switches, user data, every
   acting tool (refused while its switch is off; rows written, undo entry `undo.mcp.*` present and
   undoable, sync capture, bridge requests), and, with real packages, every tool plus the guard
-  limits and pauses, PDF exports (home-folder rule, no overwrite, export rule cutting RNT1630) and
+  limits and pauses, PDF exports (home-folder rule, no overwrite, export rule cutting work excerpts) and
   slide decks.
 - `cargo test --lib guard`: shared counters between two processes.

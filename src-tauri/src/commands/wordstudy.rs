@@ -2,8 +2,8 @@
 //! concordance (KWIC) pages and the "among the Socinians" work index.
 //!
 //! All aggregates come from the pre-computed tables in `studio.szdb` (`wordstudy/index.rs`).
-//! Limits: concordance pages hold at most `MAX_PAGE` rows and only free Bible versions (never the
-//! protected Racovian NT); the work index returns titles, passages and counts, never work text.
+//! Limits: concordance pages hold at most `MAX_PAGE` rows and only the editions of `bible.szdb`
+//! (the Racovian NT has no alignment index); the work index returns titles, passages and counts, never work text.
 
 pub mod chart;
 pub mod index;
@@ -18,7 +18,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
 use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
@@ -144,7 +144,9 @@ pub struct AlignCounts {
 #[serde(rename_all = "camelCase")]
 pub struct VersionRenderings {
     pub version: String,
-    pub protected: bool,
+    /// Only the pre-computed word list, no alignment or passages (the Racovian NT is not aligned
+    /// word by word).
+    pub word_list_only: bool,
     /// Occurrences counted for this version.
     pub total: i64,
     /// Distinct renderings (the list may be shorter).
@@ -194,7 +196,7 @@ fn renderings_from_stats(stats: &serde_json::Value, version: &str) -> Option<Ver
     items.truncate(MAX_RENDERINGS);
     Some(VersionRenderings {
         version: version.to_string(),
-        protected: is_protected(version),
+        word_list_only: false,
         total,
         forms,
         untranslated: num("untranslated").unwrap_or(0),
@@ -271,7 +273,7 @@ pub fn word_study_in(store: &ContentStore, testament: &str, number: i64) -> Resu
             }
         }
         if let Some(r) = rnt.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| renderings_from_stats(&v, "RNT1630")) {
-            renderings.insert(0, r);
+            renderings.insert(0, VersionRenderings { word_list_only: true, ..r });
         }
 
         // Morphology: counts per code, split by the pre-computed `morph_parse` fields.
@@ -378,8 +380,8 @@ pub fn word_concordance_in(
     limit: i64,
 ) -> Result<ConcordancePage> {
     check_testament(testament)?;
-    if is_protected(version) {
-        return Err(ContentError::Other("no concordance for protected text".into()));
+    if version != SOURCE_TEXT && crate::commands::bible::locate_version(version) != Db::Bible {
+        return Err(ContentError::Other("no concordance for this edition (not aligned)".into()));
     }
     if let Some(k) = kind {
         if !matches!(k, "sicher" | "kandidat" | "praefix" | "ohne") {
@@ -651,7 +653,7 @@ mod tests {
         let lut = ws.renderings.iter().find(|r| r.version == "LUT1912").expect("Luther");
         assert!(lut.items.iter().any(|i| i.key.to_lowercase() == "liebe"), "{:?}", lut.items);
         assert!(lut.align.as_ref().map(|a| a.sicher).unwrap_or(0) > 50);
-        assert!(ws.renderings.iter().any(|r| r.version == "RNT1630" && r.protected));
+        assert!(ws.renderings.iter().any(|r| r.version == "RNT1630" && r.word_list_only));
         let case = ws.morph.iter().find(|d| d.dim == "case").expect("case distribution");
         assert!(case.values.iter().any(|v| v.key == "genitive"));
         assert_eq!(ws.morph.iter().find(|d| d.dim == "pos").unwrap().values[0].key, "noun");

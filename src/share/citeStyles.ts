@@ -1,6 +1,6 @@
 /**
  * Citation styles for "Copy as text": standard (like the app), scholarly German, SBL, Chicago.
- * Pure logic. Protected text (Racovian NT, works) carries the full source in every style.
+ * Pure logic. Works carry the full source in every style.
  */
 import { passageReference } from './passage';
 import {
@@ -27,17 +27,16 @@ export function invertAuthor(author: string): string {
 }
 
 function bibleCitation(p: PassageSource, style: CiteStyle): string {
-  const protectedEdition = p.edition.code === 'RNT1630';
   switch (style) {
     case 'standard':
       return citationLine(passageReference(p.names, p.verses, p.lang, 'long', p.chapterEnds), p.edition);
     case 'scholarlyDe': {
       const ref = passageReference(p.names, p.verses, 'de', 'short', p.chapterEnds);
-      return `${ref} (${protectedEdition ? p.edition.name : p.edition.abbreviation})`;
+      return `${ref} (${p.edition.abbreviation})`;
     }
     case 'sbl': {
       const ref = passageReference(p.names, p.verses, 'en', 'short', p.chapterEnds);
-      return protectedEdition ? `${ref} (${p.edition.name})` : `${ref} ${p.edition.abbreviation}`;
+      return `${ref} ${p.edition.abbreviation}`;
     }
     case 'chicago': {
       const ref = passageReference(p.names, p.verses, 'en', 'short', p.chapterEnds);

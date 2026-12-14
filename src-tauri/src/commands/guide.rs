@@ -12,7 +12,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_free_bible, is_protected, locate_version, version_id};
+use crate::commands::bible::{is_free_bible, locate_version, version_id};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
@@ -367,7 +367,7 @@ pub(crate) fn verses_in(c: &Connection, version: &str, from: i64, to: i64, max: 
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-/// Text of a passage in free versions (protected ones like the Racovian NT are not allowed here).
+/// Text of a passage in free versions (the Racovian NT included; imported modules are not allowed here).
 pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
     if versions.len() > 6 {
         return Err(ContentError::Other("too many versions per call".into()));
@@ -792,7 +792,7 @@ pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version:
     store.with(Db::Bible, |c| {
         let mut tried: Vec<&str> = Vec::new();
         for v in std::iter::once(version).chain(OUTLINE_VERSIONS) {
-            if tried.contains(&v) || is_protected(v) || locate_version(v) != Db::Bible {
+            if tried.contains(&v) || locate_version(v) != Db::Bible {
                 continue;
             }
             tried.push(v);
@@ -924,7 +924,7 @@ mod tests {
         let t = passage_text_in(&store, &["LUT1912".into(), "KJV".into()], 43003016, 43003016).unwrap();
         assert!(t[0].verses[0].text.starts_with("Also hat Gott die Welt geliebt"));
         assert!(t[1].verses[0].text.starts_with("For God so loved"));
-        assert!(passage_text_in(&store, &["RNT1630".into()], 43003016, 43003016).is_err());
+        assert!(passage_text_in(&store, &["RNT1630".into()], 43003016, 43003016).is_ok(), "the Racovian NT is free");
         let ps = passage_text_in(&store, &["KJV".into()], 19119000, 19119999).unwrap();
         assert_eq!(ps[0].verses.len(), 176);
     }

@@ -3,8 +3,8 @@
  * and puts the finished deck into the slides panel. One entry point for every place in the app
  * (one box, context menus, panel buttons, the slides panel itself): `presentFrom(source)`.
  *
- * Content protection: free editions are read as text; the Racovian NT only through the chapter
- * query (read guard) and only as long as the export guard would allow it (`fitToGuard`); work
+ * Content protection: free editions are read as text; protected text only as far as the export guard
+ * allows it (`fitToGuard`); work
  * quotes only as offset windows (`slides_quote_windows`), their text later via `slides_quote`.
  */
 import { formatReference, fromCanonId, type Lang } from '../../core/bibleref';
@@ -348,7 +348,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
         const p = passageOf(e, [{ book: r.book, chapter: r.chapter, verse: r.verse, canonId: r.canonId, text: r.text }]);
         return p ? [p] : [];
       });
-      const rend = study?.renderings.find((r) => r.version === e.code) ?? study?.renderings.find((r) => !r.protected);
+      const rend = study?.renderings.find((r) => r.version === e.code) ?? study?.renderings[0];
       const slides = deckFromWordStudy(
         {
           word,

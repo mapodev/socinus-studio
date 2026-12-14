@@ -2,8 +2,8 @@
  * Text differences report of the compare panel (lazy-loaded): two editions of the chapter (or of the
  * linked passage) verse by verse, with the differing words marked inline, options to ignore case,
  * punctuation and accents or to compare by lemma, and an export as Markdown or CSV. The chapters
- * load through `readerApi.chapter` (read guard as in the reader); protected text (RNT 1630) goes
- * into the export file only as far as the export guard grants it (`userApi.exportQuotes`), the
+ * load through `readerApi.chapter` (read guard as in the reader); text of an edition flagged `protected`
+ * goes into the export file only as far as the export guard grants it (`userApi.exportQuotes`), the
  * rest stays a reference.
  */
 import { useEffect, useMemo, useState } from 'react';

@@ -340,8 +340,6 @@ pub fn user_clear_history(app: AppHandle, store: State<'_, UserStore>) -> Result
 pub const RESOLVE_LIMIT: usize = 50;
 /// Maximum verses of a free passage per anchor.
 const FREE_VERSE_LIMIT: i64 = 200;
-/// Maximum verses of a protected passage (one chapter of the RNT) per anchor.
-const PROTECTED_VERSE_LIMIT: i64 = 40;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -370,14 +368,12 @@ fn resolve_one(store: &crate::content::ContentStore, anchor: &Anchor, default_ve
     match anchor {
         Anchor::Bible { version, canon_from, canon_to, .. } => {
             let code = version.clone().unwrap_or_else(|| default_version.to_string());
+            // Every known Bible edition is free (the Racovian NT too, since 2026-12-14); unknown ones fail.
             let protected = match guard::policy::version_protection(&code) {
                 Ok(p) => p,
                 Err(e) => return failed(code, true, e.to_string()),
             };
-            if protected && canon_from / 1000 != canon_to / 1000 {
-                return failed(code, true, "protected passages resolve only within one chapter".into());
-            }
-            let limit = if protected { PROTECTED_VERSE_LIMIT } else { FREE_VERSE_LIMIT };
+            let limit = FREE_VERSE_LIMIT;
             let db = crate::commands::bible::locate_version(&code);
             let rows = store.with(db, |c| {
                 let mut stmt = c.prepare_cached(
@@ -467,7 +463,6 @@ pub struct ExportedQuote {
 /// A protected anchor located in the content, before the export rule.
 enum Located {
     Work { work_id: i64, block_id: i64, range: (u32, u32), text: Vec<char>, citation: String },
-    Rnt { verses: Vec<(i64, String)>, citation: String },
 }
 
 fn locate_work(store: &crate::content::ContentStore, slug: &str, lang: &str, block_id: i64, start: i64, end: i64) -> Option<Located> {
@@ -491,7 +486,7 @@ fn locate_work(store: &crate::content::ContentStore, slug: &str, lang: &str, blo
     Some(Located::Work { work_id, block_id, range: (s as u32, e as u32), text, citation })
 }
 
-/// Resolves anchors for a note export: free Bible text as is; protected text (works, Racovian NT)
+/// Resolves anchors for a note export: Bible text (every edition, the Racovian NT too) as is; work text
 /// only as far as one `guard::check_export` (`NoteExport`) for the whole document grants it (rule
 /// v2: quotes from up to 40 chapters/sections verbatim, each with its own citation); the rest stays
 /// a reference with citation.
@@ -515,14 +510,11 @@ pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor]
         }
         let loc = match a {
             Anchor::Work { work_slug, lang, block_id, char_start, char_end } => locate_work(store, work_slug, lang, *block_id, *char_start, *char_end),
-            Anchor::Bible { version, canon_from, canon_to, .. } => {
-                let q = resolve_one(store, &Anchor::Bible { version: Some(version.clone().unwrap_or_else(|| default_version.into())), canon_from: *canon_from, canon_to: *canon_to, word_from: None, word_to: None }, default_version);
-                (q.error.is_none() && !q.parts.is_empty())
-                    .then(|| Located::Rnt { verses: q.parts.iter().filter_map(|p| p.canon_id.map(|id| (id, p.text.clone()))).collect(), citation: q.source })
-            }
+            // A Bible anchor only counts as protected when its edition is unknown: nothing to deliver.
+            Anchor::Bible { .. } => None,
         };
         let citation = match &loc {
-            Some(Located::Work { citation, .. }) | Some(Located::Rnt { citation, .. }) => citation.clone(),
+            Some(Located::Work { citation, .. }) => citation.clone(),
             None => match a {
                 Anchor::Work { work_slug, .. } => work_slug.clone(),
                 Anchor::Bible { version, .. } => version.clone().unwrap_or_else(|| default_version.into()),
@@ -532,10 +524,6 @@ pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor]
             Some(Located::Work { work_id, block_id, range, .. }) if range.0 < range.1 => {
                 sources.push(guard::ExportSource::Work { work_id: *work_id, blocks: vec![(*block_id, Some(*range))] })
             }
-            Some(Located::Rnt { verses, .. }) => sources.push(guard::ExportSource::Bible {
-                version: "RNT1630".into(),
-                canon_ids: verses.iter().map(|(id, _)| *id).collect(),
-            }),
             _ => {}
         }
         out.push(ExportedQuote { text: None, citation, protected: true, truncated: false });
@@ -567,21 +555,6 @@ pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor]
                         }
                         q.text = Some(t);
                     }
-                }
-            }
-            Some(Located::Rnt { verses, .. }) => {
-                let ids: std::collections::HashSet<i64> = grant
-                    .sources
-                    .iter()
-                    .flat_map(|s| match s {
-                        guard::ExportSource::Bible { version, canon_ids } if version == "RNT1630" => canon_ids.clone(),
-                        _ => vec![],
-                    })
-                    .collect();
-                let kept: Vec<&str> = verses.iter().filter(|(id, _)| ids.contains(id)).map(|(_, t)| t.as_str()).collect();
-                if !kept.is_empty() {
-                    q.truncated = kept.len() < verses.len();
-                    q.text = Some(kept.join(" "));
                 }
             }
             None => {}
@@ -844,17 +817,19 @@ pub(crate) mod content_tests {
     }
 
     #[test]
-    fn resolves_free_and_protected_passages() {
+    fn resolves_bible_passages_free_and_work_passages_protected() {
         let Some(s) = store() else { return };
         let lut = resolve_one(&s, &Anchor::Bible { version: Some("LUT1912".into()), canon_from: 43_003_016, canon_to: 43_003_017, word_from: None, word_to: None }, "LUT1912");
         assert_eq!(lut.parts.len(), 2);
         assert!(lut.parts[0].text.starts_with("Also hat Gott"));
         assert!(!lut.protected);
         let rnt = resolve_one(&s, &Anchor::Bible { version: Some("RNT1630".into()), canon_from: 43_003_016, canon_to: 43_003_016, word_from: None, word_to: None }, "LUT1912");
-        assert!(rnt.protected);
+        assert!(!rnt.protected, "the Racovian NT is free since 2026-12-14");
         assert_eq!(rnt.parts.len(), 1, "{:?}", rnt.error);
         let wide = resolve_one(&s, &Anchor::Bible { version: Some("RNT1630".into()), canon_from: 43_003_016, canon_to: 43_004_001, word_from: None, word_to: None }, "LUT1912");
-        assert!(wide.error.is_some());
+        assert!(wide.error.is_none() && wide.parts.len() > 2, "a free passage may span chapters: {:?}", wide.error);
+        let work = resolve_one(&s, &Anchor::Work { work_slug: "x".into(), lang: "de".into(), block_id: 1, char_start: 0, char_end: 5 }, "LUT1912");
+        assert!(work.protected);
     }
 
     #[test]
@@ -979,7 +954,8 @@ pub(crate) mod content_tests {
             sources: vec![guard::ExportSource::Bible { version: "RNT1630".into(), canon_ids: (1..=21).map(|v| 43_003_000 + v).collect() }],
         };
         let e = guard::policy::evaluate(&rnt, &s).unwrap();
-        assert!(e.grant.truncated);
-        assert_eq!(e.grant.citation.as_deref(), Some("Das Neue Testament (Raków 1630)"));
+        assert!(!e.grant.truncated, "the Racovian NT passes whole");
+        assert!(!e.has_protected && e.units() == 0);
+        assert!(e.grant.citation.is_none());
     }
 }

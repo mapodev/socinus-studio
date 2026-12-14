@@ -1,17 +1,17 @@
 /**
  * The quick-lookup popup (FEATURES N44): one input, candidates for what was typed, and a preview of
  * the chosen one (verses in the default edition, lexicon entry, or lexicon entries and verse hits
- * for a word). ↩ copies with citation (protected text through the guard), ⌘/Ctrl+↩ opens it in a
+ * for a word). ↩ copies with citation, ⌘/Ctrl+↩ opens it in a
  * workspace window, Esc hides the popup and returns to the app the user came from.
  *
  * The popup only reads settings (theme, language, default Bible) and never writes workspace state.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Search } from 'lucide-react';
-import { api, inTauri, quickApi, type QuickPreview, type TrayModel } from '../ipc/api';
+import { inTauri, quickApi, type QuickPreview, type TrayModel } from '../ipc/api';
 import { useSettings } from '../app/store';
 import { useT, type UiLang } from '../app/i18n';
-import { copyWithCitation, formatCitedText } from '../app/copy';
+import { copyWithCitation } from '../app/copy';
 import { errorText } from '../app/userData';
 import { PLATFORM } from '../app/platform';
 import { candidateOfTarget, definitionPreview, passageLabel, resolveQuick, targetOf, type QuickCandidate } from './resolve';
@@ -39,7 +39,7 @@ function keyOf(c: QuickCandidate, version: string, lang: UiLang): string {
 
 const strongId = (testament: string, number: number) => `${testament === 'OT' ? 'H' : 'G'}${number}`;
 
-/** Text for the clipboard and its citation; protected verses are fetched through the guard. */
+/** Text for the clipboard and its citation. */
 async function clipboardText(c: QuickCandidate, p: QuickPreview, lang: UiLang): Promise<string | null> {
   if (c.kind === 'strong') {
     const s = p.strongs[0];
@@ -52,12 +52,6 @@ async function clipboardText(c: QuickCandidate, p: QuickPreview, lang: UiLang): 
   const last = p.verses[p.verses.length - 1]!;
   // The citation names what is copied (a long passage is cut to the verses shown).
   const citation = `${passageLabel(first.canonId, last.canonId, lang)} (${p.version})`;
-  if (p.protected) {
-    const shared = await api.shareProtected({ kind: 'rnt', book: first.book, chapter: first.chapter, verses: p.verses.filter((v) => v.chapter === first.chapter).map((v) => v.verse) });
-    const text = formatCitedText({ text: shared.verses.map((v) => v.text).join(' '), citation, lang });
-    await navigator.clipboard.writeText(text);
-    return text;
-  }
   return copyWithCitation({ text: p.verses.map((v) => v.text).join(' '), citation, lang });
 }
 

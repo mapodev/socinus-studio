@@ -1084,7 +1084,7 @@ mod package_tests {
         assert_eq!(d.id, "joh-1-1");
         assert!(d.socinian.as_ref().unwrap().arguments.len() <= REBUTTAL_ARGUMENTS);
         assert!(john.terms.iter().any(|t| t.note.is_some()));
-        assert_eq!(john.renderings.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), ["KJV", "BSB"], "protected editions are left out");
+        assert_eq!(john.renderings.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), ["KJV", "RNT1630", "BSB"], "free editions stay, the Racovian NT too");
         assert!(r.entries[1].dossier.is_none());
         // Luther's Isa 9:5 is KJV Isa 9:6; Gdańska's Ps 45:7 is KJV Ps 45:6 (both dossiers).
         for (numbering, local, canon) in [("LUT1912", 23_009_005, 23_009_006), ("PLBG", 19_045_007, 19_045_006)] {

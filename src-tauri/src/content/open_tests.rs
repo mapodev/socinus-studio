@@ -495,12 +495,14 @@ fn an_invalid_package_counts_as_missing() {
 }
 
 #[test]
-fn crossrefs_of_a_protected_edition_preview_in_a_free_one() {
+fn crossrefs_preview_in_the_requested_free_edition() {
+    // The Racovian NT is free since 2026-12-14 and previews its own verses (its file is not part of
+    // this fixture); here a bundled edition previews itself, and an unknown verse falls back to Luther.
     let s = stores("rnt");
-    let refs = crate::commands::reader::load_crossrefs(&s.split, 43003016, "RNT1630", "de").unwrap();
+    let refs = crate::commands::reader::load_crossrefs(&s.split, 43003016, "LUT1912", "de").unwrap();
     assert!(!refs.is_empty());
     for r in &refs {
-        assert_ne!(r.preview_version, "RNT1630", "protected text in a cross-reference preview");
+        assert_eq!(r.preview_version, "LUT1912");
         assert!(!r.preview.contains("(RNT)"));
     }
     let _ = std::fs::remove_dir_all(&s.dir);

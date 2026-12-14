@@ -24,8 +24,6 @@ export interface ParsedPassages {
 export const MAX_CHAPTERS = 10;
 /** At most this many verses per copy (free editions). */
 export const MAX_VERSES = 1000;
-/** Verses of a protected edition asked from the guard per copy (one `user_export_quotes` call). */
-export const MAX_PROTECTED_VERSES = 50;
 
 /** Parses the passage field; ranges in input order, duplicates kept (the user asked for them). */
 export function parsePassages(input: string, lang: QueryLang): ParsedPassages {

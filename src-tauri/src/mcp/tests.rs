@@ -482,7 +482,7 @@ mod with_content {
         let v = run(&ctx, "bible_search", json!({ "query": "\"only begotten\"", "edition": "KJV" }));
         assert!(v["total"].as_i64().unwrap() >= 5);
         let v = run(&ctx, "list_editions", json!({}));
-        assert!(v["editions"].as_array().unwrap().iter().any(|e| e["code"] == "RNT1630" && e["protected"] == true));
+        assert!(v["editions"].as_array().unwrap().iter().any(|e| e["code"] == "RNT1630" && e["protected"] == false));
         let v = run(&ctx, "cross_references", json!({ "reference": "John 3:16" }));
         assert!(!v["crossReferences"].as_array().unwrap().is_empty());
     }
@@ -542,22 +542,28 @@ mod with_content {
         }
     }
 
+    /// The Racovian NT 1630 is free through MCP like LUT1912 (ADR 0010): whole chapters, several
+    /// chapters, never paused. Work quotes still are: the hourly export budget
+    /// (`throttle::EXPORT_WINDOWS`) runs out and the AI client gets the pause message.
     #[test]
-    fn protected_rnt_is_limited_and_rate_limited_through_mcp() {
+    fn rnt_is_free_and_work_quotes_are_rate_limited_through_mcp() {
         let Some(ctx) = enabled("rnt") else { return };
         let v = run(&ctx, "bible_passage", json!({ "reference": "Joh 1", "edition": "RNT1630", "lang": "de" }));
-        let verses = v["verses"].as_array().unwrap();
-        assert!(!verses.is_empty());
-        assert!(verses.len() <= crate::commands::share::SHARE_RNT_MAX_VERSES);
-        let chars: usize = verses.iter().map(|x| x["text"].as_str().unwrap().chars().count()).sum();
-        assert!(chars <= crate::commands::share::SHARE_RNT_MAX_CHARS + 2);
-        assert_eq!(v["truncated"], true);
-        assert!(tools::call(&ctx, "bible_passage", json!({ "reference": "Joh 1-2", "edition": "RNT1630" }).as_object().unwrap()).is_err());
-        // The hourly export budget (`throttle::EXPORT_WINDOWS`) runs out: the AI client gets the pause message.
+        assert!(v["verses"].as_array().unwrap().len() >= 40, "the whole chapter");
+        assert_eq!(v["truncated"], false);
+        assert_eq!(v["protected"], false);
+        let v = run(&ctx, "bible_passage", json!({ "reference": "Joh 1-2", "edition": "RNT1630" }));
+        assert!(v["verses"].as_array().unwrap().len() > 60);
         let budget = crate::guard::throttle::EXPORT_WINDOWS[0].limit as usize;
+        for _ in 0..=budget {
+            run(&ctx, "bible_passage", json!({ "reference": "Joh 1", "edition": "RNT1630" }));
+        }
+
+        let hit = run(&ctx, "search_works", json!({ "query": "Rechtfertigung", "lang": "de" }))["hits"][0]["citation"].clone();
+        let quote = json!({ "work": hit["workId"], "section": hit["sectionId"], "block": hit["block"], "following": 5 });
         let mut paused = None;
         for _ in 0..=budget {
-            if let Err(e) = tools::call(&ctx, "bible_passage", json!({ "reference": "Joh 1", "edition": "RNT1630" }).as_object().unwrap()) {
+            if let Err(e) = tools::call(&ctx, "get_quote", quote.as_object().unwrap()) {
                 paused = Some(e.0);
                 break;
             }
@@ -638,10 +644,12 @@ mod with_content {
         assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "John 3", "path": "/tmp/out.pdf" }).as_object().unwrap()).unwrap_err().0.contains("home folder"));
         assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "John 3", "path": "~/../x.pdf" }).as_object().unwrap()).unwrap_err().0.contains(".."));
         assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "Gen 1-41" }).as_object().unwrap()).unwrap_err().0.contains("40 chapters"));
-        // Protected text: the export rule (30,000 characters per action) cuts the Racovian NT.
-        if let Some(v) = exported(&ctx, json!({ "reference": "Mt 1-20", "editions": ["RNT1630"], "path": "~/rnt" })) {
-            assert_eq!(v["truncated"].as_bool().unwrap() || v["limited"].as_bool().unwrap(), true, "{v}");
-            assert!(v["note"].as_str().unwrap().contains("export rule"));
+        // The Racovian NT is free (ADR 0010): the Sermon on the Mount (111 verses) goes out uncut,
+        // no export-rule note (it used to be 12 verses per chapter).
+        if let Some(v) = exported(&ctx, json!({ "reference": "Mt 5-7", "editions": ["RNT1630"], "path": "~/rnt" })) {
+            assert_eq!(v["truncated"], false, "{v}");
+            assert_eq!(v["limited"], false, "{v}");
+            assert!(v.get("note").is_none(), "{v}");
         }
         // A note document as PDF.
         let d = run(&ctx, "create_note_document", json!({ "title": "Grace", "text": "# Grace\nIt is free.\n- in Paul" }));
@@ -661,7 +669,7 @@ mod with_content {
     }
 
     #[test]
-    fn slide_decks_take_free_text_only_and_highlights_use_real_verses() {
+    fn slide_decks_take_bible_text_and_highlights_use_real_verses() {
         let Some((dir, ctx)) = acting_with_content("slides") else { return };
         let v = run(&ctx, "create_slide_deck", json!({ "title": "The Shepherd", "reference": "Ps 23", "edition": "KJV", "outline": ["Rest", "Table"] }));
         // Six verses, plus the superscription where the edition counts it as verse 0.
@@ -673,7 +681,9 @@ mod with_content {
         let slides = deck["slides"].as_array().unwrap();
         assert!(slides.iter().any(|s| s["kind"] == "verse" && s["text"].as_str().unwrap().starts_with("The LORD is my shepherd")));
         assert!(slides.iter().filter(|s| s["kind"] == "verse").all(|s| s["source"]["version"] == "KJV" && s["protected"] == false));
-        assert!(tools::call(&ctx, "create_slide_deck", json!({ "title": "x", "reference": "Mt 5", "edition": "RNT1630" }).as_object().unwrap()).unwrap_err().0.contains("protected"));
+        // The Racovian NT is free: its verses go into a deck like any other edition's.
+        let v = run(&ctx, "create_slide_deck", json!({ "title": "x", "reference": "Mt 5:1-3", "edition": "RNT1630" }));
+        assert!(v["created"]["verses"].as_u64().unwrap() >= 3, "{v}");
         // A whole chapter is highlighted from its first to its last verse.
         run(&ctx, "highlight_verses", json!({ "reference": "Ps 23" }));
         let (from, to): (i64, i64) = db(&dir).query_row("SELECT canon_from, canon_to FROM highlight", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();

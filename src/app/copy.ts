@@ -1,6 +1,6 @@
 /**
  * Copy with citation (L17) for free texts: Bible editions without protection, own notes, search
- * excerpts. Panels call `copyWithCitation`; protected text (RNT1630, works, footnotes) never goes
+ * excerpts. Panels call `copyWithCitation`; protected text (works, footnotes) never goes
  * through here but through the guard (`guard::check_export`), so this helper refuses it.
  */
 import type { UiLang } from './i18n';

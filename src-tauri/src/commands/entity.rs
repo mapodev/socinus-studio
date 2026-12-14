@@ -11,7 +11,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::guide::{is_content_word, outline_in, Outline};
 use crate::commands::library::{find_work, list_works_in, work_toc_in, TocEntry, WorkInfo, REF_MIN_CONFIDENCE};
 use crate::commands::wordstudy::text::{lang_of, LText, Lang, WordText};
@@ -34,10 +34,10 @@ pub const MAX_PAIR_VERSES: usize = 80;
 /// Preview length of verse texts (characters).
 const PREVIEW_MAX: usize = 180;
 
-/// Free editions of `bible.szdb` and of the optional `bibles.szdb` show verse previews.
+/// Editions of `bible.szdb`, the optional `bibles.szdb` and the Racovian NT show verse previews.
 fn check_version(store: &ContentStore, version: &str) -> Result<()> {
     let db = locate_version(version);
-    if is_protected(version) || !(db == Db::Bible || (db == Db::Bibles && store.has(Db::Bibles))) {
+    if !(db == Db::Bible || (matches!(db, Db::Bibles | Db::Library) && store.has(db))) {
         return Err(ContentError::Other(format!("version {version} is not available here")));
     }
     Ok(())
@@ -650,7 +650,7 @@ mod tests {
         assert!(p.top_verses.windows(2).all(|w| w[0].refs >= w[1].refs));
         assert!(!p.top_works.is_empty() && p.total_refs > 100);
         assert!(book_page_in(&store, 67, "de", "LUT1912").is_err());
-        assert!(book_page_in(&store, 43, "de", "RNT1630").is_err());
+        assert!(book_page_in(&store, 43, "de", "RNT1630").is_ok(), "the Racovian NT is free");
         if store.has(Db::Bibles) {
             // Editions of bibles.szdb preview the verses and outline in their own language.
             let lsg = book_page_in(&store, 43, "de", "LSG").unwrap();

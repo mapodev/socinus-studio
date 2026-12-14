@@ -4,6 +4,10 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Changed
+
+- The Racovian New Testament 1630 (`RNT1630`) is no longer protected content (owner decision 2026-12-14, [ADR 0010](docs/adr/0010-rnt1630-free.md)). It can be read, quoted and exported like Luther 1912 or the KJV: copy, share cards and verse images, PDF, slides, note export, read aloud, compare, MCP tools; no read throttle, no export limits or counting. The works, footnotes, glossaries and dossiers stay protected. RNT1630 still ships inside the encrypted `library.szdb`.
+
 ## [0.4.1] – 2026-12-11
 
 A small update to 0.4.0. Studio offers the place another computer read last, takes your preferences along in the sync file and shows a QR code that connects a phone to the same file (the Socinus Bible app joins from its next version). Tabs can be dragged like browser tabs, and the context rail beside the reader can become a panel of its own. On macOS, dragging inside the app works again. This is the first release built, tested, signed and notarised entirely on GitHub, and Linux x86-64 gets an AppImage as well. Installations of 0.3.x and 0.4.0 update themselves (or use Check for Updates…).

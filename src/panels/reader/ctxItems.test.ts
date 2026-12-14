@@ -19,7 +19,7 @@ const host: ReaderHost = {
 function verse(protectedEdition = false, canonIds = [43003016]): VerseTarget {
   return {
     kind: canonIds.length > 1 ? 'verses' : 'verse',
-    version: protectedEdition ? 'RNT1630' : 'KJV',
+    version: protectedEdition ? 'PROTECTED_TEST' : 'KJV',
     protected: protectedEdition,
     book: 43,
     chapter: 3,
@@ -32,7 +32,7 @@ function verse(protectedEdition = false, canonIds = [43003016]): VerseTarget {
 function word(protectedEdition = false): WordTarget {
   return {
     kind: 'word',
-    version: protectedEdition ? 'RNT1630' : 'KJV',
+    version: protectedEdition ? 'PROTECTED_TEST' : 'KJV',
     protected: protectedEdition,
     book: 43,
     chapter: 3,

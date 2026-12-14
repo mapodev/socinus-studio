@@ -67,12 +67,9 @@ export function bookLabel(book: number, lang: UiLang): string {
   return bookName(book, lang) ?? (ext ? (lang === 'de' ? ext.nameDe : ext.nameEn) : String(book));
 }
 
-/** Edition whose text is protected (the guard counts its previews against the read throttle). */
-const PROTECTED_EDITION = 'RNT1630';
-
-/** Whether resolving `a` counts against the read throttle (works and RNT 1630). */
-export function isProtectedAnchor(a: Anchor, defaultVersion: string): boolean {
-  return a.type === 'work' || (a.version ?? defaultVersion) === PROTECTED_EDITION;
+/** Whether resolving `a` counts against the read throttle (works only; every Bible edition is free). */
+export function isProtectedAnchor(a: Anchor): boolean {
+  return a.type === 'work';
 }
 
 /** Key of an anchor (previews follow the anchor, not the highlight's place in the list). */

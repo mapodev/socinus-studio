@@ -3,7 +3,7 @@
  * - `passageLink` mark: a Bible reference as a link (canon range). `auto` links come from the
  *   autolink plugin and are recomputed while typing; manual links are left alone.
  * - `verseEmbed` node: an embedded passage (anchor). Free editions keep their text in the `text`
- *   attribute; protected ones (RNT 1630, works) keep only the anchor — Rust strips any text on
+ *   attribute; protected ones (works) keep only the anchor — Rust strips any text on
  *   save — and the node view resolves the text for display.
  * - `dossierEmbed` node: a dispute dossier of a saved rebuttal (ADR 0002): dossier id and language
  *   only; the node view resolves the text through the guard and never writes it back.

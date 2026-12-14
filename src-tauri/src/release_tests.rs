@@ -52,7 +52,7 @@ fn release_content_package_is_complete_and_matches_the_key_material() {
     for code in ["LUT1912", "KJV", "BSB", "ELB1905", "PLBG"] {
         assert!(editions.iter().any(|e| e == code), "edition {code} missing: {editions:?}");
     }
-    // The protected Racovian NT lives in the encrypted library (commands::bible::locate_version).
+    // The Racovian NT (free since 2026-12-14) still lives in the encrypted library (commands::bible::locate_version).
     let rnt: i64 = s.with(Db::Library, |c| Ok(c.query_row("SELECT count(*) FROM verse v JOIN version e ON e.id = v.version_id WHERE e.code = 'RNT1630'", [], |r| r.get(0))?)).unwrap();
     assert!(rnt > 7000, "RNT1630 has {rnt} verses");
     let works: i64 = s.with(Db::Library, |c| Ok(c.query_row("SELECT count(*) FROM work", [], |r| r.get(0))?)).unwrap();

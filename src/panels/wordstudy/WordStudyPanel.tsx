@@ -41,7 +41,7 @@ import { errorText } from '../../app/userData';
 const FullLexica = lazy(() => import('./FullLexica'));
 const Paradigm = lazy(() => import('./Paradigm'));
 
-/** Free versions offered in the concordance (the protected RNT never is). */
+/** Free versions offered in the concordance. */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
 const DEFAULT_KWIC: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: 'KJV', pl: 'PLBG' };
 const VISIBLE_RENDERINGS = 8;
@@ -342,8 +342,8 @@ function Renderings({ r, title }: { r: VersionRenderings; title: string }) {
           {r.untranslated > 0 && ` · ${t('wordstudy.renderings.untranslated', { n: r.untranslated })}`}
         </span>
       </div>
-      {r.protected && <p className="ws-hint">{t('wordstudy.renderings.protected')}</p>}
-      {r.align ? <AlignBar align={r.align} total={r.total} /> : !r.protected && <p className="ws-hint">{t('wordstudy.align.tagged')}</p>}
+      {r.wordListOnly && <p className="ws-hint">{t('wordstudy.renderings.wordListOnly')}</p>}
+      {r.align ? <AlignBar align={r.align} total={r.total} /> : !r.wordListOnly && <p className="ws-hint">{t('wordstudy.align.tagged')}</p>}
       <table className="ws-rend-table">
         <colgroup>
           <col className="w" />
