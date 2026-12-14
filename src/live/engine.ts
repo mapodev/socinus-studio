@@ -42,6 +42,9 @@ export class LiveEngine {
   private pushChain: Promise<void> = Promise.resolve();
   private pushing = false;
   private disposed = false;
+  /** Why the worker died (uncaught error, failed load, undecodable message); null while it runs. */
+  private dead: string | null = null;
+  private resolveReady: (ok: boolean) => void = () => undefined;
   /** Bumped by every camera/microphone switch: a `getUserMedia` answering late is stopped. */
   private cameraGen = 0;
   private micGen = 0;
@@ -62,13 +65,19 @@ export class LiveEngine {
     private readonly events: EngineEvents,
   ) {
     this.worker = new LiveWorker();
-    let resolveReady: (ok: boolean) => void = () => undefined;
-    this.ready = new Promise((r) => (resolveReady = r));
+    this.ready = new Promise((r) => (this.resolveReady = r));
+    // Every promise below is answered by a worker message; a worker that dies answers none of
+    // them, so its death answers them all (and ends the stream like an encoder failure).
+    this.worker.onerror = (e: ErrorEvent) => {
+      e.preventDefault();
+      this.workerDied(e.message || 'compositor worker stopped');
+    };
+    this.worker.onmessageerror = () => this.workerDied('compositor worker message could not be read');
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       switch (m.type) {
         case 'ready':
-          resolveReady(m.webgl2);
+          this.resolveReady(m.webgl2);
           break;
         case 'track':
           this.trackReply?.(m.ok);
@@ -106,7 +115,23 @@ export class LiveEngine {
   }
 
   private send(m: ToWorker, transfer: Transferable[] = []): void {
+    if (this.dead) return;
     this.worker.postMessage(m, transfer);
+  }
+
+  /** The worker is gone: settle everything waiting for it and report the failure once. */
+  private workerDied(message: string): void {
+    if (this.dead || this.disposed) return;
+    this.dead = message;
+    this.pushing = false;
+    this.resolveReady(false);
+    this.trackReply?.(false);
+    this.trackReply = null;
+    this.startReply?.({ ok: false, error: message });
+    this.startReply = null;
+    this.stopped?.();
+    this.stopped = null;
+    this.events.failed(message);
   }
 
   /** Resolves with whether WebGL2 works in the worker. */
@@ -207,6 +232,10 @@ export class LiveEngine {
     if (!track) throw new Error('no video track');
     const clone = track.clone();
     const ok = await new Promise<boolean>((resolve) => {
+      if (this.dead) {
+        clone.stop();
+        return resolve(false);
+      }
       this.trackReply = resolve;
       try {
         this.send({ type: 'track', track: clone }, [clone as unknown as Transferable]);
@@ -313,6 +342,7 @@ export class LiveEngine {
    * the worker cannot configure the encoders; nothing is pushed then.
    */
   async startEncoding(video: VideoSettings): Promise<void> {
+    if (this.dead) throw new Error(this.dead);
     this.pushing = true;
     this.pushErrors = 0;
     this.gate.reset();
@@ -328,7 +358,7 @@ export class LiveEngine {
 
   /** Stops encoding and waits until the last batch reached Rust. */
   async stopEncoding(): Promise<void> {
-    const done = new Promise<void>((resolve) => (this.stopped = resolve));
+    const done = this.dead ? Promise.resolve() : new Promise<void>((resolve) => (this.stopped = resolve));
     this.send({ type: 'stop' });
     await done;
     await this.pushChain;
