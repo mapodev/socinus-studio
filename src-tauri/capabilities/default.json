@@ -1,20 +1,27 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core and plugin permissions for workspace windows (main, win-<n>) with the local origin (PLAN §9). App commands are not governed by capabilities (no app manifest); commands::handler() rejects them per window label (commands::command_allowed).",
+  "description": "Core and plugin permissions for workspace windows (main, win-<n>) with the local origin (PLAN §9): only the core calls the frontend makes (events, own-window controls, web view zoom, native context menus and closing their resources). App commands are not governed by capabilities (no app manifest); commands::handler() rejects them per window label (commands::command_allowed).",
   "local": true,
   "windows": [
     "main",
     "win-*"
   ],
   "permissions": [
-    "core:default",
+    "core:event:default",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-set-fullscreen",
     "core:window:allow-close",
     "core:window:allow-set-theme",
-    "core:webview:allow-set-webview-zoom"
+    "core:webview:allow-set-webview-zoom",
+    "core:webview:allow-internal-toggle-devtools",
+    "core:menu:allow-new",
+    "core:menu:allow-popup",
+    "core:resources:allow-close"
   ]
 }

@@ -1053,6 +1053,23 @@ mod tests {
         assert_eq!(twice.windows[1].session, None);
     }
 
+    /// Workspace windows get the core calls the frontend makes, not all of `core:default`: no image
+    /// decoding by path, no tray, no app-menu replacement, no path resolution.
+    #[test]
+    fn workspace_capability_lists_only_the_core_calls_in_use() {
+        let caps: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        for p in &perms {
+            assert!(!p.ends_with(":default") || *p == "core:event:default", "{p}: list the calls, not a default set");
+            assert!(!p.starts_with("core:image") && !p.starts_with("core:tray") && !p.starts_with("core:path") && !p.starts_with("core:app"), "{p}");
+            assert!(!p.contains("set-as-app-menu") && !p.contains("set-as-window-menu"), "{p}");
+        }
+        // Native context menus (`src/app/contextmenu/native.ts`) need these, closing included.
+        for p in ["core:menu:allow-new", "core:menu:allow-popup", "core:resources:allow-close", "core:webview:allow-set-webview-zoom"] {
+            assert!(perms.contains(&p), "{p}");
+        }
+    }
+
     #[test]
     fn bounds_are_captured_without_the_session_lock() {
         let state = Windows::new(None);
