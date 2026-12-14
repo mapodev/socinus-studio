@@ -372,6 +372,7 @@ export const MENUS: readonly TopMenu[] = [
         item('present-empty', ['Leere Präsentation', 'Empty Deck', 'Pusta prezentacja'], { action: 'new-deck' }),
       ]),
       item('present-start', ['Präsentation auf zweitem Bildschirm', 'Present on Second Screen', 'Prezentuj na drugim ekranie'], { keys: 'mod+alt+p' }),
+      item('live-studio', ['Live-Studio …', 'Live Studio…', 'Studio na żywo…'], { action: 'live-studio' }),
       SEP,
       item('study-builder', ['Bibelarbeit-Baukasten', 'Bible Study Builder', 'Kreator studium biblijnego'], { action: 'panel-study' }),
       item('sermon-editor', ['Predigt-Editor', 'Sermon Editor', 'Edytor kazań'], { action: 'panel-sermon' }),

@@ -1837,6 +1837,15 @@
      "accel": "CmdOrCtrl+Alt+P"
     },
     {
+     "kind": "item",
+     "id": "live-studio",
+     "label": [
+      "Live-Studio …",
+      "Live Studio…",
+      "Studio na żywo…"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {
