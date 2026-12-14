@@ -137,6 +137,9 @@ struct GuardState {
     store: Option<throttle::Store>,
     /// The last save succeeded, so the state file holds every stamp of this process.
     saved: bool,
+    /// The state files as of our last load or save: unchanged on disk means nobody else wrote,
+    /// and the counters in memory are current (no read, HMAC check and parse per charge).
+    disk: Option<throttle::FileSignature>,
     /// Debug indicators found (release); non-empty → protected content blocked.
     blocked: Vec<String>,
     /// Dossiers (id + language) charged in this process and when: opening one again within
@@ -153,6 +156,7 @@ fn fresh_state() -> Mutex<GuardState> {
         counters: throttle::Counters::default(),
         store: None,
         saved: true,
+        disk: None,
         blocked: Vec::new(),
         dossiers_seen: HashMap::new(),
         previews_seen: HashMap::new(),
@@ -196,6 +200,7 @@ pub fn init(app_data_dir: &Path) -> throttle::LoadOutcome {
         let _ = store.save(&st.counters, now, SystemTime::now());
     }
     st.store = Some(store);
+    st.disk = None;
     outcome
 }
 
@@ -224,11 +229,11 @@ fn blocked_error(found: &[String]) -> ContentError {
 
 fn persist(st: &mut GuardState) {
     if let Some(store) = &st.store {
-        st.saved = match store.save(&st.counters, Instant::now(), SystemTime::now()) {
-            Ok(()) => true,
+        (st.saved, st.disk) = match store.save(&st.counters, Instant::now(), SystemTime::now()) {
+            Ok(()) => (true, Some(store.signature())),
             Err(e) => {
                 log::warn!("guard: counters not saved: {e}");
-                false
+                (false, None)
             }
         };
     }
@@ -250,11 +255,16 @@ fn sync(st: &mut GuardState) {
     if !st.saved {
         return;
     }
+    let sig = store.signature();
+    if st.disk.as_ref() == Some(&sig) {
+        return;
+    }
     let mut disk = throttle::Counters::default();
     match store.load(&mut disk, Instant::now(), SystemTime::now()) {
         throttle::LoadOutcome::Restored | throttle::LoadOutcome::Tampered => st.counters = disk,
         throttle::LoadOutcome::Fresh => {}
     }
+    st.disk = Some(sig);
 }
 
 /// The counters could not be written (read-only or full disk, a locked state file): protected
@@ -767,6 +777,31 @@ mod tests {
         assert_eq!(other.load(&mut seen, Instant::now(), SystemTime::now()), throttle::LoadOutcome::Restored);
         assert!(seen.read_bucket(ReadKind::WorkSection).check(Instant::now(), 1).is_err(), "our stamp is in the file");
         state().lock().store = None;
+    }
+
+    /// The state file is only read again when another process wrote it since our last save; a
+    /// write after our first charge still counts here.
+    #[test]
+    fn a_later_write_of_another_process_counts_and_an_unchanged_file_is_not_reread() {
+        let dir = std::env::temp_dir().join(format!("sozzini-guard-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        init(&dir);
+        check_read(ReadKind::WorkSection, 1).unwrap();
+        {
+            let st = state().lock();
+            let store = st.store.as_ref().unwrap();
+            assert_eq!(st.disk, Some(store.signature()), "our own save is remembered");
+        }
+        let (key, build) = throttle::store_key();
+        let other = throttle::Store::new(throttle::state_path(&dir), key, &build);
+        let mut theirs = throttle::Counters::default();
+        assert_eq!(other.load(&mut theirs, Instant::now(), SystemTime::now()), throttle::LoadOutcome::Restored);
+        theirs.read_bucket(ReadKind::WorkSection).record(Instant::now() - Duration::from_secs(5), 39);
+        other.save(&theirs, Instant::now(), SystemTime::now()).unwrap();
+        let err = check_read(ReadKind::WorkSection, 1).unwrap_err().to_string();
+        assert!(err.starts_with("[read-pause:"), "{err}");
+        state().lock().store = None;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// QA 0.4.0 R2-N1: when the counters cannot be saved (here the app data folder is read-only,

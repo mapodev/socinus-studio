@@ -73,6 +73,16 @@ const V1_EXPORT_CAP: u32 = 40;
 /// Current version of the state file payload.
 const PAYLOAD_VERSION: u32 = 2;
 
+/// Records falling into the same slot of this length share one stamp ([`Bucket::record`]).
+pub const MERGE_SLOT: Duration = Duration::from_secs(1);
+
+/// Slot of `t`, counted from a fixed point of this process; `None` before it (stamps loaded from
+/// the file that predate the process are never merged into).
+fn merge_slot(t: Instant) -> Option<u128> {
+    static BASE: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    t.checked_duration_since(*BASE).map(|d| d.as_millis() / MERGE_SLOT.as_millis())
+}
+
 /// Counter of one kind: stamps with amounts, ascending.
 #[derive(Debug, Clone)]
 pub struct Bucket {
@@ -136,10 +146,26 @@ impl Bucket {
         self.stamps.iter().map(|&(_, u)| u).sum()
     }
 
-    /// Records `units` units at `now`.
+    /// Records `units` units at `now`. Records within the same [`MERGE_SLOT`] share one stamp at
+    /// the latest of their times (never earlier: merged units leave the windows at most one slot
+    /// later, never sooner), so a scrolling reader does not grow the state file by one stamp per
+    /// call (the file is read, checked and rewritten on every charge).
     pub fn record(&mut self, now: Instant, units: u32) {
         let cap = self.windows.iter().map(|w| w.limit).max().unwrap_or(1);
-        self.stamps.push_back((now, units.clamp(1, cap)));
+        let units = units.clamp(1, cap);
+        if let Some(last) = self.stamps.back_mut() {
+            if last.0 <= now && merge_slot(last.0).is_some() && merge_slot(last.0) == merge_slot(now) {
+                *last = (now, last.1.saturating_add(units));
+                return;
+            }
+        }
+        self.stamps.push_back((now, units));
+    }
+
+    /// Number of stamps kept (tests: merging).
+    #[cfg(test)]
+    pub fn stamp_count(&self) -> usize {
+        self.stamps.len()
     }
 
     /// Strictest state: every window full from `now`.
@@ -257,6 +283,26 @@ pub struct Store {
     mirror: Option<PathBuf>,
     key: [u8; 32],
     build: String,
+}
+
+/// What identifies one written version of the state file and its mirror (file id, length, mtime):
+/// unchanged since our last load or save means no other process wrote in between.
+pub type FileSignature = [Option<(u64, u64, SystemTime)>; 2];
+
+fn file_signature(path: &Path) -> Option<(u64, u64, SystemTime)> {
+    let m = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let id = std::os::unix::fs::MetadataExt::ino(&m);
+    #[cfg(not(unix))]
+    let id = 0;
+    Some((id, m.len(), m.modified().ok()?))
+}
+
+impl Store {
+    /// Signature of the state file and its mirror as they are on disk now.
+    pub fn signature(&self) -> FileSignature {
+        [file_signature(&self.path), self.mirror.as_deref().and_then(file_signature)]
+    }
 }
 
 fn unix_ms(t: SystemTime) -> u64 {
@@ -777,5 +823,34 @@ mod tests {
         let mut c = Counters::default();
         assert_eq!(Store::new(state_path(&dir), [4; 32], "b2").load(&mut c, now, wall), LoadOutcome::Fresh);
         assert!(c.export.check(now, 1).is_ok());
+    }
+
+    #[test]
+    fn records_within_one_slot_share_a_stamp_and_still_count_in_full() {
+        let mut b = Bucket::new(read_windows(ReadKind::Excerpt));
+        let t0 = Instant::now() + Duration::from_secs(5);
+        b.record(t0, 3);
+        b.record(t0, 4);
+        assert_eq!(b.stamp_count(), 1);
+        assert_eq!(b.recorded(), 7);
+        b.record(t0 + MERGE_SLOT * 2, 1);
+        assert_eq!(b.stamp_count(), 2, "a later slot gets its own stamp");
+        // The merged units leave the minute window no sooner than the last of them.
+        let later = t0 + MERGE_SLOT * 2;
+        b.record(later + Duration::from_secs(3), 590);
+        assert!(b.check(later + Duration::from_secs(4), 10).is_err(), "600 per minute: 7 + 1 + 590 + 10 > 600");
+        assert!(b.check(t0 + Duration::from_secs(64), 10).is_ok(), "the first records left the window");
+    }
+
+    #[test]
+    fn a_scroll_burst_does_not_grow_the_state_file_per_call() {
+        let mut c = Counters::default();
+        let t0 = Instant::now();
+        for i in 0..50 {
+            c.read_bucket(ReadKind::Excerpt).record(t0 + Duration::from_millis(i), 1);
+        }
+        let stamps = c.read_bucket(ReadKind::Excerpt).stamp_count();
+        assert!(stamps <= 2, "{stamps} stamps for one burst");
+        assert_eq!(c.read_bucket(ReadKind::Excerpt).recorded(), 50);
     }
 }
