@@ -1002,6 +1002,8 @@ export interface DocumentFilter {
   tag?: string | null;
   folderId?: number | null;
   kind?: DocumentKind | null;
+  /** At most this many, the most recently changed first. */
+  limit?: number | null;
 }
 
 /** A folder ("notebook", L69) of note documents. */

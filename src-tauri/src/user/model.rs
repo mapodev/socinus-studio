@@ -366,6 +366,9 @@ pub struct DocumentFilter {
     /// `Some(0)`: documents outside every folder.
     pub folder_id: Option<i64>,
     pub kind: Option<String>,
+    /// At most this many documents, the most recently changed (the menu's recent documents);
+    /// excerpts and tags are read for those only.
+    pub limit: Option<u32>,
 }
 
 fn check_folder(c: &Connection, folder_id: Option<i64>) -> Result<()> {
@@ -527,15 +530,18 @@ pub fn list_documents(c: &Connection, filter: &DocumentFilter) -> Result<Vec<Not
         "SELECT d.id, d.title, d.kind, d.folder_id, substr(d.plain_text, 1, ?4), d.created_at, d.updated_at,
                 (SELECT json_group_array(name) FROM (SELECT t.name FROM tag t JOIN tag_link l ON l.tag_id = t.id
                    WHERE l.owner = 'document' AND l.owner_id = d.id ORDER BY t.name COLLATE NOCASE))
-           FROM note_document d
-          WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
-                                        WHERE l.owner = 'document' AND l.owner_id = d.id AND t.name = ?1))
-            AND (?2 IS NULL OR (?2 = 0 AND d.folder_id IS NULL) OR d.folder_id = ?2)
-            AND (?3 IS NULL OR d.kind = ?3)
+           FROM (SELECT p.id FROM note_document p
+                  WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
+                                                WHERE l.owner = 'document' AND l.owner_id = p.id AND t.name = ?1))
+                    AND (?2 IS NULL OR (?2 = 0 AND p.folder_id IS NULL) OR p.folder_id = ?2)
+                    AND (?3 IS NULL OR p.kind = ?3)
+                  ORDER BY p.updated_at DESC, p.id DESC
+                  LIMIT coalesce(?5, -1)) pick
+           JOIN note_document d ON d.id = pick.id
           ORDER BY d.updated_at DESC, d.id DESC",
     )?;
     let rows = stmt
-        .query_map(params![filter.tag, filter.folder_id, filter.kind, LIST_TEXT], |r| {
+        .query_map(params![filter.tag, filter.folder_id, filter.kind, LIST_TEXT, filter.limit], |r| {
             let tags: String = r.get(7)?;
             Ok(NoteDocumentSummary {
                 id: r.get(0)?,
@@ -1224,6 +1230,11 @@ mod tests {
         assert_eq!(list_documents(&c, &unfiled).unwrap().len(), 2);
         let sermons = DocumentFilter { kind: Some("sermon".into()), ..Default::default() };
         assert_eq!(list_documents(&c, &sermons).unwrap()[0].id, s.id);
+        // the menu's recent documents: only the newest, in the same order as the full list
+        let all = list_documents(&c, &DocumentFilter::default()).unwrap();
+        let recent = list_documents(&c, &DocumentFilter { limit: Some(2), ..Default::default() }).unwrap();
+        assert_eq!(recent.iter().map(|d| d.id).collect::<Vec<_>>(), all.iter().take(2).map(|d| d.id).collect::<Vec<_>>());
+        assert_eq!(list_documents(&c, &DocumentFilter { limit: Some(1), kind: Some("note".into()), ..Default::default() }).unwrap().len(), 1);
         assert_eq!(list_folders(&c).unwrap()[0].document_count, 1);
 
         move_document(&c, s.id, Some(folder.id)).unwrap();

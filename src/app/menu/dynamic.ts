@@ -86,7 +86,7 @@ export async function refreshMenuData(parts: readonly MenuPart[] = ALL_PARTS): P
   }
   const loads: Promise<void>[] = [];
   if (parts.includes('docs')) {
-    loads.push(userApi.listDocuments().then((docs) => useMenuData.setState({ docs }), () => useMenuData.setState({ docs: [] })));
+    loads.push(userApi.listDocuments({ limit: RECENT_DOCS }).then((docs) => useMenuData.setState({ docs }), () => useMenuData.setState({ docs: [] })));
   }
   if (parts.includes('bookmarks')) {
     loads.push(
