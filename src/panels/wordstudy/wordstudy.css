@@ -113,10 +113,18 @@
 .ws-kwic-row.active { background: var(--c-accent-surface); }
 .ws-kwic-row.placeholder { cursor: default; }
 .ws-kwic-ref { padding-inline-end: 6px; font: 600 11px var(--font-small); color: var(--c-reference); overflow: hidden; text-overflow: ellipsis; }
-/* Text before the keyword is clipped at its start: right-to-left box, isolated content. The
-   spaces next to the keyword live in the keyword cell (white-space: pre), see Concordance.tsx. */
-.ws-kwic-before { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: start; color: var(--c-text-secondary); }
-.ws-kwic-row[dir='rtl'] .ws-kwic-before { direction: ltr; }
+/* Text before the keyword hugs the keyword and is clipped at its far end, which fades out. (The
+   former right-to-left box with text-overflow drew a cut-off ellipsis — "..ein", ".daß" — in
+   WebKit.) The spaces next to the keyword live in the keyword cell (white-space: pre), see
+   Concordance.tsx. */
+.ws-kwic-before {
+  display: flex; justify-content: flex-end; overflow: hidden; color: var(--c-text-secondary);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 1.6em); mask-image: linear-gradient(to right, transparent, #000 1.6em);
+}
+.ws-kwic-before > bdi { flex: none; white-space: nowrap; }
+.ws-kwic-row[dir='rtl'] .ws-kwic-before {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 1.6em); mask-image: linear-gradient(to left, transparent, #000 1.6em);
+}
 .ws-kwic-kw { font-weight: 700; white-space: pre; color: var(--c-text); }
 /* Without a linked keyword the text spans the context columns. */
 .ws-kwic-row.nokw .ws-kwic-before, .ws-kwic-row.nokw .ws-kwic-kw { display: none; }
