@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::commands::bible::{locate_version, version_id};
-use crate::commands::reader::mapped_verses;
+use crate::commands::reader::{mapped_verses, token_links};
 use crate::content::{ContentStore, Db, Result};
 
 /// `(is_nt, strong number)`.
@@ -86,21 +86,23 @@ struct VerseTokens {
 }
 
 impl VerseTokens {
-    /// `src` maps `src_word.id` to its number; `extra` holds numbers by token index (`kjv_token_strong`/`token_strong`).
-    fn new(text: &str, tokens_json: &str, src: &HashMap<i64, Key>, extra: &HashMap<usize, Vec<Key>>) -> Self {
-        let toks = decode_tokens(tokens_json);
+    /// `src` maps `src_word.id` to its number; `extra` holds numbers by token index (`kjv_token_strong`/`token_strong`);
+    /// `aligned` the likely alignment of tokens without a link in `tokens_json` (`word_align`).
+    fn new(raw: &RawVerse, src: &HashMap<i64, Key>) -> Self {
+        let toks = decode_tokens(&raw.tokens_json);
         let strongs = toks
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let mut keys: Vec<Key> = t.words.iter().filter_map(|w| src.get(w).copied()).collect();
-                keys.extend(extra.get(&i).into_iter().flatten().copied());
+                let words = if t.words.is_empty() { raw.aligned.get(&i).map_or(&[][..], Vec::as_slice) } else { &t.words[..] };
+                let mut keys: Vec<Key> = words.iter().filter_map(|w| src.get(w).copied()).collect();
+                keys.extend(raw.extra.get(&i).into_iter().flatten().copied());
                 keys.sort_unstable();
                 keys.dedup();
                 keys
             })
             .collect();
-        VerseTokens { text: text.encode_utf16().collect(), toks, strongs }
+        VerseTokens { text: raw.text.encode_utf16().collect(), toks, strongs }
     }
 
     fn word(&self, i: usize) -> String {
@@ -160,6 +162,8 @@ struct RawVerse {
     text: String,
     tokens_json: String,
     extra: HashMap<usize, Vec<Key>>,
+    /// Source words of the likely alignment per token index (`word_align`), for tokens `tokens_json` leaves unlinked.
+    aligned: HashMap<usize, Vec<i64>>,
 }
 
 fn has_table(c: &Connection, name: &str) -> bool {
@@ -173,6 +177,7 @@ fn key_of(testament: &str, strong: i64) -> Key {
 /// The verse of `canon_id` in `version` with the numbers the edition carries itself.
 fn raw_verse(c: &Connection, version: &str, canon_id: i64) -> Result<Option<RawVerse>> {
     let vid = version_id(c, version)?;
+    let mut aligned: HashMap<usize, Vec<i64>> = HashMap::new();
     let (text, tokens_json, own_canon) = if version == "KJV" {
         let row = c
             .prepare_cached("SELECT text, tokens_json FROM verse WHERE version_id = ?1 AND canon_id = ?2 LIMIT 1")?
@@ -186,6 +191,11 @@ fn raw_verse(c: &Connection, version: &str, canon_id: i64) -> Result<Option<RawV
             return Ok(None);
         }
         let v = verses.swap_remove(0);
+        for l in token_links(c, vid, v.book, v.chapter, v.verse, v.verse)? {
+            if l.likely() {
+                aligned.entry(l.token.max(0) as usize).or_default().push(l.src_word_id);
+            }
+        }
         // `token_strong` is keyed by canon ID: only a verse of its own canon ID owns the rows.
         (v.text, v.tokens_json, v.canon_ids.len() == 1)
     };
@@ -206,7 +216,7 @@ fn raw_verse(c: &Connection, version: &str, canon_id: i64) -> Result<Option<RawV
             }
         }
     }
-    Ok(Some(RawVerse { text, tokens_json, extra }))
+    Ok(Some(RawVerse { text, tokens_json, extra, aligned }))
 }
 
 fn source_words(c: &Connection, ids: &[i64]) -> Result<HashMap<i64, Key>> {
@@ -228,12 +238,12 @@ fn tokens_of(store: &ContentStore, raws: &[Option<&RawVerse>]) -> Result<Vec<Opt
     let mut ids: Vec<i64> = raws
         .iter()
         .flatten()
-        .flat_map(|r| decode_tokens(&r.tokens_json).into_iter().flat_map(|t| t.words))
+        .flat_map(|r| decode_tokens(&r.tokens_json).into_iter().flat_map(|t| t.words).chain(r.aligned.values().flatten().copied()))
         .collect();
     ids.sort_unstable();
     ids.dedup();
     let src = store.with(Db::Bible, |c| source_words(c, &ids))?;
-    Ok(raws.iter().map(|r| r.map(|r| VerseTokens::new(&r.text, &r.tokens_json, &src, &r.extra))).collect())
+    Ok(raws.iter().map(|r| r.map(|r| VerseTokens::new(r, &src))).collect())
 }
 
 /// Short gloss of the first number with one in the UI language (`de`, `pl`).
@@ -305,6 +315,10 @@ pub fn localize_anchors(store: &ContentStore, canon_id: i64, version: &str, lang
 mod unit_tests {
     use super::*;
 
+    fn raw(text: &str, tokens_json: &str, extra: HashMap<usize, Vec<Key>>, aligned: HashMap<usize, Vec<i64>>) -> RawVerse {
+        RawVerse { text: text.into(), tokens_json: tokens_json.into(), extra, aligned }
+    }
+
     #[test]
     fn decodes_confidence_and_italics() {
         let t = decode_tokens("[[0,2,218291],[1,-3,1,0,99],[1,2,2,0,40]]");
@@ -327,19 +341,19 @@ mod unit_tests {
     fn maps_anchor_strongs_to_edition_words() {
         let key = (false, 8057);
         let src: HashMap<i64, Key> = HashMap::from([(10, key), (11, (false, 376))]);
-        let kjv = VerseTokens::new("A man hath joy", "[[0,1,12],[1,3,1],[1,4,-1],[1,3,1]]", &src, &HashMap::new());
+        let kjv = VerseTokens::new(&raw("A man hath joy", "[[0,1,12],[1,3,1],[1,4,-1],[1,3,1]]", HashMap::new(), HashMap::new()), &src);
         // Token 0 "A" links to id 11 (delta 12 → 11), tokens 1..3 to 11, 10, 10.
         let words: Vec<String> = (0..4).map(|i| norm(&kjv.word(i))).collect();
         let range = find_anchor(&words, "joy", 0).unwrap();
         assert_eq!(anchor_strongs(&kjv, range), vec![key]);
 
         // German: "Freude" carries id 10 with confidence 99, "Mann" 11, "ist" 10 with 30 (too weak).
-        let de = VerseTokens::new("Ein Mann hat Freude ist", "[[0,3],[1,4,12,0,99],[1,3],[1,6,-1,0,99],[1,3,1,0,30]]", &src, &HashMap::new());
+        let de = VerseTokens::new(&raw("Ein Mann hat Freude ist", "[[0,3],[1,4,12,0,99],[1,3],[1,6,-1,0,99],[1,3,1,0,30]]", HashMap::new(), HashMap::new()), &src);
         let wanted: HashSet<Key> = [key].into();
         assert_eq!(surface_words(&de, &wanted).as_deref(), Some("Freude"));
         // Numbers outside `src` (kjv_token_strong style) come through `extra`.
         let extra = HashMap::from([(0usize, vec![(true, 25)])]);
-        let en = VerseTokens::new("love", "[[0,4]]", &HashMap::new(), &extra);
+        let en = VerseTokens::new(&raw("love", "[[0,4]]", extra, HashMap::new()), &HashMap::new());
         assert_eq!(surface_words(&en, &[(true, 25)].into()).as_deref(), Some("love"));
         assert_eq!(surface_words(&en, &[(true, 26)].into()), None);
     }
@@ -347,8 +361,20 @@ mod unit_tests {
     #[test]
     fn surface_words_dedupe_and_cap() {
         let src: HashMap<i64, Key> = HashMap::from([(1, (true, 1))]);
-        let v = VerseTokens::new("Gott gott Gott a b c d e", "[[0,4,2],[1,4,1],[1,4,1],[1,1,1],[1,1,1],[1,1,1],[1,1,1],[1,1,1]]", &src, &HashMap::new());
+        let v = VerseTokens::new(&raw("Gott gott Gott a b c d e", "[[0,4,2],[1,4,1],[1,4,1],[1,1,1],[1,1,1],[1,1,1],[1,1,1],[1,1,1]]", HashMap::new(), HashMap::new()), &src);
         assert_eq!(surface_words(&v, &[(true, 1)].into()).as_deref(), Some("Gott a b c"));
+    }
+
+    /// Luther, Elberfelder, Gdańsk: most words carry no link in `tokens_json`; their likely
+    /// alignment names the anchor word instead of the gloss. A token's own link wins.
+    #[test]
+    fn unlinked_tokens_use_their_alignment() {
+        let src: HashMap<i64, Key> = HashMap::from([(7, (true, 746)), (8, (true, 3056))]);
+        let aligned = HashMap::from([(1usize, vec![7]), (2usize, vec![7])]);
+        // "Im Anfang war": "Anfang" only aligned; "war" links word 8 itself, so its alignment is ignored.
+        let v = VerseTokens::new(&raw("Im Anfang war", "[[0,2],[1,6],[1,3,9]]", HashMap::new(), aligned), &src);
+        assert_eq!(surface_words(&v, &[(true, 746)].into()).as_deref(), Some("Anfang"));
+        assert_eq!(surface_words(&v, &[(true, 3056)].into()).as_deref(), Some("war"));
     }
 }
 
@@ -395,6 +421,17 @@ mod tests {
         let en_ui = localize_anchors(&s, 20015023, "LUT1912", "en", &a).unwrap();
         assert_eq!(en_ui[&0].text, "Freude");
         assert_eq!(en_ui[&2].kind, AnchorKind::Edition);
+    }
+
+    /// John 1:1 in Luther 1912 links only "Gott" in `tokens_json`; "Anfang" and "Wort" come from
+    /// their alignments (before: the gloss).
+    #[test]
+    fn john_1_1_luther_anchors_from_alignments() {
+        let Some(s) = store() else { return };
+        let a = anchors(&s, 43001001);
+        let lut = localize_anchors(&s, 43001001, "LUT1912", "de", &a).unwrap();
+        assert_eq!(lut[&0], LocalAnchor { text: "Anfang".into(), kind: AnchorKind::Edition });
+        assert_eq!(lut[&1], LocalAnchor { text: "Wort".into(), kind: AnchorKind::Edition });
     }
 
     #[test]
