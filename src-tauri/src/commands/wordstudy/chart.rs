@@ -543,27 +543,54 @@ pub fn rendering_key(linked: &str, lang: Lang, verb: bool) -> (String, String) {
 /// Rendering key of every occurrence and the display forms behind each key.
 pub(crate) type Renderings = (Vec<String>, HashMap<String, BTreeMap<String, i64>>);
 
+/// An edition's local verses holding canon verse `?2` (`local_book, local_chapter, local_verse, text,
+/// tokens_json`): by their own canon and through `verse_map`, where one local verse spans two canon
+/// verses (Luther's Isa 63:19 holds the clause the Hebrew canon numbers 64:1, and links its words).
+/// The reverse view finds such links through the full text; without the map the chart missed them.
+pub(crate) const VERSES_AT_CANON: &str = "SELECT local_book, local_chapter, local_verse, text, tokens_json FROM verse WHERE version_id = ?1 AND canon_id = ?2
+    UNION SELECT v.local_book, v.local_chapter, v.local_verse, v.text, v.tokens_json FROM verse_map m
+     JOIN verse v ON v.version_id = m.version_id AND v.local_book = m.local_book AND v.local_chapter = m.local_chapter AND v.local_verse = m.local_verse
+    WHERE m.version_id = ?1 AND m.canon_id = ?2
+    ORDER BY 1, 2, 3";
+
+/// Source words an edition prints in a neighbouring canon verse: word id → the canon verse holding
+/// them. Only the BSB has such words (`bsb_shift`, 1 Kgs 18:33 → 18:34); other editions map whole
+/// verses (`verse_map`, [`VERSES_AT_CANON`]).
+pub(crate) fn shifted_words(bible: &Connection, version: &str) -> Result<HashMap<i64, i64>> {
+    let has: bool = bible.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'bsb_shift'", [], |r| r.get(0))?;
+    if version != "BSB" || !has {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = bible.prepare_cached("SELECT src_word_id, canon_id FROM bsb_shift")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<std::result::Result<HashMap<_, _>, _>>()?)
+}
+
+/// Rendering key of every occurrence (empty: not rendered). A word counts where the edition links
+/// it, as in the reverse view: in the verse(s) at its canon or at the canon it was shifted to.
 pub(crate) fn rendering_keys(bible: &Connection, occs: &[Occ], version: &str, testament: &str) -> Result<Renderings> {
     let vid = version_id(bible, version)?;
     let lang = edition_lang(version);
+    let shifted = shifted_words(bible, version)?;
     let mut verbs: HashMap<&str, bool> = HashMap::new();
     let mut displays: HashMap<String, BTreeMap<String, i64>> = HashMap::new();
-    let mut stmt = bible.prepare_cached("SELECT text, tokens_json FROM verse WHERE version_id = ?1 AND canon_id = ?2")?;
+    let mut stmt = bible.prepare_cached(VERSES_AT_CANON)?;
     let mut cache: HashMap<i64, HashMap<i64, String>> = HashMap::new();
     let mut keys = Vec::with_capacity(occs.len());
     for o in occs {
-        if !cache.contains_key(&o.canon_id) {
+        let canon = shifted.get(&o.id).copied().unwrap_or(o.canon_id);
+        if !cache.contains_key(&canon) {
             let mut map = HashMap::new();
-            let rows = stmt.query_map(params![vid, o.canon_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = stmt.query_map(params![vid, canon], |r| Ok((r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
             for row in rows {
                 let (text, tokens) = row?;
                 for (k, v) in verse_renderings(&text, &tokens) {
                     map.entry(k).or_insert(v);
                 }
             }
-            cache.insert(o.canon_id, map);
+            cache.insert(canon, map);
         }
-        let Some(linked) = cache[&o.canon_id].get(&o.id) else {
+        let Some(linked) = cache[&canon].get(&o.id) else {
             keys.push(String::new());
             continue;
         };
@@ -873,6 +900,37 @@ mod tests {
     fn keys_of(glosses: &[(&str, &str)], testament: &str) -> Vec<String> {
         let occs: Vec<Occ> = glosses.iter().enumerate().map(|(i, (g, m))| occ(i as i64, g, m)).collect();
         cluster_senses(&occs, testament).0
+    }
+
+    /// The chart counts a word where the edition links it, as the reverse view does (every linked
+    /// token of a verse): Luther's Isa 63:19 is mapped to canon 63:19 and 64:1 and links a word of
+    /// 64:1; the BSB prints a word of 1 Kgs 18:33 in 18:34 (`bsb_shift`).
+    #[test]
+    fn renderings_follow_verse_map_and_shifts() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE version (id INTEGER PRIMARY KEY, code TEXT);
+             INSERT INTO version VALUES (2, 'LUT1912'), (4, 'BSB');
+             CREATE TABLE verse (version_id, local_book, local_chapter, local_verse, canon_id, text, tokens_json);
+             CREATE TABLE verse_map (version_id, local_book, local_chapter, local_verse, canon_id, relation);
+             CREATE TABLE bsb_shift (src_word_id INTEGER PRIMARY KEY, canon_id INTEGER);
+             INSERT INTO verse VALUES (2, 23, 63, 19, 23063019, 'und führest herab', '[[0,3],[1,7,11],[1,5,11]]'),
+                                      (2, 23, 64, 1, 23064002, 'daß dein Name', '[[0,3],[1,4],[1,4]]'),
+                                      (4, 11, 18, 34, 11018034, 'fill four jars', '[[0,4,31],[1,4],[1,4]]');
+             INSERT INTO verse_map VALUES (2, 23, 63, 19, 23063019, '1:n'), (2, 23, 63, 19, 23064001, '1:n'), (2, 23, 64, 1, 23064002, '1:1');
+             INSERT INTO bsb_shift VALUES (30, 11018034);",
+        )
+        .unwrap();
+        let at = |id: i64, canon_id: i64| Occ { id, canon_id, gloss_en: None, morph: None };
+        // Word 20 (canon 64:1) is linked in Luther's 63:19; word 21 nowhere.
+        let lut = rendering_keys(&c, &[at(10, 23_063_019), at(20, 23_064_001), at(21, 23_064_002)], "LUT1912", "OT").unwrap().0;
+        assert_eq!(lut, ["führest", "herab", ""]);
+        // The reverse view reads the same verse and finds the same rendering, once.
+        let reverse = verse_renderings("und führest herab", "[[0,3],[1,7,11],[1,5,11]]");
+        assert_eq!(reverse.get(&20).map(|r| rendering_key(r, Lang::De, false).0).as_deref(), Some("herab"));
+        let bsb = rendering_keys(&c, &[at(30, 11_018_033)], "BSB", "OT").unwrap().0;
+        assert_eq!(bsb, ["fill"]);
+        assert!(shifted_words(&c, "LUT1912").unwrap().is_empty(), "shifts are the BSB's own");
     }
 
     /// Luther 1912, John 3:16 (start), the fixture of `kwic.test.ts`: ids Gott=100, die=101,

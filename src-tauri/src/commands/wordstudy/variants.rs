@@ -361,10 +361,7 @@ pub fn variant_verses_in(
             }
         }
         let vid = version_id(c, version)?;
-        let mut stmt = c.prepare_cached(
-            "SELECT local_book, local_chapter, local_verse, text, tokens_json FROM verse
-              WHERE version_id = ?1 AND canon_id = ?2 ORDER BY local_book, local_chapter, local_verse",
-        )?;
+        let mut stmt = c.prepare_cached(chart::VERSES_AT_CANON)?;
         let mut rows = Vec::new();
         for (canon, ids) in by_verse.iter().skip(offset as usize).take(limit as usize) {
             let verses = stmt
@@ -397,7 +394,8 @@ type KeyedKey = (u64, String, i64, Vec<i64>, String);
 static KEYED: Mutex<Recent<KeyedKey, Keyed>> = Mutex::new(Recent::new(16));
 
 /// The rendering key of every occurrence (the expensive part of a verse list), cached so that
-/// paging and switching slices do not recompute it.
+/// paging and switching slices do not recompute it. The verse is the one holding the word in the
+/// edition (a shifted word sits in its neighbour, [`chart::shifted_words`]).
 fn keyed_occurrences(store: &ContentStore, testament: &str, number: i64, with: &[i64], version: &str) -> Result<Keyed> {
     let mut with = with.to_vec();
     with.sort_unstable();
@@ -407,7 +405,8 @@ fn keyed_occurrences(store: &ContentStore, testament: &str, number: i64, with: &
         store.with(Db::Bible, |c| {
             let occs = occurrences_with(c, testament, number, &with)?;
             let (rkeys, _) = rendering_keys(c, &occs, version, testament)?;
-            Ok(Arc::new(occs.iter().zip(rkeys).map(|(o, k)| (o.canon_id, o.id, k)).collect()))
+            let shifted = chart::shifted_words(c, version)?;
+            Ok(Arc::new(occs.iter().zip(rkeys).map(|(o, k)| (shifted.get(&o.id).copied().unwrap_or(o.canon_id), o.id, k)).collect()))
         })
     })
 }
