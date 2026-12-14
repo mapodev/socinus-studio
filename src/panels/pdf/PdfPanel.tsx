@@ -76,7 +76,12 @@ export function PdfPanel(props: PanelProps) {
   const [options, setOptions] = useState<PdfOptions>({ ...DEFAULT_OPTIONS, lang: uiLang });
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [preview, setPreview] = useState<PdfPreview | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** The live preview is being typeset. */
+  const [rendering, setRendering] = useState(false);
+  /** A save or print runs: its own state, so a preview that finishes meanwhile does not enable the
+   *  export buttons again (a second click would typeset and count the export twice). */
+  const [exporting, setExporting] = useState(false);
+  const exportRunning = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const request = useRef(0);
@@ -111,7 +116,7 @@ export function PdfPanel(props: PanelProps) {
     }
     const id = ++request.current;
     const timer = setTimeout(() => {
-      setBusy(true);
+      setRendering(true);
       api
         .pdfRender(form.template, data, options, slot)
         .then((p) => {
@@ -121,7 +126,7 @@ export function PdfPanel(props: PanelProps) {
           setError(null);
         })
         .catch((e) => id === request.current && setError(errorText(e, t)))
-        .finally(() => id === request.current && setBusy(false));
+        .finally(() => id === request.current && setRendering(false));
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
   }, [data, options, form.template, problem]);
@@ -155,33 +160,35 @@ export function PdfPanel(props: PanelProps) {
 
   const fileName = () => `${(form.title.trim() || passages[0]?.label || t(`pdf.tpl.${form.template}`)).replace(/[\\/:*?"<>|]/g, '_')}.pdf`;
 
-  const save = async () => {
+  /** Runs one export at a time (save or print); further clicks while it runs do nothing. */
+  const runExport = async (job: () => Promise<void>) => {
+    if (exportRunning.current) return;
+    exportRunning.current = true;
+    setExporting(true);
     setStatus(null);
     try {
-      const target = await api.pickSaveTarget('pdf', fileName());
-      if (!target) return;
-      setBusy(true);
-      const saved = await api.pdfSave(form.template, data, options, target.ticket);
-      setStatus(t('pdf.saved', { path: saved.path, pages: saved.pageCount }));
+      await job();
     } catch (e) {
       setError(errorText(e, t));
     } finally {
-      setBusy(false);
+      exportRunning.current = false;
+      setExporting(false);
     }
   };
 
-  const print = async () => {
-    setStatus(null);
-    try {
-      setBusy(true);
+  const save = () =>
+    runExport(async () => {
+      const target = await api.pickSaveTarget('pdf', fileName());
+      if (!target) return;
+      const saved = await api.pdfSave(form.template, data, options, target.ticket);
+      setStatus(t('pdf.saved', { path: saved.path, pages: saved.pageCount }));
+    });
+
+  const print = () =>
+    runExport(async () => {
       await api.pdfOpen(form.template, { ...data, title: data.title ?? fileName().replace(/\.pdf$/, '') }, options);
       setStatus(t('pdf.opened'));
-    } catch (e) {
-      setError(errorText(e, t));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const bounds = versionBounds(form.template);
   const usesPassages = form.template !== 'wordStudy';
@@ -425,24 +432,24 @@ export function PdfPanel(props: PanelProps) {
           </section>
 
           <div className="pdf-actions">
-            <button type="button" className="pdf-primary" disabled={!!problem || busy} onClick={save}>
+            <button type="button" className="pdf-primary" disabled={!!problem || exporting} onClick={save}>
               <Save size={15} /> {t('pdf.save')}
             </button>
-            <button type="button" className="pdf-secondary" disabled={!!problem || busy} onClick={print}>
+            <button type="button" className="pdf-secondary" disabled={!!problem || exporting} onClick={print}>
               <Printer size={15} /> {t('pdf.print')}
             </button>
           </div>
           {status && <p className="pdf-status">{status}</p>}
         </form>
 
-        <div className="pdf-preview" aria-label={t('pdf.preview')} aria-busy={busy}>
+        <div className="pdf-preview" aria-label={t('pdf.preview')} aria-busy={rendering || exporting}>
           <div className="pdf-preview-bar">
             <span>{preview ? t('pdf.pages', { n: preview.pageCount }) : t('pdf.preview')}</span>
-            {busy && <span className="muted">{t('pdf.rendering')}</span>}
+            {(rendering || exporting) && <span className="muted">{t('pdf.rendering')}</span>}
           </div>
           {problem && <p className="pdf-hint">{t(problem)}</p>}
           {error && <p className="error pdf-hint">{error}</p>}
-          <div className={`pdf-pages${busy ? ' stale' : ''}`}>
+          <div className={`pdf-pages${rendering ? ' stale' : ''}`}>
             {urls.map((u, i) => (
               <img key={u} src={u} className="pdf-page" alt={t('pdf.page', { n: i + 1 })} draggable={false} />
             ))}
