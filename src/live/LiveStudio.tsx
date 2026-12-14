@@ -100,6 +100,8 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<LiveEngine | null>(null);
+  /** Bumped when an engine is ready. The engine effects wait for it (0 = none announced yet), so a
+   * new engine gets its camera, microphone and lower third once, not again on the announcing render. */
   const [engineGen, setEngineGen] = useState(0);
   const [stats, setStats] = useState<EngineStats | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -126,6 +128,10 @@ function Studio({ initial }: { initial: LiveSettings }) {
   const [probe, setProbe] = useState<Probe | null>(null);
 
   const fail = useCallback((e: unknown) => setMessage(liveErrorText(e, t)), [t]);
+  // Device, edition and lower-third effects report through this ref: a new `fail` (language
+  // change) must never restart the camera, the microphone or the edition fetch.
+  const failRef = useRef(fail);
+  failRef.current = fail;
   const phaseRef = useRef<Phase>('off');
   phaseRef.current = phase;
 
@@ -190,20 +196,26 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine) return;
-    engine.setCamera(camera).then(refreshDevices).catch(fail);
-  }, [camera, engineGen, fail, refreshDevices]);
+    if (!engine || engineGen === 0) return;
+    engine
+      .setCamera(camera)
+      .then(refreshDevices)
+      .catch((e: unknown) => failRef.current(e));
+  }, [camera, engineGen, refreshDevices]);
 
   useEffect(() => {
-    engineRef.current?.setMirror(mirror);
+    if (engineGen > 0) engineRef.current?.setMirror(mirror);
   }, [mirror, engineGen]);
 
   useEffect(() => {
-    if (phase !== 'off') return;
-    engineRef.current?.setMicrophone(mic).then(refreshDevices).catch(fail);
+    if (phase !== 'off' || engineGen === 0) return;
+    engineRef.current
+      ?.setMicrophone(mic)
+      .then(refreshDevices)
+      .catch((e: unknown) => failRef.current(e));
     // The microphone (and with it the sample rate) changes only off air.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mic, engineGen, fail, refreshDevices]);
+  }, [mic, engineGen, refreshDevices]);
 
   useEffect(() => {
     setFallback(camera !== null && stats !== null && !stats.trackInWorker && stats.fps > 0);
@@ -218,14 +230,15 @@ function Studio({ initial }: { initial: LiveSettings }) {
         const preferred = useSettings.getState().defaultVersion;
         setEdition((cur) => cur || (v.some((e) => e.code === preferred) ? preferred : (v[0]?.code ?? '')));
       })
-      .catch(fail);
-  }, [fail]);
+      .catch((e: unknown) => failRef.current(e));
+  }, []);
 
   // Lower third follows page and visibility.
   const current = pages[page] ?? null;
   useEffect(() => {
-    engineRef.current?.setLowerThird(shown ? current : null).catch(fail);
-  }, [current, shown, engineGen, fail]);
+    if (engineGen === 0) return;
+    engineRef.current?.setLowerThird(shown ? current : null).catch((e: unknown) => failRef.current(e));
+  }, [current, shown, engineGen]);
 
   const showCue = useCallback(
     async (cue: LiveCue) => {
@@ -244,8 +257,6 @@ function Studio({ initial }: { initial: LiveSettings }) {
   // Listeners are registered once; the handlers read the latest callbacks through refs.
   const showCueRef = useRef(showCue);
   showCueRef.current = showCue;
-  const failRef = useRef(fail);
-  failRef.current = fail;
 
   useEffect(() => {
     let disposed = false;
@@ -266,9 +277,16 @@ function Studio({ initial }: { initial: LiveSettings }) {
   // Health while live.
   useEffect(() => {
     if (phase !== 'live') return;
-    const timer = window.setInterval(() => void liveApi.status().then(setStatus).catch(fail), 1000);
+    const timer = window.setInterval(
+      () =>
+        void liveApi
+          .status()
+          .then(setStatus)
+          .catch((e: unknown) => failRef.current(e)),
+      1000,
+    );
     return () => clearInterval(timer);
-  }, [phase, fail]);
+  }, [phase]);
 
   const loadPassage = async () => {
     const ed = editions.find((v) => v.code === edition);

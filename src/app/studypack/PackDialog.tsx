@@ -3,7 +3,7 @@
  * preview (new / already here / identical / conflict) and per-item choices. Work quotes travel as
  * references only; Rust sanitizes on both sides (`commands/pack.rs`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, FileText, ListChecks, Mic, Package, Presentation, StickyNote, Highlighter } from 'lucide-react';
 import { inTauri, packApi, type PackApplied, type PackCatalog, type PackChoice, type PackEntry, type PackPreview, type PackSection } from '../../ipc/api';
 import { useT } from '../i18n';
@@ -127,13 +127,25 @@ function ExportView({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  // The catalogue is read once per open view; a language change only re-labels it.
   useEffect(() => {
     if (!inTauri()) return;
+    let alive = true;
     packApi
       .catalog()
-      .then(setCatalog)
-      .catch((e: unknown) => setError(errorText(e, t)));
-  }, [t]);
+      .then((c) => {
+        if (alive) setCatalog(c);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(errorText(e, tRef.current));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const selection = catalog ? selectionOf(catalog, picked, title) : null;
   const size = selection ? selectionSize(selection) : 0;

@@ -2,6 +2,7 @@
  * Oberflächensprachen DE (Grundsprache), EN, PL. Schlüssel nach Bereich gruppiert; fehlt eine
  * Übersetzung, gilt Deutsch. Neue Texte immer in allen drei Sprachen eintragen.
  */
+import { useCallback } from 'react';
 import { useSettings } from './store';
 
 export type UiLang = 'de' | 'en' | 'pl';
@@ -120,7 +121,12 @@ export function translate(lang: UiLang, key: string, vars?: Record<string, strin
   return s;
 }
 
+/**
+ * Translator for the current UI language. Its identity changes only with the language, so `t` is
+ * safe in dependency lists: a fresh closure per render would re-run every memo and effect that
+ * names it (and loop wherever such an effect sets state).
+ */
 export function useT(): (key: string, vars?: Record<string, string | number>) => string {
   const lang = useSettings((s) => s.uiLang);
-  return (key, vars) => translate(lang, key, vars);
+  return useCallback((key: string, vars?: Record<string, string | number>) => translate(lang, key, vars), [lang]);
 }
