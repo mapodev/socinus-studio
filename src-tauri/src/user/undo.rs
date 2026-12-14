@@ -589,10 +589,23 @@ fn triggers_sql(n: usize, table: &str, cols: &[String]) -> String {
     )
 }
 
-/// Installs the journal on a migrated connection: TEMP triggers on every user table, the
-/// journaling context `temp.undo_ctx`, `recursive_triggers` (so `REPLACE` deletions are journaled
-/// too); prunes the timeline (start). Every connection that writes user data passes through it.
+/// Installs the journal on a migrated connection ([`attach`]), then clears leftovers of a crash and
+/// prunes the timeline (start of the app).
 pub fn install(c: &Connection) -> Result<()> {
+    attach(c)?;
+    // Leftovers of a crash during `action_mut`, then the limits.
+    c.execute_batch(
+        "DELETE FROM undo_action WHERE kind = 'db' AND NOT EXISTS (SELECT 1 FROM undo_change WHERE action_id = undo_action.id);
+         DELETE FROM undo_change WHERE action_id NOT IN (SELECT id FROM undo_action);",
+    )?;
+    prune(c, now_ms())
+}
+
+/// The journal of one connection, without writing to the database: TEMP triggers on every user
+/// table, the journaling context `temp.undo_ctx`, `recursive_triggers` (so `REPLACE` deletions
+/// are journaled too). Every connection that writes user data passes through it; a second process
+/// (the MCP server) attaches only, so it never deletes an action the app has open.
+pub fn attach(c: &Connection) -> Result<()> {
     // `recursive_triggers`: without it a `REPLACE` deletes the old row without firing the delete
     // trigger, so the journal would miss it (test `replace_deletions_are_journaled`). It also lets
     // self-referencing cascades (a tree deleting its children) run to the leaves.
@@ -622,12 +635,7 @@ pub fn install(c: &Connection) -> Result<()> {
         let info = table_info(c, table)?;
         c.execute_batch(&triggers_sql(n, table, &info.cols))?;
     }
-    // Leftovers of a crash during `action_mut`, then the limits.
-    c.execute_batch(
-        "DELETE FROM undo_action WHERE kind = 'db' AND NOT EXISTS (SELECT 1 FROM undo_change WHERE action_id = undo_action.id);
-         DELETE FROM undo_change WHERE action_id NOT IN (SELECT id FROM undo_action);",
-    )?;
-    prune(c, now_ms())
+    Ok(())
 }
 
 fn installed(c: &Connection) -> Result<bool> {

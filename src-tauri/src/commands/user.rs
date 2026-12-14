@@ -20,29 +20,24 @@ use crate::user::model::{
 };
 use crate::user::drill::{self, DrillCard};
 use crate::user::plans::{self, PlanProgress};
-use crate::commands::undo::{undoable, undoable_entry, undoable_mut};
+use crate::commands::undo::{emit_change, undoable, undoable_as, undoable_entry, undoable_entry_as, undoable_mut, undoable_mut_as, Change};
 use crate::user::undo::Act;
 use crate::user::{mobile, Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
-/// Runs a heavy read off the main thread (Tauri runs plain commands there; a slow query freezes
-/// every window). Writes stay sync so they keep their order with undo.
+/// Runs a heavy read on the blocking pool. Plain commands of this module run on the user-db lane
+/// (`commands::userlane`), off the main thread and in the order the windows sent them, which undo
+/// relies on.
 pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| UserError::Unavailable(e.to_string()))?
 }
 
-/// Event name for changes; payload `{ "area": "<area>" }`.
+/// Event name for changes; payload `{ "area": "<area>" }`, for documents also `ids` and `edit`
+/// (`commands::undo::Change`).
 pub const CHANGED_EVENT: &str = "user-data-changed";
 
-#[derive(Clone, Serialize)]
-struct Changed {
-    area: &'static str,
-}
-
 fn changed(app: &AppHandle, area: &'static str) {
-    if let Err(e) = app.emit(CHANGED_EVENT, Changed { area }) {
-        log::warn!("user-data-changed not sent: {e}");
-    }
+    emit_change(app, &Change::area(area));
 }
 
 /// A name or title for an undo label ("Delete “Romans notes”"), read before the change.
@@ -160,12 +155,14 @@ pub fn user_create_document(
     folder_id: Option<i64>,
 ) -> Result<NoteDocument> {
     let kind = kind.unwrap_or_else(|| "note".into());
-    undoable_mut(&app, &store, "documents", Act::new("undo.doc.create").arg("title", title.trim()), |c| model::create_document(c, &kind, folder_id, &title, &doc, &tags))
+    let act = Act::new("undo.doc.create").arg("title", title.trim());
+    undoable_mut_as(&app, &store, act, |c| model::create_document(c, &kind, folder_id, &title, &doc, &tags), |d| Change::documents(vec![d.id], false))
 }
 
 #[tauri::command]
 pub fn user_move_document(app: AppHandle, store: State<'_, UserStore>, id: i64, folder_id: Option<i64>) -> Result<()> {
-    undoable(&app, &store, "documents", Act::new("undo.doc.move").arg("title", label_of(&store, DOC_TITLE, id)), |c| model::move_document(c, id, folder_id))
+    let act = Act::new("undo.doc.move").arg("title", label_of(&store, DOC_TITLE, id));
+    undoable_as(&app, &store, act, |c| model::move_document(c, id, folder_id), |_| Change::documents(vec![id], false))
 }
 
 // ---- folders (notebooks) -----------------------------------------------------------------------
@@ -191,13 +188,15 @@ pub fn user_delete_folder(app: AppHandle, store: State<'_, UserStore>, id: i64) 
 }
 
 /// A saved document; `conflict_copy` when the edit went into a conflict copy because the document
-/// had changed since `base` (see `model::save_document`).
+/// had changed since `base`, or into a new document (`restored`) because it had been deleted
+/// (see `model::save_document`).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedDocument {
     #[serde(flatten)]
     document: NoteDocument,
     conflict_copy: Option<NoteDocument>,
+    restored: bool,
 }
 
 #[tauri::command]
@@ -211,13 +210,17 @@ pub fn user_update_document(
     base: Option<i64>,
 ) -> Result<SavedDocument> {
     let act = Act::new("undo.doc.edit").arg("title", title.trim()).coalesce(format!("doc:{id}"));
-    let (document, conflict_copy) = undoable_mut(&app, &store, "documents", act, |c| model::save_document(c, id, &title, &doc, &tags, base))?;
-    Ok(SavedDocument { document, conflict_copy })
+    let saved = undoable_mut_as(&app, &store, act, |c| model::save_document(c, id, &title, &doc, &tags, base), |s| match &s.conflict_copy {
+        None => Change::documents(vec![id], true),
+        Some(copy) => Change::documents(vec![id, copy.id], false),
+    })?;
+    Ok(SavedDocument { document: saved.document, conflict_copy: saved.conflict_copy, restored: saved.restored })
 }
 
 #[tauri::command]
 pub fn user_delete_document(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
-    undoable_entry(&app, &store, "documents", Act::new("undo.doc.delete").arg("title", label_of(&store, DOC_TITLE, id)), |c| model::delete_document(c, id))
+    let act = Act::new("undo.doc.delete").arg("title", label_of(&store, DOC_TITLE, id));
+    undoable_entry_as(&app, &store, Change::documents(vec![id], false), act, |c| model::delete_document(c, id))
 }
 
 #[tauri::command]
@@ -624,7 +627,18 @@ fn default_backup_name() -> String {
 /// Writes all user data to a file chosen in the save dialog. Returns the path, or `None` if the
 /// dialog was cancelled.
 #[tauri::command]
-pub async fn user_export_backup(app: AppHandle, store: State<'_, UserStore>, password: Option<String>) -> Result<Option<String>> {
+pub async fn user_export_backup(app: AppHandle, password: Option<String>) -> Result<Option<String>> {
+    // KDF, file dialog and write on the blocking pool, never on an async runtime worker
+    blocking(move || export_backup(&app, password)).await
+}
+
+/// The store, for commands that run on the blocking pool (`State` cannot move there).
+fn user_store(app: &AppHandle) -> Result<State<'_, UserStore>> {
+    app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))
+}
+
+fn export_backup(app: &AppHandle, password: Option<String>) -> Result<Option<String>> {
+    let store = user_store(app)?;
     let data = store.with(|c| backup::collect(c))?;
     let bytes = backup::seal(&data, password.as_deref(), backup::DEFAULT_KDF)?;
     let Some(path) = app
@@ -671,7 +685,12 @@ fn open_any(app: &AppHandle, bytes: &[u8], password: Option<&str>) -> Result<(ba
 /// Lets the user choose a backup file to import (a Studio backup or a Socinus Bible backup). Only
 /// this file can then be imported.
 #[tauri::command]
-pub async fn user_pick_backup(app: AppHandle, store: State<'_, UserStore>) -> Result<Option<PickedBackup>> {
+pub async fn user_pick_backup(app: AppHandle) -> Result<Option<PickedBackup>> {
+    blocking(move || pick_backup(&app)).await
+}
+
+fn pick_backup(app: &AppHandle) -> Result<Option<PickedBackup>> {
+    let store = user_store(app)?;
     let Some(path) = app
         .dialog()
         .file()
@@ -684,7 +703,7 @@ pub async fn user_pick_backup(app: AppHandle, store: State<'_, UserStore>) -> Re
     let bytes = read_backup_file(&path)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let picked = if mobile::is_mobile_backup(&bytes) {
-        let (data, report) = open_any(&app, &bytes, None)?;
+        let (data, report) = open_any(app, &bytes, None)?;
         PickedBackup { name, source: "socinusBible", encrypted: false, counts: Some(data.counts()), report }
     } else {
         let encrypted = backup::is_encrypted(&bytes)?;
@@ -701,10 +720,15 @@ fn read_backup_file(path: &std::path::Path) -> Result<Vec<u8>> {
 
 /// Imports the backup chosen with `user_pick_backup`.
 #[tauri::command]
-pub async fn user_import_backup(app: AppHandle, store: State<'_, UserStore>, password: Option<String>, mode: ImportMode) -> Result<Counts> {
+pub async fn user_import_backup(app: AppHandle, password: Option<String>, mode: ImportMode) -> Result<Counts> {
+    blocking(move || import_backup(&app, password, mode)).await
+}
+
+fn import_backup(app: &AppHandle, password: Option<String>, mode: ImportMode) -> Result<Counts> {
+    let store = user_store(app)?;
     let path = store.picked_backup.lock().clone().ok_or_else(|| UserError::Invalid("no backup file chosen".into()))?;
     let bytes = read_backup_file(&path)?;
-    let (data, report) = open_any(&app, &bytes, password.as_deref())?;
+    let (data, report) = open_any(app, &bytes, password.as_deref())?;
     // An import rewrites many rows (a replacing one deletes everything first): snapshot before.
     store.snapshot("before-import")?;
     let act = Act::new(if report.is_some() { "undo.mobile.import" } else { "undo.backup.import" });
@@ -717,10 +741,10 @@ pub async fn user_import_backup(app: AppHandle, store: State<'_, UserStore>, pas
         }
         let _ = app.emit(CHANGED_EVENT, serde_json::json!({ "area": "all" }));
         let _ = app.emit(crate::commands::undo::UNDO_CHANGED_EVENT, ());
-        crate::commands::undo::too_large(&app);
+        crate::commands::undo::too_large(app);
         counts
     } else {
-        undoable_mut(&app, &store, "all", act, |c| backup::restore(c, &data, mode))?
+        undoable_mut(app, &store, "all", act, |c| backup::restore(c, &data, mode))?
     };
     *store.picked_backup.lock() = None;
     Ok(counts)

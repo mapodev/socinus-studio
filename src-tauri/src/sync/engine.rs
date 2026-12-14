@@ -95,6 +95,11 @@ pub struct CycleOpts {
     pub accept_other: bool,
     /// Siblings are merged (desktops, §9.2).
     pub lists_siblings: bool,
+    /// A merge that projects more records than this, or holds new deletes, stops before the file
+    /// is encoded and sets [`Report::needs_snapshot`]: the caller rolls back, takes a safety
+    /// snapshot and runs the cycle again (`service::apply_in`). No work is spent on a write that
+    /// is thrown away.
+    pub snapshot_above: Option<usize>,
 }
 
 /// What the caller read: the main file (`None` = missing) and the siblings beside it.
@@ -118,6 +123,8 @@ pub struct Inputs {
 /// What a cycle did (status, scenario expectations, log).
 #[derive(Debug, Clone, Default)]
 pub struct Report {
+    /// The cycle stopped before the write because of [`CycleOpts::snapshot_above`].
+    pub needs_snapshot: bool,
     pub wrote: bool,
     pub error: Option<&'static str>,
     pub copies: Vec<(String, String)>,
@@ -176,21 +183,86 @@ pub struct DeviceConfig {
     pub no_protect: bool,
 }
 
-/// Derived keys, cached per passphrase, salt and iterations (PBKDF2 runs once per combination).
+/// Entries of the key cache: the current keys and the previous ones (a passphrase change or an
+/// inspected file of another set); older ones are dropped, which zeroes them (`Keys: Drop`).
+const KEY_CACHE: usize = 2;
+
+type KeyCache = parking_lot::Mutex<Vec<([u8; 32], Keys)>>;
+
+fn key_cache() -> &'static KeyCache {
+    static CACHE: std::sync::OnceLock<KeyCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Cache key of a passphrase, salt and iteration count: an HMAC under a secret of this process,
+/// so the cache never holds the passphrase itself.
+fn cache_key(passphrase: &str, salt: &str, iter: u32) -> [u8; 32] {
+    use hmac::{Hmac, Mac};
+    static SECRET: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    let secret = SECRET.get_or_init(|| {
+        let mut b = [0u8; 32];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b);
+        b
+    });
+    let mut m = <Hmac<sha2::Sha256> as Mac>::new_from_slice(secret).expect("HMAC takes any key length");
+    m.update(&iter.to_be_bytes());
+    m.update(&(salt.len() as u64).to_be_bytes());
+    m.update(salt.as_bytes());
+    m.update(passphrase.as_bytes());
+    m.finalize().into_bytes().into()
+}
+
+/// Derived keys, cached per passphrase, salt and iterations (PBKDF2 runs once per combination;
+/// at most [`KEY_CACHE`] combinations are kept).
 pub fn keys_for(passphrase: &str, salt: &str, iter: u32) -> Result<Keys, SyncError> {
-    use parking_lot::Mutex;
-    use std::collections::HashMap;
-    use std::sync::OnceLock;
-    type Cache = Mutex<HashMap<(String, String, u32), Keys>>;
-    static CACHE: OnceLock<Cache> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    let k = (passphrase.to_string(), salt.to_string(), iter);
-    if let Some(x) = cache.lock().get(&k) {
-        return Ok(x.clone());
+    let k = cache_key(passphrase, salt, iter);
+    {
+        let mut cache = key_cache().lock();
+        if let Some(i) = cache.iter().position(|(ck, _)| *ck == k) {
+            let hit = cache.remove(i);
+            let keys = hit.1.clone();
+            cache.push(hit); // most recent last
+            return Ok(keys);
+        }
     }
     let keys = super::crypto::derive_keys(passphrase, salt, iter)?;
-    cache.lock().insert(k, keys.clone());
+    let mut cache = key_cache().lock();
+    cache.retain(|(ck, _)| *ck != k);
+    cache.push((k, keys.clone()));
+    let over = cache.len().saturating_sub(KEY_CACHE);
+    cache.drain(..over);
     Ok(keys)
+}
+
+/// Drops every cached key (unlinking, a new passphrase, starting over).
+pub fn forget_keys() {
+    key_cache().lock().clear();
+}
+
+#[cfg(test)]
+pub(crate) fn cached_keys() -> usize {
+    key_cache().lock().len()
+}
+
+#[cfg(test)]
+mod key_cache_tests {
+    use super::*;
+
+    /// The cache is bounded, keyed without the passphrase, and gives the same keys again.
+    #[test]
+    fn the_key_cache_is_bounded_and_holds_no_passphrase() {
+        let salt = "00112233445566778899aabbccddeeff";
+        let a = keys_for("erste lange Passphrase", salt, 1000).unwrap();
+        for i in 0..5 {
+            keys_for(&format!("andere Passphrase Nummer {i}"), salt, 1000).unwrap();
+            assert!(cached_keys() <= KEY_CACHE, "{} entries", cached_keys());
+        }
+        assert_eq!(keys_for("erste lange Passphrase", salt, 1000).unwrap().key_check, a.key_check);
+        assert_ne!(cache_key("x", salt, 1000), cache_key("y", salt, 1000));
+        assert_ne!(cache_key("x", salt, 1000), cache_key("x", salt, 1001));
+        // the salt length is part of the key: ("ab", "c") and ("a", "bc") differ
+        assert_ne!(cache_key("c", "ab", 1), cache_key("bc", "a", 1));
+    }
 }
 
 /// One device: the mirror, the clock and the link state of §9 (everything a backup of `user.db`
@@ -760,6 +832,7 @@ impl Engine {
             }
         }
         // step 7: merge
+        let held_before = self.held_deletes.len();
         let before = self.mirror.clone();
         let mut refused: BTreeSet<Key> = BTreeSet::new();
         for (i, src) in file.iter().chain(sources.iter()).enumerate() {
@@ -805,6 +878,12 @@ impl Engine {
         self.hold_mass_deletes(&before, &mut report, wall);
         gc::ack_tombstones(&mut self.mirror, &self.device_id, &self.held_deletes);
         report.applied = self.apply_projection(local, &before);
+        if opts.snapshot_above.is_some_and(|max| report.applied > max || self.held_deletes.len() > held_before) {
+            // the caller rolls back and comes again after a snapshot: the decoded file is kept
+            report.needs_snapshot = true;
+            *inputs.decoded.borrow_mut() = file;
+            return (report, None);
+        }
         if let Some(f) = &file {
             self.max_rev_seen = self.max_rev_seen.max(f.header.rev);
             self.ack_rev = f.header.rev;

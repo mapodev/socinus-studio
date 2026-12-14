@@ -181,9 +181,16 @@ fn apply_tx(
             let cat = engine.cat.clone();
             let mut local = DbLocal { c: &tx, content, cat: &cat };
             db::stamp_captures(engine, &mut local)?;
+            let guarded;
+            let opts = if guard {
+                guarded = CycleOpts { snapshot_above: Some(SNAPSHOT_APPLIED), ..opts.clone() };
+                &guarded
+            } else {
+                opts
+            };
             let out = engine.cycle(&mut local, inputs, at, opts);
-            if guard && (out.0.applied > SNAPSHOT_APPLIED || engine.held_deletes.len() > held_before) {
-                return Ok(None); // rolled back with the transaction
+            if out.0.needs_snapshot || (guard && engine.held_deletes.len() > held_before) {
+                return Ok(None); // rolled back with the transaction (stopped before encoding)
             }
             db::set_applying(&tx, false)?;
             db::save_engine(&tx, engine, before)?;
@@ -202,10 +209,16 @@ fn apply_tx(
 
 /// Phase 2 with its own locks: a large merge (more than [`SNAPSHOT_APPLIED`] records, or one that
 /// holds deletes) takes a safety snapshot of `user.db` before it is committed.
+///
+/// A file already decoded (`Engine::predecode`) that differs from the mirror in more records than
+/// that is a large merge for sure (first link, a phone's import): the snapshot comes first, then
+/// one pass. Otherwise a guarded pass finds out; it stops before the file is encoded.
 pub fn apply_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, inputs: &Inputs, at: i64, opts: &CycleOpts) -> Result<(Report, Option<WriteJob>)> {
-    let before = engine.mirror.clone();
-    if let Some(out) = db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, true))? {
-        return Ok(out);
+    if incoming_changes(engine, inputs) <= SNAPSHOT_APPLIED {
+        let before = engine.mirror.clone();
+        if let Some(out) = db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, true))? {
+            return Ok(out);
+        }
     }
     match db.safety_snapshot("sync-merge") {
         Ok(()) => log::info!(target: "sync", "safety snapshot taken before a large merge"),
@@ -213,6 +226,36 @@ pub fn apply_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, inputs
     }
     let before = engine.mirror.clone();
     db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, false)).map(Option::unwrap_or_default)
+}
+
+/// The stamp pass between cycles (every tick while edits wait): stamps the captured changes and
+/// stores the clock and the dirty list. Captures never touch the mirror, so neither a copy nor a
+/// walk of it is needed (the whole synced state, document bodies included). Returns the changes
+/// stamped.
+pub fn stamp(conn: &mut Connection, engine: &mut Engine) -> Result<usize> {
+    #[cfg(test)]
+    let mirror_before = engine.mirror.clone();
+    let tx = conn.transaction()?;
+    let cat = engine.cat.clone();
+    let mut local = DbLocal { c: &tx, content: &super::anchor::NoContent, cat: &cat };
+    let n = db::stamp_captures(engine, &mut local)?;
+    db::save_state(&tx, engine)?;
+    tx.commit()?;
+    #[cfg(test)]
+    assert!(engine.mirror == mirror_before, "the stamp pass changed the mirror");
+    Ok(n)
+}
+
+/// Records of the already decoded main file that differ from the mirror (0 when it was not
+/// decoded before the lock).
+fn incoming_changes(engine: &Engine, inputs: &Inputs) -> usize {
+    let decoded = inputs.decoded.borrow();
+    let Some(d) = decoded.as_ref() else { return 0 };
+    d.state
+        .iter()
+        .flat_map(|(e, m)| m.values().map(move |r| (e, r)))
+        .filter(|(e, r)| super::merge::get(&engine.mirror, e, &r.id).is_none_or(|mine| mine.max_h() != r.max_h()))
+        .count()
 }
 
 /// Before a write (no database): the own bytes must decode with this device's keys, so a file
@@ -522,7 +565,7 @@ fn link_steps(
         tx.commit()?;
         Ok(())
     })?;
-    let opts = CycleOpts { create: file_state.is_none(), accept_other: false, lists_siblings: true };
+    let opts = CycleOpts { create: file_state.is_none(), accept_other: false, lists_siblings: true, ..Default::default() };
     let r = cycle_in(db, engine, content, file, at, &opts);
     let failed = match &r {
         Ok(rep) => rep.error,

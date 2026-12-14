@@ -98,6 +98,11 @@ pub fn on_panic(place: &str, message: &str) {
     }
 }
 
+/// Whether the previous session reached a clean exit (`false` before [`start`] ran: unknown).
+pub fn ended_cleanly() -> bool {
+    matches!(PREVIOUS.get(), Some(None))
+}
+
 /// The previous session's abnormal end, until the user dismissed the notice.
 pub fn previous() -> Option<Previous> {
     if DISMISSED.load(Ordering::Acquire) {

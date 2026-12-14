@@ -11,6 +11,7 @@
 //! (AAD) is format and version. The data holds only user text and references, never work text
 //! (note documents are sanitized again on import).
 
+use std::collections::HashSet;
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -358,18 +359,20 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             tx.execute_batch("DELETE FROM search_range;")?;
         }
     }
+    // Duplicates are found through sets of what was there before the merge (one lookup per row,
+    // not a scan of every existing row: a large merge runs inside the user.db lock).
     let mut n = Counts::default();
-    let existing_h = model::all_highlights(&tx)?;
+    let existing_h: HashSet<(Anchor, String, String)> = model::all_highlights(&tx)?.into_iter().map(|e| (e.anchor, e.color, e.style)).collect();
     for h in &data.highlights {
-        if existing_h.iter().any(|e| e.anchor == h.anchor && e.color == h.color && e.style == h.style) {
+        if existing_h.contains(&(h.anchor.clone(), h.color.clone(), h.style.clone())) {
             continue;
         }
         add_highlight_tx(&tx, h)?;
         n.highlights += 1;
     }
-    let existing_n = model::all_notes(&tx)?;
+    let existing_n: HashSet<(Anchor, String)> = model::all_notes(&tx)?.into_iter().map(|e| (e.anchor, e.body)).collect();
     for note in &data.notes {
-        if existing_n.iter().any(|e| e.anchor == note.anchor && e.body == note.body) {
+        if existing_n.contains(&(note.anchor.clone(), note.body.clone())) {
             continue;
         }
         add_note_tx(&tx, note)?;
@@ -377,17 +380,21 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     }
     // Folders merge by name; documents keep their folder.
     let mut folder_map = std::collections::HashMap::new();
+    let mut folder_ids: std::collections::HashMap<String, i64> = model::list_folders(&tx)?.into_iter().map(|e| (e.name, e.id)).collect();
     for f in &data.folders {
-        let existing = model::list_folders(&tx)?.into_iter().find(|e| e.name == f.name);
-        let id = match existing {
-            Some(e) => e.id,
-            None => model::create_folder(&tx, &f.name)?.id,
+        let id = match folder_ids.get(&f.name) {
+            Some(id) => *id,
+            None => {
+                let id = model::create_folder(&tx, &f.name)?.id;
+                folder_ids.insert(f.name.clone(), id);
+                id
+            }
         };
         folder_map.insert(f.id, id);
     }
-    let existing_d = model::all_documents(&tx)?;
+    let existing_d: HashSet<(String, String, String)> = model::all_documents(&tx)?.into_iter().map(|e| (e.title, e.kind, e.doc.to_string())).collect();
     for d in &data.documents {
-        if existing_d.iter().any(|e| e.title == d.title && e.kind == d.kind && e.doc == d.doc) {
+        if existing_d.contains(&(d.title.clone(), d.kind.clone(), d.doc.to_string())) {
             continue;
         }
         add_document_tx(&tx, d, d.folder_id.and_then(|f| folder_map.get(&f).copied()))?;
@@ -403,11 +410,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 model::create_collection(&tx, &col.name, &col.description)?.id
             }
         };
-        let present = model::list_items(&tx, target)?;
+        let present: HashSet<Anchor> = model::list_items(&tx, target)?.into_iter().map(|p| p.anchor).collect();
         let mut items: Vec<&CollectionItem> = data.collection_items.iter().filter(|i| i.collection_id == col.id).collect();
         items.sort_by_key(|i| (i.position, i.id));
         for item in items {
-            if present.iter().any(|p| p.anchor == item.anchor) {
+            if present.contains(&item.anchor) {
                 continue;
             }
             model::add_item(&tx, target, &item.anchor, &item.label)?;

@@ -44,10 +44,28 @@ pub fn backup_dir(db: &Path) -> PathBuf {
     db.parent().unwrap_or(Path::new(".")).join(DIR)
 }
 
-/// Pragmas of every read-write connection to `user.db`.
-pub fn configure(conn: &Connection) -> Result<()> {
+/// Pragmas of every read-write connection to `user.db`. Transactions start `IMMEDIATE`: the
+/// write lock is taken before the first read, so a writer in another process (the MCP server)
+/// makes it wait (`busy_timeout`) instead of failing at once with `SQLITE_BUSY` when a read
+/// transaction tries to become a write transaction after the other process committed.
+pub fn configure(conn: &mut Connection) -> Result<()> {
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;")?;
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     Ok(())
+}
+
+/// A read-only connection to `user.db` for work that must not hold the app's connection (snapshots,
+/// the background integrity check). WAL gives it a consistent view while the app goes on writing.
+fn open_reader(db: &Path) -> Result<Connection> {
+    let c = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    c.busy_timeout(std::time::Duration::from_millis(3000))?;
+    Ok(c)
+}
+
+/// Snapshot of `user.db` through its own read-only connection: the app's connection (and its
+/// mutex) stays free while the copy is written.
+pub fn snapshot_file(db: &Path, reason: &str) -> Result<PathBuf> {
+    snapshot(&open_reader(db)?, db, reason)
 }
 
 /// `PRAGMA quick_check` of a database file (read-only); `false` for anything that is not a sound
@@ -152,21 +170,126 @@ fn is_corruption(e: &UserError) -> bool {
     )
 }
 
+/// How much checking the start does before it opens `user.db`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    /// `PRAGMA quick_check` before opening (after an unclean exit, or when asked for).
+    Full,
+    /// Opening only; the caller runs [`check_in_background`]. A file that is not a database at
+    /// all is still caught (opening it fails with `SQLITE_NOTADB`).
+    Deferred,
+}
+
+/// Outcome of the start's integrity probe.
+enum Probe {
+    Sound,
+    Damaged,
+    /// The check could not run (locked, permission, I/O): says nothing about damage.
+    Unreadable(UserError),
+}
+
+fn is_busy(e: &UserError) -> bool {
+    matches!(
+        e,
+        UserError::Sql(rusqlite::Error::SqliteFailure(f, _))
+            if matches!(f.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+/// Tries of the probe while another process (the MCP server) holds the file.
+const PROBE_TRIES: usize = 3;
+
+/// `PRAGMA quick_check` on a read-write connection (opening it replays a WAL left by a killed
+/// process). Only a check result other than `ok`, `SQLITE_CORRUPT` or `SQLITE_NOTADB` counts as
+/// damage; a busy file is tried again.
+fn probe(db: &Path) -> Probe {
+    probe_with(db, std::time::Duration::from_millis(3000), PROBE_TRIES)
+}
+
+fn probe_with(db: &Path, busy: std::time::Duration, tries: usize) -> Probe {
+    let once = || -> Result<String> {
+        let c = Connection::open(db)?;
+        c.busy_timeout(busy)?;
+        Ok(c.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))?)
+    };
+    let mut last = None;
+    for attempt in 0..tries {
+        match once() {
+            Ok(s) if s == "ok" => return Probe::Sound,
+            Ok(_) => return Probe::Damaged,
+            Err(e) if is_corruption(&e) => return Probe::Damaged,
+            Err(e) if is_busy(&e) => {
+                last = Some(e);
+                if attempt + 1 < tries {
+                    std::thread::sleep(busy.min(std::time::Duration::from_millis(250)));
+                }
+            }
+            Err(e) => return Probe::Unreadable(e),
+        }
+    }
+    Probe::Unreadable(last.unwrap_or_else(|| UserError::Unavailable("busy".into())))
+}
+
+/// Marker in `user-backups/`: the background check found damage, so the next start checks fully
+/// (and recovers) before it opens the file.
+const CHECK_MARKER: &str = "check-next-start";
+
+/// Whether the background check of an earlier run asked for a full check at this start.
+pub fn check_requested(db: &Path) -> bool {
+    backup_dir(db).join(CHECK_MARKER).exists()
+}
+
+/// `PRAGMA quick_check` on its own read-only connection after a clean start ([`Check::Deferred`]),
+/// so the first window is not held up by reading the whole file. Damage found here is repaired
+/// at the next start (the running connection keeps working on what it can read).
+pub fn check_in_background(db: &Path) {
+    let db = db.to_path_buf();
+    let spawned = std::thread::Builder::new().name("user-db-check".into()).spawn(move || {
+        if !background_check(&db) {
+            log::warn!("user.db failed its integrity check; the next start repairs it");
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("user.db background check not started: {e}");
+    }
+}
+
+/// The background check itself; `false` when it found damage (and left the marker).
+fn background_check(db: &Path) -> bool {
+    let result = open_reader(db).and_then(|c| Ok(c.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))?));
+    let damaged = match &result {
+        Ok(s) => s != "ok",
+        Err(e) => is_corruption(e),
+    };
+    if damaged {
+        let dir = backup_dir(db);
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(CHECK_MARKER), b"quick_check failed");
+    } else if let Err(e) = &result {
+        log::info!("user.db background check skipped: {e}");
+    }
+    !damaged
+}
+
 /// Opens `user.db` safely: checks it, recovers a damaged file, snapshots before a migration or
 /// after an app upgrade, migrates. `app_version` is the version of the running program.
 pub fn open_checked(db: &Path, app_version: &str) -> Result<(Connection, Option<Recovery>)> {
+    open_checked_with(db, app_version, Check::Full)
+}
+
+/// [`open_checked`] with the given amount of checking before the open.
+pub fn open_checked_with(db: &Path, app_version: &str, check: Check) -> Result<(Connection, Option<Recovery>)> {
     if let Some(dir) = db.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut recovery = None;
-    if db.exists() {
-        let sound = match Connection::open(db) {
-            // Opening read-write first replays a WAL left by a killed process.
-            Ok(c) => connection_is_sound(&c),
-            Err(_) => false,
-        };
-        if !sound {
-            recovery = Some(recover(db)?);
+    if db.exists() && check == Check::Full {
+        match probe(db) {
+            Probe::Sound => {}
+            Probe::Damaged => recovery = Some(recover(db)?),
+            // Locked by another process, no permission, I/O error: not damage. The file stays
+            // where it is and the app shows user data as unavailable.
+            Probe::Unreadable(e) => return Err(UserError::Unavailable(format!("user.db cannot be checked: {e}"))),
         }
     }
     let conn = match open_and_prepare(db, app_version) {
@@ -181,13 +304,16 @@ pub fn open_checked(db: &Path, app_version: &str) -> Result<(Connection, Option<
         // Restored from a snapshot: its journal may not match the rows any more (rowids reused).
         super::undo::clear(&conn)?;
     }
+    if check == Check::Full {
+        let _ = std::fs::remove_file(backup_dir(db).join(CHECK_MARKER));
+    }
     Ok((conn, recovery))
 }
 
 fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
     let existed = db.exists();
     let mut conn = Connection::open(db)?;
-    configure(&conn)?;
+    configure(&mut conn)?;
     let current = super::schema_version(&conn)?;
     let target = super::schema::current_version();
     let version_file = backup_dir(db).join(VERSION_FILE);
@@ -218,12 +344,7 @@ pub fn daily_snapshot_in_background(db: &Path) {
     }
     let db = db.to_path_buf();
     std::thread::spawn(move || {
-        let run = || -> Result<PathBuf> {
-            let c = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-            c.execute_batch("PRAGMA busy_timeout = 3000;")?;
-            snapshot(&c, &db, "daily")
-        };
-        if let Err(e) = run() {
+        if let Err(e) = snapshot_file(&db, "daily") {
             log::warn!("daily user.db snapshot failed: {e}");
         }
     });
@@ -359,6 +480,67 @@ mod tests {
         assert!(open_checked(&db, "0.1.0").is_err());
         assert!(db.exists(), "the file stays where it is");
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("damaged")));
+    }
+
+    /// A file another process holds (here: exclusive locking) is not damage: the probe says it
+    /// cannot read it and nothing is moved aside or restored.
+    #[test]
+    fn busy_file_is_not_treated_as_damage() {
+        let dir = temp_dir("busy");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "mine");
+        }
+        let holder = Connection::open(&db).unwrap();
+        holder.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE note SET body = body; COMMIT;").unwrap();
+        assert!(matches!(probe_with(&db, std::time::Duration::from_millis(20), 2), Probe::Unreadable(_)));
+        assert!(db.exists(), "the file stays where it is");
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("damaged")));
+        drop(holder);
+        assert!(matches!(probe_with(&db, std::time::Duration::from_millis(20), 2), Probe::Sound));
+        let (c, rec) = open_checked(&db, "0.1.0").unwrap();
+        assert!(rec.is_none());
+        assert_eq!(note_count(&c), 1);
+    }
+
+    /// After a clean exit the start opens without the full check; the check runs beside the app,
+    /// and damage it finds is repaired at the next start.
+    #[test]
+    fn deferred_check_repairs_at_the_next_start() {
+        let dir = temp_dir("deferred");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "kept");
+            snapshot(&c, &db, "daily").unwrap();
+            add_note(&mut c, "later");
+        }
+        assert!(background_check(&db), "a sound file passes");
+        assert!(!check_requested(&db));
+        let mut bytes = std::fs::read(&db).unwrap();
+        let mid = bytes.len() / 2;
+        for b in bytes.iter_mut().skip(4096).take(mid) {
+            *b = 0x5a;
+        }
+        std::fs::write(&db, bytes).unwrap();
+        assert!(!background_check(&db), "damage found");
+        assert!(check_requested(&db), "the next start checks fully");
+        let (c, rec) = open_checked(&db, "0.1.0").unwrap();
+        assert!(rec.is_some(), "repaired");
+        assert_eq!(note_count(&c), 1, "state of the snapshot");
+        assert!(!check_requested(&db), "marker cleared");
+    }
+
+    /// The deferred open still catches a file that is no database at all.
+    #[test]
+    fn deferred_open_catches_garbage() {
+        let dir = temp_dir("deferred-garbage");
+        let db = dir.join("user.db");
+        std::fs::write(&db, b"this is not a database at all, just text").unwrap();
+        let (c, rec) = open_checked_with(&db, "0.1.0", Check::Deferred).unwrap();
+        assert!(rec.is_some());
+        assert_eq!(note_count(&c), 0);
     }
 
     #[test]

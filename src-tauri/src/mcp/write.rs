@@ -12,8 +12,8 @@
 //!
 //! # Same path as the app
 //! Writes call the same `user::*` model functions as the app's commands, inside
-//! `user::undo::action` / `action_mut`, on a connection opened with `user::open_db`: the same
-//! validation, the same schema triggers, the TEMP triggers of the undo journal (`undo::install`) and
+//! `user::undo::action` / `action_mut`, on a connection opened with `user::open_db_shared`: the same
+//! validation, the same schema triggers, the TEMP triggers of the undo journal (`undo::attach`) and
 //! of the sync capture (`sync::db::install`). Each write is one entry in the undo history, labelled
 //! `undo.mcp.*` ("AI (MCP): …" in the UI) with the arg `origin: "mcp"`, so the user can undo it in
 //! the app (Edit → Undo, History panel). The result names the rows changed and the undo entry.
@@ -26,8 +26,9 @@
 //! The app keeps its own connection to `user.db` open. Each call here opens a short-lived second
 //! connection (WAL, `synchronous = FULL`, `busy_timeout` 5 s) whose transactions begin
 //! `IMMEDIATE`, so the write lock is taken (or waited for) before anything is read or journaled and
-//! no write ever fails half-way on a stale snapshot. Transactions are one tool call long and the
-//! connection is closed afterwards. After a write the running app is told through
+//! no write ever fails half-way on a stale snapshot. The app's connection begins `IMMEDIATE` as
+//! well. Opening writes nothing (no crash cleanup, no pruning of the timeline: the app does that),
+//! so transactions are one tool call long and the connection is closed afterwards. After a write the running app is told through
 //! [`super::bridge`], which emits `user-data-changed` and `undo-changed` there.
 //!
 //! # Limits
@@ -36,7 +37,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 
 use super::bridge;
@@ -353,9 +354,8 @@ fn open_rw(dir: &Path) -> Result<Connection, ToolError> {
     if !path.exists() {
         return Err(ToolError::new(NO_USER_DB));
     }
-    let mut c = user::open_db(&path)?;
+    let c = user::open_db_shared(&path)?;
     c.execute_batch("PRAGMA busy_timeout = 5000;").map_err(sql)?;
-    c.set_transaction_behavior(TransactionBehavior::Immediate);
     Ok(c)
 }
 

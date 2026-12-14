@@ -215,9 +215,22 @@ pub fn open_db(path: &Path) -> Result<Connection> {
         std::fs::create_dir_all(dir)?;
     }
     let mut conn = Connection::open(path)?;
-    safety::configure(&conn)?;
+    safety::configure(&mut conn)?;
     migrate(&mut conn)?;
     undo::install(&conn)?;
+    crate::sync::db::install(&conn)?;
+    Ok(conn)
+}
+
+/// A read-write connection of a second process (the MCP server) while the app may run: migrates
+/// only when the schema is behind (otherwise no write), attaches the undo journal and the sync
+/// capture (TEMP only) and leaves the crash cleanup and pruning to the app, so a call holds the
+/// write lock just for its own change.
+pub fn open_db_shared(path: &Path) -> Result<Connection> {
+    let mut conn = Connection::open(path)?;
+    safety::configure(&mut conn)?;
+    migrate(&mut conn)?;
+    undo::attach(&conn)?;
     crate::sync::db::install(&conn)?;
     Ok(conn)
 }
@@ -278,8 +291,14 @@ pub struct UserStore {
 impl UserStore {
     /// Opens `user.db` with integrity check, recovery and automatic snapshots (`safety`).
     pub fn open(path: &Path) -> UserStore {
-        match safety::open_checked(path, env!("CARGO_PKG_VERSION")) {
+        // The full check before the first window only after an unclean exit (or when the last
+        // background check found damage); otherwise it runs beside the started app.
+        let check = if crate::applog::crash::ended_cleanly() && !safety::check_requested(path) { safety::Check::Deferred } else { safety::Check::Full };
+        match safety::open_checked_with(path, env!("CARGO_PKG_VERSION"), check) {
             Ok((c, recovery)) => {
+                if check == safety::Check::Deferred {
+                    safety::check_in_background(path);
+                }
                 safety::daily_snapshot_in_background(path);
                 UserStore { conn: Mutex::new(Some(c)), error: None, recovery, path: Some(path.to_path_buf()), picked_backup: Mutex::new(None) }
             }
@@ -303,10 +322,14 @@ impl UserStore {
         self.recovery.as_ref()
     }
 
-    /// Snapshot of the open database before a destructive operation (e.g. a replacing import).
+    /// Snapshot of the open database before a destructive operation (e.g. a replacing import),
+    /// through its own read-only connection: the store stays usable while the copy is written.
     pub fn snapshot(&self, reason: &str) -> Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        self.with(|c| safety::snapshot(c, path, reason).map(|_| ()))
+        if let Some(e) = &self.error {
+            return Err(UserError::Unavailable(e.clone()));
+        }
+        safety::snapshot_file(path, reason).map(|_| ())
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -326,6 +349,76 @@ mod tests_release_upgrade;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A snapshot (before an import, a large sync merge or a restore) is written while background
+    /// work holds the store: it has its own connection and never waits for the mutex.
+    #[test]
+    fn snapshot_does_not_wait_for_the_store() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-snap-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("user.db");
+        let store = UserStore::open(&path);
+        assert!(store.error().is_none());
+        store
+            .with(|c| {
+                c.execute("INSERT INTO tag (name, created_at) VALUES ('kept', 1)", [])?;
+                std::thread::scope(|s| {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let store = &store;
+                    s.spawn(move || tx.send(store.snapshot("test")).unwrap());
+                    let done = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("snapshot waited for the store mutex");
+                    done.unwrap();
+                });
+                Ok(())
+            })
+            .unwrap();
+        let snaps = safety::snapshots(&path);
+        assert!(snaps.iter().any(|(_, p)| p.to_string_lossy().ends_with("-test.db")), "{snaps:?}");
+        let copy = Connection::open(&snaps.iter().find(|(_, p)| p.to_string_lossy().ends_with("-test.db")).unwrap().1).unwrap();
+        let n: i64 = copy.query_row("SELECT count(*) FROM tag WHERE name = 'kept'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "the snapshot holds what was committed");
+    }
+
+    /// The app's transactions take the write lock first: a writer in another process (the MCP
+    /// server) that commits between a transaction's first read and its first write cannot make it
+    /// fail with `SQLITE_BUSY` (a deferred transaction would, at once, without waiting).
+    #[test]
+    fn app_transactions_begin_immediate() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-imm-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("user.db");
+        let mut app = open_db(&path).unwrap();
+        let other = open_db_shared(&path).unwrap();
+        let tx = app.transaction().unwrap();
+        let _: i64 = tx.query_row("SELECT count(*) FROM tag", [], |r| r.get(0)).unwrap();
+        // the other process cannot write while the app's transaction is open
+        other.busy_timeout(std::time::Duration::from_millis(50)).unwrap();
+        assert!(other.execute("INSERT INTO tag (name, created_at) VALUES ('mcp', 1)", []).is_err());
+        tx.execute("INSERT INTO tag (name, created_at) VALUES ('app', 1)", []).unwrap();
+        tx.commit().unwrap();
+        other.execute("INSERT INTO tag (name, created_at) VALUES ('mcp', 1)", []).unwrap();
+    }
+
+    /// A second process opening the database for a write leaves the app's open undo actions and
+    /// the timeline alone (no crash cleanup, no pruning).
+    #[test]
+    fn shared_open_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-shared-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("user.db");
+        let app = open_db(&path).unwrap();
+        // an action the app has begun (`action_mut` commits its row before the changes)
+        app.execute("INSERT INTO undo_action (scope, kind, label_key, state, created_at, updated_at) VALUES ('app', 'db', 'undo.doc.edit', 'done', 1, 1)", []).unwrap();
+        let before: i64 = app.query_row("SELECT count(*) FROM undo_action", [], |r| r.get(0)).unwrap();
+        drop(open_db_shared(&path).unwrap());
+        let after: i64 = app.query_row("SELECT count(*) FROM undo_action", [], |r| r.get(0)).unwrap();
+        assert_eq!(before, after);
+        // the app's own start cleans it up
+        drop(app);
+        let app = open_db(&path).unwrap();
+        let cleaned: i64 = app.query_row("SELECT count(*) FROM undo_action", [], |r| r.get(0)).unwrap();
+        assert_eq!(cleaned, before - 1);
+    }
 
     #[test]
     fn migrates_fresh_db_to_current_version() {

@@ -148,6 +148,9 @@ pub struct SyncState {
     /// The newest reading place (§7.6) not recorded yet because a cycle held the engine
     /// ([`set_place`]); the worker records it once the engine is free.
     place: Mutex<Option<Value>>,
+    /// The device list as last read ([`devices`]): shown while a cycle holds the engine, so
+    /// Settings never parks a thread on the engine for the length of a slow cloud read.
+    devices_seen: Mutex<Vec<DeviceView>>,
 }
 
 fn platform() -> &'static str {
@@ -174,7 +177,7 @@ fn content_of(app: &AppHandle) -> Option<std::sync::Arc<crate::content::ContentS
 
 impl SyncState {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None) }
+        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None), devices_seen: Mutex::new(Vec::new()) }
     }
 
     fn device_file(&self) -> Option<PathBuf> {
@@ -494,7 +497,7 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
         }
     }
     let at = now_ms();
-    let opts = CycleOpts { create: false, accept_other: false, lists_siblings: true };
+    let opts = CycleOpts { create: false, accept_other: false, lists_siblings: true, ..Default::default() };
     let applied = service::apply_in(&*user, engine, &*content, &inputs, at, &opts);
     let (mut report, job) = match applied {
         Ok(x) => x,
@@ -783,17 +786,7 @@ fn stamp_now(app: &AppHandle) {
     let (Some(st), Some(user)) = (app.try_state::<SyncState>(), app.try_state::<UserStore>()) else { return };
     let mut g = st.engine.lock();
     let Some((engine, _)) = g.as_mut() else { return };
-    let before = engine.mirror.clone();
-    let cat = engine.cat.clone();
-    let r = user.with(|c| {
-        let tx = c.transaction()?;
-        let mut local = db::DbLocal { c: &tx, content: &NoContent, cat: &cat };
-        db::stamp_captures(engine, &mut local)?;
-        db::save_engine(&tx, engine, &before)?;
-        tx.commit()?;
-        Ok(())
-    });
-    if let Err(e) = r {
+    if let Err(e) = user.with(|c| service::stamp(c, engine)) {
         log::warn!(target: "sync", "stamp pass failed: {e}");
     }
     let pending = user.with(|c| Ok(db::dirty_count(c)?)).unwrap_or(0);
@@ -945,6 +938,7 @@ pub fn unlink(app: &AppHandle) -> Result<Status> {
     let st = app.state::<SyncState>();
     let user = app.state::<UserStore>();
     *st.engine.lock() = None;
+    super::engine::forget_keys();
     user.with(|c| {
         db::set_enabled(c, false)?;
         c.execute("DELETE FROM sync_meta WHERE key = 'config'", [])?;
@@ -988,9 +982,14 @@ pub struct DeviceView {
 
 pub fn devices(app: &AppHandle) -> Vec<DeviceView> {
     let st = app.state::<SyncState>();
-    let g = st.engine.lock();
-    let Some((e, _)) = g.as_ref() else { return vec![] };
-    let wall = now_ms();
+    // a cycle holding the engine (slow cloud file access): the list as last read
+    let Some(g) = st.engine.try_lock_for(OFFER_WAIT) else { return st.devices_seen.lock().clone() };
+    let list = g.as_ref().map(|(e, _)| device_views(e, now_ms())).unwrap_or_default();
+    *st.devices_seen.lock() = list.clone();
+    list
+}
+
+fn device_views(e: &Engine, wall: i64) -> Vec<DeviceView> {
     let mut out: Vec<DeviceView> = e
         .mirror
         .get("device")
@@ -1123,7 +1122,7 @@ pub fn repair(app: &AppHandle) -> Result<Status> {
             Some(s) => Box::new(StoreContent::new(s)),
             None => Box::new(NoContent),
         };
-        let opts = CycleOpts { create: true, accept_other: false, lists_siblings: false };
+        let opts = CycleOpts { create: true, accept_other: false, lists_siblings: false, ..Default::default() };
         let r = service::cycle_in(&*user, e, &*content, &TimedFile::new(&path), now_ms(), &opts)?;
         if r.confirmed {
             st.save_gen(&e.instance, e.gen_outside);
@@ -1252,6 +1251,7 @@ fn chrono_day(ms: i64) -> String {
 /// §9.5 Start over: a new file under a new name beside the old one (new syncId, new salt,
 /// `restartOf`); the other devices choose it again.
 pub fn start_over(app: &AppHandle, passphrase: Option<&str>) -> Result<Status> {
+    super::engine::forget_keys();
     let st = app.state::<SyncState>();
     let (old_path, name, old_id) = {
         let g = st.engine.lock();
@@ -1306,6 +1306,7 @@ pub fn set_passphrase(app: &AppHandle, passphrase: &str) -> Result<()> {
         let (e, _) = g.as_mut().ok_or_else(|| invalid("sync.err.notLinked"))?;
         e.passphrase = Some(p.clone());
     }
+    super::engine::forget_keys();
     st.save_passphrase(Some(&p));
     st.sync_now();
     Ok(())

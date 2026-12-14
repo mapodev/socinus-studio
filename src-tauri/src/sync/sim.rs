@@ -412,7 +412,7 @@ impl Device {
     pub fn sync(&mut self, provider: &mut SimFile, at: i64, mode: &Mode) -> Report {
         let siblings = provider.siblings.iter().filter(|(n, _)| is_sibling_name(&provider.main_name, n)).cloned().collect();
         let inputs = Inputs { main: provider.read(&mode.read), siblings, ..Default::default() };
-        let opts = CycleOpts { create: mode.create, accept_other: mode.accept_other, lists_siblings: self.engine.app == "studio" };
+        let opts = CycleOpts { create: mode.create, accept_other: mode.accept_other, lists_siblings: self.engine.app == "studio", ..Default::default() };
         let (mut report, job) = self.engine.cycle(&mut self.local, &inputs, at, &opts);
         let Some(job) = job else { return report };
         let stored = provider.write(job.bytes.clone(), &mode.write);

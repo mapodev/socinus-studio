@@ -61,6 +61,7 @@ pub mod crash;
 pub mod timeline;
 pub mod instant;
 pub mod live;
+pub mod userlane;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -108,13 +109,22 @@ pub fn command_allowed(label: &str, command: &str) -> bool {
 
 /// The app's command handler. Capabilities (`capabilities/*.json`) only govern core and plugin
 /// commands; app commands are checked here, per window label, before they run.
+/// Plain commands on `user.db` go to the user-db lane (`userlane`), in the order they arrive,
+/// so a store held by background work never blocks the main thread.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
-    let commands = all_commands();
+    let commands = std::sync::Arc::new(all_commands());
     move |invoke: tauri::ipc::Invoke| {
         let label = invoke.message.webview_ref().label().to_string();
         if !command_allowed(&label, invoke.message.command()) {
             let msg = format!("command {} is not allowed in window {label}", invoke.message.command());
             invoke.resolver.reject(msg);
+            return true;
+        }
+        if userlane::routes(invoke.message.command()) {
+            let commands = commands.clone();
+            userlane::run(move || {
+                commands(invoke);
+            });
             return true;
         }
         commands(invoke)
