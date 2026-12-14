@@ -38,6 +38,8 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the install waits for the windows to confirm their flush.
 pub const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+/// User agent of the package download: no version, no ids (the request itself is all that is sent).
+const DOWNLOAD_USER_AGENT: &str = "socinus-studio-updater";
 
 #[derive(Default)]
 pub struct UpdateState {
@@ -157,6 +159,11 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
     if cfg!(debug_assertions) {
         return Ok(None);
     }
+    // A package left by an install that ended the process (Windows) or by a failed download;
+    // never the one an install in progress is writing.
+    if !state.installing.load(Ordering::SeqCst) {
+        discard_package(&app);
+    }
     let mode = current_mode();
     let current = app.package_info().version.clone();
     let seen: Arc<Mutex<Option<RemoteRelease>>> = Arc::default();
@@ -193,46 +200,153 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
     }
 }
 
-/// Downloads and verifies the pending update, lets every workspace window write its pending edits
-/// and waits for their confirmation (at most [`FLUSH_TIMEOUT`]), saves the windows and installs. On
-/// Windows the installer ends the process itself; elsewhere the frontend calls `update_restart` next.
+/// The downloaded package, in the app's cache folder. A package is about 1 GB (the content ships in
+/// it), so it is never collected in memory: it streams to this file and is mapped for the
+/// signature check and the install. Removed after the install and before every new download (on
+/// Windows the installer ends the process before the file can be removed).
+pub const PACKAGE_FILE: &str = "update-package.bin";
+/// Chunks in flight between the download and the file writer (each a network read, ~16–64 KiB).
+const WRITE_QUEUE: usize = 64;
+
+fn package_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(PACKAGE_FILE))
+}
+
+/// Removes a package left over from an earlier download (an install that ended the process, a
+/// failed download).
+fn discard_package(app: &AppHandle) {
+    if let Ok(dir) = app.path().app_cache_dir() {
+        let _ = std::fs::remove_file(dir.join(PACKAGE_FILE));
+    }
+}
+
+/// Writes the chunks of `rx` to `file` until the sender is dropped, then makes them durable.
+fn write_chunks<B: AsRef<[u8]>>(file: std::fs::File, rx: &mut tokio::sync::mpsc::Receiver<B>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+    while let Some(chunk) = rx.blocking_recv() {
+        out.write_all(chunk.as_ref())?;
+    }
+    out.flush()?;
+    out.get_ref().sync_all()
+}
+
+/// Streams the body of `response` into `path` (created or replaced); the file writes run on a
+/// blocking thread, so the async worker only moves chunks. `on_chunk(downloaded, total)` reports
+/// progress. Fails when the body is shorter or longer than its `Content-Length`.
+pub async fn download_to(mut response: reqwest::Response, path: &std::path::Path, mut on_chunk: impl FnMut(u64, Option<u64>)) -> Result<u64, String> {
+    if !response.status().is_success() {
+        return Err(format!("download request failed with status {}", response.status()));
+    }
+    let total = response.content_length();
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(WRITE_QUEUE);
+    let writer = tauri::async_runtime::spawn_blocking(move || write_chunks(file, &mut rx));
+    let mut downloaded: u64 = 0;
+    let mut read_error = None;
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                downloaded += chunk.len() as u64;
+                on_chunk(downloaded, total);
+                // A closed queue means the writer failed; its error is reported below.
+                if tx.send(chunk).await.is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(e) => {
+                read_error = Some(e.to_string());
+                break;
+            }
+        }
+    }
+    drop(tx);
+    let written = writer.await.map_err(|e| e.to_string())?;
+    if let Some(e) = read_error {
+        return Err(e);
+    }
+    written.map_err(|e| format!("update package not written: {e}"))?;
+    if total.is_some_and(|t| t != downloaded) {
+        return Err(format!("update package incomplete: {downloaded} of {} bytes", total.unwrap_or_default()));
+    }
+    Ok(downloaded)
+}
+
+/// Verifies and installs the package in `path` (the plugin checks the signature against the
+/// compiled-in key before it installs). Blocking: run it on a blocking thread.
+fn install_from(update: &Update, path: &std::path::Path) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // SAFETY: the file is private to this process (app cache folder, written above and closed);
+    // nothing writes to it while the map lives. The pages are file-backed, so the system can drop
+    // them under memory pressure instead of holding the whole package in RAM.
+    let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| e.to_string())?;
+    update.install(&map[..]).map_err(|e| e.to_string())
+}
+
+/// Downloads the pending update to a file, lets every workspace window write its pending edits and
+/// waits for their confirmation (at most [`FLUSH_TIMEOUT`]), saves the windows, then verifies and
+/// installs on a blocking thread. On Windows the installer ends the process itself; elsewhere the
+/// frontend calls `update_restart` next.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
     let _guard = InstallGuard::take(&state.installing).ok_or("the update is already being installed")?;
     let update = state.pending.lock().clone().ok_or("no update to install")?;
-    let mut downloaded: u64 = 0;
-    let mut reported: u64 = 0;
-    let bytes = update
-        .download(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                // About every 1 % (at least 256 KiB) — not one event per network chunk.
-                let step = total.map_or(1 << 20, |t| (t / 100).max(1 << 18));
-                if downloaded - reported >= step || Some(downloaded) == total {
-                    reported = downloaded;
-                    let _ = app.emit(PROGRESS_EVENT, Progress { downloaded, total });
-                }
-            },
-            || {},
-        )
+    let path = package_path(&app)?;
+    let _ = std::fs::remove_file(&path);
+    let mut request = configure_client(reqwest::Client::builder().user_agent(DOWNLOAD_USER_AGENT));
+    if let Some(timeout) = update.timeout {
+        request = request.timeout(timeout);
+    }
+    if update.no_proxy {
+        request = request.no_proxy();
+    } else if let Some(proxy) = &update.proxy {
+        request = request.proxy(reqwest::Proxy::all(proxy.as_str()).map_err(|e| e.to_string())?);
+    }
+    let mut headers = update.headers.clone();
+    headers.entry(reqwest::header::ACCEPT).or_insert(reqwest::header::HeaderValue::from_static("application/octet-stream"));
+    let response = request
+        .build()
+        .map_err(|e| e.to_string())?
+        .get(update.download_url.clone())
+        .headers(headers)
+        .send()
         .await
         .map_err(|e| e.to_string())?;
+    let mut reported: u64 = 0;
+    let downloaded = download_to(response, &path, |downloaded, total| {
+        // About every 1 % (at least 256 KiB) — not one event per network chunk.
+        let step = total.map_or(1 << 20, |t| (t / 100).max(1 << 18));
+        if downloaded - reported >= step || Some(downloaded) == total {
+            reported = downloaded;
+            let _ = app.emit(PROGRESS_EVENT, Progress { downloaded, total });
+        }
+    })
+    .await;
+    if let Err(e) = downloaded {
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
     *state.unflushed.lock() = crate::windows::workspace_windows(&app).iter().map(|w| w.label().to_string()).collect();
     let _ = app.emit(FLUSH_EVENT, ());
     // The windows flush asynchronously (IPC + one SQLite commit each, `src/app/autosave.ts`) and
     // confirm with `update_flushed`; a window that does not answer in time is not waited for.
-    let waiter = app.clone();
-    let all = tauri::async_runtime::spawn_blocking(move || {
-        let state = waiter.state::<UpdateState>();
-        wait_flushed(&state.unflushed, |label| waiter.get_webview_window(label).is_some(), FLUSH_TIMEOUT)
+    let worker = app.clone();
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        let state = worker.state::<UpdateState>();
+        if !wait_flushed(&state.unflushed, |label| worker.get_webview_window(label).is_some(), FLUSH_TIMEOUT) {
+            log::warn!("update: not every window confirmed its flush within {FLUSH_TIMEOUT:?}");
+        }
+        crate::windows::save_all(&worker);
+        let result = install_from(&update, &path);
+        let _ = std::fs::remove_file(&path);
+        result
     })
     .await
-    .unwrap_or(false);
-    if !all {
-        log::warn!("update: not every window confirmed its flush within {FLUSH_TIMEOUT:?}");
-    }
-    crate::windows::save_all(&app);
-    update.install(bytes).map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?;
+    installed?;
     *state.pending.lock() = None;
     Ok(())
 }
@@ -320,6 +434,44 @@ mod tests {
         let err = client(reqwest::ClientBuilder::new()).get(url).send().await.unwrap().bytes().await.unwrap_err();
         assert!(err.is_timeout(), "{err}");
         assert!(READ_TIMEOUT >= Duration::from_secs(30) && CONNECT_TIMEOUT >= Duration::from_secs(10));
+    }
+
+    /// Serves one response: `declared` as Content-Length, then `body`, then closes.
+    fn body_server(declared: usize, body: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n");
+            for piece in body.chunks(7919) {
+                let _ = s.write_all(piece);
+            }
+        });
+        format!("http://{addr}/package")
+    }
+
+    /// The package streams to a file (never one buffer in memory), progress counts up to the
+    /// total, and a body cut short is an error, not a package.
+    #[tokio::test]
+    async fn package_streams_to_a_file_and_must_be_complete() {
+        let dir = std::env::temp_dir().join(format!("sozzini-update-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(PACKAGE_FILE);
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let response = reqwest::get(body_server(body.len(), body.clone())).await.unwrap();
+        let mut seen = Vec::new();
+        let n = download_to(response, &path, |done, total| seen.push((done, total))).await.unwrap();
+        assert_eq!(n, body.len() as u64);
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "progress only grows");
+        assert_eq!(seen.last(), Some(&(body.len() as u64, Some(body.len() as u64))));
+
+        let response = reqwest::get(body_server(body.len() + 10, body.clone())).await.unwrap();
+        assert!(download_to(response, &path, |_, _| {}).await.is_err(), "short body refused");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
