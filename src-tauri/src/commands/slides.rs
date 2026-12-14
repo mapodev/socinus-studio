@@ -12,7 +12,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use rusqlite::{params, OptionalExtension};
@@ -568,9 +568,11 @@ pub struct SlidesGrant {
 /// rule grants far less anyway). Bounds the reads before the guard decides.
 pub const SLIDES_MAX_QUOTE_BLOCKS: usize = 4 * MAX_SLIDES;
 
-/// Applies the export rule (`ExportKind::Slides`, counted) to the protected sources of a deck.
+/// Applies the export rule (`ExportKind::Slides`) to the protected sources of a deck. The units are
+/// not counted yet: the export counts them with its first written file ([`ExportCharge`]), so an
+/// export that fails before anything is written costs no budget.
 /// A quote without a range asks for what the slide shows (`clamp_quote_range`), not the whole block.
-pub fn slides_grant(store: &crate::content::ContentStore, sources: Vec<ExportSource>) -> Result<SlidesGrant> {
+pub fn slides_grant(store: &crate::content::ContentStore, sources: Vec<ExportSource>) -> Result<(SlidesGrant, guard::PendingExport)> {
     let asked_blocks: usize = sources.iter().map(|s| if let ExportSource::Work { blocks, .. } = s { blocks.len() } else { 0 }).sum();
     if asked_blocks > SLIDES_MAX_QUOTE_BLOCKS {
         return Err(other("Zu viele Werkzitate für eine Ausgabe"));
@@ -598,8 +600,8 @@ pub fn slides_grant(store: &crate::content::ContentStore, sources: Vec<ExportSou
         }
         Ok(normalized)
     })?;
-    let grant = guard::check_export(&ExportRequest { kind: ExportKind::Slides, sources: normalized })?;
-    Ok(SlidesGrant { quotes: granted_quotes(&grant, &texts), grant })
+    let (grant, pending) = guard::evaluate_export(&ExportRequest { kind: ExportKind::Slides, sources: normalized })?;
+    Ok((SlidesGrant { quotes: granted_quotes(&grant, &texts), grant }, pending))
 }
 
 /// The text of a block of a work (`Werkstelle nicht gefunden` for a block of another work).
@@ -831,6 +833,39 @@ struct ExportTarget {
     files: u32,
     /// PNG indices already written.
     written: Vec<u32>,
+    /// The export units, counted with the first file that is actually written.
+    charge: Arc<Mutex<ExportCharge>>,
+}
+
+/// Counting state of one slide export ([`slides_grant`] evaluates, the first written file counts).
+#[derive(Debug, Default)]
+enum ExportCharge {
+    /// Granted, not counted yet; dropped uncounted with the target when nothing gets written.
+    Pending(guard::PendingExport),
+    /// Counted (or nothing protected): further files of this export are free.
+    #[default]
+    Counted,
+    /// Counting failed (rate limit reached meanwhile): no file of this export is written.
+    Refused,
+}
+
+/// Counts the export before its file is written (`write_target`'s commit): once per export.
+fn commit_charge(charge: &Mutex<ExportCharge>) -> std::result::Result<(), String> {
+    let mut slot = charge.lock();
+    match std::mem::take(&mut *slot) {
+        ExportCharge::Pending(pending) => match pending.commit() {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                *slot = ExportCharge::Refused;
+                Err(e.to_string())
+            }
+        },
+        ExportCharge::Counted => Ok(()),
+        ExportCharge::Refused => {
+            *slot = ExportCharge::Refused;
+            Err("[export-pause:1] the export was not counted; please export again".into())
+        }
+    }
 }
 
 fn export_target() -> &'static Mutex<Option<ExportTarget>> {
@@ -839,8 +874,8 @@ fn export_target() -> &'static Mutex<Option<ExportTarget>> {
 }
 
 /// Takes one file of the current export for window `owner`: the path to write, whether it must be
-/// new, and the target is gone once its last file was handed out.
-fn take_export_file(owner: &str, format: ExportFormat, index: u32, count: Option<u32>) -> Result<(PathBuf, bool)> {
+/// new and the export's charge; the target is gone once its last file was handed out.
+fn take_export_file(owner: &str, format: ExportFormat, index: u32, count: Option<u32>) -> Result<(PathBuf, bool, Arc<Mutex<ExportCharge>>)> {
     let mut slot = export_target().lock();
     let target = slot.as_mut().filter(|t| t.owner == owner).ok_or_else(|| other("kein Exportziel gewählt"))?;
     if target.format != format {
@@ -855,10 +890,11 @@ fn take_export_file(owner: &str, format: ExportFormat, index: u32, count: Option
     target.written.push(index);
     let path = export_file_path(target, index);
     let fresh = target.fresh;
+    let charge = target.charge.clone();
     if target.written.len() as u32 >= target.files {
         *slot = None;
     }
-    Ok((path, fresh))
+    Ok((path, fresh, charge))
 }
 
 /// Dateiname aus dem Titel: Buchstaben, Ziffern, Leerzeichen und `- _ , . – ( )`, höchstens 80
@@ -882,8 +918,8 @@ pub fn safe_file_stem(name: &str) -> String {
 
 /// Starts an export: asks for the target first (save dialog for PDF, folder for PNG; `None` when
 /// cancelled, nothing counted), then applies the export rule to the deck's protected `sources`
-/// ([`slides_grant`], counted). `files` is how many files the export writes at most (PNG: the
-/// slides, PDF: 1). The UI exports only what the grant carries.
+/// ([`slides_grant`]; counted when the first file is written). `files` is how many files the export
+/// writes at most (PNG: the slides, PDF: 1). The UI exports only what the grant carries.
 #[tauri::command]
 pub async fn slides_export_target(
     app: AppHandle,
@@ -918,20 +954,22 @@ pub async fn slides_export_target(
         ExportFormat::Pdf => crate::commands::approved::with_extension(path, "pdf"),
         ExportFormat::Png => (path, false),
     };
-    let grant = if sources.is_empty() {
-        SlidesGrant {
+    let (grant, pending) = if sources.is_empty() {
+        let grant = SlidesGrant {
             grant: guard::ExportGrant { sources: Vec::new(), truncated: false, citation_required: false, citation: None, citations: Vec::new() },
             quotes: Vec::new(),
-        }
+        };
+        (grant, guard::PendingExport::default())
     } else {
         let store = state.store()?;
         crate::commands::blocking(move || slides_grant(&store, sources)).await?
     };
+    let charge = Arc::new(Mutex::new(ExportCharge::Pending(pending)));
     let files = match format {
         ExportFormat::Pdf => 1,
         ExportFormat::Png => files.clamp(1, MAX_SLIDES as u32),
     };
-    *export_target().lock() = Some(ExportTarget { format, path, stem, owner, fresh, files, written: Vec::new() });
+    *export_target().lock() = Some(ExportTarget { format, path, stem, owner, fresh, files, written: Vec::new(), charge });
     Ok(Some(grant))
 }
 
@@ -960,10 +998,10 @@ pub async fn slides_export_write(webview: Webview, request: tauri::ipc::Request<
     }
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).and_then(|s| s.parse::<u32>().ok());
     let index = header("x-slide-index").filter(|i| (1..=999).contains(i)).unwrap_or(1);
-    let (path, fresh) = take_export_file(webview.label(), ExportFormat::Png, index, header("x-slide-count"))?;
+    let (path, fresh, charge) = take_export_file(webview.label(), ExportFormat::Png, index, header("x-slide-count"))?;
     let bytes = bytes.to_vec();
     crate::commands::blocking(move || {
-        crate::commands::approved::write_target(&path, fresh, &bytes, || Ok(())).map_err(other)?;
+        crate::commands::approved::write_target(&path, fresh, &bytes, || commit_charge(&charge)).map_err(other)?;
         Ok(path.to_string_lossy().into_owned())
     })
     .await
@@ -974,13 +1012,13 @@ pub async fn slides_export_write(webview: Webview, request: tauri::ipc::Request<
 #[tauri::command]
 pub async fn slides_export_pdf(webview: Webview, doc: crate::pdf::slides::SlidesPdf) -> Result<String> {
     require_main(&webview)?;
-    let (path, fresh) = take_export_file(webview.label(), ExportFormat::Pdf, 1, None)?;
+    let (path, fresh, charge) = take_export_file(webview.label(), ExportFormat::Pdf, 1, None)?;
     crate::commands::blocking(move || {
         let (bytes, _) = crate::pdf::slides::render(&doc)?;
         if bytes.len() > MAX_EXPORT_BYTES {
             return Err(other("Exportdatei zu groß"));
         }
-        crate::commands::approved::write_target(&path, fresh, &bytes, || Ok(())).map_err(other)?;
+        crate::commands::approved::write_target(&path, fresh, &bytes, || commit_charge(&charge)).map_err(other)?;
         Ok(path.to_string_lossy().into_owned())
     })
     .await
@@ -1002,6 +1040,46 @@ mod tests {
         // Within the bound it gets as far as reading (no Library here).
         let err = slides_grant(&store, vec![ExportSource::Work { work_id: 1, blocks: vec![(1, None)] }]).err().expect("no Library").to_string();
         assert!(!err.contains("Zu viele"), "{err}");
+    }
+
+    /// Tests that set the process-wide export target run one at a time.
+    static EXPORT_TARGET_TESTS: Mutex<()> = Mutex::new(());
+
+    /// A slide export counts its units with the first file actually written: a render or write
+    /// that fails first costs nothing, the further PNG files of the same export are free.
+    #[test]
+    fn a_slide_export_is_counted_when_its_first_file_is_written() {
+        let _one = EXPORT_TARGET_TESTS.lock();
+        let dir = std::env::temp_dir().join(format!("sozzini-slides-charge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Deck-01.png"), b"old").unwrap();
+        let charge = Arc::new(Mutex::new(ExportCharge::Pending(guard::PendingExport::for_test(5))));
+        *export_target().lock() = Some(ExportTarget {
+            format: ExportFormat::Png,
+            path: dir.clone(),
+            stem: "Deck".into(),
+            owner: "test-charge".into(),
+            fresh: true,
+            files: 3,
+            written: Vec::new(),
+            charge,
+        });
+        // The first file exists already (a fresh name is never replaced): nothing counted.
+        let (path, fresh, c) = take_export_file("test-charge", ExportFormat::Png, 1, None).unwrap();
+        assert!(crate::commands::approved::write_target(&path, fresh, b"png", || commit_charge(&c)).is_err());
+        assert_eq!(guard::export_units_recorded(), 0);
+        for index in [2, 3] {
+            let (path, fresh, c) = take_export_file("test-charge", ExportFormat::Png, index, None).unwrap();
+            crate::commands::approved::write_target(&path, fresh, b"png", || commit_charge(&c)).unwrap();
+        }
+        assert_eq!(guard::export_units_recorded(), 5, "counted once, with the first written file");
+        assert!(export_target().lock().as_ref().is_none_or(|t| t.owner != "test-charge"), "the target is used up");
+        // A charge that failed refuses every further file of that export.
+        let refused = Mutex::new(ExportCharge::Pending(guard::PendingExport::for_test(100_000)));
+        assert!(commit_charge(&refused).unwrap_err().starts_with("[export-pause:"));
+        assert!(commit_charge(&refused).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1099,7 +1177,16 @@ mod tests {
     }
 
     fn target(format: ExportFormat, path: &str, files: u32) -> ExportTarget {
-        ExportTarget { format, path: PathBuf::from(path), stem: "Predigt".into(), owner: "main".into(), fresh: false, files, written: Vec::new() }
+        ExportTarget {
+            format,
+            path: PathBuf::from(path),
+            stem: "Predigt".into(),
+            owner: "main".into(),
+            fresh: false,
+            files,
+            written: Vec::new(),
+            charge: Arc::default(),
+        }
     }
 
     #[test]
@@ -1112,6 +1199,7 @@ mod tests {
     /// the target is gone and nothing more can be written there.
     #[test]
     fn an_export_target_is_used_once() {
+        let _one = EXPORT_TARGET_TESTS.lock();
         *export_target().lock() = Some(target(ExportFormat::Png, "/tmp/x", 3));
         assert!(take_export_file("win-2", ExportFormat::Png, 1, None).is_err(), "another window");
         assert!(take_export_file("main", ExportFormat::Pdf, 1, None).is_err(), "another format");
@@ -1123,7 +1211,8 @@ mod tests {
         assert!(take_export_file("main", ExportFormat::Png, 2, None).is_err());
 
         *export_target().lock() = Some(ExportTarget { fresh: true, ..target(ExportFormat::Pdf, "/tmp/x/Predigt.pdf", 1) });
-        assert_eq!(take_export_file("main", ExportFormat::Pdf, 1, None).unwrap(), (PathBuf::from("/tmp/x/Predigt.pdf"), true));
+        let (path, fresh, _) = take_export_file("main", ExportFormat::Pdf, 1, None).unwrap();
+        assert_eq!((path, fresh), (PathBuf::from("/tmp/x/Predigt.pdf"), true));
         assert!(take_export_file("main", ExportFormat::Pdf, 1, None).is_err(), "a PDF target is used once");
     }
 

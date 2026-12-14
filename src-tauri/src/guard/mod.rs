@@ -325,6 +325,12 @@ pub fn read_units_recorded(kind: ReadKind) -> u32 {
     state().lock().counters.read_bucket(kind).recorded()
 }
 
+/// Export units recorded so far on this test thread.
+#[cfg(test)]
+pub fn export_units_recorded() -> u32 {
+    state().lock().counters.export.recorded()
+}
+
 /// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
 /// the note view may all show it).
 pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);
@@ -415,6 +421,12 @@ pub struct PendingExport {
 }
 
 impl PendingExport {
+    /// Test hook: an evaluated export of `units` units.
+    #[cfg(test)]
+    pub fn for_test(units: u32) -> PendingExport {
+        PendingExport { units }
+    }
+
     /// Counts the export (rate limit checked again: another window may have exported meanwhile).
     pub fn commit(self) -> Result<()> {
         if self.units == 0 {
