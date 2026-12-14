@@ -18,8 +18,11 @@
 //!   as `data/dossiers.json` (`scripts/import-dossiers.mjs`); the full texts live in the optional
 //!   `dossiers.szdb` and are served one at a time by `commands/dossier.rs` (ADR 0002).
 //!
-//! Content protection: work text leaves only as short, bounded pieces after
-//! `guard::check_read(ReadKind::Excerpt, n)` (the Racovian NT notes are free since 2026-12-14); no call returns more than `MAX_PAGE` excerpts.
+//! Content protection: work text leaves only as short, bounded pieces after the read throttle
+//! (`ReadKind::Excerpt`) passed: the rail charges each excerpt once per `guard::PREVIEW_RECHARGE`
+//! (`check_read_seen`), the MCP and dossier ranges on every call (`check_read`); the charge runs
+//! after the library connection went back to the pool. The Racovian NT notes are free since
+//! 2026-12-14; no call returns more than `MAX_PAGE` excerpts.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, OnceLock};
@@ -230,38 +233,78 @@ pub(crate) fn hits_for(c: &Connection, page: &[Cite]) -> Result<Vec<ContextHit>>
     Ok(out)
 }
 
-fn passages_page(c: &Connection, ranked: &[Cite], offset: usize, limit: usize) -> Result<ContextPassages> {
+/// Work text read inside a library connection and not yet charged. The read throttle locks, reads
+/// and writes its state file, so it is charged once the connection is back in the pool; nothing
+/// leaves before the charge passed.
+#[must_use]
+pub(crate) struct Unpaid<T> {
+    value: T,
+    /// One key per excerpt (`cite:<ref id>`, `question:<block id>`).
+    excerpts: Vec<String>,
+}
+
+impl<T> Unpaid<T> {
+    /// Charges every excerpt on every call (MCP server, dossier pages).
+    pub(crate) fn charge(self) -> Result<T> {
+        if !self.excerpts.is_empty() {
+            guard::check_read(ReadKind::Excerpt, self.excerpts.len() as u32)?;
+        }
+        Ok(self.value)
+    }
+
+    /// Charges each excerpt once per `guard::PREVIEW_RECHARGE`: the rail shows the same verse again
+    /// whenever the selection steps back over it, which reads nothing new.
+    pub(crate) fn charge_new(self) -> Result<T> {
+        if !self.excerpts.is_empty() {
+            guard::check_read_seen(ReadKind::Excerpt, &self.excerpts)?;
+        }
+        Ok(self.value)
+    }
+
+    fn and<U>(self, other: Unpaid<U>) -> Unpaid<(T, U)> {
+        let mut excerpts = self.excerpts;
+        excerpts.extend(other.excerpts);
+        Unpaid { value: (self.value, other.value), excerpts }
+    }
+}
+
+fn passages_page(c: &Connection, ranked: &[Cite], offset: usize, limit: usize) -> Result<Unpaid<ContextPassages>> {
     let works: HashSet<i64> = ranked.iter().map(|c| c.work_id).collect();
     let page: Vec<Cite> = ranked.iter().skip(offset).take(limit.min(MAX_PAGE)).cloned().collect();
-    if !page.is_empty() {
-        guard::check_read(ReadKind::Excerpt, page.len() as u32)?;
-    }
-    Ok(ContextPassages { total: ranked.len() as u32, works: works.len() as u32, hits: hits_for(c, &page)? })
+    let excerpts = page.iter().map(|c| format!("cite:{}", c.ref_id)).collect();
+    let value = ContextPassages { total: ranked.len() as u32, works: works.len() as u32, hits: hits_for(c, &page)? };
+    Ok(Unpaid { value, excerpts })
 }
 
 /// Further work passages for the verse ("more"), in rail order.
 pub fn passages_in(store: &ContentStore, canon_id: i64, lang: &str, offset: usize, limit: usize) -> Result<ContextPassages> {
-    store.with(Db::Library, |c| {
-        let ranked = rank_passages(cites(c, canon_id, lang)?.into_iter().filter(|c| c.slug != CATECHISM_SLUG).collect());
-        passages_page(c, &ranked, offset, limit)
-    })
+    store
+        .with(Db::Library, |c| {
+            let ranked = rank_passages(cites(c, canon_id, lang)?.into_iter().filter(|c| c.slug != CATECHISM_SLUG).collect());
+            passages_page(c, &ranked, offset, limit)
+        })?
+        .charge_new()
 }
 
 /// Work passages citing any verse of `from..=to` (catechism excluded), in rail order; used by the
 /// MCP server, which answers for ranges as well as single verses.
 pub fn range_passages_in(store: &ContentStore, from: i64, to: i64, lang: &str, offset: usize, limit: usize) -> Result<ContextPassages> {
-    store.with(Db::Library, |c| {
-        let ranked = rank_passages(cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug != CATECHISM_SLUG).collect());
-        passages_page(c, &ranked, offset, limit)
-    })
+    store
+        .with(Db::Library, |c| {
+            let ranked = rank_passages(cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug != CATECHISM_SLUG).collect());
+            passages_page(c, &ranked, offset, limit)
+        })?
+        .charge()
 }
 
 /// Racovian Catechism questions citing any verse of `from..=to` (at most `MAX_QUESTIONS`).
 pub fn catechism_range_in(store: &ContentStore, from: i64, to: i64, lang: &str) -> Result<CatechismRefs> {
-    store.with(Db::Library, |c| {
-        let cat = cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug == CATECHISM_SLUG).collect();
-        catechism_in(c, cat)
-    })
+    store
+        .with(Db::Library, |c| {
+            let cat = cites_range(c, from.min(to), from.max(to), lang)?.into_iter().filter(|c| c.slug == CATECHISM_SLUG).collect();
+            catechism_in(c, cat)
+        })?
+        .charge()
 }
 
 #[tauri::command]
@@ -322,7 +365,7 @@ pub(crate) fn question_before(c: &Connection, section_id: i64, ordinal: i64) -> 
     Ok(None)
 }
 
-fn catechism_in(c: &Connection, mut list: Vec<Cite>) -> Result<CatechismRefs> {
+fn catechism_in(c: &Connection, mut list: Vec<Cite>) -> Result<Unpaid<CatechismRefs>> {
     list.sort_by_key(|c| (c.section_ordinal, c.block_ordinal, c.host_kind == "footnote"));
     // Resolve each citation to its question block; several citations of one answer count once.
     let mut seen = HashSet::new();
@@ -336,9 +379,7 @@ fn catechism_in(c: &Connection, mut list: Vec<Cite>) -> Result<CatechismRefs> {
     }
     let total = found.len() as u32;
     found.truncate(MAX_QUESTIONS);
-    if !found.is_empty() {
-        guard::check_read(ReadKind::Excerpt, found.len() as u32)?;
-    }
+    let excerpts = found.iter().map(|(cite, q)| format!("question:{}", q.as_ref().map(|(id, _)| *id).unwrap_or(cite.block_id))).collect();
     let questions = found
         .into_iter()
         .map(|(cite, q)| CatechismQuestion {
@@ -350,7 +391,7 @@ fn catechism_in(c: &Connection, mut list: Vec<Cite>) -> Result<CatechismRefs> {
             in_footnote: cite.host_kind == "footnote",
         })
         .collect();
-    Ok(CatechismRefs { total, questions })
+    Ok(Unpaid { value: CatechismRefs { total, questions }, excerpts })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -512,14 +553,15 @@ pub struct VerseContext {
 
 pub fn context_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result<VerseContext> {
     let lang = resolve_lang(indexed_langs(store)?, ui_lang);
-    let (passages, catechism, rnt_notes) = store.with(Db::Library, |c| {
+    let (works, rnt_notes) = store.with(Db::Library, |c| {
         let (cat, rest): (Vec<Cite>, Vec<Cite>) = cites(c, canon_id, &lang)?.into_iter().partition(|c| c.slug == CATECHISM_SLUG);
-        let passages = passages_page(c, &rank_passages(rest), 0, FIRST_EXCERPTS)?;
-        let catechism = catechism_in(c, cat)?;
+        let works = passages_page(c, &rank_passages(rest), 0, FIRST_EXCERPTS)?.and(catechism_in(c, cat)?);
         // The Racovian NT notes belong to the free edition: no read charge.
         let notes = rnt_notes(c, canon_id)?;
-        Ok((passages, catechism, notes))
+        Ok((works, notes))
     })?;
+    // One charge for passages and questions, outside the connection; a verse seen again is free.
+    let (passages, catechism) = works.charge_new()?;
     let tsk: Vec<(i64, i64)> = store.with(Db::Bible, |c| {
         let mut s = c.prepare_cached("SELECT target_from, target_to FROM xref WHERE canon_id = ?1")?;
         let rows = s.query_map([canon_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -705,6 +747,39 @@ mod unit_tests {
         assert!(phil.iter().any(|d| d.id == "phil-2-6-11"), "{phil:?}");
         assert!(!phil[0].group_title.is_empty());
         assert!(dossiers_for(43003016, "en").is_empty());
+    }
+
+    fn unpaid(keys: &[&str]) -> Unpaid<()> {
+        Unpaid { value: (), excerpts: keys.iter().map(|k| k.to_string()).collect() }
+    }
+
+    /// Stepping the selection back over a verse shows the same excerpts again: the rail charges
+    /// them once (it used to charge on every verse change and reach the read pause quickly), the
+    /// MCP and dossier ranges still on every call.
+    #[test]
+    fn rail_charges_each_excerpt_once_and_ranges_every_time() {
+        let units = || guard::read_units_recorded(ReadKind::Excerpt);
+        let start = units();
+        unpaid(&["cite:1", "cite:2"]).and(unpaid(&["question:7"])).charge_new().unwrap();
+        assert_eq!(units() - start, 3);
+        unpaid(&["cite:1", "cite:2"]).and(unpaid(&["question:7"])).charge_new().unwrap();
+        assert_eq!(units() - start, 3, "the same verse again is free");
+        unpaid(&["cite:2", "cite:3"]).charge_new().unwrap();
+        assert_eq!(units() - start, 4, "only the new excerpt is charged");
+        unpaid(&["cite:1", "cite:2"]).charge().unwrap();
+        assert_eq!(units() - start, 6);
+        unpaid(&[]).charge_new().unwrap();
+        unpaid(&[]).charge().unwrap();
+        assert_eq!(units() - start, 6, "no text, no charge");
+    }
+
+    #[test]
+    fn a_page_past_the_end_carries_no_excerpts() {
+        let c = Connection::open_in_memory().unwrap();
+        let ranked = rank_passages(vec![cite(1, 10, true, 1), cite(2, 20, true, 2)]);
+        let page = passages_page(&c, &ranked, 5, 3).unwrap();
+        assert!(page.excerpts.is_empty());
+        assert_eq!((page.value.total, page.value.works, page.value.hits.len()), (2, 2, 0));
     }
 }
 

@@ -21,6 +21,11 @@ import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { buildTokens, diffTokens } from './rntDiff';
 import { diffAgainstBase, hebrewDisplay, isGreek, isHebrew, markedPieces } from '../../core/originalText';
 import { errorText } from '../../app/userData';
+import { useSettledValue } from '../../app/useSettled';
+import { usePanelVisible } from '../usePanelVisible';
+
+/** Verse steps (held arrow key) settle this long before all editions are loaded. */
+const SETTLE_MS = 120;
 
 /** The text differences report loads only when opened. */
 const DiffReport = lazy(() => import('./DiffReport'));
@@ -55,8 +60,12 @@ export function ComparePanel(props: PanelProps) {
   const lang = useSettings((s) => s.uiLang);
   const passage = useLinks((s) => (group ? s.passage[group] : null));
   const base = passage ? passage.book * 1_000_000 + passage.chapter * 1000 : 43001000;
-  const from = base + (passage?.verse ?? 1);
-  const to = base + Math.max(passage?.verseTo ?? passage?.verse ?? 1, passage?.verse ?? 1);
+  const liveFrom = base + (passage?.verse ?? 1);
+  const liveTo = base + Math.max(passage?.verseTo ?? passage?.verse ?? 1, passage?.verse ?? 1);
+  // Every edition is read per passage: a background tab keeps its passage until shown again, and
+  // verse steps load once they stop.
+  const visible = usePanelVisible(props.api);
+  const [from, to] = useSettledValue(`${liveFrom}:${liveTo}`, SETTLE_MS, !visible).split(':').map(Number) as [number, number];
 
   const [columns, setColumns] = useState<VersionColumn[] | null>(null);
   const [error, setError] = useState<string | null>(null);

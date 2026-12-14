@@ -17,6 +17,11 @@ import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { errorText } from '../../app/userData';
+import { useSettledValue } from '../../app/useSettled';
+import { usePanelVisible } from '../usePanelVisible';
+
+/** Verse steps (held arrow key) settle this long before the references and previews load. */
+const SETTLE_MS = 120;
 
 export function refLabel(from: number, to: number, lang: string): string {
   try {
@@ -34,9 +39,13 @@ export function CrossrefsPanel(props: PanelProps) {
   const version = (props.params.version as string | undefined) ?? defaultVersion;
   const passage = useLinks((s) => (group ? s.passage[group] : null));
   const setPassage = useLinks((s) => s.setPassage);
-  const canon = passage
+  const liveCanon = passage
     ? passage.book * 1_000_000 + passage.chapter * 1000 + (passage.verse ?? 1)
     : ((props.params.canonId as number | undefined) ?? 43001001);
+  // Up to 400 previews per verse: a background tab keeps its verse until shown again, and verse
+  // steps load once they stop.
+  const visible = usePanelVisible(props.api);
+  const canon = useSettledValue(liveCanon, SETTLE_MS, !visible);
 
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [refs, setRefs] = useState<Crossref[] | null>(null);

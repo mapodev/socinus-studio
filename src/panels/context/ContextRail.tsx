@@ -5,13 +5,14 @@
  */
 import './context.css';
 import './texts';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronRight, GripVertical, PanelRightOpen, Scale, X } from 'lucide-react';
 import { contextApi, type ContextHit, type VerseContext } from '../../ipc/context';
 import { useT } from '../../app/i18n';
 import { useSettings, type LinkGroup, type Passage } from '../../app/store';
 import { startNewPanelDrag, type NewPanelDrag } from '../../app/windows/mime';
 import { errorText } from '../../app/userData';
+import { useSettledValue } from '../../app/useSettled';
 import { openDossier, openPanel, openWork } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
 import { excerptSegments } from '../guide/excerpt';
@@ -28,6 +29,11 @@ import '../timeline/texts';
 const MORE_PAGE = 5;
 /** Skeleton only for loads that take noticeably long (no flicker on fast verse changes). */
 const SKELETON_DELAY = 120;
+/**
+ * Verse steps (held arrow key, ⌥-hover) settle this long before the rail and its sections load:
+ * each verse costs five calls and charges the read throttle for its excerpts.
+ */
+export const RAIL_SETTLE_MS = 150;
 
 interface Props {
   canonId: number | null;
@@ -89,16 +95,25 @@ export function Hit({ hit }: { hit: ContextHit }) {
   );
 }
 
-export function ContextRail({ canonId, group, version, onPassage, onClose, detach }: Props) {
+/** Memoised: the reader re-renders on every hover and selection, the rail only for its own props. */
+export const ContextRail = memo(function ContextRail({ canonId: liveCanon, group, version, onPassage, onClose, detach }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
+  // The verse the rail loads: the live verse once it stops moving (the head shows the live one).
+  const canonId = useSettledValue(liveCanon, RAIL_SETTLE_MS);
+  const settling = liveCanon !== canonId;
   const [data, setData] = useState<VerseContext | null>(null);
   const [hits, setHits] = useState<ContextHit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [slow, setSlow] = useState(false);
+  /** The "more" page being loaded (one at a time, for the verse it was asked for). */
+  const moreLoading = useRef<number | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
 
   useEffect(() => {
+    moreLoading.current = null;
+    setMoreBusy(false);
     if (canonId == null) return;
     let alive = true;
     setLoading(true);
@@ -124,19 +139,34 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canonId, uiLang]);
 
+  /** The next page of passages for the verse shown; dropped if the verse changed meanwhile. */
   const more = () => {
-    if (!data) return;
+    if (!data || data.canonId !== canonId || moreLoading.current != null) return;
+    const verse = data.canonId;
+    const offset = hits.length;
+    moreLoading.current = verse;
+    setMoreBusy(true);
     contextApi
-      .passages(data.canonId, data.lang, hits.length, MORE_PAGE)
-      .then((p) => setHits((h) => [...h, ...p.hits]))
-      .catch((e: unknown) => setError(errorText(e, t)));
+      .passages(verse, data.lang, offset, MORE_PAGE)
+      .then((p) => {
+        if (moreLoading.current !== verse) return;
+        // Appended only to the list it continues (same verse, nothing appended meanwhile).
+        setHits((h) => (h.length === offset ? [...h, ...p.hits] : h));
+      })
+      .catch((e: unknown) => moreLoading.current === verse && setError(errorText(e, t)))
+      .finally(() => {
+        if (moreLoading.current !== verse) return;
+        moreLoading.current = null;
+        setMoreBusy(false);
+      });
   };
 
-  const current = data && data.canonId === canonId ? data : null;
+  const current = data && data.canonId === canonId && !settling ? data : null;
+  const busy = loading || settling;
   const showSkeleton = canonId != null && loading && slow && !current;
-  const stale = canonId != null && loading && !current;
+  const stale = liveCanon != null && busy && !current;
   const view = current ?? (stale ? data : null);
-  const label = canonId != null ? refLabel(canonId, canonId, uiLang) : '';
+  const label = liveCanon != null ? refLabel(liveCanon, liveCanon, uiLang) : '';
 
   const empty =
     view != null &&
@@ -146,7 +176,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
     view.dossiers.length === 0;
 
   return (
-    <div className="cx-rail" aria-busy={loading}>
+    <div className="cx-rail" aria-busy={busy}>
       <div
         className={`cx-head${detach ? ' detachable' : ''}`}
         draggable={detach ? true : undefined}
@@ -156,7 +186,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
       >
         {detach && <GripVertical className="cx-grip" size={14} aria-hidden />}
         <div className="cx-head-text">
-          <span className="cx-verse" {...(canonId != null ? refAttrs(canonId, canonId, group) : {})}>
+          <span className="cx-verse" {...(liveCanon != null ? refAttrs(liveCanon, liveCanon, group) : {})}>
             {label}
           </span>
           {view && view.passages.total > 0 && (
@@ -176,7 +206,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
       </div>
 
       <div className={`cx-body${stale ? ' stale' : ''}`}>
-        {canonId == null && <p className="cx-explain">{t('context.pick')}</p>}
+        {liveCanon == null && <p className="cx-explain">{t('context.pick')}</p>}
         {error && <p className="cx-error">{error}</p>}
         {showSkeleton && <Skeleton />}
         {!showSkeleton && view && canonId != null && (
@@ -194,7 +224,7 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
                 {hits.length < view.passages.total && (
                   <div className="cx-more">
                     <span>{t('context.shown', { shown: hits.length, total: view.passages.total })}</span>
-                    <button type="button" className="cx-link" onClick={more}>
+                    <button type="button" className="cx-link" onClick={more} disabled={moreBusy || !current} aria-busy={moreBusy}>
                       {t('context.more')}
                     </button>
                   </div>
@@ -313,4 +343,4 @@ export function ContextRail({ canonId, group, version, onPassage, onClose, detac
       </div>
     </div>
   );
-}
+});
