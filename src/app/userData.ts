@@ -8,7 +8,8 @@
  * Also: `errorText` turns errors (including guard pauses) into localized UI text, and
  * anchor helpers shared by the notes and collections panels.
  */
-import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
+import { createAutosave } from './autosave';
 import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
 import { bookAbbr, formatReference, fromCanonIdExtended } from '../core/bibleref';
 import { extendedBookOf } from '../core/bibleref/books.extended';
@@ -100,8 +101,22 @@ export interface UserDataState<T> {
   reload: () => void;
 }
 
+/** `delayMs` for lists that follow edits (document lists while a note is typed). */
+export const LIST_DELAY_MS = 1000;
+
+export interface UserDataOptions {
+  /**
+   * Coalesces bursts of change events (autosave writes every < 1 s while typing): a change after
+   * this long a quiet spell reloads at once; the following ones of a burst reload this long after
+   * the last of them, at the latest three times as long after the first.
+   */
+  delayMs?: number;
+  /** While false (hidden dock tab), changes only mark the data stale; it reloads when shown again. */
+  visible?: boolean;
+}
+
 /** Loads data with `load` (again when `deps` change or the given areas change). */
-export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataArea[], deps: DependencyList): UserDataState<T> {
+export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataArea[], deps: DependencyList, options: UserDataOptions = {}): UserDataState<T> {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -110,10 +125,38 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
   loadRef.current = load;
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  useUserDataChanged(areas, reload);
+  const visible = options.visible ?? true;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  /** A change came while hidden: reload when shown. */
+  const stale = useRef(false);
+  const delay = options.delayMs ?? 0;
+  // the autosave timer doubles as the coalescing timer (debounce with a maximum wait)
+  const coalesce = useMemo(() => {
+    if (delay <= 0) return null;
+    const fire = () => {
+      if (visibleRef.current) reload();
+      else stale.current = true;
+    };
+    return createAutosave(fire, undefined, delay, delay * 3);
+  }, [delay, reload]);
+  useEffect(() => () => coalesce?.cancel(), [coalesce]);
+  const lastChange = useRef(-Infinity);
+  useUserDataChanged(areas, () => {
+    const now = Date.now();
+    const quiet = now - lastChange.current >= delay;
+    lastChange.current = now;
+    if (!visibleRef.current) stale.current = true;
+    else if (coalesce && (!quiet || coalesce.pending())) coalesce.touch();
+    else reload();
+  });
+  useEffect(() => {
+    if (visible && stale.current) reload();
+  }, [visible, reload]);
 
   useEffect(() => {
     let alive = true;
+    stale.current = false;
     setLoading(true);
     loadRef
       .current()

@@ -9,8 +9,9 @@ import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic,
 import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
 import { NoteEditor } from './NoteEditor';
 import { BackupDialog } from './BackupDialog';
@@ -35,14 +36,18 @@ export function NotesPanel(props: PanelProps) {
   const [dialog, setDialog] = useState<'export' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder]);
-  const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
-  const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
+  // Lists follow changes coalesced (autosave writes every < 1 s while typing) and only while shown.
+  const visible = usePanelVisible(props.api);
+  const listOpts = { delayMs: LIST_DELAY_MS, visible };
+  const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder], listOpts);
+  const folders = useUserData(() => userApi.listFolders(), ['documents'], [], listOpts);
+  const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], [], listOpts);
   // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
   const conflicts = useUserData(
     () => (inTauri() ? syncApi.conflicts(200).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
     ['documents', 'notes'],
     [],
+    listOpts,
   );
   const conflictMark = (entity: string, id: number) =>
     conflicts.data?.has(`${entity}:${id}`) ? <span className="notes-item-conflict" title={t('notes.syncConflictHint')}>{t('notes.syncConflict')}</span> : null;

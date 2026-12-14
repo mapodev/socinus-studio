@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } fr
 import { userApi } from '../ipc/api';
 import { errorText, useUserDataChanged } from './userData';
 import { useT } from './i18n';
-import { createAutosave, flushOnHide } from './autosave';
+import { createAutosave, createOwnEcho, flushOnHide } from './autosave';
 import { sealUndo } from './undo';
 
 export interface TypedDocument<T> {
@@ -52,6 +52,8 @@ export function useTypedDocument<T extends object>(
   const flush = useCallback(() => autosave.flush(), [autosave]);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const known = useRef('');
+  /** Own saves: their change events skip the refetch. */
+  const echo = useMemo(() => createOwnEcho(), []);
   /** The version shown (`updatedAt`): saves are written on top of it. */
   const base = useRef<{ id: number | null; at: number | null }>({ id: null, at: null });
   /** After a conflict copy, edits of `from` go to the copy `to` (the other text stays untouched). */
@@ -63,7 +65,14 @@ export function useTypedDocument<T extends object>(
     if (c.id == null || !c.doc) return;
     try {
       const target = targetOf(c.id);
-      const saved = await userApi.updateDocument(target, c.title.trim() || t('notes.untitled'), c.doc, c.tags, base.current.id === target ? base.current.at : null);
+      echo.start();
+      const saved = await userApi.updateDocument(target, c.title.trim() || t('notes.untitled'), c.doc, c.tags, base.current.id === target ? base.current.at : null).then(
+        (r) => (echo.done(true), r),
+        (e: unknown) => {
+          echo.done(false);
+          throw e;
+        },
+      );
       const copy = saved.conflictCopy;
       if (copy) {
         // changed meanwhile (sync, undo, another window): the edit is a conflict copy and editing
@@ -166,7 +175,11 @@ export function useTypedDocument<T extends object>(
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], () => refresh(false));
+  useUserDataChanged(['documents'], (area) => {
+    // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
+    if (area === 'documents' && echo.isEcho()) return;
+    refresh(false);
+  });
 
   const setTitle = useCallback(
     (next: string) => {

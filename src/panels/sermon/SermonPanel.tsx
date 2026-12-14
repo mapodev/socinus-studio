@@ -11,11 +11,12 @@ import { api, inTauri, userApi, type ResolvedQuote } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { FLOAT_TIP, Floating } from '../../app/floating';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
 import { autoTitle, rangeLabel, refLangOf, type CanonRange } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
 import { openPanel } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
 import { useVersions, VersionSelect } from '../slides/SourcePane';
 import { useSlides } from '../slides/store';
@@ -52,7 +53,8 @@ export function SermonPanel(props: PanelProps) {
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
   const nav = props.params.nav as number | undefined;
   const [selected, setSelected] = useState<number | null>(paramDoc);
-  const sermons = useUserData(() => userApi.listDocuments({ kind: 'sermon' }), ['documents'], []);
+  const visible = usePanelVisible(props.api);
+  const sermons = useUserData(() => userApi.listDocuments({ kind: 'sermon' }), ['documents'], [], { delayMs: LIST_DELAY_MS, visible });
 
   useEffect(() => {
     setSelected(paramDoc);
@@ -157,8 +159,9 @@ function NewSermon({ group, onCreated }: { group: LinkGroup | null; onCreated: (
   );
 }
 
-/** Texts of passage chips, loaded on first hover (read throttle) and kept for the session. */
+/** Texts of passage chips, loaded on first hover (read throttle) and kept (the newest `CHIP_TEXTS_MAX`). */
 const chipTexts = new Map<string, ResolvedQuote>();
+const CHIP_TEXTS_MAX = 300;
 
 function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: string; lang: SermonDoc['lang']; onRemove: () => void }) {
   const t = useT();
@@ -174,6 +177,7 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
       .then(([q]) => {
         if (!q) return;
         chipTexts.set(key, q);
+        if (chipTexts.size > CHIP_TEXTS_MAX) chipTexts.delete(chipTexts.keys().next().value!);
         setText(q);
       })
       .catch(() => undefined);

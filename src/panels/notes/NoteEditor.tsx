@@ -20,7 +20,7 @@ import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
-import { createAutosave, flushOnHide } from '../../app/autosave';
+import { createAutosave, createOwnEcho, flushOnHide } from '../../app/autosave';
 import { Floating } from '../../app/floating';
 import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
 import { openWikiLink, wikiAttrsOf } from './wikiOpen';
@@ -70,6 +70,8 @@ export function NoteEditor({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const knownDoc = useRef('');
+  /** Own saves: their change events skip the refetch. */
+  const echo = useMemo(() => createOwnEcho(), []);
   /** The open `[[` query (autocomplete) and the key handler of its popup. */
   const [suggest, setSuggest] = useState<WikiQueryState | null>(null);
   const suggestKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
@@ -126,7 +128,14 @@ export function NoteEditor({
         }
         const target = targetOf(id);
         const base = baseRef.current.id === target ? baseRef.current.at : null;
-        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base);
+        echo.start();
+        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base).then(
+          (r) => (echo.done(true), r),
+          (e: unknown) => {
+            echo.done(false);
+            throw e;
+          },
+        );
         const copy = saved.conflictCopy;
         if (copy) {
           // the document changed while this edit waited (e.g. on another device): the edit is a
@@ -254,7 +263,11 @@ export function NoteEditor({
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], () => refresh(false));
+  useUserDataChanged(['documents'], (area) => {
+    // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
+    if (area === 'documents' && echo.isEcho()) return;
+    refresh(false);
+  });
 
   /** Leaving the editor ends its undo entry: the next typing becomes a new one. */
   const onBlurEditor = (e: React.FocusEvent<HTMLDivElement>) => {

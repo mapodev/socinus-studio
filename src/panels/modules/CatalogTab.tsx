@@ -14,6 +14,7 @@ import { catalogApi, type CatalogEntry, type CatalogView } from '../../ipc/catal
 import { modulesApi, type ModuleInfo } from '../../ipc/modules';
 import { useModuleError } from './ModulesPanel';
 import { installable, useModuleImport } from './importStore';
+import { useShallow } from 'zustand/react/shallow';
 import { formatSize } from './rich';
 import {
   CATALOG_KINDS,
@@ -96,7 +97,7 @@ export default function CatalogTab({ hidden }: { hidden: boolean }) {
   const t = useT();
   const explain = useModuleError();
   const lang = useSettings((s) => s.uiLang);
-  const { revision, bump } = useModuleImport();
+  const { revision, bump } = useModuleImport(useShallow((s) => ({ revision: s.revision, bump: s.bump })));
   const [view, setView] = useState<CatalogView | null>(null);
   const [mods, setMods] = useState<ModuleInfo[]>([]);
   const [filter, setFilter] = useState<CatalogFilter>(EMPTY_FILTER);

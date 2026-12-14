@@ -79,6 +79,8 @@ export function pinRefCard(el: Element): void {
 }
 
 const cache = new Map<string, PassageText | null>();
+/** Bound of `cache` (oldest out first). */
+const CACHE_MAX = 300;
 
 export function RefHoverHost() {
   const target = useCard((s) => s.target);
@@ -173,6 +175,7 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
       .passageText([version], target.from, target.to)
       .then((r) => {
         cache.set(key, r[0] ?? null);
+        if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
         if (alive) setText(r[0] ?? null);
       })
       .catch(() => alive && setText(null));

@@ -25,6 +25,7 @@ import { useLinks, useSettings, type Passage } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { openPanel } from '../../app/workspaceApi';
 import { anchorLabel, errorText, useUserData } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { ChapterView, type VerseHandlers } from './ChapterView';
@@ -111,7 +112,14 @@ export function ReaderPanel(props: PanelProps) {
   const setWord = useLinks((s) => s.setWord);
   // An unlinked reader keeps its passage in the panel parameters (saved with the layout).
   const ownPassage = useMemo(() => ownPassageOf(props.params), [props.params]);
-  const passage = linked ?? ownPassage;
+  // A background tab keeps the passage it showed, so link-group moves load nothing until it is
+  // shown again; then it catches up with the current passage. Reading aloud follows anyway.
+  const visible = usePanelVisible(props.api);
+  const aloudActive = useRef(false);
+  const livePassage = linked ?? ownPassage;
+  const shownPassage = useRef(livePassage);
+  if (visible || aloudActive.current) shownPassage.current = livePassage;
+  const passage = shownPassage.current;
 
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [books, setBooks] = useState<BookInfo[]>([]);
@@ -276,6 +284,7 @@ export function ReaderPanel(props: PanelProps) {
     () => (inTauri() ? userApi.highlightsBible(chapterBase - 1000, chapterBase + 1999, null) : Promise.resolve([] as Highlight[])),
     ['highlights'],
     [chapterBase],
+    { visible },
   );
   const highlights = useMemo(
     () =>
@@ -323,7 +332,7 @@ export function ReaderPanel(props: PanelProps) {
   );
 
   // Favourites (bookmarks) and the last-read place per book (L36).
-  const bookmarks = useUserData(() => (inTauri() ? userApi.listBookmarks() : Promise.resolve([])), ['bookmarks'], []);
+  const bookmarks = useUserData(() => (inTauri() ? userApi.listBookmarks() : Promise.resolve([])), ['bookmarks'], [], { visible });
   const [spots, setSpots] = useState<Spots>(() => loadSpots());
   useEffect(() => setSpots(loadSpots()), [passage.book, passage.chapter, picker]);
   const favourites = useMemo(
@@ -598,6 +607,7 @@ export function ReaderPanel(props: PanelProps) {
     scrollRef, selected: selectedVerses, announce: setAnnounce, goTo: (p) => go(p, false),
     next: neighborChapter(books, passage, 1),
   });
+  aloudActive.current = aloud.active;
   const verseUnits = (): number[][] =>
     mode === 'parallel' ? alignParallel(columns.map((c) => c.verses)).map((r) => r.canonIds) : (data?.verses ?? []).map((v) => v.canonIds);
   const selectUnit = (units: number[][], index: number) => {

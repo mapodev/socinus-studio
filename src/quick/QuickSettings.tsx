@@ -54,9 +54,13 @@ export function QuickSettingsSection() {
     const load = () => void quickApi.status().then(setStatus).catch(() => undefined);
     load();
     let stop: (() => void) | undefined;
-    void listenAll(QUICK_SETTINGS, load).then((u) => (stop = u));
+    let gone = false;
+    void listenAll(QUICK_SETTINGS, load)
+      .then((u) => (gone ? u() : (stop = u)))
+      .catch(() => undefined);
     window.addEventListener(RUST_SETTINGS_CHANGED, load);
     return () => {
+      gone = true;
       stop?.();
       window.removeEventListener(RUST_SETTINGS_CHANGED, load);
     };

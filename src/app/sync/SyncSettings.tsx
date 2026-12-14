@@ -300,8 +300,14 @@ function Devices({ own }: { own: string }) {
   useEffect(load, [load, own]);
   useEffect(() => {
     let off: (() => void) | undefined;
-    void listenSyncStatus(load).then((u) => (off = u));
-    return () => off?.();
+    let gone = false;
+    void listenSyncStatus(load)
+      .then((u) => (gone ? u() : (off = u)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, [load]);
   return (
     <>
@@ -472,9 +478,15 @@ export default function SyncSettings() {
   useEffect(() => {
     if (!inTauri()) return;
     let off: (() => void) | undefined;
+    let gone = false;
     syncApi.status().then(setStatus).catch((e) => setFailed(e ?? 'E_STATUS'));
-    void listenSyncStatus(setStatus).then((u) => (off = u));
-    return () => off?.();
+    void listenSyncStatus(setStatus)
+      .then((u) => (gone ? u() : (off = u)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, []);
   if (!inTauri()) return <p className="set-hint">{t('sync.desktopOnly')}</p>;
   if (!status) return failed ? <p className="sync-problem" role="alert">{errText(t, failed)}</p> : null;

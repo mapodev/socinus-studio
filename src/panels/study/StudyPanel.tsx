@@ -10,11 +10,12 @@ import { fromCanonId, parseQuery } from '../../core/bibleref';
 import { inTauri, studyApi, userApi, type Anchor, type ResolvedQuote, type StudySources } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { UI_LANGS, useT, type UiLang } from '../../app/i18n';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
 import { autoTitle, rangeLabel, refLangOf } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
 import { openPanel } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
 import { useVersions, VersionSelect } from '../slides/SourcePane';
 import { ExportButtons, FolderSelect } from '../notes/DocTools';
@@ -50,7 +51,8 @@ export function StudyPanel(props: PanelProps) {
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
   const nav = props.params.nav as number | undefined;
   const [selected, setSelected] = useState<number | null>(paramDoc);
-  const studies = useUserData(() => userApi.listDocuments({ kind: 'study' }), ['documents'], []);
+  const visible = usePanelVisible(props.api);
+  const studies = useUserData(() => userApi.listDocuments({ kind: 'study' }), ['documents'], [], { delayMs: LIST_DELAY_MS, visible });
 
   useEffect(() => {
     setSelected(paramDoc);

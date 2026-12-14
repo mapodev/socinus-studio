@@ -95,11 +95,12 @@ export function showsPlace(data: ChapterData, at: { version: string } & Place): 
   return data.version === at.version && (!first || (first.book === at.book && first.chapter === at.chapter));
 }
 
-export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: ReactNode } {
+export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: ReactNode; active: boolean } {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const voices = useLocalVoices();
-  const prefs = useSpeech();
+  const prefVoices = useSpeech((s) => s.voices);
+  const rate = useSpeech((s) => s.rate);
   const [state, setState] = useState<PlayState>('idle');
   const [verse, setVerse] = useState<number | null>(null);
   // Continuation: the place (`version|book|chapter`) whose chapter we wait for.
@@ -109,7 +110,7 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
 
   const speech = speechLang(input.lang);
   const langVoices = useMemo(() => (voices ? voicesFor(input.lang, voices) : []), [voices, input.lang]);
-  const voice = voices ? pickVoice(input.lang, voices, prefs.voices[speech]) : null;
+  const voice = voices ? pickVoice(input.lang, voices, prefVoices[speech]) : null;
   const reason =
     voices != null && voices.length === 0
       ? t('speech.noVoices')
@@ -332,7 +333,7 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verse]);
 
-  if (voices == null || voices.length === 0) return { button: null, bar: null };
+  if (voices == null || voices.length === 0) return { button: null, bar: null, active };
 
   const label = active ? t('speech.stopReading') : t('speech.readAloud');
   // The action `read-aloud` (View menu, shortcut) is registered with the menu actions.
@@ -387,8 +388,8 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       </button>
       <span className="sp-where">{verse != null ? t('speech.verse', { n: verse }) : '…'}</span>
       <span className="sp-spacer" />
-      <select className="sp-rate" value={prefs.rate} aria-label={t('speech.rate')} title={t('speech.rate')} onChange={(e) => setRate(Number(e.target.value))}>
-        {(RATES.includes(prefs.rate) ? RATES : [...RATES, prefs.rate].sort((a, b) => a - b)).map((r) => (
+      <select className="sp-rate" value={rate} aria-label={t('speech.rate')} title={t('speech.rate')} onChange={(e) => setRate(Number(e.target.value))}>
+        {(RATES.includes(rate) ? RATES : [...RATES, rate].sort((a, b) => a - b)).map((r) => (
           <option key={r} value={r}>
             {`${r.toLocaleString(uiLang)}×`}
           </option>
@@ -396,7 +397,7 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       </select>
       <select
         className="sp-voice"
-        value={prefs.voices[speech] ?? ''}
+        value={prefVoices[speech] ?? ''}
         aria-label={t('speech.voice')}
         title={t('speech.voice')}
         onChange={(e) => setVoice(speech, e.target.value || null)}
@@ -410,5 +411,5 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       </select>
     </div>
   ) : null;
-  return { button, bar };
+  return { button, bar, active };
 }

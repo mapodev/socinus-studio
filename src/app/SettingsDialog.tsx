@@ -5,6 +5,7 @@
  */
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { version as APP_VERSION } from '../../package.json';
 import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
@@ -242,7 +243,7 @@ const AUTO_LABEL = { off: 'settings.themeAutoOff', system: 'settings.themeAutoSy
 
 function General({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
-  const s = useSettings();
+  const s = useSettings(useShallow((st) => ({ defaultVersion: st.defaultVersion, editionOrder: st.editionOrder, evening: st.evening, fontSize: st.fontSize, hintsDismissed: st.hintsDismissed, scheme: st.scheme, setDefaultVersion: st.setDefaultVersion, setEditionOrder: st.setEditionOrder, setEvening: st.setEvening, setFontSize: st.setFontSize, setHintsDismissed: st.setHintsDismissed, setScheme: st.setScheme, setThemeMode: st.setThemeMode, setUiLang: st.setUiLang, setZoom: st.setZoom, themeMode: st.themeMode, uiLang: st.uiLang, zoom: st.zoom })));
   const bibles = versions.length > 0 ? versions.filter((v) => !v.protected && !v.module && !v.code.startsWith('M_')) : FALLBACK_BIBLES.map((code) => ({ code, title: code }) as VersionInfo);
   return (
     <>
@@ -320,7 +321,7 @@ function General({ versions }: { versions: VersionInfo[] }) {
 
 function Reader() {
   const t = useT();
-  const s = useSettings();
+  const s = useSettings(useShallow((st) => ({ fontSize: st.fontSize, paragraphs: st.paragraphs, redLetters: st.redLetters, setReaderOption: st.setReaderOption, sympathetic: st.sympathetic, verseNumbers: st.verseNumbers })));
   return (
     <>
       <Row label={t('settings.verseNumbers')}>

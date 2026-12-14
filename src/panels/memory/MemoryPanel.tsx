@@ -51,6 +51,8 @@ type DeckFilter = string | null;
 /** Passages per `user_resolve_quotes` call (its limit). */
 const RESOLVE_CHUNK = 50;
 const texts = new Map<string, Promise<string>>();
+/** Bound of `texts` (oldest out first): a long session stays small. */
+const TEXT_CACHE_MAX = 2000;
 const textKey = (v: MemoryVerse) => `${v.version}:${v.canonFrom}-${v.canonTo}`;
 
 /**
@@ -76,7 +78,9 @@ function verseText(v: MemoryVerse, ahead: MemoryVerse[] = []): Promise<string> {
       text.catch(() => texts.delete(key));
     });
   }
-  return texts.get(textKey(v))!;
+  const text = texts.get(textKey(v))!;
+  while (texts.size > TEXT_CACHE_MAX) texts.delete(texts.keys().next().value!);
+  return text;
 }
 
 /** Today's calendar day, updated when the window gets focus and once a minute (past midnight). */

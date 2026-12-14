@@ -15,11 +15,12 @@ import { inTauri } from '../../ipc/api';
 import type { ModuleInfo } from '../../ipc/modules';
 import { modIndexApi, type IndexProgress, type OutlineNode } from '../../ipc/modindex';
 import { useModuleImport } from './importStore';
+import { useShallow } from 'zustand/react/shallow';
 
 /** Result lines of batch imports, with "file n of m" and cancel while running. */
 export function BatchResults({ explain }: { explain: (e: unknown) => string }) {
   const t = useT();
-  const { results, busy, batchDone, batchTotal, cancel, clearResults } = useModuleImport();
+  const { results, busy, batchDone, batchTotal, cancel, clearResults } = useModuleImport(useShallow((s) => ({ results: s.results, busy: s.busy, batchDone: s.batchDone, batchTotal: s.batchTotal, cancel: s.cancel, clearResults: s.clearResults })));
   if (results.length === 0 && !(busy && batchTotal > 0)) return null;
   return (
     <section className="mm-section mm-batch" aria-label={t('modules.batch.title')}>
