@@ -475,7 +475,7 @@ pub const EXPORT_RECHARGE: Duration = Duration::from_secs(3600);
 /// per `key` (one quote with its range) within [`EXPORT_RECHARGE`]. The real export (PDF, PNG)
 /// goes through [`check_export`] and is always counted.
 pub fn check_export_once(request: &ExportRequest, key: &str) -> Result<ExportGrant> {
-    check_exports_once(&[(request, key)]).pop().unwrap_or_else(|| Err(ContentError::Other("[guard] empty batch".into())))
+    check_exports_once(&[(request, key)]).pop().unwrap_or_else(|| Err(ContentError::Other("[internal] export check returned no result".into())))
 }
 
 /// [`check_export_once`] for many outputs at once (a slide deck resolving all its quotes): the
