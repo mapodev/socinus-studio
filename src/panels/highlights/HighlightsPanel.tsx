@@ -13,7 +13,8 @@ import { api, inTauri, MARK_COLORS, parseGuardError, userApi, type Anchor, type 
 import { HIGHLIGHT_LABEL_MAX, HIGHLIGHTS_MAX_IDS, HIGHLIGHTS_PAGE, highlightsApi, type HighlightFilter, type HighlightRow } from '../../ipc/highlights';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { anchorPassage, errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, anchorPassage, errorText, useUserData } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { recordInfo } from '../../app/undo';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
@@ -63,12 +64,21 @@ export function HighlightsPanel(props: PanelProps) {
   const filterKey = JSON.stringify(filter);
   // Chips and scope menu count all colours; the list headings count the chosen colours.
   const baseKey = JSON.stringify(base);
+  // in a hidden dock tab, marking verses in the reader only marks the lists stale
+  const visible = usePanelVisible(props.api);
+  const listOpts = { delayMs: LIST_DELAY_MS, visible };
   const counts = useUserData(
     () => (inTauri() ? highlightsApi.counts(base).then((data) => ({ ...data, key: baseKey })) : Promise.reject(new Error('no user data'))),
     ['highlights'],
     [baseKey],
+    listOpts,
   );
-  const colorCounts = useUserData(() => (inTauri() && colors.length > 0 ? highlightsApi.counts(filter) : Promise.resolve(null)), ['highlights'], [filterKey]);
+  const colorCounts = useUserData(
+    () => (inTauri() && colors.length > 0 ? highlightsApi.counts(filter) : Promise.resolve(null)),
+    ['highlights'],
+    [filterKey],
+    listOpts,
+  );
   const headCounts = colors.length > 0 ? (colorCounts.data ?? undefined) : counts.data;
 
   // A book or work scope whose last highlight is gone falls back to "all" (with a style filter
@@ -79,7 +89,7 @@ export function HighlightsPanel(props: PanelProps) {
     if (!style && freshCounts && staleScope(scope, freshCounts)) setScope('all');
   }, [freshCounts, scope, style]);
 
-  const { rows, total, error: loadError, loadMore } = useHighlightPages(filter, inTauri());
+  const { rows, total, error: loadError, loadMore } = useHighlightPages(filter, inTauri(), visible);
   const list = useMemo(() => groupRows(rows, uiLang), [rows, uiLang]);
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
 

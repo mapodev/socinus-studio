@@ -44,10 +44,11 @@ export function NotesPanel(props: PanelProps) {
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], [], listOpts);
   // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
   const conflicts = useUserData(
-    () => (inTauri() ? syncApi.conflicts(200).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
+    () => (inTauri() ? syncApi.conflicts(200, false).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
     ['documents', 'notes'],
     [],
-    listOpts,
+    // an edit of a document's text never makes or clears a conflict copy
+    { ...listOpts, ignore: isDocumentEdit },
   );
   const conflictMark = (entity: string, id: number) =>
     conflicts.data?.has(`${entity}:${id}`) ? <span className="notes-item-conflict" title={t('notes.syncConflictHint')}>{t('notes.syncConflict')}</span> : null;

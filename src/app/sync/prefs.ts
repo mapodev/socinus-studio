@@ -297,7 +297,7 @@ export function startPrefsSync(): () => void {
   let stopShared: (() => void) | null = null;
   let alive = true;
   void listenSyncShared((s) => {
-    if (s.prefs || s.linked) void bridge.pull(!!s.linked);
+    if (s.prefs || s.linked) void bridge.pull(!!s.linked || !!s.fill);
   }).then((u) => (alive ? (stopShared = u) : u()));
   void bridge.pull(true);
   return () => {

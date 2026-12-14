@@ -145,15 +145,15 @@ export interface UserDataOptions {
 }
 
 /** Loads data with `load` (again when `deps` change or the given areas change). */
-export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataArea[], deps: DependencyList, options: UserDataOptions = {}): UserDataState<T> {
-  const [data, setData] = useState<T | undefined>(undefined);
-  const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
-  const loadRef = useRef(load);
-  loadRef.current = load;
-
-  const reload = useCallback(() => setTick((n) => n + 1), []);
+/**
+ * Calls `reload` after user-data changes in `areas`: bursts are coalesced (`delayMs`: a change
+ * after a quiet spell reloads at once, the rest of a burst once after it), and while `visible` is
+ * false a change only marks the data stale, reloaded once when shown again. Returns `markFresh`,
+ * which clears that mark (call it when loading anyway).
+ */
+export function useChangeReload(areas: readonly UserDataArea[], reload: () => void, options: UserDataOptions = {}): () => void {
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
   const visible = options.visible ?? true;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -164,11 +164,11 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
   const coalesce = useMemo(() => {
     if (delay <= 0) return null;
     const fire = () => {
-      if (visibleRef.current) reload();
+      if (visibleRef.current) reloadRef.current();
       else stale.current = true;
     };
     return createAutosave(fire, undefined, delay, delay * 3);
-  }, [delay, reload]);
+  }, [delay]);
   useEffect(() => () => coalesce?.cancel(), [coalesce]);
   const lastChange = useRef(-Infinity);
   const ignoreRef = useRef(options.ignore);
@@ -180,15 +180,33 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
     lastChange.current = now;
     if (!visibleRef.current) stale.current = true;
     else if (coalesce && (!quiet || coalesce.pending())) coalesce.touch();
-    else reload();
+    else reloadRef.current();
   });
   useEffect(() => {
-    if (visible && stale.current) reload();
-  }, [visible, reload]);
+    if (visible && stale.current) {
+      stale.current = false;
+      reloadRef.current();
+    }
+  }, [visible]);
+  return useCallback(() => {
+    stale.current = false;
+  }, []);
+}
+
+export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataArea[], deps: DependencyList, options: UserDataOptions = {}): UserDataState<T> {
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  const markFresh = useChangeReload(areas, reload, options);
 
   useEffect(() => {
     let alive = true;
-    stale.current = false;
+    markFresh();
     setLoading(true);
     loadRef
       .current()

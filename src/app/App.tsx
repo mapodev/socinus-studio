@@ -32,6 +32,7 @@ import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
 import { startPlaceRecorder } from './sync/place';
 import { startPrefsSync } from './sync/prefs';
+import { startQuitSave } from './quitSave';
 import { SessionChip } from './sessions/SessionChip';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
@@ -177,6 +178,8 @@ export function App() {
     // Reading place and shared preferences for the other devices of the sync file (spec §7.4, §7.6).
     const stopPlace = startPlaceRecorder();
     const stopPrefs = startPrefsSync();
+    // Quitting writes the edits the editors still hold first (Rust waits for the answer).
+    const stopQuitSave = startQuitSave();
     // Quick lookup (N44): open what the popup/tray left here; keep the tray menu current.
     const stopQuick = startQuickBridge();
     // Settings and link groups shared with the other windows; the window list for the menus.
@@ -193,6 +196,7 @@ export function App() {
       stopHistory();
       stopPlace();
       stopPrefs();
+      stopQuitSave();
       stopQuick();
       stopWindows();
       stopLinks();

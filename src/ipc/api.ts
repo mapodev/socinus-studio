@@ -1475,7 +1475,8 @@ export const syncApi = {
   resolveHeld: (keep: boolean) => invoke<void>('sync_resolve_held', { keep }),
   /** Many deletes arrived at once: apply them here too, or keep the entries everywhere. */
   resolveDeletes: (apply: boolean) => invoke<void>('sync_resolve_deletes', { apply }),
-  conflicts: (limit?: number) => invoke<SyncConflict[]>('sync_conflicts', { limit }),
+  /** `titles: false`: only entity and id (titles stay empty), for lists that mark their own entries. */
+  conflicts: (limit?: number, titles = true) => invoke<SyncConflict[]>('sync_conflicts', { limit, titles }),
   keepConflict: (entity: string, id: string) => invoke<boolean>('sync_conflict_dismiss', { entity, id }),
   repair: () => invoke<SyncStatus>('sync_repair'),
   startOver: (passphrase?: string | null) => invoke<SyncStatus>('sync_start_over', { passphrase: passphrase || null }),
@@ -1515,7 +1516,18 @@ export interface SyncShared {
   places: boolean;
   /** Sent once after linking (create or join). */
   linked?: boolean;
+  /** A pull gave up while a sync cycle held the engine: pull again and fill what the file lacks. */
+  fill?: boolean;
 }
+
+/** Subscribes to `app-will-quit` (write pending edits, then `quitReady`); resolves to the unsubscribe function. */
+export async function listenWillQuit(cb: () => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen('app-will-quit', () => cb());
+}
+
+/** This window wrote its pending edits after `app-will-quit`: the app may end. */
+export const quitReady = (): Promise<void> => invoke<void>('app_quit_ready');
 
 /** Subscribes to `sync-shared-changed`; resolves to the unsubscribe function. */
 export async function listenSyncShared(cb: (s: SyncShared) => void): Promise<() => void> {

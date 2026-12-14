@@ -10,7 +10,8 @@ import { bookmarksApi, type BookmarkCategory, type BookmarkEntry, type BookmarkS
 import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { formatKeys } from '../../app/actions';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -37,6 +38,8 @@ function loadSort(): BookmarkSort {
 }
 
 export function BookmarksPanel(props: PanelProps) {
+  // a hidden dock tab (still mounted) marks its lists stale instead of reloading on every change
+  const visible = usePanelVisible(props.api);
   const t = useT();
   const [group] = usePanelGroup(props);
   const tab: Tab = props.params.tab === 'recent' ? 'recent' : 'bookmarks';
@@ -76,16 +79,34 @@ export function BookmarksPanel(props: PanelProps) {
       </PanelHeader>
       <div className="bm-tabpanel" role="tabpanel" id={`${base}-panel`} aria-labelledby={tabId(tab)}>
         {tab === 'recent' ? (
-          <RecentList group={group} catalog={catalog} />
+          <RecentList group={group} catalog={catalog} visible={visible} />
         ) : (
-          <BookmarkTab group={group} catalog={catalog} edit={typeof props.params.edit === 'number' ? props.params.edit : null} nav={props.params.nav} />
+          <BookmarkTab
+            group={group}
+            catalog={catalog}
+            edit={typeof props.params.edit === 'number' ? props.params.edit : null}
+            nav={props.params.nav}
+            visible={visible}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; catalog: Catalog; edit: number | null; nav: unknown }) {
+function BookmarkTab({
+  group,
+  catalog,
+  edit,
+  nav,
+  visible,
+}: {
+  group: LinkGroup | null;
+  catalog: Catalog;
+  edit: number | null;
+  nav: unknown;
+  visible: boolean;
+}) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const defaultVersion = useSettings((s) => s.defaultVersion);
@@ -104,8 +125,14 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
   const [error, setError] = useState<string | null>(null);
   const listHandle = useRef<MeasuredListHandle>(null);
 
-  const all = useUserData(() => (inTauri() ? bookmarksApi.list({}, 'manual') : Promise.resolve([] as BookmarkEntry[])), ['bookmarks'], []);
-  const cats = useUserData(() => (inTauri() ? bookmarksApi.categories() : Promise.resolve([] as BookmarkCategory[])), ['bookmarks'], []);
+  const all = useUserData(() => (inTauri() ? bookmarksApi.list({}, 'manual') : Promise.resolve([] as BookmarkEntry[])), ['bookmarks'], [], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+  });
+  const cats = useUserData(() => (inTauri() ? bookmarksApi.categories() : Promise.resolve([] as BookmarkCategory[])), ['bookmarks'], [], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+  });
   const categories = cats.data ?? [];
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 

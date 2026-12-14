@@ -35,6 +35,7 @@ import {
 import './texts';
 import './study.css';
 import { DocumentList } from './DocumentList';
+import { anchorKey, resolveCached } from './quoteCache';
 import { Backlinks } from '../notes/WikiParts';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
@@ -175,10 +176,6 @@ function displayAnchors(doc: StudyDoc): Anchor[] {
   return [passage, ...questions, ...doc.quotes.map((q) => q.anchor)].slice(0, 50);
 }
 
-function anchorKey(a: Anchor): string {
-  return a.type === 'bible' ? `b${a.version ?? ''}:${a.canonFrom}-${a.canonTo}` : `w${a.workSlug}:${a.lang}:${a.blockId}:${a.charStart}-${a.charEnd}`;
-}
-
 function useResolved(doc: StudyDoc | null): Map<string, ResolvedQuote> | null {
   const anchors = useMemo(() => (doc ? displayAnchors(doc) : []), [doc]);
   const key = anchors.map(anchorKey).join('|');
@@ -186,10 +183,8 @@ function useResolved(doc: StudyDoc | null): Map<string, ResolvedQuote> | null {
   useEffect(() => {
     if (!key || !inTauri()) return;
     let alive = true;
-    userApi
-      .resolveQuotes(anchors)
-      .then((r) => alive && setResolved(new Map(anchors.map((a, i) => [anchorKey(a), r[i]!]))))
-      .catch(() => alive && setResolved(new Map()));
+    // only anchors not shown before are resolved (and charged against the read brake)
+    void resolveCached(anchors, (missing) => userApi.resolveQuotes(missing)).then((r) => alive && setResolved(r));
     return () => {
       alive = false;
     };
