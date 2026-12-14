@@ -15,7 +15,6 @@ use serde_json::{json, Value};
 
 use super::{anchor_quote, clip, fetch_range, quote_json, split, verses_json, version_meta, Ctx, PdfData, Quote, Verse, MAX_NOTE_CHARS};
 use crate::content::Result;
-use crate::guard::{self, ReadKind};
 use crate::pdf::Mode;
 use crate::user::bookbuilder::{BlockData, Layout, MAX_BLOCKS, MAX_PARALLEL, MAX_PASSAGES, MAX_VERSIONS};
 
@@ -186,14 +185,15 @@ fn meta_of(cx: &Ctx, cache: &mut HashMap<String, Option<(String, String)>>, code
 }
 
 /// The body of a book (template `book`). In the preview only what the first pages need is fetched
-/// and the read throttle is charged once per protected work excerpt (`guard::check_read_seen`), so
+/// and the read throttle is charged once per protected work excerpt (`Gate::decide` with
+/// `guard::check_read_seen`), so
 /// editing a book never pauses reading. Bible editions (also the Racovian NT) are free.
 pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     let empty = BookData::default();
     let bk = data.book.as_ref().unwrap_or(&empty);
     let preview = mode == Mode::Preview;
     let mut budget = if preview { PREVIEW_VERSE_ROWS } else { MAX_BOOK_VERSE_ROWS };
-    let mut excerpts_shown: Vec<String> = Vec::new();
+    let mut excerpts_shown = 0usize;
     let mut preview_cut = false;
     let mut missing: Vec<String> = Vec::new();
     let mut metas = HashMap::new();
@@ -259,14 +259,14 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
             }
             BlockData::Quote { anchor, .. } => {
                 let q = anchor_quote(cx, anchor)?;
-                let with_text = !bk.free_only && !(preview && excerpts_shown.len() >= PREVIEW_QUOTES);
+                let with_text = !bk.free_only && !(preview && excerpts_shown >= PREVIEW_QUOTES);
                 if !with_text && !bk.free_only {
                     preview_cut = true;
                     break;
                 }
                 if let (Some(q), true) = (&q, with_text) {
                     cx.gate.work(q.work_id, q.block_id, q.range);
-                    excerpts_shown.push(format!("{}:{}:{}-{}", q.work_id, q.block_id, q.range.0, q.range.1));
+                    excerpts_shown += 1;
                 }
                 Pending::Quote(q, with_text)
             }
@@ -275,11 +275,7 @@ pub(super) fn book(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         blocks.push(b);
         pending.push(p);
     }
-    if preview {
-        // Charged once per excerpt and hour, however often the preview is rendered.
-        guard::check_read_seen(ReadKind::Excerpt, &excerpts_shown)?;
-        cx.gate.precharged = true;
-    }
+    // In the preview the gate charges each excerpt once per hour, however often it is rendered.
     cx.gate.decide(mode)?;
 
     let mut out = Vec::with_capacity(blocks.len());
@@ -811,7 +807,8 @@ mod with_content {
         }
         // Cover page + contents + body; all fonts embedded (Atkinson by default).
         assert!(document.pages().len() >= 3);
-        let (pdf, pages) = book_pdf(&store, &data, &options).unwrap();
+        let rendered = book_pdf(&store, &data, &options).unwrap();
+        let (pdf, pages) = (rendered.bytes, rendered.page_count);
         assert!(pdf.starts_with(b"%PDF-") && pages == document.pages().len());
         let fonts = assert_fonts_embedded("book", &pdf);
         assert!(fonts.iter().any(|f| f.contains("AtkinsonHyperlegibleNext")), "{fonts:?}");
@@ -824,7 +821,7 @@ mod with_content {
         let serif = ProjectInput { font: "serif".into(), page_size: "a4".into(), toc: false, cover: false, ..project.settings.clone() };
         let p2 = model::update_project(&c, p.id, serif).unwrap();
         let (d2, o2) = request(&p2, stored.clone(), false);
-        let (pdf2, _) = book_pdf(&store, &d2, &o2).unwrap();
+        let pdf2 = book_pdf(&store, &d2, &o2).unwrap().bytes;
         assert!(assert_fonts_embedded("book-serif", &pdf2).iter().any(|f| f.contains("LibertinusSerif")));
 
         // Markdown: same texts; the library copy leaves protected work text out as references.

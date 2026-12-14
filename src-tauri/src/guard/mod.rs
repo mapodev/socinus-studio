@@ -4,7 +4,9 @@
 //!
 //! **Fixed interface** — other areas only call these functions:
 //! - `check_read(kind, units)` before delivering protected text for display;
-//! - `check_export(&request)` before every export (copy, share, PDF, slides, note export).
+//! - `check_export(&request)` before every export (copy, share, PDF, slides, note export);
+//!   `evaluate_export` + `PendingExport::commit` where the output is produced before it is
+//!   written (counted only once it exists), `check_export_once` for a quote shown again and again.
 //!
 //! Structure:
 //! - [`policy`]: export rule v2: up to 40 chapters/sections per action with per-frame limits, a
@@ -142,6 +144,8 @@ struct GuardState {
     dossiers_seen: HashMap<String, Instant>,
     /// Protected units a re-rendering preview has shown, and when (see [`check_read_seen`]).
     previews_seen: HashMap<String, Instant>,
+    /// Quotes shown again and again (slide decks), and when they were counted ([`check_export_once`]).
+    exports_seen: HashMap<String, Instant>,
 }
 
 fn fresh_state() -> Mutex<GuardState> {
@@ -152,6 +156,7 @@ fn fresh_state() -> Mutex<GuardState> {
         blocked: Vec::new(),
         dossiers_seen: HashMap::new(),
         previews_seen: HashMap::new(),
+        exports_seen: HashMap::new(),
     })
 }
 
@@ -386,32 +391,95 @@ pub fn check_dossier_export(chars: usize) -> Result<()> {
 
 /// Applies the export rule and the export rate limit. Free texts are not counted.
 pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
+    let (grant, pending) = evaluate_export(request)?;
+    pending.commit()?;
+    Ok(grant)
+}
+
+/// Export units the rule granted but that are not counted yet ([`evaluate_export`]). Dropping it
+/// counts nothing: an export that failed before anything was written costs no budget.
+#[must_use = "an export is only counted by `PendingExport::commit`"]
+#[derive(Debug, Default)]
+pub struct PendingExport {
+    units: u32,
+}
+
+impl PendingExport {
+    /// Counts the export (rate limit checked again: another window may have exported meanwhile).
+    pub fn commit(self) -> Result<()> {
+        if self.units == 0 {
+            return Ok(());
+        }
+        charge(|c| &mut c.export, self.units, export_pause)
+    }
+}
+
+/// The export rule and a check of the export rate limit, without counting: for exports that are
+/// produced first (a PDF typeset) and counted with [`PendingExport::commit`] right before the
+/// file is written, so a failed typesetting never uses up the budget. Everything else uses
+/// [`check_export`].
+pub fn evaluate_export(request: &ExportRequest) -> Result<(ExportGrant, PendingExport)> {
     let content = CONTENT.read().clone();
     let eval = match &content {
         Some(store) => policy::evaluate(request, store.as_ref())?,
         None => policy::evaluate(request, &NoContent)?,
     };
     if !eval.has_protected {
-        return Ok(eval.grant);
+        return Ok((eval.grant, PendingExport::default()));
     }
+    let units = eval.units();
     let mut st = state().lock();
     if !st.blocked.is_empty() {
         return Err(blocked_error(&st.blocked));
     }
     let _file = lock_file(&st);
     sync(&mut st);
-    let now = Instant::now();
-    let units = eval.units();
-    if let Err(wait) = st.counters.export.check(now, units) {
-        return Err(export_pause(wait));
-    }
-    st.counters.export.record(now, units);
-    persist(&mut st);
-    if !st.saved {
-        return Err(unsaved_error());
-    }
-    Ok(eval.grant)
+    st.counters.export.check(Instant::now(), units).map_err(export_pause)?;
+    Ok((eval.grant, PendingExport { units }))
 }
+
+/// Showing the same quote again within this span is free ([`check_export_once`]).
+pub const EXPORT_RECHARGE: Duration = Duration::from_secs(3600);
+
+/// [`check_export`] for an output that is shown again and again (a slide deck reopened, a quote
+/// slide resolved after loading): the rule is applied every time, but the units are counted once
+/// per `key` (one quote with its range) within [`EXPORT_RECHARGE`]. The real export (PDF, PNG)
+/// goes through [`check_export`] and is always counted.
+pub fn check_export_once(request: &ExportRequest, key: &str) -> Result<ExportGrant> {
+    let (grant, pending) = evaluate_export(request)?;
+    pending.commit_once(key)?;
+    Ok(grant)
+}
+
+impl PendingExport {
+    /// [`PendingExport::commit`] unless `key` was counted within [`EXPORT_RECHARGE`].
+    fn commit_once(self, key: &str) -> Result<()> {
+        if self.units == 0 {
+            return Ok(());
+        }
+        {
+            let mut st = state().lock();
+            if !st.blocked.is_empty() {
+                return Err(blocked_error(&st.blocked));
+            }
+            let now = Instant::now();
+            st.exports_seen.retain(|_, t| now.saturating_duration_since(*t) < EXPORT_RECHARGE);
+            if st.exports_seen.contains_key(key) {
+                return Ok(());
+            }
+        }
+        self.commit()?;
+        let mut st = state().lock();
+        if st.exports_seen.len() >= MAX_EXPORTS_SEEN {
+            st.exports_seen.clear();
+        }
+        st.exports_seen.insert(key.to_string(), Instant::now());
+        Ok(())
+    }
+}
+
+/// Keys [`check_export_once`] remembers at most (more only within an hour of heavy use).
+const MAX_EXPORTS_SEEN: usize = 20_000;
 
 // ---------------------------------------------------------------------------------------------
 // Content access for the rule
@@ -509,19 +577,46 @@ impl Lookup for ContentStore {
     }
 
     fn whole_len(&self, whole: &Whole) -> Option<usize> {
-        let n: Option<i64> = match whole {
-            Whole::Work(work_id) => self.with(Db::Library, |c| {
+        let Whole::Work(work_id) = whole;
+        let key = (self.generation, *work_id);
+        if let Some(n) = WHOLE_LENS.lock().as_ref().and_then(|m| m.get(&key).copied()) {
+            return Some(n);
+        }
+        let n: Option<i64> = self
+            .with(Db::Library, |c| {
                 Ok(c.query_row(
                     "SELECT SUM(length(json_extract(b.json, '$.text'))) FROM block b JOIN section s ON s.id = b.section_id WHERE s.work_id = ?1",
                     [work_id],
                     |r| r.get(0),
                 )?)
-            }),
-        }
-        .ok()
-        .flatten();
-        n.map(|n| n.max(0) as usize)
+            })
+            .ok()
+            .flatten();
+        let n = n.map(|n| n.max(0) as usize)?;
+        remember_whole_len(key, n);
+        Some(n)
     }
+}
+
+/// Total protected characters per work, by content generation: the share rule needs it on every
+/// export check (each slide quote, share card, citation), and it scans every block of the work.
+/// The content of a generation never changes, so it is computed once.
+static WHOLE_LENS: Mutex<Option<HashMap<(u64, i64), usize>>> = Mutex::new(None);
+
+/// Works whose total is kept at most (more than the library holds).
+const MAX_WHOLE_LENS: usize = 10_000;
+
+fn remember_whole_len(key: (u64, i64), n: usize) {
+    remember_in(WHOLE_LENS.lock().get_or_insert_with(HashMap::new), key, n);
+}
+
+fn remember_in(map: &mut HashMap<(u64, i64), usize>, key: (u64, i64), n: usize) {
+    // A new content generation (an update was opened): totals of the old one are gone.
+    map.retain(|(g, _), _| *g == key.0);
+    if map.len() >= MAX_WHOLE_LENS {
+        map.clear();
+    }
+    map.insert(key, n);
 }
 
 #[cfg(test)]
@@ -613,6 +708,33 @@ mod tests {
         assert!(check_read_seen(ReadKind::WorkSection, &keys).is_ok(), "already shown units stay free");
     }
 
+    /// An export that fails before its file exists costs nothing; a counted one is checked again.
+    #[test]
+    fn pending_exports_count_only_when_committed() {
+        drop(PendingExport { units: 40 });
+        assert_eq!(state().lock().counters.export.recorded(), 0, "a dropped export is not counted");
+        PendingExport { units: 40 }.commit().unwrap();
+        assert_eq!(state().lock().counters.export.recorded(), 40);
+        PendingExport::default().commit().unwrap();
+        assert_eq!(state().lock().counters.export.recorded(), 40, "nothing protected, nothing counted");
+        let err = PendingExport { units: 10_000 }.commit().unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+    }
+
+    /// A slide deck opened again and again counts each quote once per hour, not on every open.
+    #[test]
+    fn quotes_shown_again_are_counted_once() {
+        for _ in 0..100 {
+            PendingExport { units: 2 }.commit_once("slides:7:1:0-900").unwrap();
+        }
+        assert_eq!(state().lock().counters.export.recorded(), 2);
+        PendingExport { units: 2 }.commit_once("slides:7:1:0-901").unwrap();
+        assert_eq!(state().lock().counters.export.recorded(), 4, "another range is another quote");
+        block_for_test(vec!["x".into()]);
+        let err = PendingExport { units: 2 }.commit_once("slides:7:1:0-900").unwrap_err().to_string();
+        assert!(err.starts_with("[guard-blocked]"), "{err}");
+    }
+
     #[test]
     fn dossier_export_has_its_own_pot() {
         check_dossier_export(0).unwrap();
@@ -667,6 +789,18 @@ mod tests {
         check_read(ReadKind::WorkSection, 1).unwrap();
         state().lock().store = None;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Work totals are kept per content generation; opening another generation forgets the old.
+    #[test]
+    fn work_totals_are_kept_per_generation() {
+        let mut map = HashMap::new();
+        remember_in(&mut map, (1, 7), 1000);
+        remember_in(&mut map, (1, 8), 500);
+        assert_eq!(map.get(&(1, 7)), Some(&1000));
+        remember_in(&mut map, (2, 7), 1200);
+        assert_eq!(map.len(), 1, "the old generation is forgotten");
+        assert_eq!(map.get(&(2, 7)), Some(&1200));
     }
 
     #[test]

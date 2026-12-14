@@ -92,7 +92,8 @@ export const bookApi = {
   removeBlock: (id: number) => invoke<void>('book_block_delete', { id }),
   reorder: (projectId: number, ids: number[]) => invoke<void>('book_blocks_reorder', { projectId, ids }),
   /** Preview pages; `null` when a newer request overtook this one. */
-  render: (projectId: number, maxPages?: number) => invoke<PdfPreview | null>('book_render', { projectId, maxPages: maxPages ?? null }),
+  /** Preview pages; `slot` names the asking panel, `null` when a newer request of it overtook this one. */
+  render: (projectId: number, slot: string, maxPages?: number) => invoke<PdfPreview | null>('book_render', { projectId, slot, maxPages: maxPages ?? null }),
   /** Writes the PDF to the file of a save ticket (`api.pickSaveTarget('pdf', …)`). */
   savePdf: (projectId: number, ticket: string) => invoke<PdfSaved>('book_save_pdf', { projectId, ticket }),
   openPdf: (projectId: number) => invoke<PdfSaved>('book_open_pdf', { projectId }),

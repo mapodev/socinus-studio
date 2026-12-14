@@ -42,4 +42,13 @@ describe('DeckMenu', () => {
     fireEvent.click(screen.getByText('Wirklich löschen?'));
     expect(await screen.findByText('disk full')).toBeTruthy();
   });
+
+  it('says why a deck could not be opened and stays open', async () => {
+    ipc.slidesLoad.mockRejectedValue('Foliensatz beschädigt: expected value');
+    const onClose = vi.fn();
+    render(<DeckMenu id="m" anchor={createRef<HTMLDivElement>()} onClose={onClose} />);
+    fireEvent.click(await screen.findByText('Ostern'));
+    expect(await screen.findByText('Foliensatz beschädigt: expected value')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

@@ -31,6 +31,7 @@ addTexts({
     'userdata.changedElsewhere': 'Inzwischen anderswo geändert (anderes Gerät, anderes Fenster oder Rückgängig). Nichts wurde überschrieben; bitte die aktuelle Fassung ansehen und erneut ändern.',
     'userdata.saveTicket': 'Die gewählte Datei ist nicht mehr zum Speichern freigegeben. Bitte die Datei noch einmal auswählen.',
     'userdata.task': 'Die Aufgabe wurde im Hintergrund unerwartet abgebrochen. Bitte noch einmal versuchen.',
+    'userdata.fileExists': 'Die Datei {path} gibt es schon. Bitte beim Speichern einen anderen Namen wählen oder die Endung mit angeben.',
   },
   en: {
     'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
@@ -46,6 +47,7 @@ addTexts({
     'userdata.changedElsewhere': 'Changed elsewhere in the meantime (another device, another window or undo). Nothing was overwritten; please look at the current version and edit again.',
     'userdata.saveTicket': 'The chosen file is no longer approved for saving. Please choose the file again.',
     'userdata.task': 'The task stopped unexpectedly in the background. Please try again.',
+    'userdata.fileExists': 'The file {path} already exists. Please choose another name when saving, or type the file extension as well.',
   },
   pl: {
     'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
@@ -61,6 +63,7 @@ addTexts({
     'userdata.changedElsewhere': 'W międzyczasie zmieniono gdzie indziej (inne urządzenie, inne okno lub cofnięcie). Nic nie zostało nadpisane; sprawdź aktualną wersję i zmień ponownie.',
     'userdata.saveTicket': 'Wybrany plik nie jest już zatwierdzony do zapisu. Wybierz plik ponownie.',
     'userdata.task': 'Zadanie w tle zostało nieoczekiwanie przerwane. Spróbuj ponownie.',
+    'userdata.fileExists': 'Plik {path} już istnieje. Przy zapisie wybierz inną nazwę albo podaj też rozszerzenie pliku.',
   },
 });
 
@@ -194,6 +197,10 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   // Save tickets expire or are used once (`commands::approved`): the file has to be chosen again.
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes('[save-ticket]')) return t('userdata.saveTicket');
+  // An extension the save dialog dropped was added, and a file of that name exists already: never
+  // replaced, because the dialog confirmed overwriting only the name without the extension.
+  const exists = /\[file-exists\]\s*(.*)$/.exec(message);
+  if (exists) return t('userdata.fileExists', { path: exists[1]?.trim() || '' });
   // A background task of an async command failed to finish (`commands::blocking`).
   if (message.includes('[task]')) return t('userdata.task');
   return String(error);

@@ -342,15 +342,25 @@ pub async fn cite_save_file(app: AppHandle, kind: String, name: String, content:
     if content.len() > CITE_FILE_MAX_BYTES {
         return Err(ContentError::Other("file too large".into()));
     }
-    let Some(path) = app.dialog().file().add_filter(label, &[ext]).set_file_name(safe_file_name(&name, ext)).blocking_save_file() else {
+    let file = safe_file_name(&name, ext);
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().add_filter(label, &[ext]).set_file_name(file).blocking_save_file())
+        .await
+        .map_err(|e| ContentError::Other(format!("[task] {e}")))?;
+    let Some(path) = picked else {
         return Ok(None);
     };
     let mut path: PathBuf = path.into_path().map_err(|e| ContentError::Other(e.to_string()))?;
-    if path.extension().is_none() {
+    // A name typed without an extension gets one, but never replaces a file of that name: the
+    // dialog confirmed overwriting only the name it showed (`[file-exists]`).
+    let fresh = path.extension().is_none();
+    if fresh {
         path.set_extension(ext);
     }
-    std::fs::write(&path, content).map_err(|e| ContentError::Other(e.to_string()))?;
-    Ok(Some(path.to_string_lossy().into_owned()))
+    crate::commands::blocking(move || {
+        crate::commands::approved::write_target(&path, fresh, content.as_bytes(), || Ok(())).map_err(ContentError::Other)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
 }
 
 /// A `mailto:` link the mail program may open: scheme, an address, no line breaks, bounded length.

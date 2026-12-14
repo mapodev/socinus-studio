@@ -125,7 +125,7 @@ fn deck_path(dir: &Path, id: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{id}.json")))
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DeckMeta {
     pub id: String,
@@ -143,24 +143,74 @@ fn read_deck(path: &Path) -> Result<Value> {
     serde_json::from_slice(&bytes).map_err(|e| other(format!("Foliensatz beschädigt: {e}")))
 }
 
+/// What the deck menu shows of a stored deck; parsed without building the slides.
+#[derive(Deserialize)]
+struct DeckHead {
+    #[serde(default)]
+    title: Value,
+    #[serde(default, rename = "updatedAt")]
+    updated_at: Value,
+    /// Counted, never built (`IgnoredAny` takes no memory).
+    #[serde(default)]
+    slides: Vec<serde::de::IgnoredAny>,
+}
+
+/// Header data of a deck file, if it can be read.
+fn read_head(path: &Path, id: String) -> Option<DeckMeta> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() as usize > MAX_DECK_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let head: DeckHead = serde_json::from_slice(&bytes).ok()?;
+    Some(DeckMeta {
+        title: head.title.as_str().unwrap_or("").to_string(),
+        updated_at: head.updated_at.as_i64().unwrap_or(0),
+        slide_count: head.slides.len(),
+        id,
+    })
+}
+
+/// Header data by file, valid while the file's size and modification time stay the same, so
+/// opening the deck menu reads only decks that changed since.
+type HeadCache = Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, u64, DeckMeta)>>;
+
+fn head_cache() -> &'static HeadCache {
+    static CACHE: OnceLock<HeadCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
 /// Liest die Kopfdaten aller Foliensätze eines Ordners, neueste zuerst.
 pub fn list_decks_in(dir: &Path) -> Vec<DeckMeta> {
     let mut out = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else { return out };
+    let mut cache = head_cache().lock();
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for entry in entries.flatten().take(2000) {
         let path = entry.path();
         let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
         if path.extension().and_then(|e| e.to_str()) != Some("json") || !valid_deck_id(&id) {
             continue;
         }
-        let Ok(deck) = read_deck(&path) else { continue };
-        out.push(DeckMeta {
-            title: deck.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
-            updated_at: deck.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
-            slide_count: deck.get("slides").and_then(Value::as_array).map_or(0, Vec::len),
-            id,
-        });
+        let Ok(meta) = entry.metadata() else { continue };
+        let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
+        seen.insert(path.clone());
+        if let Some((modified, len, head)) = cache.get(&path) {
+            if (*modified, *len) == stamp {
+                out.push(head.clone());
+                continue;
+            }
+        }
+        let Some(head) = read_head(&path, id) else {
+            cache.remove(&path);
+            continue;
+        };
+        cache.insert(path, (stamp.0, stamp.1, head.clone()));
+        out.push(head);
     }
+    // Forget decks that are gone (only those of this folder).
+    cache.retain(|p, _| p.parent() != Some(dir) || seen.contains(p));
+    drop(cache);
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     out
 }
@@ -180,34 +230,46 @@ pub fn save_deck_in(dir: &Path, id: &str, mut deck: Value) -> Result<()> {
     fs::rename(&tmp, &path).map_err(|e| other(e.to_string()))
 }
 
+// Deck files are read, parsed and written (with `fsync`) on the blocking pool: Tauri runs plain
+// commands on the main thread, where a large deck or a slow disk would freeze every window.
+
 #[tauri::command]
-pub fn slides_list(app: AppHandle, webview: Webview) -> Result<Vec<DeckMeta>> {
+pub async fn slides_list(app: AppHandle, webview: Webview) -> Result<Vec<DeckMeta>> {
     require_main(&webview)?;
-    Ok(list_decks_in(&decks_dir(&app)?))
+    let dir = decks_dir(&app)?;
+    crate::commands::blocking(move || Ok(list_decks_in(&dir))).await
 }
 
 #[tauri::command]
-pub fn slides_load(app: AppHandle, webview: Webview, id: String) -> Result<Value> {
-    require_main(&webview)?;
-    let mut deck = read_deck(&deck_path(&decks_dir(&app)?, &id)?)?;
-    sanitize_deck(&mut deck)?;
-    Ok(deck)
-}
-
-#[tauri::command]
-pub fn slides_save(app: AppHandle, webview: Webview, id: String, deck: Value) -> Result<()> {
-    require_main(&webview)?;
-    save_deck_in(&decks_dir(&app)?, &id, deck)
-}
-
-#[tauri::command]
-pub fn slides_delete(app: AppHandle, webview: Webview, id: String) -> Result<()> {
+pub async fn slides_load(app: AppHandle, webview: Webview, id: String) -> Result<Value> {
     require_main(&webview)?;
     let path = deck_path(&decks_dir(&app)?, &id)?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|e| other(e.to_string()))?;
-    }
-    Ok(())
+    crate::commands::blocking(move || {
+        let mut deck = read_deck(&path)?;
+        sanitize_deck(&mut deck)?;
+        Ok(deck)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn slides_save(app: AppHandle, webview: Webview, id: String, deck: Value) -> Result<()> {
+    require_main(&webview)?;
+    let dir = decks_dir(&app)?;
+    crate::commands::blocking(move || save_deck_in(&dir, &id, deck)).await
+}
+
+#[tauri::command]
+pub async fn slides_delete(app: AppHandle, webview: Webview, id: String) -> Result<()> {
+    require_main(&webview)?;
+    let path = deck_path(&decks_dir(&app)?, &id)?;
+    crate::commands::blocking(move || {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| other(e.to_string()))?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -252,10 +314,25 @@ pub async fn slides_quote(
 ) -> Result<QuoteText> {
     require_main(&webview)?;
     let store = state.store()?;
-    crate::commands::blocking(move || guarded_quote(&store, ExportKind::Slides, work_id, block_id, start, end)).await
+    crate::commands::blocking(move || quote_text(&store, ExportKind::Slides, work_id, block_id, start, end, Charge::OncePerHour)).await
 }
 
-/// Text of a work quote for an output of kind `kind` (slides, live stream): first the export
+/// How a quote that is resolved for an output is counted by the export rule.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Charge {
+    /// Every time (a quote put on air).
+    Always,
+    /// Once per quote and hour (`guard::check_export_once`): a slide deck loads its quotes again
+    /// on every open; the PDF/PNG export is counted separately (`slides_export_target`).
+    OncePerHour,
+}
+
+/// Key under which a resolved slide quote is counted once per hour.
+fn quote_key(work_id: i64, block_id: i64, s: u32, e: u32) -> String {
+    format!("slides:{work_id}:{block_id}:{s}-{e}")
+}
+
+/// Text of a work quote for an output of kind `kind` (live stream): first the export
 /// rule (`guard::check_export`), then only the granted range of the block.
 pub(crate) fn guarded_quote(
     store: &crate::content::ContentStore,
@@ -264,6 +341,18 @@ pub(crate) fn guarded_quote(
     block_id: i64,
     start: Option<u32>,
     end: Option<u32>,
+) -> Result<QuoteText> {
+    quote_text(store, kind, work_id, block_id, start, end, Charge::Always)
+}
+
+fn quote_text(
+    store: &crate::content::ContentStore,
+    kind: ExportKind,
+    work_id: i64,
+    block_id: i64,
+    start: Option<u32>,
+    end: Option<u32>,
+    charge: Charge,
 ) -> Result<QuoteText> {
     {
         let (text, work_title, author, lang): (String, String, Option<String>, String) = store.with(Db::Library, |c| {
@@ -279,10 +368,11 @@ pub(crate) fn guarded_quote(
         })?;
         let len = text.chars().count() as u32;
         let (s, e, clamped) = clamp_quote_range(len, start, end);
-        let grant = guard::check_export(&ExportRequest {
-            kind,
-            sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }],
-        })?;
+        let request = ExportRequest { kind, sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }] };
+        let grant = match charge {
+            Charge::Always => guard::check_export(&request)?,
+            Charge::OncePerHour => guard::check_export_once(&request, &quote_key(work_id, block_id, s, e))?,
+        };
         let granted = grant.sources.iter().find_map(|src| match src {
             ExportSource::Work { work_id: w, blocks } if *w == work_id => {
                 blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or((s, e)))
@@ -423,12 +513,93 @@ pub async fn slides_quote_windows(state: State<'_, AppState>, webview: Webview, 
     crate::commands::blocking(move || store.with(Db::Library, |c| quote_windows_in(c, &ref_ids))).await
 }
 
-/// Prüft einen Folienexport (PDF, PNG-Folge) gegen die Ausgaberegel; die Oberfläche exportiert nur,
-/// was zurückkommt.
-#[tauri::command]
-pub fn slides_check_export(webview: Webview, sources: Vec<ExportSource>) -> Result<guard::ExportGrant> {
-    require_main(&webview)?;
-    guard::check_export(&ExportRequest { kind: ExportKind::Slides, sources })
+/// The granted text of one quote of a slide export.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantedQuote {
+    /// Exactly the granted range of the block (whitespace trimmed), with " …" when it was cut.
+    pub text: String,
+    pub truncated: bool,
+}
+
+/// The export rule's answer for a slide export: the grant, and for every requested work block (in
+/// request order, one per quote slide) the text the export may carry, `None` if it was refused.
+/// The UI puts exactly this text on the exported slides, never the text it shows on screen, so the
+/// per-section and per-action limits hold for every granted range.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SlidesGrant {
+    #[serde(flatten)]
+    pub grant: guard::ExportGrant,
+    pub quotes: Vec<Option<GrantedQuote>>,
+}
+
+/// Applies the export rule (`ExportKind::Slides`, counted) to the protected sources of a deck.
+/// A quote without a range asks for what the slide shows (`clamp_quote_range`), not the whole block.
+pub fn slides_grant(store: &crate::content::ContentStore, sources: Vec<ExportSource>) -> Result<SlidesGrant> {
+    let mut texts: Vec<(i64, i64, String, u32, u32)> = Vec::new();
+    let mut normalized = Vec::with_capacity(sources.len());
+    for source in sources {
+        match source {
+            ExportSource::Work { work_id, blocks } => {
+                let mut asked = Vec::with_capacity(blocks.len());
+                for (block_id, range) in blocks {
+                    let text = block_text(store, work_id, block_id)?;
+                    let len = text.chars().count() as u32;
+                    let (s, e, _) = clamp_quote_range(len, range.map(|r| r.0), range.map(|r| r.1));
+                    texts.push((work_id, block_id, text, s, e));
+                    asked.push((block_id, Some((s, e))));
+                }
+                normalized.push(ExportSource::Work { work_id, blocks: asked });
+            }
+            bible => normalized.push(bible),
+        }
+    }
+    let grant = guard::check_export(&ExportRequest { kind: ExportKind::Slides, sources: normalized })?;
+    Ok(SlidesGrant { quotes: granted_quotes(&grant, &texts), grant })
+}
+
+/// The text of a block of a work (`Werkstelle nicht gefunden` for a block of another work).
+fn block_text(store: &crate::content::ContentStore, work_id: i64, block_id: i64) -> Result<String> {
+    store.with(Db::Library, |c| {
+        c.query_row(
+            "SELECT json_extract(b.json, '$.text') FROM block b JOIN section s ON s.id = b.section_id WHERE b.id = ?1 AND s.work_id = ?2",
+            params![block_id, work_id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .map(Option::unwrap_or_default)
+        .ok_or_else(|| other("Werkstelle nicht gefunden"))
+    })
+}
+
+/// Pairs every asked block `(work, block, text, start, end)` with its granted range (the rule keeps
+/// the start and may move the end forward) and cuts the text to it.
+pub fn granted_quotes(grant: &guard::ExportGrant, asked: &[(i64, i64, String, u32, u32)]) -> Vec<Option<GrantedQuote>> {
+    let mut granted: Vec<(i64, i64, u32, u32)> = grant
+        .sources
+        .iter()
+        .flat_map(|src| match src {
+            ExportSource::Work { work_id, blocks } => {
+                blocks.iter().filter_map(|(b, r)| r.map(|(s, e)| (*work_id, *b, s, e))).collect::<Vec<_>>()
+            }
+            ExportSource::Bible { .. } => Vec::new(),
+        })
+        .collect();
+    asked
+        .iter()
+        .map(|(w, b, text, s, e)| {
+            let i = granted.iter().position(|g| g.0 == *w && g.1 == *b && g.2 == *s)?;
+            let (_, _, gs, ge) = granted.remove(i);
+            let ge = ge.clamp(gs, *e);
+            let cut = ge < *e;
+            let kept = char_slice(text, gs, ge).trim().to_string();
+            if kept.is_empty() {
+                return None;
+            }
+            Some(GrantedQuote { text: if cut { format!("{kept} …") } else { kept }, truncated: cut })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -605,17 +776,51 @@ pub enum ExportFormat {
     Png,
 }
 
+/// The export target chosen in the dialog, for one export only: the window that chose it, at most
+/// `files` files (PNG: one per slide, each index once; PDF: one), then it is gone. A script in a
+/// window cannot reuse an old target to write further files.
 #[derive(Clone, Debug)]
 struct ExportTarget {
     format: ExportFormat,
     /// PDF: die Datei; PNG: der Ordner.
     path: PathBuf,
     stem: String,
+    /// Label of the window that chose the target.
+    owner: String,
+    /// PDF: the extension was added to the chosen name, so the file must be new.
+    fresh: bool,
+    /// Files this export may still write at most.
+    files: u32,
+    /// PNG indices already written.
+    written: Vec<u32>,
 }
 
 fn export_target() -> &'static Mutex<Option<ExportTarget>> {
     static TARGET: OnceLock<Mutex<Option<ExportTarget>>> = OnceLock::new();
     TARGET.get_or_init(|| Mutex::new(None))
+}
+
+/// Takes one file of the current export for window `owner`: the path to write, whether it must be
+/// new, and the target is gone once its last file was handed out.
+fn take_export_file(owner: &str, format: ExportFormat, index: u32, count: Option<u32>) -> Result<(PathBuf, bool)> {
+    let mut slot = export_target().lock();
+    let target = slot.as_mut().filter(|t| t.owner == owner).ok_or_else(|| other("kein Exportziel gewählt"))?;
+    if target.format != format {
+        return Err(other("Exportziel passt nicht zum Format"));
+    }
+    if let Some(count) = count {
+        target.files = target.files.min(count.max(1));
+    }
+    if index == 0 || index > target.files || target.written.contains(&index) {
+        return Err(other("Exportdatei außerhalb des Exports"));
+    }
+    target.written.push(index);
+    let path = export_file_path(target, index);
+    let fresh = target.fresh;
+    if target.written.len() as u32 >= target.files {
+        *slot = None;
+    }
+    Ok((path, fresh))
 }
 
 /// Dateiname aus dem Titel: Buchstaben, Ziffern, Leerzeichen und `- _ , . – ( )`, höchstens 80
@@ -637,15 +842,29 @@ pub fn safe_file_stem(name: &str) -> String {
     if stem.is_empty() { "Folien".to_string() } else { stem }
 }
 
-/// Fragt das Exportziel ab (Sichern-Dialog für PDF, Ordnerwahl für PNG). `false` bei Abbruch.
+/// Starts an export: asks for the target first (save dialog for PDF, folder for PNG; `None` when
+/// cancelled, nothing counted), then applies the export rule to the deck's protected `sources`
+/// ([`slides_grant`], counted). `files` is how many files the export writes at most (PNG: the
+/// slides, PDF: 1). The UI exports only what the grant carries.
 #[tauri::command]
-pub async fn slides_export_target(app: AppHandle, webview: Webview, format: ExportFormat, name: String) -> Result<bool> {
+pub async fn slides_export_target(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    webview: Webview,
+    format: ExportFormat,
+    name: String,
+    sources: Vec<ExportSource>,
+    files: u32,
+) -> Result<Option<SlidesGrant>> {
     require_main(&webview)?;
+    let owner = webview.label().to_string();
     let stem = safe_file_stem(&name);
     let window = webview.window();
     let dialog_stem = stem.clone();
+    let dialog_app = app.clone();
+    *export_target().lock() = None;
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let dialog = app.dialog().file().set_parent(&window);
+        let dialog = dialog_app.dialog().file().set_parent(&window);
         match format {
             ExportFormat::Pdf => dialog.set_file_name(format!("{dialog_stem}.pdf")).add_filter("PDF", &["pdf"]).blocking_save_file(),
             ExportFormat::Png => dialog.blocking_pick_folder(),
@@ -654,30 +873,41 @@ pub async fn slides_export_target(app: AppHandle, webview: Webview, format: Expo
     .await
     .map_err(|e| other(e.to_string()))?;
     let Some(picked) = picked else {
-        *export_target().lock() = None;
-        return Ok(false);
+        return Ok(None);
     };
     let path = picked.into_path().map_err(|e| other(e.to_string()))?;
-    *export_target().lock() = Some(ExportTarget { format, path, stem });
-    Ok(true)
+    let (path, fresh) = match format {
+        ExportFormat::Pdf => crate::commands::approved::with_extension(path, "pdf"),
+        ExportFormat::Png => (path, false),
+    };
+    let grant = if sources.is_empty() {
+        SlidesGrant {
+            grant: guard::ExportGrant { sources: Vec::new(), truncated: false, citation_required: false, citation: None, citations: Vec::new() },
+            quotes: Vec::new(),
+        }
+    } else {
+        let store = state.store()?;
+        crate::commands::blocking(move || slides_grant(&store, sources)).await?
+    };
+    let files = match format {
+        ExportFormat::Pdf => 1,
+        ExportFormat::Png => files.clamp(1, MAX_SLIDES as u32),
+    };
+    *export_target().lock() = Some(ExportTarget { format, path, stem, owner, fresh, files, written: Vec::new() });
+    Ok(Some(grant))
 }
 
 /// Pfad einer Exportdatei: das PDF selbst bzw. `<Titel>-<NN>.png` im Ordner.
 fn export_file_path(target: &ExportTarget, index: u32) -> PathBuf {
     match target.format {
-        ExportFormat::Pdf => {
-            let mut p = target.path.clone();
-            if p.extension().is_none() {
-                p.set_extension("pdf");
-            }
-            p
-        }
+        ExportFormat::Pdf => target.path.clone(),
         ExportFormat::Png => target.path.join(format!("{}-{:02}.png", target.stem, index)),
     }
 }
 
-/// Schreibt eine Exportdatei in das zuvor gewählte Ziel. Rohdaten im Rumpf, Kopfzeile
-/// `x-slide-index` (1-basiert) bei PNG. Gibt den geschriebenen Pfad zur Anzeige zurück.
+/// Schreibt eine PNG-Folie in den zuvor gewählten Ordner. Rohdaten im Rumpf, Kopfzeilen
+/// `x-slide-index` (1-basiert) und `x-slide-count` (Folien dieses Exports). Gibt den geschriebenen
+/// Pfad zur Anzeige zurück.
 #[tauri::command]
 pub async fn slides_export_write(webview: Webview, request: tauri::ipc::Request<'_>) -> Result<String> {
     require_main(&webview)?;
@@ -687,48 +917,35 @@ pub async fn slides_export_write(webview: Webview, request: tauri::ipc::Request<
     if bytes.is_empty() || bytes.len() > MAX_EXPORT_BYTES {
         return Err(other("Exportdatei leer oder zu groß"));
     }
-    let index = request
-        .headers()
-        .get("x-slide-index")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u32>().ok())
-        .filter(|i| (1..=999).contains(i))
-        .unwrap_or(1);
-    let target = export_target().lock().clone().ok_or_else(|| other("kein Exportziel gewählt"))?;
-    let expected: &[u8] = match target.format {
-        ExportFormat::Pdf => b"%PDF-",
-        ExportFormat::Png => b"\x89PNG\r\n\x1a\n",
-    };
-    if !bytes.starts_with(expected) {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err(other("Exportdaten haben nicht das erwartete Format"));
     }
-    let path = export_file_path(&target, index);
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).and_then(|s| s.parse::<u32>().ok());
+    let index = header("x-slide-index").filter(|i| (1..=999).contains(i)).unwrap_or(1);
+    let (path, fresh) = take_export_file(webview.label(), ExportFormat::Png, index, header("x-slide-count"))?;
     let bytes = bytes.to_vec();
     crate::commands::blocking(move || {
-        fs::write(&path, bytes).map_err(|e| other(e.to_string()))?;
+        crate::commands::approved::write_target(&path, fresh, &bytes, || Ok(())).map_err(other)?;
         Ok(path.to_string_lossy().into_owned())
     })
     .await
 }
 
 /// Setzt einen Foliensatz als Vektor-PDF (Typst, eingebettete Schriften) und schreibt ihn in das
-/// zuvor mit `slides_export_target` gewählte Ziel. Gibt den Pfad zur Anzeige zurück.
+/// zuvor mit `slides_export_target` gewählte Ziel (einmal). Gibt den Pfad zur Anzeige zurück.
 #[tauri::command]
 pub async fn slides_export_pdf(webview: Webview, doc: crate::pdf::slides::SlidesPdf) -> Result<String> {
     require_main(&webview)?;
-    let target = export_target().lock().clone().ok_or_else(|| other("kein Exportziel gewählt"))?;
-    if target.format != ExportFormat::Pdf {
-        return Err(other("Exportziel ist kein PDF"));
-    }
-    let path = export_file_path(&target, 1);
-    let (bytes, _) = tauri::async_runtime::spawn_blocking(move || crate::pdf::slides::render(&doc))
-        .await
-        .map_err(|e| other(e.to_string()))??;
-    if bytes.len() > MAX_EXPORT_BYTES {
-        return Err(other("Exportdatei zu groß"));
-    }
-    fs::write(&path, bytes).map_err(|e| other(e.to_string()))?;
-    Ok(path.to_string_lossy().into_owned())
+    let (path, fresh) = take_export_file(webview.label(), ExportFormat::Pdf, 1, None)?;
+    crate::commands::blocking(move || {
+        let (bytes, _) = crate::pdf::slides::render(&doc)?;
+        if bytes.len() > MAX_EXPORT_BYTES {
+            return Err(other("Exportdatei zu groß"));
+        }
+        crate::commands::approved::write_target(&path, fresh, &bytes, || Ok(())).map_err(other)?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -830,12 +1047,80 @@ mod tests {
         assert!(e as usize == chars.len() || chars[e as usize].is_whitespace());
     }
 
+    fn target(format: ExportFormat, path: &str, files: u32) -> ExportTarget {
+        ExportTarget { format, path: PathBuf::from(path), stem: "Predigt".into(), owner: "main".into(), fresh: false, files, written: Vec::new() }
+    }
+
     #[test]
     fn export_paths() {
-        let png = ExportTarget { format: ExportFormat::Png, path: PathBuf::from("/tmp/x"), stem: "Predigt".into() };
-        assert_eq!(export_file_path(&png, 3), PathBuf::from("/tmp/x/Predigt-03.png"));
-        let pdf = ExportTarget { format: ExportFormat::Pdf, path: PathBuf::from("/tmp/x/Predigt"), stem: "Predigt".into() };
-        assert_eq!(export_file_path(&pdf, 1), PathBuf::from("/tmp/x/Predigt.pdf"));
+        assert_eq!(export_file_path(&target(ExportFormat::Png, "/tmp/x", 3), 3), PathBuf::from("/tmp/x/Predigt-03.png"));
+        assert_eq!(export_file_path(&target(ExportFormat::Pdf, "/tmp/x/Predigt.pdf", 1), 1), PathBuf::from("/tmp/x/Predigt.pdf"));
+    }
+
+    /// One dialog allows one export: its files once each, only from the window that chose it; then
+    /// the target is gone and nothing more can be written there.
+    #[test]
+    fn an_export_target_is_used_once() {
+        *export_target().lock() = Some(target(ExportFormat::Png, "/tmp/x", 3));
+        assert!(take_export_file("win-2", ExportFormat::Png, 1, None).is_err(), "another window");
+        assert!(take_export_file("main", ExportFormat::Pdf, 1, None).is_err(), "another format");
+        assert_eq!(take_export_file("main", ExportFormat::Png, 1, Some(2)).unwrap().0, PathBuf::from("/tmp/x/Predigt-01.png"));
+        assert!(take_export_file("main", ExportFormat::Png, 1, None).is_err(), "each index once");
+        assert!(take_export_file("main", ExportFormat::Png, 3, None).is_err(), "only the slides of this export");
+        take_export_file("main", ExportFormat::Png, 2, None).unwrap();
+        assert!(export_target().lock().is_none(), "the last file closes the export");
+        assert!(take_export_file("main", ExportFormat::Png, 2, None).is_err());
+
+        *export_target().lock() = Some(ExportTarget { fresh: true, ..target(ExportFormat::Pdf, "/tmp/x/Predigt.pdf", 1) });
+        assert_eq!(take_export_file("main", ExportFormat::Pdf, 1, None).unwrap(), (PathBuf::from("/tmp/x/Predigt.pdf"), true));
+        assert!(take_export_file("main", ExportFormat::Pdf, 1, None).is_err(), "a PDF target is used once");
+    }
+
+    /// The exported text of a quote is exactly the granted range: two quotes of one section get the
+    /// section's limit together, the second one is cut to what the rule granted (or dropped).
+    #[test]
+    fn exported_quotes_carry_only_the_granted_range() {
+        let text: String = (0..300).map(|i| format!("w{i:03} ")).collect();
+        let grant = guard::ExportGrant {
+            sources: vec![ExportSource::Work { work_id: 7, blocks: vec![(1, Some((0, 1000))), (2, Some((0, 198)))] }],
+            truncated: true,
+            citation_required: true,
+            citation: None,
+            citations: Vec::new(),
+        };
+        let asked = vec![(7, 1, text.clone(), 0, 1000), (7, 2, text.clone(), 0, 1000), (7, 3, text.clone(), 0, 50)];
+        let quotes = granted_quotes(&grant, &asked);
+        let first = quotes[0].as_ref().unwrap();
+        assert_eq!((first.text.chars().count(), first.truncated), (999, false), "whitespace trimmed, nothing cut");
+        let second = quotes[1].as_ref().unwrap();
+        assert!(second.truncated && second.text.ends_with(" …"));
+        assert!(second.text.chars().count() <= 200, "{}", second.text.chars().count());
+        assert!(quotes[2].is_none(), "a refused quote is not exported");
+        // The same block quoted twice: each asked range gets its own granted range.
+        let twice = guard::ExportGrant {
+            sources: vec![ExportSource::Work { work_id: 7, blocks: vec![(1, Some((0, 10))), (1, Some((500, 510)))] }],
+            ..grant
+        };
+        let quotes = granted_quotes(&twice, &[(7, 1, text.clone(), 500, 510), (7, 1, text.clone(), 0, 10), (7, 1, text, 0, 10)]);
+        assert_eq!(quotes[0].as_ref().unwrap().text, "w100 w101");
+        assert_eq!(quotes[1].as_ref().unwrap().text, "w000 w001");
+        assert!(quotes[2].is_none(), "a range granted once is exported once");
+    }
+
+    #[test]
+    fn the_deck_menu_reads_headers_and_caches_them() {
+        let dir = std::env::temp_dir().join(format!("slides-head-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        save_deck_in(&dir, "c-3", json!({ "title": 5, "updatedAt": "x", "slides": [{ "kind": "blank" }, { "kind": "blank" }] })).unwrap();
+        let list = list_decks_in(&dir);
+        assert_eq!(list, [DeckMeta { id: "c-3".into(), title: String::new(), updated_at: 0, slide_count: 2 }]);
+        // A changed file is read again, a removed one forgotten.
+        save_deck_in(&dir, "c-3", json!({ "title": "Neu", "updatedAt": 3, "slides": [] })).unwrap();
+        assert_eq!(list_decks_in(&dir)[0].title, "Neu");
+        fs::remove_file(dir.join("c-3.json")).unwrap();
+        assert!(list_decks_in(&dir).is_empty());
+        assert!(!head_cache().lock().keys().any(|p| p.parent() == Some(dir.as_path())));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
 

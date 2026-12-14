@@ -9,6 +9,8 @@ import { emitTo } from '@tauri-apps/api/event';
 import { api, inTauri, listenHere } from '../../ipc/api';
 import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
+import { useUi } from '../../app/ui';
+import { errorTextNow } from '../../app/userData';
 import type { LayoutLabels } from './layout';
 import { shownSlides, useSlides } from './store';
 import { EV_CLOSED, EV_FRAME, EV_KEY, EV_READY, keyAction, PRESENT_WINDOW, type PresentAction, type PresentFrame } from './sync';
@@ -47,6 +49,19 @@ export async function startPresentation(): Promise<void> {
   await api.slidesPresentOpen(useSlides.getState().monitor);
   useSlides.getState().setPresenting(true);
   sendFrame();
+}
+
+/**
+ * Starts the presentation from a button or menu: a failure (a screen unplugged, the window could
+ * not be created) is shown as a notice instead of disappearing as an unhandled rejection.
+ */
+export async function presentOrNotify(): Promise<void> {
+  try {
+    await startPresentation();
+  } catch (e) {
+    const lang = useSettings.getState().uiLang;
+    useUi.getState().showNotice({ text: translate(lang, 'slides.presentFailed', { error: errorTextNow(e) }), error: true });
+  }
 }
 
 export async function stopPresentation(): Promise<void> {

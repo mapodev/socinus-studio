@@ -296,9 +296,28 @@ describe('export guard', () => {
       { type: 'work', work_id: 7, blocks: [[99, null]] },
     ]);
     const grant = { citationRequired: true, citation: null, citations: [] };
-    const kept = applyGrant(slides, { ...grant, sources: [{ type: 'bible', version: 'PROTECTED_TEST', canon_ids: [45008028] }], truncated: true });
+    const kept = applyGrant(slides, { ...grant, sources: [{ type: 'bible', version: 'PROTECTED_TEST', canon_ids: [45008028] }], truncated: true, quotes: [null] });
     expect(kept.length).toBe(free.length + 1);
-    expect(applyGrant(slides, { ...grant, sources, truncated: false })).toHaveLength(slides.length);
+    expect(applyGrant(slides, { ...grant, sources, truncated: false, quotes: [{ text: 'Zitat', truncated: false }] })).toHaveLength(slides.length);
+  });
+
+  it('exports exactly the granted text of each quote, never the text on screen', () => {
+    // Two quotes of one section, 1000 characters each: the rule grants the first in full and only a
+    // shortened second one (the section limit); a third one is refused.
+    const long = 'x'.repeat(1000);
+    const a = { ...quoteSlide({ workId: 7, blockId: 1, start: 0, end: 1000 }, 'A', 'W', ids()), text: long };
+    const b = { ...quoteSlide({ workId: 7, blockId: 1, start: 1000, end: 2000 }, 'A', 'W', ids()), text: long };
+    const c = { ...quoteSlide({ workId: 7, blockId: 2, start: 0, end: 50 }, 'A', 'W', ids()), text: 'y'.repeat(50) };
+    const out = applyGrant([a, b, c], {
+      sources: [{ type: 'work', work_id: 7, blocks: [[1, [0, 1000]], [1, [1000, 1198]]] }],
+      truncated: true,
+      citationRequired: true,
+      citation: null,
+      citations: [],
+      quotes: [{ text: long, truncated: false }, { text: `${'x'.repeat(196)} …`, truncated: true }, null],
+    });
+    expect(out.map((s) => (s.kind === 'quote' ? s.text.length : 0))).toEqual([1000, 198]);
+    expect(out.map((s) => s.id)).toEqual([a.id, b.id]);
   });
 
   it('gives a granted quote without source line the citation of its section', () => {
@@ -310,6 +329,7 @@ describe('export guard', () => {
       citationRequired: true,
       citation: 'Crell, Ethica – I 2',
       citations: [{ type: 'work', workId: 7, sectionId: 3, blockIds: [99, 98], citation: 'Crell, Ethica – I 2' }],
+      quotes: [{ text: 'eins', truncated: false }, { text: 'zwei', truncated: false }],
     });
     expect(out.map((s) => (s.kind === 'quote' ? [s.author, s.work] : []))).toEqual([
       ['', 'Crell, Ethica – I 2'],

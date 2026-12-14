@@ -349,12 +349,44 @@ fn text_target(ticket: &str, kind: &str, content_len: usize) -> Result<(PathBuf,
     if content_len > MAX_TEXT_FILE_BYTES {
         return Err("[export-too-large] the export is too large".into());
     }
-    let mut path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
-    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(kind)) != Some(true);
+    let path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
+    Ok(with_extension(path, kind))
+}
+
+/// The file a save dialog returned, with the extension `ext`. An extension the dialog dropped (a
+/// name typed without it, on systems whose dialog does not add it) is added; the second value
+/// then says the file must be new: the dialog confirmed overwriting the name it showed, not the
+/// one with the extension ([`write_target`]).
+pub fn with_extension(mut path: PathBuf, ext: &str) -> (PathBuf, bool) {
+    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(ext)) != Some(true);
     if fresh {
-        path.set_extension(kind);
+        path.set_extension(ext);
     }
-    Ok((path, fresh))
+    (path, fresh)
+}
+
+/// Writes an export to the file of a save dialog. A `fresh` name ([`with_extension`]) is created,
+/// never replaced (`[file-exists] <path>`, no check-then-write race). `commit` runs once the file
+/// is open and before anything is written (e.g. counting the export with the guard); if it fails,
+/// the file is left as it was (a new one is removed again).
+pub fn write_target(path: &Path, fresh: bool, bytes: &[u8], commit: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .create_new(fresh)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
+    if let Err(e) = commit() {
+        drop(file);
+        if fresh {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(e);
+    }
+    file.set_len(0).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())
 }
 
 /// Writes a text export (Markdown, CSV, JSON) to the file of a save ticket ([`save_target`]); a
@@ -362,17 +394,8 @@ fn text_target(ticket: &str, kind: &str, content_len: usize) -> Result<(PathBuf,
 /// texts the export guard granted (`user_export_quotes`); returns the written path.
 #[tauri::command]
 pub fn save_text_file(ticket: String, kind: String, content: String) -> Result<String, String> {
-    use std::io::Write;
     let (path, fresh) = text_target(&ticket, &kind, content.len())?;
-    // A name the dialog did not confirm is created, never replaced (no check-then-write race).
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(!fresh)
-        .create_new(fresh)
-        .open(&path)
-        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
-    file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    write_target(&path, fresh, content.as_bytes(), || Ok(()))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -422,6 +445,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("taken.json")).unwrap(), "keep");
         let fresh = SAVE_TICKETS.issue("json", dir.join("fresh"));
         assert_eq!(save_text_file(fresh, "json".into(), "{}".into()).unwrap(), dir.join("fresh.json").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An export file is written only after its charge passed; a failed charge leaves an existing
+    /// file untouched and creates no new one.
+    #[test]
+    fn write_target_commits_before_writing() {
+        let dir = std::env::temp_dir().join(format!("ss-target-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.pdf");
+        std::fs::write(&old, "keep").unwrap();
+        assert_eq!(write_target(&old, false, b"new", || Err("[export-pause:3] x".into())).unwrap_err(), "[export-pause:3] x");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "keep");
+        write_target(&old, false, b"new", || Ok(())).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new", "the dialog confirmed replacing it");
+        let fresh = dir.join("fresh.pdf");
+        assert!(write_target(&fresh, true, b"x", || Err("no".into())).is_err());
+        assert!(!fresh.exists(), "a failed charge leaves no empty file");
+        let err = write_target(&old, true, b"x", || Ok(())).unwrap_err();
+        assert!(err.starts_with("[file-exists]"), "{err}");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new");
+        assert_eq!(with_extension(dir.join("Predigt"), "pdf"), (dir.join("Predigt.pdf"), true));
+        assert_eq!(with_extension(dir.join("a.PDF"), "pdf"), (dir.join("a.PDF"), false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

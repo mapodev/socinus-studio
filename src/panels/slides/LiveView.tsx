@@ -12,7 +12,7 @@ import { parsePassages, randomId, verseSlides } from './deck';
 import { loadPassages, refLang } from './build';
 import { SlideCanvas } from './SlideCanvas';
 import { VersionSelect, useVersions } from './SourcePane';
-import { runAction, startPresentation, stopPresentation } from './presentation';
+import { presentOrNotify, runAction, startPresentation, stopPresentation } from './presentation';
 import { useSlides } from './store';
 
 export function LiveView() {
@@ -81,7 +81,7 @@ export function LiveView() {
               <X size={15} aria-hidden /> {t('slides.presenter.stop')}
             </button>
           ) : (
-            <button type="button" className="primary-btn" disabled={!inTauri() || liveSlides.length === 0} onClick={() => void startPresentation()}>
+            <button type="button" className="primary-btn" disabled={!inTauri() || liveSlides.length === 0} onClick={() => void presentOrNotify()}>
               <Play size={15} aria-hidden /> {t('slides.present')}
             </button>
           )}

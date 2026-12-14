@@ -14,7 +14,9 @@ import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
 import './texts';
 import {
+  capSlides,
   deckForStorage,
+  MAX_SLIDES,
   newDeck,
   parseDeck,
   quoteSlide,
@@ -100,6 +102,19 @@ function keepUnsaved(deck: Deck): void {
     .catch((e: unknown) => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsavedFailed', { title, error: errorTextNow(e) }), error: true }));
 }
 
+/**
+ * Keeps a deck within `MAX_SLIDES`, which Rust saves and exports at most: slides past the limit
+ * (a generator, „to deck“ from live mode, duplicating) are not added, and the user is told so.
+ */
+function withinLimit(slides: Slide[]): Slide[] {
+  const { slides: kept, cut } = capSlides(slides);
+  if (cut) {
+    const lang = useSettings.getState().uiLang;
+    useUi.getState().showNotice({ text: translate(lang, 'slides.tooMany', { max: MAX_SLIDES }), error: true });
+  }
+  return kept;
+}
+
 export const useSlides = create<SlidesState>()(
   persist(
     (set, get) => ({
@@ -120,21 +135,24 @@ export const useSlides = create<SlidesState>()(
       setDeck: (deck, dirty = false) => {
         const before = get();
         if (before.dirty && before.deck.id !== deck.id) keepUnsaved(before.deck);
-        set({ deck, dirty, selected: 0, current: 0 });
+        const slides = withinLimit(deck.slides);
+        set({ deck: slides.length === deck.slides.length ? deck : { ...deck, slides }, dirty, selected: 0, current: 0 });
       },
-      setSlides: (slides, select) =>
+      setSlides: (next, select) => {
+        const slides = withinLimit(next);
         set((s) => ({
           deck: { ...s.deck, slides, updatedAt: Date.now() },
           dirty: true,
           selected: Math.max(0, Math.min(slides.length - 1, select ?? s.selected)),
           current: Math.max(0, Math.min(slides.length - 1, s.current)),
-        })),
+        }));
+      },
       setTitle: (title) => set((s) => ({ deck: { ...s.deck, title, updatedAt: Date.now() }, dirty: true })),
       setStyle: (style) => set((s) => ({ deck: { ...s.deck, style, updatedAt: Date.now() }, dirty: true })),
       setFormat: (format) => set((s) => ({ deck: { ...s.deck, format, updatedAt: Date.now() }, dirty: true })),
       setTheme: (theme) =>
         set((s) => {
-          const slides = resplitVerses(s.deck.slides, slideTheme(theme).maxVerseChars);
+          const slides = withinLimit(resplitVerses(s.deck.slides, slideTheme(theme).maxVerseChars));
           const selectedId = s.deck.slides[s.selected]?.id;
           const index = Math.max(0, slides.findIndex((x) => x.id === selectedId));
           return { deck: { ...s.deck, theme, slides, updatedAt: Date.now() }, dirty: true, selected: index, current: Math.min(s.current, Math.max(0, slides.length - 1)) };

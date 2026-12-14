@@ -1,37 +1,157 @@
 /** Left column: slide thumbnails; drag to reorder, duplicate, delete, add title or blank slides. */
-import { useState, type DragEvent } from 'react';
+import { memo, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Copy, Flag, Heading, Plus, Square, Trash2, Type } from 'lucide-react';
 import { useT } from '../../app/i18n';
-import { blankSlide, closingSlide, duplicateSlide, moveSlide, removeSlide, sectionSlide, titleSlide, type Slide } from './deck';
+import {
+  blankSlide,
+  closingSlide,
+  duplicateSlide,
+  MAX_SLIDES,
+  moveSlide,
+  removeSlide,
+  sectionSlide,
+  SLIDES_NEAR_LIMIT,
+  titleSlide,
+  type Slide,
+  type SlideFormat,
+  type SlideStyle,
+} from './deck';
+import type { ThemeId } from './themes';
 import { SlideCanvas } from './SlideCanvas';
 import { useSlides } from './store';
 import './texts.themes';
+
+interface ItemProps {
+  slide: Slide;
+  index: number;
+  count: number;
+  selected: boolean;
+  dropBefore: boolean;
+  dropAfter: boolean;
+  style: SlideStyle;
+  theme: ThemeId | undefined;
+  format: SlideFormat;
+  actions: ItemActions;
+}
+
+interface ItemActions {
+  select: (index: number) => void;
+  duplicate: (index: number) => void;
+  remove: (index: number) => void;
+  dragStart: (index: number, e: DragEvent<HTMLLIElement>) => void;
+  dragOver: (index: number, e: DragEvent<HTMLLIElement>) => void;
+  drop: (e: DragEvent) => void;
+  dragEnd: () => void;
+}
+
+/** One thumbnail; re-renders only when its own slide, place or the deck design changes. */
+const SlideItem = memo(function SlideItem({ slide: s, index: i, count, selected, dropBefore, dropAfter, style, theme, format, actions }: ItemProps) {
+  const t = useT();
+  return (
+    <li
+      role="option"
+      aria-selected={selected}
+      aria-label={`${i + 1}: ${t(`slides.kind.${s.kind}`)}`}
+      tabIndex={selected ? 0 : -1}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : -1;
+        if (to < 0 || to >= count) return;
+        e.preventDefault();
+        actions.select(to);
+        const next = e.currentTarget.parentElement?.children[to];
+        if (next instanceof HTMLElement) next.focus();
+      }}
+      className={`slides-item${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
+      draggable
+      onDragStart={(e) => actions.dragStart(i, e)}
+      onDragOver={(e) => actions.dragOver(i, e)}
+      onDrop={actions.drop}
+      onDragEnd={actions.dragEnd}
+      onClick={() => actions.select(i)}
+    >
+      <span className="slides-item-no">{i + 1}</span>
+      <div className="slides-item-thumb">
+        <SlideCanvas slide={s} style={style} theme={theme} format={format} label={t(`slides.kind.${s.kind}`)} lazy />
+        <div className="slides-item-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            title={t('slides.duplicate')}
+            aria-label={t('slides.duplicate')}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.duplicate(i);
+            }}
+          >
+            <Copy size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title={t('slides.remove')}
+            aria-label={t('slides.remove')}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.remove(i);
+            }}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+});
 
 export function SlideList() {
   const t = useT();
   const deck = useSlides((s) => s.deck);
   const selected = useSlides((s) => s.selected);
-  const select = useSlides((s) => s.select);
   const setSlides = useSlides((s) => s.setSlides);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
+  const dragFrom = useRef<number | null>(null);
+  const dropTarget = useRef<number | null>(null);
+  dropTarget.current = dropAt;
 
-  const onDragOver = (e: DragEvent<HTMLLIElement>, index: number) => {
-    if (dragFrom === null) return;
-    e.preventDefault();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setDropAt(e.clientY < rect.top + rect.height / 2 ? index : index + 1);
-  };
-
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    if (dragFrom !== null && dropAt !== null) {
-      const to = dropAt > dragFrom ? dropAt - 1 : dropAt;
-      if (to !== dragFrom) setSlides(moveSlide(deck.slides, dragFrom, to), to);
-    }
-    setDragFrom(null);
-    setDropAt(null);
-  };
+  // Stable handlers that read the current deck from the store, so thumbnails stay memoized.
+  const actions = useMemo<ItemActions>(() => {
+    const store = () => useSlides.getState();
+    const endDrag = () => {
+      dragFrom.current = null;
+      setDropAt(null);
+    };
+    return {
+      select: (i) => store().select(i),
+      duplicate: (i) => store().setSlides(duplicateSlide(store().deck.slides, i), i + 1),
+      remove: (i) => {
+        const s = store();
+        s.setSlides(removeSlide(s.deck.slides, i), i >= s.selected ? s.selected : s.selected - 1);
+      },
+      dragStart: (i, e) => {
+        dragFrom.current = i;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(i));
+      },
+      dragOver: (i, e) => {
+        if (dragFrom.current === null) return;
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        setDropAt(e.clientY < rect.top + rect.height / 2 ? i : i + 1);
+      },
+      drop: (e) => {
+        e.preventDefault();
+        const from = dragFrom.current;
+        const at = dropTarget.current;
+        if (from !== null && at !== null) {
+          const to = at > from ? at - 1 : at;
+          if (to !== from) store().setSlides(moveSlide(store().deck.slides, from, to), to);
+        }
+        endDrag();
+      },
+      dragEnd: endDrag,
+    };
+  }, []);
 
   const closingUrl = useSlides((s) => s.closingUrl);
   const add = (kind: 'title' | 'blank' | 'section' | 'closing') => {
@@ -47,86 +167,45 @@ export function SlideList() {
     const at = deck.slides.length === 0 ? 0 : selected + 1;
     setSlides([...deck.slides.slice(0, at), slide, ...deck.slides.slice(at)], at);
   };
+  const count = deck.slides.length;
+  const full = count >= MAX_SLIDES;
 
   return (
     <div className="slides-list">
       <ol role="listbox" aria-label={t('slides.list')} onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
         {deck.slides.map((s, i) => (
-          <li
+          <SlideItem
             key={s.id}
-            role="option"
-            aria-selected={i === selected}
-            aria-label={`${i + 1}: ${t(`slides.kind.${s.kind}`)}`}
-            tabIndex={i === selected ? 0 : -1}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? deck.slides.length - 1 : -1;
-              if (to < 0 || to >= deck.slides.length) return;
-              e.preventDefault();
-              select(to);
-              const next = e.currentTarget.parentElement?.children[to];
-              if (next instanceof HTMLElement) next.focus();
-            }}
-            className={`slides-item${i === selected ? ' selected' : ''}${dropAt === i ? ' drop-before' : ''}${dropAt === i + 1 && i === deck.slides.length - 1 ? ' drop-after' : ''}`}
-            draggable
-            onDragStart={(e) => {
-              setDragFrom(i);
-              e.dataTransfer.effectAllowed = 'move';
-              e.dataTransfer.setData('text/plain', String(i));
-            }}
-            onDragOver={(e) => onDragOver(e, i)}
-            onDrop={onDrop}
-            onDragEnd={() => {
-              setDragFrom(null);
-              setDropAt(null);
-            }}
-            onClick={() => select(i)}
-          >
-            <span className="slides-item-no">{i + 1}</span>
-            <div className="slides-item-thumb">
-              <SlideCanvas slide={s} style={deck.style} theme={deck.theme} format={deck.format} label={t(`slides.kind.${s.kind}`)} />
-              <div className="slides-item-actions">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title={t('slides.duplicate')}
-                  aria-label={t('slides.duplicate')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSlides(duplicateSlide(deck.slides, i), i + 1);
-                  }}
-                >
-                  <Copy size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title={t('slides.remove')}
-                  aria-label={t('slides.remove')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSlides(removeSlide(deck.slides, i), i >= selected ? selected : selected - 1);
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          </li>
+            slide={s}
+            index={i}
+            count={count}
+            selected={i === selected}
+            dropBefore={dropAt === i}
+            dropAfter={dropAt === i + 1 && i === count - 1}
+            style={deck.style}
+            theme={deck.theme}
+            format={deck.format}
+            actions={actions}
+          />
         ))}
       </ol>
+      {count >= SLIDES_NEAR_LIMIT && (
+        <p className={`slides-hint slides-count${full ? ' error' : ''}`} role="status">
+          {t(full ? 'slides.limitReached' : 'slides.nearLimit', { n: count, max: MAX_SLIDES })}
+        </p>
+      )}
       <div className="slides-list-add">
         <Plus size={14} aria-hidden />
-        <button type="button" className="text-btn" onClick={() => add('title')}>
+        <button type="button" className="text-btn" disabled={full} onClick={() => add('title')}>
           <Type size={13} aria-hidden /> {t('slides.add.title')}
         </button>
-        <button type="button" className="text-btn" onClick={() => add('blank')}>
+        <button type="button" className="text-btn" disabled={full} onClick={() => add('blank')}>
           <Square size={13} aria-hidden /> {t('slides.add.blank')}
         </button>
-        <button type="button" className="text-btn" onClick={() => add('section')}>
+        <button type="button" className="text-btn" disabled={full} onClick={() => add('section')}>
           <Heading size={13} aria-hidden /> {t('slides.add.section')}
         </button>
-        <button type="button" className="text-btn" onClick={() => add('closing')}>
+        <button type="button" className="text-btn" disabled={full} onClick={() => add('closing')}>
           <Flag size={13} aria-hidden /> {t('slides.add.closing')}
         </button>
       </div>

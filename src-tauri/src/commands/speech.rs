@@ -24,11 +24,12 @@ pub struct SpeechGrant {
     pub truncated: bool,
 }
 
-/// Verses of `version` `book` `chapter` from `from_verse` on that may be read aloud.
+/// Verses of `version` `book` `chapter` from `from_verse` on that may be read aloud (a query, so
+/// it runs on the blocking pool, never on the main thread).
 #[tauri::command]
-pub fn speech_charge(state: State<'_, AppState>, version: String, book: i64, chapter: i64, from_verse: i64) -> Result<SpeechGrant> {
+pub async fn speech_charge(state: State<'_, AppState>, version: String, book: i64, chapter: i64, from_verse: i64) -> Result<SpeechGrant> {
     let store = state.store()?;
-    store.with(locate_version(&version), |c| speakable(c, &version, book, chapter, from_verse))
+    crate::commands::blocking(move || store.with(locate_version(&version), |c| speakable(c, &version, book, chapter, from_verse))).await
 }
 
 pub fn speakable(conn: &Connection, version: &str, book: i64, chapter: i64, from_verse: i64) -> Result<SpeechGrant> {

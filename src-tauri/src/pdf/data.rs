@@ -16,7 +16,7 @@ use crate::commands::bible::{locate_version, version_id};
 use crate::commands::wordstudy::text::WordText;
 use crate::commands::wordstudy::{morph, morph_labels};
 use crate::content::{ContentError, ContentStore, Db, Result};
-use crate::guard::{self, ExportKind, ExportRequest, ExportSource, ReadKind};
+use crate::guard::{self, ExportKind, ExportRequest, ExportSource, PendingExport, ReadKind};
 use crate::user::Anchor;
 
 pub mod book;
@@ -372,8 +372,8 @@ struct Gate {
     /// Per work block every granted range (two quotes of one block keep both).
     granted_works: HashMap<(i64, i64), Vec<Option<(u32, u32)>>>,
     truncated: bool,
-    /// The caller has charged the read throttle itself (book preview, `guard::check_read_seen`).
-    precharged: bool,
+    /// Export units granted but not counted yet (counted when the file is written).
+    pending: PendingExport,
 }
 
 impl Gate {
@@ -401,18 +401,18 @@ impl Gate {
         }
         let granted = match mode {
             // On screen only: protected work text counts as reading (reading brake), not as export.
-            Mode::Preview if self.precharged => sources,
+            // A preview is rendered again after every edit, so each excerpt is charged once per
+            // `guard::PREVIEW_RECHARGE` however often the same document is typeset.
             Mode::Preview => {
-                for s in &sources {
-                    match s {
-                        ExportSource::Work { blocks, .. } => guard::check_read(ReadKind::Excerpt, blocks.len() as u32)?,
-                        ExportSource::Bible { .. } => {}
-                    }
+                let keys = self.excerpt_keys();
+                if !keys.is_empty() {
+                    guard::check_read_seen(ReadKind::Excerpt, &keys)?;
                 }
                 sources
             }
             Mode::Export => {
-                let grant = guard::check_export(&ExportRequest { kind: ExportKind::Pdf, sources })?;
+                let (grant, pending) = guard::evaluate_export(&ExportRequest { kind: ExportKind::Pdf, sources })?;
+                self.pending = pending;
                 self.truncated |= grant.truncated;
                 grant.sources
             }
@@ -428,6 +428,19 @@ impl Gate {
             }
         }
         Ok(())
+    }
+
+    /// One key per protected work excerpt (`<work>:<block>:<start>-<end>`) for the preview charge.
+    fn excerpt_keys(&self) -> Vec<String> {
+        self.works
+            .iter()
+            .flat_map(|(work_id, blocks)| {
+                blocks.iter().map(move |(block_id, range)| match range {
+                    Some((s, e)) => format!("{work_id}:{block_id}:{s}-{e}"),
+                    None => format!("{work_id}:{block_id}:all"),
+                })
+            })
+            .collect()
     }
 
     /// Keeps only granted verses; notes a cut.
@@ -698,6 +711,20 @@ fn fetch_limited(cx: &mut Ctx, items: &[(PassageRef, String)], budget: &mut usiz
 
 /// Builds the complete data document for `template`.
 pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: &PdfOptions, mode: Mode) -> Result<Value> {
+    let (doc, pending) = build_pending(store, template, data, options, mode)?;
+    pending.commit()?;
+    Ok(doc)
+}
+
+/// [`build`] without counting the export: the caller typesets the document and commits the
+/// returned charge right before writing the file, so a failed typesetting costs no budget.
+pub fn build_pending(
+    store: &ContentStore,
+    template: Template,
+    data: &PdfData,
+    options: &PdfOptions,
+    mode: Mode,
+) -> Result<(Value, PendingExport)> {
     check_passages(data)?;
     let lang = options.lang;
     let books = store.with(Db::Bible, |c| Books::load(c, lang))?;
@@ -737,7 +764,7 @@ pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: 
         }
         _ => kind.clone(),
     };
-    Ok(json!({
+    let doc = json!({
         "template": template.label_key(),
         "lang": lang.code(),
         "labels": labels,
@@ -750,7 +777,8 @@ pub fn build(store: &ContentStore, template: Template, data: &PdfData, options: 
         "limited": cx.limited,
         "sources": cx.sources()?,
         "body": body,
-    }))
+    });
+    Ok((doc, cx.gate.pending))
 }
 
 fn verses_json(cx: &Ctx, verses: &[Verse]) -> Value {
@@ -1573,6 +1601,27 @@ mod tests {
         let lines = rich_lines("<b>love</b>, goodwill\n\n\n2. <i>x</i>");
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0][0], json!({ "t": "love", "b": true, "i": false }));
+    }
+
+    /// The PDF panel renders its preview again after every edit: the same excerpts are charged
+    /// once, not on every render, so editing a large study folder never pauses reading app-wide.
+    #[test]
+    fn preview_charges_each_excerpt_once() {
+        let render = |blocks: std::ops::Range<i64>| {
+            let mut gate = Gate::default();
+            for b in blocks {
+                gate.work(7, b, (0, 300));
+            }
+            gate.decide(Mode::Preview).unwrap();
+            gate
+        };
+        for _ in 0..200 {
+            let mut gate = render(0..140);
+            assert_eq!(gate.work_range(7, 3, (0, 300)), Some((0, 300)), "the preview shows the excerpt");
+        }
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), 140);
+        render(0..141);
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), 141, "only the new excerpt is charged");
     }
 
     #[test]

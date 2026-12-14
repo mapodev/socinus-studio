@@ -3,7 +3,7 @@
  * preview on the right is typeset by Typst in Rust. Only references and own notes leave the
  * panel — Rust fetches all texts and applies the export guard.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookA, BookOpenText, Columns3, FileText, Languages, Mic, NotebookPen, Printer, Save, Sigma } from 'lucide-react';
 import { api, inTauri, type PdfOptions, type PdfPreview, type PdfTemplate, type VersionInfo } from '../../ipc/api';
 import { groupByLanguage } from '../../core/editions';
@@ -80,6 +80,8 @@ export function PdfPanel(props: PanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const request = useRef(0);
+  /** This panel's place in Rust's preview queue: only its newest request is typeset. */
+  const slot = useId();
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
@@ -111,9 +113,10 @@ export function PdfPanel(props: PanelProps) {
     const timer = setTimeout(() => {
       setBusy(true);
       api
-        .pdfRender(form.template, data, options)
+        .pdfRender(form.template, data, options, slot)
         .then((p) => {
-          if (id !== request.current) return;
+          // `null`: overtaken by a newer request of this panel, whose answer follows.
+          if (id !== request.current || !p) return;
           setPreview(p);
           setError(null);
         })

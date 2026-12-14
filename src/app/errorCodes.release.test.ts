@@ -143,9 +143,9 @@ function moduleExplain(code: string, lang: UiLang): string {
  * (the raw message is shown); `null` = deliberately silent.
  */
 const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
-  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`, `[task]`.
+  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`, `[task]`, `[file-exists]`.
   {
-    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task'].includes(c),
+    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task', 'file-exists'].includes(c),
     explain: (c, lang) => errorText(new Error(sample(c)), tr(lang)),
   },
   // ModulesPanel `useModuleError`: `modules.err.<code>`.
@@ -210,7 +210,6 @@ const KNOWN_MISSING: Record<string, string> = {
   'audit:io': 'RefAuditPanel shows the raw error text when a manuscript cannot be read or the report cannot be written',
   'audit:corrupt': 'RefAuditPanel shows the raw error text for a damaged DOCX/ODT/PDF',
   'audit:too-large': 'RefAuditPanel shows the raw error text for a too large manuscript',
-  'file-exists': 'text export (`write_text_file`, approved.rs) rejects a name that already exists; callers show errorText() = the raw message',
   'export-too-large': 'text export (approved.rs) refuses oversized content; callers show errorText() = the raw message',
   'range:empty': 'saving a named range (user/ranges.rs) that names no passage; the raw message reaches the range editor',
   'open:invalid': 'open-data package refused (content/open.rs) on a broken package; the raw message is kept in open_data_error',

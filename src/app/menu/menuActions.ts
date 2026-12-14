@@ -21,7 +21,7 @@ import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { presentFrom } from '../../panels/slides/gather';
 import { exportDeck } from '../../panels/slides/exporter';
-import { slideLabels, startPresentation } from '../../panels/slides/presentation';
+import { presentOrNotify, slideLabels } from '../../panels/slides/presentation';
 import { useSlides } from '../../panels/slides/store';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
@@ -279,7 +279,7 @@ export function installMenuActions(): void {
   menuAction('present-start', async () => {
     if (useSlides.getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
     openPanel('slides', {}, { reuse: true });
-    await startPresentation();
+    await presentOrNotify();
   }, { keywords: 'present second screen zweiter bildschirm prezentuj beamer' });
 
   // Window

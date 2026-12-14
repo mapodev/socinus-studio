@@ -5,7 +5,7 @@
  * Markdown. Only references are stored; Rust fetches the texts and applies the export guard while
  * typesetting, exactly like the PDF panel. Every change is undoable (⌘Z).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookPlus, FileDown, FileText, Heading, LibraryBig, Pilcrow, Plus, Printer, SeparatorHorizontal, Trash2 } from 'lucide-react';
 import { api, inTauri, type PdfPreview, type VersionInfo } from '../../ipc/api';
 import {
@@ -253,6 +253,8 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
   const [rendering, setRendering] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const key = `${project.id}:${project.updatedAt}:${project.blockCount}`;
+  /** This panel's place in Rust's preview queue (a book builder elsewhere never cancels it). */
+  const slot = useId();
   // One preview at a time: a change during a run asks for one more run afterwards.
   const running = useRef(false);
   const again = useRef(false);
@@ -268,7 +270,7 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
     setRendering(true);
     const id = current.current;
     bookApi
-      .render(id)
+      .render(id, slot)
       .then((p) => p && id === current.current && setPreview(p))
       .catch((e) => id === current.current && onError(e))
       .finally(() => {

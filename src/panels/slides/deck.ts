@@ -12,7 +12,7 @@
  *   Rust through the export guard (`slides_quote`) and never saved.
  */
 import { canonId, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type Lang, type Ref } from '../../core/bibleref';
-import type { ExportGrant, ExportSource } from '../../ipc/api';
+import type { ExportSource, SlidesGrant } from '../../ipc/api';
 import { isThemeId, type ThemeId } from './themes';
 
 export type SlideKind = 'title' | 'verse' | 'quote' | 'outline' | 'word' | 'blank' | 'compare' | 'section' | 'closing';
@@ -25,6 +25,15 @@ export const SLIDE_FORMATS: readonly SlideFormat[] = ['16:9', '4:3'];
 
 /** A verse longer than this (characters) is split into several slides. */
 export const MAX_SLIDE_CHARS = 280;
+/** Most slides of a deck: Rust saves and exports no more (`commands::slides::MAX_SLIDES`). */
+export const MAX_SLIDES = 500;
+/** From this many slides on the list shows how many are left. */
+export const SLIDES_NEAR_LIMIT = 450;
+
+/** The slides of a deck within `MAX_SLIDES` (later ones are cut off); `cut` says whether any were. */
+export function capSlides<T>(slides: readonly T[]): { slides: T[]; cut: boolean } {
+  return slides.length > MAX_SLIDES ? { slides: slides.slice(0, MAX_SLIDES), cut: true } : { slides: [...slides], cut: false };
+}
 /** A word-study meaning is cut to this length at a sentence or word boundary. */
 export const MAX_MEANING_CHARS = 260;
 
@@ -720,7 +729,7 @@ export function resplitVerses(slides: readonly Slide[], max: number, newId: NewI
 // Export guard and storage
 // -------------------------------------------------------------------------------------------------
 
-export type { ExportGrant, ExportSource };
+export type { ExportSource, SlidesGrant };
 
 /** The protected sources of a deck that need the export guard: protected verses and quotes. */
 export function exportSources(slides: readonly Slide[]): ExportSource[] {
@@ -747,27 +756,30 @@ export function exportSources(slides: readonly Slide[]): ExportSource[] {
 
 /**
  * Keeps the slides the guard granted; unprotected slides always stay. A comparison loses the
- * protected columns that were not granted and is dropped only if no column is left. A granted quote
- * without any source line gets the guard's citation of its section, so every quote stays cited.
+ * protected columns that were not granted and is dropped only if no column is left. A quote slide
+ * carries exactly the text the guard granted for it (`grant.quotes`, one entry per quote slide in
+ * deck order, as `exportSources` asks): a range the rule shortened (section, action or work limit)
+ * is exported shortened, a refused one not at all. A granted quote without any source line gets
+ * the guard's citation of its section, so every quote stays cited.
  */
-export function applyGrant(slides: readonly Slide[], grant: ExportGrant): Slide[] {
+export function applyGrant(slides: readonly Slide[], grant: SlidesGrant): Slide[] {
   const verses = new Map<string, Set<number>>();
-  const blocks = new Set<string>();
   const cites = new Map<string, string>();
   for (const src of grant.sources) {
     if (src.type === 'bible') verses.set(src.version, new Set([...(verses.get(src.version) ?? []), ...src.canon_ids]));
-    else for (const [block] of src.blocks) blocks.add(`${src.work_id}:${block}`);
   }
   for (const c of grant.citations) if (c.type === 'work') for (const b of c.blockIds) cites.set(`${c.workId}:${b}`, c.citation);
   const granted = (src: VerseSource) => src.canonIds.every((id) => verses.get(src.version)?.has(id));
   const out: Slide[] = [];
+  let quote = 0;
   for (const s of slides) {
     if (s.kind === 'verse' && s.protected) {
       if (granted(s.source)) out.push(s);
     } else if (s.kind === 'quote') {
-      const key = `${s.quote.workId}:${s.quote.blockId}`;
-      const cite = cites.get(key);
-      if (blocks.has(key)) out.push(!s.author.trim() && !s.work.trim() && cite ? { ...s, work: cite } : s);
+      const text = grant.quotes[quote++]?.text;
+      if (!text) continue;
+      const cite = cites.get(`${s.quote.workId}:${s.quote.blockId}`);
+      out.push({ ...s, text, ...(!s.author.trim() && !s.work.trim() && cite ? { work: cite } : {}) });
     } else if (s.kind === 'compare') {
       const columns = s.columns.filter((c) => !c.protected || granted(c.source));
       if (columns.length > 0) out.push(columns.length === s.columns.length ? s : { ...s, columns });

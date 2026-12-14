@@ -39,4 +39,15 @@ describe('slides store', () => {
     useSlides.getState().setDeck(newDeck('', [], 5));
     expect(save).not.toHaveBeenCalled();
   });
+
+  it('keeps a deck within the 500 slides Rust saves and exports, and says why', () => {
+    const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `s${from + i}`, kind: 'blank', notes: '' }) as never);
+    useSlides.getState().setSlides(many(499));
+    useUi.getState().showNotice(null);
+    useSlides.getState().setSlides([...useSlides.getState().deck.slides, ...many(30, 499)]);
+    expect(useSlides.getState().deck.slides).toHaveLength(500);
+    expect(useUi.getState().notice).toMatchObject({ error: true, text: expect.stringMatching(/500/) });
+    useSlides.getState().setDeck(newDeck('Big', many(700), 6));
+    expect(useSlides.getState().deck.slides).toHaveLength(500);
+  });
 });

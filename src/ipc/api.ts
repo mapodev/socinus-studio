@@ -441,6 +441,12 @@ export interface ExportGrant {
   citations: FrameCitation[];
 }
 
+/** Mirrors `commands::slides::SlidesGrant`: the grant of a slide export with the granted quote texts. */
+export interface SlidesGrant extends ExportGrant {
+  /** Per requested work block (one per quote slide, in order): the text the export may carry. */
+  quotes: ({ text: string; truncated: boolean } | null)[];
+}
+
 
 /** Extended lexicon entry (commands/wordstudy.rs). */
 export interface LexiconEntry {
@@ -789,15 +795,21 @@ export const api = {
   slidesDelete: (id: string) => invoke<void>('slides_delete', { id }),
   slidesQuote: (workId: number, blockId: number, start: number | null, end: number | null) =>
     invoke<QuoteText>('slides_quote', { workId, blockId, start, end }),
-  slidesCheckExport: (sources: ExportSource[]) => invoke<ExportGrant>('slides_check_export', { sources }),
   slidesHeadings: (version: string, book: number, chapterFrom: number, chapterTo: number) =>
     invoke<HeadingRow[]>('slides_headings', { version, book, chapterFrom, chapterTo }),
   slidesMonitors: () => invoke<MonitorInfo[]>('slides_monitors'),
   slidesPresentOpen: (monitor: number | null) => invoke<number>('slides_present_open', { monitor }),
   slidesPresentClose: () => invoke<void>('slides_present_close'),
-  slidesExportTarget: (format: 'pdf' | 'png', name: string) => invoke<boolean>('slides_export_target', { format, name }),
-  slidesExportWrite: (bytes: Uint8Array, index: number) =>
-    invoke<string>('slides_export_write', bytes, { headers: { 'x-slide-index': String(index) } }),
+  /**
+   * Starts a slide export: the target dialog first (`null` when cancelled, nothing counted), then
+   * the export guard for the deck's protected `sources`. `files`: files written at most (PNG: the
+   * slides, PDF: 1). Export only what the grant carries (`applyGrant`).
+   */
+  slidesExportTarget: (format: 'pdf' | 'png', name: string, sources: ExportSource[], files: number) =>
+    invoke<SlidesGrant | null>('slides_export_target', { format, name, sources, files }),
+  /** One PNG of the export (`index` 1-based of `count` slides) into the chosen folder. */
+  slidesExportWrite: (bytes: Uint8Array, index: number, count: number) =>
+    invoke<string>('slides_export_write', bytes, { headers: { 'x-slide-index': String(index), 'x-slide-count': String(count) } }),
   /** Vector PDF of laid-out slides (Typst) into the target chosen with `slidesExportTarget('pdf')`. */
   slidesExportPdf: (doc: import('../panels/slides/pdf').SlidesPdfDoc) => invoke<string>('slides_export_pdf', { doc }),
   slidesQuoteWindows: (refIds: number[]) => invoke<QuoteWindow[]>('slides_quote_windows', { refIds }),
@@ -829,8 +841,12 @@ export const api = {
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
   wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null; with?: number[] | null }) =>
     invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
-  pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, maxPages?: number) =>
-    invoke<PdfPreview>('pdf_render', { template, data, options, maxPages }),
+  /**
+   * Preview pages; `slot` names the asking panel. `null` when a newer request of the same slot
+   * overtook this one while it waited (only the newest is typeset).
+   */
+  pdfRender: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, slot: string, maxPages?: number) =>
+    invoke<PdfPreview | null>('pdf_render', { template, data, options, slot, maxPages }),
   /** Writes the PDF to the file of a save ticket (`pickSaveTarget('pdf', …)`). */
   pdfSave: (template: PdfAnyTemplate, data: PdfData, options: PdfOptions, ticket: string) =>
     invoke<PdfSaved>('pdf_save', { template, data, options, ticket }),

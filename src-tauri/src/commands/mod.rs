@@ -225,7 +225,6 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         slides::slides_save,
         slides::slides_delete,
         slides::slides_quote,
-        slides::slides_check_export,
         slides::slides_headings,
         slides::slides_monitors,
         slides::slides_present_open,
