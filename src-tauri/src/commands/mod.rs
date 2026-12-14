@@ -155,11 +155,42 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         if userlane::routes(invoke.message.command()) {
             let commands = commands.clone();
             userlane::run(move || {
-                commands(invoke);
+                dispatch(&*commands, invoke);
             });
             return true;
         }
-        commands(invoke)
+        dispatch(&*commands, invoke)
+    }
+}
+
+/// The answer a window gets when its command panicked.
+pub const PANIC_ERROR: &str = "[internal] command failed";
+
+/// Runs one command. A panic rejects the window's call instead of dropping the resolver, which
+/// would leave the `invoke()` promise pending forever (Tauri's resolver does not answer on drop):
+/// spinners, editors waiting on a load and autosave chains would hang. Answering twice is a
+/// no-op, so a command that responded before it panicked keeps its answer.
+fn dispatch(commands: &(dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync), invoke: tauri::ipc::Invoke) -> bool {
+    let resolver = invoke.resolver.clone();
+    let command = invoke.message.command().to_string();
+    guarded(
+        || commands(invoke),
+        move || {
+            log::error!("command {command} panicked; the call is rejected");
+            resolver.reject(PANIC_ERROR);
+        },
+    )
+    .unwrap_or(true)
+}
+
+/// Runs `f`; on a panic runs `on_panic` and returns `None` (the panic hook has recorded it).
+fn guarded<R>(f: impl FnOnce() -> R, on_panic: impl FnOnce()) -> Option<R> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => Some(r),
+        Err(_) => {
+            on_panic();
+            None
+        }
     }
 }
 
@@ -420,6 +451,30 @@ mod tests_release_study;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A panicking command is answered (`on_panic` rejects it) and the caller goes on; a command
+    /// that returns keeps its result and never sees `on_panic`.
+    #[test]
+    fn a_panicking_command_is_answered() {
+        let mut answered = false;
+        let r: Option<bool> = guarded(|| panic!("bad index"), || answered = true);
+        assert_eq!(r, None);
+        assert!(answered, "the panic left the call without an answer");
+
+        let mut answered = false;
+        assert_eq!(guarded(|| false, || answered = true), Some(false));
+        assert!(!answered);
+    }
+
+    /// Both paths of `handler()` (main thread and user-db lane) go through `dispatch`, so no
+    /// command can panic past the resolver.
+    #[test]
+    fn every_dispatch_path_is_guarded() {
+        let source = include_str!("mod.rs");
+        let body = &source[source.find("pub fn handler()").unwrap()..source.find("pub const PANIC_ERROR").unwrap()];
+        assert_eq!(body.matches("dispatch(&*commands, invoke)").count(), 2, "{body}");
+        assert!(!body.contains("commands(invoke)\n"), "a path calls the commands unguarded");
+    }
 
     /// Every command named in the allowlist is one `handler()` registers (a typo would silently
     /// lock the popup out).
