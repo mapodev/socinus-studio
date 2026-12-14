@@ -114,7 +114,10 @@ export function WordCharts({
   }, [study]);
   const [dim, setDim] = useState<ChartDim>(() => (DIMS as readonly string[]).includes(initial?.dim ?? '') ? (initial!.dim as ChartDim) : 'sense');
   const [edition, setEdition] = useState<string>(DEFAULT_EDITION[uiLang]);
-  const [sub, setSub] = useState<string>(features[0] ?? 'code');
+  // The chosen feature holds while the word offers it; otherwise the first that varies. Derived in
+  // the same render as the word, so a new word asks for one chart, not one for the old feature first.
+  const [chosenSub, setSub] = useState<string | null>(null);
+  const sub = chosenSub !== null && features.includes(chosenSub as MorphDimension | 'code') ? chosenSub : (features[0] ?? 'code');
   const [chart, setChart] = useState<WordChart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -127,7 +130,6 @@ export function WordCharts({
   // Related words count in the translation view only (their senses and forms would mix).
   const withKey = dim === 'rendering' ? withWords.join(',') : '';
 
-  useEffect(() => setSub(features[0] ?? 'code'), [features]);
   useEffect(() => {
     if (filter === null) setSelection(null);
   }, [filter]);

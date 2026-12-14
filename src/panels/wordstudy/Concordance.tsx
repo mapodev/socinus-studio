@@ -47,7 +47,10 @@ export function Concordance({
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const listRef = useRef<HTMLDivElement>(null);
-  const [total, setTotal] = useState<number | null>(null);
+  // The count with the query it belongs to. While the next query loads, the list keeps the last
+  // count's height (blank rows) instead of collapsing to one row: the report around it no longer
+  // jumps up and back down on every version, level, book or slice change.
+  const [count, setCount] = useState<{ key: string; n: number } | null>(null);
   const [pages, setPages] = useState<Map<number, KwicRow[]>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -66,6 +69,10 @@ export function Concordance({
   const generation = useRef(0);
   const filterKey = query.filter ? JSON.stringify(query.filter) : '';
   const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}|${filterKey}`;
+  /** Rows of the current query, null until its first page arrives. */
+  const total = count && count.key === key ? count.n : null;
+  /** Rows the list is laid out for: the current count, or the last one while the next loads. */
+  const shown = total ?? count?.n ?? 0;
 
   const load = useCallback(
     (page: number) => {
@@ -76,21 +83,25 @@ export function Concordance({
         .wordConcordance(query.testament, query.strong, query.version, { book: query.book, kind: query.kind, filter: query.filter, offset: page * PAGE, limit: PAGE })
         .then((res) => {
           if (gen !== generation.current) return;
-          setTotal(res.total);
+          setCount({ key, n: res.total });
           setPages((prev) => new Map(prev).set(page, res.rows));
           setError(null);
         })
-        .catch((e) => gen === generation.current && setError(errorText(e, t)))
+        .catch((e) => {
+          if (gen !== generation.current) return;
+          setError(errorText(e, t));
+          // A failed query does not keep the previous query's rows on screen.
+          setCount((c) => (c && c.key === key ? c : null));
+        })
         .finally(() => gen === generation.current && loading.current.delete(page));
     },
-    [query.testament, query.strong, query.version, query.book, query.kind, filterKey],
+    [query.testament, query.strong, query.version, query.book, query.kind, filterKey, key],
   );
 
   useEffect(() => {
     generation.current += 1;
     loading.current = new Set();
     setPages(new Map());
-    setTotal(null);
     setActive(0);
     setScrollTop(0);
     if (listRef.current) listRef.current.scrollTop = 0;
@@ -100,7 +111,7 @@ export function Concordance({
   useEffect(() => onTotal(total), [total, onTotal]);
 
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-  const last = Math.min((total ?? 0) - 1, Math.floor(scrollTop / ROW_H) + VIEW_ROWS + OVERSCAN);
+  const last = Math.min(shown - 1, Math.floor(scrollTop / ROW_H) + VIEW_ROWS + OVERSCAN);
   useEffect(() => {
     if (total === null) return;
     for (let p = Math.floor(first / PAGE); p <= Math.floor(Math.max(first, last) / PAGE); p += 1) {
@@ -108,7 +119,8 @@ export function Concordance({
     }
   }, [first, last, total, pages, load]);
 
-  const rowAt = (i: number): KwicRow | undefined => pages.get(Math.floor(i / PAGE))?.[i % PAGE];
+  // Until the first page of the current query arrives, the rows are blanks (never the last query's).
+  const rowAt = (i: number): KwicRow | undefined => (total === null ? undefined : pages.get(Math.floor(i / PAGE))?.[i % PAGE]);
 
   const moveTo = (i: number) => {
     if (total === null || total === 0) return;
@@ -201,9 +213,10 @@ export function Concordance({
         aria-activedescendant={total ? `kwic-${query.strong}-${active}` : undefined}
         onKeyDown={onKey}
         onScroll={onScroll}
-        style={{ height: Math.min(VIEW_ROWS, Math.max(total ?? 1, 1)) * ROW_H + 2 }}
+        aria-busy={total === null || undefined}
+        style={{ height: Math.min(VIEW_ROWS, Math.max(shown, 1)) * ROW_H + 2 }}
       >
-        <div className="ws-kwic-space" style={{ height: (total ?? 0) * ROW_H }}>
+        <div className="ws-kwic-space" style={{ height: shown * ROW_H }}>
           {rows}
         </div>
       </div>

@@ -9,6 +9,10 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+/* The window itself never scrolls (every panel scrolls its own body), so WKWebView's elastic bounce
+   of the root document only moved the whole window, tab strips included, when a panel's momentum
+   ran past its end. */
+html, body { overscroll-behavior: none; }
 body {
   font-family: var(--font-text);
   font-size: 14px;

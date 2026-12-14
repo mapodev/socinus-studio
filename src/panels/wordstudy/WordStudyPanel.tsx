@@ -548,19 +548,23 @@ function KwicSection(props: {
   );
 }
 
-function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
+export function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [lang, setLang] = useState<'de' | 'en'>(worksLang(uiLang));
-  const [res, setRes] = useState<WorksResult | null>(null);
+  // The index with the request it answers. The last one stays (dimmed) while the next loads, so the
+  // DE/EN switch or a new word does not empty the section and pull the report up under the cursor.
+  const [loaded, setLoaded] = useState<{ key: string; res: WorksResult } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const key = `${testament}|${strong}|${lang}`;
+  const res = loaded?.res ?? null;
+  const busy = loaded !== null && loaded.key !== key;
   useEffect(() => {
     let live = true;
-    setRes(null);
     api
       .wordWorks(testament, strong, lang)
-      .then((r) => live && (setRes(r), setError(null)))
-      .catch((e) => live && setError(errorText(e, t)));
+      .then((r) => live && (setLoaded({ key: `${testament}|${strong}|${lang}`, res: r }), setError(null)))
+      .catch((e) => live && (setLoaded(null), setError(errorText(e, t))));
     return () => {
       live = false;
     };
@@ -580,7 +584,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
       </div>
       {error && <p className="error">{error}</p>}
       {res && res.works.length === 0 && <p className="muted">{t('wordstudy.works.none')}</p>}
-      <ul className="ws-works">
+      <ul className={`ws-works${busy ? ' ws-busy' : ''}`} aria-busy={busy || undefined}>
         {res?.works.map((w) => (
           <li key={w.workId}>
             <WorkDetails

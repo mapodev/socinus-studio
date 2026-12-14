@@ -4,9 +4,11 @@
    dockview's view box at their unscrolled place and made it scroll: the panel slid up with a gap. */
 /* Only vertical scrolling: the donut's leader labels draw outside their SVG box (overflow: visible)
    and gave the narrow panel a sideways scrollbar. */
-.ws-body { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 18px 24px 48px; position: relative; }
+.ws-body { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 18px 24px 24px; position: relative; }
 /* The previous report stays while the next word loads (its sections stay mounted). */
 .ws-body.ws-stale > * { opacity: 0.55; transition: opacity 120ms ease 80ms; }
+/* A section whose next result is loading keeps the last one, dimmed the same way. */
+.ws-busy { opacity: 0.55; transition: opacity 120ms ease 80ms; }
 .ws-head-strong { margin-left: 10px; font: 600 12px var(--font-small); color: var(--c-strong); }
 
 .ws-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; }
@@ -101,6 +103,8 @@
 .ws-kwic-list {
   position: relative; overflow-y: auto; border: 1px solid var(--c-separator); border-radius: 6px;
   outline: none; font-size: 13.5px;
+  /* Scrolling past the last row must not carry on into the report around it (it jumped away). */
+  overscroll-behavior: contain;
 }
 .ws-kwic-list:focus-visible { box-shadow: 0 0 0 2px var(--c-accent); }
 .ws-kwic-space { position: relative; }
@@ -272,7 +276,7 @@ span.ws-sense-n { cursor: default; color: var(--c-text-secondary); }
 .ws-var-also .greek { font-family: var(--font-text); color: var(--c-text); }
 .ws-var-also .hebrew { font-family: var(--font-hebrew); color: var(--c-text); }
 .ws-var-also ul { display: flex; flex-wrap: wrap; gap: 2px 14px; list-style: none; margin: 3px 0 0; padding: 0; }
-.ws-var-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.ws-var-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
 .ws-var-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--c-separator) 60%, transparent); font-size: 13.5px; line-height: 1.45; }
 .ws-var-list .ws-ref { text-align: left; align-self: start; padding-top: 1px; }
 .ws-var-mark { background: var(--c-accent-surface); color: var(--c-text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
