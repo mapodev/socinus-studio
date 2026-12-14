@@ -31,8 +31,15 @@ use serde::{Deserialize, Serialize};
 /// Folder below the app data directory.
 pub const DIR: &str = "mcp-bridge";
 const LOCK: &str = "app.lock";
-/// How often the app looks for requests.
+/// How often the app looks for requests while AI clients are at work.
 pub const POLL: Duration = Duration::from_millis(400);
+/// How often it looks once no request came for [`IDLE_AFTER`].
+pub const POLL_IDLE: Duration = Duration::from_secs(2);
+/// Quiet time after the last request before polling slows to [`POLL_IDLE`].
+pub const IDLE_AFTER: Duration = Duration::from_secs(30);
+/// How often the app checks the AI-access switch while it is off (no request can come then: the
+/// server refuses every tool, `tools::call`).
+pub const POLL_OFF: Duration = Duration::from_secs(5);
 /// Requests older than this are dropped unread.
 pub const MAX_AGE: Duration = Duration::from_secs(60);
 /// Largest request file read.
@@ -167,6 +174,17 @@ pub fn plan(requests: Vec<Request>) -> (Vec<String>, Vec<String>) {
     (areas, links)
 }
 
+/// The pause before the next look: fast while requests come, slower when idle, and only a check
+/// of the switch while AI access is off. A laptop running the app idle is not woken 2.5 times a
+/// second for a folder that stays empty.
+pub fn poll_delay(enabled: bool, since_request: Duration) -> Duration {
+    match (enabled, since_request < IDLE_AFTER) {
+        (false, _) => POLL_OFF,
+        (true, true) => POLL,
+        (true, false) => POLL_IDLE,
+    }
+}
+
 /// Starts the bridge in the app (called once from `deeplink::install` during setup): takes the
 /// lock, clears old requests and polls for new ones on a background thread.
 pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -193,9 +211,18 @@ pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let spawned = std::thread::Builder::new().name("mcp-bridge".into()).spawn(move || {
         // The lock lives as long as this thread, i.e. as long as the app.
         let _lock = lock;
+        // A request in the first seconds after the start is answered at full speed.
+        let mut last_request = std::time::Instant::now();
         loop {
-            std::thread::sleep(POLL);
+            let enabled = super::settings::load(&data_dir).enabled;
+            std::thread::sleep(poll_delay(enabled, last_request.elapsed()));
+            if !enabled {
+                continue;
+            }
             let (areas, links) = plan(take_requests(&data_dir));
+            if !areas.is_empty() || !links.is_empty() {
+                last_request = std::time::Instant::now();
+            }
             if !areas.is_empty() {
                 for area in &areas {
                     if let Err(e) = app.emit(crate::commands::user::CHANGED_EVENT, serde_json::json!({ "area": area })) {
@@ -232,6 +259,20 @@ mod tests {
         let f = File::options().create(true).truncate(false).write(true).open(dir(data).join(LOCK)).unwrap();
         f.try_lock().unwrap();
         f
+    }
+
+    /// With AI access off the folder is not read at all, only the switch every few seconds; when
+    /// on, polling is fast after a request and slows down when nothing comes.
+    #[test]
+    fn polling_follows_the_switch_and_slows_down_when_idle() {
+        assert_eq!(poll_delay(false, Duration::ZERO), POLL_OFF);
+        assert_eq!(poll_delay(true, Duration::from_secs(1)), POLL);
+        assert_eq!(poll_delay(true, IDLE_AFTER), POLL_IDLE);
+        assert!(POLL_OFF >= Duration::from_secs(5) && POLL_IDLE > POLL);
+        let src = include_str!("bridge.rs");
+        let body = &src[src.find("let _lock = lock;").unwrap()..src.find("if let Err(e) = spawned").unwrap()];
+        assert!(body.find("if !enabled").unwrap() < body.find("take_requests").unwrap(), "the folder is read while access is off");
+        assert!(!body.contains("sleep(POLL)"), "a fixed poll interval is back");
     }
 
     #[test]
