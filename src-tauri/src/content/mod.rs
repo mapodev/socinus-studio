@@ -245,6 +245,21 @@ pub enum OpenData {
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 const POOL_SIZE: usize = 3;
+/// Page cache of the 2nd and 3rd connection of a content pool (KiB; the first one has 32 MB).
+const OVERFLOW_CACHE_KIB: u32 = 8_000;
+/// Soft limit of SQLite's heap for the whole process: past it the page caches recycle their least
+/// recently used pages instead of growing (decrypted pages of every package and module otherwise
+/// pile up over a long session).
+pub const SQLITE_SOFT_HEAP_LIMIT: i64 = 256 * 1024 * 1024;
+
+/// Sets [`SQLITE_SOFT_HEAP_LIMIT`] (idempotent; done when a content store opens, in the app and
+/// in the `--mcp` process alike).
+pub fn limit_sqlite_memory() {
+    // SAFETY: a plain setter of SQLite's global configuration, safe to call at any time.
+    unsafe {
+        rusqlite::ffi::sqlite3_soft_heap_limit64(SQLITE_SOFT_HEAP_LIMIT);
+    }
+}
 
 /// Öffnet eine verschlüsselte Datei lesend mit ihrem abgeleiteten Schlüssel und prüft die build_id.
 pub fn open_encrypted(path: &Path, key: &[u8; 32], expected_build: &str, readonly: bool) -> Result<Connection> {
@@ -285,6 +300,7 @@ impl ContentStore {
     }
 
     fn open_with(dir: &Path, defer: bool) -> Result<ContentStore> {
+        limit_sqlite_memory();
         let material = keys::material().ok_or(ContentError::NoMaterial)?;
         let mut pools = HashMap::new();
         let mut open_data = OpenData::Absent;
@@ -298,8 +314,15 @@ impl ContentStore {
             }
             let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
             let mut conns = Vec::with_capacity(POOL_SIZE);
-            for _ in 0..POOL_SIZE {
-                conns.push(open_encrypted(&path, &key, &material.build_id, true)?);
+            for i in 0..POOL_SIZE {
+                let conn = open_encrypted(&path, &key, &material.build_id, true)?;
+                if i > 0 {
+                    // The pool hands out the first free connection: the first one carries the warm
+                    // cache, the others serve overflow and get a smaller one (caches are per
+                    // connection under SQLCipher).
+                    conn.execute_batch(&format!("PRAGMA cache_size = -{OVERFLOW_CACHE_KIB};"))?;
+                }
+                conns.push(conn);
             }
             if db == Db::Bible {
                 open_data = attach_open_data(&conns, dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
@@ -698,6 +721,14 @@ mod pool_tests {
         }));
         assert_eq!(after, 3);
         assert!(pool.held().is_none(), "no stale entry after the panic");
+    }
+
+    /// The soft heap limit is set process-wide (page caches recycle instead of growing past it).
+    #[test]
+    fn sqlite_memory_is_capped() {
+        limit_sqlite_memory();
+        // A negative argument only reads the current limit.
+        assert_eq!(unsafe { rusqlite::ffi::sqlite3_soft_heap_limit64(-1) }, SQLITE_SOFT_HEAP_LIMIT);
     }
 
     /// Many callers on few connections all finish (no lost wake-up), also after a failing query.

@@ -37,7 +37,7 @@ mod tests_limits;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
@@ -208,24 +208,74 @@ pub fn now_ms() -> i64 {
 // ---------------------------------------------------------------------------------------------
 // Store and registry
 
+/// Most module files kept open at once: cross-module lookups (commentary for a verse, dictionary
+/// search, "cited in") touch every enabled module, and each open pool holds two connections with
+/// their page caches and file handles. The least recently used ones beyond this are closed and
+/// reopened on their next use.
+const OPEN_MODULE_POOLS: usize = 12;
+
+/// How long a module file that failed to open answers with that error before it is tried again
+/// (a file locked by the indexer for a moment must not stay unreadable for the session).
+const REOPEN_AFTER: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(10) };
+
+/// The open read pool of a module, opened lazily and closed again when idle (see [`OPEN_MODULE_POOLS`]).
+#[derive(Default)]
+struct PoolSlot {
+    pool: Option<Arc<Pool>>,
+    used: Option<std::time::Instant>,
+    /// Last failed attempt to open and its error; a success clears it.
+    failed: Option<(std::time::Instant, String)>,
+}
+
 struct Loaded {
     info: RwLock<ModuleInfo>,
     path: PathBuf,
-    pool: OnceLock<std::result::Result<Pool, String>>,
+    slot: Mutex<PoolSlot>,
 }
 
 impl Loaded {
-    fn pool(&self) -> std::result::Result<&Pool, ContentError> {
-        self.pool
-            .get_or_init(|| {
-                let mut conns = Vec::with_capacity(2);
-                for _ in 0..2 {
-                    conns.push(open_read(&self.path).map_err(|e| e.to_string())?);
-                }
-                Ok(Pool::new(conns))
-            })
-            .as_ref()
-            .map_err(|e| ContentError::Other(format!("[module:corrupt] {e}")))
+    fn new(info: ModuleInfo, path: PathBuf) -> Loaded {
+        Loaded { info: RwLock::new(info), path, slot: Mutex::new(PoolSlot::default()) }
+    }
+
+    /// The module's read pool, opened now if needed (`true` then). Only a successful open is kept;
+    /// a failure is answered from memory for [`REOPEN_AFTER`], then tried again.
+    fn pool(&self) -> std::result::Result<(Arc<Pool>, bool), ContentError> {
+        let corrupt = |e: &str| ContentError::Other(format!("[module:corrupt] {e}"));
+        let mut slot = self.slot.lock();
+        slot.used = Some(std::time::Instant::now());
+        if let Some(pool) = &slot.pool {
+            return Ok((pool.clone(), false));
+        }
+        if let Some((at, e)) = &slot.failed {
+            if at.elapsed() < REOPEN_AFTER {
+                return Err(corrupt(e));
+            }
+        }
+        let opened = (0..2).map(|_| open_read(&self.path)).collect::<Result<Vec<_>>>();
+        match opened {
+            Ok(conns) => {
+                let pool = Arc::new(Pool::new(conns));
+                *slot = PoolSlot { pool: Some(pool.clone()), used: slot.used, failed: None };
+                Ok((pool, true))
+            }
+            Err(e) => {
+                let e = e.to_string();
+                slot.failed = Some((std::time::Instant::now(), e.clone()));
+                Err(corrupt(&e))
+            }
+        }
+    }
+
+    /// When its pool is open: the time of its last use.
+    fn open_since(&self) -> Option<std::time::Instant> {
+        let slot = self.slot.lock();
+        slot.pool.as_ref().and(slot.used)
+    }
+
+    /// Closes the pool (queries running on it finish on their own reference first).
+    fn close(&self) {
+        self.slot.lock().pool = None;
     }
 }
 
@@ -444,7 +494,7 @@ impl ModuleStore {
                     next.insert(info.id, l);
                 }
                 None => {
-                    next.insert(info.id, Arc::new(Loaded { info: RwLock::new(info.clone()), path, pool: OnceLock::new() }));
+                    next.insert(info.id, Arc::new(Loaded::new(info.clone(), path)));
                 }
             }
         }
@@ -501,7 +551,31 @@ impl ModuleStore {
         if !loaded.info.read().enabled {
             return Err(ContentError::Other("[module:disabled] module is disabled".into()));
         }
-        loaded.pool()?.with(f)
+        let (pool, opened) = loaded.pool()?;
+        if opened {
+            self.close_idle_pools(id);
+        }
+        pool.with(f)
+    }
+
+    /// Closes the least recently used module pools beyond [`OPEN_MODULE_POOLS`] (never `keep`).
+    fn close_idle_pools(&self, keep: i64) {
+        let mut open: Vec<(std::time::Instant, Arc<Loaded>)> =
+            self.loaded.read().iter().filter(|(id, _)| **id != keep).filter_map(|(_, l)| l.open_since().map(|t| (t, l.clone()))).collect();
+        let excess = (open.len() + 1).saturating_sub(OPEN_MODULE_POOLS);
+        if excess == 0 {
+            return;
+        }
+        open.sort_by_key(|(t, _)| *t);
+        for (_, l) in open.into_iter().take(excess) {
+            l.close();
+        }
+    }
+
+    /// Number of module pools open right now (tests).
+    #[cfg(test)]
+    pub(crate) fn open_pools(&self) -> usize {
+        self.loaded.read().values().filter(|l| l.open_since().is_some()).count()
     }
 
     /// Like `with`, but returns `Ok(None)` for modules that cannot be read (lists keep working).

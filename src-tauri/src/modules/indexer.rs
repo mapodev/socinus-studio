@@ -120,6 +120,10 @@ fn index_version_of(store: &ModuleStore, id: i64) -> i64 {
     let Ok(path) = store.path_of(id) else { return INDEX_VERSION };
     let Ok(c) = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { return INDEX_VERSION };
     let _ = c.busy_timeout(Duration::from_secs(2));
+    if writer::fts_incomplete(&c) {
+        // An interrupted full-text rebuild: indexed again (in full) by the next run.
+        return 0;
+    }
     c.query_row("SELECT value FROM meta WHERE key = 'index_version'", [], |r| r.get::<_, String>(0))
         .optional()
         .ok()
@@ -155,7 +159,7 @@ pub(crate) fn index_with(store: &ModuleStore, id: i64, refs: Option<&[RefEdition
     let path = store.path_of(id)?;
     let _busy = BusyGuard::take(&path).ok_or_else(|| ModuleError::new("busy", "module is being indexed"))?;
     let conn = open_write(&path)?;
-    if full {
+    if full || writer::fts_incomplete(&conn) {
         writer::rebuild_fts(&conn)?;
     }
     let book = if info.kind == ModuleKind::Book { Some(super::refindex::index_book_in_batches(&conn, refs, cancel)?) } else { None };

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::canon::{self, RefEdition};
 use super::markup::VerseOut;
@@ -324,31 +324,83 @@ fn rebuild_bible_fts(conn: &Connection, code: &str) -> Result<()> {
     Ok(())
 }
 
-/// Rebuilds the full-text index of any module file (re-index in the manager).
+/// Rows written per transaction by [`rebuild_fts`]: readers of the module (rollback journal) wait
+/// at most for one short commit instead of failing on a lock held for the whole rebuild.
+pub const FTS_BATCH: usize = 2_000;
+
+/// Meta key set while [`rebuild_fts`] runs: an index left half-filled (crash, quit) is rebuilt by
+/// the next indexer run ([`fts_incomplete`]).
+pub const FTS_REBUILDING: &str = "fts_rebuilding";
+
+/// The full-text index was left incomplete by an interrupted [`rebuild_fts`].
+pub fn fts_incomplete(conn: &Connection) -> bool {
+    conn.query_row("SELECT 1 FROM meta WHERE key = ?1", [FTS_REBUILDING], |_| Ok(())).optional().ok().flatten().is_some()
+}
+
+/// Rebuilds the full-text index of any module file (re-index in the manager), in transactions of
+/// [`FTS_BATCH`] rows, so readers are never locked out for the whole rebuild. Searches meanwhile
+/// find what is indexed so far; the marker [`FTS_REBUILDING`] lasts until the last row is in.
 pub fn rebuild_fts(conn: &Connection) -> Result<()> {
     let kind: String = conn.query_row("SELECT value FROM meta WHERE key = 'kind'", [], |r| r.get(0))?;
-    conn.execute_batch("BEGIN")?;
-    if kind == "bible" {
+    // (table, source rows as `rowid, text`, the Bible's table also takes the folded text).
+    let (table, sources, bible): (String, Vec<&str>, bool) = if kind == "bible" {
         let code: String = conn.query_row("SELECT code FROM version WHERE id = 1", [], |r| r.get(0))?;
-        rebuild_bible_fts(conn, &code)?;
+        (format!("fts_bible_{}", code.to_ascii_lowercase()), vec!["SELECT rowid, text FROM verse"], true)
     } else {
-        conn.execute("INSERT INTO fts_entry(fts_entry) VALUES ('delete-all')", [])?;
-        let sources = [
-            "SELECT id, plain FROM commentary",
-            "SELECT id, topic || ' ' || plain FROM dict_entry",
-            "SELECT id, title || ' ' || plain FROM devotion",
-            "SELECT id, title || ' ' || plain FROM section",
-        ];
-        let mut ins = conn.prepare("INSERT INTO fts_entry (rowid, text) VALUES (?1, ?2)")?;
+        (
+            "fts_entry".to_string(),
+            vec![
+                "SELECT id, plain FROM commentary",
+                "SELECT id, topic || ' ' || plain FROM dict_entry",
+                "SELECT id, title || ' ' || plain FROM devotion",
+                "SELECT id, title || ' ' || plain FROM section",
+            ],
+            false,
+        )
+    };
+    conn.execute_batch("BEGIN")?;
+    conn.execute(&format!("INSERT INTO {table}({table}) VALUES ('delete-all')"), [])?;
+    conn.execute("INSERT INTO meta (key, value) VALUES (?1, '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value", [FTS_REBUILDING])?;
+    let insert = if bible {
+        format!("INSERT INTO {table} (rowid, text, text_norm) VALUES (?1, ?2, ?3)")
+    } else {
+        format!("INSERT INTO {table} (rowid, text) VALUES (?1, ?2)")
+    };
+    let filled = (|| -> Result<()> {
+        let mut ins = conn.prepare(&insert)?;
         for sql in sources {
-            let mut stmt = conn.prepare(sql)?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
-            for row in rows {
-                let (id, text) = row?;
-                ins.execute(params![id, fold(&text)])?;
+            // Keyset pages in rowid order: no statement stays open across a commit.
+            let key = if bible { "rowid" } else { "id" };
+            let mut page = conn.prepare(&format!("{sql} WHERE {key} > ?1 ORDER BY {key} LIMIT ?2"))?;
+            let mut last = i64::MIN;
+            loop {
+                let rows: Vec<(i64, String)> = page
+                    .query_map(params![last, FTS_BATCH as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())))?
+                    .collect::<std::result::Result<_, _>>()?;
+                for (id, text) in &rows {
+                    if bible {
+                        ins.execute(params![id, text, fold(text)])?;
+                    } else {
+                        ins.execute(params![id, fold(text)])?;
+                    }
+                }
+                match rows.last() {
+                    Some((id, _)) if rows.len() == FTS_BATCH => {
+                        last = *id;
+                        conn.execute_batch("COMMIT; BEGIN")?;
+                    }
+                    _ => break,
+                }
             }
         }
+        Ok(())
+    })();
+    if let Err(e) = filled {
+        // The marker stays (committed with the first batch): the next indexer run starts over.
+        let _ = conn.execute_batch("ROLLBACK");
+        return Err(e);
     }
+    conn.execute("DELETE FROM meta WHERE key = ?1", [FTS_REBUILDING])?;
     conn.execute_batch("COMMIT; INSERT INTO meta (key, value) VALUES ('reindexed', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value;")?;
     Ok(())
 }

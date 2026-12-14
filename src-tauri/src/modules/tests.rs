@@ -910,3 +910,82 @@ mod matrix;
 // Release tests: the shelf import as users run it (approval spellings, formats, duplicates).
 #[path = "tests_release.rs"]
 mod release;
+
+// ---------------------------------------------------------------------------------------------
+// Read pools and the full-text rebuild
+
+fn markdown_book(env: &Env, name: &str) -> ModuleInfo {
+    env.one(&env.file(&format!("{name}.md"), format!("# Kapitel {name}\nText über {name}.\n").as_bytes()))
+}
+
+fn sections(store: &ModuleStore, m: &ModuleInfo) -> super::super::content::Result<i64> {
+    store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM section", [], |r| r.get::<_, i64>(0))?))
+}
+
+/// A module that could not be opened once (a file locked or replaced for a moment) is opened
+/// again after a short pause; it used to stay unreadable until the app restarted.
+#[test]
+fn a_module_that_failed_to_open_is_tried_again() {
+    let env = env("reopen");
+    let m = markdown_book(&env, "eins");
+    let path = env.store.path_of(m.id).unwrap();
+    let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    rw.execute("UPDATE meta SET value = 'x' WHERE key = 'format_version'", []).unwrap();
+    assert!(sections(&store, &m).unwrap_err().to_string().contains("[module:corrupt]"));
+    rw.execute("UPDATE meta SET value = ?1 WHERE key = 'format_version'", [super::schema::FORMAT_VERSION]).unwrap();
+    assert!(sections(&store, &m).is_err(), "the failure is answered from memory for a moment");
+    std::thread::sleep(super::REOPEN_AFTER + std::time::Duration::from_millis(30));
+    assert_eq!(sections(&store, &m).unwrap(), 1, "opened again after the pause");
+}
+
+/// Lookups across all modules open every module; only the most recently used pools stay open,
+/// the others close and reopen on their next use.
+#[test]
+fn only_the_recently_used_module_pools_stay_open() {
+    let env = env("lru");
+    let mods: Vec<ModuleInfo> = (0..super::OPEN_MODULE_POOLS + 3).map(|i| markdown_book(&env, &format!("buch{i}"))).collect();
+    let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
+    for m in &mods {
+        assert_eq!(sections(&store, m).unwrap(), 1);
+    }
+    assert_eq!(store.open_pools(), super::OPEN_MODULE_POOLS);
+    assert_eq!(sections(&store, &mods[0]).unwrap(), 1, "a closed pool reopens");
+    assert_eq!(store.open_pools(), super::OPEN_MODULE_POOLS);
+}
+
+/// The full-text rebuild commits in batches (readers are never locked out for all of it), indexes
+/// every row, and an interrupted rebuild (marker left) is redone by the next indexer run.
+#[test]
+fn full_text_rebuild_runs_in_batches_and_resumes() {
+    let env = env("fts-batches");
+    let m = markdown_book(&env, "kern");
+    let path = env.store.path_of(m.id).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    let extra = super::writer::FTS_BATCH * 2 + 17;
+    rw.execute_batch("BEGIN").unwrap();
+    for i in 0..extra {
+        rw.execute(
+            "INSERT INTO section (parent, ordinal, level, title, body, plain) VALUES (NULL, ?1, 1, ?2, '[]', 'zusatzwort')",
+            params![i as i64 + 10, format!("Abschnitt {i}")],
+        )
+        .unwrap();
+    }
+    rw.execute_batch("COMMIT").unwrap();
+    let hits = |c: &Connection| c.query_row("SELECT count(*) FROM fts_entry WHERE fts_entry MATCH 'zusatzwort'", [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(hits(&rw), 0);
+    super::writer::rebuild_fts(&rw).unwrap();
+    assert_eq!(hits(&rw), extra as i64);
+    assert!(!super::writer::fts_incomplete(&rw));
+
+    // Interrupted: the marker stays and the module counts as pending until a run rebuilds it.
+    rw.execute("INSERT INTO meta (key, value) VALUES (?1, '1')", [super::writer::FTS_REBUILDING]).unwrap();
+    rw.execute("INSERT INTO fts_entry(fts_entry) VALUES ('delete-all')", []).unwrap();
+    drop(rw);
+    assert!(super::indexer::pending(&env.store).contains(&m.id));
+    let refs: &[canon::RefEdition] = &[];
+    super::indexer::index_one(&env.store, m.id, Some(refs), false, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    assert!(!super::writer::fts_incomplete(&rw));
+    assert_eq!(hits(&rw), extra as i64);
+}
