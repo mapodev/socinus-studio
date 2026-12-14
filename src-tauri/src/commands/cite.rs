@@ -21,6 +21,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::share::{cut_text, ExportCheck};
+use crate::commands::blocking;
 use crate::content::{ContentError, Db, Result};
 use crate::guard::{block_text, check_export, ExportKind, ExportRequest, ExportSource};
 use crate::AppState;
@@ -195,9 +196,9 @@ pub fn load_quote_with(conn: &Connection, work_id: i64, block_id: i64, range: Op
 }
 
 #[tauri::command]
-pub fn cite_work_quote(state: State<'_, AppState>, work_id: i64, block_id: i64, start: Option<u32>, end: Option<u32>) -> Result<CiteWorkQuote> {
+pub async fn cite_work_quote(state: State<'_, AppState>, work_id: i64, block_id: i64, start: Option<u32>, end: Option<u32>) -> Result<CiteWorkQuote> {
     let store = state.store()?;
-    store.with(Db::Library, |c| load_quote_with(c, work_id, block_id, start.zip(end), &check_export))
+    blocking(move || store.with(Db::Library, |c| load_quote_with(c, work_id, block_id, start.zip(end), &check_export))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -306,9 +307,9 @@ pub fn load_errata_with(conn: &Connection, work_id: i64, block_id: i64, needle: 
 }
 
 #[tauri::command]
-pub fn errata_context(state: State<'_, AppState>, work_id: i64, block_id: i64, needle: Option<String>) -> Result<ErrataContext> {
+pub async fn errata_context(state: State<'_, AppState>, work_id: i64, block_id: i64, needle: Option<String>) -> Result<ErrataContext> {
     let store = state.store()?;
-    store.with(Db::Library, |c| load_errata_with(c, work_id, block_id, needle.as_deref(), &check_export))
+    blocking(move || store.with(Db::Library, |c| load_errata_with(c, work_id, block_id, needle.as_deref(), &check_export))).await
 }
 
 /// File kinds `cite_save_file` writes, with their extension and dialog label.

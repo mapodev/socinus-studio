@@ -56,8 +56,17 @@ pub mod speech;
 pub mod approved;
 pub mod applog;
 pub mod sync;
+pub mod sync_history;
+pub mod crash;
 pub mod timeline;
 pub mod instant;
+
+/// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
+/// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
+/// and hand their work to this helper (owned arguments and an `Arc` of the store moved in).
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> crate::content::Result<T> + Send + 'static) -> crate::content::Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| crate::content::ContentError::Other(format!("[task] {e}")))?
+}
 
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
@@ -185,6 +194,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sync::sync_create, sync::sync_join, sync::sync_unlink, sync::sync_now, sync::sync_rename_device,
         sync::sync_devices, sync::sync_forget_device, sync::sync_set_place, sync::sync_place_offer, sync::sync_prefs, sync::sync_put_prefs, sync::sync_resolve_held, sync::sync_resolve_deletes, sync::sync_conflicts,
         sync::sync_conflict_dismiss, sync::sync_repair, sync::sync_start_over, sync::sync_set_passphrase, sync::sync_phone_link,
+        sync_history::sync_history_list, sync_history::sync_history_restore, crash::crash_previous, crash::crash_dismiss, crash::crash_report, crate::mcp::app::mcp_access, crate::mcp::app::mcp_set_access,
         study::study_sources,
         instant::instant_word,
         reader::reader_chapter, reader::reader_interlinear, reader::reader_parallel, reader::reader_compare, reader::reader_crossrefs,

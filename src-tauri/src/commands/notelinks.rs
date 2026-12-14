@@ -25,7 +25,7 @@ use crate::user::{Result, UserError, UserStore};
 
 /// Runs a query of the link index off the main thread (these run on every verse change and
 /// keystroke; Tauri runs plain commands on the main thread).
-async fn with_store<T: Send + 'static, R: Runtime>(app: AppHandle<R>, f: impl FnOnce(&mut rusqlite::Connection) -> Result<T> + Send + 'static) -> Result<T> {
+pub(crate) async fn with_store<T: Send + 'static, R: Runtime>(app: AppHandle<R>, f: impl FnOnce(&mut rusqlite::Connection) -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(move || app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))?.with(f))
         .await
         .map_err(|e| UserError::Unavailable(e.to_string()))?

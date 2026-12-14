@@ -272,6 +272,10 @@ pub struct Windows {
     next: AtomicU32,
     focused: Mutex<Option<String>>,
     menus: Mutex<HashMap<String, MenuState>>,
+    /// Held while the session files are written: one writer at a time ([`Windows::flush`]).
+    writing: Mutex<()>,
+    /// A background write is pending ([`flush_soon`]).
+    write_pending: AtomicBool,
 }
 
 impl Windows {
@@ -294,6 +298,8 @@ impl Windows {
             next: AtomicU32::new(next),
             focused: Mutex::new(None),
             menus: Mutex::new(HashMap::new()),
+            writing: Mutex::new(()),
+            write_pending: AtomicBool::new(false),
         };
         if migrated {
             windows.flush();
@@ -301,16 +307,23 @@ impl Windows {
         windows
     }
 
+    /// Writes `windows.json` and `sessions.json` now. The files are written from a snapshot, outside
+    /// the state locks (commands on the main thread never wait for the disk); writers take turns
+    /// and each snapshots under its turn, so the last write always holds the newest state.
     fn flush(&self) {
-        let session = self.session.lock();
+        let _writing = self.writing.lock();
+        let (session, store) = {
+            let session = self.session.lock();
+            let shown = session.shown();
+            let mut store = self.store.lock();
+            store.prune(&|id| shown.contains_key(id));
+            (session.clone(), store.clone())
+        };
         if let Some(path) = &self.path {
             if let Err(e) = session.save(path) {
                 log::warn!("window session not saved: {e}");
             }
         }
-        let shown = session.shown();
-        let mut store = self.store.lock();
-        store.prune(&|id| shown.contains_key(id));
         if let Some(path) = &self.sessions_path {
             if let Err(e) = store.save(path) {
                 log::warn!("sessions not saved: {e}");
@@ -630,6 +643,32 @@ pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> b
     true
 }
 
+/// How long [`flush_soon`] gathers changes before it writes.
+const FLUSH_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Writes the session files on a background thread shortly after; changes in the meantime share
+/// one write. For the frequent saves (layout on every panel change, session patches), which used
+/// to rewrite both files on the main thread each time. Quitting writes synchronously
+/// ([`save_all`] from the exit events), so a pending write is never needed for safety.
+fn flush_soon<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<Windows>();
+    if state.write_pending.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new().name("windows-save".into()).spawn(move || {
+        std::thread::sleep(FLUSH_DELAY);
+        let state = handle.state::<Windows>();
+        // cleared before the snapshot: a change during the write schedules the next one
+        state.write_pending.store(false, Ordering::Release);
+        state.flush();
+    });
+    if spawned.is_err() {
+        state.write_pending.store(false, Ordering::Release);
+        state.flush();
+    }
+}
+
 /// Records the bounds of every open window and writes the session.
 pub fn save_all<R: Runtime>(app: &AppHandle<R>) {
     for w in workspace_windows(app) {
@@ -734,7 +773,7 @@ pub fn save_layout<R: Runtime>(app: &AppHandle<R>, window: &Window<R>, layout: V
             state.store.lock().save_layout(&id, layout, crate::user::now_ms());
         }
     }
-    state.flush();
+    flush_soon(app);
 }
 
 /// The session shown in a window.
@@ -750,7 +789,7 @@ pub fn update_session<R: Runtime>(app: &AppHandle<R>, label: &str, patch: Sessio
     }
     let Some(id) = session_id(app, label) else { return };
     let visible = state.store.lock().apply(&id, patch, crate::user::now_ms());
-    state.flush();
+    flush_soon(app);
     if visible {
         let _ = app.emit(SESSIONS_EVENT, ());
     }

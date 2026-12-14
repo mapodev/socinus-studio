@@ -32,6 +32,7 @@ use crate::commands::bible::{locate_version, version_id};
 use crate::commands::guide::{indexed_langs_in, make_excerpt, ref_detail, Excerpt};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::NOTE_LETTERS;
+use crate::commands::blocking;
 use crate::content::{ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -264,8 +265,9 @@ pub fn catechism_range_in(store: &ContentStore, from: i64, to: i64, lang: &str) 
 }
 
 #[tauri::command]
-pub fn context_passages(state: State<'_, AppState>, canon_id: i64, lang: String, offset: u32, limit: u32) -> Result<ContextPassages> {
-    passages_in(&*state.store()?, canon_id, &lang, offset as usize, limit as usize)
+pub async fn context_passages(state: State<'_, AppState>, canon_id: i64, lang: String, offset: u32, limit: u32) -> Result<ContextPassages> {
+    let store = state.store()?;
+    blocking(move || passages_in(&store, canon_id, &lang, offset as usize, limit as usize)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -551,8 +553,9 @@ pub fn context_in(store: &ContentStore, canon_id: i64, ui_lang: &str) -> Result<
 }
 
 #[tauri::command]
-pub fn context_for_verse(state: State<'_, AppState>, canon_id: i64, ui_lang: String) -> Result<VerseContext> {
-    context_in(&*state.store()?, canon_id, &ui_lang)
+pub async fn context_for_verse(state: State<'_, AppState>, canon_id: i64, ui_lang: String) -> Result<VerseContext> {
+    let store = state.store()?;
+    blocking(move || context_in(&store, canon_id, &ui_lang)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -632,8 +635,9 @@ pub fn heat_in(store: &ContentStore, version: &str, book: i64, chapter: i64) -> 
 }
 
 #[tauri::command]
-pub fn context_heat(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<HeatVerse>> {
-    heat_in(&*state.store()?, &version, book, chapter)
+pub async fn context_heat(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<HeatVerse>> {
+    let store = state.store()?;
+    blocking(move || heat_in(&store, &version, book, chapter)).await
 }
 
 #[cfg(test)]

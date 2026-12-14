@@ -20,6 +20,7 @@ use tauri::State;
 use super::text::{self, LText, Lang};
 use super::{check_testament, morph, renderings_from_stats, Count};
 use crate::commands::bible::{is_protected, version_id};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -792,7 +793,7 @@ fn rnt_chart(store: &ContentStore, testament: &str, number: i64) -> Result<WordC
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn word_chart(
+pub async fn word_chart(
     state: State<'_, AppState>,
     testament: String,
     number: i64,
@@ -803,8 +804,11 @@ pub fn word_chart(
     with: Option<Vec<i64>>,
 ) -> Result<WordChart> {
     let store = state.store()?;
-    let with = with.unwrap_or_default();
-    word_chart_with_in(&store, &testament, number, &with, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
+    blocking(move || {
+        let with = with.unwrap_or_default();
+        word_chart_with_in(&store, &testament, number, &with, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
+    })
+    .await
 }
 
 // --- Concordance filter -----------------------------------------------------------------------------

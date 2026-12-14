@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::bible::locate_version;
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::user::mobile::{char_offset, Resolver};
 use crate::AppState;
@@ -69,9 +70,9 @@ pub fn locate_works_in(store: &ContentStore, list: &[WorkLocator]) -> Result<Vec
 /// Finds work passages by work slug, language, section slug and block ordinal; `null` where this
 /// content package has no such passage. Titles only, no text.
 #[tauri::command]
-pub fn locate_works(state: State<'_, AppState>, passages: Vec<WorkLocator>) -> Result<Vec<Option<LocatedWork>>> {
+pub async fn locate_works(state: State<'_, AppState>, passages: Vec<WorkLocator>) -> Result<Vec<Option<LocatedWork>>> {
     let store = state.store()?;
-    locate_works_in(&store, &passages)
+    blocking(move || locate_works_in(&store, &passages)).await
 }
 
 /// Places the anchors of a Socinus Bible backup in this content package.

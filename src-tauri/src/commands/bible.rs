@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::wordstudy::text::{strong_text, LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -99,8 +100,9 @@ pub fn is_protected(code: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
-    versions_in(&*state.store()?)
+pub async fn list_versions(state: State<'_, AppState>) -> Result<Vec<VersionInfo>> {
+    let store = state.store()?;
+    blocking(move || versions_in(&store)).await
 }
 
 /// All Bible editions of the opened packages, in file order.
@@ -180,47 +182,50 @@ fn has_table(c: &Connection, name: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<BookInfo>> {
+pub async fn list_books(state: State<'_, AppState>, version: String) -> Result<Vec<BookInfo>> {
     let store = state.store()?;
-    store.with(locate_version(&version), |c| {
-        let vid = version_id(c, &version)?;
-        let (local, local_abbr) = if has_table(c, "book_name") {
-            (
-                "(SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
-                "(SELECT NULLIF(trim(n.abbr), trim(n.name)) FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
-            )
-        } else {
-            ("NULL", "NULL")
-        };
-        let sql = format!(
-            "SELECT b.id, b.osis, b.testament, b.name_de, b.name_en, b.abbr_de, b.abbr_en, {local},
-                    (SELECT max(v.local_chapter) FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id), {local_abbr}
-               FROM book b
-              WHERE EXISTS (SELECT 1 FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
-              ORDER BY b.id"
-        );
-        let mut stmt = c.prepare(&sql)?;
-        let rows = stmt.query_map([vid], |r| {
-            let book: i64 = r.get(0)?;
-            let (abbr_de, abbr_en) = match crate::modules::canon::display_abbr(book) {
-                Some((de, en)) => (de.to_string(), en.to_string()),
-                None => (r.get(5)?, r.get(6)?),
+    blocking(move || {
+        store.with(locate_version(&version), |c| {
+            let vid = version_id(c, &version)?;
+            let (local, local_abbr) = if has_table(c, "book_name") {
+                (
+                    "(SELECT n.name FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
+                    "(SELECT NULLIF(trim(n.abbr), trim(n.name)) FROM book_name n WHERE n.book_id = b.id AND n.lang = (SELECT lang FROM version WHERE id = ?1))",
+                )
+            } else {
+                ("NULL", "NULL")
             };
-            Ok(BookInfo {
-                book,
-                osis: r.get(1)?,
-                testament: r.get(2)?,
-                name_de: r.get(3)?,
-                name_en: r.get(4)?,
-                abbr_de,
-                abbr_en,
-                name_local: r.get(7).ok().flatten(),
-                abbr_local: r.get::<_, Option<String>>(9).ok().flatten().filter(|a| !a.is_empty()),
-                chapter_count: r.get(8)?,
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+            let sql = format!(
+                "SELECT b.id, b.osis, b.testament, b.name_de, b.name_en, b.abbr_de, b.abbr_en, {local},
+                        (SELECT max(v.local_chapter) FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id), {local_abbr}
+                   FROM book b
+                  WHERE EXISTS (SELECT 1 FROM verse v WHERE v.version_id = ?1 AND v.local_book = b.id)
+                  ORDER BY b.id"
+            );
+            let mut stmt = c.prepare(&sql)?;
+            let rows = stmt.query_map([vid], |r| {
+                let book: i64 = r.get(0)?;
+                let (abbr_de, abbr_en) = match crate::modules::canon::display_abbr(book) {
+                    Some((de, en)) => (de.to_string(), en.to_string()),
+                    None => (r.get(5)?, r.get(6)?),
+                };
+                Ok(BookInfo {
+                    book,
+                    osis: r.get(1)?,
+                    testament: r.get(2)?,
+                    name_de: r.get(3)?,
+                    name_en: r.get(4)?,
+                    abbr_de,
+                    abbr_en,
+                    name_local: r.get(7).ok().flatten(),
+                    abbr_local: r.get::<_, Option<String>>(9).ok().flatten().filter(|a| !a.is_empty()),
+                    chapter_count: r.get(8)?,
+                })
+            })?;
+            Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        })
     })
+    .await
 }
 
 #[derive(Serialize)]
@@ -236,27 +241,30 @@ pub struct VerseRow {
 }
 
 #[tauri::command]
-pub fn get_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<VerseRow>> {
+pub async fn get_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<VerseRow>> {
     let store = state.store()?;
-    store.with(locate_version(&version), |c| {
-        let vid = version_id(c, &version)?;
-        let mut stmt = c.prepare_cached(
-            "SELECT local_book, local_chapter, local_verse, canon_id, text, tokens_json
-               FROM verse WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3
-              ORDER BY local_verse",
-        )?;
-        let rows = stmt.query_map(params![vid, book, chapter], |r| {
-            Ok(VerseRow {
-                book: r.get(0)?,
-                chapter: r.get(1)?,
-                verse: r.get(2)?,
-                canon_id: r.get(3)?,
-                text: r.get(4)?,
-                tokens_json: r.get(5)?,
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    blocking(move || {
+        store.with(locate_version(&version), |c| {
+            let vid = version_id(c, &version)?;
+            let mut stmt = c.prepare_cached(
+                "SELECT local_book, local_chapter, local_verse, canon_id, text, tokens_json
+                   FROM verse WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3
+                  ORDER BY local_verse",
+            )?;
+            let rows = stmt.query_map(params![vid, book, chapter], |r| {
+                Ok(VerseRow {
+                    book: r.get(0)?,
+                    chapter: r.get(1)?,
+                    verse: r.get(2)?,
+                    canon_id: r.get(3)?,
+                    text: r.get(4)?,
+                    tokens_json: r.get(5)?,
+                })
+            })?;
+            Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        })
     })
+    .await
 }
 
 
@@ -310,9 +318,9 @@ pub fn strong_entry_in(store: &ContentStore, testament: &str, number: i64, lang:
 }
 
 #[tauri::command]
-pub fn get_strong(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<StrongEntry>> {
+pub async fn get_strong(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<StrongEntry>> {
     let store = state.store()?;
-    strong_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))
+    blocking(move || strong_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))).await
 }
 
 #[derive(Serialize)]
@@ -373,7 +381,7 @@ pub fn src_words_in(store: &ContentStore, ids: &[i64], lang: Lang) -> Result<Vec
 
 /// Grundtextwörter zu `src_word.id` (aus den Tokens eines Verses). Höchstens 2000 je Aufruf.
 #[tauri::command]
-pub fn get_src_words(state: State<'_, AppState>, ids: Vec<i64>, lang: Option<Lang>) -> Result<Vec<SrcWord>> {
+pub async fn get_src_words(state: State<'_, AppState>, ids: Vec<i64>, lang: Option<Lang>) -> Result<Vec<SrcWord>> {
     let store = state.store()?;
-    src_words_in(&store, &ids, lang.unwrap_or(Lang::En))
+    blocking(move || src_words_in(&store, &ids, lang.unwrap_or(Lang::En))).await
 }

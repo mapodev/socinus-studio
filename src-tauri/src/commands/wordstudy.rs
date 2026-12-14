@@ -19,6 +19,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::bible::{is_protected, version_id};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 use text::{LText, Lang};
@@ -110,9 +111,9 @@ pub fn lexicon_entry_in(store: &ContentStore, testament: &str, number: i64, lang
 }
 
 #[tauri::command]
-pub fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<LexiconEntry>> {
+pub async fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<LexiconEntry>> {
     let store = state.store()?;
-    lexicon_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))
+    blocking(move || lexicon_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))).await
 }
 
 // --- Word-study report -------------------------------------------------------------------------
@@ -322,9 +323,9 @@ pub fn word_study_in(store: &ContentStore, testament: &str, number: i64) -> Resu
 }
 
 #[tauri::command]
-pub fn word_study(state: State<'_, AppState>, testament: String, number: i64) -> Result<WordStudy> {
+pub async fn word_study(state: State<'_, AppState>, testament: String, number: i64) -> Result<WordStudy> {
     let store = state.store()?;
-    word_study_in(&store, &testament, number)
+    blocking(move || word_study_in(&store, &testament, number)).await
 }
 
 // --- Concordance (KWIC) ------------------------------------------------------------------------
@@ -502,7 +503,7 @@ pub fn word_concordance_in(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn word_concordance(
+pub async fn word_concordance(
     state: State<'_, AppState>,
     testament: String,
     number: i64,
@@ -514,7 +515,7 @@ pub fn word_concordance(
     limit: i64,
 ) -> Result<ConcordancePage> {
     let store = state.store()?;
-    word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), filter.as_ref(), offset, limit)
+    blocking(move || word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), filter.as_ref(), offset, limit)).await
 }
 
 // --- Among the Socinians: work passages on verses with this word -------------------------------
@@ -617,9 +618,9 @@ pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &
 }
 
 #[tauri::command]
-pub fn word_works(state: State<'_, AppState>, testament: String, number: i64, lang: String) -> Result<WorksResult> {
+pub async fn word_works(state: State<'_, AppState>, testament: String, number: i64, lang: String) -> Result<WorksResult> {
     let store = state.store()?;
-    word_works_in(&store, &testament, number, &lang)
+    blocking(move || word_works_in(&store, &testament, number, &lang)).await
 }
 
 #[cfg(all(test, has_material))]

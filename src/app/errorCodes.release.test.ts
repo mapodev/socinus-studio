@@ -142,9 +142,9 @@ function moduleExplain(code: string, lang: UiLang): string {
  * (the raw message is shown); `null` = deliberately silent.
  */
 const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
-  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`.
+  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`, `[task]`.
   {
-    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket'].includes(c),
+    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task'].includes(c),
     explain: (c, lang) => errorText(new Error(sample(c)), tr(lang)),
   },
   // ModulesPanel `useModuleError`: `modules.err.<code>`.

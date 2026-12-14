@@ -20,6 +20,7 @@ use tauri::State;
 use crate::commands::xref_anchor::{localize_anchors, AnchorKind};
 use crate::commands::bible::{is_protected, locate_version, version_id};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -512,10 +513,13 @@ fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result
 }
 
 #[tauri::command]
-pub fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
+pub async fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
     let store = state.store()?;
-    guard_protected(&version, ReadKind::RntChapter)?;
-    load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
+    blocking(move || {
+        guard_protected(&version, ReadKind::RntChapter)?;
+        load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,9 +577,9 @@ pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter:
 }
 
 #[tauri::command]
-pub fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<InterlinearData> {
+pub async fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<InterlinearData> {
     let store = state.store()?;
-    load_interlinear(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
+    blocking(move || load_interlinear(&store, &version, book, chapter, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -770,12 +774,15 @@ fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64)
 }
 
 #[tauri::command]
-pub fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
+pub async fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
     let store = state.store()?;
-    for v in &versions {
-        guard_protected(v, ReadKind::RntChapter)?;
-    }
-    load_parallel(&store, &versions, book, chapter)
+    blocking(move || {
+        for v in &versions {
+            guard_protected(v, ReadKind::RntChapter)?;
+        }
+        load_parallel(&store, &versions, book, chapter)
+    })
+    .await
 }
 
 /// All versions of the package in a fixed order.
@@ -819,8 +826,9 @@ pub fn compare_guarded(store: &ContentStore, canon_from: i64, canon_to: i64) -> 
 }
 
 #[tauri::command]
-pub fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
-    compare_guarded(&*state.store()?, canon_from, canon_to)
+pub async fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
+    let store = state.store()?;
+    blocking(move || compare_guarded(&store, canon_from, canon_to)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -921,10 +929,13 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
 }
 
 #[tauri::command]
-pub fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
+pub async fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
     let store = state.store()?;
-    guard_protected(&version, ReadKind::Excerpt)?;
-    load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))
+    blocking(move || {
+        guard_protected(&version, ReadKind::Excerpt)?;
+        load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))
+    })
+    .await
 }
 
 #[cfg(test)]

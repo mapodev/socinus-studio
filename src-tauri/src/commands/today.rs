@@ -14,6 +14,7 @@ use tauri::State;
 use crate::commands::bible::{is_free_bible, locate_version};
 use crate::commands::guide::{make_excerpt, verses_in};
 use crate::commands::library::REF_MIN_CONFIDENCE;
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -284,8 +285,9 @@ pub fn today_in(store: &ContentStore, date: &str, lang: &str, version: Option<&s
 }
 
 #[tauri::command]
-pub fn today(state: State<'_, AppState>, date: String, lang: String, version: Option<String>) -> Result<Today> {
-    today_in(&*state.store()?, &date, &lang, version.as_deref())
+pub async fn today(state: State<'_, AppState>, date: String, lang: String, version: Option<String>) -> Result<Today> {
+    let store = state.store()?;
+    blocking(move || today_in(&store, &date, &lang, version.as_deref())).await
 }
 
 #[cfg(test)]

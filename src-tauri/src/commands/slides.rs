@@ -242,7 +242,7 @@ fn char_slice(text: &str, start: u32, end: u32) -> String {
 
 /// Text eines Werkzitats: erst die Ausgaberegel (`ExportKind::Slides`), dann nur der erlaubte Bereich.
 #[tauri::command]
-pub fn slides_quote(
+pub async fn slides_quote(
     state: State<'_, AppState>,
     webview: Webview,
     work_id: i64,
@@ -252,41 +252,44 @@ pub fn slides_quote(
 ) -> Result<QuoteText> {
     require_main(&webview)?;
     let store = state.store()?;
-    let (text, work_title, author, lang): (String, String, Option<String>, String) = store.with(Db::Library, |c| {
-        c.query_row(
-            "SELECT json_extract(b.json, '$.text'), w.title, w.author, w.lang
-               FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
-              WHERE b.id = ?1 AND s.work_id = ?2",
-            params![block_id, work_id],
-            |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?
-        .ok_or_else(|| other("Werkstelle nicht gefunden"))
-    })?;
-    let len = text.chars().count() as u32;
-    let (s, e, clamped) = clamp_quote_range(len, start, end);
-    let grant = guard::check_export(&ExportRequest {
-        kind: ExportKind::Slides,
-        sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }],
-    })?;
-    let granted = grant.sources.iter().find_map(|src| match src {
-        ExportSource::Work { work_id: w, blocks } if *w == work_id => {
-            blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or((s, e)))
-        }
-        _ => None,
-    });
-    let Some((gs, ge)) = granted else {
-        return Err(other("Die Ausgaberegel erlaubt dieses Zitat nicht"));
-    };
-    let gs = gs.clamp(s, e);
-    let ge = ge.clamp(gs, e);
-    Ok(QuoteText {
-        text: char_slice(&text, gs, ge).trim().to_string(),
-        work_title,
-        author,
-        lang,
-        truncated: clamped || grant.truncated || (gs, ge) != (s, e),
+    crate::commands::blocking(move || {
+        let (text, work_title, author, lang): (String, String, Option<String>, String) = store.with(Db::Library, |c| {
+            c.query_row(
+                "SELECT json_extract(b.json, '$.text'), w.title, w.author, w.lang
+                   FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
+                  WHERE b.id = ?1 AND s.work_id = ?2",
+                params![block_id, work_id],
+                |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(|| other("Werkstelle nicht gefunden"))
+        })?;
+        let len = text.chars().count() as u32;
+        let (s, e, clamped) = clamp_quote_range(len, start, end);
+        let grant = guard::check_export(&ExportRequest {
+            kind: ExportKind::Slides,
+            sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }],
+        })?;
+        let granted = grant.sources.iter().find_map(|src| match src {
+            ExportSource::Work { work_id: w, blocks } if *w == work_id => {
+                blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or((s, e)))
+            }
+            _ => None,
+        });
+        let Some((gs, ge)) = granted else {
+            return Err(other("Die Ausgaberegel erlaubt dieses Zitat nicht"));
+        };
+        let gs = gs.clamp(s, e);
+        let ge = ge.clamp(gs, e);
+        Ok(QuoteText {
+            text: char_slice(&text, gs, ge).trim().to_string(),
+            work_title,
+            author,
+            lang,
+            truncated: clamped || grant.truncated || (gs, ge) != (s, e),
+        })
     })
+    .await
 }
 
 /// Längstes Werkzitat, das ein Foliengenerator vorschlägt (Zeichen).
@@ -402,9 +405,10 @@ pub fn quote_windows_in(c: &rusqlite::Connection, ref_ids: &[i64]) -> Result<Vec
 }
 
 #[tauri::command]
-pub fn slides_quote_windows(state: State<'_, AppState>, webview: Webview, ref_ids: Vec<i64>) -> Result<Vec<QuoteWindow>> {
+pub async fn slides_quote_windows(state: State<'_, AppState>, webview: Webview, ref_ids: Vec<i64>) -> Result<Vec<QuoteWindow>> {
     require_main(&webview)?;
-    state.store()?.with(Db::Library, |c| quote_windows_in(c, &ref_ids))
+    let store = state.store()?;
+    crate::commands::blocking(move || store.with(Db::Library, |c| quote_windows_in(c, &ref_ids))).await
 }
 
 /// Prüft einen Folienexport (PDF, PNG-Folge) gegen die Ausgaberegel; die Oberfläche exportiert nur,
@@ -430,7 +434,7 @@ pub struct HeadingRow {
 
 /// Abschnittsüberschriften einer Ausgabe für Kapitel `chapter_from..=chapter_to` (höchstens 30).
 #[tauri::command]
-pub fn slides_headings(
+pub async fn slides_headings(
     state: State<'_, AppState>,
     webview: Webview,
     version: String,
@@ -444,7 +448,8 @@ pub fn slides_headings(
         return Ok(Vec::new());
     }
     let to = chapter_to.max(chapter_from).min(chapter_from + MAX_HEADING_CHAPTERS - 1);
-    state.store()?.with(db, |c| headings_query(c, &version, book, chapter_from, to))
+    let store = state.store()?;
+    crate::commands::blocking(move || store.with(db, |c| headings_query(c, &version, book, chapter_from, to))).await
 }
 
 pub fn headings_query(c: &rusqlite::Connection, version: &str, book: i64, from: i64, to: i64) -> Result<Vec<HeadingRow>> {
@@ -662,7 +667,7 @@ fn export_file_path(target: &ExportTarget, index: u32) -> PathBuf {
 /// Schreibt eine Exportdatei in das zuvor gewählte Ziel. Rohdaten im Rumpf, Kopfzeile
 /// `x-slide-index` (1-basiert) bei PNG. Gibt den geschriebenen Pfad zur Anzeige zurück.
 #[tauri::command]
-pub fn slides_export_write(webview: Webview, request: tauri::ipc::Request<'_>) -> Result<String> {
+pub async fn slides_export_write(webview: Webview, request: tauri::ipc::Request<'_>) -> Result<String> {
     require_main(&webview)?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(other("Export erwartet Rohdaten"));
@@ -686,8 +691,12 @@ pub fn slides_export_write(webview: Webview, request: tauri::ipc::Request<'_>) -
         return Err(other("Exportdaten haben nicht das erwartete Format"));
     }
     let path = export_file_path(&target, index);
-    fs::write(&path, bytes).map_err(|e| other(e.to_string()))?;
-    Ok(path.to_string_lossy().into_owned())
+    let bytes = bytes.to_vec();
+    crate::commands::blocking(move || {
+        fs::write(&path, bytes).map_err(|e| other(e.to_string()))?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 /// Setzt einen Foliensatz als Vektor-PDF (Typst, eingebettete Schriften) und schreibt ihn in das

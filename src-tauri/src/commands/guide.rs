@@ -16,6 +16,7 @@ use crate::commands::bible::{is_free_bible, is_protected, locate_version, versio
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -170,8 +171,9 @@ pub fn indexed_langs_in(store: &ContentStore) -> Result<Vec<String>> {
 }
 
 #[tauri::command]
-pub fn guide_ref_langs(state: State<'_, AppState>) -> Result<Vec<String>> {
-    indexed_langs_in(&*state.store()?)
+pub async fn guide_ref_langs(state: State<'_, AppState>) -> Result<Vec<String>> {
+    let store = state.store()?;
+    blocking(move || indexed_langs_in(&store)).await
 }
 
 struct Candidate {
@@ -310,7 +312,7 @@ pub fn work_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: 
 }
 
 #[tauri::command]
-pub fn guide_work_refs(
+pub async fn guide_work_refs(
     state: State<'_, AppState>,
     canon_from: i64,
     canon_to: i64,
@@ -318,14 +320,18 @@ pub fn guide_work_refs(
     offset: Option<u32>,
     limit: Option<u32>,
 ) -> Result<GuideRefs> {
-    work_refs_in(
-        &*state.store()?,
-        canon_from,
-        canon_to,
-        &lang,
-        offset.unwrap_or(0) as usize,
-        limit.map(|l| l as usize).unwrap_or(MAX_HITS),
-    )
+    let store = state.store()?;
+    blocking(move || {
+        work_refs_in(
+            &store,
+            canon_from,
+            canon_to,
+            &lang,
+            offset.unwrap_or(0) as usize,
+            limit.map(|l| l as usize).unwrap_or(MAX_HITS),
+        )
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -379,8 +385,9 @@ pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i6
 }
 
 #[tauri::command]
-pub fn passage_text(state: State<'_, AppState>, versions: Vec<String>, canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
-    passage_text_in(&*state.store()?, &versions, canon_from, canon_to)
+pub async fn passage_text(state: State<'_, AppState>, versions: Vec<String>, canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
+    let store = state.store()?;
+    blocking(move || passage_text_in(&store, &versions, canon_from, canon_to)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -445,8 +452,9 @@ pub fn cross_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, versi
 }
 
 #[tauri::command]
-pub fn guide_cross_refs(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Vec<CrossRef>> {
-    cross_refs_in(&*state.store()?, canon_from, canon_to, &version)
+pub async fn guide_cross_refs(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Vec<CrossRef>> {
+    let store = state.store()?;
+    blocking(move || cross_refs_in(&store, canon_from, canon_to, &version)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -500,8 +508,9 @@ pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: L
 }
 
 #[tauri::command]
-pub fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<Vec<Keyword>> {
-    keywords_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
+pub async fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<Vec<Keyword>> {
+    let store = state.store()?;
+    blocking(move || keywords_in(&store, canon_from, canon_to, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -696,8 +705,9 @@ pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64, la
 }
 
 #[tauri::command]
-pub fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<OriginalText> {
-    original_text_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
+pub async fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<OriginalText> {
+    let store = state.store()?;
+    blocking(move || original_text_in(&store, canon_from, canon_to, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -800,8 +810,9 @@ pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version:
 }
 
 #[tauri::command]
-pub fn guide_outline(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Outline> {
-    outline_in(&*state.store()?, canon_from, canon_to, &version)
+pub async fn guide_outline(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Outline> {
+    let store = state.store()?;
+    blocking(move || outline_in(&store, canon_from, canon_to, &version)).await
 }
 
 #[cfg(test)]

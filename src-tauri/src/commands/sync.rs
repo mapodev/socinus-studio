@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, OnceLock};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -47,8 +49,8 @@ fn allowed(path: &str) -> Result<String> {
     };
     let Some(rp) = real(p) else { return Err(invalid("sync.err.path")) };
     let ok = approved().lock().iter().any(|a| a.as_path() == p || real(a).is_some_and(|a| a == rp))
-        || crate::commands::fullbackup::targets().into_iter().filter(|t| t.kind == "cloud").any(|t| {
-            let root = real(Path::new(&t.path)).unwrap_or_else(|| Path::new(&t.path).to_path_buf());
+        || crate::commands::fullbackup::cloud_folders().into_iter().any(|(_, path)| {
+            let root = real(&path).unwrap_or(path);
             rp.starts_with(&root)
         });
     if !ok {
@@ -72,17 +74,52 @@ pub struct SyncTarget {
     pub existing: Option<String>,
 }
 
+/// How long [`sync_targets`] waits for the cloud folders to answer.
+const TARGETS_TIMEOUT: Duration = Duration::from_secs(3);
+/// Probe threads of [`sync_targets`] still waiting on a folder (a hanging mount keeps one each).
+static TARGET_PROBES: AtomicUsize = AtomicUsize::new(0);
+/// At most this many probe threads at once; beyond it a folder is skipped, not waited for.
+const MAX_TARGET_PROBES: usize = 40;
+
 #[tauri::command]
-pub fn sync_targets() -> Vec<SyncTarget> {
-    crate::commands::fullbackup::targets()
-        .into_iter()
-        .filter(|t| t.kind == "cloud")
-        .take(20)
-        .map(|t| {
-            let f = Path::new(&t.path).join(runtime::FILE_NAME);
-            SyncTarget { existing: f.is_file().then(|| f.to_string_lossy().into_owned()), name: t.name, path: t.path }
-        })
-        .collect()
+pub async fn sync_targets() -> Vec<SyncTarget> {
+    tauri::async_runtime::spawn_blocking(|| cloud_targets(TARGETS_TIMEOUT)).await.unwrap_or_default()
+}
+
+/// The cloud folders, each probed in its own thread; waits at most `limit` overall. A folder that
+/// does not answer in time (an online-only folder still downloading, a hanging File Provider) is
+/// left out; the others are returned in their usual order.
+fn cloud_targets(limit: Duration) -> Vec<SyncTarget> {
+    let deadline = Instant::now() + limit;
+    let (tx, rx) = mpsc::channel::<(usize, SyncTarget)>();
+    let spawned = std::thread::Builder::new().name("sync-targets".into()).spawn(move || {
+        for (i, (name, path)) in crate::commands::fullbackup::cloud_folders().into_iter().take(20).enumerate() {
+            if TARGET_PROBES.fetch_add(1, Ordering::AcqRel) >= MAX_TARGET_PROBES {
+                TARGET_PROBES.fetch_sub(1, Ordering::AcqRel);
+                continue;
+            }
+            let tx = tx.clone();
+            let probe = std::thread::Builder::new().name("sync-targets".into()).spawn(move || {
+                let f = path.join(runtime::FILE_NAME);
+                let existing = f.is_file().then(|| f.to_string_lossy().into_owned());
+                TARGET_PROBES.fetch_sub(1, Ordering::AcqRel);
+                let _ = tx.send((i, SyncTarget { name, path: path.to_string_lossy().into_owned(), existing }));
+            });
+            if probe.is_err() {
+                TARGET_PROBES.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    });
+    if spawned.is_err() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    // Ends at the deadline, or earlier once every probe has answered (all senders dropped).
+    while let Ok(t) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        found.push(t);
+    }
+    found.sort_by_key(|(i, _)| *i);
+    found.into_iter().map(|(_, t)| t).collect()
 }
 
 /// The folder dialog, opened by the user's click; `None` if cancelled.
@@ -110,27 +147,36 @@ pub async fn sync_pick_file(app: AppHandle) -> Result<Option<String>> {
 /// What a file holds (devices, what joining would add or keep); reads, changes nothing.
 #[tauri::command]
 pub async fn sync_inspect(app: AppHandle, file: String, passphrase: Option<String>) -> Result<Inspect> {
-    let file = allowed(&file)?;
-    runtime::inspect(&app, &file, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?)
+    crate::commands::user::blocking(move || {
+        let file = allowed(&file)?;
+        runtime::inspect(&app, &file, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?)
+    })
+    .await
 }
 
 /// Creates `Socinus Sync.sscloud` in `folder` and links this installation.
 #[tauri::command]
 pub async fn sync_create(app: AppHandle, folder: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
-    let folder = allowed(&folder)?;
-    runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+    crate::commands::user::blocking(move || {
+        let folder = allowed(&folder)?;
+        runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+    })
+    .await
 }
 
 /// Joins an existing file (merge: nothing here is lost, §8.2).
 #[tauri::command]
 pub async fn sync_join(app: AppHandle, file: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
-    let file = allowed(&file)?;
-    runtime::link(&app, None, Some(&file), bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+    crate::commands::user::blocking(move || {
+        let file = allowed(&file)?;
+        runtime::link(&app, None, Some(&file), bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn sync_unlink(app: AppHandle) -> Result<Status> {
-    runtime::unlink(&app)
+    crate::commands::user::blocking(move || runtime::unlink(&app)).await
 }
 
 #[tauri::command]
@@ -140,36 +186,36 @@ pub fn sync_now(state: State<'_, SyncState>) {
 
 #[tauri::command]
 pub async fn sync_rename_device(app: AppHandle, name: String) -> Result<()> {
-    runtime::rename_device(&app, bounded(&name, 400)?)
+    crate::commands::user::blocking(move || runtime::rename_device(&app, bounded(&name, 400)?)).await
 }
 
 /// "Connect a phone": the join link of the linked file and its QR code (no passphrase, no path).
 #[tauri::command]
 pub async fn sync_phone_link(app: AppHandle) -> Result<crate::sync::phone::PhoneLink> {
-    runtime::phone_link(&app)
+    crate::commands::user::blocking(move || runtime::phone_link(&app)).await
 }
 
 #[tauri::command]
 pub async fn sync_devices(app: AppHandle) -> Vec<DeviceView> {
-    runtime::devices(&app)
+    tauri::async_runtime::spawn_blocking(move || runtime::devices(&app)).await.unwrap_or_default()
 }
 
 /// §7.6: the place this device reads now (sent by the reader, not at start-up).
 #[tauri::command]
 pub async fn sync_set_place(app: AppHandle, anchor: crate::user::Anchor) -> Result<()> {
-    runtime::set_place(&app, &anchor)
+    crate::commands::user::blocking(move || runtime::set_place(&app, &anchor)).await
 }
 
 /// §7.6: where another device offers to continue reading (`null`: nothing to offer).
 #[tauri::command]
 pub async fn sync_place_offer(app: AppHandle) -> Option<PlaceOffer> {
-    runtime::place_offer(&app)
+    tauri::async_runtime::spawn_blocking(move || runtime::place_offer(&app)).await.unwrap_or_default()
 }
 
 /// §7.4: the synced preferences Studio applies (`null` when not linked).
 #[tauri::command]
 pub async fn sync_prefs(app: AppHandle) -> Option<serde_json::Map<String, serde_json::Value>> {
-    runtime::prefs(&app)
+    tauri::async_runtime::spawn_blocking(move || runtime::prefs(&app)).await.unwrap_or_default()
 }
 
 /// §7.4: local preference values to record (at most 64 keys, 64 KiB); returns the changed count.
@@ -178,24 +224,24 @@ pub async fn sync_put_prefs(app: AppHandle, values: serde_json::Map<String, serd
     if values.len() > 64 || serde_json::to_string(&values).map_or(true, |t| t.len() > 65_536) {
         return Err(invalid("sync.err.tooLong"));
     }
-    runtime::put_prefs(&app, &values, only_missing)
+    crate::commands::user::blocking(move || runtime::put_prefs(&app, &values, only_missing)).await
 }
 
 #[tauri::command]
 pub async fn sync_forget_device(app: AppHandle, device_id: String) -> Result<()> {
-    runtime::forget_device(&app, bounded(&device_id, 64)?)
+    crate::commands::user::blocking(move || runtime::forget_device(&app, bounded(&device_id, 64)?)).await
 }
 
 /// §5.8: keep (`true`) or remove the entries a returning device still had.
 #[tauri::command]
 pub async fn sync_resolve_held(app: AppHandle, keep: bool) -> Result<()> {
-    runtime::resolve_held(&app, keep)
+    crate::commands::user::blocking(move || runtime::resolve_held(&app, keep)).await
 }
 
 /// Many deletes arrived at once: apply them here too (`true`) or keep the entries everywhere.
 #[tauri::command]
 pub async fn sync_resolve_deletes(app: AppHandle, apply: bool) -> Result<()> {
-    runtime::resolve_deletes(&app, apply)
+    crate::commands::user::blocking(move || runtime::resolve_deletes(&app, apply)).await
 }
 
 /// A conflict copy (§5.5) as listed in Settings › Sync.
@@ -244,19 +290,19 @@ pub fn sync_conflict_dismiss(app: AppHandle, store: State<'_, UserStore>, entity
 /// §9.6: keeps the unreadable file beside and writes this device's state as the new file.
 #[tauri::command]
 pub async fn sync_repair(app: AppHandle) -> Result<Status> {
-    runtime::repair(&app)
+    crate::commands::user::blocking(move || runtime::repair(&app)).await
 }
 
 /// §9.5 Start over: a new file beside the old one; the other devices choose it again.
 #[tauri::command]
 pub async fn sync_start_over(app: AppHandle, passphrase: Option<String>) -> Result<Status> {
-    runtime::start_over(&app, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?)
+    crate::commands::user::blocking(move || runtime::start_over(&app, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?)).await
 }
 
 /// The passphrase of a linked encrypted set (after "passphrase needed").
 #[tauri::command]
 pub async fn sync_set_passphrase(app: AppHandle, passphrase: String) -> Result<()> {
-    runtime::set_passphrase(&app, bounded(&passphrase, 1024)?)
+    crate::commands::user::blocking(move || runtime::set_passphrase(&app, bounded(&passphrase, 1024)?)).await
 }
 
 #[cfg(test)]

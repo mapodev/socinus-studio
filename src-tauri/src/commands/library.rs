@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -65,8 +66,9 @@ pub fn list_works_in(store: &ContentStore) -> Result<Vec<WorkInfo>> {
 }
 
 #[tauri::command]
-pub fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkInfo>> {
-    list_works_in(&*state.store()?)
+pub async fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkInfo>> {
+    let store = state.store()?;
+    blocking(move || list_works_in(&store)).await
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -108,8 +110,9 @@ pub fn work_toc_in(store: &ContentStore, work_id: i64) -> Result<WorkToc> {
 }
 
 #[tauri::command]
-pub fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc> {
-    work_toc_in(&*state.store()?, work_id)
+pub async fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc> {
+    let store = state.store()?;
+    blocking(move || work_toc_in(&store, work_id)).await
 }
 
 /// Inline mark of a text (kursiv, fett, kapitaelchen, fussnote, glossar, link, he, el, …).
@@ -335,13 +338,14 @@ pub fn work_section_in(store: &ContentStore, work_id: i64, section_id: Option<i6
 }
 
 #[tauri::command]
-pub fn get_work_section(
+pub async fn get_work_section(
     state: State<'_, AppState>,
     work_id: i64,
     section_id: Option<i64>,
     block_id: Option<i64>,
 ) -> Result<WorkSection> {
-    work_section_in(&*state.store()?, work_id, section_id, block_id)
+    let store = state.store()?;
+    blocking(move || work_section_in(&store, work_id, section_id, block_id)).await
 }
 
 /// Location of a Bible reference in the work (ids only, no text).
@@ -390,8 +394,9 @@ pub fn work_ref_index_in(store: &ContentStore, work_id: i64) -> Result<Vec<WorkR
 }
 
 #[tauri::command]
-pub fn get_work_ref_index(state: State<'_, AppState>, work_id: i64) -> Result<Vec<WorkRefEntry>> {
-    work_ref_index_in(&*state.store()?, work_id)
+pub async fn get_work_ref_index(state: State<'_, AppState>, work_id: i64) -> Result<Vec<WorkRefEntry>> {
+    let store = state.store()?;
+    blocking(move || work_ref_index_in(&store, work_id)).await
 }
 
 #[cfg(all(test, has_material))]

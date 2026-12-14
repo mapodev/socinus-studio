@@ -25,6 +25,12 @@ use crate::user::undo::Act;
 use crate::user::{mobile, Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
+/// Runs a heavy read off the main thread (Tauri runs plain commands there; a slow query freezes
+/// every window). Writes stay sync so they keep their order with undo.
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| UserError::Unavailable(e.to_string()))?
+}
+
 /// Event name for changes; payload `{ "area": "<area>" }`.
 pub const CHANGED_EVENT: &str = "user-data-changed";
 
@@ -133,8 +139,8 @@ pub fn user_delete_note(app: AppHandle, store: State<'_, UserStore>, id: i64) ->
 // ---- note documents --------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn user_list_documents(store: State<'_, UserStore>, filter: Option<DocumentFilter>) -> Result<Vec<NoteDocumentSummary>> {
-    store.with(|c| model::list_documents(c, &filter.unwrap_or_default()))
+pub async fn user_list_documents(app: AppHandle, filter: Option<DocumentFilter>) -> Result<Vec<NoteDocumentSummary>> {
+    crate::commands::notelinks::with_store(app, move |c| model::list_documents(c, &filter.unwrap_or_default())).await
 }
 
 #[tauri::command]
@@ -215,8 +221,8 @@ pub fn user_delete_document(app: AppHandle, store: State<'_, UserStore>, id: i64
 }
 
 #[tauri::command]
-pub fn user_search_notes(store: State<'_, UserStore>, query: String) -> Result<Vec<SearchHit>> {
-    store.with(|c| model::search(c, &query))
+pub async fn user_search_notes(app: AppHandle, query: String) -> Result<Vec<SearchHit>> {
+    crate::commands::notelinks::with_store(app, move |c| model::search(c, &query)).await
 }
 
 // ---- tags ------------------------------------------------------------------------------------
@@ -418,7 +424,7 @@ fn resolve_one(store: &crate::content::ContentStore, anchor: &Anchor, default_ve
 /// Resolves anchors (embedded verses, quotes in notes, collection items) to text for display.
 /// Protected anchors count against the read throttle (`Excerpt`, one unit each).
 #[tauri::command]
-pub fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ResolvedQuote>> {
+pub async fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ResolvedQuote>> {
     if anchors.len() > RESOLVE_LIMIT {
         return Err(UserError::Invalid(format!("at most {RESOLVE_LIMIT} passages per call")));
     }
@@ -434,10 +440,13 @@ pub fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, def
         })
         .count() as u32;
     let store = state.store()?;
-    if protected > 0 {
-        guard::check_read(ReadKind::Excerpt, protected)?;
-    }
-    Ok(anchors.iter().map(|a| resolve_one(&store, a, &default_version)).collect())
+    blocking(move || {
+        if protected > 0 {
+            guard::check_read(ReadKind::Excerpt, protected)?;
+        }
+        Ok(anchors.iter().map(|a| resolve_one(&store, a, &default_version)).collect())
+    })
+    .await
 }
 
 // ---- export (Markdown, B35) ------------------------------------------------------------------
@@ -583,7 +592,7 @@ pub fn export_quotes_in(store: &crate::content::ContentStore, anchors: &[Anchor]
 
 /// Texts for a note export (at most `RESOLVE_LIMIT` anchors); see [`export_quotes_in`].
 #[tauri::command]
-pub fn user_export_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ExportedQuote>> {
+pub async fn user_export_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ExportedQuote>> {
     if anchors.len() > RESOLVE_LIMIT {
         return Err(UserError::Invalid(format!("at most {RESOLVE_LIMIT} passages per call")));
     }
@@ -591,7 +600,7 @@ pub fn user_export_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, defa
         a.validate()?;
     }
     let store = state.store()?;
-    Ok(export_quotes_in(&store, &anchors, &default_version.unwrap_or_else(|| "LUT1912".into()))?)
+    blocking(move || Ok(export_quotes_in(&store, &anchors, &default_version.unwrap_or_else(|| "LUT1912".into()))?)).await
 }
 
 /// Largest Markdown file written.

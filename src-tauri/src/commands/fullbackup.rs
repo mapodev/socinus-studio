@@ -204,32 +204,37 @@ pub fn targets() -> Vec<Target> {
         }
     }
     // Cloud folders (sync clients).
-    if let Some(home) = dirs::home_dir() {
-        let mut clouds: Vec<(String, PathBuf)> = Vec::new();
-        let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
-        if icloud.is_dir() {
-            clouds.push(("iCloud Drive".into(), icloud));
-        }
-        for (dir, path) in subdirs(&home.join("Library/CloudStorage")) {
-            // Google Drive keeps the files one level down ("My Drive").
-            let path = if dir.starts_with("GoogleDrive") {
-                ["My Drive", "Meine Ablage", "Mój dysk"].iter().map(|d| path.join(d)).find(|p| p.is_dir()).unwrap_or(path)
-            } else {
-                path
-            };
-            clouds.push((cloud_name(&dir), path));
-        }
-        for dir in ["Dropbox", "OneDrive", "Google Drive", "iCloudDrive"] {
-            let p = home.join(dir);
-            if p.is_dir() && !clouds.iter().any(|(_, c)| c == &p) {
-                clouds.push((cloud_name(dir), p));
-            }
-        }
-        for (name, path) in clouds {
-            out.push(target("cloud", name, path));
-        }
+    for (name, path) in cloud_folders() {
+        out.push(target("cloud", name, path));
     }
     out
+}
+
+/// Cloud folders of sync clients found on this computer (name, folder). Touches only the home
+/// folder's cloud locations (no free-space query), so callers can bound it with a timeout.
+pub fn cloud_folders() -> Vec<(String, PathBuf)> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    let mut clouds: Vec<(String, PathBuf)> = Vec::new();
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    if icloud.is_dir() {
+        clouds.push(("iCloud Drive".into(), icloud));
+    }
+    for (dir, path) in subdirs(&home.join("Library/CloudStorage")) {
+        // Google Drive keeps the files one level down ("My Drive").
+        let path = if dir.starts_with("GoogleDrive") {
+            ["My Drive", "Meine Ablage", "Mój dysk"].iter().map(|d| path.join(d)).find(|p| p.is_dir()).unwrap_or(path)
+        } else {
+            path
+        };
+        clouds.push((cloud_name(&dir), path));
+    }
+    for dir in ["Dropbox", "OneDrive", "Google Drive", "iCloudDrive"] {
+        let p = home.join(dir);
+        if p.is_dir() && !clouds.iter().any(|(_, c)| c == &p) {
+            clouds.push((cloud_name(dir), p));
+        }
+    }
+    clouds
 }
 
 fn default_dir(dir: Option<&str>) -> Option<PathBuf> {

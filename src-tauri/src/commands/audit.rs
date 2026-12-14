@@ -87,13 +87,16 @@ pub async fn audit_scan(state: State<'_, AppState>, path: String, options: Optio
 
 /// Scans pasted text (one line per line).
 #[tauri::command]
-pub fn audit_scan_text(state: State<'_, AppState>, text: String, options: Options, ui: String) -> Result<Report> {
+pub async fn audit_scan_text(state: State<'_, AppState>, text: String, options: Options, ui: String) -> Result<Report> {
     if text.len() > MAX_PASTE {
         return Err(err("[audit:too-large] text too large".into()));
     }
     let refs = ref_editions(&state);
-    let doc = audit::extract::plain(&text, audit::Format::Text);
-    Ok(audit::audit(&doc, "", options, &refs, audit::ui_lang(&ui)))
+    crate::commands::blocking(move || {
+        let doc = audit::extract::plain(&text, audit::Format::Text);
+        Ok(audit::audit(&doc, "", options, &refs, audit::ui_lang(&ui)))
+    })
+    .await
 }
 
 /// Re-scans the file (or the pasted text) and saves the corrected list or the scripture index
@@ -114,7 +117,7 @@ pub async fn audit_export(
             let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "manuscript".into());
             (run(&state, source, options, ui.clone()).await?, stem)
         }
-        (None, Some(text)) => (audit_scan_text(state, text, options, ui.clone())?, "text".to_string()),
+        (None, Some(text)) => (audit_scan_text(state, text, options, ui.clone()).await?, "text".to_string()),
         (None, None) => return Err(err("[audit:io] nothing to export".into())),
     };
     let content = export::export(&report, format, audit::ui_lang(&ui));

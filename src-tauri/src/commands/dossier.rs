@@ -37,6 +37,7 @@ use crate::commands::bible::{is_free_bible, locate_version, version_id};
 use crate::commands::context::{self, indexed_langs, resolve_lang, ContextPassages, DossierLink, Localized};
 use crate::commands::guide::{keywords_in, passage_text_in, ref_detail, PassageText};
 use crate::commands::wordstudy::text::{lang_of, LText, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard;
 use crate::AppState;
@@ -430,8 +431,9 @@ pub fn dossier_status(state: State<'_, AppState>) -> DossierStatus {
 }
 
 #[tauri::command]
-pub fn dossier_get(state: State<'_, AppState>, id: String, ui_lang: String) -> Result<DossierPage> {
-    page_in(&*state.store()?, &id, &ui_lang)
+pub async fn dossier_get(state: State<'_, AppState>, id: String, ui_lang: String) -> Result<DossierPage> {
+    let store = state.store()?;
+    blocking(move || page_in(&store, &id, &ui_lang)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,8 +517,9 @@ pub fn passages_page_in(store: &ContentStore, from: i64, to: i64, ui_lang: &str,
 }
 
 #[tauri::command]
-pub fn dossier_passages(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String, offset: u32) -> Result<PassagePage> {
-    passages_page_in(&*state.store()?, canon_from, canon_to, &ui_lang, offset as usize)
+pub async fn dossier_passages(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String, offset: u32) -> Result<PassagePage> {
+    let store = state.store()?;
+    blocking(move || passages_page_in(&store, canon_from, canon_to, &ui_lang, offset as usize)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -700,8 +703,9 @@ pub fn rebuttal_in(store: &ContentStore, ranges: &[RebuttalRange], ui_lang: &str
 }
 
 #[tauri::command]
-pub fn rebuttal_build(state: State<'_, AppState>, ranges: Vec<RebuttalRange>, ui_lang: String, versions: Vec<String>) -> Result<Rebuttal> {
-    rebuttal_in(&*state.store()?, &ranges, &ui_lang, &versions)
+pub async fn rebuttal_build(state: State<'_, AppState>, ranges: Vec<RebuttalRange>, ui_lang: String, versions: Vec<String>) -> Result<Rebuttal> {
+    let store = state.store()?;
+    blocking(move || rebuttal_in(&store, &ranges, &ui_lang, &versions)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -821,8 +825,9 @@ pub fn embeds_in(store: &ContentStore, refs: &[DossierRef], purpose: EmbedPurpos
 }
 
 #[tauri::command]
-pub fn dossier_embeds(state: State<'_, AppState>, refs: Vec<DossierRef>, purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
-    embeds_in(&*state.store()?, &refs, purpose)
+pub async fn dossier_embeds(state: State<'_, AppState>, refs: Vec<DossierRef>, purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
+    let store = state.store()?;
+    blocking(move || embeds_in(&store, &refs, purpose)).await
 }
 
 // ---------------------------------------------------------------------------------------------
