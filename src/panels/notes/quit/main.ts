@@ -8,12 +8,12 @@ import './quit.css';
 import '../backupTexts';
 import { translate } from '../../../app/i18n';
 import { useSettings } from '../../../app/store';
-import { applyTheme, resolveScheme } from '../../../theme/theme';
+import { applyTheme, effectiveScheme } from '../../../theme/theme';
 import { listenBackupProgress } from '../../../ipc/backup';
 import { progressPercent } from '../fullBackupModel';
 
 const settings = useSettings.getState();
-applyTheme(resolveScheme(settings.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches));
+applyTheme(effectiveScheme(settings, window.matchMedia('(prefers-color-scheme: dark)').matches));
 document.documentElement.lang = settings.uiLang;
 
 const show = (id: string, key: string): void => {

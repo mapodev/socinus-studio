@@ -10,7 +10,7 @@ import '../styles.css';
 import './quick.css';
 import './texts';
 import { useSettings } from '../app/store';
-import { applyTheme, resolveScheme } from '../theme/theme';
+import { applyTheme, effectiveScheme } from '../theme/theme';
 import { inTauri, listenHere, QUICK_SHOWN } from '../ipc/api';
 import { QuickPopup } from './QuickPopup';
 import { installContextMenuGuard } from './protect';
@@ -19,7 +19,7 @@ const dark = window.matchMedia('(prefers-color-scheme: dark)');
 
 function syncAppearance(): void {
   const s = useSettings.getState();
-  applyTheme(resolveScheme(s.themeMode, dark.matches));
+  applyTheme(effectiveScheme(s, dark.matches));
   document.documentElement.lang = s.uiLang;
 }
 
