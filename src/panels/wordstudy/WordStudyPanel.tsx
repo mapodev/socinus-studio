@@ -16,7 +16,7 @@ import {
   type WorksResult,
 } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
-import { useT, type UiLang } from '../../app/i18n';
+import { plural, useT, type UiLang } from '../../app/i18n';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -588,7 +588,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
                 <>
                   <span className="ws-work-title">{w.title}</span>
                   {(w.author || w.year) && <span className="ws-work-meta">{[w.author, w.year].filter(Boolean).join(', ')}</span>}
-                  <span className="ws-work-n">{t('wordstudy.works.refs', { n: w.refs })}</span>
+                  <span className="ws-work-n">{t(plural('wordstudy.works.refs', w.refs, uiLang), { n: w.refs })}</span>
                 </>
               }
             >
