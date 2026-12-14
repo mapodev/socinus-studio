@@ -662,25 +662,37 @@ fn heavy_user_db_cycle_timings() {
     assert!(!sync(&mut a, &f, T0 + 100_001_000).wrote);
     eprintln!("heavy idle cycle {} ms", t.elapsed().as_millis());
     a.c.execute("UPDATE note SET body = 'neu' WHERE id = 17", []).unwrap();
-    // the phases as the runtime runs them: only `apply` holds the database
+    // the phases as the runtime runs them, with the time `user.db` is held
+    struct Timed<'a>(std::cell::RefCell<&'a mut Connection>, std::cell::Cell<std::time::Duration>);
+    impl service::Db for Timed<'_> {
+        fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+            let t = Instant::now();
+            let r = f(&mut self.0.borrow_mut());
+            self.1.set(self.1.get() + t.elapsed());
+            r
+        }
+    }
     let t = Instant::now();
     let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 100_002_000).unwrap();
     a.e.predecode(&inputs);
-    let before = a.e.mirror.clone();
     let t_read = t.elapsed();
+    let db = Timed(std::cell::RefCell::new(&mut a.c), Default::default());
     let t = Instant::now();
-    let (_, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 100_002_000, &opts()).unwrap();
-    let t_apply = t.elapsed();
+    let (mut report, job) = service::apply_in(&db, &mut a.e, &Fake, &inputs, T0 + 100_002_000, &opts()).unwrap();
+    let (t_apply, t_apply_lock) = (t.elapsed(), db.1.take());
     let t = Instant::now();
     let job = job.expect("one edit is written");
-    let back = service::write_file(&f, &job).unwrap();
-    assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &job, back.as_deref()).unwrap());
+    let written = service::write_file(&f, &job);
+    assert!(service::confirm_written(&db, &mut a.e, &Fake, &job, written, &mut report).unwrap());
     eprintln!(
-        "heavy cycle with one edit: read+decode {} ms (no lock), apply {} ms (database), write+confirm {} ms",
+        "heavy cycle with one edit: read+decode {} ms (no lock), apply {} ms ({} ms holding user.db), write+confirm {} ms ({} ms holding user.db)",
         t_read.as_millis(),
         t_apply.as_millis(),
-        t.elapsed().as_millis()
+        t_apply_lock.as_millis(),
+        t.elapsed().as_millis(),
+        db.1.get().as_millis()
     );
+    drop(db);
     let t = Instant::now();
     join(&mut b, &f, T0 + 100_003_000);
     eprintln!("heavy join of an empty device {} ms", t.elapsed().as_millis());
@@ -838,17 +850,21 @@ fn confirming_a_write_under_the_database_lock_does_not_touch_the_file() {
     assert!(f.siblings().unwrap().is_empty(), "the provider copy is retired");
 }
 
-/// `user.db` behind a flag that is set while it is locked.
+/// `user.db` behind a flag that is set while it is locked; counts the files encoded or decoded
+/// while it was (compression, encryption and parsing never hold the database).
 struct Watched<'a> {
     c: std::cell::RefCell<&'a mut Connection>,
     locked: &'a std::cell::Cell<bool>,
+    coded: &'a std::cell::Cell<usize>,
 }
 
 impl service::Db for Watched<'_> {
     fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+        let coded = super::engine::CODED.with(|c| c.get());
         self.locked.set(true);
         let r = f(&mut self.c.borrow_mut());
         self.locked.set(false);
+        self.coded.set(self.coded.get() + super::engine::CODED.with(|c| c.get()) - coded);
         r
     }
 }
@@ -914,25 +930,29 @@ fn linking_syncing_and_rejoining_never_touch_the_file_under_the_database_lock() 
     let dir = Folder::new("lock-io");
     let f = dir.file();
     let locked = std::cell::Cell::new(false);
+    let coded = std::cell::Cell::new(0);
     let g = Guarded { f: &f, locked: &locked, under_lock: Default::default(), calls: Default::default() };
     let mut a = dev("a", None);
     fill(&a.c);
     let old = backup::collect(&a.c).unwrap();
     {
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
         service::link_in(&db, &mut a.e, &Fake, &g, "66666666666666666666666666666666", None, T0 + 1000).unwrap();
     }
     std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
     a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
     {
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
+        let before = super::engine::CODED.with(|c| c.get());
         let r = service::cycle_in(&db, &mut a.e, &Fake, &g, T0 + 2000, &opts()).unwrap();
-        assert!(r.confirmed);
+        assert!(r.confirmed && r.wrote);
+        assert!(super::engine::CODED.with(|c| c.get()) - before >= 3, "read, encode and read-back were coded");
+        assert_eq!(coded.get(), 0, "a cycle encodes and decodes outside the user.db lock");
     }
     backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
     {
         let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 3000).unwrap();
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
         assert_eq!(service::rejoin_in(&db, &mut a.e, &Fake, &g, &inputs, T0 + 3000).unwrap(), None);
     }
     assert!(g.calls.get() > 5, "the file was used");

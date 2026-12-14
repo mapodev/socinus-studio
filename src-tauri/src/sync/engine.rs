@@ -112,6 +112,9 @@ pub struct Inputs {
     pub decoded: std::cell::RefCell<Option<Decoded>>,
     /// `siblings` already opened ([`Engine::predecode`]), in the same order; taken by the cycle.
     pub siblings_decoded: std::cell::RefCell<Vec<Option<Result<Decoded, &'static str>>>>,
+    /// The decision hashes of `decoded` (with and without acknowledgements, no refused ids),
+    /// computed with it outside the database lock; taken by the cycle together with `decoded`.
+    pub decoded_hashes: std::cell::RefCell<Option<(String, String)>>,
     /// Further siblings wait beside the file (the read stopped at its limits): the caller runs
     /// the next cycle soon instead of waiting for the file to change.
     pub more_siblings: bool,
@@ -153,6 +156,27 @@ pub struct Base {
     pub len: u64,
     pub modified: Option<std::time::SystemTime>,
     pub sha: String,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Files encoded or decoded on this thread (tests: none of it may run under the database lock).
+    pub static CODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What a cycle decided to write, before it is encoded ([`Engine::cycle_plan`]): encoding
+/// (compression, encryption) needs no database, so the caller does it after the transaction.
+#[derive(Debug, Clone)]
+pub struct WritePlan {
+    rev: u64,
+    drop_epoch: u64,
+    drop_acks: Option<Vec<String>>,
+    restart_of: Option<String>,
+    wall: i64,
+    siblings: Vec<String>,
+    base: Option<Base>,
+    /// `max_rev_seen` before the plan took `rev` (restored when the encoding fails).
+    max_rev_before: u64,
 }
 
 /// A write the cycle decided on (§9.1 step 10): the caller writes `bytes`, reads the file back and
@@ -635,6 +659,8 @@ impl Engine {
 
     /// Decodes a file with this device's passphrase (no key needed for plaintext files).
     pub fn decode(&self, bytes: &[u8]) -> Result<Decoded, SyncError> {
+        #[cfg(test)]
+        CODED.with(|c| c.set(c.get() + 1));
         let header = read_header(bytes)?;
         // Studio's soft limit, before any chunk is inflated
         if header.total_raw() > CLIENT_MAX_RAW {
@@ -654,7 +680,13 @@ impl Engine {
         let head = inputs.main.as_deref().and_then(|b| read_header(b).ok());
         if let (Some(bytes), Some(h)) = (&inputs.main, &head) {
             if self.enc_expected.as_ref().is_none_or(|exp| check_enc_expected(h, exp.as_ref()).is_ok()) {
-                *inputs.decoded.borrow_mut() = self.decode(bytes).ok();
+                let decoded = self.decode(bytes).ok();
+                // the file's side of the write decision (a walk of the whole state), done here too
+                *inputs.decoded_hashes.borrow_mut() = decoded.as_ref().map(|d| {
+                    let none = BTreeSet::new();
+                    (super::merge::decision_hash(&d.state, &none, true), super::merge::decision_hash(&d.state, &none, false))
+                });
+                *inputs.decoded.borrow_mut() = decoded;
             }
         }
         // the expectation the cycle will hold: a first cycle takes the main file's
@@ -691,7 +723,7 @@ impl Engine {
         &mut self.siblings
     }
 
-    fn fail(&mut self, mut report: Report, code: &'static str) -> (Report, Option<WriteJob>) {
+    fn fail<T>(&mut self, mut report: Report, code: &'static str) -> (Report, Option<T>) {
         report.error = Some(code);
         self.status = error_class(code).unwrap_or("waiting");
         (report, None)
@@ -700,11 +732,23 @@ impl Engine {
     /// One sync cycle (§9.1) up to the write: returns the bytes to write when the file lacks
     /// something. Nothing is folded, merged or written after a failed read.
     pub fn cycle(&mut self, local: &mut dyn Local, inputs: &Inputs, at: i64, opts: &CycleOpts) -> (Report, Option<WriteJob>) {
+        let (report, plan) = self.cycle_plan(local, inputs, at, opts);
+        match plan {
+            Some(plan) => self.encode_plan(report, plan),
+            None => (report, None),
+        }
+    }
+
+    /// [`Engine::cycle`] up to the decision what to write: everything that needs `local` (the
+    /// database). [`Engine::encode_plan`] turns the plan into bytes without it, so the caller can
+    /// let the database go first.
+    pub fn cycle_plan(&mut self, local: &mut dyn Local, inputs: &Inputs, at: i64, opts: &CycleOpts) -> (Report, Option<WritePlan>) {
         let wall = self.wall(at);
         self.last_at = at;
         let mut report = Report { journal: self.journal, ..Default::default() };
         // step 2: read and check
         let mut file: Option<Decoded> = None;
+        let mut file_hashes: Option<(String, String)> = None;
         match &inputs.main {
             None => {
                 if !opts.create {
@@ -723,6 +767,7 @@ impl Engine {
                     }
                 }
                 let pre = inputs.decoded.borrow_mut().take();
+                file_hashes = if pre.is_some() { inputs.decoded_hashes.borrow_mut().take() } else { None };
                 let mut dec = match pre.map_or_else(|| self.decode(bytes), Ok) {
                     Ok(d) => d,
                     Err(e) => return self.fail(report, e.code),
@@ -881,6 +926,7 @@ impl Engine {
         if opts.snapshot_above.is_some_and(|max| report.applied > max || self.held_deletes.len() > held_before) {
             // the caller rolls back and comes again after a snapshot: the decoded file is kept
             report.needs_snapshot = true;
+            *inputs.decoded_hashes.borrow_mut() = file_hashes;
             *inputs.decoded.borrow_mut() = file;
             return (report, None);
         }
@@ -895,8 +941,17 @@ impl Engine {
         let needs = match &file {
             None => true,
             Some(f) => {
-                super::merge::decision_hash(&self.writable_state(), &refused, with_acks) != super::merge::decision_hash(&f.state, &refused, with_acks)
-                    || !merged_siblings.is_empty()
+                // without held records the mirror is what would be written: no copy of it
+                let mine = if self.held.is_empty() {
+                    super::merge::decision_hash(&self.mirror, &refused, with_acks)
+                } else {
+                    super::merge::decision_hash(&self.writable_state(), &refused, with_acks)
+                };
+                let theirs = match (&file_hashes, refused.is_empty()) {
+                    (Some((with, without)), true) => if with_acks { with.clone() } else { without.clone() },
+                    _ => super::merge::decision_hash(&f.state, &refused, with_acks),
+                };
+                mine != theirs || !merged_siblings.is_empty()
             }
         };
         if report.read_only {
@@ -926,54 +981,83 @@ impl Engine {
             drop_acks = Some(active);
         }
         self.seen_drop_epoch = Some(self.seen_drop_epoch.unwrap_or(0).max(drop_epoch));
-        let state = self.writable_state();
-        let enc_keys = match self.enc_expected.clone().flatten() {
-            None => None,
-            Some(e) => match self.passphrase.as_deref().map(|p| keys_for(p, &e.salt, e.iter)) {
-                Some(Ok(k)) => Some((k, e)),
-                Some(Err(err)) => return self.fail(report, err.code),
-                None => return self.fail(report, "E_NEED_KEY"),
-            },
-        };
-        let opts = EncodeOpts {
-            sync_id: self.sync_id.clone().unwrap_or_default(),
-            aliases: self.aliases.iter().cloned().collect(),
-            rev,
-            drop_epoch,
-            drop_acks,
-            restart_of: if file.is_none() { self.restart_of.clone() } else { file.as_ref().and_then(|f| f.header.restart_of.clone()) },
-            written_by: self.device_id.clone(),
-            written_at: wall,
-            enc: enc_keys.as_ref().map(|(k, e)| EncodeEnc { keys: k, salt: e.salt.clone(), iter: e.iter }),
-            part_raw: self.part_raw,
-        };
-        let bytes = match encode_file(&state, &opts) {
-            Ok(b) => b,
-            Err(e) => return self.fail(report, e.code),
-        };
-        // never write what Studio itself would refuse to read
-        if read_header(&bytes).is_ok_and(|h| h.total_raw() > CLIENT_MAX_RAW) {
-            return self.fail(report, "E_TOO_LARGE");
-        }
         let base = inputs.main.as_ref().map(|b| Base {
             len: b.len() as u64,
             modified: inputs.main_stat.as_ref().and_then(|s| s.modified),
             sha: sha256hex(b),
         });
+        let restart_of = if file.is_none() { self.restart_of.clone() } else { file.as_ref().and_then(|f| f.header.restart_of.clone()) };
+        // the write is decided (and stored with the engine): an encoding failure after this is
+        // reported like one before it (`unplanned`)
+        let max_rev_before = self.max_rev_seen;
         self.journal = true;
         self.max_rev_seen = rev;
+        (report, Some(WritePlan { rev, drop_epoch, drop_acks, restart_of, wall, siblings: merged_siblings, base, max_rev_before }))
+    }
+
+    /// Step 10 without the database: encodes the state a [`Engine::cycle_plan`] decided to write
+    /// (compression, encryption). The mirror must not have changed since (the caller holds the
+    /// engine throughout).
+    pub fn encode_plan(&mut self, mut report: Report, plan: WritePlan) -> (Report, Option<WriteJob>) {
+        let enc_keys = match self.enc_expected.clone().flatten() {
+            None => None,
+            Some(e) => match self.passphrase.as_deref().map(|p| keys_for(p, &e.salt, e.iter)) {
+                Some(Ok(k)) => Some((k, e)),
+                Some(Err(err)) => return self.unplanned(report, &plan, err.code),
+                None => return self.unplanned(report, &plan, "E_NEED_KEY"),
+            },
+        };
+        let opts = EncodeOpts {
+            sync_id: self.sync_id.clone().unwrap_or_default(),
+            aliases: self.aliases.iter().cloned().collect(),
+            rev: plan.rev,
+            drop_epoch: plan.drop_epoch,
+            drop_acks: plan.drop_acks.clone(),
+            restart_of: plan.restart_of.clone(),
+            written_by: self.device_id.clone(),
+            written_at: plan.wall,
+            enc: enc_keys.as_ref().map(|(k, e)| EncodeEnc { keys: k, salt: e.salt.clone(), iter: e.iter }),
+            part_raw: self.part_raw,
+        };
+        let state = self.writable_state();
+        #[cfg(test)]
+        CODED.with(|c| c.set(c.get() + 1));
+        let bytes = match encode_file(&state, &opts) {
+            Ok(b) => b,
+            Err(e) => return self.unplanned(report, &plan, e.code),
+        };
+        drop(state);
+        // never write what Studio itself would refuse to read
+        if read_header(&bytes).is_ok_and(|h| h.total_raw() > CLIENT_MAX_RAW) {
+            return self.unplanned(report, &plan, "E_TOO_LARGE");
+        }
         report.wrote = true;
-        report.rev = rev;
-        (report, Some(WriteJob { bytes, rev, siblings: merged_siblings, base }))
+        report.rev = plan.rev;
+        (report, Some(WriteJob { bytes, rev: plan.rev, siblings: plan.siblings, base: plan.base }))
+    }
+
+    /// A planned write that could not be encoded: nothing is written (as a failure before the
+    /// decision), the journal is closed again.
+    fn unplanned(&mut self, report: Report, plan: &WritePlan, code: &'static str) -> (Report, Option<WriteJob>) {
+        self.journal = false;
+        self.max_rev_seen = plan.max_rev_before;
+        self.fail(report, code)
     }
 
     /// §9.1 step 10.7 and 11: checks the read-back of an own write. Only a confirmed write clears
     /// dirty rows; the caller then retires the merged siblings.
     pub fn confirm(&mut self, local: &mut dyn Local, job: &WriteJob, back: Option<&[u8]>) -> bool {
+        let decodes = back.is_some_and(|b| self.decode(b).is_ok());
+        self.confirm_checked(local, job, back, decodes)
+    }
+
+    /// [`Engine::confirm`] with the read-back already decoded by the caller (`decodes`: it decodes
+    /// with this device's keys), so the slow part runs outside the database lock.
+    pub fn confirm_checked(&mut self, local: &mut dyn Local, job: &WriteJob, back: Option<&[u8]>, decodes: bool) -> bool {
         let confirmed = back
             .and_then(|b| read_header(b).ok())
             .is_some_and(|h| h.rev == job.rev && h.written_by == self.device_id)
-            && back.is_some_and(|b| self.decode(b).is_ok());
+            && decodes;
         self.journal = false;
         if confirmed {
             for (k, _) in local.dirty() {

@@ -24,7 +24,7 @@ use serde_json::Value;
 use super::anchor::Content;
 use super::canon::sha256hex;
 use super::db::{self, DbLocal, Preview};
-use super::engine::{Base, CycleOpts, Engine, Inputs, Report, WriteJob};
+use super::engine::{Base, CycleOpts, Engine, Inputs, Report, WriteJob, WritePlan};
 use super::file::{read_header, read_header_head, MAX_FILE, MAX_HEADER};
 use super::merge::State;
 use super::siblings::{Memo, Retire};
@@ -151,7 +151,17 @@ pub fn apply(
     at: i64,
     opts: &CycleOpts,
 ) -> Result<(Report, Option<WriteJob>)> {
-    apply_tx(conn, engine, content, inputs, before, at, opts, false).map(Option::unwrap_or_default)
+    let planned = apply_tx(conn, engine, content, inputs, before, at, opts, false)?.unwrap_or_default();
+    Ok(encode(engine, planned))
+}
+
+/// Encodes a planned write (compression, encryption) after the transaction, without the database:
+/// the engine is still held by the caller, so the mirror is the one the plan was made from.
+fn encode(engine: &mut Engine, (report, plan): (Report, Option<WritePlan>)) -> (Report, Option<WriteJob>) {
+    match plan {
+        Some(plan) => engine.encode_plan(report, plan),
+        None => (report, None),
+    }
 }
 
 /// [`apply`]; with `guard`, a merge that wants a safety snapshot first ([`SNAPSHOT_APPLIED`],
@@ -167,12 +177,12 @@ fn apply_tx(
     at: i64,
     opts: &CycleOpts,
     guard: bool,
-) -> Result<Option<(Report, Option<WriteJob>)>> {
+) -> Result<Option<(Report, Option<WritePlan>)>> {
     let held_before = engine.held_deletes.len();
     let copies_before = engine.copies.len();
     let r = {
         let before = &before;
-        let run = |conn: &mut Connection, engine: &mut Engine| -> Result<Option<(Report, Option<WriteJob>)>> {
+        let run = |conn: &mut Connection, engine: &mut Engine| -> Result<Option<(Report, Option<WritePlan>)>> {
             let tx = conn.transaction()?;
             if db::meta(&tx, "rejoin")?.is_some() {
                 return Ok(Some((Report { error: Some("E_REJOIN"), ..Default::default() }, None)));
@@ -188,7 +198,8 @@ fn apply_tx(
             } else {
                 opts
             };
-            let out = engine.cycle(&mut local, inputs, at, opts);
+            // the cycle up to the write decision; the encoding follows after the commit
+            let out = engine.cycle_plan(&mut local, inputs, at, opts);
             if out.0.needs_snapshot || (guard && engine.held_deletes.len() > held_before) {
                 return Ok(None); // rolled back with the transaction (stopped before encoding)
             }
@@ -217,7 +228,7 @@ pub fn apply_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, inputs
     if incoming_changes(engine, inputs) <= SNAPSHOT_APPLIED {
         let before = engine.mirror.clone();
         if let Some(out) = db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, true))? {
-            return Ok(out);
+            return Ok(encode(engine, out));
         }
     }
     match db.safety_snapshot("sync-merge") {
@@ -225,7 +236,8 @@ pub fn apply_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, inputs
         Err(e) => log::warn!(target: "sync", "safety snapshot before a large merge failed: {e}"),
     }
     let before = engine.mirror.clone();
-    db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, false)).map(Option::unwrap_or_default)
+    let planned = db.lock(|c| apply_tx(c, engine, content, inputs, before, at, opts, false))?.unwrap_or_default();
+    Ok(encode(engine, planned))
 }
 
 /// The stamp pass between cycles (every tick while edits wait): stamps the captured changes and
@@ -293,11 +305,17 @@ pub fn write_file(file: &dyn SyncFile, job: &WriteJob) -> std::io::Result<Option
 /// Phase 4: confirms the write (only a confirmed write clears the captured changes). The caller
 /// retires the merged siblings afterwards, outside the lock ([`retire`]).
 pub fn confirm(conn: &mut Connection, engine: &mut Engine, content: &dyn Content, job: &WriteJob, back: Option<&[u8]>) -> Result<bool> {
+    let decodes = back.is_some_and(|b| engine.decode(b).is_ok());
+    confirm_checked(conn, engine, content, job, back, decodes)
+}
+
+/// [`confirm`] with the read-back already decoded (`decodes`), outside the database lock.
+fn confirm_checked(conn: &mut Connection, engine: &mut Engine, content: &dyn Content, job: &WriteJob, back: Option<&[u8]>, decodes: bool) -> Result<bool> {
     let before = engine.mirror.clone();
     let tx = conn.transaction()?;
     let cat = engine.cat.clone();
     let mut local = DbLocal { c: &tx, content, cat: &cat };
-    let confirmed = engine.confirm(&mut local, job, back);
+    let confirmed = engine.confirm_checked(&mut local, job, back, decodes);
     db::save_engine(&tx, engine, &before)?;
     tx.commit()?;
     Ok(confirmed)
@@ -322,7 +340,9 @@ pub fn confirm_written(db: &impl Db, engine: &mut Engine, content: &dyn Content,
         }
         None
     });
-    report.confirmed = db.lock(|c| confirm(c, engine, content, job, back.as_deref()))?;
+    // the read-back is decoded (inflate, decrypt, parse) before the database is locked
+    let decodes = back.as_deref().is_some_and(|b| engine.decode(b).is_ok());
+    report.confirmed = db.lock(|c| confirm_checked(c, engine, content, job, back.as_deref(), decodes))?;
     if wrote && !report.confirmed {
         let (code, reason) = match back.as_deref() {
             None => ("E_VERIFY", "the file is gone after the write"),
