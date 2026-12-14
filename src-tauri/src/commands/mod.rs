@@ -70,6 +70,38 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> crate::conte
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| crate::content::ContentError::Other(format!("[task] {e}")))?
 }
 
+/// A process-wide value built on first use by exactly one caller: the others wait for it instead of
+/// building it too (the semantic index, headings and the Racovian token index once decoded their
+/// tables once per concurrent first caller). A failed build is not kept; the next call retries.
+/// (`OnceLock::get_or_try_init` is not stable yet.)
+pub(crate) fn build_once<T>(cell: &'static std::sync::OnceLock<T>, gate: &parking_lot::Mutex<()>, make: impl FnOnce() -> crate::content::Result<T>) -> crate::content::Result<&'static T> {
+    if let Some(v) = cell.get() {
+        return Ok(v);
+    }
+    let _building = gate.lock();
+    if let Some(v) = cell.get() {
+        return Ok(v);
+    }
+    let v = make()?;
+    Ok(cell.get_or_init(|| v))
+}
+
+/// Slots of [`build_keyed`]: one per key, locked while its value is built.
+pub(crate) type KeyedSlots<V> = parking_lot::Mutex<std::collections::HashMap<String, std::sync::Arc<parking_lot::Mutex<Option<V>>>>>;
+
+/// Like [`build_once`], per key: one caller builds the value of a key while other callers of the
+/// same key wait; different keys build side by side. A failed build leaves the slot empty.
+pub(crate) fn build_keyed<V: Clone>(slots: &KeyedSlots<V>, key: &str, make: impl FnOnce() -> crate::content::Result<V>) -> crate::content::Result<V> {
+    let slot = slots.lock().entry(key.to_string()).or_default().clone();
+    let mut value = slot.lock();
+    if let Some(v) = value.as_ref() {
+        return Ok(v.clone());
+    }
+    let v = make()?;
+    *value = Some(v.clone());
+    Ok(v)
+}
+
 /// Commands a window that is not a workspace window (`main`, `win-<n>`) may call, by label. The
 /// quick-lookup popup reads through the bounded `quick_*` commands and copies protected verses
 /// through the guard (`share_protected`); the presentation window only exchanges events.
@@ -268,6 +300,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         wordstudy::word_study,
         wordlist::word_list,
         wordstudy::word_concordance,
+        wordstudy::word_sense_counts,
         wordstudy::word_works,
         wordstudy::chart::word_chart,
         // F12 translation variants: reverse view, verse list, related words, Septuagint
@@ -442,6 +475,59 @@ mod tests {
         assert!(command_allowed("main", "live_open") && command_allowed("win-3", "live_open"));
     }
 
+    #[test]
+    fn build_once_builds_once_under_concurrent_first_calls() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CELL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        static GATE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        static BUILDS: AtomicUsize = AtomicUsize::new(0);
+        static FAILED: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        // A failed build is not kept.
+        assert!(build_once(&FAILED, &GATE, || Err(crate::content::ContentError::Other("x".into()))).is_err());
+        assert_eq!(*build_once(&FAILED, &GATE, || Ok(7)).unwrap(), 7);
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    *build_once(&CELL, &GATE, || {
+                        BUILDS.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        Ok(42)
+                    })
+                    .unwrap()
+                })
+            })
+            .collect();
+        assert!(threads.into_iter().all(|t| t.join().unwrap() == 42));
+        assert_eq!(BUILDS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn build_keyed_builds_each_key_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let slots: Arc<KeyedSlots<Arc<String>>> = Arc::new(parking_lot::Mutex::new(std::collections::HashMap::new()));
+        let builds = Arc::new(AtomicUsize::new(0));
+        assert!(build_keyed(&slots, "de", || Err(crate::content::ContentError::Other("x".into()))).is_err());
+        let threads: Vec<_> = (0..12)
+            .map(|i| {
+                let (slots, builds) = (slots.clone(), builds.clone());
+                std::thread::spawn(move || {
+                    let key = if i % 2 == 0 { "de" } else { "en" };
+                    build_keyed(&slots, key, || {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        Ok(Arc::new(key.to_string()))
+                    })
+                    .unwrap()
+                })
+            })
+            .collect();
+        for (i, t) in threads.into_iter().enumerate() {
+            assert_eq!(t.join().unwrap().as_str(), if i % 2 == 0 { "de" } else { "en" });
+        }
+        assert_eq!(builds.load(Ordering::SeqCst), 2);
+    }
+
     /// Bodies of the `async` commands in a command source file (from the `fn` line to the first
     /// line that closes it at column 0).
     fn async_command_bodies(source: &str) -> Vec<(String, String)> {
@@ -493,6 +579,45 @@ mod tests {
             }
         }
         assert!(checked > 50, "only {checked} async commands found: the scan is broken");
+        assert!(offenders.is_empty(), "{offenders:#?}");
+    }
+
+    /// A plain (sync) command runs on the macOS main thread: one that takes the content store can
+    /// wait there for a pool connection a long query holds and freeze every window
+    /// (`open_data_licenses` once did). Every command that touches the store is `async`.
+    #[test]
+    fn sync_commands_never_take_the_content_store() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands"), &mut paths);
+        let mut offenders = Vec::new();
+        let mut checked = 0;
+        for p in paths {
+            let source = std::fs::read_to_string(&p).unwrap();
+            let lines: Vec<&str> = source.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                let t = line.trim_start();
+                let is_sync = t.starts_with("pub fn ") || t.starts_with("pub(crate) fn ") || t.starts_with("fn ");
+                if !is_sync || !lines[i.saturating_sub(4)..i].iter().any(|l| l.contains("#[tauri::command")) {
+                    continue;
+                }
+                checked += 1;
+                let end = lines[i..].iter().position(|l| *l == "}").map_or(lines.len(), |p| i + p + 1);
+                if lines[i..end].iter().any(|l| l.contains("state.store()")) {
+                    offenders.push(t.split('(').next().unwrap_or(t).to_string());
+                }
+            }
+        }
+        assert!(checked > 20, "only {checked} sync commands found: the scan is broken");
         assert!(offenders.is_empty(), "{offenders:#?}");
     }
 

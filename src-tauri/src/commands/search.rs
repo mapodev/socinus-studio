@@ -837,11 +837,12 @@ struct RntVerse {
 
 /// In-memory token index of the Racovian NT (built on first search, lives only in this process).
 static RNT_INDEX: std::sync::OnceLock<Vec<RntVerse>> = std::sync::OnceLock::new();
+static RNT_GATE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-/// The token index of the Racovian NT, built on first use.
+/// The token index of the Racovian NT, built on first use by one caller (others wait for it).
 fn rnt_index(store: &ContentStore, version: &str) -> Result<&'static [RntVerse]> {
     let fold = Fold::Bible;
-    if RNT_INDEX.get().is_none() {
+    let built = crate::commands::build_once(&RNT_INDEX, &RNT_GATE, || {
         let rows = store.with(Db::Library, |c| {
             let vid = version_id(c, version)?;
             let mut stmt = c.prepare("SELECT v.local_book, v.local_chapter, v.local_verse, v.canon_id, v.text FROM verse v WHERE v.version_id = ? ORDER BY v.local_book, v.local_chapter, v.local_verse")?;
@@ -850,16 +851,15 @@ fn rnt_index(store: &ContentStore, version: &str) -> Result<&'static [RntVerse]>
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })?;
-        let built = rows
+        Ok(rows
             .into_iter()
             .map(|(book, chapter, verse, canon, text)| {
                 let toks = tokenize(&text, fold);
                 RntVerse { book, chapter, verse, canon, text, toks }
             })
-            .collect();
-        let _ = RNT_INDEX.set(built);
-    }
-    Ok(RNT_INDEX.get().map(Vec::as_slice).unwrap_or(&[]))
+            .collect())
+    })?;
+    Ok(built)
 }
 
 /// Racovian NT (free): no FTS index; verses are checked in Rust.

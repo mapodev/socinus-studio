@@ -4,7 +4,7 @@
  * ("Jana 1,1", "Joh 3,16") gets a passage card with its verses in the searched and the chosen
  * edition. The chosen edition is the remembered "show in" edition of the reader (`targetEdition`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { VersionInfo } from '../../ipc/api';
 import { cachedVerses, ensureNativeBookNames } from '../../ipc/lookup';
@@ -28,7 +28,7 @@ export function useHitsTarget(version: string, versions: readonly VersionInfo[])
 }
 
 /** Canon ids not yet loaded, in chunks of at most `LOOKUP_CHUNK`. */
-export function missingChunks(ids: readonly number[], loaded: ReadonlyMap<number, unknown>): number[][] {
+export function missingChunks(ids: readonly number[], loaded: { has(id: number): boolean }): number[][] {
   const missing = [...new Set(ids)].filter((id) => !loaded.has(id));
   const out: number[][] = [];
   for (let i = 0; i < missing.length; i += LOOKUP_CHUNK) out.push(missing.slice(i, i + LOOKUP_CHUNK));
@@ -37,29 +37,36 @@ export function missingChunks(ids: readonly number[], loaded: ReadonlyMap<number
 
 /**
  * Text of each hit's verse in `target` (null: the edition lacks it); loads what is missing. Loads
- * go through `cachedVerses`, so a chunk whose effect was cancelled is not requested twice.
+ * go through `cachedVerses`; verses already on their way are not asked for again when the ids
+ * change meanwhile (a scrolled list), and a load that arrives after such a change is still kept.
  */
 export function useVersesIn(target: string | null, canonIds: readonly number[]): ReadonlyMap<number, string | null> {
   const [loaded, setLoaded] = useState<{ target: string | null; map: Map<number, string | null> }>({ target, map: new Map() });
   const map = loaded.target === target ? loaded.map : new Map<number, string | null>();
+  const pending = useRef<{ target: string | null; ids: Set<number> }>({ target, ids: new Set() });
   useEffect(() => {
     if (!target) return;
-    let alive = true;
-    for (const chunk of missingChunks(canonIds, map)) {
+    if (pending.current.target !== target) pending.current = { target, ids: new Set() };
+    const inFlight = pending.current.ids;
+    const skip = { has: (id: number) => map.has(id) || inFlight.has(id) };
+    for (const chunk of missingChunks(canonIds, skip)) {
+      for (const id of chunk) inFlight.add(id);
       cachedVerses(target, chunk.map((id) => [id, id] as [number, number]))
         .then((verses) => {
-          if (!alive) return;
           setLoaded((old) => {
+            // A load for an edition no longer chosen is dropped; the first load for the chosen one
+            // starts its map.
+            if (old.target !== target && pending.current.target !== target) return old;
             const next = new Map(old.target === target ? old.map : []);
             for (const id of chunk) next.set(id, verses.find((v) => v.canonIds.includes(id))?.text ?? null);
             return { target, map: next };
           });
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          for (const id of chunk) inFlight.delete(id);
+        });
     }
-    return () => {
-      alive = false;
-    };
     // `map` is derived from `loaded`; re-running on it would refetch chunks in flight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, canonIds]);

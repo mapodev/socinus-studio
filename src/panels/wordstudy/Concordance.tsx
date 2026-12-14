@@ -53,6 +53,16 @@ export function Concordance({
   const [scrollTop, setScrollTop] = useState(0);
   const [active, setActive] = useState(0);
   const loading = useRef(new Set<number>());
+  // Scroll events arrive faster than frames: the visible window follows once per frame.
+  const scrollFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+  const onScroll = useCallback(() => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      if (listRef.current) setScrollTop(listRef.current.scrollTop);
+    });
+  }, []);
   const generation = useRef(0);
   const filterKey = query.filter ? JSON.stringify(query.filter) : '';
   const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}|${filterKey}`;
@@ -190,7 +200,7 @@ export function Concordance({
         aria-label={t('wordstudy.section.concordance')}
         aria-activedescendant={total ? `kwic-${query.strong}-${active}` : undefined}
         onKeyDown={onKey}
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        onScroll={onScroll}
         style={{ height: Math.min(VIEW_ROWS, Math.max(total ?? 1, 1)) * ROW_H + 2 }}
       >
         <div className="ws-kwic-space" style={{ height: (total ?? 0) * ROW_H }}>

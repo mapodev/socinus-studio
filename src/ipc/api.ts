@@ -539,7 +539,7 @@ export interface KwicRow {
   chapter: number;
   verse: number;
   text: string;
-  tokensJson: string | null;
+  /** Keyword in UTF-16 units (`null`: the version does not align this occurrence). */
   highlight: [number, number] | null;
   kind: AlignKind | null;
 }
@@ -838,6 +838,9 @@ export const api = {
       offset: opts.offset,
       limit: opts.limit,
     }),
+  /** Occurrences in the passages each numbered lexicon sense cites (`senses[i]` = its canon ranges). */
+  wordSenseCounts: (testament: Testament, number: number, senses: [number, number][][]) =>
+    invoke<number[]>('word_sense_counts', { testament, number, senses }),
   wordWorks: (testament: Testament, number: number, lang: 'de' | 'en') => invoke<WorksResult>('word_works', { testament, number, lang }),
   wordChart: (testament: Testament, number: number, dim: ChartDim, opts: { lang: UiLang; version?: string | null; sub?: string | null; with?: number[] | null }) =>
     invoke<WordChart>('word_chart', { testament, number, dim, lang: opts.lang, version: opts.version ?? null, sub: opts.sub ?? null, with: opts.with ?? null }),
@@ -891,6 +894,8 @@ export interface Today {
   day: number;
   verse: TodayVerse | null;
   excerpt: TodayExcerpt | null;
+  /** Guard message (`[read-pause:…]` …) when the day's excerpt is held back; the verse still comes. */
+  excerptPause: string | null;
 }
 
 /** Verse and Socinian excerpt of the day (`date` = local "YYYY-MM-DD"). */

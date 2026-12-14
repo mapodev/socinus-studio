@@ -20,7 +20,7 @@ import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPal
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
-import { useUserData } from '../../app/userData';
+import { errorText, useUserData } from '../../app/userData';
 import type { PanelProps } from '../registry';
 import { usePanelVisible } from '../usePanelVisible';
 import { continueItems, continueKindKey, greetingKey, localDate, relativeTime, type ContinueItem } from './home';
@@ -232,6 +232,7 @@ function TodayCard({ day }: { day: string }) {
           </div>
         </figure>
       )}
+      {!ex && today?.excerptPause && <p className="muted">{errorText(today.excerptPause, t)}</p>}
       {ex && (
         <figure className="today-excerpt">
           <figcaption className="today-label">

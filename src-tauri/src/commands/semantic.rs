@@ -18,7 +18,7 @@
 //! vocabulary of the searched text, never invents one.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 use parking_lot::Mutex;
@@ -28,7 +28,7 @@ use tauri::State;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::commands::bible::{locate_version, version_id};
-use crate::commands::blocking;
+use crate::commands::{blocking, build_keyed, build_once, KeyedSlots};
 use crate::commands::guide::{make_excerpt, Excerpt};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{block_text, check_read, ReadKind};
@@ -438,14 +438,11 @@ pub fn semantic_words(text: &str, lowercase: bool) -> Vec<String> {
 }
 
 static INDEX: OnceLock<Arc<SemanticIndex>> = OnceLock::new();
+static INDEX_GATE: Mutex<()> = Mutex::new(());
 
-/// The process-wide index; loaded on first use.
+/// The process-wide index; loaded on first use, by one caller (others wait for it).
 pub fn index(store: &ContentStore) -> Result<Arc<SemanticIndex>> {
-    if let Some(i) = INDEX.get() {
-        return Ok(i.clone());
-    }
-    let loaded = Arc::new(SemanticIndex::load(store)?);
-    Ok(INDEX.get_or_init(|| loaded).clone())
+    build_once(&INDEX, &INDEX_GATE, || Ok(Arc::new(SemanticIndex::load(store)?))).cloned()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -836,11 +833,13 @@ struct Heading {
 }
 
 static HEADINGS: OnceLock<Vec<Heading>> = OnceLock::new();
+static HEADINGS_GATE: Mutex<()> = Mutex::new(());
 
 fn headings(store: &ContentStore, idx: &SemanticIndex) -> Result<&'static [Heading]> {
-    if let Some(h) = HEADINGS.get() {
-        return Ok(h);
-    }
+    build_once(&HEADINGS, &HEADINGS_GATE, || build_headings(store, idx)).map(Vec::as_slice)
+}
+
+fn build_headings(store: &ContentStore, idx: &SemanticIndex) -> Result<Vec<Heading>> {
     let rows = store.with(Db::Bible, |c| {
         let mut stmt = c.prepare(
             "SELECT v.canon_id, h.text FROM verse_heading h JOIN version x ON x.id = h.version_id
@@ -859,7 +858,7 @@ fn headings(store: &ContentStore, idx: &SemanticIndex) -> Result<&'static [Headi
             (n > 0).then_some(Heading { canon_id, text, vector })
         })
         .collect();
-    Ok(HEADINGS.get_or_init(|| list))
+    Ok(list)
 }
 
 /// Headings closest to the query: (canon_id of the first verse, heading).
@@ -1252,46 +1251,39 @@ fn bounded_distance(a: &[char], b: &str, max: usize) -> Option<usize> {
     (prev[m] <= max).then_some(prev[m])
 }
 
-static BIBLE_VOCAB: OnceLock<Mutex<HashMap<String, Arc<Vocabulary>>>> = OnceLock::new();
-static WORK_VOCAB: OnceLock<Mutex<HashMap<String, Arc<Vocabulary>>>> = OnceLock::new();
+static BIBLE_VOCAB: LazyLock<KeyedSlots<Arc<Vocabulary>>> = LazyLock::new(Default::default);
+static WORK_VOCAB: LazyLock<KeyedSlots<Arc<Vocabulary>>> = LazyLock::new(Default::default);
 
-/// Vocabulary of a free edition (built once from its verses).
+/// Vocabulary of a free edition (built once from its verses, by one caller per edition).
 fn bible_vocab(store: &ContentStore, version: &str) -> Result<Arc<Vocabulary>> {
-    let cache = BIBLE_VOCAB.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(v) = cache.lock().get(version) {
-        return Ok(v.clone());
-    }
-    let counts = store.with(locate_version(version), |c| {
-        let vid = version_id(c, version)?;
-        let mut stmt = c.prepare("SELECT text FROM verse WHERE version_id = ?1")?;
-        let mut counts = HashMap::new();
-        for text in stmt.query_map([vid], |r| r.get::<_, String>(0))? {
-            Vocabulary::add_text(&mut counts, &text?);
-        }
-        Ok(counts)
-    })?;
-    let v = Arc::new(Vocabulary::from_counts(counts));
-    cache.lock().insert(version.to_string(), v.clone());
-    Ok(v)
+    build_keyed(&BIBLE_VOCAB, version, || {
+        let counts = store.with(locate_version(version), |c| {
+            let vid = version_id(c, version)?;
+            let mut stmt = c.prepare("SELECT text FROM verse WHERE version_id = ?1")?;
+            let mut counts = HashMap::new();
+            for text in stmt.query_map([vid], |r| r.get::<_, String>(0))? {
+                Vocabulary::add_text(&mut counts, &text?);
+            }
+            Ok(counts)
+        })?;
+        Ok(Arc::new(Vocabulary::from_counts(counts)))
+    })
 }
 
-/// Vocabulary of the works of one language (built once; only words leave this module).
+/// Vocabulary of the works of one language (built once, by one caller per language; only words
+/// leave this module).
 fn work_vocab(store: &ContentStore, lang: &str) -> Result<Arc<Vocabulary>> {
-    let cache = WORK_VOCAB.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(v) = cache.lock().get(lang) {
-        return Ok(v.clone());
-    }
-    let counts = store.with(Db::Library, |c| {
-        let mut stmt = c.prepare("SELECT b.json FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id WHERE w.lang = ?1")?;
-        let mut counts = HashMap::new();
-        for json in stmt.query_map([lang], |r| r.get::<_, String>(0))? {
-            Vocabulary::add_text(&mut counts, &block_text(&json?));
-        }
-        Ok(counts)
-    })?;
-    let v = Arc::new(Vocabulary::from_counts(counts));
-    cache.lock().insert(lang.to_string(), v.clone());
-    Ok(v)
+    build_keyed(&WORK_VOCAB, lang, || {
+        let counts = store.with(Db::Library, |c| {
+            let mut stmt = c.prepare("SELECT b.json FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id WHERE w.lang = ?1")?;
+            let mut counts = HashMap::new();
+            for json in stmt.query_map([lang], |r| r.get::<_, String>(0))? {
+                Vocabulary::add_text(&mut counts, &block_text(&json?));
+            }
+            Ok(counts)
+        })?;
+        Ok(Arc::new(Vocabulary::from_counts(counts)))
+    })
 }
 
 #[derive(Debug, Clone, Deserialize)]

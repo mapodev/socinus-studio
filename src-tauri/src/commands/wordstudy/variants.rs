@@ -59,18 +59,18 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 /// The loaded content package, as part of a cache key (a reopened package is a new generation).
-fn store_id(store: &ContentStore) -> u64 {
+pub(crate) fn store_id(store: &ContentStore) -> u64 {
     store.generation
 }
 
 /// Most recently used results, at most `cap` (linear scan: the caches are small).
-struct Recent<K, V> {
+pub(crate) struct Recent<K, V> {
     cap: usize,
     items: VecDeque<(K, V)>,
 }
 
 impl<K: PartialEq, V: Clone> Recent<K, V> {
-    const fn new(cap: usize) -> Self {
+    pub(crate) const fn new(cap: usize) -> Self {
         Recent { cap, items: VecDeque::new() }
     }
 
@@ -89,7 +89,7 @@ impl<K: PartialEq, V: Clone> Recent<K, V> {
     }
 }
 
-fn cached<K: PartialEq, V: Clone>(cache: &Mutex<Recent<K, V>>, k: K, make: impl FnOnce() -> Result<V>) -> Result<V> {
+pub(crate) fn cached<K: PartialEq, V: Clone>(cache: &Mutex<Recent<K, V>>, k: K, make: impl FnOnce() -> Result<V>) -> Result<V> {
     if let Some(v) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&k) {
         return Ok(v);
     }

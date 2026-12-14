@@ -425,9 +425,10 @@ pub struct DossierStatus {
 }
 
 #[tauri::command]
-pub fn dossier_status(state: State<'_, AppState>) -> DossierStatus {
+pub async fn dossier_status(state: State<'_, AppState>) -> Result<DossierStatus> {
     let full = state.store().map(|s| s.has(Db::Dossiers)).unwrap_or(false);
-    DossierStatus { full, count: context::dossier_count() }
+    // The first count parses the embedded dossier catalogue: on the blocking pool.
+    blocking(move || Ok(DossierStatus { full, count: context::dossier_count() })).await
 }
 
 #[tauri::command]

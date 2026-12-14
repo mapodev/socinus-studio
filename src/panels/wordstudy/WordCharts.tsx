@@ -503,7 +503,7 @@ function CompareChart({ word, dim, edition, sub, onClose }: { word: { testament:
 }
 
 /** Numbered senses of the lexicon entry with the occurrences in the passages each cites. */
-function LexiconSenses({
+export function LexiconSenses({
   testament,
   strong,
   def,
@@ -523,11 +523,16 @@ function LexiconSenses({
   useEffect(() => {
     let live = true;
     setCounts({});
-    for (const s of senses) {
-      if (s.ranges.length === 0) continue;
+    const cited = senses.filter((s) => s.ranges.length > 0).slice(0, 100);
+    if (cited.length > 0) {
+      // One request for every sense (it used to be one concordance request per sense).
       api
-        .wordConcordance(testament, strong, 'SRC', { filter: { dim: 'verses', ranges: s.ranges.slice(0, 400) }, offset: 0, limit: 1 })
-        .then((p) => live && setCounts((c) => ({ ...c, [s.num]: p.total })))
+        .wordSenseCounts(
+          testament,
+          strong,
+          cited.map((s) => s.ranges.slice(0, 400)),
+        )
+        .then((ns) => live && setCounts(Object.fromEntries(cited.map((s, i) => [s.num, ns[i] ?? 0]))))
         .catch(() => undefined);
     }
     return () => {

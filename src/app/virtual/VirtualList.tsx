@@ -7,6 +7,8 @@ interface Props {
   rowHeight: number;
   render: (index: number) => ReactNode;
   onNearEnd?: () => void;
+  /** The rendered rows changed: `first` inclusive, `last` exclusive (to load their data in batches). */
+  onRange?: (first: number, last: number) => void;
   /** Changing it scrolls back to the top (new query). */
   resetKey?: unknown;
   /** Class of the scroll container (default `vlist`, styled by the owning panel). */
@@ -15,7 +17,7 @@ interface Props {
 
 const OVERSCAN = 6;
 
-export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey, className = 'vlist' }: Props) {
+export function VirtualList({ count, rowHeight, render, onNearEnd, onRange, resetKey, className = 'vlist' }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(400);
@@ -39,6 +41,9 @@ export function VirtualList({ count, rowHeight, render, onNearEnd, resetKey, cla
   useEffect(() => {
     if (nearEnd) onNearEnd?.();
   }, [nearEnd, count, onNearEnd]);
+  useEffect(() => {
+    onRange?.(first, last);
+  }, [first, last, onRange]);
 
   const rows: ReactNode[] = [];
   for (let i = first; i < last; i++) {

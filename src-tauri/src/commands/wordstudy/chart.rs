@@ -75,7 +75,7 @@ pub struct WordChart {
 }
 
 /// Restricts the concordance to the occurrences behind one or more slices.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OccFilter {
     /// `sense`, `rendering`, `form`, `corpus` or `verses` (canon ranges, e.g. lexicon citations).
@@ -500,6 +500,26 @@ pub fn linked_ranges(tokens_json: &str, ids: &HashSet<i64>) -> Vec<(usize, usize
     decode_tokens(tokens_json).into_iter().filter(|(a, b, words)| a < b && words.iter().any(|w| ids.contains(w))).map(|(a, b, _)| (a, b)).collect()
 }
 
+/// Keyword of a concordance row in a translation (UTF-16 range): the first group of tokens linked to
+/// `src_word` that only whitespace separates (`the love` for one source word). The UI used to decode
+/// the whole token array of every visible row for this; the row now carries just the range.
+pub fn keyword_range(text: &str, tokens_json: &str, src_word: i64) -> Option<(usize, usize)> {
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    let mut range: Option<(usize, usize)> = None;
+    for (a, b, words) in decode_tokens(tokens_json) {
+        if !words.contains(&src_word) {
+            continue;
+        }
+        let (a, b) = (a.min(utf16.len()), b.min(utf16.len()));
+        match range {
+            None => range = Some((a, b)),
+            Some((start, end)) if a <= end || String::from_utf16_lossy(&utf16[end..a]).trim().is_empty() => range = Some((start, b)),
+            Some(_) => break,
+        }
+    }
+    range
+}
+
 /// Language of a free edition (for dropping its function words from renderings).
 pub(crate) fn edition_lang(version: &str) -> Lang {
     match version {
@@ -853,6 +873,24 @@ mod tests {
     fn keys_of(glosses: &[(&str, &str)], testament: &str) -> Vec<String> {
         let occs: Vec<Occ> = glosses.iter().enumerate().map(|(i, (g, m))| occ(i as i64, g, m)).collect();
         cluster_senses(&occs, testament).0
+    }
+
+    /// Luther 1912, John 3:16 (start), the fixture of `kwic.test.ts`: ids Gott=100, die=101,
+    /// Welt=102, geliebt=98.
+    #[test]
+    fn keyword_range_finds_the_linked_tokens() {
+        let text = "Also hat Gott die Welt geliebt, daß er";
+        let tokens = "[[0,4],[1,3],[1,4,101],[1,3,2],[1,4,2],[1,7,-4],[2,3],[1,2]]";
+        assert_eq!(keyword_range(text, tokens, 102), Some((18, 22)));
+        assert_eq!(keyword_range(text, tokens, 98), Some((23, 30)));
+        assert_eq!(keyword_range(text, tokens, 5), None);
+        assert_eq!(keyword_range(text, "[[1]]", 100), None);
+        assert_eq!(keyword_range(text, "", 100), None);
+        // Adjacent tokens of the same word join; a later, separated one does not.
+        assert_eq!(keyword_range("the love x", "[[0,3,11],[1,4,1]]", 10), Some((0, 8)));
+        assert_eq!(keyword_range("love, and love", "[[0,4,11],[2,3],[1,4,2]]", 10), Some((0, 4)));
+        // Ranges past the text (a stale token array) are clamped, never sliced out of bounds.
+        assert_eq!(keyword_range("ab", "[[0,9,11]]", 10), Some((0, 2)));
     }
 
     #[test]
