@@ -1188,25 +1188,35 @@ mod tests {
         assert_eq!(logos_de.gloss.as_ref().map(|g| (g.lang, g.fallback)), Some(("de", false)));
     }
 
-    /// The owner's report "not every word is linked": Luther's `tokens_json` links 2 of the 16 words
-    /// of John 1:1; with the alignments every word has a link, none twice, and its word is loaded.
+    /// The owner's report "not every word is linked": Luther's `tokens_json` links only some of the
+    /// 16 words of John 1:1 (2 at first, more as the pipeline's alignment improves); with the
+    /// alignments every word has a link, none twice, and its word is loaded.
     #[test]
     fn luther_john_1_1_links_every_word() {
         let Some(s) = store() else { return };
         let ch = load_chapter(&s, "LUT1912", 43, 1, Lang::De).unwrap();
         let v1 = &ch.verses[0];
-        let tokens = token_word_ids_each(&v1.tokens_json).len();
-        assert_eq!(tokens, 16);
+        let token_ids = token_word_ids_each(&v1.tokens_json);
+        assert_eq!(token_ids.len(), 16);
         let own = tokens_with_ids([(1, v1.tokens_json.as_str())]);
         let aligned: BTreeSet<i64> = ch.aligns.iter().filter(|a| a[0] == 1).map(|a| a[1]).collect();
         assert!((0..16).all(|i| own.contains(&(1, i)) || aligned.contains(&i)), "own {own:?}, aligned {aligned:?}");
         assert!(aligned.iter().all(|i| !own.contains(&(1, *i))), "an alignment repeats a token link");
-        let wort = ch.aligns.iter().find(|a| a[0] == 1 && a[1] == 4).expect("Wort");
-        assert_eq!(wort[3], ALIGN_CANDIDATE);
-        assert!(ch.words.iter().any(|w| w.id == wort[2] && w.strong == Some(3056)));
-        // Every aligned word arrives with the chapter (tooltip without a further query).
+        // "Wort" (token 4) is λόγος: a reliable link of its own, or else an alignment candidate.
+        let wort = match ch.aligns.iter().find(|a| a[0] == 1 && a[1] == 4) {
+            Some(a) => {
+                assert_eq!(a[3], ALIGN_CANDIDATE);
+                assert!(a[4] < 1000, "a candidate is not certain: {a:?}");
+                vec![a[2]]
+            }
+            None => token_ids[4].clone(),
+        };
+        assert!(ch.words.iter().any(|w| wort.contains(&w.id) && w.strong == Some(3056)), "Wort → G3056: {wort:?}");
+        assert!(ch.aligns.iter().filter(|a| a[0] == 1 && a[3] == ALIGN_CANDIDATE).all(|a| a[4] < 1000), "candidates below 1000");
+        // Every linked word arrives with the chapter (tooltip without a further query).
         let words: BTreeSet<i64> = ch.words.iter().map(|w| w.id).collect();
         assert!(ch.aligns.iter().all(|a| words.contains(&a[2])));
+        assert!(token_ids.iter().flatten().all(|id| words.contains(id)));
         // The Racovian NT (library.szdb) links the same way; tagged editions need nothing extra.
         assert!(!load_chapter(&s, "RNT1630", 43, 1, Lang::De).unwrap().aligns.is_empty());
         assert!(load_chapter(&s, "KJV", 43, 1, Lang::En).unwrap().aligns.is_empty());
@@ -1278,14 +1288,26 @@ mod tests {
         let kjv = &cols[0].verses[0];
         // John 1:1 KJV "Word" = G3056, tagged (full confidence).
         assert!(kjv.strongs.iter().any(|t| t[1] == 3056 && t[2] == 0 && t[3] == 1000), "{:?}", kjv.strongs);
-        // Luther 1912: the reliable words from the tokens, every other word from its alignment
-        // ("Wort", token 4, is a candidate of 95 %); before, only "Gott" was linked in 1:1.
+        // Luther 1912: the reliable words from the tokens (1000), every other word from its
+        // alignment (a candidate's confidence); before, only "Gott" was linked in 1:1.
         let lut = &cols[1].verses[0];
         let tokens: BTreeSet<i64> = lut.strongs.iter().map(|t| t[0]).collect();
         assert!(tokens.len() >= 14, "{:?}", lut.strongs);
+        let ch = load_chapter(&s, "LUT1912", 43, 1, Lang::De).unwrap();
+        let own = tokens_with_ids([(1, ch.verses[0].tokens_json.as_str())]);
+        for t in &lut.strongs {
+            let rows: Vec<&[i64; 5]> = ch.aligns.iter().filter(|a| a[0] == 1 && a[1] == t[0]).collect();
+            if own.contains(&(1, t[0])) || rows.is_empty() {
+                assert_eq!(t[3], 1000, "reliable: {t:?}");
+            } else {
+                assert!(rows.iter().any(|a| t[3] == if a[3] == ALIGN_SURE { 1000 } else { a[4] }), "alignment's confidence: {t:?} {rows:?}");
+                assert!(rows.iter().all(|a| a[3] != ALIGN_CANDIDATE || a[4] < 1000), "candidates below 1000: {rows:?}");
+            }
+        }
+        // "Wort" (token 4) is λόγος, reliable or a likely candidate.
         let wort = lut.strongs.iter().find(|t| t[0] == 4).expect("Wort");
         assert_eq!((wort[1], wort[2]), (3056, 0));
-        assert!(wort[3] > 900 && wort[3] < 1000, "{wort:?}");
+        assert!(wort[3] > 900 && wort[3] <= 1000, "{wort:?}");
         assert!(lut.strongs.iter().any(|t| t[1] == 2316 && t[3] == 1000), "Gott, reliable");
         assert!(cols[1].verses.iter().all(|v| !v.strongs.is_empty()));
         let ot = load_parallel(&s, &["KJV".into()], 1, 1).unwrap();
