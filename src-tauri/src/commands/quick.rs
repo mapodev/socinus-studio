@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, Webview};
 
 use crate::commands::bible::{is_free_bible, locate_version, strong_entry_in};
+use crate::commands::blocking;
 use crate::commands::guide::{verses_in, PassageVerse};
 use crate::commands::search::{bible_search, strong_entries, Alt, AltKind, Scope, SearchQuery, Seg};
 use crate::commands::today::default_version;
@@ -178,11 +179,13 @@ pub fn lookup_in(store: &ContentStore, request: &LookupRequest, lang: &str) -> R
     }
 }
 
-/// Preview for the popup: verses, lexicon entries or verse hits.
+/// Preview for the popup: verses, lexicon entries or verse hits. A word lookup searches a whole
+/// edition, so the work runs on the blocking pool, not on an async worker the other commands await on.
 #[tauri::command]
 pub async fn quick_lookup(state: State<'_, AppState>, webview: Webview, request: LookupRequest, lang: String) -> Result<QuickPreview> {
     popup_or_workspace(&webview).map_err(ContentError::Other)?;
-    lookup_in(&*state.store()?, &request, &lang)
+    let store = state.store()?;
+    blocking(move || lookup_in(&store, &request, &lang)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -258,15 +261,21 @@ pub fn quick_status(app: AppHandle, webview: Webview) -> std::result::Result<Qui
 pub async fn quick_set(app: AppHandle, webview: Webview, settings: QuickSettings) -> std::result::Result<QuickStatus, String> {
     workspace_only(&webview)?;
     let handle = app.clone();
-    // Hotkey and tray changes run on the main thread (required by the OS APIs).
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(quick::update(&handle, settings));
-    })
-    .map_err(|e| e.to_string())?;
-    let status = rx.recv().map_err(|e| e.to_string())?;
+    // Hotkey and tray changes run on the main thread (required by the OS APIs); the answer is
+    // awaited, so no async worker blocks while the main thread is busy.
+    let status = on_main_thread(&app, move || quick::update(&handle, settings)).await?;
     let _ = tauri::Emitter::emit(&app, quick::SETTINGS_EVENT, ());
     Ok(status)
+}
+
+/// Runs `f` on the main thread and awaits its result without blocking the calling async worker.
+async fn on_main_thread<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Send + 'static) -> std::result::Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::bible::{locate_version, version_id};
+use crate::commands::blocking;
 use crate::commands::wordstudy::text::{localized, LText, Lang};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{check_read, ReadKind};
@@ -1322,7 +1323,7 @@ pub async fn search_bible(
     with_stats: Option<bool>,
 ) -> Result<BibleSearchPage> {
     let store = state.store()?;
-    bible_search(&store, &version, &query, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))
+    blocking(move || bible_search(&store, &version, &query, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))).await
 }
 
 #[tauri::command]
@@ -1338,25 +1339,25 @@ pub async fn search_strong(
     with_stats: Option<bool>,
 ) -> Result<BibleSearchPage> {
     let store = state.store()?;
-    strong_search(&store, &version, &testament, number, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))
+    blocking(move || strong_search(&store, &version, &testament, number, &scope.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50), with_stats.unwrap_or(false))).await
 }
 
 #[tauri::command]
 pub async fn search_strong_entries(state: State<'_, AppState>, text: String, limit: Option<i64>, lang: Option<Lang>) -> Result<Vec<StrongHit>> {
     let store = state.store()?;
-    strong_entries(&store, &text, limit.unwrap_or(20), lang.unwrap_or(Lang::En))
+    blocking(move || strong_entries(&store, &text, limit.unwrap_or(20), lang.unwrap_or(Lang::En))).await
 }
 
 #[tauri::command]
 pub async fn search_works(state: State<'_, AppState>, query: SearchQuery, filter: Option<WorkFilter>, offset: Option<i64>, limit: Option<i64>) -> Result<WorkSearchPage> {
     let store = state.store()?;
-    work_search(&store, &query, &filter.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50))
+    blocking(move || work_search(&store, &query, &filter.unwrap_or_default(), offset.unwrap_or(0), limit.unwrap_or(50))).await
 }
 
 #[tauri::command]
 pub async fn search_work_facets(state: State<'_, AppState>) -> Result<Vec<WorkFacet>> {
     let store = state.store()?;
-    work_facets(&store)
+    blocking(move || work_facets(&store)).await
 }
 
 /// Ein Feld für alles: Bibel (Ausgabe der Gruppe), Werke, Lexikon (`text` = erstes Suchwort).
@@ -1371,10 +1372,13 @@ pub async fn search_all(
 ) -> Result<AllSearch> {
     let store = state.store()?;
     let n = limit.unwrap_or(5).clamp(1, 10);
-    let bible = bible_search(&store, &version, &query, &Scope::default(), 0, n, true)?;
-    let works = work_search(&store, &query, &WorkFilter::default(), 0, n)?;
-    let lexicon = strong_entries(&store, &text, n, lang.unwrap_or(Lang::En))?;
-    Ok(AllSearch { bible, works, lexicon })
+    blocking(move || {
+        let bible = bible_search(&store, &version, &query, &Scope::default(), 0, n, true)?;
+        let works = work_search(&store, &query, &WorkFilter::default(), 0, n)?;
+        let lexicon = strong_entries(&store, &text, n, lang.unwrap_or(Lang::En))?;
+        Ok(AllSearch { bible, works, lexicon })
+    })
+    .await
 }
 
 // --- Tests ------------------------------------------------------------------------------

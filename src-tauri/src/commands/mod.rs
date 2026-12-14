@@ -441,4 +441,58 @@ mod tests {
         }
         assert!(command_allowed("main", "live_open") && command_allowed("win-3", "live_open"));
     }
+
+    /// Bodies of the `async` commands in a command source file (from the `fn` line to the first
+    /// line that closes it at column 0).
+    fn async_command_bodies(source: &str) -> Vec<(String, String)> {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut out = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let t = line.trim_start();
+            let is_async = t.starts_with("pub async fn ") || t.starts_with("pub(crate) async fn ") || t.starts_with("async fn ");
+            if !is_async || !lines[i.saturating_sub(4)..i].iter().any(|l| l.contains("#[tauri::command")) {
+                continue;
+            }
+            let name = t.split("fn ").nth(1).and_then(|r| r.split(['(', '<']).next()).unwrap_or("").to_string();
+            let end = lines[i..].iter().position(|l| *l == "}").map_or(lines.len(), |p| i + p + 1);
+            out.push((name, lines[i..end].join("\n")));
+        }
+        out
+    }
+
+    /// An `async` command runs on a tokio worker that every other async command awaits on: content
+    /// queries go to the blocking pool (`blocking`), and nothing waits on a blocking channel there
+    /// (`quick_lookup` and the search commands once ran full-edition searches on the worker).
+    #[test]
+    fn async_commands_keep_blocking_work_off_the_async_workers() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands"), &mut paths);
+        let mut offenders = Vec::new();
+        let mut checked = 0;
+        for p in paths {
+            let source = std::fs::read_to_string(&p).unwrap();
+            for (name, body) in async_command_bodies(&source) {
+                checked += 1;
+                let offloaded = body.contains("blocking(") || body.contains("spawn_blocking") || body.contains("async_runtime::spawn");
+                if body.contains("store()") && !offloaded {
+                    offenders.push(format!("{name}: content store used on the async worker"));
+                }
+                if body.lines().any(|l| l.contains(".recv()") && !l.contains(".recv().await")) {
+                    offenders.push(format!("{name}: blocking recv() on the async worker"));
+                }
+            }
+        }
+        assert!(checked > 50, "only {checked} async commands found: the scan is broken");
+        assert!(offenders.is_empty(), "{offenders:#?}");
+    }
 }

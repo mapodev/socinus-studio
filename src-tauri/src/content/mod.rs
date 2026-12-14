@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
@@ -88,31 +88,63 @@ pub type Result<T> = std::result::Result<T, ContentError>;
 /// Kleiner Vorrat lesender Verbindungen einer Datei.
 pub struct Pool {
     conns: Vec<Mutex<Connection>>,
+    /// Count of connection releases; a caller that found every connection busy sleeps on `freed`
+    /// until it moves, then takes whichever connection came free (not always the first).
+    releases: Mutex<u64>,
+    freed: Condvar,
+}
+
+/// A connection taken from the pool; dropping it (also on a panic in the query) wakes one waiter.
+struct Lease<'a> {
+    pool: &'a Pool,
+    conn: Option<MutexGuard<'a, Connection>>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.conn.take();
+        *self.pool.releases.lock() += 1;
+        self.pool.freed.notify_one();
+    }
 }
 
 impl Pool {
     pub fn new(conns: Vec<Connection>) -> Pool {
         assert!(!conns.is_empty(), "pool without connections");
-        Pool { conns: conns.into_iter().map(Mutex::new).collect() }
+        Pool { conns: conns.into_iter().map(Mutex::new).collect(), releases: Mutex::new(0), freed: Condvar::new() }
     }
 
     /// Runs `f` on every connection in turn (each locked while `f` runs on it).
     pub fn each(&self, mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
         for c in &self.conns {
-            f(&c.lock())?;
+            let lease = Lease { pool: self, conn: Some(c.lock()) };
+            f(lease.conn.as_ref().expect("leased connection"))?;
         }
         Ok(())
     }
 
-    /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, wartet es auf die erste.
-    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        for c in &self.conns {
-            if let Some(guard) = c.try_lock() {
-                return f(&guard);
+    /// Takes a free connection; when all are busy, waits for the first one released, whichever it is.
+    fn lease(&self) -> Lease<'_> {
+        loop {
+            // Read before scanning: a release between the scan and the wait moves the count, so the
+            // wait below returns at once instead of missing it.
+            let seen = *self.releases.lock();
+            for c in &self.conns {
+                if let Some(conn) = c.try_lock() {
+                    return Lease { pool: self, conn: Some(conn) };
+                }
+            }
+            let mut count = self.releases.lock();
+            while *count == seen {
+                self.freed.wait(&mut count);
             }
         }
-        let guard = self.conns[0].lock();
-        f(&guard)
+    }
+
+    /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, mit der zuerst frei werdenden.
+    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let lease = self.lease();
+        f(lease.conn.as_ref().expect("leased connection"))
     }
 }
 
@@ -468,5 +500,78 @@ mod command_tests {
                 .unwrap();
             assert!(n >= 27, "{code}: {n}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn pool(n: usize) -> Pool {
+        Pool::new((0..n).map(|_| Connection::open_in_memory().unwrap()).collect())
+    }
+
+    /// Holds a connection of `pool` on a scoped thread until `release` is sent; returns once held.
+    fn hold<'s>(s: &'s std::thread::Scope<'s, '_>, pool: &'s Pool) -> mpsc::Sender<()> {
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        s.spawn(move || {
+            pool.with(|_| {
+                held_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+            .unwrap();
+        });
+        held_rx.recv_timeout(Duration::from_secs(5)).expect("connection held");
+        release_tx
+    }
+
+    /// A long query on the first connection does not stall callers once another connection frees
+    /// (they used to wait on `conns[0]` only).
+    #[test]
+    fn waiting_callers_take_whichever_connection_frees_first() {
+        let pool = pool(2);
+        std::thread::scope(|s| {
+            let slow = hold(s, &pool);
+            let fast = hold(s, &pool);
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || {
+                let n: i64 = pool.with(|c| Ok(c.query_row("SELECT 7", [], |r| r.get(0))?)).unwrap();
+                done_tx.send(n).unwrap();
+            });
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "all connections are busy");
+            fast.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(7), "the freed second connection serves the waiter");
+            slow.send(()).unwrap();
+        });
+    }
+
+    /// Many callers on few connections all finish (no lost wake-up), also after a failing query.
+    #[test]
+    fn every_waiter_is_served() {
+        let pool = pool(2);
+        let served = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for i in 0..16 {
+                let (pool, served) = (&pool, &served);
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        let r = pool.with(|c| {
+                            if i % 4 == 0 {
+                                return Err(ContentError::Other("fails".into()));
+                            }
+                            Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?)
+                        });
+                        assert_eq!(r.is_err(), i % 4 == 0);
+                        served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 16 * 50);
     }
 }

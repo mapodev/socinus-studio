@@ -28,6 +28,7 @@ use tauri::State;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::commands::bible::{locate_version, version_id};
+use crate::commands::blocking;
 use crate::commands::guide::{make_excerpt, Excerpt};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{block_text, check_read, ReadKind};
@@ -1569,25 +1570,25 @@ pub async fn concept_search(
     limit: Option<u32>,
 ) -> Result<ConceptResult> {
     let store = state.store()?;
-    concept_search_in(&store, &query, scope, &lang, version.as_deref(), limit.unwrap_or(MAX_LIMIT as u32) as usize)
+    blocking(move || concept_search_in(&store, &query, scope, &lang, version.as_deref(), limit.unwrap_or(MAX_LIMIT as u32) as usize)).await
 }
 
 #[tauri::command]
 pub async fn similar_verses(state: State<'_, AppState>, canon_id: i64, version: Option<String>, lang: String, limit: Option<u32>) -> Result<SimilarResult> {
     let store = state.store()?;
-    similar_verses_in(&store, canon_id, version.as_deref(), &lang, limit.unwrap_or(30) as usize)
+    blocking(move || similar_verses_in(&store, canon_id, version.as_deref(), &lang, limit.unwrap_or(30) as usize)).await
 }
 
 #[tauri::command]
 pub async fn spelling_suggest(state: State<'_, AppState>, text: String, target: SpellTarget) -> Result<Option<Spelling>> {
     let store = state.store()?;
-    spelling_in(&store, &text, &target)
+    blocking(move || spelling_in(&store, &text, &target)).await
 }
 
 #[tauri::command]
 pub async fn cited_answer(state: State<'_, AppState>, question: String, lang: String, version: Option<String>, cursor: Option<u32>) -> Result<CitedAnswer> {
     let store = state.store()?;
-    cited_answer_in(&store, &question, &lang, version.as_deref(), cursor.unwrap_or(0) as usize)
+    blocking(move || cited_answer_in(&store, &question, &lang, version.as_deref(), cursor.unwrap_or(0) as usize)).await
 }
 
 // ---------------------------------------------------------------------------------------------
