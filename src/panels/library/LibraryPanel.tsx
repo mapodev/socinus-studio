@@ -53,6 +53,15 @@ export function catalog(works: readonly WorkInfo[], f: CatalogFilter): { author:
     }));
 }
 
+/**
+ * Row key of an author group in the catalogue list: the author plus the works shown. The list
+ * remembers measured heights per key, so a group that shrinks or grows under a filter must not
+ * reuse its old height (that left blank space at the bottom and made the scroll position jump).
+ */
+export function groupKey(g: { author: string | null; works: readonly WorkInfo[] }): string {
+  return `${g.author ?? ''}\u0001${g.works.map((w) => w.id).join(',')}`;
+}
+
 export function LibraryPanel(props: PanelProps) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -132,7 +141,7 @@ export function LibraryPanel(props: PanelProps) {
           scroll="parent"
           count={groups.length}
           estimate={160}
-          itemKey={(i) => groups[i]!.author ?? ''}
+          itemKey={(i) => groupKey(groups[i]!)}
           render={(i) => {
             const g = groups[i]!;
             return (
