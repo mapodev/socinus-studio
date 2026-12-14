@@ -16,14 +16,14 @@ pub const PRACTICE_KEY: &str = "practice:memory:";
 
 /// Verses of one deck (all if `None`), due first.
 #[tauri::command]
-pub fn memory_list(store: State<'_, UserStore>, deck: Option<String>) -> Result<Vec<MemoryVerse>> {
-    store.with(|c| memory::list(c, deck.as_deref()))
+pub async fn memory_list(app: AppHandle, deck: Option<String>) -> Result<Vec<MemoryVerse>> {
+    crate::commands::notelinks::with_store(app, move |c| memory::list(c, deck.as_deref())).await
 }
 
 /// Verses to practise on calendar `day` (due or new).
 #[tauri::command]
-pub fn memory_due(store: State<'_, UserStore>, day: i64, deck: Option<String>) -> Result<Vec<MemoryVerse>> {
-    store.with(|c| memory::due(c, day, deck.as_deref()))
+pub async fn memory_due(app: AppHandle, day: i64, deck: Option<String>) -> Result<Vec<MemoryVerse>> {
+    crate::commands::notelinks::with_store(app, move |c| memory::due(c, day, deck.as_deref())).await
 }
 
 /// Adds a passage in `version` to `deck` (empty = no deck), due on `day`.

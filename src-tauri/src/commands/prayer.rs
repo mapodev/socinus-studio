@@ -13,9 +13,11 @@ use crate::user::{Result, UserStore};
 
 const AREA: &str = "prayer";
 
+// Reads run on the blocking pool: the user database is one connection that sync jobs and
+// backups also hold, and a read must never wait for them on the main thread.
 #[tauri::command]
-pub fn prayer_lists(store: State<'_, UserStore>) -> Result<Vec<PrayerList>> {
-    store.with(|c| prayer::lists(c))
+pub async fn prayer_lists(app: AppHandle) -> Result<Vec<PrayerList>> {
+    crate::commands::notelinks::with_store(app, |c| prayer::lists(c)).await
 }
 
 #[tauri::command]
@@ -39,8 +41,8 @@ pub fn prayer_lists_reorder(app: AppHandle, store: State<'_, UserStore>, ids: Ve
 }
 
 #[tauri::command]
-pub fn prayer_items(store: State<'_, UserStore>, list_id: i64) -> Result<Vec<PrayerItem>> {
-    store.with(|c| prayer::items(c, list_id))
+pub async fn prayer_items(app: AppHandle, list_id: i64) -> Result<Vec<PrayerItem>> {
+    crate::commands::notelinks::with_store(app, move |c| prayer::items(c, list_id)).await
 }
 
 #[tauri::command]
@@ -77,8 +79,8 @@ pub fn prayer_items_reorder(app: AppHandle, store: State<'_, UserStore>, list_id
 
 /// "Pray today": open items due on `day` (calendar day since 1970-01-01, from the local date).
 #[tauri::command]
-pub fn prayer_today(store: State<'_, UserStore>, day: i64) -> Result<Vec<TodayItem>> {
-    store.with(|c| prayer::today(c, day))
+pub async fn prayer_today(app: AppHandle, day: i64) -> Result<Vec<TodayItem>> {
+    crate::commands::notelinks::with_store(app, move |c| prayer::today(c, day)).await
 }
 
 /// Logs an item as prayed (or not) on `day`. All marks of one day form one undo entry

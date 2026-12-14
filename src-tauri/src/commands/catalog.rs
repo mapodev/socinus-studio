@@ -51,10 +51,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
 }
 
-/// The current catalogue (last refresh or the bundled snapshot). Offline.
+/// The current catalogue (last refresh or the bundled snapshot). Offline; read and parsed on the
+/// blocking pool (a refreshed cache holds every source's index).
 #[tauri::command]
-pub fn catalog_list() -> Result<CatalogView> {
-    Ok(catalog::view(&modules::store()?.dir))
+pub async fn catalog_list() -> Result<CatalogView> {
+    let dir = modules::store()?.dir.clone();
+    blocking(move || Ok(catalog::view(&dir))).await
 }
 
 /// Fetches the source indexes again (user click).

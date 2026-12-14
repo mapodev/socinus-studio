@@ -9,8 +9,8 @@ use crate::user::undo::Act;
 use crate::user::{Result, UserStore};
 
 #[tauri::command]
-pub fn custom_plans_list(store: State<'_, UserStore>) -> Result<Vec<CustomPlan>> {
-    store.with(|c| custom_plans::list(c))
+pub async fn custom_plans_list(app: AppHandle) -> Result<Vec<CustomPlan>> {
+    crate::commands::notelinks::with_store(app, |c| custom_plans::list(c)).await
 }
 
 /// Creates a plan; with `start` it also starts on the spec's start day (one undo step).
