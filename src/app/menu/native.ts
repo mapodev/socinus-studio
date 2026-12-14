@@ -1,7 +1,7 @@
 /**
- * Glue between the menus and the rest of the shell: the macOS menu bar (rebuilt by Rust from
- * `menu.json` whenever language or state change, events routed back to actions) and the menu
- * context taken from the dock (active panel, panel count).
+ * Glue between the menus and the rest of the shell: the macOS menu bar (updated by Rust from
+ * `menu.json` whenever language or state change, only what differs; events routed back to
+ * actions) and the menu context taken from the dock (active panel, panel count).
  */
 import type { DockviewApi } from 'dockview-react';
 import { inTauri, listenMenu, menuUpdate } from '../../ipc/api';

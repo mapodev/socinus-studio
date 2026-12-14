@@ -813,11 +813,8 @@ fn apply_menu<R: Runtime>(app: &AppHandle<R>, state: &MenuState) {
     if !cfg!(target_os = "macos") {
         return;
     }
-    match crate::menu::build(app, state) {
-        Ok(menu) => {
-            let _ = app.set_menu(menu);
-        }
-        Err(e) => log::warn!("menu not built: {e}"),
+    if let Err(e) = crate::menu::show(app, state) {
+        log::warn!("menu not shown: {e}");
     }
 }
 

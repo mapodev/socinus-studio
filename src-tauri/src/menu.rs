@@ -292,6 +292,181 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, state: &MenuState) -> tauri::Result
     Ok(menu)
 }
 
+/// How the shown entries of one (sub)menu become the new ones.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Diff {
+    /// Same entries: nothing to do.
+    Same,
+    /// Same kinds of entries in the same order: changed ones are updated in place.
+    Patch(Vec<Change>),
+    /// Entries added, removed or reordered: the (sub)menu's entries are made anew.
+    Refill,
+}
+
+/// An in-place update of the entry at `index`; `None` fields stay as they are.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Change {
+    pub index: usize,
+    pub label: Option<String>,
+    pub enabled: Option<bool>,
+    pub checked: Option<bool>,
+    /// The entries of a submenu.
+    pub items: Option<Box<Diff>>,
+}
+
+/// Whether two entries are the same native item, apart from label, enabled and checked state
+/// (which the item can change in place).
+fn same_item(a: &RNode, b: &RNode) -> bool {
+    match (a, b) {
+        (RNode::Sep, RNode::Sep) => true,
+        (RNode::Item { id: i1, accel: a1, checked: c1, .. }, RNode::Item { id: i2, accel: a2, checked: c2, .. }) => {
+            i1 == i2 && a1 == a2 && c1.is_some() == c2.is_some()
+        }
+        (RNode::Role { role: r1, .. }, RNode::Role { role: r2, .. }) => r1 == r2,
+        (RNode::Submenu { id: i1, .. }, RNode::Submenu { id: i2, .. }) => i1 == i2,
+        _ => false,
+    }
+}
+
+/// The steps from the shown entries `old` to `new`.
+pub fn diff(old: &[RNode], new: &[RNode]) -> Diff {
+    if old == new {
+        return Diff::Same;
+    }
+    if old.len() != new.len() || old.iter().zip(new).any(|(a, b)| !same_item(a, b)) {
+        return Diff::Refill;
+    }
+    let changed = |a: &String, b: &String| (a != b).then(|| b.clone());
+    let flag = |a: bool, b: bool| (a != b).then_some(b);
+    let mut changes = Vec::new();
+    for (index, (a, b)) in old.iter().zip(new).enumerate() {
+        let change = match (a, b) {
+            (RNode::Item { label: l1, enabled: e1, checked: c1, .. }, RNode::Item { label: l2, enabled: e2, checked: c2, .. }) => Change {
+                index,
+                label: changed(l1, l2),
+                enabled: flag(*e1, *e2),
+                checked: c1.zip(*c2).and_then(|(x, y)| flag(x, y)),
+                items: None,
+            },
+            (RNode::Role { label: l1, .. }, RNode::Role { label: l2, .. }) => Change { index, label: changed(l1, l2), ..Default::default() },
+            (RNode::Submenu { label: l1, enabled: e1, items: i1, .. }, RNode::Submenu { label: l2, enabled: e2, items: i2, .. }) => Change {
+                index,
+                label: changed(l1, l2),
+                enabled: flag(*e1, *e2),
+                checked: None,
+                items: Some(Box::new(diff(i1, i2))).filter(|d| **d != Diff::Same),
+            },
+            _ => continue,
+        };
+        if change != (Change { index, ..Default::default() }) {
+            changes.push(change);
+        }
+    }
+    Diff::Patch(changes)
+}
+
+/// The menu bar on screen and the entries it shows.
+pub struct Shown<R: Runtime>(parking_lot::Mutex<Option<(Menu<R>, Vec<RMenu>)>>);
+
+impl<R: Runtime> Default for Shown<R> {
+    fn default() -> Self {
+        Shown(parking_lot::Mutex::new(None))
+    }
+}
+
+fn apply_items<R: Runtime>(app: &AppHandle<R>, sub: &Submenu<R>, nodes: &[RNode], diff: &Diff) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+    match diff {
+        Diff::Same => Ok(()),
+        Diff::Refill => {
+            for _ in 0..sub.items()?.len() {
+                sub.remove_at(0)?;
+            }
+            fill(app, sub, nodes)
+        }
+        Diff::Patch(changes) => {
+            let items = sub.items()?;
+            for c in changes {
+                let Some(item) = items.get(c.index) else { continue };
+                match item {
+                    MenuItemKind::MenuItem(i) => {
+                        if let Some(l) = &c.label {
+                            i.set_text(l)?;
+                        }
+                        if let Some(e) = c.enabled {
+                            i.set_enabled(e)?;
+                        }
+                    }
+                    MenuItemKind::Check(i) => {
+                        if let Some(l) = &c.label {
+                            i.set_text(l)?;
+                        }
+                        if let Some(e) = c.enabled {
+                            i.set_enabled(e)?;
+                        }
+                        if let Some(k) = c.checked {
+                            i.set_checked(k)?;
+                        }
+                    }
+                    MenuItemKind::Predefined(i) => {
+                        if let Some(l) = &c.label {
+                            i.set_text(l)?;
+                        }
+                    }
+                    MenuItemKind::Submenu(i) => {
+                        if let Some(l) = &c.label {
+                            i.set_text(l)?;
+                        }
+                        if let Some(e) = c.enabled {
+                            i.set_enabled(e)?;
+                        }
+                        if let (Some(d), Some(RNode::Submenu { items: children, .. })) = (&c.items, nodes.get(c.index)) {
+                            apply_items(app, i, children, d)?;
+                        }
+                    }
+                    MenuItemKind::Icon(_) => {}
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Shows the menu bar for `state`. The bar is built once; later states only change what differs
+/// (labels, enabled and checked states in place, a submenu whose entries changed is refilled), so
+/// a navigation, an undo step or a window switch does not remake a few hundred native items on
+/// the main thread. A different set of top-level menus builds the bar anew.
+pub fn show<R: Runtime>(app: &AppHandle<R>, state: &MenuState) -> tauri::Result<()> {
+    use tauri::Manager;
+    if app.try_state::<Shown<R>>().is_none() {
+        app.manage(Shown::<R>::default());
+    }
+    let shown = app.state::<Shown<R>>();
+    let mut shown = shown.0.lock();
+    let next = resolve(model(), state);
+    if let Some((menu, current)) = shown.as_mut() {
+        let same_bar = current.len() == next.len() && current.iter().zip(&next).all(|(a, b)| a.id == b.id);
+        if same_bar {
+            let tops = menu.items()?;
+            if tops.len() == next.len() {
+                for ((top, old), new) in tops.iter().zip(current.iter()).zip(&next) {
+                    let Some(sub) = top.as_submenu() else { continue };
+                    if old.label != new.label {
+                        sub.set_text(&new.label)?;
+                    }
+                    apply_items(app, sub, &new.items, &diff(&old.items, &new.items))?;
+                }
+                *current = next;
+                return Ok(());
+            }
+        }
+    }
+    let menu = build(app, state)?;
+    app.set_menu(menu.clone())?;
+    *shown = Some((menu, next));
+    Ok(())
+}
+
 /// Forwards a menu item as `menu` event (payload: the item id) to the focused workspace window.
 /// "New Window" also works without any window (macOS keeps running without one).
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
@@ -376,6 +551,49 @@ mod tests {
         assert_eq!(text(&l("&Ansicht & Fenster"), "de"), "Ansicht && Fenster");
         assert_eq!(strip_mnemonic("Personen & Geschichte"), "Personen & Geschichte");
         assert!(include_str!("../menu.json").contains("\"Personen & Geschichte\""), "the menu has a literal &");
+    }
+
+    fn item(id: &str, label: &str) -> RNode {
+        RNode::Item { id: id.into(), label: label.into(), accel: None, enabled: true, checked: None }
+    }
+
+    /// A new state changes the shown items in place where it can: an undo label or a checked
+    /// state is one update, not a new menu bar.
+    #[test]
+    fn a_state_change_patches_the_shown_items_in_place() {
+        let undo = |label: &str| RNode::Item { id: "undo".into(), label: label.into(), accel: Some("CmdOrCtrl+Z".into()), enabled: true, checked: None };
+        let check = |on: bool| RNode::Item { id: "rail".into(), label: "Rail".into(), accel: None, enabled: true, checked: Some(on) };
+        let old = vec![undo("Undo"), RNode::Sep, check(false)];
+        assert_eq!(diff(&old, &old.clone()), Diff::Same);
+        let new = vec![undo("Undo Delete Highlight"), RNode::Sep, check(true)];
+        assert_eq!(
+            diff(&old, &new),
+            Diff::Patch(vec![
+                Change { index: 0, label: Some("Undo Delete Highlight".into()), ..Default::default() },
+                Change { index: 2, checked: Some(true), ..Default::default() },
+            ])
+        );
+        // the whole menu in another language: labels only, same items
+        let de = resolve(model(), &MenuState::initial("de"));
+        let en = resolve(model(), &MenuState::initial("en"));
+        for (a, b) in de.iter().zip(&en) {
+            assert!(matches!(diff(&a.items, &b.items), Diff::Patch(_)), "{}: a language switch refills the menu", a.id);
+        }
+    }
+
+    /// Changed entries of a dynamic submenu (history after a navigation) refill that submenu only.
+    #[test]
+    fn changed_dynamic_entries_refill_only_their_submenu() {
+        let sub = |items: Vec<RNode>| RNode::Submenu { id: "history".into(), label: "History".into(), enabled: true, items };
+        let old = vec![item("back", "Back"), sub(vec![item("h1", "John 1"), item("h2", "John 2")])];
+        let new = vec![item("back", "Back"), sub(vec![item("h3", "John 3"), item("h1", "John 1"), item("h2", "John 2")])];
+        assert_eq!(diff(&old, &new), Diff::Patch(vec![Change { index: 1, items: Some(Box::new(Diff::Refill)), ..Default::default() }]));
+        // a shown entry that became hidden or a new item kind: the level is refilled
+        assert_eq!(diff(&old, &old[..1]), Diff::Refill);
+        assert_eq!(diff(&[item("a", "A")], &[RNode::Sep]), Diff::Refill);
+        // a plain item that became a checkbox is another native item
+        let checked = RNode::Item { id: "a".into(), label: "A".into(), accel: None, enabled: true, checked: Some(false) };
+        assert_eq!(diff(&[item("a", "A")], &[checked]), Diff::Refill);
     }
 
     #[test]
