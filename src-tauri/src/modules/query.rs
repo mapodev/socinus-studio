@@ -1,6 +1,8 @@
 //! Read queries over the enabled modules (commentaries, dictionaries, cross references,
 //! devotionals, books). Every result is bounded; bodies travel as rich-text JSON (see `rich`).
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -172,6 +174,24 @@ fn strong_label(t: Option<String>, n: Option<i64>) -> Option<String> {
     }
 }
 
+/// Entry ids whose folded headword starts with `prefix`, shortest headword first, at most `limit`.
+/// A range over the BINARY index `dict_topic` (LIKE cannot use it and scanned the whole table),
+/// ranked on ids only: the entry text is read for the few hits shown ([`dict_rows`]).
+pub(crate) fn headword_ids(c: &Connection, prefix: &str, limit: usize) -> rusqlite::Result<Vec<i64>> {
+    let mut s = c.prepare_cached(
+        "SELECT id FROM dict_entry WHERE topic_fold >= ?1 AND topic_fold < ?1 || char(1114111)
+          ORDER BY length(topic_fold), topic_fold, id LIMIT ?2",
+    )?;
+    let ids = s.query_map(params![prefix, limit as i64], |r| r.get(0))?.collect();
+    ids
+}
+
+/// Topic, lemma and plain text of the given entries, in the given order.
+fn dict_rows(c: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<(i64, String, Option<String>, String)>> {
+    let mut s = c.prepare_cached("SELECT id, topic, lemma, plain FROM dict_entry WHERE id = ?1")?;
+    ids.iter().filter_map(|id| s.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional().transpose()).collect()
+}
+
 /// Searches topics (prefix first) and then the full text of enabled dictionaries.
 pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: usize) -> Vec<DictHit> {
     let limit = limit.clamp(1, 200);
@@ -184,6 +204,10 @@ pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: 
     // Headwords first: a fair share of every dictionary, so one large dictionary (word forms)
     // never hides the others; then the remaining headwords; then full-text matches.
     let share = (limit / mods.len().max(1)).max(1);
+    let prefix = fold.replace(['%', '_'], "");
+    // Ranked headword ids per dictionary, read once for both headword passes (never more than
+    // either pass can take).
+    let mut ranked: HashMap<i64, Vec<i64>> = HashMap::new();
     let mut out: Vec<DictHit> = Vec::new();
     for pass in 0..3 {
         for m in &mods {
@@ -191,24 +215,26 @@ pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: 
             if left == 0 {
                 break;
             }
-            let hits = store.try_with(m.id, |c| {
-                let mut hits: Vec<(i64, String, Option<String>, String)> = Vec::new();
-                if pass < 2 {
-                    let pattern = format!("{}%", fold.replace(['%', '_'], ""));
-                    let mut s = c.prepare("SELECT id, topic, lemma, plain FROM dict_entry WHERE topic_fold LIKE ?1 ORDER BY length(topic_fold), topic_fold LIMIT ?2")?;
-                    for r in s.query_map(params![pattern, (if pass == 0 { left.min(share) } else { left + share }) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
-                        hits.push(r?);
-                    }
-                } else if let Some(f) = &fts {
+            let hits = if pass < 2 {
+                let ids = ranked.entry(m.id).or_insert_with(|| store.try_with(m.id, |c| Ok(headword_ids(c, &prefix, limit + share)?)).unwrap_or_default());
+                let take = if pass == 0 { left.min(share) } else { left + share };
+                let wanted: Vec<i64> =
+                    ids.iter().take(take).filter(|id| !out.iter().any(|h| h.module.id == m.id && h.id == **id)).take(left).copied().collect();
+                if wanted.is_empty() {
+                    continue;
+                }
+                store.try_with(m.id, |c| Ok(dict_rows(c, &wanted)?))
+            } else if let Some(f) = &fts {
+                store.try_with(m.id, |c| {
                     let mut s = c.prepare(
                         "SELECT d.id, d.topic, d.lemma, d.plain FROM fts_entry JOIN dict_entry d ON d.id = fts_entry.rowid WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2",
                     )?;
-                    for r in s.query_map(params![f, (left + share) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))? {
-                        hits.push(r?);
-                    }
-                }
-                Ok(hits)
-            });
+                    let rows = s.query_map(params![f, (left + share) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))?;
+                    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+                })
+            } else {
+                None
+            };
             for (id, topic, lemma, plain) in hits.unwrap_or_default() {
                 if out.len() < limit && !out.iter().any(|h| h.module.id == m.id && h.id == id) {
                     out.push(DictHit { module: ModuleRef::from(m), id, topic, lemma, snippet: snippet(&plain, q, 140) });

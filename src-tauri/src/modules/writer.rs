@@ -219,6 +219,7 @@ impl Writer {
         if self.kind == ModuleKind::Book {
             // `stats.refs` = rows of the reverse index (as after a re-index).
             self.stats.refs = super::refindex::build(&self.conn)?;
+            self.conn.execute_batch(schema::SECTION_INDEX_DDL)?;
         }
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('index_version', ?1)", [super::indexer::INDEX_VERSION.to_string()])?;
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('stats', ?1)", [serde_json::to_string(&self.stats).unwrap_or_default()])?;

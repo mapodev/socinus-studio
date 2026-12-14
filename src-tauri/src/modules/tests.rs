@@ -989,3 +989,38 @@ fn full_text_rebuild_runs_in_batches_and_resumes() {
     assert!(!super::writer::fts_incomplete(&rw));
     assert_eq!(hits(&rw), extra as i64);
 }
+
+/// Books carry indexes on their sections' order and anchors (page turns, EPUB links); a book
+/// imported before index version 3 gets them from the indexer and still passes the backup check.
+#[test]
+fn books_get_section_indexes_at_import_and_from_the_indexer() {
+    let env = env("section-idx");
+    let m = markdown_book(&env, "seiten");
+    let path = env.store.path_of(m.id).unwrap();
+    let indexes = |c: &Connection| -> Vec<String> {
+        let mut s = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'section_%' ORDER BY name").unwrap();
+        let v = s.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
+        v
+    };
+    let plan = |c: &Connection, sql: &str| -> String {
+        let mut s = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let v = s.query_map([1], |r| r.get::<_, String>(3)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        v.join(" | ")
+    };
+    let rw = Connection::open(&path).unwrap();
+    assert_eq!(indexes(&rw), ["section_anchor", "section_ordinal"]);
+    assert!(plan(&rw, "SELECT id FROM section WHERE ordinal > ?1 ORDER BY ordinal LIMIT 1").contains("section_ordinal"));
+    assert!(plan(&rw, "SELECT id FROM section WHERE anchor = ?1 ORDER BY ordinal LIMIT 1").contains("section_"));
+    super::check_backup_module(&path, &m).expect("a book with section indexes passes the backup check");
+
+    // As imported before: without the indexes, on index version 2.
+    rw.execute_batch("DROP INDEX section_ordinal; DROP INDEX section_anchor; UPDATE meta SET value = '2' WHERE key = 'index_version';").unwrap();
+    super::check_backup_module(&path, &m).expect("an older book passes the backup check too");
+    assert!(super::indexer::pending(&env.store).contains(&m.id));
+    let refs: &[canon::RefEdition] = &[];
+    super::indexer::index_one(&env.store, m.id, Some(refs), false, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    assert_eq!(indexes(&rw), ["section_anchor", "section_ordinal"]);
+    assert!(!super::indexer::pending(&env.store).contains(&m.id));
+    let s = query::book_section(&env.store, m.id, None, None).unwrap().unwrap();
+    assert_eq!((s.count, s.prev, s.next), (1, None, None));
+}

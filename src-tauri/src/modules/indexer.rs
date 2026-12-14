@@ -39,8 +39,9 @@ use super::{writer, ModuleError, ModuleInfo, ModuleKind, ModuleStore, Result};
 
 /// Version of the indexes a module file carries (`meta.index_version`). 2 (0.3.1): note markers
 /// glued to a reference ("Kol 2,16¹") no longer hide it, and references without a book ("V. 36",
-/// "(22,6–9)") continue the passage before them, so books are linked once more.
-pub const INDEX_VERSION: i64 = 2;
+/// "(22,6–9)") continue the passage before them, so books are linked once more. 3 (0.4.x): books
+/// get indexes on their sections' order and anchors ([`super::schema::SECTION_INDEX_DDL`]).
+pub const INDEX_VERSION: i64 = 3;
 
 /// Module files whose indexing failed, with the index version it failed for (in `index.db`).
 /// Keyed by id and file, so a new module that reuses a deleted module's id is not affected.
@@ -163,6 +164,9 @@ pub(crate) fn index_with(store: &ModuleStore, id: i64, refs: Option<&[RefEdition
         writer::rebuild_fts(&conn)?;
     }
     let book = if info.kind == ModuleKind::Book { Some(super::refindex::index_book_in_batches(&conn, refs, cancel)?) } else { None };
+    if info.kind == ModuleKind::Book {
+        conn.execute_batch(super::schema::SECTION_INDEX_DDL)?;
+    }
     before_commit();
     {
         // Short bookkeeping, only for the module indexing started with.

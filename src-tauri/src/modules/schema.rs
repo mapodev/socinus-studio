@@ -97,6 +97,14 @@ pub fn bible_fts_ddl(code: &str) -> String {
     )
 }
 
+/// Indexes of a book's sections: page turns look up the neighbours by `ordinal` and count the
+/// sections, EPUB links look up by `anchor`. Not part of [`ENTRY_DDL`] (the reference schema of
+/// files imported earlier): books get them at import and from the indexer (index version 3).
+pub const SECTION_INDEX_DDL: &str = "
+CREATE INDEX IF NOT EXISTS section_ordinal ON section(ordinal);
+CREATE INDEX IF NOT EXISTS section_anchor ON section(anchor);
+";
+
 pub const ENTRY_DDL: &str = "
 CREATE TABLE commentary (
   id INTEGER PRIMARY KEY,

@@ -940,7 +940,7 @@ fn sqlite_own(kind: &str, name: &str) -> bool {
 /// The schema a module of `info`'s kind is written with, in an in-memory database. Non-Bible
 /// files written since F18 also carry the reverse reference index (`with_refs`); older ones and
 /// files not indexed yet do not.
-fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
+fn reference_schema(info: &ModuleInfo, with_refs: bool, with_section_indexes: bool) -> Result<Connection> {
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(schema::META_DDL)?;
     if info.kind == ModuleKind::Bible {
@@ -950,6 +950,9 @@ fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
         reference.execute_batch(schema::ENTRY_DDL)?;
         if with_refs {
             reference.execute_batch(refindex::DDL)?;
+        }
+        if with_section_indexes {
+            reference.execute_batch(schema::SECTION_INDEX_DDL)?;
         }
     }
     Ok(reference)
@@ -974,7 +977,9 @@ fn check_backup_module(path: &Path, info: &ModuleInfo) -> Result<Connection> {
     }
     let with_refs = info.kind != ModuleKind::Bible
         && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ref_index'", [], |_| Ok(())).optional()?.is_some();
-    let reference = reference_schema(info, with_refs)?;
+    let with_section_indexes = info.kind != ModuleKind::Bible
+        && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'section_ordinal'", [], |_| Ok(())).optional()?.is_some();
+    let reference = reference_schema(info, with_refs, with_section_indexes)?;
     let fts = if info.kind == ModuleKind::Bible { format!("fts_bible_{}", info.code.to_ascii_lowercase()) } else { "fts_entry".to_string() };
     let shadow = |name: &str| name.strip_prefix(fts.as_str()).is_some_and(|r| r.starts_with('_'));
     let objects = schema_objects(&c)?;
