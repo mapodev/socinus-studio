@@ -4,6 +4,8 @@
  * (`undo.<area>.<verb>`). Other packages keep their labels in their own `texts.ts`.
  */
 import { addTexts } from '../i18n';
+// Labels of changes by AI clients (MCP server).
+import './mcpTexts';
 
 addTexts({
   de: {

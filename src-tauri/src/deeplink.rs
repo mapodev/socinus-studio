@@ -201,6 +201,8 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
         }
     }
     app.state::<Inbox>().push(first);
+    // Links and data changes from the MCP server process (`crate::mcp::bridge`) arrive the same way.
+    crate::mcp::bridge::start(app.handle());
 }
 
 /// Takes the waiting links and packs (only workspace windows).

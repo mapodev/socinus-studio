@@ -3,7 +3,9 @@
 Socinus Studio contains an MCP server (Model Context Protocol). AI clients such as Claude Desktop,
 Claude Code, Cursor or VS Code can use it to look up Bible passages, the Hebrew/Greek lexicon, the
 original text, cross references, dispute dossiers and the Socinian works, always with exact
-citations.
+citations. With the user's permission they can also work in the app: highlight verses, write notes,
+documents, Bible studies and sermons, fill verse lists, bookmarks, memory verses and prayer lists,
+create slide decks, export PDFs and open passages in the running app.
 
 The server is the installed program itself, started with `--mcp`. It speaks JSON-RPC 2.0 over
 stdio, opens no window and does not start the Tauri event loop. The protocol layer is
@@ -18,9 +20,17 @@ Access is **off by default**. In Socinus Studio, open **Settings → AI access (
   tools, but every call returns a message asking the user to enable access.
 - **Notes and highlights** additionally allows `my_notes` and `my_highlights`. Both tools only read
   and are off by default.
+- **Allow changes to my data** allows the write tools (see [Acting tools](#acting-tools)). Off by
+  default.
+- **Allow controlling the app** allows `open_in_app` and `export_pdf`. Off by default.
 
-Both switches live in `mcp.json` in the app data directory. The server reads the file on every
-call, so a change applies immediately, even to clients that are already running.
+The last three need **Allow AI access** as well; switching AI access off also switches the two
+acting permissions off. While a switch is off, the tools stay listed and a call returns a message
+that names the switch to turn on.
+
+All switches live in `mcp.json` in the app data directory (`enabled`, `userData`, `allowWrite`,
+`allowControl`). The server reads the file on every call, so a change applies immediately, even to
+clients that are already running.
 
 ## Setup per client
 
@@ -119,7 +129,7 @@ settings panel shows the most recent calls and can clear the log.
 
 ## Tools
 
-All tools only read. Arguments named `lang` take `de`, `en` or `pl` and control book names,
+The tools in this table only read. Arguments named `lang` take `de`, `en` or `pl` and control book names,
 reference notation and which work editions are searched.
 
 References can be written in German, English or Polish notation:
@@ -154,6 +164,85 @@ Separate several references with `;`.
 | `my_notes` | `query?`, `limit?` | The user's notes and note documents, read-only. Requires the second switch. |
 | `my_highlights` | `reference?`, `limit?` | The user's highlights as references and colours, without text. Requires the second switch. |
 
+## Acting tools
+
+Every acting tool is listed in `tools/list` (annotated `readOnlyHint: false`; `remove_highlights`
+also `destructiveHint: true`) and refuses to run until its switch is on.
+
+**Same path as the app.** The write tools call the same `user::*` model functions as the app's
+commands, inside `user::undo::action`, on a connection opened with `user::open_db`. So they get the
+same validation and schema triggers, the undo journal and the sync capture (both TEMP triggers that
+`open_db` installs). Each call is **one entry in the undo history**, labelled "AI (MCP): …" (label
+keys `undo.mcp.*`, arg `origin: "mcp"`): the user undoes it with Edit → Undo or in the History
+panel. Every result names the ids it created or changed, the undo entry (`undoEntry`) and whether
+the running app was told (`appRefreshed`).
+
+**Limits.** At most 500 verses and 50 passages per highlight call; at most 50 ids, passages or
+questions and 100 sermon points per call; texts up to 50,000 characters.
+
+| Tool | Switch | Arguments | Does |
+| --- | --- | --- | --- |
+| `list_highlight_colors` | notes *or* changes | — | Colours (`yellow`, `green`, `teal`, `blue`, `violet`), styles (`fill`, `underline`) and the user's category name per colour. |
+| `my_lists` | notes *or* changes | — | Ids and names of verse lists, prayer lists, bookmark categories, memory decks, reading plans in progress, document folders and slide decks. |
+| `highlight_verses` | changes | `reference`, `color?` or `category?`, `style?`, `edition?`, `lang?` | One highlight per passage; a whole chapter is stored as its first to last verse. Without `edition` the highlight shows in every edition. Identical highlights are skipped. |
+| `remove_highlights` | changes | `ids[]` or `reference` (+ `color?`) | Deletes up to 50 highlights. |
+| `add_note` | changes | `reference` (one passage), `text`, `tags?`, `edition?` | Note at the passage. |
+| `update_note` | changes | `id`, `text`, `mode?` (`replace`/`append`), `tags?` | Changes a note; tags are kept unless given. |
+| `create_note_document` | changes | `title`, `text`, `tags?` | Note document. `text` lines starting with `#`/`##`/`###`, `-`/`*`, `1.` and `>` become headings, bullets, numbered points and quotes. |
+| `append_to_document` | changes | `id`, `text` | Appends blocks to a note document (not to studies or sermons). |
+| `add_bookmark` | changes | `reference`, `label?`, `category?` (name or id) | Bookmark (bookmark categories of `user::bookmarks`). |
+| `create_verse_list` | changes | `name`, `description?`, `references?` | Verse list with up to 50 passages. |
+| `add_to_verse_list` | changes | `list` (id or name), `references`, `label?` | Adds passages to a list. |
+| `create_study` | changes | `title`, `reference`, `questions[]` (`text`, `answer?`, `section?` = observe/interpret/apply/own), `edition?`, `intro?`, `noteLines?` | Bible study (`note_document` kind `study`), checked by `user::structured`. |
+| `create_sermon` | changes | `title`, `points[]` (`text`, `level?` 0–3, `kind?`, `references?`), `reference?`, `edition?` | Sermon outline (kind `sermon`). |
+| `create_slide_deck` | changes | `title`, `subtitle?`, `reference?`, `edition?`, `outline[]?` | Deck file in `slides/` (title, outline and verse slides of a free edition, ≤ 3 chapters / 150 verses; protected editions are refused). Saved through `slides::save_deck_in`, which strips protected text. **Not in the undo history**: decks are files; the user deletes a deck in the Slides panel. |
+| `add_memory_verse` | changes | `reference` (≤ 30 verses), `edition?`, `deck?` | Memory verse, due today. |
+| `add_prayer_item` | changes | `title`, `text?`, `list?` (id or name; a new name creates the list), `schedule?`, `references?` | Prayer entry. |
+| `set_reading_plan_day` | changes | `plan`, `day`, `done?` | Marks a day of a plan the user has started. |
+| `open_in_app` | control | exactly one of `reference` (+ `edition`), `strong`, `work` (+ `block`), `dossier`, `documentId`, `search` (+ `scope`) | Opens the target in the running app (see below). |
+| `export_pdf` | control | `reference` (+ `editions[]` ≤ 3, `crossReferences?`, `title?`) or `documentId` (+ `leader?`); `path?`, `paper?`, `lang?` | Typesets a PDF (see below) and returns its path. |
+
+**PDF export runs in Rust**, as in the app: `pdf::data::build` in `Mode::Export`, Typst, then the
+file. Passages use the study-folder template (one edition) or the comparison template (2–3
+editions), at most 40 chapters; documents use the `document`, `handout` (Bible study) or `sermon`
+template (embedded dispute dossiers are left out). Protected text is counted by
+`guard::check_export` with kind `Pdf`, exactly like the app's PDF panel: export rule v2 (40
+chapters, 30,000 characters, 25 % of a work per action) and the hourly and daily budget shared with
+the app. The result reports `truncated`/`limited` when the rule cut text. The file goes to
+`~/Documents/Socinus Studio/` or to `path`, which must lie inside the user's home folder (`~/…`;
+relative paths are taken inside the default folder; no `..`, not into the app data directory). An
+existing file is never overwritten: the name gets ` (2)`, ` (3)` ….
+
+**Open in app** builds a `socinusstudio://` link and hands it to the running app (below). The app
+treats it like a link opened in the OS: the deep-link throttle and the frontend's link parser apply,
+and passages or works may first show an "Open" button because the app asks before it loads
+protected text. If the app is not running, the tool says so and nothing is queued.
+
+## The running app and concurrent access
+
+The MCP server and the app are separate processes that share the app data directory.
+
+**Bridge (`mcp-bridge/`).** While the app runs it holds an exclusive lock on
+`mcp-bridge/app.lock` (taken in `deeplink::install`, released when the process ends). The server
+checks the lock with a shared try-lock to learn whether the app runs. After a write it drops a small
+request file (`changed {areas}`), after `open_in_app` an `open {url}` request; each is written to a
+temporary file and renamed. The app polls the folder every 400 ms, deletes what it reads, drops
+requests older than 60 s, and
+
+- emits `user-data-changed {area}` per area and `undo-changed`, the same events as its own
+  commands, so panels, menus and the History panel refresh without a restart;
+- passes links to `deeplink::deliver` (study-pack paths are refused).
+
+When the app is not running, the server writes nothing, and the app clears the folder when it
+starts, so nothing old acts later.
+
+**user.db.** The app keeps its connection open; the server opens a short-lived second connection
+per call through `user::open_db` (WAL, `synchronous = FULL`), raises `busy_timeout` to 5 s and lets
+its transactions begin `IMMEDIATE`. The write lock is therefore taken, or waited for, before
+anything is read or journaled, a write never fails half-way on a stale WAL snapshot, and neither
+process blocks the other for longer than one short transaction. The connection is closed after the
+call. SQLite's WAL locking keeps the file consistent with both writers.
+
 **Resources** are small catalogues delivered as JSON: `socinusstudio://catalogue/editions`,
 `…/works`, `…/authors` and `…/dossiers`.
 
@@ -186,13 +275,20 @@ debug app it runs under the identifier `de.mapodev.socinusstudio.dev` (`run_iden
 | `src-tauri/src/mcp/mod.rs` | Server: `rmcp` handler, stdio entry point, headless content lookup |
 | `src-tauri/src/mcp/tools.rs` | Tool definitions and implementations |
 | `src-tauri/src/mcp/refs.rs` | Reference parser for DE/EN/PL. The book table and the DE/EN aliases are read from `src/core/bibleref/*.ts` at compile time. |
+| `src-tauri/src/mcp/write.rs` | Acting tools: definitions, switches, implementations |
+| `src-tauri/src/mcp/bridge.rs` | Bridge to the running app (lock, request files, app-side poller) |
 | `src-tauri/src/mcp/settings.rs` | `mcp.json`, call log, Claude Desktop entry |
 | `src-tauri/src/commands/mcp.rs` | Commands for the settings panel |
+| `src-tauri/src/mcp/app.rs` | Commands `mcp_access` / `mcp_set_access` for the acting switches |
+| `src/app/undo/mcpTexts.ts` | Undo labels "AI (MCP): …" |
 | `src/app/McpSettings.tsx` | Settings panel |
 | `src/app/mcpSnippets.ts` | Client snippets |
 
 Tests:
 
-- `cargo test --lib mcp`: protocol round trips over an in-memory pipe, the switches, user data, and,
-  with real packages, every tool plus the guard limits and pauses.
+- `cargo test --lib mcp`: protocol round trips over an in-memory pipe, the switches, user data, every
+  acting tool (refused while its switch is off; rows written, undo entry `undo.mcp.*` present and
+  undoable, sync capture, bridge requests), and, with real packages, every tool plus the guard
+  limits and pauses, PDF exports (home-folder rule, no overwrite, export rule cutting RNT1630) and
+  slide decks.
 - `cargo test --lib guard`: shared counters between two processes.

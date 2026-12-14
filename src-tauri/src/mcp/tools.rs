@@ -6,6 +6,9 @@
 //! chapter, 1,200 / 1,500 characters, hourly/daily export budget shared with the app through `guard.state`).
 //! Free Bible editions are returned per passage, at most [`MAX_CHAPTERS`] chapters per call. No tool
 //! returns more than [`MAX_OUTPUT_CHARS`] characters.
+//!
+//! The acting tools (changes to the user's data, PDF export, `open_in_app`) live in
+//! [`super::write`]; [`call`] checks their extra switches before it runs them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -41,7 +44,7 @@ pub const MAX_FOLLOWING: i64 = 5;
 pub struct ToolError(pub String);
 
 impl ToolError {
-    fn new(msg: impl Into<String>) -> ToolError {
+    pub(super) fn new(msg: impl Into<String>) -> ToolError {
         ToolError(msg.into())
     }
 }
@@ -70,8 +73,8 @@ impl From<crate::user::UserError> for ToolError {
     }
 }
 
-type Args = Map<String, Value>;
-type Out = Result<Value, ToolError>;
+pub(super) type Args = Map<String, Value>;
+pub(super) type Out = Result<Value, ToolError>;
 
 pub const ENABLE_HINT: &str =
     "AI access is switched off. Enable it in Socinus Studio → Settings → AI access (MCP) (German: Einstellungen → KI-Zugriff (MCP)).";
@@ -87,20 +90,20 @@ pub struct ToolDef {
     pub schema: Value,
 }
 
-fn lang_prop() -> Value {
+pub(super) fn lang_prop() -> Value {
     json!({ "type": "string", "enum": ["de", "en", "pl"], "description": "Language of names, labels and work editions: de, en or pl (default en)." })
 }
 
-fn ref_prop() -> Value {
+pub(super) fn ref_prop() -> Value {
     json!({ "type": "string", "description": "Bible reference in German, English or Polish notation, e.g. \"John 3:16-18\", \"Joh 3,16\", \"1 Kor 13\", \"J 3,16\", \"Ps 23\". Several references separated by \";\"." })
 }
 
-fn object(props: Value, required: &[&str]) -> Value {
+pub(super) fn object(props: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
 
 pub fn definitions() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "bible_passage",
             description: "Text of a Bible passage in one edition, with exact citation and a socinusstudio:// link. Free editions (Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and further public-domain editions): up to 3 chapters per call. The Racovian New Testament 1630 (RNT1630) is protected: one chapter, at most 12 verses / 1,500 characters per call, rate-limited.",
@@ -221,7 +224,10 @@ pub fn definitions() -> Vec<ToolDef> {
             description: "The user's highlights (read-only; only if allowed in Settings), optionally only those touching a passage. Returns references and colours, no protected text.",
             schema: object(json!({ "reference": ref_prop(), "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "lang": lang_prop() }), &[]),
         },
-    ]
+    ];
+    // Acting tools (`super::write`): listed always, usable only with their switches.
+    defs.extend(super::write::definitions());
+    defs
 }
 
 /// Tools that read the user's own data (second switch).
@@ -232,7 +238,7 @@ pub fn is_user_tool(name: &str) -> bool {
 // ---------------------------------------------------------------------------------------------
 // Arguments
 
-fn str_arg(args: &Args, key: &str) -> Option<String> {
+pub(super) fn str_arg(args: &Args, key: &str) -> Option<String> {
     match args.get(key)? {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
@@ -240,11 +246,11 @@ fn str_arg(args: &Args, key: &str) -> Option<String> {
     }
 }
 
-fn need_str(args: &Args, key: &str) -> Result<String, ToolError> {
+pub(super) fn need_str(args: &Args, key: &str) -> Result<String, ToolError> {
     str_arg(args, key).ok_or_else(|| ToolError::new(format!("argument \"{key}\" is required")))
 }
 
-fn int_arg(args: &Args, key: &str) -> Option<i64> {
+pub(super) fn int_arg(args: &Args, key: &str) -> Option<i64> {
     match args.get(key)? {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.trim().parse().ok(),
@@ -252,11 +258,11 @@ fn int_arg(args: &Args, key: &str) -> Option<i64> {
     }
 }
 
-fn limit_arg(args: &Args, default: i64, max: i64) -> i64 {
+pub(super) fn limit_arg(args: &Args, default: i64, max: i64) -> i64 {
     int_arg(args, "limit").unwrap_or(default).clamp(1, max)
 }
 
-fn lang_arg(args: &Args) -> Lang {
+pub(super) fn lang_arg(args: &Args) -> Lang {
     str_arg(args, "lang").map(|l| Lang::parse(&l)).unwrap_or(Lang::En)
 }
 
@@ -265,7 +271,7 @@ fn text_lang(lang: Lang) -> wordstudy::text::Lang {
     lang_of(lang.code())
 }
 
-fn passages(args: &Args, lang: Lang) -> Result<Vec<Passage>, ToolError> {
+pub(super) fn passages(args: &Args, lang: Lang) -> Result<Vec<Passage>, ToolError> {
     Ok(refs::parse(&need_str(args, "reference")?, lang)?)
 }
 
@@ -361,7 +367,7 @@ fn excerpt_text(e: &guide::Excerpt) -> String {
     cap(&t, EXCERPT_CHARS)
 }
 
-fn cap(text: &str, max: usize) -> String {
+pub(super) fn cap(text: &str, max: usize) -> String {
     share::cut_text(text, max)
 }
 
@@ -401,14 +407,14 @@ fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: 
 }
 
 /// Edition metadata from the opened packages.
-fn edition<'a>(ctx: &'a Context, store: &ContentStore, code: &str) -> Result<&'a bible::VersionInfo, ToolError> {
+pub(super) fn edition<'a>(ctx: &'a Context, store: &ContentStore, code: &str) -> Result<&'a bible::VersionInfo, ToolError> {
     ctx.versions(store)?
         .iter()
         .find(|v| v.code.eq_ignore_ascii_case(code))
         .ok_or_else(|| ToolError::new(format!("unknown edition {code}; call list_editions for the codes")))
 }
 
-fn default_edition(lang: Lang) -> &'static str {
+pub(super) fn default_edition(lang: Lang) -> &'static str {
     semantic::default_version(lang.code())
 }
 
@@ -1092,7 +1098,7 @@ fn list_authors(ctx: &Context, store: &ContentStore) -> Out {
 // ---------------------------------------------------------------------------------------------
 // User data (read-only)
 
-fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
+pub(super) fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
     let path = data_dir.join("user.db");
     if !path.exists() {
         return Ok(None);
@@ -1102,7 +1108,7 @@ fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
     Ok(Some(c))
 }
 
-fn anchor_json(ctx: &Context, store: Option<&ContentStore>, a: &crate::user::Anchor, lang: Lang) -> Value {
+pub(super) fn anchor_json(ctx: &Context, store: Option<&ContentStore>, a: &crate::user::Anchor, lang: Lang) -> Value {
     match a {
         crate::user::Anchor::Bible { version, canon_from, canon_to, .. } => {
             let p = refs::from_canon_range(*canon_from, *canon_to);
@@ -1176,7 +1182,22 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
     if !settings.enabled {
         return Err(ToolError::new(ENABLE_HINT));
     }
-    let value = if is_user_tool(name) {
+    let value = if let Some(gate) = super::write::gate(name) {
+        let access = ctx.access();
+        let allowed = match gate {
+            super::write::Gate::Write => access.write,
+            super::write::Gate::Control => access.control,
+            super::write::Gate::Helper => settings.user_data || access.write,
+        };
+        if !allowed {
+            return Err(ToolError::new(match gate {
+                super::write::Gate::Write => super::write::WRITE_HINT,
+                super::write::Gate::Control => super::write::CONTROL_HINT,
+                super::write::Gate::Helper => super::write::HELPER_HINT,
+            }));
+        }
+        super::write::call(ctx, name, args)?
+    } else if is_user_tool(name) {
         if !settings.user_data {
             return Err(ToolError::new(USER_DATA_HINT));
         }
@@ -1246,7 +1267,7 @@ mod tests {
     #[test]
     fn definitions_are_well_formed() {
         let defs = definitions();
-        assert_eq!(defs.len(), 20);
+        assert_eq!(defs.len(), 39);
         let mut names: Vec<&str> = defs.iter().map(|d| d.name).collect();
         names.sort();
         names.dedup();
