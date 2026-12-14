@@ -16,7 +16,8 @@ import { LIST_DELAY_MS, errorText, isDocumentEdit, useUserData } from '../../app
 import type { UserDataChange } from '../../ipc/api';
 import { openDocument } from '../../app/workspaceApi';
 import { formatReference } from '../../core/bibleref';
-import { parsePassageQuery, WIKI_LINK, type WikiAttrs, type WikiQueryState } from './wikiLink';
+import type { WikiQueryState } from './wikiLink';
+import { parsePassageQuery, RETRY_MS, WIKI_LINK, type WikiAttrs } from './wikiShared';
 import { LinkedDocItem } from './LinkedDocItem';
 import './linkTexts';
 
@@ -30,8 +31,6 @@ export interface WikiOption {
 }
 
 const DOC_LIMIT = 8;
-/** Pause before asking an incomplete link index again. */
-export const RETRY_MS = 1500;
 const BOOK_LIMIT = 4;
 
 /** Options for a query: the passage it names, matching documents and books, then "new note". */

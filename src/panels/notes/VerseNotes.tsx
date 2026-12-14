@@ -11,7 +11,7 @@ import { LIST_DELAY_MS, useUserDataChanged } from '../../app/userData';
 import { createAutosave } from '../../app/autosave';
 import { openDocument } from '../../app/workspaceApi';
 import { LinkedDocItem } from './LinkedDocItem';
-import { RETRY_MS } from './WikiParts';
+import { RETRY_MS } from './wikiShared';
 import './linkTexts';
 
 /** Listed at most (the query is bounded too). */
