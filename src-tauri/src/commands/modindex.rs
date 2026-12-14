@@ -36,8 +36,9 @@ impl Drop for RunGuard {
 
 /// Reference editions (versifications) of the content package; `None` while it is not open.
 /// Books are never indexed without them (they would be linked with the wrong versification).
-fn refs_of(app: &tauri::AppHandle) -> Option<Vec<modules::canon::RefEdition>> {
-    app.try_state::<AppState>().and_then(|s| s.store().ok()).map(|s| modules::canon::load_ref_editions(&s))
+/// Read once per content store ([`modules::canon::ref_editions`]); blocking on first use.
+fn refs_of(app: &tauri::AppHandle) -> Option<Arc<Vec<modules::canon::RefEdition>>> {
+    app.try_state::<AppState>().and_then(|s| s.store().ok()).map(|s| modules::canon::ref_editions(&s))
 }
 
 fn unavailable() -> ContentError {
@@ -46,7 +47,7 @@ fn unavailable() -> ContentError {
 
 /// Starts indexing `ids` in a background thread unless a run is active; returns the number queued.
 /// `full` also rebuilds the full-text indexes ("rebuild all", "rebuild this index").
-fn spawn(app: tauri::AppHandle, ids: Vec<i64>, full: bool, refs: Vec<modules::canon::RefEdition>) -> usize {
+fn spawn(app: tauri::AppHandle, ids: Vec<i64>, full: bool, refs: Arc<Vec<modules::canon::RefEdition>>) -> usize {
     let mut running = RUNNING.lock();
     if running.is_some() || ids.is_empty() {
         return 0;
@@ -104,12 +105,17 @@ pub fn start_pending(app: &tauri::AppHandle) {
 }
 
 /// Rebuilds every index of every module (`all`), or indexes those still on an older version.
+/// Off the main thread: the reference editions and the pending list read the Bible package and
+/// open every module file.
 #[tauri::command]
-pub fn modules_index_start(app: tauri::AppHandle, all: bool) -> Result<usize> {
-    let store = modules::store()?;
-    let refs = refs_of(&app).ok_or_else(unavailable)?;
-    let ids = if all { store.list().into_iter().map(|m| m.id).collect() } else { indexer::pending(&store) };
-    Ok(spawn(app, ids, all, refs))
+pub async fn modules_index_start(app: tauri::AppHandle, all: bool) -> Result<usize> {
+    blocking(move || {
+        let store = modules::store()?;
+        let refs = refs_of(&app).ok_or_else(unavailable)?;
+        let ids = if all { store.list().into_iter().map(|m| m.id).collect() } else { indexer::pending(&store) };
+        Ok(spawn(app, ids, all, refs))
+    })
+    .await
 }
 
 /// Stops the background indexer (between two sections of the module it is working on).
@@ -129,16 +135,19 @@ pub fn modules_index_status() -> Option<IndexProgress> {
 /// Rebuilds every index of one module ("Index neu aufbauen") as a background run with progress
 /// and stop, like "rebuild all". Fails while another run is active.
 #[tauri::command]
-pub fn modules_index_one(app: tauri::AppHandle, id: i64) -> Result<usize> {
-    let store = modules::store()?;
-    if store.info(id).is_none() {
-        return Err(ContentError::Other("[module:not-found] module not installed".into()));
-    }
-    let refs = refs_of(&app).ok_or_else(unavailable)?;
-    match spawn(app, vec![id], true, refs) {
-        0 => Err(ContentError::Other("[module:busy] indexing is running".into())),
-        n => Ok(n),
-    }
+pub async fn modules_index_one(app: tauri::AppHandle, id: i64) -> Result<usize> {
+    blocking(move || {
+        let store = modules::store()?;
+        if store.info(id).is_none() {
+            return Err(ContentError::Other("[module:not-found] module not installed".into()));
+        }
+        let refs = refs_of(&app).ok_or_else(unavailable)?;
+        match spawn(app, vec![id], true, refs) {
+            0 => Err(ContentError::Other("[module:busy] indexing is running".into())),
+            n => Ok(n),
+        }
+    })
+    .await
 }
 
 #[tauri::command]

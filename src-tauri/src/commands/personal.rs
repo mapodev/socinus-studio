@@ -131,9 +131,9 @@ pub async fn books_meta(id: i64) -> Result<BookMeta> {
 pub async fn books_create(app: AppHandle, state: State<'_, AppState>, user: State<'_, UserStore>, path: String, meta: BookMeta) -> Result<ModuleInfo> {
     let path = approved(&path)?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let progress = emitter(&app);
-    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create(&store, &path, &meta, &refs, progress).map_err(me))
+    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create(&store, &path, &meta, &modules::canon::ref_editions_opt(content.as_deref()), progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
     changed(&app, &user, "undo.books.create", &info.title, Some(op));
@@ -150,9 +150,9 @@ pub async fn books_from_clipboard(app: AppHandle, state: State<'_, AppState>, us
         (board.get_text().unwrap_or_default(), html)
     };
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let progress = emitter(&app);
-    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create_from_paste(&store, &text, html.as_deref(), &fallback_title, &refs, progress).map_err(me))
+    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create_from_paste(&store, &text, html.as_deref(), &fallback_title, &modules::canon::ref_editions_opt(content.as_deref()), progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
     changed(&app, &user, "undo.books.create", &info.title, Some(op));
@@ -164,9 +164,9 @@ pub async fn books_from_clipboard(app: AppHandle, state: State<'_, AppState>, us
 pub async fn books_update(app: AppHandle, state: State<'_, AppState>, user: State<'_, UserStore>, id: i64, path: Option<String>) -> Result<ModuleInfo> {
     let path = path.as_deref().map(approved).transpose()?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let progress = emitter(&app);
-    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::update(&store, id, path.as_deref(), &refs, progress).map_err(me))
+    let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::update(&store, id, path.as_deref(), &modules::canon::ref_editions_opt(content.as_deref()), progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
     changed(&app, &user, "undo.books.update", &info.title, Some(op));

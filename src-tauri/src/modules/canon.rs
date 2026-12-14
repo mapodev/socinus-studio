@@ -246,6 +246,27 @@ fn copy_ref(r: &RefEdition, book: i64, chapter: i64, vs: &[i64]) -> Option<Vec<(
     (!out.is_empty()).then_some(out)
 }
 
+/// Reference editions of `store`, read once per opened content store (generation) and shared:
+/// every import, index run and book compile needs them, and reading them means about 90,000
+/// rows of the encrypted Bible package. Blocking on first use: call it off the main thread.
+pub fn ref_editions(store: &crate::content::ContentStore) -> std::sync::Arc<Vec<RefEdition>> {
+    static CACHE: parking_lot::Mutex<Option<(u64, std::sync::Arc<Vec<RefEdition>>)>> = parking_lot::Mutex::new(None);
+    let mut cache = CACHE.lock();
+    match cache.as_ref() {
+        Some((generation, refs)) if *generation == store.generation => refs.clone(),
+        _ => {
+            let refs = std::sync::Arc::new(load_ref_editions(store));
+            *cache = Some((store.generation, refs.clone()));
+            refs
+        }
+    }
+}
+
+/// [`ref_editions`] of the content store if one is open, else none.
+pub fn ref_editions_opt(store: Option<&crate::content::ContentStore>) -> std::sync::Arc<Vec<RefEdition>> {
+    store.map(ref_editions).unwrap_or_default()
+}
+
 /// Loads reference editions from the content package (`verse_map` of free German/Polish editions).
 pub fn load_ref_editions(store: &crate::content::ContentStore) -> Vec<RefEdition> {
     let mut out = Vec::new();
@@ -268,4 +289,37 @@ pub fn load_ref_editions(store: &crate::content::ContentStore) -> Vec<RefEdition
         }
     }
     out
+}
+
+#[cfg(test)]
+mod ref_cache_tests {
+    use super::*;
+    use crate::content::{ContentStore, Db};
+    use rusqlite::Connection;
+
+    fn bible() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE version (id INTEGER PRIMARY KEY, code TEXT);
+             CREATE TABLE verse_map (version_id INTEGER, local_book INTEGER, local_chapter INTEGER, local_verse INTEGER, canon_id INTEGER);
+             INSERT INTO version VALUES (1, 'LUT1912');
+             INSERT INTO verse_map VALUES (1, 43, 3, 16, 43003016);",
+        )
+        .unwrap();
+        c
+    }
+
+    /// The reference editions are read once per content store and shared; a newly opened store
+    /// (another generation) reads them again.
+    #[test]
+    fn reference_editions_are_read_once_per_store() {
+        let a = ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Bible, vec![bible()])], false);
+        let first = ref_editions(&a);
+        assert!(std::sync::Arc::ptr_eq(&first, &ref_editions(&a)), "the same store reuses its editions");
+        let b = ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Bible, vec![bible()])], false);
+        let other = ref_editions(&b);
+        assert!(!std::sync::Arc::ptr_eq(&first, &other), "another store reads its own");
+        assert_eq!(first.len(), other.len());
+        assert!(ref_editions_opt(None).is_empty());
+    }
 }

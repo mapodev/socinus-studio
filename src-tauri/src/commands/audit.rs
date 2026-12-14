@@ -9,32 +9,24 @@
 //! asks for the file again: the dialog opens at it (`hint`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::audit::export::{self, ExportFormat};
 use crate::audit::{self, Options, Report};
-use crate::content::{ContentError, Result};
-use crate::modules::canon::{load_ref_editions, RefEdition};
+use crate::content::{ContentError, ContentStore, Result};
+use crate::modules::canon::RefEdition;
 use crate::AppState;
 
 /// Largest pasted text (characters' bytes).
 const MAX_PASTE: usize = 2 * 1024 * 1024;
 
-/// Reference editions of the content package, loaded once.
-static REFS: Mutex<Option<Arc<Vec<RefEdition>>>> = Mutex::new(None);
-
-fn ref_editions(state: &AppState) -> Arc<Vec<RefEdition>> {
-    let mut guard = REFS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(r) = guard.as_ref() {
-        return r.clone();
-    }
-    let Ok(store) = state.store() else { return Arc::new(Vec::new()) };
-    let r = Arc::new(load_ref_editions(&store));
-    *guard = Some(r.clone());
-    r
+/// Reference editions of the content package (shared cache; blocking on first use, so call it
+/// inside the blocking task).
+fn ref_editions(content: Option<&ContentStore>) -> Arc<Vec<RefEdition>> {
+    crate::modules::canon::ref_editions_opt(content)
 }
 
 fn err(e: String) -> ContentError {
@@ -72,8 +64,8 @@ pub async fn audit_pick(app: AppHandle, name: String, hint: Option<String>) -> R
 }
 
 async fn run(state: &AppState, path: PathBuf, options: Options, ui: String) -> Result<Report> {
-    let refs = ref_editions(state);
-    tauri::async_runtime::spawn_blocking(move || audit::audit_file(&path, options, &refs, audit::ui_lang(&ui)))
+    let content = state.store().ok();
+    tauri::async_runtime::spawn_blocking(move || audit::audit_file(&path, options, &ref_editions(content.as_deref()), audit::ui_lang(&ui)))
         .await
         .map_err(|e| err(format!("[audit:io] {e}")))?
         .map_err(err)
@@ -91,8 +83,9 @@ pub async fn audit_scan_text(state: State<'_, AppState>, text: String, options: 
     if text.len() > MAX_PASTE {
         return Err(err("[audit:too-large] text too large".into()));
     }
-    let refs = ref_editions(&state);
+    let content = state.store().ok();
     crate::commands::blocking(move || {
+        let refs = ref_editions(content.as_deref());
         let doc = audit::extract::plain(&text, audit::Format::Text);
         Ok(audit::audit(&doc, "", options, &refs, audit::ui_lang(&ui)))
     })

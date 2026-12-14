@@ -90,12 +90,12 @@ pub async fn modules_pick_folder(app: tauri::AppHandle) -> Result<Option<String>
 pub async fn modules_stage(app: tauri::AppHandle, state: State<'_, AppState>, modules_state: State<'_, ModulesState>, path: String) -> Result<StageResult> {
     let path = approved(&path)?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let pending = modules_state.pending.clone();
     let emit: import::ProgressFn = Arc::new(move |p: Progress| {
         let _ = app.emit(PROGRESS_EVENT, p);
     });
-    tauri::async_runtime::spawn_blocking(move || import::stage(&store, &pending, &path, &refs, emit).map_err(me))
+    tauri::async_runtime::spawn_blocking(move || import::stage(&store, &pending, &path, &modules::canon::ref_editions_opt(content.as_deref()), emit).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
 }

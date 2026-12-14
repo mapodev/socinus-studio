@@ -79,7 +79,7 @@ pub async fn catalog_download(app: tauri::AppHandle, state: State<'_, AppState>,
     }
     let busy = Busy::take()?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let pending = modules_state.pending.clone();
     blocking(move || {
         let _busy = busy;
@@ -96,6 +96,7 @@ pub async fn catalog_download(app: tauri::AppHandle, state: State<'_, AppState>,
                 let _ = app.emit(DOWNLOAD_EVENT, DownloadProgress { id: id.clone(), received, total });
             }
         };
+        let refs = modules::canon::ref_editions_opt(content.as_deref());
         Ok(catalog::download(&store, &pending, &http, &id, &refs, &mut progress, emit)?)
     })
     .await
