@@ -174,16 +174,15 @@ pub struct Session {
 }
 
 impl Session {
-    /// Reads the session; a missing or damaged file is an empty session.
+    /// Reads the session; a missing or damaged file is an empty session (a damaged one is kept
+    /// beside as `.damaged-<ms>`, `fileio::read_json_state`).
     pub fn load(path: &Path) -> Session {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        crate::fileio::read_json_state(path).unwrap_or_default()
     }
 
-    /// Writes atomically (temporary file, then rename).
+    /// Writes atomically and durably (`fileio::write_durable`).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(tmp, path)
+        crate::fileio::write_durable(path, &serde_json::to_vec(self)?)
     }
 
     /// The session prepared for a start: invalid and duplicate labels dropped, a session shown in

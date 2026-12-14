@@ -127,20 +127,19 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
-    /// Reads the store; a missing or damaged file is an empty store. Records with invalid or
-    /// duplicate ids are dropped.
+    /// Reads the store; a missing or damaged file is an empty store (a damaged one is kept beside
+    /// as `.damaged-<ms>`, `fileio::read_json_state`). Records with invalid or duplicate ids are
+    /// dropped.
     pub fn load(path: &Path) -> SessionStore {
-        let mut store: SessionStore = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut store: SessionStore = crate::fileio::read_json_state(path).unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         store.sessions.retain(|s| is_session_id(&s.id) && seen.insert(s.id.clone()));
         store
     }
 
-    /// Writes atomically (temporary file, then rename).
+    /// Writes atomically and durably (`fileio::write_durable`).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(tmp, path)
+        crate::fileio::write_durable(path, &serde_json::to_vec(self)?)
     }
 
     pub fn get(&self, id: &str) -> Option<&SessionRecord> {

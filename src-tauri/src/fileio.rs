@@ -79,9 +79,74 @@ pub(crate) mod test_support {
     }
 }
 
+/// Writes `bytes` to `path` so that a crash or power loss leaves the old file or the new one,
+/// never an empty or cut one: a temporary file in the same folder, synced to disk, renamed over
+/// `path`, then the folder synced (so the rename itself survives).
+pub fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let tmp = path.with_file_name(format!("{name}.tmp"));
+    {
+        let mut f = File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
+}
+
+/// Reads a JSON state file: `None` when it is missing. A file that cannot be parsed is moved
+/// aside as `<name>.damaged-<unix ms>` (kept for the user, never overwritten by the next save)
+/// and also gives `None`.
+pub fn read_json_state<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            log::warn!("{} not readable: {e}", path.display());
+            return None;
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let aside = path.with_file_name(format!("{name}.damaged-{at}"));
+            match std::fs::rename(path, &aside) {
+                Ok(()) => log::warn!("{name} was damaged ({e}); kept as {}", aside.display()),
+                Err(re) => log::warn!("{name} was damaged ({e}) and could not be moved aside: {re}"),
+            }
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durable_writes_replace_and_damaged_state_is_kept() {
+        let d = tmp("durable");
+        let p = d.join("state.json");
+        write_durable(&p, b"{\"a\":1}").unwrap();
+        write_durable(&p, b"{\"a\":2}").unwrap();
+        assert_eq!(read_json_state::<serde_json::Value>(&p).unwrap()["a"], 2);
+        assert!(!d.join("state.json.tmp").exists());
+        assert!(read_json_state::<serde_json::Value>(&d.join("missing.json")).is_none());
+        std::fs::write(&p, b"").unwrap(); // a file cut by a power loss
+        assert!(read_json_state::<serde_json::Value>(&p).is_none());
+        assert!(!p.exists(), "moved aside, so the next save cannot hide it");
+        let kept: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(kept.iter().any(|n| n.starts_with("state.json.damaged-")), "{kept:?}");
+    }
 
     fn tmp(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("sozzini-fileio-{}-{name}", std::process::id()));
