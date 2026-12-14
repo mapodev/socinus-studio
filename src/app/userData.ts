@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
 import { createAutosave } from './autosave';
-import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea } from '../ipc/api';
+import { inTauri, listenUserDataChanged, parseGuardError, type Anchor, type UserDataArea, type UserDataChange } from '../ipc/api';
 import { bookAbbr, formatReference, fromCanonIdExtended } from '../core/bibleref';
 import { extendedBookOf } from '../core/bibleref/books.extended';
 import { useSettings, type Passage } from './store';
@@ -67,7 +67,7 @@ addTexts({
   },
 });
 
-type Listener = (area: UserDataArea) => void;
+type Listener = (change: UserDataChange) => void;
 const listeners = new Set<Listener>();
 let subscribed = false;
 
@@ -76,8 +76,9 @@ function subscribe(fn: Listener): () => void {
   listeners.add(fn);
   if (!subscribed && inTauri()) {
     subscribed = true;
-    void listenUserDataChanged((area) => {
-      for (const l of [...listeners]) l(area);
+    void listenUserDataChanged((area, change) => {
+      const c: UserDataChange = change ?? { area };
+      for (const l of [...listeners]) l(c);
     }).catch(() => {
       subscribed = false;
     });
@@ -87,17 +88,34 @@ function subscribe(fn: Listener): () => void {
   };
 }
 
-/** Calls `fn` whenever user data in one of `areas` changes (`all` always matches). */
-export function useUserDataChanged(areas: readonly UserDataArea[], fn: (area: UserDataArea) => void): void {
+/**
+ * Calls `fn` whenever user data in one of `areas` changes (`all` always matches). `change` carries
+ * the documents a document command touched (`ids`) and whether it only edited them (`edit`).
+ */
+export function useUserDataChanged(areas: readonly UserDataArea[], fn: (area: UserDataArea, change: UserDataChange) => void): void {
   const ref = useRef(fn);
   ref.current = fn;
   const key = areas.join(',');
   useEffect(() => {
     const wanted = key.split(',');
-    return subscribe((area) => {
-      if (area === 'all' || wanted.includes(area)) ref.current(area);
+    return subscribe((change) => {
+      if (change.area === 'all' || wanted.includes(change.area)) ref.current(change.area, change);
     });
   }, [key]);
+}
+
+/**
+ * Whether a change can concern document `id`: changes without `ids` (other areas, folders, undo,
+ * sync, restore) always can; document commands only when they name it.
+ */
+export function changeTouches(change: UserDataChange, ...docIds: (number | null | undefined)[]): boolean {
+  if (!change.ids?.length) return true;
+  return docIds.some((d) => d != null && change.ids!.includes(d));
+}
+
+/** Only an edit of the title, body or tags of documents: no document came, went or moved. */
+export function isDocumentEdit(change: UserDataChange): boolean {
+  return change.area === 'documents' && change.edit === true;
 }
 
 export interface UserDataState<T> {
@@ -119,6 +137,8 @@ export interface UserDataOptions {
   delayMs?: number;
   /** While false (hidden dock tab), changes only mark the data stale; it reloads when shown again. */
   visible?: boolean;
+  /** Changes this returns true for cannot affect the data and are ignored. */
+  ignore?: (change: UserDataChange) => boolean;
 }
 
 /** Loads data with `load` (again when `deps` change or the given areas change). */
@@ -148,7 +168,10 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
   }, [delay, reload]);
   useEffect(() => () => coalesce?.cancel(), [coalesce]);
   const lastChange = useRef(-Infinity);
-  useUserDataChanged(areas, () => {
+  const ignoreRef = useRef(options.ignore);
+  ignoreRef.current = options.ignore;
+  useUserDataChanged(areas, (_area, change) => {
+    if (ignoreRef.current?.(change)) return;
     const now = Date.now();
     const quiet = now - lastChange.current >= delay;
     lastChange.current = now;
@@ -184,6 +207,15 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
   }, [tick, ...deps]);
 
   return { data, error, loading, reload };
+}
+
+/**
+ * `user.db` was held by another process (the MCP server writing for the AI) longer than the
+ * connection waits: nothing was written, and the same save can simply be tried again.
+ */
+export function isBusyError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /database is (locked|busy)/i.test(message);
 }
 
 /** Localized text for an error; guard pauses get their own wording. */

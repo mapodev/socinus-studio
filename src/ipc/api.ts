@@ -1126,6 +1126,16 @@ export interface PlanProgress {
 
 export type ImportMode = 'merge' | 'replace';
 
+/**
+ * Payload of `user-data-changed`. Document commands also name the documents (`ids`) and whether
+ * it was only an edit of their title, body or tags (`edit`: none created, moved or deleted).
+ */
+export interface UserDataChange {
+  area: UserDataArea;
+  ids?: number[];
+  edit?: boolean;
+}
+
 /** Areas announced by the `user-data-changed` event. */
 export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'all';
 
@@ -1165,10 +1175,11 @@ export const userApi = {
    * Saves an editor's state written on top of the version it loaded (`base` = its `updatedAt`).
    * If the document changed meanwhile (sync, undo, another window), the edit is kept as a
    * conflict copy (`conflictCopy`, holding the edit) and the result is the current document. The
-   * editor goes on in the copy, so nothing overwrites the other text.
+   * editor goes on in the copy, so nothing overwrites the other text. If the document was deleted
+   * meanwhile, the edit becomes a new document (`conflictCopy`, `restored: true`).
    */
   updateDocument: (id: number, title: string, doc: DocJson | object, tags: string[], base: number | null = null) =>
-    invoke<NoteDocument & { conflictCopy: NoteDocument | null }>('user_update_document', { id, title, doc, tags, base }),
+    invoke<NoteDocument & { conflictCopy: NoteDocument | null; restored?: boolean }>('user_update_document', { id, title, doc, tags, base }),
   deleteDocument: (id: number) => invoke<number | null>('user_delete_document', { id }),
   moveDocument: (id: number, folderId: number | null) => invoke<void>('user_move_document', { id, folderId }),
   listFolders: () => invoke<Folder[]>('user_list_folders'),
@@ -1514,9 +1525,9 @@ export async function onOpenDataChanged(cb: (available: boolean) => void): Promi
 }
 
 /** Subscribes to `user-data-changed`; resolves to the unsubscribe function. */
-export async function listenUserDataChanged(cb: (area: UserDataArea) => void): Promise<() => void> {
+export async function listenUserDataChanged(cb: (area: UserDataArea, change: UserDataChange) => void): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<{ area: UserDataArea }>('user-data-changed', (e) => cb(e.payload.area));
+  return listen<UserDataChange>('user-data-changed', (e) => cb(e.payload.area, e.payload));
 }
 
 /** Parsed guard error (read/export pause, locked content); `null` for other errors. */

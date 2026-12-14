@@ -87,7 +87,7 @@ export function SermonPanel(props: PanelProps) {
           <h3 className="study-side-h">{t('sermon.list')}</h3>
           <DocumentList docs={sermons.data ?? []} selected={selected} onSelect={setSelected} />
           {sermons.data && sermons.data.length === 0 && <p className="muted small">{t('sermon.none')}</p>}
-          {selected != null && <Backlinks documentId={selected} className="study-backlinks" />}
+          {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
         <section className="study-main">
           {selected == null ? (

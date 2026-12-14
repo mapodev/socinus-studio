@@ -2,19 +2,19 @@
 /** `useUserData` options: coalesced reloads after bursts of changes, none while hidden. */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { UserDataArea } from '../ipc/api';
+import type { UserDataArea, UserDataChange } from '../ipc/api';
 
-const events = vi.hoisted(() => ({ fire: (_area: UserDataArea) => undefined as void }));
+const events = vi.hoisted(() => ({ fire: (_area: UserDataArea, _change?: UserDataChange) => undefined as void }));
 vi.mock('../ipc/api', async (orig) => ({
   ...(await orig<typeof import('../ipc/api')>()),
   inTauri: () => true,
-  listenUserDataChanged: async (cb: (area: UserDataArea) => void) => {
+  listenUserDataChanged: async (cb: (area: UserDataArea, change?: UserDataChange) => void) => {
     events.fire = cb;
     return () => undefined;
   },
 }));
 
-const { useUserData } = await import('./userData');
+const { changeTouches, isDocumentEdit, useUserData } = await import('./userData');
 
 afterEach(() => {
   cleanup();
@@ -66,5 +66,26 @@ describe('useUserData options', () => {
     rerender({ visible: true });
     await flush();
     expect(load).toHaveBeenCalledTimes(2); // nothing changed meanwhile
+  });
+  it('skips changes the data cannot depend on', async () => {
+    const load = vi.fn(async () => 1);
+    renderHook(() => useUserData(load, ['documents'], [], { ignore: isDocumentEdit }));
+    await flush();
+    expect(load).toHaveBeenCalledTimes(1);
+    act(() => events.fire('documents', { area: 'documents', ids: [3], edit: true }));
+    await flush();
+    expect(load).toHaveBeenCalledTimes(1); // typing never changes the folder list
+    act(() => events.fire('documents', { area: 'documents', ids: [3] }));
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2); // created, moved or deleted
+  });
+
+  it('tells which documents a change can concern', () => {
+    expect(changeTouches({ area: 'documents', ids: [2] }, 1)).toBe(false);
+    expect(changeTouches({ area: 'documents', ids: [2] }, 1, 2)).toBe(true);
+    expect(changeTouches({ area: 'documents' }, 1)).toBe(true);
+    expect(changeTouches({ area: 'all' }, null)).toBe(true);
+    expect(isDocumentEdit({ area: 'documents', ids: [1], edit: true })).toBe(true);
+    expect(isDocumentEdit({ area: 'documents', ids: [1] })).toBe(false);
   });
 });

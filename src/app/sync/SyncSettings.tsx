@@ -301,7 +301,11 @@ function Devices({ own }: { own: string }) {
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
-    void listenSyncStatus(load)
+    // the registry changes with a finished cycle; the event at the start of one (`syncing`) would
+    // only ask while the cycle holds the engine
+    void listenSyncStatus((s) => {
+      if (s.state !== 'syncing') load();
+    })
       .then((u) => (gone ? u() : (off = u)))
       .catch(() => undefined);
     return () => {

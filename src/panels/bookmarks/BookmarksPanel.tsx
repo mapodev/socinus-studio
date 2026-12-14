@@ -5,7 +5,7 @@
  * for free Bible text; protected anchors show the reference. Every change is undoable (⌘Z).
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { inTauri, userApi, type ResolvedQuote } from '../../ipc/api';
+import { inTauri } from '../../ipc/api';
 import { bookmarksApi, type BookmarkCategory, type BookmarkEntry, type BookmarkSort } from '../../ipc/bookmarks';
 import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
@@ -17,7 +17,8 @@ import type { PanelProps } from '../registry';
 import { CategoryList, drag } from './CategoryList';
 import { RecentList } from './RecentList';
 import { filterBookmarks, moveBefore, moveBy, sortBookmarks, type CategorySel } from './model';
-import { anchorTitle, openAnchor, previewable, useCatalog, type Catalog } from './nav';
+import { anchorTitle, openAnchor, useCatalog, type Catalog } from './nav';
+import { useBookmarkPreviews } from './previews';
 import './texts';
 import './bookmarks.css';
 
@@ -25,8 +26,6 @@ type Tab = 'bookmarks' | 'recent';
 const TABS: readonly Tab[] = ['bookmarks', 'recent'];
 const SORT_KEY = 'sozzini.bookmarks.sort';
 const SORTS: readonly BookmarkSort[] = ['manual', 'canon', 'date'];
-/** Anchors per `resolveQuotes` call (the command accepts at most 50). */
-const RESOLVE_BATCH = 50;
 
 function loadSort(): BookmarkSort {
   try {
@@ -103,7 +102,6 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
   const [active, setActive] = useState<number | null>(null);
   const rowEls = useRef(new Map<number, HTMLElement>());
   const [error, setError] = useState<string | null>(null);
-  const [previews, setPreviews] = useState<Record<number, ResolvedQuote>>({});
   const listHandle = useRef<MeasuredListHandle>(null);
 
   const all = useUserData(() => (inTauri() ? bookmarksApi.list({}, 'manual') : Promise.resolve([] as BookmarkEntry[])), ['bookmarks'], []);
@@ -162,45 +160,7 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
   // Previews of free Bible text for the rendered rows, at most 50 per call.
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const onRange = useCallback((first: number, last: number) => setRange((r) => (r[0] === first && r[1] === last ? r : [first, last])), []);
-  const requested = useRef(new Set<number>());
-  const listKey = list.map((b) => `${b.id}:${b.anchor.type === 'bible' ? `${b.anchor.canonFrom}-${b.anchor.canonTo}-${b.anchor.version ?? ''}` : ''}`).join(',');
-  useEffect(() => {
-    requested.current = new Set();
-    setPreviews({});
-  }, [defaultVersion, catalog.versions]);
-  useEffect(() => {
-    const batch = list
-      .slice(range[0], range[1])
-      .filter((b) => !requested.current.has(b.id) && previewable(b.anchor, defaultVersion, catalog.versions))
-      .slice(0, RESOLVE_BATCH);
-    if (batch.length === 0) return;
-    let alive = true;
-    const id = window.setTimeout(() => {
-      for (const b of batch) requested.current.add(b.id);
-      userApi
-        .resolveQuotes(
-          batch.map((b) => b.anchor),
-          defaultVersion,
-        )
-        .then((qs) => {
-          if (!alive) return;
-          setPreviews((prev) => {
-            const next = { ...prev };
-            batch.forEach((b, i) => {
-              const q = qs[i];
-              if (q && !q.error && !q.protected) next[b.id] = q;
-            });
-            return next;
-          });
-        })
-        .catch(() => undefined);
-    }, 60);
-    return () => {
-      alive = false;
-      window.clearTimeout(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, range, defaultVersion, catalog.versions]);
+  const previews = useBookmarkPreviews(list, range, defaultVersion, catalog.versions);
 
   const click = (e: React.MouseEvent, b: BookmarkEntry, i: number) => {
     if (e.shiftKey && anchorRow != null) {

@@ -9,7 +9,7 @@ import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic,
 import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { LIST_DELAY_MS, anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, anchorLabel, anchorPassage, errorText, isDocumentEdit, useUserData } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
@@ -40,7 +40,7 @@ export function NotesPanel(props: PanelProps) {
   const visible = usePanelVisible(props.api);
   const listOpts = { delayMs: LIST_DELAY_MS, visible };
   const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder], listOpts);
-  const folders = useUserData(() => userApi.listFolders(), ['documents'], [], listOpts);
+  const folders = useUserData(() => userApi.listFolders(), ['documents'], [], { ...listOpts, ignore: isDocumentEdit });
   const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], [], listOpts);
   // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
   const conflicts = useUserData(

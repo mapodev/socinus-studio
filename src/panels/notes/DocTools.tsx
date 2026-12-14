@@ -8,14 +8,15 @@ import { FileDown, FileText, Printer } from 'lucide-react';
 import { userApi } from '../../ipc/api';
 import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, isDocumentEdit, useUserData } from '../../app/userData';
 import { printPdf, saveMarkdown, savePdf } from '../../app/docExport';
 import './docTexts';
 import './notes.css';
 
 export function FolderSelect({ documentId, folderId }: { documentId: number; folderId: number | null }) {
   const t = useT();
-  const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
+  // folders and their counts change with documents created, moved or deleted, never with typing
+  const folders = useUserData(() => userApi.listFolders(), ['documents'], [], { delayMs: LIST_DELAY_MS, ignore: isDocumentEdit });
   const [value, setValue] = useState<number | null>(folderId);
   return (
     <label className="doc-folder">

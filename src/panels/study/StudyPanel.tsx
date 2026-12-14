@@ -85,7 +85,7 @@ export function StudyPanel(props: PanelProps) {
           <h3 className="study-side-h">{t('study.list')}</h3>
           <DocumentList docs={studies.data ?? []} selected={selected} onSelect={setSelected} />
           {studies.data && studies.data.length === 0 && <p className="muted small">{t('study.none')}</p>}
-          {selected != null && <Backlinks documentId={selected} className="study-backlinks" />}
+          {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
         <section className="study-main">
           {selected == null ? (

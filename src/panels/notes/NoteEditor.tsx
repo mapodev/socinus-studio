@@ -11,7 +11,7 @@ import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, errorText, passageAnchor, useUserDataChanged } from '../../app/userData';
+import { anchorLabel, anchorPassage, changeTouches, errorText, isBusyError, passageAnchor, useUserDataChanged } from '../../app/userData';
 import { registerLocalUndo, sealUndo } from '../../app/undo';
 import { isUntitled } from '../../app/docTitle';
 import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
@@ -144,7 +144,7 @@ export function NoteEditor({
           baseRef.current = { id: copy.id, at: copy.updatedAt };
           knownDoc.current = JSON.stringify(copy.doc);
           setStatus('saved');
-          setError(t('notes.savedAsCopy'));
+          setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
           setShown(copy.id);
           setFolderId(copy.folderId);
           onRedirectRef.current?.(copy.id);
@@ -155,6 +155,12 @@ export function NoteEditor({
         setStatus('saved');
         setError(null);
       } catch (e) {
+        // held by another process for a moment: written with the next try, nothing is lost
+        if (isBusyError(e)) {
+          setStatus('saving');
+          autosave.touch();
+          return;
+        }
         setStatus('error');
         setError(errorText(e, t));
       }
@@ -263,9 +269,11 @@ export function NoteEditor({
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], (area) => {
+  useUserDataChanged(['documents'], (area, change) => {
     // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
     if (area === 'documents' && echo.isEcho()) return;
+    // a save in another editor names its document: no refetch of this one
+    if (!changeTouches(change, id, targetOf(id))) return;
     refresh(false);
   });
 

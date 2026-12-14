@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
-import { errorText, useUserDataChanged } from './userData';
+import { changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
 import { useT } from './i18n';
 import { createAutosave, createOwnEcho, flushOnHide } from './autosave';
 import { sealUndo } from './undo';
@@ -81,7 +81,7 @@ export function useTypedDocument<T extends object>(
         base.current = { id: copy.id, at: copy.updatedAt };
         known.current = JSON.stringify(copy.doc);
         setStatus('saved');
-        setError(t('notes.savedAsCopy'));
+        setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
         setDocId(copy.id);
         setFolderId(copy.folderId);
         onRedirectRef.current?.(copy.id);
@@ -92,6 +92,12 @@ export function useTypedDocument<T extends object>(
       setStatus('saved');
       setError(null);
     } catch (e) {
+      // held by another process for a moment: written with the next try, nothing is lost
+      if (isBusyError(e)) {
+        setStatus('saving');
+        autosave.touch();
+        return;
+      }
       setStatus('error');
       setError(errorText(e, t));
     }
@@ -175,9 +181,12 @@ export function useTypedDocument<T extends object>(
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], (area) => {
+  useUserDataChanged(['documents'], (area, change) => {
     // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
     if (area === 'documents' && echo.isEcho()) return;
+    // a save in another editor names its document: no refetch of this one
+    const at = current.current.id;
+    if (!changeTouches(change, at, at == null ? null : targetOf(at))) return;
     refresh(false);
   });
 
