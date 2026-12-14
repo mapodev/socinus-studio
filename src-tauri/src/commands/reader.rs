@@ -790,15 +790,32 @@ fn all_versions(store: &ContentStore) -> Result<Vec<String>> {
 
 pub fn load_compare(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
     let to = canon_to.max(canon_from).min(canon_from + MAX_COMPARE_VERSES - 1);
-    let mut out = Vec::new();
-    for code in all_versions(store)? {
+    compare_columns(all_versions(store)?, |code| {
         let with_aligns = code == "RNT1630" || code == "LUT1912";
-        let col = column(store, &code, canon_from, to, with_aligns)?;
-        if !col.verses.is_empty() {
-            out.push(col);
+        column(store, code, canon_from, to, with_aligns)
+    })
+}
+
+/// The non-empty columns of `codes`. An edition that cannot be read (a module file missing, locked
+/// or damaged) is left out instead of failing the whole comparison; only when every edition fails
+/// is the first error returned.
+fn compare_columns(codes: Vec<String>, mut load: impl FnMut(&str) -> Result<VersionColumn>) -> Result<Vec<VersionColumn>> {
+    let mut out = Vec::new();
+    let mut first_error = None;
+    for code in codes {
+        match load(&code) {
+            Ok(col) if !col.verses.is_empty() => out.push(col),
+            Ok(_) => {}
+            Err(e) => {
+                log::warn!("compare: edition {code} left out: {e}");
+                first_error.get_or_insert(e);
+            }
         }
     }
-    Ok(out)
+    match first_error {
+        Some(e) if out.is_empty() => Err(e),
+        _ => Ok(out),
+    }
 }
 
 #[tauri::command]
@@ -921,6 +938,28 @@ mod unit_tests {
         let mut ids = BTreeSet::new();
         token_word_ids("[[0,5],[1,6,356147,0,100],[1,4,4,0,100]]", &mut ids);
         assert_eq!(ids.into_iter().collect::<Vec<_>>(), vec![356146, 356149]);
+    }
+
+    fn col(code: &str, verses: usize) -> VersionColumn {
+        let verse = |n: i64| MappedVerse { book: 43, chapter: 3, verse: n, canon_ids: vec![43_003_000 + n], text: "x".into(), tokens_json: "[]".into(), aligns: vec![], strongs: vec![] };
+        VersionColumn { version: code.into(), title: code.into(), lang: "en".into(), protected: false, verses: (1..=verses as i64).map(verse).collect() }
+    }
+
+    /// One unreadable edition (a broken module Bible) no longer fails the whole Compare panel.
+    #[test]
+    fn compare_leaves_out_unreadable_and_empty_editions() {
+        let codes = || ["KJV", "M_BROKEN", "LUT1912", "EMPTY"].map(String::from).to_vec();
+        let load = |code: &str| match code {
+            "M_BROKEN" => Err(ContentError::Other("module file missing".into())),
+            "EMPTY" => Ok(col(code, 0)),
+            _ => Ok(col(code, 2)),
+        };
+        let cols = compare_columns(codes(), load).unwrap();
+        assert_eq!(cols.iter().map(|c| c.version.as_str()).collect::<Vec<_>>(), ["KJV", "LUT1912"]);
+        // Nothing readable at all: the error is reported, not an empty comparison.
+        let err = compare_columns(vec!["M_BROKEN".into()], load).unwrap_err();
+        assert!(err.to_string().contains("module file missing"));
+        assert!(compare_columns(vec!["EMPTY".into()], load).unwrap().is_empty());
     }
 }
 
