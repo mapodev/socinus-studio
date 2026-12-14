@@ -52,13 +52,15 @@ export function usePaletteItems(query: string, active = true): PaletteItem[] {
   useEffect(() => {
     if (!active) return;
     let alive = true;
+    const ended = new AbortController();
     setExtra([]);
-    Promise.all(sources.map((s) => Promise.resolve(s(query)).catch(() => [] as PaletteItem[])))
+    Promise.all(sources.map((s) => Promise.resolve(s(query, ended.signal)).catch(() => [] as PaletteItem[])))
       // Source hits rank like a good substring match, in their source order.
       .then((lists) => alive && setExtra(lists.flat().map((i, n) => ({ ...i, fixedScore: i.fixedScore ?? 640 - Math.min(n, 40), section: i.section ?? 'search' }))))
       .catch(() => undefined);
     return () => {
       alive = false;
+      ended.abort();
     };
   }, [query, active]);
 

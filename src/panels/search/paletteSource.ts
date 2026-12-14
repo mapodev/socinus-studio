@@ -9,35 +9,36 @@ import { lexiconSuggestions } from './paletteLexicon';
 import './texts';
 import './saved/palette';
 
-let latest = 0;
+/** Book names per edition and UI language (`<version>|<lang>`): the fallback name follows the UI. */
 const bookNames = new Map<string, Map<number, string>>();
 
-async function names(version: string): Promise<Map<number, string>> {
-  let m = bookNames.get(version);
+export async function names(version: string, lang: string): Promise<Map<number, string>> {
+  const key = `${version}|${lang}`;
+  let m = bookNames.get(key);
   if (!m) {
-    const lang = useSettings.getState().uiLang;
     const books = await api.listBooks(version);
     m = new Map(books.map((b) => [b.book, b.nameLocal ?? (lang === 'de' ? b.nameDe : b.nameEn)]));
-    bookNames.set(version, m);
+    bookNames.set(key, m);
   }
   return m;
 }
 
 const plain = (segs: { t: string }[]) => segs.map((s) => s.t).join('').replace(/\s+/g, ' ').trim();
 
-registerPaletteSource(async (raw) => {
+// The caller's signal ends a query that a newer one of the same box replaced (each palette and
+// home box has its own), so a query typed in one box never empties another's results.
+registerPaletteSource(async (raw, signal) => {
   const q = raw.trim();
   if (!inTauri() || q.length < 2) return [];
   const parsed = parseQuery(q);
   if (parsed.error) return [];
-  const id = ++latest;
   await new Promise((r) => setTimeout(r, 180));
-  if (id !== latest) return [];
+  if (signal?.aborted) return [];
   const { uiLang, defaultVersion } = useSettings.getState();
   const tr = (k: string, v?: Record<string, string | number>) => translate(uiLang, k, v);
   const res = await api.searchAll(defaultVersion, parsed.query, parsed.firstWord, 3, uiLang);
-  if (id !== latest) return [];
-  const bn = await names(defaultVersion);
+  if (signal?.aborted) return [];
+  const bn = await names(defaultVersion, uiLang);
   const items: PaletteItem[] = [];
   for (const h of res.bible.hits) {
     items.push({

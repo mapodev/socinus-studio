@@ -18,7 +18,8 @@ export interface PaletteItem {
   recent?: boolean;
 }
 
-export type PaletteSource = (query: string) => PaletteItem[] | Promise<PaletteItem[]>;
+/** A source of items; `signal` aborts once the caller moved on to another query (or unmounted). */
+export type PaletteSource = (query: string, signal?: AbortSignal) => PaletteItem[] | Promise<PaletteItem[]>;
 
 export const sources: PaletteSource[] = [];
 
