@@ -2,7 +2,7 @@
  * Panel-Register: jedes Werkzeug ist ein Panel mit Kennung, Titel und Komponente.
  * Neue Panels hier eintragen (eine Zeile) und ihre Komponente unter src/panels/<name>/ ablegen.
  */
-import { lazy, Suspense, type ComponentType, type FunctionComponent } from 'react';
+import type { FunctionComponent } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { LinkGroup } from '../app/store';
 import { HomePanel } from './home/HomePanel';
@@ -46,19 +46,7 @@ import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
 import './log/texts'; // Log panel, report hint, panel error notice (V031 P1/P2)
 import './openviews/ctxItems'; // atlas, synopsis, topics, OT quotes: texts + verse context menu (V040 F7–F10)
 
-/**
- * Panels outside the start layout (home, reader, lexicon) load on first use: a smaller start bundle
- * and fewer modules before the first chapter is readable (cold-start budget, FEATURES D5).
- */
-function lazyPanel(load: () => Promise<{ default: ComponentType<PanelProps> }>): FunctionComponent<PanelProps> {
-  const Lazy = lazy(load);
-  const Panel = (props: PanelProps) => (
-    <Suspense fallback={<div className="panel-loading" aria-busy="true" />}>
-      <Lazy {...props} />
-    </Suspense>
-  );
-  return Panel;
-}
+import { lazyPanel } from './lazyPanel';
 
 const SearchPanel = lazyPanel(() => import('./search/SearchPanel').then((m) => ({ default: m.SearchPanel })));
 const SharePanel = lazyPanel(() => import('./share/SharePanel').then((m) => ({ default: m.SharePanel })));

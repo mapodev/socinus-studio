@@ -18,7 +18,7 @@ import { RichText } from './RichText';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { opensWithTitle } from './rich';
 import { useModuleImport } from './importStore';
-import { useModuleError } from './ModulesPanel';
+import { useModuleError } from './moduleError';
 
 export function BookPanel(props: PanelProps) {
   const t = useT();

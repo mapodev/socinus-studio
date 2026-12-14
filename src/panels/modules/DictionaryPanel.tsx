@@ -13,7 +13,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { RichText } from './RichText';
 import { useModuleImport } from './importStore';
-import { useModuleError } from './ModulesPanel';
+import { useModuleError } from './moduleError';
 
 /** Entry of a dictionary module, with its source line. */
 export function DictEntryView({ entry, group, title = true }: { entry: DictEntry; group: LinkGroup | null; title?: boolean }) {

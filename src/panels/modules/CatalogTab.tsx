@@ -12,7 +12,7 @@ import { useSettings } from '../../app/store';
 import { inTauri } from '../../ipc/api';
 import { catalogApi, type CatalogEntry, type CatalogView } from '../../ipc/catalog';
 import { modulesApi, type ModuleInfo } from '../../ipc/modules';
-import { useModuleError } from './ModulesPanel';
+import { useModuleError } from './moduleError';
 import { installable, useModuleImport } from './importStore';
 import { useShallow } from 'zustand/react/shallow';
 import { formatSize } from './rich';

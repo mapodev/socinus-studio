@@ -17,7 +17,7 @@ import { refLabel } from '../work/refs';
 import { goToRange, RichText } from './RichText';
 import { commentaryRange, commentaryTarget } from './rich';
 import { useModuleImport } from './importStore';
-import { useModuleError } from './ModulesPanel';
+import { useModuleError } from './moduleError';
 
 type Mode = 'verse' | 'chapter';
 

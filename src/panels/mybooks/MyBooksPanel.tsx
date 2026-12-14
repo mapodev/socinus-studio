@@ -22,7 +22,7 @@ import { BOOK_FORMATS_LABEL, BOOK_TYPES, booksApi, type BookMeta, type PersonalB
 import { moduleErrorCode, modulesApi, type EntryHit, type ImportProgress } from '../../ipc/modules';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { useModuleError } from '../modules/ModulesPanel';
+import { useModuleError } from '../modules/moduleError';
 import { baseName, emptyMeta, filterShelf, langOptions, metaChanged, metaOf, SHELF_SORTS, shelfErrorKey, sortShelf, type ShelfSort } from './model';
 import { useShelf } from './useShelf';
 import { useShelfRequests, withChosenFile } from './requests';

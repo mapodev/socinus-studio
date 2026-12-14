@@ -14,7 +14,7 @@ import { translate, UI_LANGS, type UiLang } from './i18n';
 import { useSettings } from './store';
 import { errorText } from './userData';
 import { mirrorError } from './mirror/MirrorSettings';
-import { useModuleError } from '../panels/modules/ModulesPanel';
+import { useModuleError } from '../panels/modules/moduleError';
 import { autoStatusLine, backupErrorKey } from '../panels/notes/fullBackupModel';
 import { backendNote } from '../panels/search/backendNote';
 import { grammarErrorKey } from '../ipc/grammar';

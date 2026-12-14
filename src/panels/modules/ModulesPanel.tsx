@@ -13,10 +13,11 @@ import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { api, inTauri } from '../../ipc/api';
-import { MODULE_KINDS, moduleErrorCode, modulesApi, type ModuleInfo, type ModuleStats, type StagedModule } from '../../ipc/modules';
+import { MODULE_KINDS, modulesApi, type ModuleInfo, type ModuleStats, type StagedModule } from '../../ipc/modules';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useModuleImport } from './importStore';
+import { useModuleError } from './moduleError';
 import { useShallow } from 'zustand/react/shallow';
 import { formatSize } from './rich';
 import { BatchResults, IndexStatus, ModuleExtras } from './ModuleIndex';
@@ -27,17 +28,6 @@ const CatalogTab = lazy(() => import('./CatalogTab'));
 const TABS = ['installed', 'catalog'] as const;
 
 /** Plain-language text of a module error (falls back to the raw message). */
-export function useModuleError(): (e: unknown) => string {
-  const t = useT();
-  return (e) => {
-    const code = moduleErrorCode(e);
-    if (!code) return String(e);
-    const key = `modules.err.${code}`;
-    const text = t(key);
-    return text === key ? String(e) : text;
-  };
-}
-
 function errorDetail(e: string): string {
   return e.replace(/^\[module:[a-z-]+\]\s*/, '');
 }
