@@ -1,5 +1,6 @@
 /** Floating elements of the reader: Strong tooltip on hover and the note popover. */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { FLOAT_TIP, Floating, type RectLike } from '../../app/floating';
 import type { VerseNote } from '../../ipc/reader';
 import { useT } from '../../app/i18n';
@@ -57,6 +58,22 @@ export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: Wo
       ))}
     </Floating>
   );
+}
+
+export interface TooltipControl {
+  show: (anchor: Anchor, entries: WordEntry[]) => void;
+  hide: () => void;
+}
+
+/**
+ * The word tooltip with its own state: moving the mouse across words re-renders only this, not
+ * the whole reader and its context rail (two renders per word before). Portal: dock panels are
+ * transformed, which would turn `position: fixed` into panel-relative.
+ */
+export function TooltipHost({ control }: { control: RefObject<TooltipControl | null> }) {
+  const [tip, setTip] = useState<{ anchor: Anchor; entries: WordEntry[] } | null>(null);
+  useImperativeHandle(control, () => ({ show: (anchor, entries) => setTip({ anchor, entries }), hide: () => setTip(null) }), []);
+  return tip ? createPortal(<StrongTooltip anchor={tip.anchor} entries={tip.entries} />, document.body) : null;
 }
 
 export function NotePopover({

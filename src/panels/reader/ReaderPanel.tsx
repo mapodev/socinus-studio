@@ -38,7 +38,8 @@ import { ParallelView, type ParallelWord } from './ParallelView';
 import { clickWord, hoverKeys, hoverWord, leaveWord, parallelLemmas, parallelMatches, reliableLemmas, sharesVerse, useWordHover, type HoverWord } from './hover';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { EditionSwitch } from './EditionSwitch';
-import { NotePopover, StrongTooltip, anchorOf, type Anchor } from './Popovers';
+import { NotePopover, TooltipHost, anchorOf, type Anchor, type TooltipControl } from './Popovers';
+import { useChapterScroll } from './useChapterScroll';
 import { useReaderHistory } from './useReaderHistory';
 import { edgeLoaded, neighborChapter, stepVerse } from './navigate';
 import { samePassage, type Place } from './history';
@@ -128,7 +129,8 @@ export function ReaderPanel(props: PanelProps) {
   const [columns, setColumns] = useState<VersionColumn[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Set<number>>(new Set());
-  const [tooltip, setTooltip] = useState<{ anchor: Anchor; entries: WordEntry[] } | null>(null);
+  // The word tooltip keeps its own state (TooltipHost): hovering never re-renders the reader.
+  const tooltip = useRef<TooltipControl | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
   const [picker, setPicker] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean; undo?: () => void } | null>(null);
@@ -238,7 +240,15 @@ export function ReaderPanel(props: PanelProps) {
     api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
   }, []);
   useEffect(() => {
-    api.listBooks(booksVersion).then(setBooks).catch((e) => setError(errorText(e, t)));
+    // Editions switched quickly: only the answer for the edition shown may set the book list.
+    let live = true;
+    api
+      .listBooks(booksVersion)
+      .then((b) => live && setBooks(b))
+      .catch((e) => live && setError(errorText(e, t)));
+    return () => {
+      live = false;
+    };
   }, [booksVersion]);
 
   /** Book and chapter of the rows on screen (`data` / `columns`), set together with them. */
@@ -418,7 +428,7 @@ export function ReaderPanel(props: PanelProps) {
   useEffect(() => {
     setSelection(new Set());
     setNote(null);
-    setTooltip(null);
+    tooltip.current?.hide();
     setPeek(null);
   }, [passage.book, passage.chapter, version, mode]);
   useEffect(() => setPeek(null), [passage.verse]);
@@ -433,20 +443,17 @@ export function ReaderPanel(props: PanelProps) {
   const selectedVerses = useMemo(() => localVerses(data, selection), [data, selection]);
   const focusedVerses = useMemo(() => localVerses(data, focusedCanon), [data, focusedCanon]);
 
-  // Scroll the focused passage into view when it or the chapter changes (not after own selection).
-  const skipScroll = useRef(false);
-  useEffect(() => {
-    if (skipScroll.current) {
-      skipScroll.current = false;
-      return;
-    }
-    if (passage.verse == null) return;
-    const id =
-      mode === 'parallel'
-        ? `${props.api.id}-c${[...focusedCanon][0]}`
-        : `${props.api.id}-v${[...focusedVerses][0] ?? ''}`;
-    document.getElementById(id)?.scrollIntoView({ block: 'center' });
-  }, [data, columns, passage.verse, mode]);
+  // A new chapter opens at its top; the focused passage is centred when it or the rows change
+  // (not after the user's own selection).
+  const firstFocused = mode === 'parallel' ? [...focusedCanon][0] : [...focusedVerses][0];
+  const chapterScroll = useChapterScroll({
+    scrollRef,
+    shown: shownChapter.current,
+    rows: mode === 'parallel' ? columns : data,
+    mode,
+    passage,
+    focusId: firstFocused == null ? null : `${props.api.id}-${mode === 'parallel' ? 'c' : 'v'}${firstFocused}`,
+  });
 
   // `record`: a jump the history keeps (it stores the place left, with its verse); selections and
   // verse steps are not recorded.
@@ -476,9 +483,11 @@ export function ReaderPanel(props: PanelProps) {
       const first = sorted[0]! % 1000;
       const last = sorted.at(-1)! % 1000;
       const cur = linked ?? ownPassage;
-      skipScroll.current = true;
-      go({ book: cur.book, chapter: cur.chapter, verse: first, verseTo: last > first ? last : undefined }, false);
+      const to: Passage = { book: cur.book, chapter: cur.chapter, verse: first, verseTo: last > first ? last : undefined };
+      chapterScroll.keep(to);
+      go(to, false);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [go, linked, ownPassage],
   );
 
@@ -539,12 +548,12 @@ export function ReaderPanel(props: PanelProps) {
       onVerseNumber: (row, e) => latest.current.toggleVerse(row.canonIds, e),
       onWordEnter: (row, token, el) => {
         const entries = entriesOf(row, token);
-        if (entries.length > 0) setTooltip({ anchor: anchorOf(el), entries });
+        if (entries.length > 0) tooltip.current?.show(anchorOf(el), entries);
         const w = hoverOf(row, entries);
         if (w) hoverWord(w);
       },
       onWordLeave: () => {
-        setTooltip(null);
+        tooltip.current?.hide();
         leaveWord();
       },
       onWordHover: (row, token) => {
@@ -704,16 +713,21 @@ export function ReaderPanel(props: PanelProps) {
 
   // The rail as a dock panel of its own (`context`): it follows this reader's link group (or, for
   // an unlinked reader, stays at the verse shown now); the rail closes here.
-  const closeRail = () => (rail === 'overlay' ? setNarrowOpen(false) : setRailOpen(false));
-  const railPanelParams = { group, version, ...(group ? {} : { canonId: canonOfPassage(passage) }) };
-  const railDetach = {
-    asPanel: { component: 'context', title: t('panel.context'), params: railPanelParams },
-    onButton: () => {
-      openPanel('context', railPanelParams, { reuse: true });
-      closeRail();
-    },
-    onDetached: closeRail,
-  };
+  // Stable while nothing they depend on changes: the rail is memoised.
+  const closeRail = useCallback(() => (rail === 'overlay' ? setNarrowOpen(false) : setRailOpen(false)), [rail, setRailOpen]);
+  const ownCanon = group ? null : canonOfPassage(passage);
+  const contextTitle = t('panel.context');
+  const railDetach = useMemo(() => {
+    const params = { group, version, ...(ownCanon == null ? {} : { canonId: ownCanon }) };
+    return {
+      asPanel: { component: 'context', title: contextTitle, params },
+      onButton: () => {
+        openPanel('context', params, { reuse: true });
+        closeRail();
+      },
+      onDetached: closeRail,
+    };
+  }, [group, version, ownCanon, contextTitle, closeRail]);
 
   /** ⌥ + hover over a verse shows it in the rail without selecting it. */
   const onPeek = (e: ReactMouseEvent) => {
@@ -1030,7 +1044,7 @@ export function ReaderPanel(props: PanelProps) {
   const recordTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(recordTimer.current), []);
   const onScroll = () => {
-    if (tooltip) setTooltip(null);
+    tooltip.current?.hide();
     if (mode !== 'read') return;
     window.clearTimeout(recordTimer.current);
     const { book: b, chapter: c } = passage;
@@ -1347,7 +1361,7 @@ export function ReaderPanel(props: PanelProps) {
             group={group}
             version={version}
             onPassage={go}
-            onClose={rail === 'overlay' ? () => setNarrowOpen(false) : () => setRailOpen(false)}
+            onClose={closeRail}
             detach={railDetach}
           />
         </aside>
@@ -1359,8 +1373,8 @@ export function ReaderPanel(props: PanelProps) {
         {announce}
       </div>
 
+      <TooltipHost control={tooltip} />
       {/* Portal: dock panels are transformed, which would turn `position: fixed` into panel-relative. */}
-      {tooltip && createPortal(<StrongTooltip anchor={tooltip.anchor} entries={tooltip.entries} />, document.body)}
       {note && createPortal(<NotePopover anchor={note.anchor} note={note.note} onRef={goCanon} onClose={() => setNote(null)} />, document.body)}
     </div>
   );
