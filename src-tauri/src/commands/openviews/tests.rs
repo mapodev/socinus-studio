@@ -158,7 +158,7 @@ fn import_reports_every_dataset_and_skips_osm_points() {
     for d in [open_study::OPENBIBLE, open_study::SOCINIAN, open_study::NATURAL_EARTH, open_study::ROBERTSON, open_study::CROCKETT, open_study::NAVE, open_study::QUOTES] {
         assert!(names.contains(&d), "{d} missing in {report:?}");
     }
-    let map = with_study(&store, "geo_place", |c| atlas::map_in(c, "pl")).unwrap().unwrap();
+    let map = with_study(&store, "geo_place", atlas::map_in).unwrap().unwrap();
     assert!(map.available);
     // Only the known layers; the polygon closed.
     assert_eq!(map.basemap.len(), 1);
@@ -167,7 +167,9 @@ fn import_reports_every_dataset_and_skips_osm_points() {
     assert_eq!((jordan.lon, jordan.lat), (None, None), "OpenStreetMap-derived point must not ship");
     let beth = map.places.iter().find(|p| p.name == "Bethlehem").unwrap();
     assert_eq!((beth.lon, beth.verses), (Some(35.2), 2));
-    assert_eq!(map.socinian[0].note, "Akademia");
+    // Only the Socinian places depend on the language: the map itself is loaded once.
+    let socinian = with_study(&store, "geo_place", |c| atlas::socinian_in(c, "pl")).unwrap().unwrap();
+    assert_eq!(socinian[0].note, "Akademia");
 }
 
 #[test]

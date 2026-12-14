@@ -110,9 +110,16 @@ pub async fn study_links(state: State<'_, AppState>, canon_id: i64) -> Result<St
 }
 
 #[tauri::command]
-pub async fn atlas_map(state: State<'_, AppState>, lang: String) -> Result<atlas::AtlasMap> {
+pub async fn atlas_map(state: State<'_, AppState>) -> Result<atlas::AtlasMap> {
     let store = store(&state)?;
-    blocking(move || Ok(with_study(&store, "geo_place", |c| atlas::map_in(c, &lang))?.unwrap_or_default())).await
+    blocking(move || Ok(with_study(&store, "geo_place", atlas::map_in)?.unwrap_or_default())).await
+}
+
+/// The Socinian places in the UI language (the only part of the atlas that depends on it).
+#[tauri::command]
+pub async fn atlas_socinian(state: State<'_, AppState>, lang: String) -> Result<Vec<atlas::SocinianPlace>> {
+    let store = store(&state)?;
+    blocking(move || Ok(with_study(&store, "geo_place", |c| atlas::socinian_in(c, &lang))?.unwrap_or_default())).await
 }
 
 #[tauri::command]

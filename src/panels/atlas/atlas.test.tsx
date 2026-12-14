@@ -7,6 +7,7 @@ import type { PanelProps } from '../registry';
 
 const views = vi.hoisted(() => ({
   atlasMap: vi.fn(),
+  atlasSocinian: vi.fn(),
   placesAt: vi.fn(),
   atlasPlace: vi.fn(),
 }));
@@ -18,8 +19,8 @@ const map = {
   available: true,
   basemap: [],
   places: [{ id: 'bethlehem', name: 'Bethlehem', types: 'settlement', lon: 35.2, lat: 31.7, verses: 44 }],
-  socinian: [{ id: 'rakow', name: 'Raków', nameHist: 'Racovia', lon: 21.0, lat: 50.7, note: 'Racovian Academy', source: 'Wilbur' }],
 };
+const socinian = [{ id: 'rakow', name: 'Raków', nameHist: 'Racovia', lon: 21.0, lat: 50.7, note: 'Racovian Academy', source: 'Wilbur' }];
 
 function props(params: Record<string, unknown>): PanelProps {
   return { params, api: { id: 'a', title: 'a', updateParameters: vi.fn() } } as unknown as PanelProps;
@@ -29,6 +30,7 @@ beforeEach(() => {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
   useSettings.setState({ uiLang: 'en' });
   views.atlasMap.mockResolvedValue(map);
+  views.atlasSocinian.mockResolvedValue(socinian);
   views.atlasPlace.mockResolvedValue(null);
 });
 afterEach(() => {
@@ -120,18 +122,55 @@ describe('AtlasPanel map interaction', () => {
     expect(viewBox()).not.toEqual(before);
   });
 
-  it('keeps the map of the language chosen last when answers arrive out of order', async () => {
-    let answerDe: (m: typeof map) => void = () => undefined;
-    views.atlasMap.mockImplementation((lang: string) =>
-      lang === 'de' ? new Promise((done) => (answerDe = done)) : Promise.resolve({ ...map, places: [{ ...map.places[0]!, name: 'Bethlehem EN' }] }),
+  it('keeps the Socinian places of the language chosen last when answers arrive out of order', async () => {
+    let answerDe: (s: typeof socinian) => void = () => undefined;
+    views.atlasSocinian.mockImplementation((lang: string) =>
+      lang === 'de' ? new Promise((done) => (answerDe = done)) : Promise.resolve([{ ...socinian[0]!, name: 'Rakow EN' }]),
     );
     useSettings.setState({ uiLang: 'de' });
     render(<AtlasPanel {...props({})} />);
     act(() => useSettings.setState({ uiLang: 'en' }));
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bethlehem' } });
-    await screen.findByRole('button', { name: /Bethlehem EN/ });
-    await act(async () => answerDe({ ...map, places: [{ ...map.places[0]!, name: 'Bethlehem DE' }] }));
-    expect(screen.queryByRole('button', { name: /Bethlehem DE/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Bethlehem EN/ })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rakow' } });
+    await screen.findByRole('button', { name: /Rakow EN \(Racovia\)/ });
+    await act(async () => answerDe([{ ...socinian[0]!, name: 'Rakow DE' }]));
+    expect(screen.queryAllByRole('button', { name: /Rakow DE/ })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: /Rakow EN \(Racovia\)/ })).toBeTruthy();
+  });
+
+  it('asks for the language-independent map once, not again on a language switch', async () => {
+    useSettings.setState({ uiLang: 'de' });
+    render(<AtlasPanel {...props({})} />);
+    await waitFor(() => expect(views.atlasSocinian).toHaveBeenCalledWith('de'));
+    act(() => useSettings.setState({ uiLang: 'pl' }));
+    await waitFor(() => expect(views.atlasSocinian).toHaveBeenCalledWith('pl'));
+    expect(views.atlasMap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not rebuild the markers while the view moves, only once it rests', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      views.placesAt.mockResolvedValue([]);
+      render(<AtlasPanel {...props({})} />);
+      await act(async () => undefined);
+      await nextFrame();
+      const marker = () => document.querySelector('circle[data-place="bethlehem"]')!;
+      const svg = document.querySelector('.atlas-map svg')!;
+      // The first step of a gesture is taken at once …
+      fireEvent.wheel(svg, { deltaY: 300, clientX: 0, clientY: 0 });
+      await nextFrame();
+      const first = marker();
+      const r0 = first.getAttribute('r');
+      const w0 = svg.getAttribute('viewBox');
+      // … the following ones move only the view box until the view rests.
+      fireEvent.wheel(svg, { deltaY: 300, clientX: 0, clientY: 0 });
+      await nextFrame();
+      expect(svg.getAttribute('viewBox')).not.toBe(w0);
+      expect(marker()).toBe(first);
+      expect(marker().getAttribute('r')).toBe(r0);
+      await act(async () => void vi.advanceTimersByTime(500));
+      expect(marker().getAttribute('r')).not.toBe(r0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

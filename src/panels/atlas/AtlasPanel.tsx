@@ -9,15 +9,19 @@ import '../openviews/openviews.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Maximize2, MapPin, Minus, Plus } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
-import { openViewsApi, type AtlasMap, type PlaceDetail, type PlaceHit } from '../../ipc/openviews';
+import { openViewsApi, type AtlasMap, type PlaceDetail, type PlaceHit, type SocinianPlace } from '../../ipc/openviews';
 import { useLinks, useSettings } from '../../app/store';
 import { plural, useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
+import { useSettledValue } from '../../app/useSettled';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { readingLabel } from '../plans/plans';
 import { FULL_VIEW, LEVANT_VIEW, LON_SCALE, fitAspect, fitPoints, labelThreshold, panView, placeLabels, project, zoomView, type View } from '../openviews/model';
 import { Attribution, Missing, RefLink, openPassage, useFiltered } from '../openviews/shared';
+
+/** A view resting this long re-places markers and labels (gestures move only the view box). */
+const SETTLE_MS = 120;
 
 /** Verses listed for a place before "show more". */
 const VERSE_PAGE = 80;
@@ -42,13 +46,17 @@ export function AtlasPanel(props: PanelProps) {
   const showBible = p.bible !== false;
   const showSocinian = p.socinianLayer !== false;
   const setParams = (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch });
+  /** `setParams` for memoised markers: always the current params. */
+  const paramsApi = useRef(setParams);
+  paramsApi.current = setParams;
 
   const [map, setMap] = useState<AtlasMap | null>(null);
+  const [socinian, setSocinian] = useState<SocinianPlace[]>([]);
   // One error per source: a load that succeeds again clears its own error only.
-  const [errors, setErrors] = useState<Record<'map' | 'places' | 'place', string | null>>({ map: null, places: null, place: null });
+  const [errors, setErrors] = useState<Record<'map' | 'socinian' | 'places' | 'place', string | null>>({ map: null, socinian: null, places: null, place: null });
   const failed = (k: keyof typeof errors) => (e: unknown) => setErrors((x) => ({ ...x, [k]: errorText(e, t) }));
   const loaded = (k: keyof typeof errors) => setErrors((x) => (x[k] == null ? x : { ...x, [k]: null }));
-  const error = errors.map ?? errors.places ?? errors.place;
+  const error = errors.map ?? errors.socinian ?? errors.places ?? errors.place;
   const [view, setView] = useState<View>(LEVANT_VIEW);
   const [size, setSize] = useState<[number, number]>([800, 600]);
   const [hits, setHits] = useState<PlaceHit[] | null>(null);
@@ -58,18 +66,36 @@ export function AtlasPanel(props: PanelProps) {
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
 
+  // The map is the same in every language (loaded once, shared by all atlas panels); only the
+  // Socinian places follow the UI language.
   useEffect(() => {
     if (!inTauri()) return;
-    // A quick language switch must not let the slower, older answer win.
     let live = true;
     openViewsApi
-      .atlasMap(lang)
+      .atlasMap()
       .then((m) => {
         if (!live) return;
         setMap(m);
         loaded('map');
       })
       .catch((e: unknown) => live && failed('map')(e));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!inTauri()) return;
+    // A quick language switch must not let the slower, older answer win.
+    let live = true;
+    openViewsApi
+      .atlasSocinian(lang)
+      .then((list) => {
+        if (!live) return;
+        setSocinian(list);
+        loaded('socinian');
+      })
+      .catch((e: unknown) => live && failed('socinian')(e));
     return () => {
       live = false;
     };
@@ -241,39 +267,43 @@ export function AtlasPanel(props: PanelProps) {
   );
 
   const hitIds = useMemo(() => new Set((hits ?? []).map((h) => h.id)), [hits]);
-  const threshold = labelThreshold(vb.w);
-  const inView = (x: number, y: number) => x >= vb.x && x <= vb.x + vb.w && y >= vb.y && y <= vb.y + vb.h;
-  const places = useMemo(() => (map?.places ?? []).filter((pl) => pl.lon != null && pl.lat != null), [map]);
+  // Markers and labels follow the view once it rests: a drag or wheel gesture only moves the view
+  // box (one attribute per frame), instead of rebuilding ~1,300 markers and the labels every frame.
+  const settledKey = useSettledValue(`${vb.x} ${vb.y} ${vb.w} ${vb.h} ${unit}`, SETTLE_MS);
+  const [sx, sy, sw, sh, sUnit] = settledKey.split(' ').map(Number) as [number, number, number, number, number];
+  const threshold = labelThreshold(sw);
+  const inView = (x: number, y: number) => x >= sx && x <= sx + sw && y >= sy && y <= sy + sh;
+  const places = useMemo(() => (map?.places ?? []).filter((pl) => pl.lon != null && pl.lat != null).map((pl) => ({ ...pl, at: project(pl.lon!, pl.lat!) })), [map]);
   // The search covers Bible and Socinian places: every place on the map is reachable by keyboard.
   const searchable = useMemo(
     () => [
       ...(map?.places ?? []).map((pl) => ({ kind: 'bible' as const, id: pl.id, name: pl.name, verses: pl.verses, lon: pl.lon, lat: pl.lat })),
-      ...(map?.socinian ?? []).map((so) => ({ kind: 'socinian' as const, id: so.id, name: so.nameHist && so.nameHist !== so.name ? `${so.name} (${so.nameHist})` : so.name, verses: 0, lon: so.lon, lat: so.lat })),
+      ...socinian.map((so) => ({ kind: 'socinian' as const, id: so.id, name: so.nameHist && so.nameHist !== so.name ? `${so.name} (${so.nameHist})` : so.name, verses: 0, lon: so.lon, lat: so.lat })),
     ],
-    [map],
+    [map, socinian],
   );
   const found = useFiltered(searchable, query, placeName).slice(0, 40);
-  const soc = map?.socinian.find((s) => s.id === selectedSoc) ?? null;
+  const soc = socinian.find((s) => s.id === selectedSoc) ?? null;
   const label = range ? readingLabel(range, lang) : '';
 
-  const r = 4 * unit;
-  const fontSize = 11.5 * unit;
+  const r = 4 * sUnit;
+  const fontSize = 11.5 * sUnit;
   // Labels: places of the passage first, then by number of verses; none overlapping.
   const candidates = [
-    ...(showSocinian && vb.w < 30
-      ? (map?.socinian ?? []).map((so) => ({ id: `s:${so.id}`, text: so.name, at: project(so.lon, so.lat), rank: 1e6, kind: 'socinian' as const }))
+    ...(showSocinian && sw < 30
+      ? socinian.map((so) => ({ id: `s:${so.id}`, text: so.name, at: project(so.lon, so.lat), rank: 1e6, kind: 'socinian' as const }))
       : []),
     ...(showBible
       ? places
           .filter((pl) => hitIds.has(pl.id) || pl.id === selected || pl.verses >= threshold)
           .map((pl) => {
             const strong = hitIds.has(pl.id) || pl.id === selected;
-            return { id: pl.id, text: pl.name, at: project(pl.lon!, pl.lat!), rank: strong ? 2e6 : pl.verses, kind: strong ? ('strong' as const) : ('place' as const) };
+            return { id: pl.id, text: pl.name, at: pl.at, rank: strong ? 2e6 : pl.verses, kind: strong ? ('strong' as const) : ('place' as const) };
           })
       : []),
   ].filter((c) => inView(c.at[0], c.at[1]));
   const labels = placeLabels(candidates, r * 1.7, fontSize);
-  const labelled = new Set(labels.map((l) => l.id));
+  const labelledKey = labels.map((l) => l.id).join('\n');
   /** A map marker as a button: Tab focuses it, Enter or Space chooses it. */
   const markerProps = (name: string, choose: () => void) => ({
     role: 'button',
@@ -286,6 +316,36 @@ export function AtlasPanel(props: PanelProps) {
       choose();
     },
   });
+
+  // Every Bible place as a marker (the browser clips what lies outside the view box); rebuilt
+  // only when the places, the passage, the choice or the resting view change.
+  const markers = useMemo(() => {
+    if (!showBible) return null;
+    const labelled = new Set(labelledKey.split('\n'));
+    return places.map((pl) => {
+      const [x, y] = pl.at;
+      const hit = hitIds.has(pl.id);
+      const sel = pl.id === selected;
+      // The passage's places, the chosen one and the labelled ones take the focus (Tab); every
+      // other place is reachable through the search.
+      const focusable = hit || sel || labelled.has(pl.id);
+      return (
+        <circle
+          key={pl.id}
+          data-place={pl.id}
+          cx={x}
+          cy={y}
+          r={hit || sel ? r * 1.5 : r * (pl.verses > 40 ? 1 : 0.7)}
+          className={`atlas-place${hit ? ' hit' : ''}${sel ? ' selected' : ''}`}
+          {...(focusable ? markerProps(pl.name, () => paramsApi.current({ place: pl.id, socinian: null })) : { 'aria-hidden': true })}
+        >
+          <title>{pl.name}</title>
+        </circle>
+      );
+    });
+    // `markerProps` and `paramsApi` are stable in effect (the latter reads the current params).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showBible, places, hitIds, selected, r, labelledKey]);
 
   return (
     <div className="panel ov-panel atlas-panel">
@@ -326,31 +386,9 @@ export function AtlasPanel(props: PanelProps) {
             <svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet">
               <rect className="ov-map-sea" x={FULL_VIEW.x - 50} y={FULL_VIEW.y - 50} width={FULL_VIEW.w + 100} height={FULL_VIEW.h + 100} aria-hidden />
               <g aria-hidden>{basemap}</g>
-              {showBible &&
-                places.map((pl) => {
-                  const [x, y] = project(pl.lon!, pl.lat!);
-                  const hit = hitIds.has(pl.id);
-                  const sel = pl.id === selected;
-                  if (!hit && !sel && !inView(x, y)) return null;
-                  // The passage's places, the chosen one and the labelled ones take the focus (Tab);
-                  // every other place is reachable through the search.
-                  const focusable = hit || sel || labelled.has(pl.id);
-                  return (
-                    <circle
-                      key={pl.id}
-                      data-place={pl.id}
-                      cx={x}
-                      cy={y}
-                      r={hit || sel ? r * 1.5 : r * (pl.verses > 40 ? 1 : 0.7)}
-                      className={`atlas-place${hit ? ' hit' : ''}${sel ? ' selected' : ''}`}
-                      {...(focusable ? markerProps(pl.name, () => setParams({ place: pl.id, socinian: null })) : { 'aria-hidden': true })}
-                    >
-                      <title>{pl.name}</title>
-                    </circle>
-                  );
-                })}
+              {markers}
               {showSocinian &&
-                map?.socinian.map((s) => {
+                socinian.map((s) => {
                   const [x, y] = project(s.lon, s.lat);
                   const sel = s.id === selectedSoc;
                   return (
