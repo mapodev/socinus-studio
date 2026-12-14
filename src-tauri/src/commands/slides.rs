@@ -6,7 +6,7 @@
 //!   Präsentationsfenster empfängt nur Ereignisse (Capability `present`) und spricht mit dem
 //!   Fenster, das es geöffnet hat (`?owner=` in seiner Adresse).
 //! - Werkzitate und geschützter Bibeltext werden nie als Text gespeichert: `slides_save` entfernt sie,
-//!   die Oberfläche holt sie beim Laden über `slides_quote` bzw. die Leseabfragen neu.
+//!   die Oberfläche holt sie beim Laden über `slides_quotes` bzw. die Leseabfragen neu.
 //! - Exportziele wählt Rust über den Systemdialog; die Oberfläche nennt nie einen Pfad.
 
 use std::fs;
@@ -302,29 +302,28 @@ fn char_slice(text: &str, start: u32, end: u32) -> String {
     text.chars().skip(start as usize).take((end - start) as usize).collect()
 }
 
-/// Text eines Werkzitats: erst die Ausgaberegel (`ExportKind::Slides`), dann nur der erlaubte Bereich.
-#[tauri::command]
-pub async fn slides_quote(
-    state: State<'_, AppState>,
-    webview: Webview,
-    work_id: i64,
-    block_id: i64,
-    start: Option<u32>,
-    end: Option<u32>,
-) -> Result<QuoteText> {
-    require_main(&webview)?;
-    let store = state.store()?;
-    crate::commands::blocking(move || quote_text(&store, ExportKind::Slides, work_id, block_id, start, end, Charge::OncePerHour)).await
+/// A stored quote slide whose text the panel resolves (`slides_quotes`).
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteRef {
+    pub work_id: i64,
+    pub block_id: i64,
+    pub start: Option<u32>,
+    pub end: Option<u32>,
 }
 
-/// How a quote that is resolved for an output is counted by the export rule.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Charge {
-    /// Every time (a quote put on air).
-    Always,
-    /// Once per quote and hour (`guard::check_export_once`): a slide deck loads its quotes again
-    /// on every open; the PDF/PNG export is counted separately (`slides_export_target`).
-    OncePerHour,
+/// Texts of the quote slides of a deck, in order (`None`: not found or refused by the export rule).
+/// One call per deck: all blocks on one connection, the rule per quote and one guard round for the
+/// whole batch (`guard::check_exports_once`, each quote counted once per hour) instead of one IPC
+/// call, one blocking thread and one state-file round under the guard lock per slide.
+#[tauri::command]
+pub async fn slides_quotes(state: State<'_, AppState>, webview: Webview, quotes: Vec<QuoteRef>) -> Result<Vec<Option<QuoteText>>> {
+    require_main(&webview)?;
+    if quotes.len() > MAX_SLIDES {
+        return Err(other(format!("höchstens {MAX_SLIDES} Zitate je Abfrage")));
+    }
+    let store = state.store()?;
+    crate::commands::blocking(move || resolve_quotes(&store, &quotes)).await
 }
 
 /// Key under which a resolved slide quote is counted once per hour.
@@ -332,8 +331,84 @@ fn quote_key(work_id: i64, block_id: i64, s: u32, e: u32) -> String {
     format!("slides:{work_id}:{block_id}:{s}-{e}")
 }
 
+/// A block of a work as a quote needs it: text, work title, author, language.
+type QuoteBlock = (String, String, Option<String>, String);
+
+const QUOTE_BLOCK_SQL: &str = "SELECT json_extract(b.json, '$.text'), w.title, w.author, w.lang
+       FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
+      WHERE b.id = ?1 AND s.work_id = ?2";
+
+fn quote_block(c: &rusqlite::Connection, work_id: i64, block_id: i64) -> rusqlite::Result<Option<QuoteBlock>> {
+    c.prepare_cached(QUOTE_BLOCK_SQL)?
+        .query_row(params![block_id, work_id], |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional()
+}
+
+/// A quote clamped to `MAX_QUOTE_CHARS`, ready for the export rule.
+struct PreparedQuote {
+    block: QuoteBlock,
+    range: (u32, u32),
+    clamped: bool,
+    request: ExportRequest,
+}
+
+fn prepare_quote(kind: ExportKind, q: QuoteRef, block: QuoteBlock) -> PreparedQuote {
+    let len = block.0.chars().count() as u32;
+    let (s, e, clamped) = clamp_quote_range(len, q.start, q.end);
+    let request = ExportRequest { kind, sources: vec![ExportSource::Work { work_id: q.work_id, blocks: vec![(q.block_id, Some((s, e)))] }] };
+    PreparedQuote { block, range: (s, e), clamped, request }
+}
+
+/// Only the range the rule granted of a prepared quote.
+fn granted_quote(q: QuoteRef, p: PreparedQuote, grant: &guard::ExportGrant) -> Result<QuoteText> {
+    let (s, e) = p.range;
+    let granted = grant.sources.iter().find_map(|src| match src {
+        ExportSource::Work { work_id: w, blocks } if *w == q.work_id => {
+            blocks.iter().find(|(b, _)| *b == q.block_id).map(|(_, r)| r.unwrap_or((s, e)))
+        }
+        _ => None,
+    });
+    let Some((gs, ge)) = granted else {
+        return Err(other("Die Ausgaberegel erlaubt dieses Zitat nicht"));
+    };
+    let gs = gs.clamp(s, e);
+    let ge = ge.clamp(gs, e);
+    let (text, work_title, author, lang) = p.block;
+    Ok(QuoteText {
+        text: char_slice(&text, gs, ge).trim().to_string(),
+        work_title,
+        author,
+        lang,
+        truncated: p.clamped || grant.truncated || (gs, ge) != (s, e),
+    })
+}
+
+fn resolve_quotes(store: &crate::content::ContentStore, quotes: &[QuoteRef]) -> Result<Vec<Option<QuoteText>>> {
+    let blocks: Vec<Option<QuoteBlock>> =
+        store.with(Db::Library, |c| quotes.iter().map(|q| quote_block(c, q.work_id, q.block_id)).collect::<rusqlite::Result<_>>().map_err(Into::into))?;
+    let prepared: Vec<Option<(QuoteRef, PreparedQuote, String)>> = quotes
+        .iter()
+        .zip(blocks)
+        .map(|(q, b)| {
+            let p = prepare_quote(ExportKind::Slides, *q, b?);
+            let key = quote_key(q.work_id, q.block_id, p.range.0, p.range.1);
+            Some((*q, p, key))
+        })
+        .collect();
+    let asks: Vec<(&ExportRequest, &str)> = prepared.iter().flatten().map(|(_, p, key)| (&p.request, key.as_str())).collect();
+    let mut grants = guard::check_exports_once(&asks).into_iter();
+    Ok(prepared
+        .into_iter()
+        .map(|item| {
+            let (q, p, _) = item?;
+            let grant = grants.next()?.ok()?;
+            granted_quote(q, p, &grant).ok()
+        })
+        .collect())
+}
+
 /// Text of a work quote for an output of kind `kind` (live stream): first the export
-/// rule (`guard::check_export`), then only the granted range of the block.
+/// rule (`guard::check_export`, counted every time), then only the granted range of the block.
 pub(crate) fn guarded_quote(
     store: &crate::content::ContentStore,
     kind: ExportKind,
@@ -342,56 +417,11 @@ pub(crate) fn guarded_quote(
     start: Option<u32>,
     end: Option<u32>,
 ) -> Result<QuoteText> {
-    quote_text(store, kind, work_id, block_id, start, end, Charge::Always)
-}
-
-fn quote_text(
-    store: &crate::content::ContentStore,
-    kind: ExportKind,
-    work_id: i64,
-    block_id: i64,
-    start: Option<u32>,
-    end: Option<u32>,
-    charge: Charge,
-) -> Result<QuoteText> {
-    {
-        let (text, work_title, author, lang): (String, String, Option<String>, String) = store.with(Db::Library, |c| {
-            c.query_row(
-                "SELECT json_extract(b.json, '$.text'), w.title, w.author, w.lang
-                   FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
-                  WHERE b.id = ?1 AND s.work_id = ?2",
-                params![block_id, work_id],
-                |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?
-            .ok_or_else(|| other("Werkstelle nicht gefunden"))
-        })?;
-        let len = text.chars().count() as u32;
-        let (s, e, clamped) = clamp_quote_range(len, start, end);
-        let request = ExportRequest { kind, sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }] };
-        let grant = match charge {
-            Charge::Always => guard::check_export(&request)?,
-            Charge::OncePerHour => guard::check_export_once(&request, &quote_key(work_id, block_id, s, e))?,
-        };
-        let granted = grant.sources.iter().find_map(|src| match src {
-            ExportSource::Work { work_id: w, blocks } if *w == work_id => {
-                blocks.iter().find(|(b, _)| *b == block_id).map(|(_, r)| r.unwrap_or((s, e)))
-            }
-            _ => None,
-        });
-        let Some((gs, ge)) = granted else {
-            return Err(other("Die Ausgaberegel erlaubt dieses Zitat nicht"));
-        };
-        let gs = gs.clamp(s, e);
-        let ge = ge.clamp(gs, e);
-        Ok(QuoteText {
-            text: char_slice(&text, gs, ge).trim().to_string(),
-            work_title,
-            author,
-            lang,
-            truncated: clamped || grant.truncated || (gs, ge) != (s, e),
-        })
-    }
+    let q = QuoteRef { work_id, block_id, start, end };
+    let block = store.with(Db::Library, |c| quote_block(c, work_id, block_id).map_err(Into::into))?.ok_or_else(|| other("Werkstelle nicht gefunden"))?;
+    let p = prepare_quote(kind, q, block);
+    let grant = guard::check_export(&p.request)?;
+    granted_quote(q, p, &grant)
 }
 
 /// Längstes Werkzitat, das ein Foliengenerator vorschlägt (Zeichen).
@@ -476,7 +506,7 @@ pub struct QuoteWindow {
 
 /// Zitatbereiche für Fundstellen (Verweis-IDs aus dem Stellenführer): nur Kennungen und
 /// Zeichenbereiche, kein Text. Fundstellen in Fußnoten werden übergangen (Folienzitate stammen aus
-/// dem Blocktext). Den Text holt die Oberfläche danach über `slides_quote` (Ausgaberegel).
+/// dem Blocktext). Den Text holt die Oberfläche danach über `slides_quotes` (Ausgaberegel).
 pub fn quote_windows_in(c: &rusqlite::Connection, ref_ids: &[i64]) -> Result<Vec<QuoteWindow>> {
     let mut out = Vec::new();
     for &ref_id in ref_ids.iter().take(MAX_WINDOWS) {

@@ -9,7 +9,7 @@
  *   become point slides, lines that are Bible references become verse slides;
  * - a word study: the original word large, transliteration, Strong number, meaning;
  * - a work quote: stored only as a reference (work, block, char range); its text is fetched by
- *   Rust through the export guard (`slides_quote`) and never saved.
+ *   Rust through the export guard (`slides_quotes`) and never saved.
  */
 import { canonId, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type Lang, type Ref } from '../../core/bibleref';
 import type { ExportSource, SlidesGrant } from '../../ipc/api';

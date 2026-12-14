@@ -266,7 +266,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         slides::slides_load,
         slides::slides_save,
         slides::slides_delete,
-        slides::slides_quote,
+        slides::slides_quotes,
         slides::slides_headings,
         slides::slides_monitors,
         slides::slides_present_open,
@@ -464,7 +464,7 @@ mod tests {
         for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "list_versions", "get_chapter"] {
             assert!(command_allowed("live", c), "{c}");
         }
-        for c in ["get_work_section", "share_protected", "slides_quote", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge"] {
+        for c in ["get_work_section", "share_protected", "slides_quotes", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge"] {
             assert!(!command_allowed("live", c), "{c}");
         }
         for label in ["present", "quick", "backup-quit", "Live", "live2", ""] {

@@ -5,7 +5,7 @@
  *
  * Content protection: free editions are read as text; protected text only as far as the export guard
  * allows it (`fitToGuard`); work
- * quotes only as offset windows (`slides_quote_windows`), their text later via `slides_quote`.
+ * quotes only as offset windows (`slides_quote_windows`), their text later via `slides_quotes`.
  */
 import { formatReference, fromCanonId, type Lang } from '../../core/bibleref';
 import { translate, type UiLang } from '../../app/i18n';

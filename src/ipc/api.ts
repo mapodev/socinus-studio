@@ -793,8 +793,12 @@ export const api = {
   slidesLoad: (id: string) => invoke<unknown>('slides_load', { id }),
   slidesSave: (id: string, deck: unknown) => invoke<void>('slides_save', { id, deck }),
   slidesDelete: (id: string) => invoke<void>('slides_delete', { id }),
-  slidesQuote: (workId: number, blockId: number, start: number | null, end: number | null) =>
-    invoke<QuoteText>('slides_quote', { workId, blockId, start, end }),
+  /**
+   * Texts of a deck's quote slides in one call (one guard round for all of them); `null` where a
+   * quote is gone or the export rule refused it. At most 500 quotes (`MAX_SLIDES`).
+   */
+  slidesQuotes: (quotes: { workId: number; blockId: number; start: number | null; end: number | null }[]) =>
+    invoke<(QuoteText | null)[]>('slides_quotes', { quotes }),
   slidesHeadings: (version: string, book: number, chapterFrom: number, chapterTo: number) =>
     invoke<HeadingRow[]>('slides_headings', { version, book, chapterFrom, chapterTo }),
   slidesMonitors: () => invoke<MonitorInfo[]>('slides_monitors'),

@@ -429,15 +429,10 @@ impl PendingExport {
 /// file is written, so a failed typesetting never uses up the budget. Everything else uses
 /// [`check_export`].
 pub fn evaluate_export(request: &ExportRequest) -> Result<(ExportGrant, PendingExport)> {
-    let content = CONTENT.read().clone();
-    let eval = match &content {
-        Some(store) => policy::evaluate(request, store.as_ref())?,
-        None => policy::evaluate(request, &NoContent)?,
-    };
-    if !eval.has_protected {
-        return Ok((eval.grant, PendingExport::default()));
+    let (grant, units) = evaluate_rule(request)?;
+    if units == 0 {
+        return Ok((grant, PendingExport::default()));
     }
-    let units = eval.units();
     let mut st = state().lock();
     if !st.blocked.is_empty() {
         return Err(blocked_error(&st.blocked));
@@ -445,7 +440,19 @@ pub fn evaluate_export(request: &ExportRequest) -> Result<(ExportGrant, PendingE
     let _file = lock_file(&st);
     sync(&mut st);
     st.counters.export.check(Instant::now(), units).map_err(export_pause)?;
-    Ok((eval.grant, PendingExport { units }))
+    Ok((grant, PendingExport { units }))
+}
+
+/// The export rule alone (no rate limit, no state): the grant and the units it would count
+/// (0 when nothing protected is in it).
+fn evaluate_rule(request: &ExportRequest) -> Result<(ExportGrant, u32)> {
+    let content = CONTENT.read().clone();
+    let eval = match &content {
+        Some(store) => policy::evaluate(request, store.as_ref())?,
+        None => policy::evaluate(request, &NoContent)?,
+    };
+    let units = if eval.has_protected { eval.units() } else { 0 };
+    Ok((eval.grant, units))
 }
 
 /// Showing the same quote again within this span is free ([`check_export_once`]).
@@ -456,36 +463,87 @@ pub const EXPORT_RECHARGE: Duration = Duration::from_secs(3600);
 /// per `key` (one quote with its range) within [`EXPORT_RECHARGE`]. The real export (PDF, PNG)
 /// goes through [`check_export`] and is always counted.
 pub fn check_export_once(request: &ExportRequest, key: &str) -> Result<ExportGrant> {
-    let (grant, pending) = evaluate_export(request)?;
-    pending.commit_once(key)?;
-    Ok(grant)
+    check_exports_once(&[(request, key)]).pop().unwrap_or_else(|| Err(ContentError::Other("[guard] empty batch".into())))
 }
 
-impl PendingExport {
-    /// [`PendingExport::commit`] unless `key` was counted within [`EXPORT_RECHARGE`].
-    fn commit_once(self, key: &str) -> Result<()> {
-        if self.units == 0 {
-            return Ok(());
-        }
-        {
-            let mut st = state().lock();
-            if !st.blocked.is_empty() {
-                return Err(blocked_error(&st.blocked));
-            }
-            let now = Instant::now();
-            st.exports_seen.retain(|_, t| now.saturating_duration_since(*t) < EXPORT_RECHARGE);
-            if st.exports_seen.contains_key(key) {
-                return Ok(());
-            }
-        }
-        self.commit()?;
-        let mut st = state().lock();
-        if st.exports_seen.len() >= MAX_EXPORTS_SEEN {
-            st.exports_seen.clear();
-        }
-        st.exports_seen.insert(key.to_string(), Instant::now());
-        Ok(())
+/// [`check_export_once`] for many outputs at once (a slide deck resolving all its quotes): the
+/// rule per item, then one lock, one state-file sync and one save for the whole batch instead of a
+/// round of file I/O under the global lock per quote. Items are counted in order, so the outcome
+/// is the same as asking one by one: once the budget is used up, the remaining new ones pause.
+pub fn check_exports_once(items: &[(&ExportRequest, &str)]) -> Vec<Result<ExportGrant>> {
+    let rules: Vec<Result<(ExportGrant, u32)>> = items.iter().map(|(request, _)| evaluate_rule(request)).collect();
+    let charges: Vec<(u32, &str)> = rules.iter().zip(items).map(|(r, (_, key))| (r.as_ref().map_or(0, |(_, u)| *u), *key)).collect();
+    let counted = count_once(&charges);
+    rules
+        .into_iter()
+        .zip(counted)
+        .map(|(rule, counted)| {
+            let (grant, _) = rule?;
+            counted?;
+            Ok(grant)
+        })
+        .collect()
+}
+
+/// Counts `units` per `key` unless the key was counted within [`EXPORT_RECHARGE`] (or earlier in
+/// this batch); items with 0 units are free. One state-file round for all of them.
+fn count_once(items: &[(u32, &str)]) -> Vec<Result<()>> {
+    let mut out: Vec<Result<()>> = items.iter().map(|_| Ok(())).collect();
+    if items.iter().all(|(units, _)| *units == 0) {
+        return out;
     }
+    let mut st = state().lock();
+    if !st.blocked.is_empty() {
+        for (slot, (units, _)) in out.iter_mut().zip(items) {
+            if *units > 0 {
+                *slot = Err(blocked_error(&st.blocked));
+            }
+        }
+        return out;
+    }
+    let now = Instant::now();
+    st.exports_seen.retain(|_, t| now.saturating_duration_since(*t) < EXPORT_RECHARGE);
+    if items.iter().all(|(units, key)| *units == 0 || st.exports_seen.contains_key(*key)) {
+        return out;
+    }
+    let _file = lock_file(&st);
+    sync(&mut st);
+    // Items counted now, and later items with a key counted now (free, but only if the save holds).
+    let mut fresh: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, (units, key)) in items.iter().enumerate() {
+        if *units == 0 || st.exports_seen.contains_key(*key) {
+            continue;
+        }
+        if let Some(same) = fresh.get_mut(key) {
+            same.push(i);
+            continue;
+        }
+        match st.counters.export.check(now, *units) {
+            Ok(()) => {
+                st.counters.export.record(now, *units);
+                fresh.insert(*key, vec![i]);
+            }
+            Err(wait) => out[i] = Err(export_pause(wait)),
+        }
+    }
+    if fresh.is_empty() {
+        return out;
+    }
+    persist(&mut st);
+    if !st.saved {
+        for i in fresh.values().flatten() {
+            out[*i] = Err(unsaved_error());
+        }
+        return out;
+    }
+    if st.exports_seen.len() + fresh.len() > MAX_EXPORTS_SEEN {
+        st.exports_seen.clear();
+    }
+    let stamped = Instant::now();
+    for key in fresh.into_keys() {
+        st.exports_seen.insert(key.to_string(), stamped);
+    }
+    out
 }
 
 /// Keys [`check_export_once`] remembers at most (more only within an hour of heavy use).
@@ -735,14 +793,35 @@ mod tests {
     #[test]
     fn quotes_shown_again_are_counted_once() {
         for _ in 0..100 {
-            PendingExport { units: 2 }.commit_once("slides:7:1:0-900").unwrap();
+            assert!(count_once(&[(2, "slides:7:1:0-900")])[0].is_ok());
         }
         assert_eq!(state().lock().counters.export.recorded(), 2);
-        PendingExport { units: 2 }.commit_once("slides:7:1:0-901").unwrap();
+        assert!(count_once(&[(2, "slides:7:1:0-901")])[0].is_ok());
         assert_eq!(state().lock().counters.export.recorded(), 4, "another range is another quote");
         block_for_test(vec!["x".into()]);
-        let err = PendingExport { units: 2 }.commit_once("slides:7:1:0-900").unwrap_err().to_string();
+        let err = count_once(&[(2, "slides:7:1:0-900")]).remove(0).unwrap_err().to_string();
         assert!(err.starts_with("[guard-blocked]"), "{err}");
+    }
+
+    /// A deck resolving all its quotes in one batch counts like asking one by one: each new quote
+    /// once, repeats within the batch free, and once the budget is used up only the rest pauses.
+    #[test]
+    fn a_batch_of_quotes_counts_in_order() {
+        let keys: Vec<String> = (0..200).map(|i| format!("slides:7:{i}:0-600")).collect();
+        let mut items: Vec<(u32, &str)> = keys.iter().map(|k| (2, k.as_str())).collect();
+        items.push((2, keys[0].as_str()));
+        items.push((0, "free"));
+        let out = count_once(&items);
+        let budget = throttle::EXPORT_WINDOWS[0].limit as usize / 2;
+        assert!(out[..budget].iter().all(Result::is_ok));
+        assert!(out[budget..200].iter().all(|r| r.as_ref().unwrap_err().to_string().starts_with("[export-pause:")));
+        assert!(out[200].is_ok(), "a repeat of a counted quote is free");
+        assert!(out[201].is_ok(), "nothing protected, nothing counted");
+        assert_eq!(state().lock().counters.export.recorded() as usize, 2 * budget);
+        // Opened again: the counted quotes are free, the paused ones still pause.
+        let again = count_once(&items);
+        assert!(again[..budget].iter().all(Result::is_ok));
+        assert!(again[budget].is_err());
     }
 
     #[test]
