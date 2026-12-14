@@ -302,4 +302,6 @@ Studio streams directly to YouTube, TikTok and similar platforms, with no extra 
 - Slides and verse sequences prepared ahead of the stream and run live.
 - Everything else a good stream needs: scenes and layouts, overlays, a preview before going live, audio levels, recording, stream keys stored safely.
 
-The detailed plan and work packages follow when 0.4.2 starts. Protected texts of the works follow the same export rules on screen as in every other output.
+Protected texts of the works follow the same export rules on screen as in every other output.
+
+**Detailed plan, feasibility spike, architecture and work packages W0–W12: [`docs/livestream/PLAN.md`](livestream/PLAN.md)** (2026-12-14). Recommended pipeline: compositor and WebCodecs encoders (H.264 + AAC) in the Live Studio webview, FLV/RTMP(S) multistreaming and recording in Rust, no ffmpeg.
