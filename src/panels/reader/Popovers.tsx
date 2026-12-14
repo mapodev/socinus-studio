@@ -26,6 +26,7 @@ function rectOf(a: Anchor): RectLike {
 }
 
 export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: WordEntry[] }) {
+  const t = useT();
   const rect = useMemo(() => rectOf(anchor), [anchor]);
   return (
     <Floating anchor={rect} zIndex={FLOAT_TIP} className="rd-tooltip" role="tooltip">
@@ -36,6 +37,10 @@ export function StrongTooltip({ anchor, entries }: { anchor: Anchor; entries: Wo
             {e.strong != null && <span className="rd-tip-strong">{strongLabel(e.testament, e.strong)}</span>}
           </div>
           {e.translit && <div className="rd-tip-translit">{e.translit}</div>}
+          {/* A mechanical alignment, not a reliable link: say how sure it is. */}
+          {e.kind != null && e.kind !== 'sicher' && e.confidence != null && (
+            <div className="rd-tip-cand">{t('reader.candidate', { p: Math.round(e.confidence * 100) })}</div>
+          )}
           {e.gloss && (
             <div className="rd-tip-gloss">
               {e.gloss.text}

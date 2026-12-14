@@ -77,6 +77,10 @@
 /* Large text in a narrow panel (200 % zoom): long words wrap instead of scrolling sideways, the page margins shrink. */
 .rd-page { overflow-wrap: break-word; }
 @container (max-width: 380px) { .rd-page { padding-left: 1em; padding-right: 1em; } }
+/* Rows of the previous chapter, edition or mode while the next load: not clickable, dimmed only when
+   the load takes noticeably long (fast loads show no flicker; leaving the state is instant). */
+.rd-scroll.rd-stale > * { pointer-events: none; }
+.rd-scroll.rd-stale > article, .rd-scroll.rd-stale > .rd-parallel { opacity: 0.55; transition: opacity 0.15s ease 0.25s; }
 .rd-scroll.protected, .rd-scroll.protected * { user-select: none; -webkit-user-select: none; }
 .rd-message { padding: 1.2em 2.2em; font-size: 14px; }
 .rd-title { font-family: var(--font-display); font-weight: 700; font-size: 1.5em; letter-spacing: -0.015em; margin: 0 0 0.8em; line-height: 1.25; }
@@ -142,6 +146,10 @@
 .rd-dossier:hover { opacity: 1; color: var(--c-accent); }
 .rd-page .w.linked { cursor: pointer; border-radius: 3px; }
 .rd-page .w.linked:hover { background: var(--c-accent-surface); }
+/* Uncertain links (only a candidate alignment below 50 %): no fill on hover, a dotted underline instead. */
+.rd-page .w.linked.cand:hover, .rd-par-cell .w.linked.cand:hover {
+  background: transparent; text-decoration: underline dotted var(--c-text-secondary); text-underline-offset: 0.18em;
+}
 .red { color: var(--c-red-letter); }
 .it { font-style: italic; }
 .em { font-variant: small-caps; letter-spacing: 0.03em; }
@@ -207,6 +215,7 @@
 .rd-tip-lemma { font-family: var(--font-display); font-size: 21px; font-weight: 600; }
 .rd-tip-lemma.hebrew { font-family: var(--font-hebrew); }
 .rd-tip-strong { font-weight: 600; color: var(--c-strong); }
+.rd-tip-cand { font-style: italic; color: var(--c-text-secondary); }
 .rd-tip-translit { font-style: italic; color: var(--c-text-secondary); }
 .rd-tip-gloss { font-weight: 600; margin-top: 2px; }
 .rd-tip-morph { margin-top: 4px; color: var(--c-text-secondary); font-size: 12px; }

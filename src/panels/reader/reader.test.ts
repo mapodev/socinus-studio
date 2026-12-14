@@ -5,7 +5,7 @@ import { buildBlocks, buildInlines, isTitleVerse } from './layout';
 import { alignParallel } from './parallel';
 import { emptyHistory, goBack, goForward, pushHistory } from './history';
 import { noteParts } from './noteText';
-import { buildLookups, cleanSurface, entriesForToken } from './words';
+import { alignmentIndex, buildLookups, chapterAlignIndex, cleanSurface, entriesForToken, linkOf } from './words';
 
 const note = (anchor: number | null, letter: string | null, ordinal = 1): VerseNote => ({
   verse: 1,
@@ -174,3 +174,45 @@ describe('words', () => {
     expect(cleanSurface('θεόν,')).toBe('θεόν');
   });
 });
+
+describe('alignment links (word_align)', () => {
+  const word = (id: number, strong: number) => ({ id, testament: 'NT' as const, canonId: 43_001_001, ordinal: id, surface: `w${id}`, strong, morph: null, glossEn: null, gloss: null, morphLabel: null });
+  const tok = (index: number, srcWordIds: number[] = []) => ({ index, start: 0, end: 1, italic: false, srcWordIds, confidence: null }) as unknown as Parameters<typeof entriesForToken>[1];
+  // Verse 1: token 1 a reliable link, token 4 a likely candidate, token 3 an uncertain one, token 5 unknown word.
+  const lk = buildLookups([word(10, 746), word(11, 3588), word(12, 3056)], [], [], [
+    [1, 1, 10, 0, 1000],
+    [1, 3, 11, 1, 373],
+    [1, 4, 12, 1, 951],
+    [1, 5, 99, 1, 900],
+  ]);
+
+  it('links every aligned word and sets uncertain ones apart', () => {
+    expect(linkOf(lk, tok(1), 43_001_001, 1)).toBe('linked');
+    expect(linkOf(lk, tok(4), 43_001_001, 1)).toBe('linked');
+    expect(linkOf(lk, tok(3), 43_001_001, 1)).toBe('cand');
+    // No alignment, or one to a word the chapter did not load: plain text.
+    expect(linkOf(lk, tok(0), 43_001_001, 1)).toBeNull();
+    expect(linkOf(lk, tok(5), 43_001_001, 1)).toBeNull();
+    // A link of its own wins; another verse with the same token number is not this one.
+    expect(linkOf(lk, tok(0, [10]), 43_001_001, 1)).toBe('linked');
+    expect(linkOf(lk, tok(4), 43_001_002, 2)).toBeNull();
+  });
+
+  it('tooltip entries fall back to the alignment, with kind and confidence', () => {
+    expect(entriesForToken(lk, tok(4), 43_001_001)).toEqual([]);
+    const [e] = entriesForToken(lk, tok(4), 43_001_001, 1);
+    expect(e).toMatchObject({ strong: 3056, kind: 'kandidat', confidence: 0.951 });
+    expect(entriesForToken(lk, tok(1), 43_001_001, 1)[0]).toMatchObject({ strong: 746, kind: null });
+  });
+
+  it('indexes every ordinal of the interlinear alignments in one pass', () => {
+    const idx = alignmentIndex([
+      { verse: 1, tokenIndex: 4, ordinal: 0, kind: 'kandidat', srcWordId: 12, confidence: 951 },
+      { verse: 1, tokenIndex: 4, ordinal: 1, kind: 'kandidat', srcWordId: 11, confidence: 400 },
+    ]);
+    expect(idx.get('1:4')?.map((a) => a.id)).toEqual([12, 11]);
+    expect(entriesForToken(lk, tok(4), 43_001_001, 1, idx).map((x) => x.strong)).toEqual([3056, 3588]);
+    expect(chapterAlignIndex(undefined).size).toBe(0);
+  });
+});
+

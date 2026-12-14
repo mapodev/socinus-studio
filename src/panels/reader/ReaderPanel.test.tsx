@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../app/store';
 import { useRail } from '../context/railStore';
 import type { BookInfo } from '../../ipc/api';
-import type { ChapterData, ReaderVerse } from '../../ipc/reader';
+import type { ChapterData, InterlinearData, ReaderVerse } from '../../ipc/reader';
 import type { PanelProps } from '../registry';
 import type { VerseHandlers } from './ChapterView';
 
@@ -38,9 +38,11 @@ const chapter: ChapterData = {
   words: [],
   strongs: [],
 };
+const chapterFn = vi.fn((_v: string, _b: number, _c: number) => Promise.resolve(chapter));
+const interlinearFn = vi.fn((_v: string, _b: number, _c: number): Promise<InterlinearData> => new Promise(() => undefined));
 vi.mock('../../ipc/reader', async (orig) => ({
   ...(await orig<object>()),
-  readerApi: { chapter: () => Promise.resolve(chapter), interlinear: () => new Promise(() => undefined), parallel: () => Promise.resolve([]) },
+  readerApi: { chapter: (v: string, b: number, c: number) => chapterFn(v, b, c), interlinear: (v: string, b: number, c: number) => interlinearFn(v, b, c), parallel: () => Promise.resolve([]) },
 }));
 vi.mock('../../ipc/context', async (orig) => ({ ...(await orig<object>()), contextApi: { heat: () => Promise.resolve([]) } }));
 vi.mock('../../app/workspaceApi', async (orig) => ({ ...(await orig<object>()), openPanel: () => undefined }));
@@ -76,7 +78,7 @@ function deferred<T>() {
 }
 
 const api = { id: 'r1', isActive: false, isVisible: true, updateParameters: vi.fn(), onDidActiveChange: () => ({ dispose: () => undefined }), onDidVisibilityChange: () => ({ dispose: () => undefined }) };
-const props = (version: string) => ({ params: { version, passage: { book: 43, chapter: 3 } }, api }) as unknown as PanelProps;
+const props = (version: string, extra: Record<string, unknown> = {}) => ({ params: { version, passage: { book: 43, chapter: 3 }, ...extra }, api }) as unknown as PanelProps;
 const flush = () => act(async () => undefined);
 
 beforeEach(() => {
@@ -85,6 +87,10 @@ beforeEach(() => {
   renders.rail = 0;
   handlers = null;
   listBooks.mockReset();
+  chapterFn.mockReset();
+  chapterFn.mockImplementation(() => Promise.resolve(chapter));
+  interlinearFn.mockReset();
+  interlinearFn.mockImplementation(() => new Promise(() => undefined));
 });
 afterEach(cleanup);
 
@@ -119,4 +125,79 @@ describe('ReaderPanel', () => {
     expect(document.querySelector('.rd-tooltip')).toBeNull();
     expect(renders).toEqual(before);
   });
+
+  it('keeps the rows of the previous chapter only as stale rows while the next one loads', async () => {
+    listBooks.mockResolvedValue([book('John')]);
+    const { rerender } = render(<ReaderPanel {...props('KJV')} />);
+    await flush();
+    const scroll = () => document.querySelector('.rd-scroll')!;
+    expect(scroll().classList.contains('rd-stale')).toBe(false);
+    const next = deferred<ChapterData>();
+    chapterFn.mockImplementation(() => next.promise);
+    rerender(<ReaderPanel {...props('KJV', { passage: { book: 43, chapter: 4 } })} />);
+    await flush();
+    // John 3 is still drawn, but marked: not clickable, busy for screen readers.
+    expect(scroll().classList.contains('rd-stale')).toBe(true);
+    expect(scroll().getAttribute('aria-busy')).toBe('true');
+    await act(async () => next.resolve({ ...chapter, verses: [{ ...verse, chapter: 4, canonId: 43_004_016, canonIds: [43_004_016] }] }));
+    expect(scroll().classList.contains('rd-stale')).toBe(false);
+  });
+
+  it('never uses the interlinear words of another chapter', async () => {
+    listBooks.mockResolvedValue([book('John')]);
+    // John 3 in interlinear mode: verse 16, token 0 aligned to θεός.
+    interlinearFn.mockImplementation(() =>
+      Promise.resolve({
+        hasAlignments: true,
+        alignments: [{ verse: 16, tokenIndex: 0, ordinal: 0, kind: 'kandidat', srcWordId: 5, confidence: 900 }],
+        words: [{ id: 5, testament: 'NT', canonId: 43_003_016, ordinal: 1, surface: 'θεός', strong: 2316, morph: null, glossEn: null, gloss: null, morphLabel: null }],
+        strongs: [],
+      } as unknown as InterlinearData),
+    );
+    const plain = { ...chapter, tokenStrongs: [] };
+    chapterFn.mockImplementation(() => Promise.resolve(plain));
+    const { rerender } = render(<ReaderPanel {...props('LUT1912', { mode: 'interlinear' })} />);
+    await flush();
+    await flush();
+    // Read mode, John 4: verse 16, token 0 has no link at all; John 3's alignment must not answer for it.
+    const v16 = { ...verse, chapter: 4, canonId: 43_004_016, canonIds: [43_004_016] };
+    chapterFn.mockImplementation(() => Promise.resolve({ ...plain, verses: [v16] }));
+    rerender(<ReaderPanel {...props('LUT1912', { mode: 'read', passage: { book: 43, chapter: 4 } })} />);
+    await flush();
+    await flush();
+    const word = document.createElement('span');
+    document.body.appendChild(word);
+    const token = { index: 0, start: 0, end: 3, srcWordIds: [] } as unknown as Parameters<VerseHandlers['onWordEnter']>[1];
+    act(() => handlers!.onWordEnter(v16, token, word));
+    expect(document.querySelector('.rd-tooltip')).toBeNull();
+  });
+
+  it('re-renders on a panel resize only when the rail breakpoint is crossed', async () => {
+    listBooks.mockResolvedValue([book('John')]);
+    const observers: ResizeObserverCallback[] = [];
+    const Original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      render(<ReaderPanel {...props('KJV')} />);
+      await flush();
+      const resize = (width: number) => act(() => observers.forEach((cb) => cb([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver)));
+      const before = renders.reader;
+      for (const w of [1300, 1250, 1100, 950]) resize(w);
+      expect(renders.reader).toBe(before);
+      resize(700);
+      expect(renders.reader).toBe(before + 1);
+      resize(650);
+      expect(renders.reader).toBe(before + 1);
+    } finally {
+      globalThis.ResizeObserver = Original;
+    }
+  });
 });
+

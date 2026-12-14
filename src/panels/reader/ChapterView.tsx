@@ -19,6 +19,7 @@ import '../dossier/texts';
 import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
 import { noteParts } from './noteText';
 import { markClass, type VerseMark } from './marks';
+import type { LinkKind } from './words';
 
 export interface VerseHandlers {
   onVerseNumber: (row: ReaderVerse, e: ReactMouseEvent) => void;
@@ -34,9 +35,9 @@ export interface VerseHandlers {
   onHeat: (row: ReaderVerse) => void;
   /** A highlighted verse was clicked (not on a button, no text selected): remove its newest mark. */
   onMark: (row: ReaderVerse) => void;
-  /** Does this token carry a Strong number (linked word or own tagging)? */
-  isLinked: (row: ReaderVerse, token: VerseToken) => boolean;
 }
+
+type WordFn<T> = (row: ReaderVerse, token: VerseToken) => T;
 
 interface Props {
   panelId: string;
@@ -55,10 +56,14 @@ interface Props {
   /** Language of the edition (`hbo` reads right to left). */
   lang?: string;
   handlers: VerseHandlers;
+  /** How a word links to the original language (own link, tagging or alignment); none = plain text. */
+  linkOf?: WordFn<LinkKind>;
+  /** Token indexes per local verse of the lemma highlighted everywhere (`lemma-hl`). */
+  lemma?: ReadonlyMap<number, ReadonlySet<number>>;
   /** Extra class of a word, e.g. its text-witness mark (FEATURES N11). */
-  wordClass?: (row: ReaderVerse, token: VerseToken) => string | undefined;
+  wordClass?: WordFn<string | undefined>;
   /** Visual-filter slot of a word (`data-vf`, visualFilters/). */
-  wordVf?: (row: ReaderVerse, token: VerseToken) => string | undefined;
+  wordVf?: WordFn<string | undefined>;
 }
 
 export function safeTokens(json: string): VerseToken[] {
@@ -86,7 +91,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, wordClass, wordVf }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, linkOf, lemma, wordClass, wordVf }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -110,54 +115,26 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
       };
     });
   }, [data]);
-  const blocks = useMemo(() => buildBlocks(data.verses, versePerLine ? [] : data.layout, data.headings), [data, versePerLine]);
+  // Blocks with the inlines of every verse piece, built once per chapter and layout: a selection,
+  // focus, highlight or heat change re-renders only the verses it touches (`VersePiece`).
+  const blocks = useMemo(
+    () =>
+      buildBlocks(data.verses, versePerLine ? [] : data.layout, data.headings).map((b) =>
+        b.type === 'heading'
+          ? b
+          : {
+              ...b,
+              pieces: b.pieces.map((piece) => {
+                const row = data.verses[piece.verseIdx]!;
+                const ex = extras[piece.verseIdx]!;
+                const inl = buildInlines({ text: row.text, tokens: ex.tokens, from: piece.from, to: piece.to, red: ex.red, italic: ex.italic, emph: ex.emph, notes: ex.notes, labels: ex.labels });
+                return { ...piece, row, ex, inl };
+              }),
+            },
+      ),
+    [data, extras, versePerLine],
+  );
   const verseMode = versePerLine || data.layout.length === 0;
-
-  const renderInlines = (row: ReaderVerse, inl: Inline[]) =>
-    inl.map((item, i) => {
-      if (item.type === 'note') {
-        return (
-          <button
-            key={`n${i}`}
-            type="button"
-            className="rd-notemark"
-            onClick={(e) => handlers.onNote(item.note, e.currentTarget)}
-            aria-label={`${t('reader.note')} ${item.note.letter ?? ''}`}
-          >
-            {item.note.letter}
-          </button>
-        );
-      }
-      if (item.type === 'label') {
-        return (
-          <sup key={`l${i}`} className="rd-vlabel">
-            {item.label}
-          </sup>
-        );
-      }
-      const { run } = item;
-      const text = row.text.slice(run.start, run.end);
-      const cls = [run.red ? 'red' : '', run.italic ? 'it' : '', run.emph ? 'em' : ''].filter(Boolean).join(' ');
-      if (!run.token) return cls ? <span key={i} className={cls}>{text}</span> : text;
-      const token = run.token;
-      const linked = handlers.isLinked(row, token);
-      const extra = wordClass?.(row, token);
-      return (
-        // a11y-ignore: words as tab stops would flood the tab order; word study by keyboard via the one box (G/H numbers) and the verse selection
-        <span
-          key={i}
-          data-ctx="word"
-          data-tok={token.index}
-          data-vf={wordVf?.(row, token)}
-          className={`w${linked ? ' linked' : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}`}
-          onMouseEnter={linked ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
-          onMouseLeave={linked ? handlers.onWordLeave : undefined}
-          onClick={linked ? () => handlers.onWordClick(row, token) : undefined}
-        >
-          {text}
-        </span>
-      );
-    });
 
   return (
     <article data-ctx="chapter" className={`rd-page${margin ? ' with-margin' : ''}${versePerLine ? ' vpl' : ''}`} lang={lang}>
@@ -178,86 +155,34 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
             </div>
           );
         }
-        const verseNotes = verseMode && margin && b.pieces[0] ? extras[b.pieces[0].verseIdx]!.notes : [];
+        const verseNotes = verseMode && margin && b.pieces[0] ? b.pieces[0].ex.notes : [];
         return (
           <div key={b.key} className={`rd-block rd-s-${b.style}${b.stanzaBefore ? ' stanza' : ''}`}>
             <p className="rd-text">
               {b.pieces.map((piece) => {
-                const row = data.verses[piece.verseIdx]!;
-                const ex = extras[piece.verseIdx]!;
-                const inl = buildInlines({
-                  text: row.text,
-                  tokens: ex.tokens,
-                  from: piece.from,
-                  to: piece.to,
-                  red: ex.red,
-                  italic: ex.italic,
-                  emph: ex.emph,
-                  notes: ex.notes,
-                  labels: ex.labels,
-                });
-                const sel = selected.has(row.verse);
-                const foc = focused.has(row.verse);
+                const { row } = piece;
                 const showNumber = piece.first && b.style !== 'd';
-                const h = showNumber ? heat?.get(row.verse) : undefined;
-                const mark = marks?.get(row.verse);
-                const dossier = showNumber ? dossiersStartingAt(row.canonIds)[0] : undefined;
-                const dossierTitle = dossier ? (dossierById(dossier, uiLang)?.title ?? dossier) : '';
                 return (
-                  <span
+                  <VersePiece
                     key={`${row.verse}-${piece.from}`}
-                    id={piece.first ? `${panelId}-v${row.verse}` : undefined}
-                    data-ctx="verse"
-                    data-verse={row.verse}
-                    data-canon={row.canonIds[0]}
-                    className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}${mark ? ` ${markClass(mark)}` : ''}`}
-                    onClickCapture={
-                      mark
-                        ? (e) => {
-                            if (!isMarkClick(e) || document.documentElement.classList.contains('ro-no-hl')) return;
-                            e.stopPropagation();
-                            handlers.onMark(row);
-                          }
-                        : undefined
-                    }
-                  >
-                    {/* Number first, so screen readers announce "Verse 16" before anything else of the verse. */}
-                    {showNumber && (
-                      <button type="button" className="rd-vnum" aria-label={t('reader.verseN', { n: row.verse })} onClick={(e) => handlers.onVerseNumber(row, e)}>
-                        {row.verse}
-                      </button>
-                    )}
-                    {h && (
-                      <button
-                        type="button"
-                        className={`rd-heat h${heatLevel(h.works)}`}
-                        title={t('context.heat', { n: h.works })}
-                        aria-label={t('context.heat', { n: h.works })}
-                        onClick={() => handlers.onHeat(row)}
-                      />
-                    )}
-{dossier && (
-                      <button
-                        type="button"
-                        className="rd-dossier"
-                        title={t('dossier.badge', { t: dossierTitle })}
-                        aria-label={t('dossier.badge', { t: dossierTitle })}
-                        onClick={() => openDossier(dossier)}
-                      >
-                        <Scale aria-hidden />
-                      </button>
-                    )}
-                    {showNumber && ex.xrefs > 0 && (
-                      <button
-                        type="button"
-                        className="rd-xref"
-                        title={t('reader.xrefs', { n: ex.xrefs })}
-                        aria-label={t('reader.xrefs', { n: ex.xrefs })}
-                        onClick={() => handlers.onXref(row)}
-                      />
-                    )}
-                    {renderInlines(row, inl)}{' '}
-                  </span>
+                    panelId={panelId}
+                    row={row}
+                    inl={piece.inl}
+                    xrefs={piece.ex.xrefs}
+                    first={piece.first}
+                    showNumber={showNumber}
+                    sel={selected.has(row.verse)}
+                    foc={focused.has(row.verse)}
+                    heat={showNumber ? heat?.get(row.verse) : undefined}
+                    mark={marks?.get(row.verse)}
+                    lemma={lemma?.get(row.verse)}
+                    handlers={handlers}
+                    linkOf={linkOf}
+                    wordClass={wordClass}
+                    wordVf={wordVf}
+                    t={t}
+                    uiLang={uiLang}
+                  />
                 );
               })}
             </p>
@@ -285,5 +210,129 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
         );
       })}
     </article>
+  );
+});
+
+interface PieceProps {
+  panelId: string;
+  row: ReaderVerse;
+  inl: Inline[];
+  xrefs: number;
+  first: boolean;
+  showNumber: boolean;
+  sel: boolean;
+  foc: boolean;
+  heat: HeatVerse | undefined;
+  mark: VerseMark | undefined;
+  lemma: ReadonlySet<number> | undefined;
+  handlers: VerseHandlers;
+  linkOf: WordFn<LinkKind> | undefined;
+  wordClass: WordFn<string | undefined> | undefined;
+  wordVf: WordFn<string | undefined> | undefined;
+  t: ReturnType<typeof useT>;
+  uiLang: string;
+}
+
+/** One verse (or the piece of a verse in one paragraph/line), re-rendered only when its own props change. */
+const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, showNumber, sel, foc, heat: h, mark, lemma, handlers, linkOf, wordClass, wordVf, t, uiLang }: PieceProps) {
+  const dossier = showNumber ? dossiersStartingAt(row.canonIds)[0] : undefined;
+  const dossierTitle = dossier ? (dossierById(dossier, uiLang)?.title ?? dossier) : '';
+  return (
+    <span
+      id={first ? `${panelId}-v${row.verse}` : undefined}
+      data-ctx="verse"
+      data-verse={row.verse}
+      data-canon={row.canonIds[0]}
+      className={`rd-verse${sel ? ' selected' : ''}${foc ? ' focused' : ''}${mark ? ` ${markClass(mark)}` : ''}`}
+      onClickCapture={
+        mark
+          ? (e) => {
+              if (!isMarkClick(e) || document.documentElement.classList.contains('ro-no-hl')) return;
+              e.stopPropagation();
+              handlers.onMark(row);
+            }
+          : undefined
+      }
+    >
+      {/* Number first, so screen readers announce "Verse 16" before anything else of the verse. */}
+      {showNumber && (
+        <button type="button" className="rd-vnum" aria-label={t('reader.verseN', { n: row.verse })} onClick={(e) => handlers.onVerseNumber(row, e)}>
+          {row.verse}
+        </button>
+      )}
+      {h && (
+        <button
+          type="button"
+          className={`rd-heat h${heatLevel(h.works)}`}
+          title={t('context.heat', { n: h.works })}
+          aria-label={t('context.heat', { n: h.works })}
+          onClick={() => handlers.onHeat(row)}
+        />
+      )}
+      {dossier && (
+        <button
+          type="button"
+          className="rd-dossier"
+          title={t('dossier.badge', { t: dossierTitle })}
+          aria-label={t('dossier.badge', { t: dossierTitle })}
+          onClick={() => openDossier(dossier)}
+        >
+          <Scale aria-hidden />
+        </button>
+      )}
+      {showNumber && xrefs > 0 && (
+        <button
+          type="button"
+          className="rd-xref"
+          title={t('reader.xrefs', { n: xrefs })}
+          aria-label={t('reader.xrefs', { n: xrefs })}
+          onClick={() => handlers.onXref(row)}
+        />
+      )}
+      {inl.map((item, i) => {
+        if (item.type === 'note') {
+          return (
+            <button
+              key={`n${i}`}
+              type="button"
+              className="rd-notemark"
+              onClick={(e) => handlers.onNote(item.note, e.currentTarget)}
+              aria-label={`${t('reader.note')} ${item.note.letter ?? ''}`}
+            >
+              {item.note.letter}
+            </button>
+          );
+        }
+        if (item.type === 'label') {
+          return (
+            <sup key={`l${i}`} className="rd-vlabel">
+              {item.label}
+            </sup>
+          );
+        }
+        const { run } = item;
+        const text = row.text.slice(run.start, run.end);
+        const cls = [run.red ? 'red' : '', run.italic ? 'it' : '', run.emph ? 'em' : ''].filter(Boolean).join(' ');
+        if (!run.token) return cls ? <span key={i} className={cls}>{text}</span> : text;
+        const token = run.token;
+        const link = linkOf?.(row, token) ?? null;
+        const extra = wordClass?.(row, token);
+        return (
+          // a11y-ignore: words as tab stops would flood the tab order; word study by keyboard via the one box (G/H numbers) and the verse selection
+          <span
+            key={i}
+            data-ctx="word"
+            data-tok={token.index}
+            data-vf={wordVf?.(row, token)}
+            className={`w${link ? (link === 'cand' ? ' linked cand' : ' linked') : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}${lemma?.has(token.index) ? ' lemma-hl' : ''}`}
+            onMouseEnter={link ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
+            onMouseLeave={link ? handlers.onWordLeave : undefined}
+            onClick={link ? () => handlers.onWordClick(row, token) : undefined}
+          >
+            {text}
+          </span>
+        );
+      })}{' '}
+    </span>
   );
 });
