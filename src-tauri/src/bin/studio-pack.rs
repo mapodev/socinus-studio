@@ -168,6 +168,9 @@ fn encrypt(src: &Path, dst: &Path, key: &[u8; 32], build_id: &str, indexes: &str
     .map_err(|e| { eprintln!("ATTACH enc: {e}"); e })?;
     conn.query_row("SELECT sqlcipher_export('enc', 'src')", [], |_| Ok(())).map_err(|e| { eprintln!("export: {e}"); e })?;
     conn.execute_batch(indexes).map_err(|e| { eprintln!("indexes: {e}"); e })?;
+    // Ship the planner statistics: without `sqlite_stat1` SQLite guesses join orders from the
+    // index shapes alone and picks scans over tens of thousands of rows (e.g. work quotes per verse).
+    conn.execute_batch("ANALYZE enc;").map_err(|e| { eprintln!("analyze: {e}"); e })?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS enc.meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
     conn.execute("INSERT OR REPLACE INTO enc.meta (key, value) VALUES ('studio_build_id', ?1)", [build_id])?;
     conn.execute_batch("DETACH DATABASE enc; DETACH DATABASE src;")?;
@@ -867,6 +870,8 @@ mod tests {
         assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
         let prev: i64 = c.query_row("SELECT id FROM section WHERE work_id = 7 AND ordinal < 3 ORDER BY ordinal DESC LIMIT 1", [], |r| r.get(0)).unwrap();
         assert_eq!(prev, 2);
+        let stats: i64 = c.query_row("SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'section'", [], |r| r.get(0)).unwrap();
+        assert!(stats > 0, "the package carries planner statistics");
         let _ = fs::remove_dir_all(&dir);
     }
 

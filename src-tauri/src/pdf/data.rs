@@ -566,17 +566,21 @@ fn load_quote(c: &Connection, work_id: i64, block_id: i64, range: Option<(u32, u
     }))
 }
 
+/// Citations of a verse range in works. The unary `+` on `r.host_kind` keeps SQLite from driving
+/// the join through `ref_host_idx` (every block citation, tens of thousands of rows, each followed
+/// by a `canon_id` range search): without `sqlite_stat1` it rates that equality as more selective
+/// than the `ref_verse` key range, which made a whole book take seconds instead of a millisecond.
+const PASSAGE_QUOTES_SQL: &str = "SELECT r.work_id, r.host_id, r.char_start, r.char_end
+       FROM ref_verse rv JOIN ref r ON r.id = rv.ref_id JOIN work w ON w.id = r.work_id
+      WHERE rv.canon_id BETWEEN ?1 AND ?2 AND rv.lang = ?3 AND rv.source = 'work'
+        AND +r.host_kind = 'block' AND w.status = 'fertig'
+      ORDER BY rv.exact DESC, r.confidence DESC, r.id LIMIT 80";
+
 /// Works citing a passage (index `ref_verse`), best matches first, one quote per work.
 fn quotes_for_passage(store: &ContentStore, p: PassageRef, lang: Lang) -> Result<Vec<Quote>> {
     let ref_lang = if lang == Lang::De { "de" } else { "en" };
     store.with(Db::Library, |c| {
-        let mut stmt = c.prepare_cached(
-            "SELECT r.work_id, r.host_id, r.char_start, r.char_end
-               FROM ref_verse rv JOIN ref r ON r.id = rv.ref_id JOIN work w ON w.id = r.work_id
-              WHERE rv.canon_id BETWEEN ?1 AND ?2 AND rv.lang = ?3 AND rv.source = 'work'
-                AND r.host_kind = 'block' AND w.status = 'fertig'
-              ORDER BY rv.exact DESC, r.confidence DESC, r.id LIMIT 80",
-        )?;
+        let mut stmt = c.prepare_cached(PASSAGE_QUOTES_SQL)?;
         let hits = stmt
             .query_map(params![p.from, p.to, ref_lang], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1569,6 +1573,34 @@ fn document(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passage_quotes_start_from_the_verse_index() {
+        // Schema and indexes as in library.szdb, without `sqlite_stat1` (as packed before ANALYZE).
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE work (id INTEGER PRIMARY KEY, title TEXT, status TEXT NOT NULL);
+             CREATE TABLE ref (id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL, host_kind TEXT NOT NULL,
+                               host_id INTEGER NOT NULL, char_start INTEGER NOT NULL, char_end INTEGER NOT NULL,
+                               canon_from INTEGER NOT NULL, canon_to INTEGER NOT NULL, confidence REAL NOT NULL);
+             CREATE INDEX ref_canon_idx ON ref (canon_from, canon_to);
+             CREATE INDEX ref_host_idx ON ref (host_kind, host_id, char_start);
+             CREATE INDEX ref_work_idx ON ref (work_id, canon_from, canon_to);
+             CREATE TABLE ref_verse (canon_id INTEGER NOT NULL, lang TEXT NOT NULL, source TEXT NOT NULL,
+                                     ref_id INTEGER NOT NULL, exact INTEGER NOT NULL,
+                                     PRIMARY KEY (canon_id, lang, source, ref_id)) WITHOUT ROWID;",
+        )
+        .unwrap();
+        let plan: Vec<String> = c
+            .prepare(&format!("EXPLAIN QUERY PLAN {PASSAGE_QUOTES_SQL}"))
+            .unwrap()
+            .query_map(params![45001001, 45016027, "de"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(plan[0].starts_with("SEARCH rv USING PRIMARY KEY (canon_id>? AND canon_id<?)"), "{plan:?}");
+        assert!(!plan.iter().any(|p| p.contains("ref_host_idx")), "{plan:?}");
+    }
 
     #[test]
     fn tokens_and_highlight() {
