@@ -9,7 +9,7 @@ import { errorText } from '../../app/userData';
 import { api, inTauri, type DeckMeta } from '../../ipc/api';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { deckForStorage, needsText, newDeck, parseDeck, type Slide } from './deck';
+import { needsText, newDeck, parseDeck, type Slide } from './deck';
 import { resolveTexts } from './build';
 import { LiveView } from './LiveView';
 import { PresenterView } from './PresenterView';
@@ -18,7 +18,7 @@ import { SlideCanvas } from './SlideCanvas';
 import { SlideEditor } from './SlideEditor';
 import { SlideList } from './SlideList';
 import { SourcePane } from './SourcePane';
-import { useSlides } from './store';
+import { saveDeck, useSlides } from './store';
 import './texts';
 import './texts.themes';
 import './palette';
@@ -137,7 +137,6 @@ export function SlidesPanel(props: PanelProps) {
   const setMode = useSlides((s) => s.setMode);
   const setTitle = useSlides((s) => s.setTitle);
   const setDeck = useSlides((s) => s.setDeck);
-  const markSaved = useSlides((s) => s.markSaved);
   const [menu, setMenu] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -149,11 +148,8 @@ export function SlidesPanel(props: PanelProps) {
   useResolvedTexts();
 
   const save = async () => {
-    const stamped = { ...deck, title: deck.title || t('slides.untitled'), updatedAt: Date.now() };
     try {
-      await api.slidesSave(stamped.id, deckForStorage(stamped));
-      useSlides.setState({ deck: { ...deck, title: stamped.title, updatedAt: stamped.updatedAt } });
-      markSaved();
+      await saveDeck(t('slides.untitled'));
       setSaveState(t('slides.saved'));
     } catch (e) {
       setSaveState(errorText(e, t));

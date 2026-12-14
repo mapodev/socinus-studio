@@ -8,8 +8,8 @@ vi.mock('../../ipc/api', async (orig) => {
   return { ...real, inTauri: () => true, api: { ...real.api, slidesSave: save } };
 });
 
-const { useSlides } = await import('./store');
-const { newDeck } = await import('./deck');
+const { saveDeck, useSlides, SLIDES_PERSIST_DELAY_MS } = await import('./store');
+const { newDeck, quoteSlide } = await import('./deck');
 const { useUi } = await import('../../app/ui');
 const { useSettings } = await import('../../app/store');
 
@@ -49,5 +49,73 @@ describe('slides store', () => {
     expect(useUi.getState().notice).toMatchObject({ error: true, text: expect.stringMatching(/500/) });
     useSlides.getState().setDeck(newDeck('Big', many(700), 6));
     expect(useSlides.getState().deck.slides).toHaveLength(500);
+  });
+
+  it('saving keeps texts resolved and edits typed while the save ran', async () => {
+    const q = quoteSlide({ workId: 7, blockId: 1, start: 0, end: 5 }, 'A', 'W', () => 'q1');
+    useSlides.getState().setDeck(newDeck('', [q], 10), true);
+    let finish = () => {};
+    save.mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    const saving = saveDeck('Untitled');
+    // A quote resolves during the save (no edit: `updatedAt` stays).
+    const now = useSlides.getState().deck;
+    useSlides.setState({ deck: { ...now, slides: [{ ...q, text: 'Gnade' }] } });
+    finish();
+    await saving;
+    let s = useSlides.getState();
+    expect(s.deck.slides[0]).toMatchObject({ text: 'Gnade' });
+    expect(s.deck.title).toBe('Untitled');
+    expect(s.dirty).toBe(false);
+    // An edit typed during the save stays, and the deck stays unsaved.
+    const saving2 = saveDeck('Untitled');
+    await new Promise((r) => setTimeout(r, 2));
+    useSlides.getState().setTitle('Typed meanwhile');
+    finish();
+    await saving2;
+    s = useSlides.getState();
+    expect(s.deck.title).toBe('Typed meanwhile');
+    expect(s.dirty).toBe(true);
+  });
+
+  it('a save does not touch a deck opened while it ran', async () => {
+    useSlides.getState().setDeck(newDeck('A', [slide], 11));
+    let finish = () => {};
+    save.mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    const saving = saveDeck('Untitled');
+    useSlides.getState().setDeck(newDeck('B', [], 12));
+    const other = useSlides.getState().deck;
+    finish();
+    await saving;
+    expect(useSlides.getState().deck).toBe(other);
+  });
+
+  it('writes local storage once per quiet spell, only for persisted changes, and survives a full quota', () => {
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
+      const spy = vi.spyOn(localStorage, 'setItem');
+      useSlides.getState().setDeck(newDeck('Deck', Array.from({ length: 50 }, () => slide), 13));
+      for (let i = 0; i < 40; i++) useSlides.getState().step(1);
+      useSlides.getState().select(3);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(spy.mock.calls[0]?.[1] as string).state.deck.title).toBe('Deck');
+      // Presenter keys alone change nothing that is persisted.
+      for (let i = 0; i < 40; i++) useSlides.getState().step(-1);
+      vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
+      expect(spy).toHaveBeenCalledTimes(1);
+      // A full quota is reported, not thrown out of the store.
+      spy.mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+      useUi.getState().showNotice(null);
+      expect(() => useSlides.getState().setTitle('Bigger')).not.toThrow();
+      vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
+      expect(useUi.getState().notice).toMatchObject({ error: true });
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
