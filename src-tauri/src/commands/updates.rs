@@ -168,9 +168,13 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
     let current = app.package_info().version.clone();
     let seen: Arc<Mutex<Option<RemoteRelease>>> = Arc::default();
     let seen_in = seen.clone();
+    let exiting = app.clone();
     let updater = app
         .updater_builder()
         .configure_client(configure_client)
+        // Windows: the installer ends the process with `exit(0)`, so `RunEvent::Exit` never runs.
+        // Without this the sync state would not be flushed and the next start would report a crash.
+        .on_before_exit(move || crate::finish_session(&exiting))
         // Records the announced release; only install mode asks the plugin for a package.
         .version_comparator(move |current, release| {
             let newer = release.version > current;
@@ -536,6 +540,23 @@ mod tests {
         // The web view gets no updater permission: only the commands above reach the network.
         let caps = include_str!("../../capabilities/default.json");
         assert!(!caps.contains("updater"));
+    }
+
+    /// On Windows the installer ends the process without `RunEvent::Exit`: the updater that
+    /// installs runs the same end-of-session steps right before, and the normal exit path uses
+    /// the very same function (so the two cannot drift apart).
+    #[test]
+    fn the_windows_installer_exit_finishes_the_session() {
+        let source = include_str!("updates.rs");
+        let check = &source[source.find("pub async fn update_check").unwrap()..source.find("pub const PACKAGE_FILE").unwrap()];
+        assert!(check.contains(".on_before_exit(move || crate::finish_session(&exiting))"), "update_check builds the updater without the exit hook");
+        let lib = include_str!("../lib.rs");
+        assert!(lib.contains("tauri::RunEvent::Exit => finish_session(app),"));
+        let finish = &lib[lib.find("pub(crate) fn finish_session").unwrap()..];
+        let finish = &finish[..finish.find("\n}\n").unwrap()];
+        for step in ["s.flush()", "windows::save_all(app)", "applog::crash::clean_exit()"] {
+            assert!(finish.contains(step), "finish_session misses {step}");
+        }
     }
 
     fn base64_decode(s: &str) -> Vec<u8> {

@@ -234,17 +234,23 @@ pub fn run() {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => {
-            if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
-                s.flush();
-            }
-            windows::save_all(app);
-            applog::crash::clean_exit();
-        }
+        tauri::RunEvent::Exit => finish_session(app),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
         _ => {}
     });
+}
+
+/// The last steps of every orderly end of the process: pending sync changes are written, the
+/// windows saved and the session marked as ended cleanly (no crash notice on the next start).
+/// Runs on `RunEvent::Exit` and, on Windows, right before the updater's installer ends the process
+/// without one (`updates::update_check` hooks it in).
+pub(crate) fn finish_session(app: &tauri::AppHandle) {
+    if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
+        s.flush();
+    }
+    windows::save_all(app);
+    applog::crash::clean_exit();
 }
 
 #[cfg(test)]
