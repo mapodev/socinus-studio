@@ -5,7 +5,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::fmt::Debug;
-use std::hash::{Hash, Hasher};
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -118,11 +118,50 @@ impl PreviewQueue {
 }
 
 /// Key of a preview request: everything it is typeset from, and the generation of the content
-/// store, so a reopened (updated) content set never serves an old preview.
+/// store, so a reopened (updated) content set never serves an old preview. The request's debug
+/// form is streamed into the hasher, never built as a string (a whole book would be megabytes).
 pub(crate) fn preview_key(generation: u64, request: impl Debug) -> u64 {
-    let mut h = DefaultHasher::new();
-    format!("{generation}|{request:?}").hash(&mut h);
-    h.finish()
+    struct Hashing(DefaultHasher);
+    impl std::fmt::Write for Hashing {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut h = Hashing(DefaultHasher::new());
+    let _ = std::fmt::Write::write_fmt(&mut h, format_args!("{generation}|{request:?}"));
+    h.0.finish()
+}
+
+/// PDFs written for printing (`pdf_open`, `book_open_pdf`) and book files for the personal library
+/// are kept this long in the cache folder: long enough for the viewer or the import, then removed,
+/// so neither the disk use nor plain copies of exported text grow with every title.
+pub const PRINT_CACHE_KEEP: Duration = Duration::from_secs(24 * 3600);
+
+/// Cache folders (below the app cache dir) that hold such files.
+pub const PRINT_CACHE_DIRS: [&str; 2] = ["pdf", "bookbuilder"];
+
+/// Removes files in `dir` not modified within `keep` (missing folder: nothing to do).
+pub fn prune_cache_dir(dir: &Path, keep: Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        let old = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).is_some_and(|age| age >= keep);
+        if meta.is_file() && old {
+            if let Err(e) = std::fs::remove_file(entry.path()) {
+                log::warn!("print cache: {} not removed: {e}", entry.path().display());
+            }
+        }
+    }
+}
+
+/// Startup: clears what earlier runs left in the print caches.
+pub fn prune_print_caches(app: &AppHandle) {
+    let Ok(cache) = app.path().app_cache_dir() else { return };
+    for dir in PRINT_CACHE_DIRS {
+        prune_cache_dir(&cache.join(dir), PRINT_CACHE_KEEP);
+    }
 }
 
 /// Previews of the PDF panel.
@@ -194,8 +233,11 @@ pub async fn pdf_render(
     let store: Arc<ContentStore> = state.store()?;
     let max = max_pages.unwrap_or(PREVIEW_PAGES).clamp(1, PREVIEW_PAGES);
     let ticket = PDF_PREVIEWS.enter(webview.label(), slot.as_deref().unwrap_or(""));
-    let key = preview_key(store.generation, (template, &data, &options, max));
-    blocking(move || PDF_PREVIEWS.render(&ticket, key, || render_preview(&store, template, &data, &options, max))).await
+    blocking(move || {
+        let key = preview_key(store.generation, (template, &data, &options, max));
+        PDF_PREVIEWS.render(&ticket, key, || render_preview(&store, template, &data, &options, max))
+    })
+    .await
 }
 
 /// The book template belongs to the book builder (`commands::bookbuilder`), which reads the
@@ -252,6 +294,7 @@ pub async fn pdf_open(app: AppHandle, state: State<'_, AppState>, template: Temp
     let name = format!("{}.pdf", file_stem(data.title.as_deref(), template));
     let saved = blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| ContentError::Other(e.to_string()))?;
+        prune_cache_dir(&dir, PRINT_CACHE_KEEP);
         let rendered = render_pdf(&store, template, &data, &options)?;
         write_pdf(rendered, &dir.join(name), false)
     })
@@ -264,6 +307,35 @@ pub async fn pdf_open(app: AppHandle, state: State<'_, AppState>, template: Temp
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// Print copies older than the keep time are removed, newer ones and folders stay.
+    #[test]
+    fn the_print_cache_forgets_old_files() {
+        let dir = std::env::temp_dir().join(format!("sozzini-print-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let old = dir.join("Alt.pdf");
+        std::fs::write(&old, b"%PDF").unwrap();
+        let day_ago = std::time::SystemTime::now() - PRINT_CACHE_KEEP - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(day_ago).unwrap();
+        std::fs::write(dir.join("Neu.pdf"), b"%PDF").unwrap();
+        prune_cache_dir(&dir, PRINT_CACHE_KEEP);
+        assert!(!old.exists());
+        assert!(dir.join("Neu.pdf").exists());
+        assert!(dir.join("sub").is_dir());
+        prune_cache_dir(&dir.join("missing"), PRINT_CACHE_KEEP);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The key hashes the request's debug form as a stream: the same as hashing the whole string,
+    /// without building it.
+    #[test]
+    fn preview_keys_stream_the_request() {
+        let request = ("Röm 1-16", vec![1u32, 2, 3], Some("x".repeat(10_000)));
+        let mut whole = DefaultHasher::new();
+        whole.write(format!("7|{request:?}").as_bytes());
+        assert_eq!(preview_key(7, &request), whole.finish());
+    }
 
     #[test]
     fn target_paths() {

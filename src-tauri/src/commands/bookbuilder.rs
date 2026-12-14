@@ -232,10 +232,14 @@ fn written(app: &AppHandle, store: &UserStore, title: &str, format: &str) {
 /// (`None` for one overtaken while it waited), so a book builder in another panel or window never
 /// cancels this one; one preview runs at a time, and an unchanged book comes from the cache. The
 /// book part of the typesetting fetches only what the first pages need (`pdf::data::book`).
+///
+/// The book is read from user.db on the blocking pool, like everything else here: background work
+/// (sync merges, snapshots, imports) holds that connection for long stretches, and waiting for it
+/// on an async worker stalled unrelated commands after every edit.
 #[tauri::command]
 pub async fn book_render(
+    app: AppHandle,
     state: State<'_, AppState>,
-    store: State<'_, UserStore>,
     webview: Webview,
     project_id: i64,
     max_pages: Option<usize>,
@@ -243,73 +247,82 @@ pub async fn book_render(
 ) -> Result<Option<PdfPreview>> {
     let ticket = BOOK_PREVIEWS.enter(webview.label(), slot.as_deref().unwrap_or(""));
     let content = state.store()?;
-    let (_, data, options) = load(&store, project_id, false)?;
     let max = max_pages.unwrap_or(PREVIEW_PAGES).clamp(1, PREVIEW_PAGES);
-    let key = preview_key(content.generation, (&data, &options, max));
-    blocking(move || Ok(BOOK_PREVIEWS.render(&ticket, key, || render_preview(&content, Template::Book, &data, &options, max))?)).await
+    blocking(move || {
+        let (_, data, options) = load(&app.state::<UserStore>(), project_id, false)?;
+        let key = preview_key(content.generation, (&data, &options, max));
+        Ok(BOOK_PREVIEWS.render(&ticket, key, || render_preview(&content, Template::Book, &data, &options, max))?)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<PdfSaved> {
+pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, project_id: i64, ticket: String) -> Result<PdfSaved> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, false)?;
-    // Typeset first, then use the ticket: a failed typesetting costs neither budget nor the file.
-    let saved = blocking(move || {
+    blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, false)?;
+        // Typeset first, then use the ticket: a failed typesetting costs neither budget nor the file.
         let rendered = book_pdf(&content, &data, &options)?;
         let (file, fresh) = ticket_target(&ticket, "pdf")?;
-        Ok(write_pdf(rendered, &file, fresh)?)
+        let saved = write_pdf(rendered, &file, fresh)?;
+        written(&app, &store, &p.settings.title, "pdf");
+        Ok(saved)
     })
-    .await?;
-    written(&app, &store, &p.settings.title, "pdf");
-    Ok(saved)
+    .await
 }
 
 /// Writes the PDF to the cache folder and opens it in the system viewer (print from there).
 #[tauri::command]
-pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64) -> Result<PdfSaved> {
+pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, project_id: i64) -> Result<PdfSaved> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, false)?;
     let dir = app.path().app_cache_dir().map_err(|e| UserError::Unavailable(e.to_string()))?.join("pdf");
-    let file = dir.join(format!("{}.pdf", file_stem(&p.settings.title)));
+    let viewer = app.clone();
     let saved = blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, false)?;
         std::fs::create_dir_all(&dir)?;
+        crate::commands::pdf::prune_cache_dir(&dir, crate::commands::pdf::PRINT_CACHE_KEEP);
         let rendered = book_pdf(&content, &data, &options)?;
-        Ok(write_pdf(rendered, &file, false)?)
+        let saved = write_pdf(rendered, &dir.join(format!("{}.pdf", file_stem(&p.settings.title))), false)?;
+        written(&app, &store, &p.settings.title, "pdf");
+        Ok(saved)
     })
     .await?;
-    written(&app, &store, &p.settings.title, "pdf");
-    app.opener().open_path(saved.path.clone(), None::<&str>).map_err(|e| UserError::Unavailable(e.to_string()))?;
+    viewer.opener().open_path(saved.path.clone(), None::<&str>).map_err(|e| UserError::Unavailable(e.to_string()))?;
     Ok(saved)
 }
 
 /// Markdown file of a book: an editable text file, so only public-domain texts are written out;
-/// protected texts (work quotes) stay references with work and section.
+/// protected texts (work quotes) stay references with work and section. Built first, then the
+/// ticket is used: a failed build does not cost the chosen file.
 #[tauri::command]
-pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<String> {
+pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, project_id: i64, ticket: String) -> Result<String> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, true)?;
-    let (file, fresh) = ticket_target(&ticket, "md")?;
-    let written_to = blocking(move || {
+    blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, true)?;
         let markdown = book_markdown(&content, &data, &options)?;
+        let (file, fresh) = ticket_target(&ticket, "md")?;
         crate::commands::approved::write_target(&file, fresh, markdown.as_bytes(), || Ok(())).map_err(UserError::Invalid)?;
+        written(&app, &store, &p.settings.title, "md");
         Ok(file.to_string_lossy().into_owned())
     })
-    .await?;
-    written(&app, &store, &p.settings.title, "md");
-    Ok(written_to)
+    .await
 }
 
 /// Markdown copy of a book for the personal library (F13 "My books"): protected texts (work quotes)
 /// are left out as references, because a personal book is read without the guard.
 /// Returns the path of the file in the cache folder; the UI hands it to the personal-books import.
 #[tauri::command]
-pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64) -> Result<String> {
+pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, project_id: i64) -> Result<String> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, true)?;
     let dir = app.path().app_cache_dir().map_err(|e| UserError::Unavailable(e.to_string()))?.join("bookbuilder");
-    let file = dir.join(format!("{}.md", file_stem(&p.settings.title)));
     blocking(move || {
+        let (p, data, options) = load(&app.state::<UserStore>(), project_id, true)?;
+        let file = dir.join(format!("{}.md", file_stem(&p.settings.title)));
         std::fs::create_dir_all(&dir)?;
+        crate::commands::pdf::prune_cache_dir(&dir, crate::commands::pdf::PRINT_CACHE_KEEP);
         let doc = pdf::data::build(&content, Template::Book, &data, &options, Mode::Export)?;
         std::fs::write(&file, book::markdown_sequential(&doc))?;
         // The UI hands this file to `books_create`, which reads approved paths only.

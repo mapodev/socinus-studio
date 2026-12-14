@@ -318,6 +318,8 @@ pub async fn share_write_png(request: tauri::ipc::Request<'_>) -> Result<u64> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err(ContentError::Other("PNG-Daten fehlen".into()));
     };
+    // The image is checked before the ticket is used: bad data does not cost the chosen file.
+    check_png(data)?;
     let ticket = request.headers().get("x-ticket").and_then(|v| v.to_str().ok()).unwrap_or_default();
     let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, "png").ok_or_else(|| ContentError::Other("[save-ticket] choose the file again".into()))?;
     let data = data.to_vec();
@@ -349,16 +351,29 @@ pub async fn share_save_svg(app: tauri::AppHandle, name: String, svg: String) ->
     .map(Some)
 }
 
+/// A PNG image within [`MAX_PNG_BYTES`].
+fn check_png(data: &[u8]) -> Result<()> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if data.len() < SIGNATURE.len() || data[..8] != SIGNATURE {
+        return Err(ContentError::Other("kein PNG-Bild".into()));
+    }
+    if data.len() > MAX_PNG_BYTES {
+        return Err(ContentError::Other("Bild zu groß".into()));
+    }
+    Ok(())
+}
+
 /// Largest SVG the app writes (bytes).
 const MAX_SVG_BYTES: usize = 2 * 1024 * 1024;
-/// Most visible characters (outside tags) of a chart SVG: a title, labels and counts. More is not
-/// a chart, and this command must not become a way to write long texts to disk.
+/// Most text characters of a chart SVG ([`text_chars`]: visible text, letters in attribute values,
+/// comments): a title, labels and counts. More is not a chart, and this command must not become a
+/// way to write long texts to disk.
 pub const MAX_SVG_TEXT_CHARS: usize = 8_000;
 
 /// An inert chart SVG: no scripts, embedded HTML or frames, no event-handler attributes, no link
 /// or reference that leaves the document (every `href` and `url(…)` points at a `#fragment`, so
 /// entity-encoded `javascript&#58;` or external images are refused too), no style imports, and at
-/// most [`MAX_SVG_TEXT_CHARS`] visible characters. Chart SVGs never contain any of them, so
+/// most [`MAX_SVG_TEXT_CHARS`] characters of text. Chart SVGs never contain any of them, so
 /// anything else is refused rather than cleaned.
 pub fn check_svg(svg: &str) -> Result<()> {
     let head = svg.trim_start();
@@ -373,7 +388,7 @@ pub fn check_svg(svg: &str) -> Result<()> {
     if active.iter().any(|a| lower.contains(a)) || has_event_handler(&lower) || has_outside_reference(&lower) {
         return Err(ContentError::Other("SVG mit aktivem Inhalt".into()));
     }
-    if visible_chars(svg) > MAX_SVG_TEXT_CHARS {
+    if text_chars(svg) > MAX_SVG_TEXT_CHARS {
         return Err(ContentError::Other("SVG mit zu viel Text".into()));
     }
     Ok(())
@@ -392,22 +407,86 @@ fn has_outside_reference(lower: &str) -> bool {
     href || lower.match_indices("url(").any(|(i, m)| target(&lower[i + m.len()..]))
 }
 
-/// Non-whitespace characters outside tags.
-fn visible_chars(svg: &str) -> usize {
-    let mut in_tag = false;
-    svg.chars()
-        .filter(|&c| match c {
-            '<' => {
-                in_tag = true;
-                false
+/// Characters of text an SVG carries: non-whitespace characters outside tags and inside comments
+/// or CDATA, plus the letters of attribute values (quoted or not). Text hidden in attributes
+/// (`aria-label="…"`, `data-x="…"`) counts like visible text; only the drawing commands of path
+/// data (`d`, `points`) and the names of elements and attributes are not text.
+fn text_chars(svg: &str) -> usize {
+    let text = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let mut count = 0;
+    let mut rest = svg;
+    while let Some(lt) = rest.find('<') {
+        count += text(&rest[..lt]);
+        rest = &rest[lt..];
+        let raw = [("<!--", "-->"), ("<![CDATA[", "]]>")].into_iter().find(|(open, _)| rest.starts_with(open));
+        if let Some((open, close)) = raw {
+            let body = &rest[open.len()..];
+            let end = body.find(close).unwrap_or(body.len());
+            count += text(&body[..end]);
+            rest = body.get(end + close.len()..).unwrap_or("");
+            continue;
+        }
+        let (len, letters) = tag_letters(rest);
+        count += letters;
+        rest = &rest[len..];
+    }
+    count + text(rest)
+}
+
+/// Length of the tag at the start of `tag` (through its `>`) and the letters of its attribute values.
+fn tag_letters(tag: &str) -> (usize, usize) {
+    // Drawing commands of SVG path data: letters there are geometry, not text.
+    let path_command = |c: char| "MmLlHhVvCcSsQqTtAaZzEe".contains(c);
+    let mut letters = 0;
+    let mut name = String::new();
+    let mut name_done = false;
+    let mut after_equals = false;
+    // In a value: its closing quote (`None`: unquoted) and whether it is path data.
+    let mut value: Option<(Option<char>, bool)> = None;
+    for (i, c) in tag.char_indices().skip(1) {
+        if let Some((quote, path)) = value {
+            let ends = match quote {
+                Some(q) => c == q,
+                None => c.is_whitespace() || c == '>' || c == '/',
+            };
+            if ends {
+                value = None;
+                name.clear();
+                name_done = false;
+                if quote.is_none() && c == '>' {
+                    return (i + 1, letters);
+                }
+            } else if c.is_alphabetic() && !(path && path_command(c)) {
+                letters += 1;
             }
-            '>' => {
-                in_tag = false;
-                false
+            continue;
+        }
+        match c {
+            '>' => return (i + 1, letters),
+            '=' => after_equals = true,
+            c if c.is_whitespace() => name_done = !name.is_empty(),
+            c if after_equals => {
+                after_equals = false;
+                let path = matches!(name.as_str(), "d" | "points");
+                if c == '"' || c == '\'' {
+                    value = Some((Some(c), path));
+                } else {
+                    value = Some((None, path));
+                    if c.is_alphabetic() && !(path && path_command(c)) {
+                        letters += 1;
+                    }
+                }
             }
-            c => !in_tag && !c.is_whitespace(),
-        })
-        .count()
+            c => {
+                if name_done {
+                    name.clear();
+                    name_done = false;
+                }
+                name.push(c.to_ascii_lowercase());
+            }
+        }
+    }
+    (tag.len(), letters)
 }
 
 /// An attribute `on<name>=` inside a tag (lower-case input).
@@ -457,13 +536,7 @@ fn write_svg_to(path: &Path, svg: &str, fresh: bool) -> Result<u64> {
 }
 
 pub fn write_png(path: &Path, data: &[u8]) -> Result<u64> {
-    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    if data.len() < SIGNATURE.len() || data[..8] != SIGNATURE {
-        return Err(ContentError::Other("kein PNG-Bild".into()));
-    }
-    if data.len() > MAX_PNG_BYTES {
-        return Err(ContentError::Other("Bild zu groß".into()));
-    }
+    check_png(data)?;
     let is_png = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png"));
     if !is_png || !path.is_absolute() || path.is_dir() {
         return Err(ContentError::Other("Zielpfad muss eine .png-Datei sein".into()));
@@ -534,6 +607,35 @@ mod tests {
         assert!(check_svg(&chart).is_ok());
         let book = format!("<svg><text>{}</text></svg>", "x".repeat(MAX_SVG_TEXT_CHARS + 1));
         assert!(check_svg(&book).is_err());
+        // Text hidden in attribute values, unquoted values or comments counts as well.
+        let words = "verbum ".repeat(MAX_SVG_TEXT_CHARS / 5);
+        for hidden in [
+            format!(r#"<svg><g aria-label="{words}"></g></svg>"#),
+            format!("<svg><path data-x='{words}' d=\"M0 0\"/></svg>"),
+            format!("<svg><g data-x={}></g></svg>", "x".repeat(MAX_SVG_TEXT_CHARS + 1)),
+            format!("<svg><!-- {words} --></svg>"),
+            format!("<svg><text><![CDATA[{words}]]></text></svg>"),
+        ] {
+            assert!(check_svg(&hidden).is_err(), "{}", &hidden[..40]);
+        }
+    }
+
+    /// A real chart passes: path data with many drawing commands, colours, fonts and labels.
+    #[test]
+    fn chart_svgs_stay_within_the_text_bound() {
+        let arc = "M 300 100 A 120 120 0 0 1 404 160 L 360 185 A 70 70 0 0 0 300 150 Z ".repeat(40);
+        let mut svg = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="900" font-family="Inter, system-ui, sans-serif">"#);
+        svg.push_str(r#"<rect width="100%" height="100%" fill="rgb(250, 248, 243)"/>"#);
+        for i in 0..40 {
+            svg.push_str(&format!(r##"<path d="{arc}" fill="#a3b4c5" fill-rule="evenodd"/>"##));
+            svg.push_str(&format!(r#"<text x="400" y="{i}" font-size="13" text-anchor="end" fill="currentColor">Römerbrief {i}</text>"#));
+        }
+        svg.push_str("</svg>");
+        assert!(text_chars(&svg) < MAX_SVG_TEXT_CHARS / 2, "{}", text_chars(&svg));
+        assert!(check_svg(&svg).is_ok());
+        assert_eq!(text_chars(r#"<svg><text x="1">Gott</text></svg>"#), 4);
+        assert_eq!(text_chars(r#"<svg><g aria-label="Gott ist"/></svg>"#), 7);
+        assert_eq!(text_chars(r#"<svg><path d="M0 0 L1 1 Z"/></svg>"#), 0);
     }
 
     /// A name typed without `.svg` never replaces an existing file of that name.

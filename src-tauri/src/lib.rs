@@ -145,6 +145,9 @@ pub fn run() {
                     commands::notelinks::install(app.handle());
                     let handle = app.handle().clone();
                     std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
+                    // Print copies and library files of earlier runs (exported text, fonts).
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || commands::pdf::prune_print_caches(&handle));
                 }
                 Err(e) => {
                     app.manage(user::UserStore::unavailable(e.to_string()));
