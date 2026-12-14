@@ -110,6 +110,15 @@ async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: 
   return { quote, image: { denied: 'notVerses' }, fileStem: quote.reference };
 }
 
+/**
+ * The UI language a share's content depends on: only a word entry (gloss, definition) changes with
+ * it. A panel reloads on this value, not on every language switch: reloading a work share asks the
+ * export guard again.
+ */
+export function shareLoadLang(params: ShareParams, uiLang: ShareLang): ShareLang | null {
+  return params.kind === 'word' ? uiLang : null;
+}
+
 export function loadShare(params: ShareParams, uiLang: ShareLang): Promise<LoadedShare> {
   switch (params.kind) {
     case 'bible':

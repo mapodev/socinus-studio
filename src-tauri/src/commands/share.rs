@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::content::{ContentError, Db, Result};
-use crate::guard::{check_export, ExportGrant, ExportKind, ExportRequest, ExportSource};
+use crate::guard::{check_export_once, ExportGrant, ExportKind, ExportRequest, ExportSource};
 use crate::AppState;
 
 /// Hard share limits for protected work text, independent of the guard.
@@ -270,6 +270,34 @@ pub fn share_from(share: PreparedShare, check: ExportCheck) -> Result<ShareProte
     })
 }
 
+/// Key of a share selection (work, blocks and ranges) for [`check_share`].
+fn share_key(request: &ExportRequest) -> String {
+    use std::fmt::Write as _;
+    let mut key = String::from("share");
+    for source in &request.sources {
+        if let ExportSource::Work { work_id, blocks } = source {
+            let _ = write!(key, ":{work_id}");
+            for (block, range) in blocks {
+                match range {
+                    Some((s, e)) => {
+                        let _ = write!(key, ",{block}@{s}-{e}");
+                    }
+                    None => {
+                        let _ = write!(key, ",{block}");
+                    }
+                }
+            }
+        }
+    }
+    key
+}
+
+/// The share panel shows a selection again whenever it mounts (a restored layout, another
+/// language): the rule applies every time, the units count once per selection and hour.
+fn check_share(request: &ExportRequest) -> Result<ExportGrant> {
+    check_export_once(request, &share_key(request))
+}
+
 /// Protected work text for a share card or quote, after the guard. Runs on the blocking pool: the
 /// guard's check reads the content and the shared counter file.
 #[tauri::command]
@@ -277,7 +305,7 @@ pub async fn share_protected(state: State<'_, AppState>, request: ShareProtected
     let store = state.store()?;
     crate::commands::blocking(move || {
         match &request {
-            ShareProtectedRequest::Work { work_id, blocks } => share_work(&store, *work_id, blocks, &check_export),
+            ShareProtectedRequest::Work { work_id, blocks } => share_work(&store, *work_id, blocks, &check_share),
         }
     })
     .await
@@ -450,6 +478,18 @@ pub fn write_png(path: &Path, data: &[u8]) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A share selection shown again (a remount, another UI language) has the same key, so the
+    /// guard counts it once per hour; another range or block is another selection.
+    #[test]
+    fn a_share_selection_has_a_stable_key() {
+        let req = |blocks: Vec<(i64, Option<(u32, u32)>)>| ExportRequest { kind: ExportKind::Share, sources: vec![ExportSource::Work { work_id: 7, blocks }] };
+        let a = req(vec![(1, Some((0, 40))), (2, None)]);
+        assert_eq!(share_key(&a), share_key(&req(vec![(1, Some((0, 40))), (2, None)])));
+        assert_eq!(share_key(&a), "share:7,1@0-40,2");
+        assert_ne!(share_key(&a), share_key(&req(vec![(1, Some((0, 41))), (2, None)])));
+        assert_ne!(share_key(&a), share_key(&req(vec![(1, Some((0, 40)))])));
+    }
 
     #[test]
     fn svg_export_checks_path_and_content() {

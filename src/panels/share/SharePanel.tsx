@@ -13,7 +13,7 @@ import { brandFor, CARD_STYLES, cardColors, FORMAT_SIZE, SHARE_FORMATS, type Car
 import { defaultImageTemplate, IMAGE_TEMPLATES, type ImageTemplateId, imageTemplate } from '../../share/imageTheme';
 import { CITE_STYLES, shareText, type CiteStyle } from '../../share/citeStyles';
 import { cardFits, imageFits } from '../../share/layout';
-import { loadShare, ShareMissingError, type LoadedShare, type ShareParams } from '../../share/load';
+import { loadShare, shareLoadLang, ShareMissingError, type LoadedShare, type ShareParams } from '../../share/load';
 import { cardTextOf, type ShareLang } from '../../share/quote';
 import { renderCard, type Rendered } from '../../share/renderCard';
 import { canNumber, citationText, renderVerseImage, segmentsText } from '../../share/renderImage';
@@ -54,12 +54,13 @@ export function SharePanel(props: PanelProps) {
   const [status, setStatus] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
 
+  const loadLang = params ? shareLoadLang(params, uiLang as ShareLang) : null;
   useEffect(() => {
     if (!params) return;
     let alive = true;
     setLoaded(null);
     setError(null);
-    loadShare(params, uiLang as ShareLang)
+    loadShare(params, loadLang ?? (uiLang as ShareLang))
       .then((l) => {
         if (!alive) return;
         setLoaded(l);
@@ -69,7 +70,7 @@ export function SharePanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [params, uiLang]);
+  }, [params, loadLang]);
 
   const imageAllowed = loaded !== null && 'content' in loaded.image;
   const activeMode: Mode = mode === 'image' && imageAllowed ? 'image' : 'card';
