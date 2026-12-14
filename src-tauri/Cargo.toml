@@ -87,6 +87,9 @@ reqwest = { version = "0.13", default-features = false }
 # Module catalogue (V040 F6, ADR 0007): the second, click-only network exception. rustls with ring is
 # the provider the updater plugin installs too; tar reads CrossWire's `mods.d.tar.gz` index.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Certificate check of RTMPS stream destinations (live streaming) with the OS trust store; already
+# in the tree through the updater.
+rustls-platform-verifier = "0.7"
 tar = { version = "0.4", default-features = false }
 # Sync file (src/sync, docs/sync/SPEC.md): key derivation of encrypted .sscloud files, catalogue patterns.
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }

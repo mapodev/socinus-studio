@@ -252,7 +252,20 @@ pub async fn slides_quote(
 ) -> Result<QuoteText> {
     require_main(&webview)?;
     let store = state.store()?;
-    crate::commands::blocking(move || {
+    crate::commands::blocking(move || guarded_quote(&store, ExportKind::Slides, work_id, block_id, start, end)).await
+}
+
+/// Text of a work quote for an output of kind `kind` (slides, live stream): first the export
+/// rule (`guard::check_export`), then only the granted range of the block.
+pub(crate) fn guarded_quote(
+    store: &crate::content::ContentStore,
+    kind: ExportKind,
+    work_id: i64,
+    block_id: i64,
+    start: Option<u32>,
+    end: Option<u32>,
+) -> Result<QuoteText> {
+    {
         let (text, work_title, author, lang): (String, String, Option<String>, String) = store.with(Db::Library, |c| {
             c.query_row(
                 "SELECT json_extract(b.json, '$.text'), w.title, w.author, w.lang
@@ -267,7 +280,7 @@ pub async fn slides_quote(
         let len = text.chars().count() as u32;
         let (s, e, clamped) = clamp_quote_range(len, start, end);
         let grant = guard::check_export(&ExportRequest {
-            kind: ExportKind::Slides,
+            kind,
             sources: vec![ExportSource::Work { work_id, blocks: vec![(block_id, Some((s, e)))] }],
         })?;
         let granted = grant.sources.iter().find_map(|src| match src {
@@ -288,8 +301,7 @@ pub async fn slides_quote(
             lang,
             truncated: clamped || grant.truncated || (gs, ge) != (s, e),
         })
-    })
-    .await
+    }
 }
 
 /// Längstes Werkzitat, das ein Foliengenerator vorschlägt (Zeichen).

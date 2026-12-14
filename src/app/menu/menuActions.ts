@@ -27,6 +27,7 @@ import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
 import { routeUndo } from '../undo/keys';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
+import '../../live/action'; // registers `live-studio` (one box: Open Live Studio)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
 import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';

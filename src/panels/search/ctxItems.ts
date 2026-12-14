@@ -7,6 +7,7 @@ import { openEntity, openPanel } from '../../app/workspaceApi';
 import { presentFrom } from '../slides/gather';
 import { presentEntries } from '../slides/PresentMenu';
 import '../slides/ctxItems';
+import '../../live/ctxItems';
 import { citeChildren } from '../../app/contextmenu/citeItems';
 import { copyLink } from '../../app/deeplinks';
 import { refLink } from '../../core/deeplink';

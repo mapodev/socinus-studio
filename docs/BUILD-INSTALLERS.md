@@ -263,8 +263,10 @@ PATH=/opt/homebrew/opt/rustup/bin:$PATH sh scripts/release/build-macos.sh x86_64
 Per architecture `build-macos.sh` then does, and stops on the first failure:
 
 1. Tauri signs the binary and the `.app` with the hardened runtime (`bundle.macOS.hardenedRuntime`,
-   default `true`; no entitlements file: WKWebView needs none, and the `--pdf-text` reader is the
-   same binary), submits the `.app` to Apple's notary service, waits and staples the ticket
+   default `true`; entitlements from `src-tauri/Entitlements.plist` (`bundle.macOS.entitlements`):
+   only `com.apple.security.device.camera` and `com.apple.security.device.audio-input` for the
+   Live Studio (`docs/livestream/PLAN.md` §7) — WKWebView itself needs none, and the `--pdf-text`
+   reader is the same binary; the usage texts are in `src-tauri/Info.plist`), submits the `.app` to Apple's notary service, waits and staples the ticket
    (tauri-bundler `macos/app.rs`, before the `.dmg` is made). The `.dmg` is signed with the same
    identity.
 2. The script checks the `runtime` flag (`codesign -dv`), `xcrun stapler validate` and

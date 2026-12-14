@@ -38,6 +38,7 @@ import { refLink } from '../../core/deeplink';
 import { openDossier } from '../../app/workspaceApi';
 import { replacedBy, runsOf, selectionAnchors } from './marks';
 import '../slides/ctxItems';
+import '../../live/ctxItems';
 import './markTexts';
 import { grammarFromWord } from '../search/grammar/fromWord';
 import '../search/grammar/texts';

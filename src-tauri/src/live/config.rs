@@ -1,0 +1,336 @@
+//! Live settings in `live.json` (app data directory): destinations with server URL, name, preset
+//! and output, and the video preset. Stream keys are never stored here; they live in the OS
+//! keychain ([`super::keys`]). Everything read from disk or the webview is sanitised.
+
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::keys::{self, SecretStore};
+use super::rtmp;
+use super::session::OutputFormat;
+use super::LiveError;
+
+pub const FILE_NAME: &str = "live.json";
+const MAX_DESTINATIONS: usize = 16;
+const MAX_NAME_CHARS: usize = 60;
+const MAX_FILE_BYTES: u64 = 256 * 1024;
+
+/// Destination presets (PLAN §8). TikTok hands out server URL and key only to accounts it has
+/// granted LIVE Producer access (O1): the preset has no default server and the UI says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Preset {
+    Youtube,
+    Tiktok,
+    Custom,
+}
+
+impl Preset {
+    /// Default server URL (the user can edit it; YouTube shows its own in YouTube Studio).
+    pub fn default_server(self) -> &'static str {
+        match self {
+            Preset::Youtube => "rtmps://a.rtmps.youtube.com/live2",
+            Preset::Tiktok | Preset::Custom => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Destination {
+    pub id: String,
+    pub name: String,
+    pub preset: Preset,
+    /// `rtmp://` or `rtmps://` URL without the key; may be empty until the user pastes one. A key
+    /// pasted as part of the URL is moved to the keychain by [`sanitize`]/[`store`].
+    pub server: String,
+    pub output: OutputFormat,
+    pub enabled: bool,
+}
+
+/// Encoder presets of the 16:9 output (PLAN §6.2 "Encoder settings").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VideoPreset {
+    #[serde(rename = "720p30")]
+    P720p30,
+    #[serde(rename = "1080p30")]
+    P1080p30,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveConfig {
+    pub destinations: Vec<Destination>,
+    pub video: VideoPreset,
+}
+
+impl Default for LiveConfig {
+    fn default() -> Self {
+        LiveConfig {
+            destinations: vec![Destination {
+                id: "youtube".into(),
+                name: "YouTube".into(),
+                preset: Preset::Youtube,
+                server: Preset::Youtube.default_server().into(),
+                output: OutputFormat::Landscape,
+                enabled: true,
+            }],
+            video: VideoPreset::P720p30,
+        }
+    }
+}
+
+/// A destination id: `[a-z0-9-]`, 1–32 characters (also part of the keychain entry name).
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A stream key found at the end of a server URL (`rtmp://host/app/<key>`).
+pub struct UrlKey {
+    pub destination: String,
+    pub key: String,
+}
+
+impl std::fmt::Debug for UrlKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UrlKey").field("destination", &self.destination).finish_non_exhaustive()
+    }
+}
+
+/// Checks and normalises a configuration from the webview or from disk. A stream key pasted as
+/// part of a server URL is cut off the URL and returned separately (for the keychain).
+pub fn sanitize(mut cfg: LiveConfig) -> Result<(LiveConfig, Vec<UrlKey>), LiveError> {
+    if cfg.destinations.len() > MAX_DESTINATIONS {
+        return Err(LiveError::Config(format!("at most {MAX_DESTINATIONS} destinations")));
+    }
+    let mut seen = Vec::new();
+    let mut found = Vec::new();
+    for d in &mut cfg.destinations {
+        if !valid_id(&d.id) || seen.contains(&d.id) {
+            return Err(LiveError::Config("invalid or duplicate destination id".into()));
+        }
+        seen.push(d.id.clone());
+        d.name = d.name.chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect::<String>().trim().to_string();
+        d.server = d.server.trim().to_string();
+        if !d.server.is_empty() {
+            let url = rtmp::split_server(&d.server)?;
+            if let Some(key) = url.key {
+                found.push(UrlKey { destination: d.id.clone(), key: keys::clean_key(&key)? });
+            }
+            d.server = url.base;
+        }
+    }
+    Ok((cfg, found))
+}
+
+/// What reading `live.json` gave: the configuration (defaults when missing or broken) and keys
+/// that an older file held inside server URLs.
+fn read(dir: &Path) -> (LiveConfig, Vec<UrlKey>) {
+    let path = dir.join(FILE_NAME);
+    let Ok(bytes) = crate::fileio::read_capped(&path, MAX_FILE_BYTES) else { return (LiveConfig::default(), Vec::new()) };
+    match serde_json::from_slice::<LiveConfig>(&bytes).map_err(|e| LiveError::Config(e.to_string())).and_then(sanitize) {
+        Ok(read) => read,
+        Err(e) => {
+            log::warn!("live: {FILE_NAME} ignored: {e}");
+            (LiveConfig::default(), Vec::new())
+        }
+    }
+}
+
+/// Moves keys an older `live.json` held in server URLs into `secrets`. A key already in the
+/// keychain wins (it was entered on purpose); the URL copy is dropped.
+fn move_file_keys(found: &[UrlKey], secrets: &dyn SecretStore, identifier: &str) -> Result<(), LiveError> {
+    for k in found {
+        if keys::has_key(secrets, identifier, &k.destination) {
+            log::warn!("live: {FILE_NAME} had a key in the server URL of {}; the keychain already has one, which stays", k.destination);
+        } else {
+            keys::store_key(secrets, identifier, &k.destination, &k.key)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads `live.json`; a missing or broken file gives the defaults. Keys found in server URLs
+/// (written before URLs were checked for them) move to `secrets` and the file is rewritten
+/// without them; if that fails they are left out of the result, the file stays as it is and
+/// [`store`] refuses to overwrite it until they could be moved.
+pub fn load(dir: &Path, secrets: &dyn SecretStore, identifier: &str) -> LiveConfig {
+    let (cfg, found) = read(dir);
+    if !found.is_empty() {
+        if let Err(e) = move_file_keys(&found, secrets, identifier).and_then(|()| save(dir, &cfg)) {
+            log::warn!("live: moving stream keys out of {FILE_NAME} failed: {e}");
+        }
+    }
+    cfg
+}
+
+/// Saves a configuration from the Live Studio: sanitised, keys pasted into server URLs stored
+/// in `secrets` (before the file is written), and the keys of destinations that `previous` had
+/// and `cfg` no longer has deleted. Returns the saved configuration and the destinations whose
+/// key came from the URL.
+pub fn store(dir: &Path, cfg: LiveConfig, previous: &LiveConfig, secrets: &dyn SecretStore, identifier: &str) -> Result<(LiveConfig, Vec<String>), LiveError> {
+    let (cfg, found) = sanitize(cfg)?;
+    // Keys still in the file on disk (an earlier move failed) must reach the keychain before the
+    // file is replaced, or they would be lost.
+    move_file_keys(&read(dir).1, secrets, identifier)?;
+    for k in &found {
+        keys::store_key(secrets, identifier, &k.destination, &k.key)?;
+    }
+    save(dir, &cfg)?;
+    for gone in previous.destinations.iter().filter(|p| !cfg.destinations.iter().any(|d| d.id == p.id)) {
+        if let Err(e) = keys::delete_key(secrets, identifier, &gone.id) {
+            log::warn!("live: stream key of removed destination {} not deleted: {e}", gone.id);
+        }
+    }
+    Ok((cfg, found.into_iter().map(|k| k.destination).collect()))
+}
+
+/// Writes `live.json` atomically (temporary file, then rename).
+pub fn save(dir: &Path, cfg: &LiveConfig) -> Result<(), LiveError> {
+    fs::create_dir_all(dir)?;
+    let path = dir.join(FILE_NAME);
+    let tmp = path.with_extension("json.tmp");
+    let bytes = serde_json::to_vec_pretty(cfg).map_err(|e| LiveError::Config(e.to_string()))?;
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dest(id: &str, server: &str) -> Destination {
+        Destination { id: id.into(), name: "  Main\u{7}  ".into(), preset: Preset::Custom, server: server.into(), output: OutputFormat::Landscape, enabled: true }
+    }
+
+    #[test]
+    fn defaults_have_youtube_over_rtmps() {
+        let cfg = LiveConfig::default();
+        assert_eq!(cfg.destinations[0].server, "rtmps://a.rtmps.youtube.com/live2");
+        assert_eq!(cfg.video, VideoPreset::P720p30);
+        assert_eq!(Preset::Tiktok.default_server(), "");
+    }
+
+    #[test]
+    fn sanitize_cleans_names_and_checks_ids_and_servers() {
+        let (cfg, found) = sanitize(LiveConfig { destinations: vec![dest("a-1", " rtmp://host/app "), dest("tiktok", "")], video: VideoPreset::P1080p30 }).unwrap();
+        assert!(found.is_empty());
+        assert_eq!(cfg.destinations[0].name, "Main");
+        assert_eq!(cfg.destinations[0].server, "rtmp://host/app");
+        for bad in [vec![dest("A", "")], vec![dest("a", ""), dest("a", "")], vec![dest("a", "http://x/y")], vec![dest(&"x".repeat(33), "")]] {
+            assert!(sanitize(LiveConfig { destinations: bad, video: VideoPreset::P720p30 }).is_err());
+        }
+        let many = (0..17).map(|i| dest(&format!("d{i}"), "")).collect();
+        assert!(sanitize(LiveConfig { destinations: many, video: VideoPreset::P720p30 }).is_err());
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sstudio-live-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn save_and_load_round_trip_and_broken_files_fall_back() {
+        let dir = temp_dir("rt");
+        let secrets = keys::MemoryStore::default();
+        assert_eq!(load(&dir, &secrets, "app"), LiveConfig::default());
+        let cfg = LiveConfig { destinations: vec![dest("x", "rtmps://a.rtmps.youtube.com/live2")], video: VideoPreset::P1080p30 };
+        let (cfg, _) = sanitize(cfg).unwrap();
+        save(&dir, &cfg).unwrap();
+        assert_eq!(load(&dir, &secrets, "app"), cfg);
+        let text = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(text.contains("\"1080p30\"") && !text.to_lowercase().contains("key"), "{text}");
+        fs::write(dir.join(FILE_NAME), b"{ not json").unwrap();
+        assert_eq!(load(&dir, &secrets, "app"), LiveConfig::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_pasted_into_the_server_url_goes_to_the_keychain_only() {
+        let dir = temp_dir("urlkey");
+        let secrets = keys::MemoryStore::default();
+        let previous = LiveConfig::default();
+        let cfg = LiveConfig { destinations: vec![dest("youtube", "rtmp://a.rtmp.youtube.com/live2/abcd-efgh-ijkl")], video: VideoPreset::P720p30 };
+        let (saved, moved) = store(&dir, cfg, &previous, &secrets, "app").unwrap();
+        assert_eq!(moved, vec!["youtube".to_string()]);
+        assert_eq!(saved.destinations[0].server, "rtmp://a.rtmp.youtube.com/live2");
+        assert_eq!(keys::load_key(&secrets, "app", "youtube").as_deref(), Some("abcd-efgh-ijkl"));
+        let text = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(!text.contains("abcd-efgh-ijkl"), "{text}");
+        assert_eq!(load(&dir, &secrets, "app"), saved);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_file_with_a_key_in_the_url_is_migrated_on_load() {
+        let dir = temp_dir("migrate");
+        fs::create_dir_all(&dir).unwrap();
+        let old = LiveConfig { destinations: vec![dest("yt", "rtmps://a.rtmps.youtube.com/live2/old-key-123")], video: VideoPreset::P720p30 };
+        fs::write(dir.join(FILE_NAME), serde_json::to_vec(&old).unwrap()).unwrap();
+        let secrets = keys::MemoryStore::default();
+        let cfg = load(&dir, &secrets, "app");
+        assert_eq!(cfg.destinations[0].server, "rtmps://a.rtmps.youtube.com/live2");
+        assert_eq!(keys::load_key(&secrets, "app", "yt").as_deref(), Some("old-key-123"));
+        assert!(!fs::read_to_string(dir.join(FILE_NAME)).unwrap().contains("old-key-123"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migration_never_replaces_a_key_already_in_the_keychain() {
+        let dir = temp_dir("keep");
+        fs::create_dir_all(&dir).unwrap();
+        let old = LiveConfig { destinations: vec![dest("yt", "rtmp://h/app/url-key")], video: VideoPreset::P720p30 };
+        fs::write(dir.join(FILE_NAME), serde_json::to_vec(&old).unwrap()).unwrap();
+        let secrets = keys::MemoryStore::default();
+        keys::store_key(&secrets, "app", "yt", "entered-key").unwrap();
+        assert_eq!(load(&dir, &secrets, "app").destinations[0].server, "rtmp://h/app");
+        assert_eq!(keys::load_key(&secrets, "app", "yt").as_deref(), Some("entered-key"));
+        assert!(!fs::read_to_string(dir.join(FILE_NAME)).unwrap().contains("url-key"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A keychain that refuses to store (locked).
+    struct Refusing;
+    impl SecretStore for Refusing {
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), LiveError> {
+            Err(LiveError::Keychain("locked".into()))
+        }
+        fn delete(&self, _: &str) -> Result<(), LiveError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_key_that_could_not_be_moved_is_not_overwritten_by_a_save() {
+        let dir = temp_dir("locked");
+        fs::create_dir_all(&dir).unwrap();
+        let old = LiveConfig { destinations: vec![dest("yt", "rtmp://h/app/only-copy")], video: VideoPreset::P720p30 };
+        fs::write(dir.join(FILE_NAME), serde_json::to_vec(&old).unwrap()).unwrap();
+        let shown = load(&dir, &Refusing, "app");
+        assert_eq!(shown.destinations[0].server, "rtmp://h/app", "the key is never handed to the UI");
+        assert!(store(&dir, shown.clone(), &shown, &Refusing, "app").is_err());
+        assert!(fs::read_to_string(dir.join(FILE_NAME)).unwrap().contains("only-copy"), "the only copy survives");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_a_destination_deletes_its_key() {
+        let dir = temp_dir("remove");
+        let secrets = keys::MemoryStore::default();
+        let previous = LiveConfig { destinations: vec![dest("a", ""), dest("b", "")], video: VideoPreset::P720p30 };
+        keys::store_key(&secrets, "app", "a", "key-a").unwrap();
+        keys::store_key(&secrets, "app", "b", "key-b").unwrap();
+        let next = LiveConfig { destinations: vec![dest("a", "")], video: VideoPreset::P720p30 };
+        store(&dir, next, &previous, &secrets, "app").unwrap();
+        assert!(keys::has_key(&secrets, "app", "a"));
+        assert!(!keys::has_key(&secrets, "app", "b"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

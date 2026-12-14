@@ -1,0 +1,857 @@
+//! A live session (PLAN §6.2 "Fan-out"): encoded chunks from the compositor worker arrive as
+//! batches ([`parse_batch`]), become FLV tag bodies and go to every destination of their output.
+//! Each destination has its own thread, connection and bounded queue; when a queue overflows it
+//! drops until the next key frame, so one slow destination never blocks the encoder or the
+//! others. A lost connection reconnects with backoff (1 s → 30 s), resends metadata and sequence
+//! headers and resumes at a key frame.
+//!
+//! Outputs: one per picture format. 0.4.2 starts with landscape only; the batch format, the
+//! header set and destination routing already carry the portrait output (dual output, O2).
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use parking_lot::{Condvar, Mutex};
+use serde::{Deserialize, Serialize};
+
+use super::flv::{self, StreamMeta};
+use super::rtmp::{self, Publisher, Target, MSG_AUDIO, MSG_DATA_AMF0, MSG_VIDEO};
+use super::LiveError;
+
+/// Track ids of the batch format (`src/live/batch.ts`).
+pub const TRACK_VIDEO_LANDSCAPE: u8 = 0;
+pub const TRACK_AUDIO: u8 = 1;
+pub const TRACK_VIDEO_PORTRAIT: u8 = 2;
+/// Entry flags: key frame; decoder configuration (avcC / AAC description) instead of a frame.
+pub const FLAG_KEY: u8 = 1;
+pub const FLAG_CONFIG: u8 = 2;
+
+const ENTRY_HEADER: usize = 1 + 1 + 8 + 4;
+pub const MAX_BATCH_BYTES: usize = 16 << 20;
+const MAX_ENTRY_BYTES: usize = 8 << 20;
+const MAX_ENTRIES: usize = 2048;
+
+/// A destination queue holds at most this much stream time …
+const MAX_QUEUE_MS: u32 = 3000;
+/// … and this many bytes.
+const MAX_QUEUE_BYTES: usize = 24 << 20;
+/// Connecting and publishing to one destination, all addresses and TLS included, ends by then.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// `stop` waits this long for the destinations to unpublish; a thread still blocked in a
+/// connect or a write after that ends on its own (its stop flag is set) without holding up the UI.
+/// Such a thread that still reaches `Publish.Start` unpublishes at once (the pump checks the flag
+/// first); a new session started in that moment may get "stream key in use" once and connects
+/// on its next attempt (backoff 1 s).
+const STOP_WAIT: Duration = Duration::from_secs(2);
+const BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// One entry of a batch: `[track u8, flags u8, ts_us i64 LE, len u32 LE, bytes…]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry<'a> {
+    pub track: u8,
+    pub flags: u8,
+    pub ts_us: i64,
+    pub data: &'a [u8],
+}
+
+/// Parses a batch; every length is bounded and checked against the buffer.
+pub fn parse_batch(bytes: &[u8]) -> Result<Vec<Entry<'_>>, LiveError> {
+    if bytes.len() > MAX_BATCH_BYTES {
+        return Err(LiveError::Protocol("batch too large".into()));
+    }
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        if out.len() >= MAX_ENTRIES {
+            return Err(LiveError::Protocol("too many entries in a batch".into()));
+        }
+        let h = bytes.get(pos..pos + ENTRY_HEADER).ok_or_else(|| LiveError::Protocol("batch entry header truncated".into()))?;
+        let track = h[0];
+        let flags = h[1];
+        let ts_us = i64::from_le_bytes(h[2..10].try_into().expect("8 bytes"));
+        let len = u32::from_le_bytes(h[10..14].try_into().expect("4 bytes")) as usize;
+        if len == 0 || len > MAX_ENTRY_BYTES {
+            return Err(LiveError::Protocol(format!("batch entry of {len} bytes")));
+        }
+        if !matches!(track, TRACK_VIDEO_LANDSCAPE | TRACK_AUDIO | TRACK_VIDEO_PORTRAIT) {
+            return Err(LiveError::Protocol(format!("unknown track {track}")));
+        }
+        if !(0..=i64::MAX / 2).contains(&ts_us) {
+            return Err(LiveError::Protocol("timestamp out of range".into()));
+        }
+        pos += ENTRY_HEADER;
+        let data = bytes.get(pos..pos + len).ok_or_else(|| LiveError::Protocol("batch entry data truncated".into()))?;
+        pos += len;
+        out.push(Entry { track, flags, ts_us, data });
+    }
+    Ok(out)
+}
+
+/// Picture format of an output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputFormat {
+    Landscape,
+    Portrait,
+}
+
+impl OutputFormat {
+    fn index(self) -> usize {
+        match self {
+            OutputFormat::Landscape => 0,
+            OutputFormat::Portrait => 1,
+        }
+    }
+
+    fn of_track(track: u8) -> Option<OutputFormat> {
+        match track {
+            TRACK_VIDEO_LANDSCAPE => Some(OutputFormat::Landscape),
+            TRACK_VIDEO_PORTRAIT => Some(OutputFormat::Portrait),
+            _ => None,
+        }
+    }
+}
+
+/// An FLV tag body ready for RTMP.
+#[derive(Debug)]
+pub struct Packet {
+    pub type_id: u8,
+    pub ts_ms: u32,
+    pub key: bool,
+    /// Sequence header or metadata: never dropped.
+    pub header: bool,
+    pub body: Vec<u8>,
+}
+
+/// Metadata and sequence headers, resent on every (re)connect.
+#[derive(Debug, Default, Clone)]
+struct HeaderSet {
+    meta: [Option<Arc<Packet>>; 2],
+    avc: [Option<Arc<Packet>>; 2],
+    aac: Option<Arc<Packet>>,
+}
+
+#[derive(Debug, Default)]
+struct QueueState {
+    items: VecDeque<Arc<Packet>>,
+    bytes: usize,
+    waiting_key: bool,
+    dropped: u64,
+    closed: bool,
+}
+
+/// Bounded queue of one destination with the drop-to-key-frame policy.
+#[derive(Debug, Default)]
+pub struct Queue {
+    state: Mutex<QueueState>,
+    ready: Condvar,
+}
+
+impl Queue {
+    pub fn push(&self, p: Arc<Packet>) {
+        let mut s = self.state.lock();
+        if s.closed {
+            return;
+        }
+        if s.waiting_key && !p.header {
+            if p.type_id == MSG_VIDEO && p.key {
+                s.waiting_key = false;
+            } else {
+                s.dropped += 1;
+                return;
+            }
+        }
+        s.bytes += p.body.len();
+        s.items.push_back(p);
+        if span(&s.items) > MAX_QUEUE_MS || s.bytes > MAX_QUEUE_BYTES {
+            let before = s.items.len();
+            s.items.retain(|p| p.header);
+            s.dropped += (before - s.items.len()) as u64;
+            s.bytes = s.items.iter().map(|p| p.body.len()).sum();
+            s.waiting_key = true;
+        }
+        drop(s);
+        self.ready.notify_one();
+    }
+
+    pub fn pop(&self, timeout: Duration) -> Option<Arc<Packet>> {
+        let mut s = self.state.lock();
+        if s.items.is_empty() && !s.closed {
+            self.ready.wait_for(&mut s, timeout);
+        }
+        let p = s.items.pop_front()?;
+        s.bytes -= p.body.len();
+        Some(p)
+    }
+
+    /// After a (re)connect: forget what is queued and start again at the next key frame.
+    pub fn restart(&self) {
+        let mut s = self.state.lock();
+        let n = s.items.len() as u64;
+        s.items.clear();
+        s.bytes = 0;
+        s.dropped += n;
+        s.waiting_key = true;
+    }
+
+    pub fn close(&self) {
+        self.state.lock().closed = true;
+        self.ready.notify_all();
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.state.lock().dropped
+    }
+
+    /// Stream time waiting in the queue.
+    pub fn span_ms(&self) -> u32 {
+        span(&self.state.lock().items)
+    }
+}
+
+/// Stream time between the first and the last frame; headers carry no time of their own.
+fn span(items: &VecDeque<Arc<Packet>>) -> u32 {
+    let mut frames = items.iter().filter(|p| !p.header);
+    match (frames.next(), items.iter().rev().find(|p| !p.header)) {
+        (Some(a), Some(b)) => b.ts_ms.saturating_sub(a.ts_ms),
+        _ => 0,
+    }
+}
+
+/// A destination of a session: its target holds the stream key (only in memory, while live).
+#[derive(Debug, Clone)]
+pub struct DestinationSpec {
+    pub id: String,
+    pub output: OutputFormat,
+    pub target: Target,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DestState {
+    Connecting,
+    Live,
+    Reconnecting,
+    Stopped,
+}
+
+/// Health of one destination (PLAN §2.6 "Health").
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DestStatus {
+    pub id: String,
+    pub state: DestState,
+    /// Last error, with the stream key redacted.
+    pub error: Option<String>,
+    pub kbps: u32,
+    pub bytes_sent: u64,
+    pub queue_ms: u32,
+    pub dropped: u64,
+    pub reconnects: u32,
+    pub uptime_s: u64,
+}
+
+#[derive(Debug)]
+struct DestStats {
+    state: DestState,
+    error: Option<String>,
+    bytes_sent: u64,
+    kbps: u32,
+    reconnects: u32,
+    live_since: Option<Instant>,
+}
+
+struct Dest {
+    spec: DestinationSpec,
+    queue: Queue,
+    stats: Mutex<DestStats>,
+    stop: AtomicBool,
+}
+
+impl Dest {
+    fn set_state(&self, state: DestState) {
+        let mut s = self.stats.lock();
+        s.state = state;
+        if state == DestState::Live {
+            s.live_since = Some(Instant::now());
+            s.error = None;
+        } else {
+            s.live_since = None;
+        }
+    }
+
+    fn fail(&self, e: &LiveError) {
+        let text = rtmp::redact(&e.to_string(), &self.spec.target.stream);
+        log::warn!("live: destination {} ({}): {text}", self.spec.id, self.spec.target.host);
+        let mut s = self.stats.lock();
+        s.error = Some(text);
+        s.live_since = None;
+    }
+
+    fn status(&self) -> DestStatus {
+        let s = self.stats.lock();
+        DestStatus {
+            id: self.spec.id.clone(),
+            state: s.state,
+            error: s.error.clone(),
+            kbps: s.kbps,
+            bytes_sent: s.bytes_sent,
+            queue_ms: self.queue.span_ms(),
+            dropped: self.queue.dropped(),
+            reconnects: s.reconnects,
+            uptime_s: s.live_since.map_or(0, |t| t.elapsed().as_secs()),
+        }
+    }
+}
+
+/// How a session connects and asks for key frames (replaced in tests).
+pub struct Hooks {
+    pub connect: Box<dyn Fn(&Target) -> Result<Publisher, LiveError> + Send + Sync>,
+    pub request_key: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Hooks {
+    /// Network connection (TCP/TLS) with the given key-frame request.
+    pub fn network(request_key: Box<dyn Fn() + Send + Sync>) -> Hooks {
+        Hooks {
+            connect: Box::new(|target| rtmp::connect(target, CONNECT_TIMEOUT)),
+            request_key,
+        }
+    }
+}
+
+/// Health of the whole session.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStatus {
+    pub uptime_s: u64,
+    pub video_frames: u64,
+    pub audio_frames: u64,
+    /// Encoded bitrate arriving from the worker over the last seconds.
+    pub input_kbps: u32,
+    pub destinations: Vec<DestStatus>,
+}
+
+/// A running session.
+pub struct Session {
+    outputs: Vec<OutputFormat>,
+    headers: Arc<Mutex<HeaderSet>>,
+    dests: Vec<Arc<Dest>>,
+    workers: Vec<JoinHandle<()>>,
+    start_us: Option<i64>,
+    last_ts: [u32; 3],
+    started: Instant,
+    video_frames: u64,
+    audio_frames: u64,
+    rate: RateMeter,
+    reorder_warned: bool,
+}
+
+/// Bytes per second over a sliding one-second window.
+#[derive(Debug)]
+struct RateMeter {
+    window_start: Instant,
+    bytes: u64,
+    kbps: u32,
+}
+
+impl RateMeter {
+    fn new() -> Self {
+        RateMeter { window_start: Instant::now(), bytes: 0, kbps: 0 }
+    }
+
+    fn add(&mut self, n: usize) {
+        self.bytes += n as u64;
+        let elapsed = self.window_start.elapsed();
+        if elapsed >= Duration::from_secs(1) {
+            self.kbps = (self.bytes * 8 / 1000).saturating_mul(1000).checked_div(elapsed.as_millis() as u64).unwrap_or(0) as u32;
+            self.bytes = 0;
+            self.window_start = Instant::now();
+        }
+    }
+}
+
+impl Session {
+    /// Starts the destination threads; they connect at once and wait for the first key frame.
+    pub fn start(outputs: &[(OutputFormat, StreamMeta)], destinations: Vec<DestinationSpec>, hooks: Hooks) -> Result<Session, LiveError> {
+        if outputs.is_empty() || destinations.is_empty() {
+            return Err(LiveError::Config("no output or no destination".into()));
+        }
+        let mut headers = HeaderSet::default();
+        for (format, meta) in outputs {
+            headers.meta[format.index()] = Some(Arc::new(Packet { type_id: MSG_DATA_AMF0, ts_ms: 0, key: false, header: true, body: flv::set_data_frame(meta) }));
+        }
+        let formats: Vec<OutputFormat> = outputs.iter().map(|(f, _)| *f).collect();
+        if let Some(d) = destinations.iter().find(|d| !formats.contains(&d.output)) {
+            return Err(LiveError::Config(format!("destination {} has no output of its format", d.id)));
+        }
+        let headers = Arc::new(Mutex::new(headers));
+        let hooks = Arc::new(hooks);
+        let mut session = Session {
+            outputs: formats,
+            headers: headers.clone(),
+            dests: Vec::new(),
+            workers: Vec::new(),
+            start_us: None,
+            last_ts: [0; 3],
+            started: Instant::now(),
+            video_frames: 0,
+            audio_frames: 0,
+            rate: RateMeter::new(),
+            reorder_warned: false,
+        };
+        for spec in destinations {
+            let dest = Arc::new(Dest {
+                spec,
+                queue: Queue::default(),
+                stats: Mutex::new(DestStats { state: DestState::Connecting, error: None, bytes_sent: 0, kbps: 0, reconnects: 0, live_since: None }),
+                stop: AtomicBool::new(false),
+            });
+            dest.queue.restart();
+            let (d, h, k) = (dest.clone(), headers.clone(), hooks.clone());
+            // On failure `session` drops here and stops the destinations already running.
+            let worker = std::thread::Builder::new().name(format!("live-{}", dest.spec.id)).spawn(move || run_destination(&d, &h, &k)).map_err(LiveError::Io)?;
+            session.dests.push(dest);
+            session.workers.push(worker);
+        }
+        log::info!("live: session started with {} destination(s)", session.dests.len());
+        Ok(session)
+    }
+
+    fn dispatch(&self, output: Option<OutputFormat>, p: Packet) {
+        let p = Arc::new(p);
+        for d in &self.dests {
+            if output.is_none_or(|o| d.spec.output == o) {
+                d.queue.push(p.clone());
+            }
+        }
+    }
+
+    /// Takes one batch from the worker.
+    pub fn push_batch(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
+        let mut entries = parse_batch(bytes)?;
+        // Interleave audio and video by time; configs keep their place before their frame.
+        entries.sort_by_key(|e| e.ts_us);
+        self.rate.add(bytes.len());
+        for e in entries {
+            let start = *self.start_us.get_or_insert(e.ts_us);
+            let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
+            let track = usize::from(e.track);
+            let ts_ms = ms.max(self.last_ts[track]);
+            self.last_ts[track] = ts_ms;
+            let config = e.flags & FLAG_CONFIG != 0;
+            match OutputFormat::of_track(e.track) {
+                Some(format) => {
+                    if !self.outputs.contains(&format) {
+                        return Err(LiveError::Protocol("video for an output that is not running".into()));
+                    }
+                    if config {
+                        let p = Arc::new(Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? });
+                        self.headers.lock().avc[format.index()] = Some(p.clone());
+                        for d in self.dests.iter().filter(|d| d.spec.output == format) {
+                            d.queue.push(p.clone());
+                        }
+                    } else {
+                        // WebCodecs hands out frames in decode order with presentation times and
+                        // never a decode time. The H.264 encoders of WebKit and Chromium do not
+                        // reorder (no B-frames: VideoToolbox runs with AllowFrameReordering off,
+                        // Media Foundation's output is matched to input order), so decode time ==
+                        // presentation time and the composition time is 0. A time going backwards
+                        // would mean reordering: the frame keeps the clamped time and it is logged.
+                        if ms < self.last_ts[track] && !self.reorder_warned {
+                            self.reorder_warned = true;
+                            log::warn!("live: video timestamps go backwards (encoder reorders frames); composition time 0 is wrong for this encoder");
+                        }
+                        let key = e.flags & FLAG_KEY != 0;
+                        self.video_frames += 1;
+                        self.dispatch(Some(format), Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) });
+                    }
+                }
+                None => {
+                    if config {
+                        let asc = flv::audio_specific_config(e.data)?;
+                        let p = Arc::new(Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) });
+                        self.headers.lock().aac = Some(p.clone());
+                        for d in &self.dests {
+                            d.queue.push(p.clone());
+                        }
+                    } else {
+                        self.audio_frames += 1;
+                        self.dispatch(None, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn status(&self) -> SessionStatus {
+        SessionStatus {
+            uptime_s: self.started.elapsed().as_secs(),
+            video_frames: self.video_frames,
+            audio_frames: self.audio_frames,
+            input_kbps: self.rate.kbps,
+            destinations: self.dests.iter().map(|d| d.status()).collect(),
+        }
+    }
+
+    /// Tells every destination to unpublish and close (idempotent, does not wait).
+    fn signal_stop(&self) {
+        for d in &self.dests {
+            d.stop.store(true, Ordering::SeqCst);
+            d.queue.close();
+        }
+    }
+
+    /// Stops every destination (`FCUnpublish`/`deleteStream`) and waits up to [`STOP_WAIT`] for
+    /// the threads; one still blocked in a connect or write finishes on its own.
+    pub fn stop(mut self) {
+        self.signal_stop();
+        let until = Instant::now() + STOP_WAIT;
+        let mut workers = std::mem::take(&mut self.workers);
+        while !workers.is_empty() && Instant::now() < until {
+            let (done, running): (Vec<_>, Vec<_>) = workers.into_iter().partition(JoinHandle::is_finished);
+            for w in done {
+                let _ = w.join();
+            }
+            workers = running;
+            if !workers.is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if workers.is_empty() {
+            log::info!("live: session stopped");
+        } else {
+            log::warn!("live: session stopped; {} destination(s) still closing in the background", workers.len());
+        }
+    }
+}
+
+impl Drop for Session {
+    /// A session dropped without `stop` (start error, app exit) still closes its destinations.
+    fn drop(&mut self) {
+        self.signal_stop();
+    }
+}
+
+fn sleep_unless_stopped(dest: &Dest, total: Duration) {
+    let until = Instant::now() + total;
+    while Instant::now() < until && !dest.stop.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
+    let mut backoff = Duration::from_secs(1);
+    let mut first = true;
+    while !dest.stop.load(Ordering::SeqCst) {
+        dest.set_state(if first { DestState::Connecting } else { DestState::Reconnecting });
+        if !first {
+            dest.stats.lock().reconnects += 1;
+        }
+        first = false;
+        let mut publisher = match (hooks.connect)(&dest.spec.target) {
+            Ok(p) => p,
+            Err(e) => {
+                dest.fail(&e);
+                sleep_unless_stopped(dest, backoff);
+                backoff = (backoff * 2).min(BACKOFF_MAX);
+                continue;
+            }
+        };
+        dest.queue.restart();
+        (hooks.request_key)();
+        let set = headers.lock().clone();
+        let output = dest.spec.output.index();
+        let initial: Vec<Arc<Packet>> = [set.meta[output].clone(), set.avc[output].clone(), set.aac.clone()].into_iter().flatten().collect();
+        let mut conn = Connection::new();
+        let result = initial.iter().try_for_each(|p| conn.send(dest, &mut publisher, p)).and_then(|()| {
+            dest.set_state(DestState::Live);
+            backoff = Duration::from_secs(1);
+            pump(dest, &mut publisher, &mut conn)
+        });
+        match result {
+            Ok(()) => {
+                publisher.close();
+                break;
+            }
+            Err(e) => {
+                dest.fail(&e);
+                sleep_unless_stopped(dest, backoff);
+                backoff = (backoff * 2).min(BACKOFF_MAX);
+            }
+        }
+    }
+    dest.set_state(DestState::Stopped);
+}
+
+/// Timestamps of one connection: rebased to start at 0, never decreasing per message type.
+struct Connection {
+    base: Option<u32>,
+    last: [u32; 3],
+    rate: RateMeter,
+}
+
+impl Connection {
+    fn new() -> Self {
+        Connection { base: None, last: [0; 3], rate: RateMeter::new() }
+    }
+
+    fn send(&mut self, dest: &Dest, p: &mut Publisher, pkt: &Packet) -> Result<(), LiveError> {
+        let slot = match pkt.type_id {
+            MSG_VIDEO => 0,
+            MSG_AUDIO => 1,
+            _ => 2,
+        };
+        let ts = if pkt.header {
+            self.last[slot]
+        } else {
+            let base = *self.base.get_or_insert(pkt.ts_ms);
+            pkt.ts_ms.saturating_sub(base).max(self.last[slot])
+        };
+        self.last[slot] = ts;
+        let before = p.bytes_out();
+        p.send(pkt.type_id, ts, &pkt.body)?;
+        let sent = p.bytes_out() - before;
+        self.rate.add(sent as usize);
+        let mut s = dest.stats.lock();
+        s.bytes_sent += sent;
+        s.kbps = self.rate.kbps;
+        Ok(())
+    }
+}
+
+fn pump(dest: &Dest, p: &mut Publisher, conn: &mut Connection) -> Result<(), LiveError> {
+    let mut last_poll = Instant::now();
+    loop {
+        if dest.stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        if let Some(pkt) = dest.queue.pop(Duration::from_millis(50)) {
+            conn.send(dest, p, &pkt)?;
+        }
+        if last_poll.elapsed() >= Duration::from_millis(100) {
+            p.poll()?;
+            last_poll = Instant::now();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::flv::tests::{AVCC, WEBKIT_ESDS};
+    use crate::live::rtmp::tests::{mock_server, Mode};
+    use crate::live::rtmp::MSG_DATA_AMF0;
+
+    fn entry(out: &mut Vec<u8>, track: u8, flags: u8, ts_us: i64, data: &[u8]) {
+        out.push(track);
+        out.push(flags);
+        out.extend_from_slice(&ts_us.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+    }
+
+    fn meta() -> StreamMeta {
+        StreamMeta { width: 1280, height: 720, fps: 30.0, video_kbps: 4500, audio_kbps: 160, sample_rate: 48_000, channels: 2 }
+    }
+
+    #[test]
+    fn batch_round_trip_and_bounds() {
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 33_333, &[1, 2, 3]);
+        entry(&mut b, TRACK_AUDIO, 0, 21_333, &[9]);
+        let e = parse_batch(&b).unwrap();
+        assert_eq!(e, vec![
+            Entry { track: 0, flags: 1, ts_us: 33_333, data: &[1, 2, 3] },
+            Entry { track: 1, flags: 0, ts_us: 21_333, data: &[9] },
+        ]);
+        assert!(parse_batch(&b[..b.len() - 1]).is_err(), "data truncated");
+        assert!(parse_batch(&b[..5]).is_err(), "header truncated");
+        let mut bad = Vec::new();
+        entry(&mut bad, 7, 0, 0, &[1]);
+        assert!(parse_batch(&bad).is_err(), "unknown track");
+        let mut bad = Vec::new();
+        entry(&mut bad, 0, 0, -5, &[1]);
+        assert!(parse_batch(&bad).is_err(), "negative timestamp");
+        let mut huge = vec![0u8, 0];
+        huge.extend_from_slice(&0i64.to_le_bytes());
+        huge.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_batch(&huge).is_err(), "announced length beyond the limit");
+        assert!(parse_batch(&[]).unwrap().is_empty());
+    }
+
+    fn pkt(type_id: u8, ts_ms: u32, key: bool, header: bool) -> Arc<Packet> {
+        Arc::new(Packet { type_id, ts_ms, key, header, body: vec![0; 10] })
+    }
+
+    #[test]
+    fn queue_waits_for_a_key_frame_after_restart() {
+        let q = Queue::default();
+        q.restart();
+        q.push(pkt(MSG_AUDIO, 0, false, false));
+        q.push(pkt(MSG_VIDEO, 0, false, false));
+        q.push(pkt(MSG_VIDEO, 33, false, true)); // header passes
+        q.push(pkt(MSG_VIDEO, 66, true, false));
+        q.push(pkt(MSG_AUDIO, 70, false, false));
+        assert_eq!(q.dropped(), 2);
+        let got: Vec<(u32, bool)> = std::iter::from_fn(|| q.pop(Duration::from_millis(1))).map(|p| (p.ts_ms, p.header)).collect();
+        assert_eq!(got, vec![(33, true), (66, false), (70, false)]);
+    }
+
+    #[test]
+    fn overflowing_queue_drops_to_the_next_key_frame_but_keeps_headers() {
+        let q = Queue::default();
+        q.push(pkt(MSG_VIDEO, 0, true, false));
+        q.push(pkt(MSG_AUDIO, 0, false, true));
+        for i in 1..=100u32 {
+            q.push(pkt(MSG_VIDEO, i * 33, false, false));
+        }
+        // 3.3 s of stream time: everything but the header went, and it waits for a key frame.
+        assert!(q.dropped() > 90);
+        assert_eq!(q.span_ms(), 0);
+        q.push(pkt(MSG_VIDEO, 3400, false, false));
+        q.push(pkt(MSG_VIDEO, 3433, true, false));
+        let got: Vec<(u32, bool)> = std::iter::from_fn(|| q.pop(Duration::from_millis(1))).map(|p| (p.ts_ms, p.key)).collect();
+        assert_eq!(got, vec![(0, false), (3433, true)]);
+    }
+
+    #[test]
+    fn closed_queue_returns_at_once() {
+        let q = Queue::default();
+        q.close();
+        let t = Instant::now();
+        assert!(q.pop(Duration::from_secs(5)).is_none());
+        assert!(t.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn session_streams_headers_and_frames_to_the_mock_server() {
+        let (port, server) = mock_server(Mode::Accept);
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let k = keys.clone();
+        let hooks = Hooks::network(Box::new(move || {
+            k.fetch_add(1, Ordering::SeqCst);
+        }));
+        let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "session-key").unwrap();
+        let mut session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        // Wait until the destination is live (connected and published).
+        let until = Instant::now() + Duration::from_secs(5);
+        while session.status().destinations[0].state != DestState::Live {
+            assert!(Instant::now() < until, "destination did not go live: {:?}", session.status().destinations[0]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let t0 = 5_000_000i64;
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, t0, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, t0, &[0, 0, 0, 2, 0x65, 0x88]);
+        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, t0 + 1000, &WEBKIT_ESDS);
+        entry(&mut b, TRACK_AUDIO, 0, t0 + 1000, &[0x21, 0x10]);
+        session.push_batch(&b).unwrap();
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, t0 + 33_333, &[0, 0, 0, 2, 0x41, 0x9A]);
+        entry(&mut b, TRACK_AUDIO, 0, t0 + 22_333, &[0x21, 0x11]);
+        session.push_batch(&b).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while session.status().destinations[0].bytes_sent < 100 {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let status = session.status();
+        assert_eq!((status.video_frames, status.audio_frames), (2, 2));
+        session.stop();
+        let seen = server.join().unwrap();
+        assert!(keys.load(Ordering::SeqCst) >= 1, "a key frame was requested after connecting");
+        let summary: Vec<(u8, u32, Vec<u8>)> = seen.media.iter().map(|m| (m.type_id, m.timestamp, m.payload[..2.min(m.payload.len())].to_vec())).collect();
+        // Metadata first; the sequence headers arrive through the queue (none existed when it
+        // connected), then the frames rebased to 0 ms.
+        assert_eq!(summary[0].0, MSG_DATA_AMF0);
+        let rest: Vec<(u8, u32, Vec<u8>)> = summary[1..].to_vec();
+        assert_eq!(rest, vec![
+            (MSG_VIDEO, 0, vec![0x17, 0x00]),
+            (MSG_VIDEO, 0, vec![0x17, 0x01]),
+            (MSG_AUDIO, 0, vec![0xAF, 0x00]),
+            (MSG_AUDIO, 1, vec![0xAF, 0x01]),
+            (MSG_AUDIO, 22, vec![0xAF, 0x01]),
+            (MSG_VIDEO, 33, vec![0x27, 0x01]),
+        ]);
+        assert_eq!(&seen.media[3].payload[2..], &[0x11, 0x90], "WebKit's ES_Descriptor became the bare AudioSpecificConfig");
+        let names: Vec<&str> = seen.commands.iter().map(|c| c[0].as_str().unwrap()).collect();
+        assert_eq!(names.last(), Some(&"deleteStream"));
+    }
+
+    #[test]
+    fn failing_destination_reconnects_and_reports_without_the_key() {
+        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Rejected("NetStream.Publish.BadName: hidden-key-77".into()))), request_key: Box::new(|| {}) };
+        let target = Target::new("rtmp://127.0.0.1:1/live", "hidden-key-77").unwrap();
+        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "x".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            let d = &session.status().destinations[0];
+            if d.reconnects >= 1 {
+                let err = d.error.clone().unwrap();
+                assert!(err.contains("BadName") && !err.contains("hidden-key-77"), "{err}");
+                break;
+            }
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let t = Instant::now();
+        session.stop();
+        assert!(t.elapsed() < Duration::from_secs(2), "stop interrupts the backoff");
+    }
+
+    #[test]
+    fn stop_does_not_wait_for_a_hanging_connect() {
+        let hooks = Hooks {
+            connect: Box::new(|_| {
+                std::thread::sleep(Duration::from_secs(6));
+                Err(LiveError::Timeout("connection".into()))
+            }),
+            request_key: Box::new(|| {}),
+        };
+        let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "h".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let t = Instant::now();
+        session.stop();
+        assert!(t.elapsed() < STOP_WAIT + Duration::from_secs(1), "took {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_dropped_session_stops_its_destinations() {
+        let attempts = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let a = attempts.clone();
+        let hooks = Hooks {
+            connect: Box::new(move |_| {
+                a.fetch_add(1, Ordering::SeqCst);
+                Err(LiveError::Closed)
+            }),
+            request_key: Box::new(|| {}),
+        };
+        let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while attempts.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(session);
+        let after_drop = attempts.load(Ordering::SeqCst);
+        // Without the stop flag the 1 s backoff would end in a second attempt.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(attempts.load(Ordering::SeqCst), after_drop);
+    }
+
+    #[test]
+    fn portrait_destination_needs_a_portrait_output() {
+        let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
+        let r = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target }], hooks);
+        assert!(r.is_err());
+    }
+}

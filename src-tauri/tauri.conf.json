@@ -75,8 +75,12 @@
     ],
     "shortDescription": "Bible and Socinian works study",
     "macOS": {
+      "entitlements": "Entitlements.plist",
       "files": {
-        "Resources/Assets.car": "icons/Assets.car"
+        "Resources/Assets.car": "icons/Assets.car",
+        "Resources/en.lproj/InfoPlist.strings": "locales/en.lproj/InfoPlist.strings",
+        "Resources/de.lproj/InfoPlist.strings": "locales/de.lproj/InfoPlist.strings",
+        "Resources/pl.lproj/InfoPlist.strings": "locales/pl.lproj/InfoPlist.strings"
       }
     }
   }

@@ -70,6 +70,9 @@ pub enum ExportKind {
     Ai,
     /// A chapter part read aloud in the reader (`commands::speech`).
     Speech,
+    /// Text put on air in the Live Studio (`commands::live::live_quote`, livestream PLAN §3):
+    /// one "put on air" is one export action under the same limits.
+    Stream,
 }
 
 /// Source of an export.

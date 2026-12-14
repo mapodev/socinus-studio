@@ -18,6 +18,7 @@ import { useModuleError } from '../panels/modules/ModulesPanel';
 import { autoStatusLine, backupErrorKey } from '../panels/notes/fullBackupModel';
 import { backendNote } from '../panels/search/backendNote';
 import { grammarErrorKey } from '../ipc/grammar';
+import { liveErrorText } from '../live/errors';
 import { shelfErrorKey } from '../panels/mybooks/model';
 import type { AutoView } from '../ipc/backup';
 // Registers the texts of every explainer below (they import them as well; explicit on purpose).
@@ -178,6 +179,8 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
       return key ? translate(lang, `grammar.err.${key}`) : undefined;
     },
   },
+  // Live Studio `liveErrorText`: `[live] <category>: <detail>` → `live.err.<category>` (+ detail).
+  { match: (c) => c === 'live', explain: (c, lang) => liveErrorText(new Error(sample(c)), tr(lang)) },
   // BookBuilderPanel (inline): `[book-exists] <path>` → `book.exists`.
   { match: (c) => c === 'book-exists', explain: (_c, lang) => translate(lang, 'book.exists', { path: '/x/book.pdf' }) },
 ];

@@ -19,6 +19,9 @@ export default defineConfig(({ mode }) => ({
         quick: 'quick.html',
         // Progress window of the automatic backup on quit (FEATURES F19).
         backupQuit: 'backup-quit.html',
+        // Live Studio window (docs/livestream/PLAN.md); its compositor worker and audio worklet are
+        // bundled as separate files (CSP 'self').
+        live: 'live.html',
       },
     },
   },

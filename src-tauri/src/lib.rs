@@ -14,6 +14,7 @@ pub mod fileio;
 pub mod navlock;
 pub mod guard;
 pub mod keys;
+pub mod live;
 pub mod mcp;
 pub mod menu;
 pub mod modules;
@@ -110,6 +111,10 @@ pub fn run() {
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
         .manage(commands::updates::UpdateState::default())
+        .manage(live::LiveState::default())
+        // Camera and microphone only for the Live Studio window; every other window is refused
+        // (without a handler wry grants them to any page, livestream PLAN §5/§6.3).
+        .on_permission_request(|webview, kind| live::permission(webview.label(), kind))
         .setup(|app| {
             commands::perf::mark("setup-start");
             if let Ok(dir) = app.path().app_log_dir() {

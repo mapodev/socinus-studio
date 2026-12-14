@@ -1,6 +1,6 @@
 # Live streaming from Socinus Studio — plan for 0.4.2
 
-**Status:** plan and feasibility spike, 2026-12-14. Nothing is implemented yet.
+**Status:** 2026-12-14: plan, feasibility spike and owner decisions (§11). W0–W3 implemented on branch `feat/livestream` (first end-to-end stream: camera + verse lower third → RTMP(S)); the hand tests of `docs/livestream/TESTING.md` (real YouTube stream with the owner's key, TCC prompts, `getDisplayMedia` in the app, minimised window) are still open.
 **Decided:** 2026-12-11 (`docs/PLAN.md` §11). **Owner brief (2026-12-14):** stream to TikTok, YouTube and every other live platform; overlay many things; stream the camera, the desktop/screen, a slide or a composed canvas; OBS Studio is the inspiration.
 
 > **In one paragraph.** Studio gets a *Live Studio* window that works like a small OBS built for Bible teaching: scenes made of layers (camera, screen, slides, verses, images, text, backgrounds), a preview/program pair, transitions, an audio mixer, local recording and streaming to several platforms at once, in 16:9 and 9:16. The recommended pipeline has **no ffmpeg**: the picture is composed on an `OffscreenCanvas` (WebGL2) in a worker of the Live Studio webview, encoded there with **WebCodecs** (H.264 + AAC, hardware encoder), and the encoded chunks go to Rust as raw IPC bodies; Rust muxes FLV and pushes **RTMP/RTMPS** to every destination and writes the recording. The spike (§5) shows that the macOS WebKit used by Tauri supports the core of this today (secure context, camera/microphone API, H.264 and AAC encoding, worker frame access, two 1080p encoders at once); screen capture through the webview is the one unreliable piece on macOS and has a native fallback (§6.1 c).
@@ -205,6 +205,10 @@ See §8 for each destination with sources. In short:
 - `keyring` 3 is already a dependency (keychain / Credential Manager / Secret Service).
 - The slides renderer accepts `OffscreenCanvasRenderingContext2D` (`render.ts` `Ctx`), so slides can be painted inside the compositor worker without changes to their layout code.
 
+**W0 in the repo (2026-12-14, branch `feat/livestream`).** Done without a throw-away branch, because every piece stays: `NSCameraUsageDescription` / `NSMicrophoneUsageDescription` in `src-tauri/Info.plist`; `src-tauri/Entitlements.plist` (`com.apple.security.device.camera`, `com.apple.security.device.audio-input`) wired in through `bundle.macOS.entitlements`; an app-wide `on_permission_request` handler (`live::permission`: the `live` window gets camera and microphone, display capture falls back to the system prompt, every other window is denied); the Live Studio window with `backgroundThrottling: disabled` and its own capability `capabilities/live.json`. Camera frames reach the compositor worker by transferring a clone of the `MediaStreamTrack` (read there with `MediaStreamTrackProcessor`); if the transfer fails, the window pumps `<video>` frames as `VideoFrame`s (the Studio says so).
+
+**`getDisplayMedia` result (honest):** a probe button "Test screen capture" sits in the Live Studio; it calls `getDisplayMedia` from the click (user gesture) with a 20 s timeout and shows success (label, size), the error, or the timeout. It was **not run** in this session: it needs a signed build, a human at the machine to click and to answer the macOS picker/TCC prompt. With the explicit handler the permission request now comes back as `Prompt` instead of wry's silent grant, which is the configuration the spike saw hanging once. Verdict stays **open**; until the owner's probe says "works", the macOS screen source (W8) plans for the native ScreenCaptureKit bridge (§6.1 c).
+
 **Still open (checked in W0, needs a signed Tauri build and a human at the machine):** real camera capture with the TCC prompt under the hardened runtime (and whether wry's delegate causes a second prompt, wry #1195); `getDisplayMedia` in the real app with wry's delegate and with an explicit `on_permission_request` handler; transferring a `MediaStreamTrack` from the window to the worker; IPC throughput with 30–60 raw invokes per second; behaviour on macOS 14/15 and on Windows (WebView2) and Linux (WebKitGTK).
 
 ---
@@ -302,7 +306,7 @@ See §8 for each destination with sources. In short:
 
 ## 7. Configuration changes the implementation will need
 
-- `src-tauri/Info.plist` (Tauri merges it into the generated plist): add `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` (English text, e.g. "Socinus Studio uses the camera only when you add it to a live stream or recording."). Localised `InfoPlist.strings` (de, pl) if Tauri bundling allows; otherwise English. Screen recording has no usage-description key; macOS shows its own "Screen & System Audio Recording" permission.
+- `src-tauri/Info.plist` (Tauri merges it into the generated plist): `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` in English, saying that the Live Studio window uses camera and microphone as soon as it opens and sends them only when live; translations in `src-tauri/locales/{en,de,pl}.lproj/InfoPlist.strings`, copied to `Contents/Resources/` by `bundle.macOS.files` (Tauri 2 has no other way to bundle `.lproj` folders), and `CFBundleLocalizations` lists en/de/pl. Screen recording has no usage-description key; macOS shows its own "Screen & System Audio Recording" permission.
 - New `src-tauri/Entitlements.plist` with `com.apple.security.device.camera` and `com.apple.security.device.audio-input`, referenced from `bundle.macOS.entitlements` in `tauri.conf.json`; update `docs/BUILD-INSTALLERS.md` (the "no entitlements file" note).
 - Live Studio window created in Rust (like the presentation window) with `background_throttling(Disabled)` and `on_permission_request`; new capability `src-tauri/capabilities/live.json` (events only; app commands gated by `commands::command_allowed` for label `live`).
 - Second Vite entry `live.html` (like `present.html`, `vite.config.ts`).
@@ -363,17 +367,21 @@ Checked 2026-12-14. Platforms change their rules often; the destination presets 
 Order: W0 → W1 ∥ W2 → **W3 = first end-to-end stream (camera + verse lower third → YouTube RTMPS)** → the rest by value. Sizes: S ≤ 2 days, M ≤ 1 week, L ≤ 2 weeks (one developer with agents).
 
 ### W0 — Platform spike in a real Tauri build (S)
-Throw-away branch, not merged. Minimal Live window in a signed dev build with Info.plist keys + entitlements + `backgroundThrottling: disabled` + permission handler.
+**Status 2026-12-14:** configuration and probe done in the repo (§5 "W0 in the repo"); the manual results (TCC, `getDisplayMedia`, minimised 10 min, IPC p99) come from the owner's run of `docs/livestream/TESTING.md`.
+Originally planned as a throw-away branch. Minimal Live window in a signed dev build with Info.plist keys + entitlements + `backgroundThrottling: disabled` + permission handler.
 - **Acceptance:** camera and microphone frames reach a worker (track transfer or fallback `<video>` → `VideoFrame`); TCC prompt appears once (or the double prompt of wry #1195 is documented) and the app does not crash; `getDisplayMedia` tested with wry's default delegate and with an explicit `on_permission_request` handler — verdict "webview" or "native bridge" for the macOS screen source; 60 raw `invoke`s/s with 200 KB bodies have p99 < 5 ms; the window keeps encoding for 10 min while minimised; results recorded in this file (§5) for macOS 14 or 15 if a machine is available, macOS 26, and Windows 11 (VM).
 - **Test:** manual on the machines; numbers logged by the spike page.
 
 ### W1 — Rust FLV muxer and RTMP(S) client (M)
 `src-tauri/src/live/{mod,flv,rtmp,session}.rs`.
+**Status 2026-12-14:** done. Own RTMP client (handshake, chunking both ways, AMF0, connect → releaseStream/FCPublish → createStream → publish, ack/ping/set-peer-bandwidth, FCUnpublish/deleteStream), RTMPS through rustls + the OS certificate store (`rustls-platform-verifier`), FLV tags incl. WebKit's ES_Descriptor → ASC, one thread per destination with a bounded queue (drop to the next key frame, headers kept), reconnect with backoff 1 → 30 s and per-connection timestamp rebasing. Unit tests run against an in-test mock RTMP server; the ignored test `live::ffmpeg_tests` publishes H.264/AAC to `ffmpeg -listen 1` and checks the received FLV with `ffprobe` (passed: 1280×720, 48 kHz stereo, A/V start offset 0, key frames at 0/2/4 s). Not yet against YouTube (owner's key, TESTING.md).
 - **Acceptance:** muxes WebCodecs output (avcC; AAC as bare ASC **and** as ES_Descriptor); publishes to a local test server and to a YouTube test stream key; RTMPS with certificate validation; handles server chunk-size/ack/ping; clean `FCUnpublish`/`deleteStream` on stop.
 - **Test:** unit tests for FLV tags, AMF0 encoding, handshake and chunking against recorded byte fixtures; an ignored-by-default integration test against a local RTMP server (e.g. MediaMTX run by hand) with `ffprobe` validating the received stream (codec, resolution, key frame interval, A/V drift < 40 ms); `cargo test --lib` stays green.
 
 ### W2 — Compositor worker and encoders (M)
 `src/live/engine/` (worker), `src/live/encode.ts`.
+**Status 2026-12-14:** done: WebGL2 compositor in a worker on a transferred `OffscreenCanvas`, own frame clock with skip counting, H.264 (`avc` format, CBR, realtime, key frame every 2 s and on request from Rust after a reconnect) and AAC-LC from an AudioWorklet with a sample-count clock, bounded encoder queue, batches as raw IPC bodies (`live_push`). Vitest covers batch format, clocks, encoder settings, placement, lower-third layout. The dev-only "encode 10 s" page was not built; the same checks run in Rust against real encoder output (ffmpeg test) and in the hand test.
+**Dual output (O2) is prepared:** the batch format has a track for the portrait picture (`TRACK_VIDEO_PORTRAIT`), destinations carry `output: landscape | portrait`, `live_start` accepts two outputs and the session routes each destination to its format; the second canvas/encoder pair in the worker is the remaining step (W10).
 - **Acceptance:** worker draws a test scene at 30 fps from its own clock; H.264 + AAC with the settings of §6.2; key frame every 2 s and on request; bounded queues with drop counting; batches sent through `api.livePush`; works with the window minimised (W0 policy).
 - **Test:** vitest for the batch format, clock drift correction and A/V timestamp mapping (pure functions); a dev-only page that encodes 10 s and checks chunk counts/key-frame spacing.
 
@@ -381,6 +389,7 @@ Throw-away branch, not merged. Minimal Live window in a signed dev build with In
 Live Studio window (`live.html`), one fixed scene: camera full frame + verse lower third; microphone; one destination (YouTube RTMPS) with key in the keychain; Go live/Stop; minimal health line. Reader context menu "Show on stream" and a verse box.
 - **Acceptance:** a 30-minute stream to an unlisted YouTube broadcast plays without stalls; YouTube Studio shows "Excellent/Good" health; lower third appears < 1 s after the click; stop/start three times without restarting the app; key never appears in logs, files or the webview after entry.
 - **Test:** manual stream checklist (documented in `docs/livestream/TESTING.md` when W3 starts); unit tests for key storage paths (mocked keyring) and command allow-list for label `live`.
+- **Status 2026-12-14:** implemented (`live.html`, `src/live/LiveStudio.tsx`, `src-tauri/src/commands/live.rs`): camera/microphone selection with mirror and level meter, verse box (edition + passage, pages like slides, show/hide with a 250 ms fade), "Show on stream" in the context menus of verses and search hits, destination with preset YouTube/TikTok/custom, write-only key field (keychain), quality 720p30/1080p30, Go live/Stop, health line. Protected works on screen would go through `live_quote` (guard `ExportKind::Stream`); Bibles incl. RNT1630 are free. The 30-minute YouTube acceptance run is the owner's hand test (`TESTING.md`).
 
 ### W4 — Scene model and canvas editor (L)
 Scenes, sources library, layers, drag/resize/crop/rotate, snapping, safe areas, opacity/border/shadow, undo/redo, persistence (`live.json` and shows), images, text, colour/gradient, logo bug, ticker, QR, PiP presets.
@@ -447,7 +456,20 @@ fMP4 writer from the same tags; record-only mode; file naming; disk-space check.
 
 ---
 
-## 11. Open decisions for the owner
+## 11. Owner decisions (2026-12-14)
+
+Decided by the owner on 2026-12-14; O3, O5, O6 and O7 take the plan's recommendation as the **default, the owner may change it**.
+
+- **O1 — TikTok:** the owner's account has no stream key. TikTok stays a destination preset with an honest hint ("only works if TikTok shows you a server URL and key in LIVE Producer"); it is **not** an acceptance criterion of 0.4.2. Sign-off: YouTube + custom RTMP.
+- **O2 — Dual output:** yes, 16:9 + 9:16 at the same time in 0.4.2. W0–W3 are built so a second encoder/output fits (portrait track, per-destination output format, two outputs in `live_start`); the second encoder itself may follow in a later work package (W10).
+- **O3 — Linux:** default: the Live Studio is greyed out on Linux in 0.4.2 with an explanation; no GStreamer path.
+- **O4 — Minimum macOS:** macOS 14 with the WebKit of Safari 26. Older systems (or a webview without the needed WebCodecs features) see the live feature greyed out with an explanation.
+- **O5 — Recording format:** default: fragmented MP4.
+- **O6 — Studio windows in screen capture:** default: accepted like OS screenshots (current policy `docs/PLAN.md` §7 no. 3); the screen source hides Studio windows from its own list where the API allows.
+- **O7 — Desktop audio on macOS:** default: together with the native ScreenCaptureKit bridge, i.e. only if W8 needs that bridge anyway; otherwise later.
+- **O8 — Window:** a dedicated Live Studio window (`backgroundThrottling` disabled, own capability); only this window gets camera and microphone through `on_permission_request`.
+
+### Questions as asked before the decisions
 
 - **O1 — Platforms for 0.4.2 sign-off:** YouTube + Facebook + custom RTMP tested end to end; TikTok only if a TikTok account with LIVE Producer key access is available for testing. Does Marcin's TikTok account have a stream key?
 - **O2 — Dual output in 0.4.2** (16:9 + 9:16 at once) or 9:16 as a single-output mode first?

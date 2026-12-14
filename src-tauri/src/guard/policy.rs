@@ -514,6 +514,23 @@ pub(crate) mod tests {
         }
     }
 
+    /// Text put on air in the Live Studio follows the same rule as every other export (livestream
+    /// PLAN §3): the 40-section frame, the character cap and a citation that cannot be dropped.
+    #[test]
+    fn stream_exports_have_the_same_limits_and_a_mandatory_citation() {
+        let stream = |sources| ExportRequest { kind: ExportKind::Stream, sources };
+        let one = evaluate(&stream(vec![work(vec![(12, None)])]), &Fake::new()).unwrap();
+        assert!(one.grant.citation_required);
+        assert_eq!(one.grant.citation_for_block(7, 12), Some("Sozzini, Work – section 1"));
+        let many = evaluate(&stream(sections(MAX_FRAMES as i64 + 1)), &Fake::new()).unwrap();
+        let copy = evaluate(&req(sections(MAX_FRAMES as i64 + 1)), &Fake::new()).unwrap();
+        assert!(many.grant.truncated);
+        assert_eq!(many.units(), copy.units());
+        assert_eq!(many.grant.citations.len(), copy.grant.citations.len());
+        let long = evaluate(&stream(vec![work(vec![(11, None)])]), &Fake::new()).unwrap();
+        assert!(long.grant.truncated && long.protected_chars <= PROTECTED_QUOTE_LIMIT);
+    }
+
     #[test]
     fn forty_frames_pass_and_the_forty_first_is_dropped() {
         let e = evaluate(&req(sections(MAX_FRAMES as i64)), &Fake::new()).unwrap();

@@ -1,0 +1,628 @@
+/**
+ * The Live Studio window (W3, docs/livestream/PLAN.md §9): one fixed scene — camera full frame and
+ * a verse lower third — with microphone, one destination (key in the keychain), Go live / Stop and
+ * a health line. Verses come from the verse box or from "Show on stream" in a workspace window.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useT } from '../app/i18n';
+import { errorText } from '../app/userData';
+import { liveErrorText } from './errors';
+import { useSettings } from '../app/store';
+import {
+  api,
+  inTauri,
+  listenHere,
+  liveApi,
+  LIVE_CUE,
+  LIVE_KEYFRAME,
+  type LiveConfig,
+  type LiveCue,
+  type LiveDestination,
+  type LivePreset,
+  type LiveSessionStatus,
+  type LiveSettings,
+  type LiveVideoPreset,
+  type VersionInfo,
+} from '../ipc/api';
+import { parsePassages } from '../panels/slides/deck';
+import { refLang } from '../panels/slides/build';
+import { AUDIO, videoSettings } from './encode';
+import { LiveEngine, PUSH_BACKLOG_WARN } from './engine';
+import type { EngineStats } from './engine/protocol';
+import type { LowerThird } from './overlay';
+import { probeEnvironment, supportOf, type Support } from './support';
+import { cuePages, loadPages } from './verses';
+
+type Phase = 'off' | 'starting' | 'live' | 'stopping';
+type Probe = { kind: 'ok'; label: string; w: number; h: number } | { kind: 'failed'; error: string } | { kind: 'timeout' } | { kind: 'missing' } | { kind: 'running' };
+
+/** Device choice: `null` = off, `''` = system default, otherwise a device id. */
+type DeviceChoice = string | null;
+
+const PROBE_TIMEOUT_MS = 20_000;
+
+function clock(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${h > 0 ? `${h}:` : ''}${pad(m)}:${pad(s)}`;
+}
+
+export function LiveStudio() {
+  const t = useT();
+  const [settings, setSettings] = useState<LiveSettings | null>(null);
+  const [support, setSupport] = useState<Support | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    void (async () => {
+      try {
+        const s = await liveApi.settings();
+        setSettings(s);
+        setSupport(supportOf(s.platform, await probeEnvironment()));
+      } catch (e) {
+        setError(errorText(e, t));
+      }
+    })();
+    // Loaded once; `t` changes with the language only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (error && !settings) return <div className="live-blocked">{t('live.error', { message: error })}</div>;
+  if (!settings || !support) return <div className="live-blocked">{t('live.checking')}</div>;
+  if (!support.ok) {
+    const text =
+      support.reason === 'features'
+        ? t('live.unsupported.features', { list: support.missing.join(', ') })
+        : support.reason === 'macosTooOld'
+          ? t('live.unsupported.macosTooOld', { version: support.version || '?' })
+          : t('live.unsupported.linux');
+    return (
+      <div className="live-blocked" aria-disabled="true">
+        <h1>{t('live.title')}</h1>
+        <p>{text}</p>
+      </div>
+    );
+  }
+  return <Studio initial={settings} />;
+}
+
+function Studio({ initial }: { initial: LiveSettings }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const [settings, setSettings] = useState(initial);
+  const config = settings.config;
+  const dest: LiveDestination | undefined = config.destinations[0];
+  const preset = config.video;
+  const video = useMemo(() => videoSettings(preset), [preset]);
+
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<LiveEngine | null>(null);
+  const [engineGen, setEngineGen] = useState(0);
+  const [stats, setStats] = useState<EngineStats | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  const [camera, setCamera] = useState<DeviceChoice>('');
+  const [mic, setMic] = useState<DeviceChoice>('');
+  const [mirror, setMirror] = useState(true);
+  const [fallback, setFallback] = useState(false);
+
+  const [editions, setEditions] = useState<VersionInfo[]>([]);
+  const [edition, setEdition] = useState<string>('');
+  const [passage, setPassage] = useState('');
+  const [pages, setPages] = useState<LowerThird[]>([]);
+  const [page, setPage] = useState(0);
+  const [shown, setShown] = useState(false);
+
+  const [keyInput, setKeyInput] = useState('');
+  /** Bumped when a save moved a key out of the URL: the server field starts again from the saved URL. */
+  const [savedRev, setSavedRev] = useState(0);
+  const [phase, setPhase] = useState<Phase>('off');
+  const [status, setStatus] = useState<LiveSessionStatus | null>(null);
+  const [probe, setProbe] = useState<Probe | null>(null);
+
+  const fail = useCallback((e: unknown) => setMessage(liveErrorText(e, t)), [t]);
+  const phaseRef = useRef<Phase>('off');
+  phaseRef.current = phase;
+
+  // The encoders gave up while live: stop the stream (Rust side too) and say why.
+  const encoderFailed = useCallback(
+    async (m: string) => {
+      setMessage(t('live.encoderFailed', { message: m }));
+      if (phaseRef.current !== 'live' && phaseRef.current !== 'starting') return;
+      phaseRef.current = 'stopping';
+      setPhase('stopping');
+      try {
+        await liveApi.stop();
+      } catch (e) {
+        fail(e);
+      }
+      setStatus(null);
+      setPhase('off');
+    },
+    [t, fail],
+  );
+  const encoderFailedRef = useRef(encoderFailed);
+  encoderFailedRef.current = encoderFailed;
+
+  // Engine: one per canvas. The canvas is made here, not in JSX: control of a canvas moves to the
+  // worker once (`transferControlToOffscreen`), so a re-run of this effect (StrictMode, a new
+  // quality preset off air) needs a fresh element.
+  useEffect(() => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'live-canvas';
+    canvas.setAttribute('aria-label', t('live.program'));
+    wrap.appendChild(canvas);
+    const engine = new LiveEngine(canvas, video, t('live.testPicture'), {
+      stats: setStats,
+      error: (m) => setMessage(t('live.error', { message: m })),
+      recovered: (m) => setMessage(t('live.encoderRecovered', { message: m })),
+      failed: (m) => void encoderFailedRef.current(m),
+    });
+    engineRef.current = engine;
+    setEngineGen((g) => g + 1);
+    return () => {
+      engine.dispose();
+      if (engineRef.current === engine) engineRef.current = null;
+      canvas.remove();
+    };
+    // Label texts are fixed per engine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video]);
+
+  const refreshDevices = useCallback(async () => {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    setCameras(devices.filter((d) => d.kind === 'videoinput'));
+    setMics(devices.filter((d) => d.kind === 'audioinput'));
+  }, []);
+
+  useEffect(() => {
+    void refreshDevices();
+    navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices);
+  }, [refreshDevices]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setCamera(camera).then(refreshDevices).catch(fail);
+  }, [camera, engineGen, fail, refreshDevices]);
+
+  useEffect(() => {
+    engineRef.current?.setMirror(mirror);
+  }, [mirror, engineGen]);
+
+  useEffect(() => {
+    if (phase !== 'off') return;
+    engineRef.current?.setMicrophone(mic).then(refreshDevices).catch(fail);
+    // The microphone (and with it the sample rate) changes only off air.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mic, engineGen, fail, refreshDevices]);
+
+  useEffect(() => {
+    setFallback(camera !== null && stats !== null && !stats.trackInWorker && stats.fps > 0);
+  }, [stats, camera]);
+
+  // Editions for the verse box (every Bible edition is free to show).
+  useEffect(() => {
+    api
+      .listVersions()
+      .then((v) => {
+        setEditions(v);
+        const preferred = useSettings.getState().defaultVersion;
+        setEdition((cur) => cur || (v.some((e) => e.code === preferred) ? preferred : (v[0]?.code ?? '')));
+      })
+      .catch(fail);
+  }, [fail]);
+
+  // Lower third follows page and visibility.
+  const current = pages[page] ?? null;
+  useEffect(() => {
+    engineRef.current?.setLowerThird(shown ? current : null).catch(fail);
+  }, [current, shown, engineGen, fail]);
+
+  const showCue = useCallback(
+    async (cue: LiveCue) => {
+      const result = await cuePages(cue, editions.length > 0 ? editions : await api.listVersions());
+      if (!result) return setMessage(t('live.editionMissing', { code: cue.version }));
+      if (result.pages.length === 0) return setMessage(t('live.noVerses'));
+      setMessage(null);
+      setEdition(result.edition.code);
+      setPages(result.pages);
+      setPage(0);
+      setShown(true);
+    },
+    [editions, t],
+  );
+
+  // Listeners are registered once; the handlers read the latest callbacks through refs.
+  const showCueRef = useRef(showCue);
+  showCueRef.current = showCue;
+  const failRef = useRef(fail);
+  failRef.current = fail;
+
+  useEffect(() => {
+    let disposed = false;
+    const offs: (() => void)[] = [];
+    const keep = (off: () => void) => (disposed ? off() : offs.push(off));
+    void listenHere<LiveCue>(LIVE_CUE, (e) => void showCueRef.current(e.payload).catch(failRef.current)).then(keep, failRef.current);
+    void listenHere(LIVE_KEYFRAME, () => engineRef.current?.requestKeyFrame()).then(keep, failRef.current);
+    void liveApi
+      .takeCue()
+      .then((cue) => (cue && !disposed ? showCueRef.current(cue) : undefined))
+      .catch(failRef.current);
+    return () => {
+      disposed = true;
+      offs.forEach((off) => off());
+    };
+  }, []);
+
+  // Health while live.
+  useEffect(() => {
+    if (phase !== 'live') return;
+    const timer = window.setInterval(() => void liveApi.status().then(setStatus).catch(fail), 1000);
+    return () => clearInterval(timer);
+  }, [phase, fail]);
+
+  const loadPassage = async () => {
+    const ed = editions.find((v) => v.code === edition);
+    if (!ed) return setMessage(t('live.editionMissing', { code: edition }));
+    const ranges = parsePassages(passage, refLang(ed), uiLang);
+    if (ranges.length === 0) return setMessage(t('live.badPassage'));
+    try {
+      const loaded = await loadPages(ranges, ed);
+      if (loaded.length === 0) return setMessage(t('live.noVerses'));
+      setMessage(null);
+      setPages(loaded);
+      setPage(0);
+      setShown(true);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const saveConfig = async (next: LiveConfig) => {
+    try {
+      const saved = await liveApi.setSettings(next);
+      setSettings(saved);
+      if (saved.movedKeys.length > 0) {
+        // The saved URL may equal the one before; restart the field so the pasted key disappears.
+        setSavedRev((r) => r + 1);
+        setMessage(t('live.keyMovedFromUrl'));
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const updateDest = (patch: Partial<LiveDestination>) => {
+    if (!dest) return;
+    void saveConfig({ ...config, destinations: [{ ...dest, ...patch }, ...config.destinations.slice(1)] });
+  };
+
+  const choosePreset = (p: LivePreset) => {
+    const server = settings.presets.find((x) => x.preset === p)?.server ?? '';
+    const name = t(`live.preset.${p}`);
+    updateDest({ preset: p, server: server || (dest?.preset === p ? dest.server : ''), name });
+  };
+
+  const saveKey = async () => {
+    if (!dest || !keyInput.trim()) return;
+    try {
+      await liveApi.keySet(dest.id, keyInput);
+      setKeyInput('');
+      setSettings(await liveApi.settings());
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const removeKey = async () => {
+    if (!dest) return;
+    try {
+      await liveApi.keyDelete(dest.id);
+      setSettings(await liveApi.settings());
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const goLive = async () => {
+    const engine = engineRef.current;
+    if (!engine || !dest) return;
+    phaseRef.current = 'starting';
+    setPhase('starting');
+    setMessage(null);
+    try {
+      await liveApi.start({
+        outputs: [{ format: 'landscape', width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps }],
+        audioKbps: AUDIO.kbps,
+        sampleRate: engine.sampleRate,
+        channels: AUDIO.channels,
+        destinations: [dest.id],
+      });
+    } catch (e) {
+      fail(e);
+      setPhase('off');
+      return;
+    }
+    try {
+      await engine.startEncoding(video);
+    } catch (e) {
+      // The session runs but nothing would feed it: end it before saying why.
+      await liveApi.stop().catch(() => undefined);
+      setMessage(t('live.encoderFailed', { message: e instanceof Error ? e.message : String(e) }));
+      setPhase('off');
+      return;
+    }
+    // A failure reported while starting has already turned the phase back.
+    if (phaseRef.current === 'starting') setPhase('live');
+  };
+
+  const stop = async () => {
+    phaseRef.current = 'stopping';
+    setPhase('stopping');
+    try {
+      await engineRef.current?.stopEncoding();
+      await liveApi.stop();
+    } catch (e) {
+      fail(e);
+    }
+    setStatus(null);
+    setPhase('off');
+  };
+
+  // getDisplayMedia probe (W0): must run inside the click handler (user gesture).
+  const probeScreen = () => {
+    const md = navigator.mediaDevices as MediaDevices & { getDisplayMedia?: MediaDevices['getDisplayMedia'] };
+    if (typeof md.getDisplayMedia !== 'function') return setProbe({ kind: 'missing' });
+    setProbe({ kind: 'running' });
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) setProbe({ kind: 'timeout' });
+    }, PROBE_TIMEOUT_MS);
+    md.getDisplayMedia({ video: true, audio: false })
+      .then((stream) => {
+        settled = true;
+        clearTimeout(timer);
+        const track = stream.getVideoTracks()[0];
+        const s = track?.getSettings();
+        setProbe({ kind: 'ok', label: track?.label ?? '', w: s?.width ?? 0, h: s?.height ?? 0 });
+        stream.getTracks().forEach((x) => x.stop());
+      })
+      .catch((e: unknown) => {
+        settled = true;
+        clearTimeout(timer);
+        const err = e instanceof Error ? `${e.name}: ${e.message}` : errorText(e, t);
+        setProbe({ kind: 'failed', error: err });
+      });
+  };
+
+  const hasKey = dest ? settings.keys.includes(dest.id) : false;
+  const offAir = phase === 'off';
+  const canGoLive = offAir && !!dest && dest.server !== '' && hasKey;
+  const destStatus = status?.destinations[0];
+  const engine = engineRef.current;
+  const backlog = engine?.backlog ?? 0;
+
+  return (
+    <div className="live-studio">
+      <main className="live-main">
+        <div className="live-onair" data-live={phase === 'live'}>
+          {phase === 'live' ? t('live.onAir', { time: clock(status?.uptimeS ?? 0) }) : t('live.offAir')}
+        </div>
+        <div className="live-canvas-wrap" ref={canvasWrapRef} />
+        <div className="live-health" role="status">
+          {stats && (
+            <span>
+              {t('live.health', {
+                fps: stats.fps,
+                kbps: destStatus?.kbps ?? status?.inputKbps ?? 0,
+                dropped: (stats.dropped ?? 0) + (destStatus?.dropped ?? 0),
+                queue: destStatus?.queueMs ?? 0,
+              })}
+            </span>
+          )}
+          {destStatus && (
+            <span className={`live-state live-state-${destStatus.state}`}>
+              {dest?.name}: {t(`live.state.${destStatus.state}`)}
+              {destStatus.error ? ` · ${liveErrorText(destStatus.error, t)}` : ''}
+            </span>
+          )}
+          {backlog > PUSH_BACKLOG_WARN && <span className="live-warn">{t('live.backlog', { n: backlog })}</span>}
+          {engine && engine.droppedBatches > 0 && phase === 'live' && (
+            <span className="live-warn">{t(engine.droppingBacklog ? 'live.backlogDropping' : 'live.backlogDropped', { n: engine.droppedBatches })}</span>
+          )}
+        </div>
+        {message && (
+          <p className="live-message" role="alert">
+            {message}
+          </p>
+        )}
+      </main>
+
+      <aside className="live-side">
+        <section className="live-section">
+          <h2>{t('live.sources')}</h2>
+          <label className="live-field">
+            <span>{t('live.camera')}</span>
+            <select value={camera ?? 'off'} onChange={(e) => setCamera(e.target.value === 'off' ? null : e.target.value)}>
+              <option value="off">{t('live.cameraOff')}</option>
+              <option value="">{t('live.cameraDefault')}</option>
+              {cameras.filter((c) => c.deviceId).map((c) => (
+                <option key={c.deviceId} value={c.deviceId}>
+                  {c.label || c.deviceId.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="live-check">
+            <input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} />
+            <span>{t('live.mirror')}</span>
+          </label>
+          {fallback && <p className="live-note">{t('live.cameraFallback')}</p>}
+          <label className="live-field">
+            <span>{t('live.microphone')}</span>
+            <select value={mic ?? 'off'} disabled={!offAir} onChange={(e) => setMic(e.target.value === 'off' ? null : e.target.value)}>
+              <option value="off">{t('live.micOff')}</option>
+              <option value="">{t('live.micDefault')}</option>
+              {mics.filter((m) => m.deviceId).map((m) => (
+                <option key={m.deviceId} value={m.deviceId}>
+                  {m.label || m.deviceId.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="live-meter" aria-hidden="true">
+            <div className="live-meter-bar" style={{ width: `${Math.max(0, Math.min(100, ((stats?.levelDb ?? -60) + 60) * (100 / 60)))}%` }} />
+          </div>
+          <p className="live-note">{stats && Number.isFinite(stats.levelDb) ? t('live.level', { db: stats.levelDb.toFixed(0) }) : t('live.levelSilent')}</p>
+        </section>
+
+        <section className="live-section">
+          <h2>{t('live.verse')}</h2>
+          <label className="live-field">
+            <span>{t('live.edition')}</span>
+            <select value={edition} onChange={(e) => setEdition(e.target.value)}>
+              {editions.map((v) => (
+                <option key={v.code} value={v.code}>
+                  {v.module && v.short ? v.short : v.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <form
+            className="live-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void loadPassage();
+            }}
+          >
+            <input value={passage} onChange={(e) => setPassage(e.target.value)} placeholder={t('live.passagePlaceholder')} aria-label={t('live.verse')} />
+            <button type="submit">{t('live.load')}</button>
+          </form>
+          {current && (
+            <div className="live-verse-preview">
+              <strong>{current.reference}</strong> <span className="live-note">{current.edition}</span>
+              <p>{current.text}</p>
+            </div>
+          )}
+          <div className="live-row">
+            <button type="button" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+              {t('live.prev')}
+            </button>
+            <span className="live-note">{pages.length > 0 ? t('live.page', { n: page + 1, count: pages.length }) : ''}</span>
+            <button type="button" disabled={page >= pages.length - 1} onClick={() => setPage((p) => Math.min(pages.length - 1, p + 1))}>
+              {t('live.next')}
+            </button>
+            <button type="button" className="live-primary-soft" disabled={!current} onClick={() => setShown((s) => !s)}>
+              {shown ? t('live.hide') : t('live.show')}
+            </button>
+          </div>
+        </section>
+
+        {dest && (
+          <section className="live-section">
+            <h2>{t('live.destination')}</h2>
+            <label className="live-field">
+              <span>{t('live.preset')}</span>
+              <select value={dest.preset} disabled={!offAir} onChange={(e) => choosePreset(e.target.value as LivePreset)}>
+                {settings.presets.map((p) => (
+                  <option key={p.preset} value={p.preset}>
+                    {t(`live.preset.${p.preset}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {dest.preset === 'youtube' && <p className="live-note">{t('live.youtubeHint')}</p>}
+            {dest.preset === 'tiktok' && <p className="live-note live-warn">{t('live.tiktokHint')}</p>}
+            <label className="live-field">
+              <span>{t('live.server')}</span>
+              <ServerInput key={savedRev} value={dest.server} label={t('live.server')} placeholder={t('live.serverPlaceholder')} disabled={!offAir} onCommit={(server) => updateDest({ server })} />
+            </label>
+            {dest.server.toLowerCase().startsWith('rtmp://') && <p className="live-note live-warn">{t('live.plainRtmp')}</p>}
+            <label className="live-field">
+              <span>{t('live.key')}</span>
+              <input type="password" autoComplete="off" value={keyInput} disabled={!offAir} placeholder={t('live.keyPlaceholder')} onChange={(e) => setKeyInput(e.target.value)} />
+            </label>
+            <div className="live-row">
+              <button type="button" disabled={!offAir || !keyInput.trim()} onClick={() => void saveKey()}>
+                {t('live.keySave')}
+              </button>
+              <button type="button" disabled={!offAir || !hasKey} onClick={() => void removeKey()}>
+                {t('live.keyRemove')}
+              </button>
+            </div>
+            <p className="live-note">{hasKey ? t('live.keyStored') : t('live.keyMissing')}</p>
+            <label className="live-field">
+              <span>{t('live.quality')}</span>
+              <select value={preset} disabled={!offAir} onChange={(e) => void saveConfig({ ...config, video: e.target.value as LiveVideoPreset })}>
+                <option value="720p30">720p · 30 · 4.5 Mbit/s</option>
+                <option value="1080p30">1080p · 30 · 8 Mbit/s</option>
+              </select>
+            </label>
+          </section>
+        )}
+
+        <section className="live-section live-go">
+          {phase === 'live' || phase === 'stopping' ? (
+            <button type="button" className="live-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
+              {phase === 'stopping' ? t('live.stopping') : t('live.stop')}
+            </button>
+          ) : (
+            <button type="button" className="live-go-button" disabled={!canGoLive} onClick={() => void goLive()}>
+              {phase === 'starting' ? t('live.starting') : t('live.goLive')}
+            </button>
+          )}
+        </section>
+
+        <section className="live-section">
+          <button type="button" onClick={probeScreen} disabled={probe?.kind === 'running'}>
+            {t('live.screenProbe')}
+          </button>
+          <p className="live-note">{t('live.screenProbeHint')}</p>
+          {probe && probe.kind !== 'running' && (
+            <p className="live-note" role="status">
+              {probe.kind === 'ok'
+                ? t('live.screenProbe.ok', { label: probe.label, w: probe.w, h: probe.h })
+                : probe.kind === 'failed'
+                  ? t('live.screenProbe.failed', { error: probe.error })
+                  : probe.kind === 'timeout'
+                    ? t('live.screenProbe.timeout')
+                    : t('live.screenProbe.missing')}
+            </p>
+          )}
+        </section>
+      </aside>
+    </div>
+  );
+}
+
+/** Server URL field that saves on blur or Enter (not on every keystroke). */
+function ServerInput({ value, label, placeholder, disabled, onCommit }: { value: string; label: string; placeholder: string; disabled: boolean; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => {
+    if (text.trim() !== value) onCommit(text.trim());
+  };
+  return (
+    <input
+      value={text}
+      disabled={disabled}
+      spellCheck={false}
+      aria-label={label}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+      }}
+    />
+  );
+}

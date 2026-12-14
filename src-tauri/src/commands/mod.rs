@@ -60,6 +60,7 @@ pub mod sync_history;
 pub mod crash;
 pub mod timeline;
 pub mod instant;
+pub mod live;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -75,6 +76,25 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> crate::conte
 pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
     (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"]),
     (slides::PRESENT_LABEL, &[]),
+    // The Live Studio (livestream PLAN §3 no. 7): its own commands, bounded Bible reads (one
+    // chapter per call, every edition is free) and the guarded work quote; nothing else.
+    (
+        crate::live::WINDOW_LABEL,
+        &[
+            "live_take_cue",
+            "live_settings",
+            "live_settings_set",
+            "live_key_set",
+            "live_key_delete",
+            "live_start",
+            "live_push",
+            "live_stop",
+            "live_status",
+            "live_quote",
+            "list_versions",
+            "get_chapter",
+        ],
+    ),
 ];
 
 /// Whether the window `label` may call the app command `command`. Workspace windows may call every
@@ -210,6 +230,17 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         slides::slides_monitors,
         slides::slides_present_open,
         slides::slides_present_close,
+        live::live_open,
+        live::live_take_cue,
+        live::live_settings,
+        live::live_settings_set,
+        live::live_key_set,
+        live::live_key_delete,
+        live::live_start,
+        live::live_push,
+        live::live_stop,
+        live::live_status,
+        live::live_quote,
         slides::slides_export_target,
         slides::slides_export_write,
         slides::slides_export_pdf,
@@ -381,5 +412,24 @@ mod tests {
                 assert!(!command_allowed(label, c), "{label} {c}");
             }
         }
+    }
+
+    /// The Live Studio: its `live_*` commands, one-chapter Bible reads and the guarded quote; no
+    /// work sections, user data, files or other windows' commands. Other windows cannot push
+    /// stream data or touch stream keys (workspace windows only open it and send verses).
+    #[test]
+    fn live_window_has_its_own_allowlist() {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "list_versions", "get_chapter"] {
+            assert!(command_allowed("live", c), "{c}");
+        }
+        for c in ["get_work_section", "share_protected", "slides_quote", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge"] {
+            assert!(!command_allowed("live", c), "{c}");
+        }
+        for label in ["present", "quick", "backup-quit", "Live", "live2", ""] {
+            for c in ["live_push", "live_key_set", "live_start", "live_quote"] {
+                assert!(!command_allowed(label, c), "{label} {c}");
+            }
+        }
+        assert!(command_allowed("main", "live_open") && command_allowed("win-3", "live_open"));
     }
 }

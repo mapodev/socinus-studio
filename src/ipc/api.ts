@@ -1526,6 +1526,23 @@ export { windowsApi, sessionsApi, listenHere, listenAll, emitAll, emitToWindow, 
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, SessionSeed, SessionPatch, SessionSummary } from './windows';
 export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
 export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
+export { liveApi, LIVE_CUE, LIVE_KEYFRAME } from './live';
+export type {
+  LiveConfig,
+  LiveCue,
+  LiveDestination,
+  LiveDestState,
+  LiveDestStatus,
+  LiveOutputFormat,
+  LiveOutputRequest,
+  LivePlatform,
+  LivePreset,
+  LiveQuote,
+  LiveSessionStatus,
+  LiveSettings,
+  LiveStartRequest,
+  LiveVideoPreset,
+} from './live';
 export { linksApi, packApi, DEEPLINK_OPEN } from './links';
 export type { Incoming, PackApplied, PackCatalog, PackChoice, PackEntry, PackPreview, PackSection, PackSelection, PackStatus } from './links';
 export { citeApi } from './cite';
