@@ -32,6 +32,7 @@ import { CopyMenu } from '../../app/cite/CopyMenu';
 import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
+import { SectionCache } from './sectionCache';
 import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
@@ -78,6 +79,8 @@ export function WorkPanel(props: PanelProps) {
   const scrollToRef = useRef<{ sectionId: number; blockId: number | null } | null>(null);
   const paramsRef = useRef(props.params);
   paramsRef.current = props.params;
+  /** Sections loaded before (also those dropped from view): shown again without a new request. */
+  const cacheRef = useRef(new SectionCache());
 
   const byId = useMemo(() => new Map((toc?.sections ?? []).map((s) => [s.id, s])), [toc]);
 
@@ -106,16 +109,27 @@ export function WorkPanel(props: PanelProps) {
         return;
       }
       const gen = ++genRef.current;
-      loadingRef.current = true;
       setError(null);
+      const show = (sec: WorkSection) => {
+        scrollToRef.current = { sectionId: sec.section.id, blockId };
+        setTarget(blockId);
+        setCurrent(sec.section.id);
+        setSections([sec]);
+      };
+      const cache = cacheRef.current;
+      const cached = blockId != null ? cache.withBlock(blockId) : sectionId != null ? cache.get(sectionId) : undefined;
+      if (cached) {
+        loadingRef.current = false;
+        show(cached);
+        return;
+      }
+      loadingRef.current = true;
       api
         .getWorkSection(workId, sectionId, blockId)
         .then((sec) => {
           if (gen !== genRef.current) return;
-          scrollToRef.current = { sectionId: sec.section.id, blockId };
-          setTarget(blockId);
-          setCurrent(sec.section.id);
-          setSections([sec]);
+          cache.put(sec);
+          show(sec);
         })
         .catch((e) => gen === genRef.current && setError(errorText(e, t)))
         .finally(() => {
@@ -124,6 +138,11 @@ export function WorkPanel(props: PanelProps) {
     },
     [workId],
   );
+
+  // Another work: its own cache.
+  useEffect(() => {
+    cacheRef.current.clear();
+  }, [workId]);
 
   // Work and jump target from the params.
   useEffect(() => {
@@ -179,14 +198,20 @@ export function WorkPanel(props: PanelProps) {
   const load = useCallback(
     (id: number, mode: 'append' | 'prepend') => {
       if (workId == null || loadingRef.current) return;
+      const add = (sec: WorkSection) => {
+        if (mode === 'prepend') captureAnchor();
+        setSections((list) => (mode === 'append' ? [...list, sec] : [sec, ...list]));
+      };
+      const cached = cacheRef.current.get(id);
+      if (cached) return add(cached);
       loadingRef.current = true;
       const gen = genRef.current;
       api
         .getWorkSection(workId, id)
         .then((sec) => {
           if (gen !== genRef.current) return;
-          if (mode === 'prepend') captureAnchor();
-          setSections((list) => (mode === 'append' ? [...list, sec] : [sec, ...list]));
+          cacheRef.current.put(sec);
+          add(sec);
         })
         .catch((e) => gen === genRef.current && setError(errorText(e, t)))
         .finally(() => {

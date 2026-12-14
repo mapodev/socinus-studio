@@ -29,17 +29,30 @@ const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// Read throttle limits per kind (well above human reading speed).
-pub fn read_windows(kind: ReadKind) -> [Window; 2] {
+/// Read throttle limits per kind (well above human reading speed). Work sections and their
+/// apparatus also have a day window: the hour limit around the clock would let a scripted reader
+/// page through the whole protected library in a few days.
+pub fn read_windows(kind: ReadKind) -> &'static [Window] {
     match kind {
-        ReadKind::WorkSection => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
-        ReadKind::RntChapter => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
-        ReadKind::Apparatus => [Window { span: MINUTE, limit: 120 }, Window { span: HOUR, limit: 1800 }],
-        ReadKind::Excerpt => [Window { span: MINUTE, limit: 600 }, Window { span: HOUR, limit: 6000 }],
+        ReadKind::WorkSection => &[Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }, Window { span: DAY, limit: 3000 }],
+        ReadKind::RntChapter => &[Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
+        ReadKind::Apparatus => &[Window { span: MINUTE, limit: 120 }, Window { span: HOUR, limit: 1800 }, Window { span: DAY, limit: 3000 }],
+        ReadKind::Excerpt => &[Window { span: MINUTE, limit: 600 }, Window { span: HOUR, limit: 6000 }],
         // Distinct dispute dossiers (id + language) opened: the trainer and the dossier page stay
         // usable (a round of new cards, a study evening), paging through all 189 language
         // variants takes days (`guard::check_dossier`, ADR 0002).
-        ReadKind::Dossier => [Window { span: HOUR, limit: 20 }, Window { span: DAY, limit: 60 }],
+        ReadKind::Dossier => &[Window { span: HOUR, limit: 20 }, Window { span: DAY, limit: 60 }],
+    }
+}
+
+/// Caps of the read counters in a version-1 state file (minute and hour windows only), to
+/// recognise its penalty state ([`v1_penalty_stamp`]).
+fn v1_read_cap(key: &str) -> Option<u32> {
+    match key {
+        "workSection" | "rntChapter" => Some(600),
+        "apparatus" => Some(1800),
+        "excerpt" => Some(6000),
+        _ => None,
     }
 }
 
@@ -165,7 +178,7 @@ const DOSSIER_EXPORT_KEY: &str = "dossierExport";
 impl Default for Counters {
     fn default() -> Self {
         Counters {
-            read: READ_KINDS.iter().map(|&k| (kind_key(k), Bucket::new(&read_windows(k)))).collect(),
+            read: READ_KINDS.iter().map(|&k| (kind_key(k), Bucket::new(read_windows(k)))).collect(),
             export: Bucket::new(&EXPORT_WINDOWS),
             dossier_export: Bucket::new(&DOSSIER_EXPORT_WINDOWS),
         }
@@ -406,7 +419,7 @@ fn v1_penalty_stamp(payload: &Payload) -> Option<u64> {
     let caps = Counters::default();
     let mut at: Option<u64> = None;
     for (key, bucket) in caps.buckets().filter(|(k, _)| V1_KEYS.contains(k)) {
-        let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1) };
+        let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { v1_read_cap(key).unwrap_or_else(|| bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1)) };
         match payload.buckets.get(key).map(Vec::as_slice) {
             Some(&[(ms, units)]) if units == cap && at.is_none_or(|t| t == ms) => at = Some(ms),
             _ => return None,
@@ -453,7 +466,7 @@ mod tests {
 
     #[test]
     fn minute_window_blocks_and_releases() {
-        let mut b = Bucket::new(&read_windows(ReadKind::WorkSection));
+        let mut b = Bucket::new(read_windows(ReadKind::WorkSection));
         let t0 = Instant::now();
         for i in 0..40 {
             assert!(b.check(t0 + Duration::from_millis(i * 10), 1).is_ok());
@@ -464,9 +477,37 @@ mod tests {
         assert!(b.check(t0 + Duration::from_secs(61), 1).is_ok());
     }
 
+    /// Work sections under the hour limit around the clock still hit the day window (3,000), and
+    /// the stamps survive a save and load (the state file keeps a day of them).
+    #[test]
+    fn day_window_blocks_round_the_clock_section_reading() {
+        let mut c = Counters::default();
+        let t0 = Instant::now();
+        let mut t = t0;
+        let mut ok = 0u32;
+        // 480 per hour: under the minute (40) and hour (600) limits.
+        while c.read_bucket(ReadKind::WorkSection).check(t, 1).is_ok() {
+            c.read_bucket(ReadKind::WorkSection).record(t, 1);
+            ok += 1;
+            t += Duration::from_millis(7500);
+            assert!(ok <= 3000, "the day window must stop it");
+        }
+        assert_eq!(ok, 3000);
+        let wait = c.read_bucket(ReadKind::WorkSection).check(t, 1).unwrap_err();
+        assert!(wait > HOUR, "{wait:?}");
+        let dir = tmpdir("day-window");
+        let store = Store::new(dir.join("guard.state"), [7; 32], "build");
+        let wall = SystemTime::now();
+        store.save(&c, t, wall).unwrap();
+        let mut back = Counters::default();
+        assert_eq!(store.load(&mut back, t, wall), LoadOutcome::Restored);
+        assert!(back.read_bucket(ReadKind::WorkSection).check(t, 1).is_err(), "restored from the file");
+        assert_eq!(read_windows(ReadKind::Apparatus).last().map(|w| w.span), Some(DAY));
+    }
+
     #[test]
     fn hour_window_blocks_steady_scraping() {
-        let mut b = Bucket::new(&read_windows(ReadKind::WorkSection));
+        let mut b = Bucket::new(read_windows(ReadKind::WorkSection));
         let t0 = Instant::now();
         // 30 per minute stays under the minute limit but reaches the hour limit after 20 minutes.
         let mut t = t0;
@@ -711,7 +752,7 @@ mod tests {
 
     #[test]
     fn dossier_windows() {
-        let mut d = Bucket::new(&read_windows(ReadKind::Dossier));
+        let mut d = Bucket::new(read_windows(ReadKind::Dossier));
         let t0 = Instant::now();
         d.record(t0, 20);
         assert!(d.check(t0, 1).is_err(), "20 dossiers an hour");
