@@ -22,6 +22,9 @@ import { Attribution, Missing, RefLink, openPassage, useFiltered } from '../open
 /** Verses listed for a place before "show more". */
 const VERSE_PAGE = 80;
 
+/** Search key of a place (module scope: a stable function keeps `useFiltered` memoised). */
+const placeName = (x: { name: string }) => x.name;
+
 function passageRange(p: { book: number; chapter: number; verse?: number; verseTo?: number } | null): [number, number] | null {
   if (!p) return null;
   const base = p.book * 1_000_000 + p.chapter * 1000;
@@ -57,13 +60,19 @@ export function AtlasPanel(props: PanelProps) {
 
   useEffect(() => {
     if (!inTauri()) return;
+    // A quick language switch must not let the slower, older answer win.
+    let live = true;
     openViewsApi
       .atlasMap(lang)
       .then((m) => {
+        if (!live) return;
         setMap(m);
         loaded('map');
       })
-      .catch(failed('map'));
+      .catch((e: unknown) => live && failed('map')(e));
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
 
@@ -125,23 +134,48 @@ export function AtlasPanel(props: PanelProps) {
   const vb = fitAspect(view, size[0], size[1]);
   const unit = vb.w / Math.max(size[0], 1);
 
+  // The map element exists unless the data says the atlas is not installed.
+  const mapShown = !(map && !map.available);
+
   // Wheel zoom, drag to pan, click on a place: native listeners (one for all places).
   const vbRef = useRef(vb);
   vbRef.current = vb;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   const unitRef = useRef(unit);
   unitRef.current = unit;
+  const paramsRef = useRef(props.params);
+  paramsRef.current = props.params;
   useEffect(() => {
     const el = svg.current;
     if (!el) return;
     let drag: { x: number; y: number; v: View; moved: boolean; target: Element | null } | null = null;
+    // Pointer and wheel events come faster than frames: the map renders once per frame with the
+    // latest view, not once per event.
+    let pending: View | null = null;
+    let frame = 0;
+    const schedule = (v: View) => {
+      pending = v;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const next = pending;
+        pending = null;
+        if (next) setView(next);
+      });
+    };
+    /** The view on screen, or the one waiting for the next frame (several wheel ticks add up). */
+    const current = () => (pending ? fitAspect(pending, sizeRef.current[0], sizeRef.current[1]) : vbRef.current);
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      setView(zoomView(vbRef.current, Math.exp(e.deltaY * 0.0015), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
+      schedule(zoomView(current(), Math.exp(e.deltaY * 0.0015), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
     };
     const down = (e: PointerEvent) => {
+      // Only the primary button pans or chooses (a right click opens no drag).
+      if (e.button !== 0) return;
       // The pressed element: with pointer capture, `pointerup` targets the svg itself.
-      drag = { x: e.clientX, y: e.clientY, v: vbRef.current, moved: false, target: e.target as Element };
+      drag = { x: e.clientX, y: e.clientY, v: current(), moved: false, target: e.target as Element };
       el.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
@@ -149,7 +183,7 @@ export function AtlasPanel(props: PanelProps) {
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
-      if (drag.moved) setView(panView(drag.v, -dx * unitRef.current, -dy * unitRef.current));
+      if (drag.moved) schedule(panView(drag.v, -dx * unitRef.current, -dy * unitRef.current));
     };
     const up = () => {
       const pressed = drag;
@@ -159,19 +193,29 @@ export function AtlasPanel(props: PanelProps) {
       if (!target) return;
       const place = target.getAttribute('data-place');
       const soc = target.getAttribute('data-socinian');
-      props.api.updateParameters({ ...props.params, place: place ?? null, socinian: soc ?? null });
+      props.api.updateParameters({ ...paramsRef.current, place: place ?? null, socinian: soc ?? null });
+    };
+    // An interrupted gesture (system gesture, lost capture, window switch) ends the drag: later
+    // hover moves must not pan the map.
+    const cancel = () => {
+      drag = null;
     };
     el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('lostpointercapture', cancel);
     return () => {
+      cancelAnimationFrame(frame);
       el.removeEventListener('wheel', wheel);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', cancel);
+      el.removeEventListener('lostpointercapture', cancel);
     };
-  }, [props.api, props.params]);
+  }, [props.api, mapShown]);
 
   const onKey = (e: React.KeyboardEvent) => {
     const step = vb.w * 0.1;
@@ -199,7 +243,7 @@ export function AtlasPanel(props: PanelProps) {
   const hitIds = useMemo(() => new Set((hits ?? []).map((h) => h.id)), [hits]);
   const threshold = labelThreshold(vb.w);
   const inView = (x: number, y: number) => x >= vb.x && x <= vb.x + vb.w && y >= vb.y && y <= vb.y + vb.h;
-  const places = (map?.places ?? []).filter((pl) => pl.lon != null && pl.lat != null);
+  const places = useMemo(() => (map?.places ?? []).filter((pl) => pl.lon != null && pl.lat != null), [map]);
   // The search covers Bible and Socinian places: every place on the map is reachable by keyboard.
   const searchable = useMemo(
     () => [
@@ -208,7 +252,7 @@ export function AtlasPanel(props: PanelProps) {
     ],
     [map],
   );
-  const found = useFiltered(searchable, query, (x) => x.name).slice(0, 40);
+  const found = useFiltered(searchable, query, placeName).slice(0, 40);
   const soc = map?.socinian.find((s) => s.id === selectedSoc) ?? null;
   const label = range ? readingLabel(range, lang) : '';
 
@@ -274,7 +318,7 @@ export function AtlasPanel(props: PanelProps) {
         </button>
       </div>
       {error && <p className="error ov-message">{error}</p>}
-      {map && !map.available ? (
+      {!mapShown ? (
         <Missing />
       ) : (
         <div className="ov-split atlas-split">

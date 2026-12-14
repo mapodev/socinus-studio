@@ -73,3 +73,65 @@ describe('AtlasPanel', () => {
     expect(p.api.updateParameters).toHaveBeenLastCalledWith(expect.objectContaining({ socinian: 'rakow', place: null }));
   });
 });
+
+describe('AtlasPanel map interaction', () => {
+  const viewBox = () => document.querySelector('.atlas-map svg')!.getAttribute('viewBox')!.split(' ').map(Number);
+  const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+
+  beforeEach(() => {
+    views.placesAt.mockResolvedValue([]);
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.setPointerCapture ??= () => undefined;
+  });
+
+  it('adds up wheel ticks that arrive within one frame and renders once per frame', async () => {
+    render(<AtlasPanel {...props({})} />);
+    await waitFor(() => expect(views.atlasMap).toHaveBeenCalled());
+    await nextFrame();
+    const [, , w0] = viewBox();
+    const svg = document.querySelector('.atlas-map svg')!;
+    fireEvent.wheel(svg, { deltaY: 100, clientX: 0, clientY: 0 });
+    fireEvent.wheel(svg, { deltaY: 100, clientX: 0, clientY: 0 });
+    expect(viewBox()[2]).toBe(w0); // not yet rendered: waits for the frame
+    await nextFrame();
+    expect(viewBox()[2]).toBeCloseTo(w0! * Math.exp(0.3), 6);
+  });
+
+  it('stops panning when the gesture is cancelled', async () => {
+    render(<AtlasPanel {...props({})} />);
+    await waitFor(() => expect(views.atlasMap).toHaveBeenCalled());
+    await nextFrame();
+    const svg = document.querySelector('.atlas-map svg')!;
+    const before = viewBox();
+    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerCancel(svg, { pointerId: 1 });
+    fireEvent.pointerMove(svg, { clientX: 300, clientY: 250, pointerId: 1 });
+    await nextFrame();
+    expect(viewBox()).toEqual(before);
+    // A right-button press does not start a drag either.
+    fireEvent.pointerDown(svg, { button: 2, clientX: 100, clientY: 100, pointerId: 2 });
+    fireEvent.pointerMove(svg, { clientX: 300, clientY: 250, pointerId: 2 });
+    await nextFrame();
+    expect(viewBox()).toEqual(before);
+    // The primary button still pans.
+    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 100, pointerId: 3 });
+    fireEvent.pointerMove(svg, { clientX: 300, clientY: 250, pointerId: 3 });
+    await nextFrame();
+    expect(viewBox()).not.toEqual(before);
+  });
+
+  it('keeps the map of the language chosen last when answers arrive out of order', async () => {
+    let answerDe: (m: typeof map) => void = () => undefined;
+    views.atlasMap.mockImplementation((lang: string) =>
+      lang === 'de' ? new Promise((done) => (answerDe = done)) : Promise.resolve({ ...map, places: [{ ...map.places[0]!, name: 'Bethlehem EN' }] }),
+    );
+    useSettings.setState({ uiLang: 'de' });
+    render(<AtlasPanel {...props({})} />);
+    act(() => useSettings.setState({ uiLang: 'en' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bethlehem' } });
+    await screen.findByRole('button', { name: /Bethlehem EN/ });
+    await act(async () => answerDe({ ...map, places: [{ ...map.places[0]!, name: 'Bethlehem DE' }] }));
+    expect(screen.queryByRole('button', { name: /Bethlehem DE/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Bethlehem EN/ })).toBeTruthy();
+  });
+});
