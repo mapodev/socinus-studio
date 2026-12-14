@@ -16,10 +16,21 @@ export function CrashNotice() {
   const open = useCrashReport((s) => s.open);
   useEffect(() => {
     if (!inTauri()) return;
+    let alive = true;
+    let stop: (() => void) | undefined;
+    // Every restored window shows the notice; dismissing it in one hides it in all.
+    void crashApi
+      .onDismissed(() => setPrevious(null))
+      .then((u) => (alive ? (stop = u) : u()))
+      .catch(() => undefined);
     crashApi
       .previous()
-      .then(setPrevious)
+      .then((p) => alive && setPrevious(p))
       .catch(() => undefined);
+    return () => {
+      alive = false;
+      stop?.();
+    };
   }, []);
   if (!previous) return null;
   const dismiss = () => {

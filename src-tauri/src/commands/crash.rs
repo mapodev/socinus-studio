@@ -12,10 +12,15 @@ pub fn crash_previous() -> Option<Previous> {
     crash::previous()
 }
 
-/// The user saw (or closed) the notice about the previous session.
+/// Sent to every window when the notice was dismissed in one: the others hide theirs.
+pub const DISMISSED_EVENT: &str = "crash-dismissed";
+
+/// The user saw (or closed) the notice about the previous session, in any window.
 #[tauri::command]
-pub fn crash_dismiss() {
+pub fn crash_dismiss(app: tauri::AppHandle) {
+    use tauri::Emitter;
     crash::dismiss_previous();
+    let _ = app.emit(DISMISSED_EVENT, ());
 }
 
 /// The redacted report text for the window to show.

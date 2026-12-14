@@ -3,6 +3,10 @@
  * the redacted report text the window shows before the user mails, copies or saves it.
  */
 import { invoke } from './invoke';
+import { listenAll } from './windows';
+
+/** Event of `crash_dismiss`: the notice was dismissed in some window. */
+export const CRASH_DISMISSED = 'crash-dismissed';
 
 export interface CrashPanic {
   at: number;
@@ -29,5 +33,7 @@ export interface CrashInput {
 export const crashApi = {
   previous: () => invoke<CrashPrevious | null>('crash_previous'),
   dismiss: () => invoke<void>('crash_dismiss'),
+  /** Calls `cb` when the notice was dismissed in any window; resolves to the stop function. */
+  onDismissed: (cb: () => void) => listenAll<null>(CRASH_DISMISSED, () => cb()),
   report: (input: CrashInput) => invoke<string>('crash_report', { input }),
 };
