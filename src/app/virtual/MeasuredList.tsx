@@ -52,6 +52,8 @@ interface View {
 
 const DEFAULT_VIEW: View = { top: 0, height: 800 };
 const ROW_STYLE: CSSProperties = { display: 'flow-root' };
+/** Measuring re-renders before the browser may paint (heights normally settle in two or three). */
+const MAX_LAYOUT_PASSES = 20;
 
 function isScroller(el: Element): boolean {
   const s = getComputedStyle(el);
@@ -162,16 +164,29 @@ export function MeasuredList({
   );
   const { first, last } = variableWindow(offsets, view.top, view.height, overscan);
 
+  /**
+   * Layout-effect passes since the last task (reset by a timer, which a synchronous re-render loop
+   * never reaches). Bounded: rows whose heights or scroll position flip between two states would
+   * otherwise re-render forever (React error #185, seen in 0.4.0).
+   */
+  const passes = useRef(0);
+
   // Measure what was just rendered before the browser paints; repeat until heights are stable.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    let changed = false;
+    if (passes.current >= MAX_LAYOUT_PASSES) return;
+    if (passes.current++ === 0) setTimeout(() => (passes.current = 0), 0);
+    // rows sharing a key (a caller bug) count with the tallest, instead of flipping on each pass
+    const measured = new Map<string | number, number>();
     for (const child of Array.from(el.children) as HTMLElement[]) {
       const key = child.dataset.vk;
       if (key === undefined) continue;
       const k = child.dataset.vkn === '1' ? Number(key) : key;
-      const h = child.offsetHeight;
+      measured.set(k, Math.max(child.offsetHeight, measured.get(k) ?? 0));
+    }
+    let changed = false;
+    for (const [k, h] of measured) {
       if (h > 0 && heights.current.get(k) !== h) {
         heights.current.set(k, h);
         changed = true;

@@ -34,6 +34,35 @@ describe('MeasuredList', () => {
     const { container } = render(<MeasuredList count={0} estimate={40} itemKey={key} render={() => 'x'} className="empty" />);
     expect(container.querySelector('.empty')!.children.length).toBe(0);
   });
+
+  it('survives rows whose height never settles (no "Maximum update depth exceeded")', () => {
+    // every measurement differs, as with rows flipping between two layouts or two rows sharing a key
+    let n = 0;
+    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 20 + (n++ % 2) * 20 });
+    try {
+      const { container } = render(<MeasuredList as="ul" count={5} estimate={40} itemKey={key} render={(i) => `item ${i}`} />);
+      expect(container.querySelectorAll('ul > li[data-vi]').length).toBe(5);
+    } finally {
+      if (desc) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', desc);
+    }
+  });
+
+  it('measures rows that share a key by the taller one instead of flipping', () => {
+    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset.vi === '1' ? 60 : 20;
+      },
+    });
+    try {
+      const { container } = render(<MeasuredList as="ul" count={2} estimate={40} itemKey={() => 'same'} render={(i) => `item ${i}`} />);
+      expect(container.querySelectorAll('ul > li[data-vi]').length).toBe(2);
+    } finally {
+      if (desc) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', desc);
+    }
+  });
 });
 
 describe('VirtualList', () => {
