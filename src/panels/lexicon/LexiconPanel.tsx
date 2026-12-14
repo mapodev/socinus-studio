@@ -16,6 +16,8 @@ import { formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { CopyLinkButton } from '../../app/CopyLinkButton';
 import type { PanelProps } from '../registry';
+import { usePanelVisible } from '../usePanelVisible';
+import { useFollowWhileVisible } from '../useFollowWhileVisible';
 import { definitionRuns, type RunLink } from './lexiconMarkup';
 import { openContextMenu } from '../../app/contextmenu/open';
 import '../search/ctxItems';
@@ -43,11 +45,16 @@ export function followLink(group: LinkGroup | null, link: RunLink): void {
   }
 }
 
+/** A clicked word: its entry and, for the morphology, the clicked source word. */
+const focusKey = (w: WordFocus | null) => (w ? `${w.testament}${w.strong}:${w.srcWordId ?? ''}:${w.canonId ?? ''}` : '');
+
 export function LexiconPanel(props: PanelProps) {
   const t = useT();
   const [group] = usePanelGroup(props);
   const uiLang = useSettings((s) => s.uiLang);
-  const word = useLinks((s) => (group ? s.word[group] : null));
+  const linked = useLinks((s) => (group ? s.word[group] : null));
+  // A hidden tab keeps its entry; a visible one follows the word the user stops at.
+  const word = useFollowWhileVisible<WordFocus | null>(linked, usePanelVisible(props.api), { key: focusKey, idle: null });
   const [entry, setEntry] = useState<LexiconEntry | null>(null);
   const [missing, setMissing] = useState(false);
   const [src, setSrc] = useState<SrcWord | null>(null);

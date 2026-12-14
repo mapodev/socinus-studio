@@ -36,6 +36,8 @@ import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictionaryPanel';
 import { PresentButton } from '../slides/PresentMenu';
 import { errorText } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
+import { useFollowWhileVisible } from '../useFollowWhileVisible';
 
 /** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
 const FullLexica = lazy(() => import('./FullLexica'));
@@ -60,18 +62,29 @@ function pct(n: number, total: number): string {
   return total > 0 ? `${Math.round((n / total) * 100)} %` : '–';
 }
 
+type Testament = 'OT' | 'NT';
+type FollowedWord = { testament: Testament; strong: number; canonId?: number | null } | null;
+const wordKey = (w: FollowedWord) => (w ? `${w.testament}${w.strong}:${w.canonId ?? ''}` : '');
+
 export function WordStudyPanel(props: PanelProps) {
   const t = useT();
   const [group] = usePanelGroup(props);
   const uiLang = useSettings((s) => s.uiLang);
   const linked = useLinks((s) => (group ? s.word[group] : null));
-  const own = props.params.testament && props.params.strong ? { testament: props.params.testament as 'OT' | 'NT', strong: Number(props.params.strong) } : null;
-  const word = linked ?? own;
-  const testament = word?.testament ?? null;
-  const strong = word?.strong ?? null;
+  const ownT = props.params.testament as Testament | undefined;
+  const ownS = props.params.strong ? Number(props.params.strong) : null;
+  const own = useMemo(() => (ownT && ownS ? { testament: ownT, strong: ownS } : null), [ownT, ownS]);
+  // A hidden tab keeps its word and a visible one loads the word the user stops at, not every
+  // word clicked on the way (a report is about ten requests).
+  const visible = usePanelVisible(props.api);
+  const word = useFollowWhileVisible<FollowedWord>(linked ?? own, visible, { key: wordKey, idle: null });
+  const wantTestament = word?.testament ?? null;
+  const wantStrong = word?.strong ?? null;
 
-  const [entry, setEntry] = useState<LexiconEntry | null>(null);
-  const [study, setStudy] = useState<WordStudy | null>(null);
+  // The report on screen with the word it belongs to: it stays while the next word loads, so the
+  // sections stay mounted instead of all loading again from scratch.
+  const [report, setReport] = useState<{ testament: Testament; strong: number; study: WordStudy } | null>(null);
+  const [lexEntry, setLexEntry] = useState<{ key: string; entry: LexiconEntry | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [book, setBook] = useState<number | null>(null);
@@ -83,33 +96,50 @@ export function WordStudyPanel(props: PanelProps) {
   }, []);
 
   useEffect(() => {
-    setStudy(null);
-    setEntry(null);
-    setBook(null);
     setError(null);
-    setWithWords([]);
-    if (!testament || !strong) return;
+    if (!wantTestament || !wantStrong) {
+      setReport(null);
+      return;
+    }
     let live = true;
     api
-      .wordStudy(testament, strong)
-      .then((s) => live && setStudy(s))
-      .catch((e) => live && setError(errorText(e, t)));
+      .wordStudy(wantTestament, wantStrong)
+      .then((s) => {
+        if (!live) return;
+        // Selections of the previous word do not apply to this one.
+        setBook(null);
+        setWithWords([]);
+        setChartFilter(null);
+        setReport({ testament: wantTestament, strong: wantStrong, study: s });
+      })
+      .catch((e) => {
+        if (!live) return;
+        setReport(null);
+        setError(errorText(e, t));
+      });
     return () => {
       live = false;
     };
-  }, [testament, strong]);
+  }, [wantTestament, wantStrong]);
 
   useEffect(() => {
-    if (!testament || !strong) return;
+    if (!wantTestament || !wantStrong) return;
     let live = true;
+    const key = `${wantTestament}${wantStrong}`;
     api
-      .lexiconEntry(testament, strong, uiLang)
-      .then((e) => live && setEntry(e))
+      .lexiconEntry(wantTestament, wantStrong, uiLang)
+      .then((e) => live && setLexEntry({ key, entry: e }))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [testament, strong, uiLang]);
+  }, [wantTestament, wantStrong, uiLang]);
+
+  const study = report?.study ?? null;
+  const testament = report?.testament ?? null;
+  const strong = report?.strong ?? null;
+  const entry = report && lexEntry?.key === `${report.testament}${report.strong}` ? lexEntry.entry : null;
+  const stale = report !== null && (report.testament !== wantTestament || report.strong !== wantStrong);
 
   const goPassage = useCallback(
     (canonId: number) => {
@@ -129,6 +159,7 @@ export function WordStudyPanel(props: PanelProps) {
 
   const title = (code: string) => versions.find((v) => v.code === code)?.title ?? code;
   const label = testament && strong ? `${testament === 'OT' ? 'H' : 'G'}${strong}` : '';
+  const headLabel = wantTestament && wantStrong ? `${wantTestament === 'OT' ? 'H' : 'G'}${wantStrong}` : '';
   const gloss = entry ? entryText(entry).gloss : null;
   const hebrew = testament === 'OT';
 
@@ -136,10 +167,10 @@ export function WordStudyPanel(props: PanelProps) {
     <div className="panel wordstudy">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.wordstudy')}</span>
-        {label && <span className="ws-head-strong">{label}</span>}
-        <PresentButton context={testament && strong ? { kind: 'word', testament, number: strong, canonId: linked?.canonId ?? null } : null} />
+        {headLabel && <span className="ws-head-strong">{headLabel}</span>}
+        <PresentButton context={wantTestament && wantStrong ? { kind: 'word', testament: wantTestament, number: wantStrong, canonId: word?.canonId ?? null } : null} />
       </PanelHeader>
-      <div className="ws-body">
+      <div className={`ws-body${stale ? ' ws-stale' : ''}`} aria-busy={stale || undefined}>
         {!word && <p className="muted">{t('wordstudy.empty')}</p>}
         {error && <p className="error">{t('wordstudy.error', { error })}</p>}
         {word && !study && !error && <p className="muted">{t('wordstudy.loading')}</p>}

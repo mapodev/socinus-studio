@@ -52,6 +52,7 @@ import { ReportHint } from './log/ReportHint';
 import { SyncIndicator } from './sync/SyncIndicator';
 import { CrashHost } from './crash/CrashReportDialog';
 import { CrashNotice } from './crash/CrashNotice';
+import { pinDockViews } from './dockScroll';
 
 // Every panel behind an error boundary: a failing panel shows a notice and logs, the window stays.
 const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.component, OPEN_DATA_PANELS.has(p.id))])) as Record<
@@ -100,6 +101,8 @@ export function App() {
   const openPalette = useUi((s) => s.openPalette);
   const focusMode = useFocusMode((s) => s.active);
   const { maximized, fullscreen } = useWindowState();
+  const workspace = useRef<HTMLElement>(null);
+  useEffect(() => (workspace.current ? pinDockViews(workspace.current) : undefined), []);
 
   useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
   // "Automatic (System)" follows the OS appearance live; "Automatic (time of day)" the local clock:
@@ -238,7 +241,7 @@ export function App() {
       <RecoveryNotice />
       <CrashNotice />
       <HintStrip />
-      <main className="workspace">
+      <main className="workspace" ref={workspace}>
         <DockviewReact
           className="dockview-theme-light sozzini-dock"
           theme={DOCK_THEME}

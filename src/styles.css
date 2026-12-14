@@ -163,6 +163,11 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
 .dv-context-menu .dv-context-menu-item:hover { background: var(--c-surface); }
 .dv-context-menu .dv-context-menu-separator { background: var(--c-separator); margin: 4px 2px; }
 .sozzini-dock .dv-tabs-and-actions-container { box-shadow: inset 0 -1px 0 var(--c-separator); }
+/* A view box holds exactly one group or split view and never scrolls. Absolutely positioned boxes
+   of a panel without a positioned ancestor (`.sr-only` captions) belong to it and could make it
+   scrollable: the user cannot scroll it, and programmatic scrolls (`scrollIntoView`, focus) are
+   undone by `pinDockViews`. */
+.sozzini-dock .dv-split-view-container .dv-view-container .dv-view { overflow: hidden; }
 
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }
 .panel-header {

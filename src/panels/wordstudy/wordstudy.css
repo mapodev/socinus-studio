@@ -1,5 +1,10 @@
 /* Word-study panel. Colors only via --c-*. */
-.ws-body { flex: 1; overflow: auto; padding: 18px 24px 48px; }
+/* `position: relative` keeps absolutely positioned descendants (the screen-reader captions of the
+   chart legend and the related-words tables) inside the scrolling body; without it they hung off
+   dockview's view box at their unscrolled place and made it scroll: the panel slid up with a gap. */
+.ws-body { flex: 1; overflow: auto; padding: 18px 24px 48px; position: relative; }
+/* The previous report stays while the next word loads (its sections stay mounted). */
+.ws-body.ws-stale > * { opacity: 0.55; transition: opacity 120ms ease 80ms; }
 .ws-head-strong { margin-left: 10px; font: 600 12px var(--font-small); color: var(--c-strong); }
 
 .ws-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; }
