@@ -9,7 +9,7 @@ import { canonId } from '../../core/bibleref';
 import { groupByLanguage, languageName } from '../../core/editions';
 import { api, inTauri, listenUserDataChanged, userApi, type HistoryEntry, type NoteDocumentSummary, type UserDataArea, type VersionInfo, type WorkInfo } from '../../ipc/api';
 import { createAutosave } from '../autosave';
-import { bookmarksApi, type BookmarkCategory, type BookmarkEntry } from '../../ipc/bookmarks';
+import { bookmarksApi, type BookmarkCategory, type BookmarkEntry, type MenuBookmarks } from '../../ipc/bookmarks';
 import { PANELS, panelDef } from '../../panels/registry';
 import { dossierById, dossierGroups } from '../../panels/slides/dossiers';
 import { translate, type UiLang } from '../i18n';
@@ -36,14 +36,17 @@ export interface MenuData {
   versions: VersionInfo[];
   works: WorkInfo[];
   docs: NoteDocumentSummary[];
+  /** The menu's slice of the bookmarks (`bookmarks_menu`), not all of them. */
   bookmarks: BookmarkEntry[];
+  /** Bookmarks were left out of `bookmarks` (more categories or loose ones than the menu shows). */
+  bookmarksMore: boolean;
   bookmarkCategories: BookmarkCategory[];
   history: HistoryEntry[];
   /** Bumped when saved layouts or the dock change (both live outside zustand). */
   tick: number;
 }
 
-export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], bookmarkCategories: [], history: [], tick: 0 }));
+export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], bookmarksMore: false, bookmarkCategories: [], history: [], tick: 0 }));
 
 export function bumpMenuData(): void {
   useMenuData.setState((s) => ({ tick: s.tick + 1 }));
@@ -87,9 +90,10 @@ export async function refreshMenuData(parts: readonly MenuPart[] = ALL_PARTS): P
   }
   if (parts.includes('bookmarks')) {
     loads.push(
-      Promise.all([bookmarksApi.list({}, 'date').catch(() => [] as BookmarkEntry[]), bookmarksApi.categories().catch(() => [] as BookmarkCategory[])]).then(([bookmarks, bookmarkCategories]) =>
-        useMenuData.setState({ bookmarks, bookmarkCategories }),
-      ),
+      Promise.all([
+        bookmarksApi.menu(BOOKMARKS, BOOKMARK_GROUPS).catch((): MenuBookmarks => ({ bookmarks: [], more: false })),
+        bookmarksApi.categories().catch(() => [] as BookmarkCategory[]),
+      ]).then(([menu, bookmarkCategories]) => useMenuData.setState({ bookmarks: menu.bookmarks, bookmarksMore: menu.more, bookmarkCategories })),
     );
   }
   if (parts.includes('history')) {
@@ -186,7 +190,7 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
         items: byCategory.get(c.id)!.slice(0, BOOKMARKS).map(entry),
       }));
       const loose = byCategory.get(null) ?? [];
-      const more = filled.length > BOOKMARK_GROUPS || loose.length > BOOKMARKS;
+      const more = data.bookmarksMore || filled.length > BOOKMARK_GROUPS || loose.length > BOOKMARKS;
       const all: DynEntry[] = more ? [{ id: 'bookmarks-all:', label: `${tr(lang, 'menu.all-bookmarks')}${lang === 'de' ? ' …' : '…'}` }] : [];
       return [...groups, ...loose.slice(0, BOOKMARKS).map(entry), ...all];
     }

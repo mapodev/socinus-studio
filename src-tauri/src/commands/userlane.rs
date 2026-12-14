@@ -28,7 +28,7 @@ pub const COMMANDS: &[&str] = &[
     "book_projects", "book_project_create", "book_project_update", "book_project_delete", "book_blocks",
     "book_blocks_add", "book_block_update", "book_block_delete", "book_blocks_reorder",
     // bookmarks.rs
-    "bookmarks_list", "bookmark_add_to", "bookmark_update", "bookmarks_move", "bookmarks_reorder",
+    "bookmarks_list", "bookmarks_menu", "bookmark_add_to", "bookmark_update", "bookmarks_move", "bookmarks_reorder",
     "bookmarks_delete", "bookmark_categories", "bookmark_category_create", "bookmark_category_rename",
     "bookmark_category_recolor", "bookmark_category_delete", "bookmark_category_reorder", "history_list",
     "history_delete",

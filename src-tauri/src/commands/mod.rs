@@ -356,7 +356,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Program updates from GitHub releases (V030-PLAN §14)
         updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
         // Bookmarks with categories and visited places (V030-PLAN F1)
-        bookmarks::bookmarks_list, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
+        bookmarks::bookmarks_list, bookmarks::bookmarks_menu, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
         bookmarks::bookmarks_reorder, bookmarks::bookmarks_delete, bookmarks::bookmark_categories,
         bookmarks::bookmark_category_create, bookmarks::bookmark_category_rename, bookmarks::bookmark_category_recolor,
         bookmarks::bookmark_category_delete, bookmarks::bookmark_category_reorder,
