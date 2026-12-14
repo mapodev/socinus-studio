@@ -73,6 +73,11 @@ fn picked(paths: Vec<tauri_plugin_dialog::FilePath>) -> Result<Vec<String>> {
 /// to choose again) when given; `None` if cancelled.
 #[tauri::command]
 pub async fn modules_pick_files(app: tauri::AppHandle, hint: Option<String>) -> Result<Option<Vec<String>>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || modules_pick_files_blocking(app, hint)).await
+}
+
+fn modules_pick_files_blocking(app: tauri::AppHandle, hint: Option<String>) -> Result<Option<Vec<String>>> {
     let Some(files) = approved::start_at(app.dialog().file(), hint.as_deref(), is_module_file).blocking_pick_files() else { return Ok(None) };
     picked(files).map(Some)
 }
@@ -80,6 +85,11 @@ pub async fn modules_pick_files(app: tauri::AppHandle, hint: Option<String>) -> 
 /// Folder dialog (USFM folders, unpacked SWORD modules), shown by Rust; `None` if cancelled.
 #[tauri::command]
 pub async fn modules_pick_folder(app: tauri::AppHandle) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || modules_pick_folder_blocking(app)).await
+}
+
+fn modules_pick_folder_blocking(app: tauri::AppHandle) -> Result<Option<String>> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
     Ok(picked(vec![folder])?.pop())
 }

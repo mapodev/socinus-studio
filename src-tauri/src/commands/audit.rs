@@ -50,6 +50,11 @@ fn approved(path: &str) -> Result<PathBuf> {
 /// cancelled.
 #[tauri::command]
 pub async fn audit_pick(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::blocking(move || audit_pick_blocking(app, name, hint)).await
+}
+
+fn audit_pick_blocking(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
     let dialog = crate::commands::approved::start_at(app.dialog().file().add_filter(name, &PICK_EXTENSIONS), hint.as_deref(), is_manuscript);
     let Some(file) = dialog.blocking_pick_file() else {
@@ -120,15 +125,19 @@ pub async fn audit_export(
     };
     let ext = format.extension();
     let name = format!("{stem}-{suffix}.{ext}");
-    let Some(target) = app.dialog().file().add_filter(ext, &[ext]).set_file_name(name).blocking_save_file() else {
-        return Ok(None);
-    };
-    let mut target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
-    if target.extension().is_none() {
-        target.set_extension(ext);
-    }
-    std::fs::write(&target, content).map_err(|e| err(format!("[audit:io] {e}")))?;
-    Ok(Some(target.to_string_lossy().into_owned()))
+    // the save dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::blocking(move || {
+        let Some(target) = app.dialog().file().add_filter(ext, &[ext]).set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        let mut target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
+        if target.extension().is_none() {
+            target.set_extension(ext);
+        }
+        std::fs::write(&target, content).map_err(|e| err(format!("[audit:io] {e}")))?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
 }
 
 #[cfg(test)]

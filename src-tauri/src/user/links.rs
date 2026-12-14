@@ -317,8 +317,27 @@ pub fn extract(kind: &str, doc: &Value) -> Vec<Link> {
 /// (character counts) are rebuilt once.
 const SIG_SQL: &str = "SELECT id, updated_at || ':b' || octet_length(doc_json) FROM note_document";
 
-/// Brings the index up to date (at most [`MAX_REFRESH`] documents); `true` when it is complete.
+/// What one [`refresh`] may parse while it holds `user.db`: the reader's highlight and note
+/// queries wait behind it. After an upgrade, a restore or a large sync merge the index catches up
+/// over several calls (the views ask again while it is incomplete).
+#[derive(Debug, Clone, Copy)]
+pub struct RefreshBudget {
+    pub docs: usize,
+    /// Bytes of document bodies read and parsed.
+    pub bytes: usize,
+    pub time: std::time::Duration,
+}
+
+pub const REFRESH_BUDGET: RefreshBudget = RefreshBudget { docs: MAX_REFRESH, bytes: 4 * 1024 * 1024, time: std::time::Duration::from_millis(80) };
+
+/// Brings the index up to date within [`REFRESH_BUDGET`]; `true` when it is complete.
 pub fn refresh(c: &Connection) -> Result<bool> {
+    refresh_within(c, REFRESH_BUDGET)
+}
+
+/// [`refresh`] with an explicit budget; at least one stale document is indexed per call.
+pub fn refresh_within(c: &Connection, budget: RefreshBudget) -> Result<bool> {
+    let started = std::time::Instant::now();
     let current: HashMap<i64, String> = c
         .prepare(SIG_SQL)?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -331,8 +350,8 @@ pub fn refresh(c: &Connection) -> Result<bool> {
         return Ok(true);
     }
     stale.sort_unstable();
-    let complete = stale.len() <= MAX_REFRESH;
-    stale.truncate(MAX_REFRESH);
+    let mut complete = stale.len() <= budget.docs;
+    stale.truncate(budget.docs);
     let tx = c.unchecked_transaction()?;
     for id in gone {
         tx.execute("DELETE FROM doc_link WHERE doc_id = ?1", [id])?;
@@ -340,12 +359,18 @@ pub fn refresh(c: &Connection) -> Result<bool> {
     }
     {
         let mut insert = tx.prepare("INSERT OR IGNORE INTO doc_link (doc_id, kind, key, canon_from, canon_to, context) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-        for id in stale {
+        let mut read = 0usize;
+        for (n, id) in stale.into_iter().enumerate() {
+            if n > 0 && (read >= budget.bytes || started.elapsed() >= budget.time) {
+                complete = false;
+                break;
+            }
             let Some((kind, json)): Option<(String, String)> =
                 tx.query_row("SELECT kind, doc_json FROM note_document WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?
             else {
                 continue;
             };
+            read += json.len();
             tx.execute("DELETE FROM doc_link WHERE doc_id = ?1", [id])?;
             // An unreadable body has no links (it is still marked as indexed).
             let doc: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
@@ -648,10 +673,45 @@ mod tests {
         }
         let first = backlinks_page(&c, target.id).unwrap();
         assert!(!first.complete);
-        let second = backlinks_page(&c, target.id).unwrap();
-        assert!(second.complete);
-        assert_eq!(second.docs.len(), MAX_RESULTS);
+        // each call indexes what its budget allows (time-bounded under load); the views ask again
+        let mut calls = 1;
+        let last = loop {
+            let page = backlinks_page(&c, target.id).unwrap();
+            calls += 1;
+            if page.complete {
+                break page;
+            }
+            assert!(calls < 200, "the index never completes");
+        };
+        assert_eq!(last.docs.len(), MAX_RESULTS);
         assert!(docs_for_passage(&c, 43001001, 43001001).unwrap().complete);
+    }
+
+    /// Many large bodies to index (after a restore or a big merge): each call parses only its
+    /// budget and says it is incomplete; repeated calls finish the index.
+    #[test]
+    fn a_large_backlog_is_indexed_over_several_short_calls() {
+        let mut c = open_memory().unwrap();
+        let long = "Lorem ipsum dolor sit amet. ".repeat(400);
+        for i in 0..10 {
+            let body = note(&[json!({"type":"text","text": format!("{long} [[N{}]]", (i + 1) % 10)})]);
+            model::create_document(&mut c, "note", None, &format!("N{i}"), &body, &[]).unwrap();
+        }
+        let budget = RefreshBudget { docs: MAX_REFRESH, bytes: 25_000, time: std::time::Duration::from_secs(60) };
+        let indexed = |c: &Connection| c.query_row("SELECT count(*) FROM doc_link_src", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert!(!refresh_within(&c, budget).unwrap(), "one call does not parse the whole backlog");
+        let first = indexed(&c);
+        assert!((1..10).contains(&first), "{first}");
+        let mut calls = 1;
+        while !refresh_within(&c, budget).unwrap() {
+            calls += 1;
+            assert!(calls < 20);
+        }
+        assert_eq!(indexed(&c), 10);
+        // a body larger than the whole budget still gets indexed (one per call at least)
+        let tiny = RefreshBudget { docs: MAX_REFRESH, bytes: 1, time: std::time::Duration::ZERO };
+        model::create_document(&mut c, "note", None, "big", &note(&[json!({"type":"text","text": long.clone()})]), &[]).unwrap();
+        assert!(refresh_within(&c, tiny).unwrap());
     }
 
     #[test]

@@ -125,6 +125,11 @@ fn cloud_targets(limit: Duration) -> Vec<SyncTarget> {
 /// The folder dialog, opened by the user's click; `None` if cancelled.
 #[tauri::command]
 pub async fn sync_pick_folder(app: AppHandle) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::user::blocking(move || pick_folder(&app)).await
+}
+
+fn pick_folder(app: &AppHandle) -> Result<Option<String>> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
     let p = folder.into_path().map_err(|_| invalid("sync.err.path"))?;
     approved().lock().insert(p.clone());
@@ -138,6 +143,10 @@ pub async fn sync_pick_folder(app: AppHandle) -> Result<Option<String>> {
 /// The file dialog for an existing `.sscloud` file; `None` if cancelled.
 #[tauri::command]
 pub async fn sync_pick_file(app: AppHandle) -> Result<Option<String>> {
+    crate::commands::user::blocking(move || pick_file(&app)).await
+}
+
+fn pick_file(app: &AppHandle) -> Result<Option<String>> {
     let Some(file) = app.dialog().file().add_filter("Socinus Sync", &["sscloud"]).blocking_pick_file() else { return Ok(None) };
     let p = file.into_path().map_err(|_| invalid("sync.err.path"))?;
     approved().lock().insert(p.clone());
@@ -268,13 +277,16 @@ fn title_of(c: &rusqlite::Connection, entity: &str, lkey: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
 }
 
+/// The marked conflict copies. `titles: false` leaves the titles empty: a list that only marks its
+/// own entries (the notes panel, reloaded while the user types) skips a read of every copy's text.
 #[tauri::command]
-pub fn sync_conflicts(store: State<'_, UserStore>, limit: Option<usize>) -> Result<Vec<ConflictView>> {
+pub fn sync_conflicts(store: State<'_, UserStore>, limit: Option<usize>, titles: Option<bool>) -> Result<Vec<ConflictView>> {
     let limit = limit.unwrap_or(50).min(200);
+    let titles = titles.unwrap_or(true);
     store.with(|c| {
         Ok(db::conflicts(c, limit)?
             .into_iter()
-            .map(|(entity, lkey, _, created_at)| ConflictView { title: title_of(c, &entity, &lkey), entity, id: lkey, created_at })
+            .map(|(entity, lkey, _, created_at)| ConflictView { title: if titles { title_of(c, &entity, &lkey) } else { String::new() }, entity, id: lkey, created_at })
             .collect())
     })
 }

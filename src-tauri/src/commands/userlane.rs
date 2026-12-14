@@ -124,6 +124,20 @@ impl Lane {
         drop(guard);
         job();
     }
+
+    /// Waits until every job queued before this call has run, at most `timeout`; true when they
+    /// did (or the lane never started). Quitting calls it, so queued saves are written before the
+    /// process ends.
+    pub fn drain(&self, timeout: std::time::Duration) -> bool {
+        if self.tx.lock().is_none() {
+            return true;
+        }
+        let (tx, rx) = channel::<()>();
+        self.run(move || {
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(timeout).is_ok()
+    }
 }
 
 static USER_DB: Lane = Lane::new(THREAD);
@@ -131,6 +145,11 @@ static USER_DB: Lane = Lane::new(THREAD);
 /// Runs `job` on the user-db lane.
 pub fn run(job: impl FnOnce() + Send + 'static) {
     USER_DB.run(job);
+}
+
+/// Waits for the jobs queued on the user-db lane ([`Lane::drain`]).
+pub fn drain(timeout: std::time::Duration) -> bool {
+    USER_DB.drain(timeout)
 }
 
 #[cfg(test)]
@@ -217,6 +236,25 @@ mod tests {
         lane.run(|| panic!("boom"));
         lane.run(move || tx.send(7).unwrap());
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), 7);
+    }
+
+    /// Quitting waits for the saves already queued (behind a long job) before the process ends.
+    #[test]
+    fn drain_waits_for_the_queued_jobs() {
+        let lane = Lane::new("test-lane-drain");
+        assert!(lane.drain(Duration::from_millis(10)), "a lane never started has nothing to wait for");
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        lane.run(|| std::thread::sleep(Duration::from_millis(200)));
+        for _ in 0..5 {
+            let done = done.clone();
+            lane.run(move || {
+                done.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            });
+        }
+        assert!(lane.drain(Duration::from_secs(5)));
+        assert_eq!(done.load(std::sync::atomic::Ordering::SeqCst), 5, "every queued save ran before drain returned");
+        lane.run(|| std::thread::sleep(Duration::from_millis(500)));
+        assert!(!lane.drain(Duration::from_millis(50)), "bounded: a stuck job does not keep the app alive");
     }
 
     /// A job waiting on a busy lane does not hold up the caller (the main thread in the app).

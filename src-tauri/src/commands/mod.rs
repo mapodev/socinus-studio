@@ -61,6 +61,7 @@ pub mod crash;
 pub mod timeline;
 pub mod instant;
 pub mod live;
+pub mod quitsave;
 pub mod userlane;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
@@ -281,6 +282,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Full backup / move to a new computer (F19).
         fullbackup::backup_plan, fullbackup::backup_targets, fullbackup::backup_export_full, fullbackup::backup_cancel,
         fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
+        quitsave::app_quit_ready,
         fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
         fullbackup::backup_auto_run_now,
         sync::sync_status, sync::sync_targets, sync::sync_pick_folder, sync::sync_pick_file, sync::sync_inspect,
@@ -630,6 +632,14 @@ mod tests {
                 }
                 if body.lines().any(|l| l.contains(".recv()") && !l.contains(".recv().await")) {
                     offenders.push(format!("{name}: blocking recv() on the async worker"));
+                }
+                // The user store (`with`, `undoable`) waits for its mutex, which a sync cycle holds
+                // for a while; a native dialog waits for the user. Both belong behind an offload.
+                let first_offload = ["blocking(", "spawn_blocking", "async_runtime::spawn", "on_store("].iter().filter_map(|k| body.find(k)).min().unwrap_or(body.len());
+                for (needle, what) in [(".with(", "user store"), ("undoable(", "user store"), ("blocking_pick", "file dialog"), ("blocking_save", "file dialog")] {
+                    if body[..first_offload].contains(needle) {
+                        offenders.push(format!("{name}: {what} used on the async worker ({needle})"));
+                    }
                 }
             }
         }

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, State, Webview};
+use tauri::{AppHandle, Manager, State, Webview};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::slides::{decks_dir, list_decks_in, sanitize_deck, save_deck_in, valid_deck_id, DeckMeta};
@@ -162,10 +162,16 @@ fn file_name(title: &str) -> String {
 
 /// Writes the chosen items as a pack; returns the path, or `None` when the dialog was cancelled.
 #[tauri::command]
-pub async fn pack_export(app: AppHandle, webview: Webview, store: State<'_, UserStore>, selection: Selection) -> Result<Option<String>> {
+pub async fn pack_export(app: AppHandle, webview: Webview, selection: Selection) -> Result<Option<String>> {
     require_workspace(&webview)?;
-    let dir = decks_dir(&app)?;
-    let p = store.with(|c| assemble(c, &selection, &dir))?;
+    // the store waits for its mutex and the dialog for the user: both off the async worker
+    crate::commands::user::blocking(move || export_pack(&app, &selection)).await
+}
+
+fn export_pack(app: &AppHandle, selection: &Selection) -> Result<Option<String>> {
+    let store = app.state::<UserStore>();
+    let dir = decks_dir(app)?;
+    let p = store.with(|c| assemble(c, selection, &dir))?;
     if p.item_count() == 0 {
         return Err(UserError::Invalid("nothing selected".into()));
     }
@@ -218,8 +224,13 @@ fn approved_pack(path: &str) -> Result<PathBuf> {
 /// dropped (approved in Rust, must end in `.sstudy`); without it the open dialog asks, opened at
 /// `hint` (a pack to open again) when given. `None` = cancelled.
 #[tauri::command]
-pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, UserStore>, path: Option<String>, hint: Option<String>) -> Result<Option<Preview>> {
+pub async fn pack_preview(app: AppHandle, webview: Webview, path: Option<String>, hint: Option<String>) -> Result<Option<Preview>> {
     require_workspace(&webview)?;
+    crate::commands::user::blocking(move || preview_pack(&app, path, hint)).await
+}
+
+fn preview_pack(app: &AppHandle, path: Option<String>, hint: Option<String>) -> Result<Option<Preview>> {
+    let store = app.state::<UserStore>();
     let path: PathBuf = match path {
         Some(p) => approved_pack(&p)?,
         None => {
@@ -231,7 +242,7 @@ pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, Use
         }
     };
     let p = read_pack(&path)?;
-    let dir = decks_dir(&app)?;
+    let dir = decks_dir(app)?;
     let entries = store.with(|c| pack::plan(c, &p, &local_decks(&dir, &p)))?;
     let preview = Preview {
         name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -246,16 +257,21 @@ pub async fn pack_preview(app: AppHandle, webview: Webview, store: State<'_, Use
 
 /// Imports the previewed pack with the user's choices (`<section>:<uid>` → choice).
 #[tauri::command]
-pub async fn pack_import(app: AppHandle, webview: Webview, store: State<'_, UserStore>, choices: HashMap<String, Choice>) -> Result<Applied> {
+pub async fn pack_import(app: AppHandle, webview: Webview, choices: HashMap<String, Choice>) -> Result<Applied> {
     require_workspace(&webview)?;
+    crate::commands::user::blocking(move || import_pack(&app, &choices)).await
+}
+
+fn import_pack(app: &AppHandle, choices: &HashMap<String, Choice>) -> Result<Applied> {
+    let store = app.state::<UserStore>();
     let p = PENDING.lock().clone().ok_or_else(|| UserError::Invalid("no study pack opened".into()))?;
-    let dir = decks_dir(&app)?;
+    let dir = decks_dir(app)?;
     // Compare again: the data may have changed since the preview.
     // One undoable action (deck files written below are not part of it).
     let act = crate::user::undo::Act::new("undo.pack.import").arg("title", p.title.as_str());
-    let (applied, decks) = crate::commands::undo::undoable_mut(&app, &store, "all", act, |c| {
+    let (applied, decks) = crate::commands::undo::undoable_mut(app, &store, "all", act, |c| {
         let plan = pack::plan(c, &p, &local_decks(&dir, &p))?;
-        pack::apply(c, &p, &plan, &choices)
+        pack::apply(c, &p, &plan, choices)
     })?;
     for d in decks {
         save_deck_in(&dir, &d.id, d.deck)?;

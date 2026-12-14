@@ -26,6 +26,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::user::autobackup::{self, AutoStatus};
 use crate::user::backup::{self, Counts, ImportMode};
 use crate::user::fullbackup::{self, FileKind, ModuleSource, Sources, Want};
+use crate::user::undo::Act;
 use crate::user::{mobile, now_ms, Result, UserError, UserStore};
 use zeroize::Zeroizing;
 use crate::AppState;
@@ -642,7 +643,7 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
             }
         };
         store.snapshot("before-import")?;
-        result.counts = store.with(|c| backup::restore(c, &x.user, request.mode))?;
+        result.counts = crate::commands::user::restore_journaled(app, &store, &x.user, request.mode, Act::new("undo.backup.import"))?;
         // What gets overwritten is kept first (user data has its snapshot above).
         let undo = undo_folder(&dir);
         if let (true, Some(prev)) = (inc.settings && x.settings.is_some(), request.previous_settings.as_ref()) {
@@ -689,7 +690,7 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
         let bytes = read_small_backup(&path)?;
         let (data, _) = open_small(app, &bytes, password)?;
         store.snapshot("before-import")?;
-        result.counts = store.with(|c| backup::restore(c, &data, request.mode))?;
+        result.counts = crate::commands::user::restore_journaled(app, &store, &data, request.mode, Act::new("undo.backup.import"))?;
     }
     *JOBS.picked.lock() = None;
     let _ = app.emit(crate::commands::user::CHANGED_EVENT, serde_json::json!({ "area": "all" }));
@@ -782,6 +783,11 @@ pub fn backup_auto_set(app: AppHandle, input: AutoInput) -> Result<AutoView> {
 /// Chooses the folder for automatic backups (native dialog; opens at `directory`, a target).
 #[tauri::command]
 pub async fn backup_auto_pick_folder(app: AppHandle, directory: Option<String>) -> Result<Option<AutoView>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || backup_auto_pick_folder_blocking(app, directory)).await
+}
+
+fn backup_auto_pick_folder_blocking(app: AppHandle, directory: Option<String>) -> Result<Option<AutoView>> {
     let mut dialog = app.dialog().file();
     if let Some(dir) = default_dir(directory.as_deref()) {
         dialog = dialog.set_directory(dir);
@@ -850,13 +856,22 @@ fn run_auto<R: Runtime>(app: &AppHandle<R>, quit: bool) -> Result<()> {
 }
 
 /// The UI hands over its settings and asks whether a backup is due; a due backup runs in the
-/// background. Called at start and every half hour.
+/// background. Called at start and every half hour. Off the main thread: the first call may
+/// delete a staged restore of several gigabytes, and every call reads the backup status files.
 #[tauri::command]
-pub fn backup_auto_tick(app: AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
+pub async fn backup_auto_tick(app: AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
+    blocking(move || auto_tick(&app, settings)).await
+}
+
+fn auto_tick(app: &AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
     if let Some(s) = settings {
         *JOBS.settings.lock() = Some(clean_settings(s));
     }
-    let dir = data_dir(&app)?;
+    let dir = data_dir(app)?;
+    // the daily safety snapshot of user.db while the app runs (at start `UserStore::open` takes it)
+    if let Some(store) = app.try_state::<UserStore>() {
+        store.daily_snapshot();
+    }
     // Leftovers of a restore that was interrupted (crash, power) go once per run.
     // Holding the job slot, so no restore can be staging meanwhile.
     if !STAGING_CLEANED.load(Ordering::SeqCst) {

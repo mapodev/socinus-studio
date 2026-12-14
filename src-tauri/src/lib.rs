@@ -230,7 +230,9 @@ pub fn run() {
         // macOS: closing the last window keeps the app running, like a browser.
         // The automatic backup "on quit" (F19) holds the exit for a bounded time, then quits.
         tauri::RunEvent::ExitRequested { code, api, .. } => {
-            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) {
+            // The windows write their pending edits and the user-db lane runs what is queued
+            // before the app ends (`quitsave`); it then exits itself.
+            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) || commands::quitsave::hold_exit(app, code) {
                 api.prevent_exit();
             }
         }
@@ -246,6 +248,10 @@ pub fn run() {
 /// Runs on `RunEvent::Exit` and, on Windows, right before the updater's installer ends the process
 /// without one (`updates::update_check` hooks it in).
 pub(crate) fn finish_session(app: &tauri::AppHandle) {
+    // saves queued on the user-db lane are written before the process ends (bounded)
+    if !commands::userlane::drain(commands::quitsave::LANE_WAIT) {
+        log::warn!("exit: the user-db lane did not finish in time");
+    }
     if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
         s.flush();
     }

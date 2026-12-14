@@ -59,6 +59,11 @@ fn dialog(app: &AppHandle, name: &str, hint: Option<&str>) -> tauri_plugin_dialo
 /// cancelled.
 #[tauri::command]
 pub async fn books_pick(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || books_pick_blocking(app, name, hint)).await
+}
+
+fn books_pick_blocking(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
     let Some(file) = dialog(&app, &name, hint.as_deref()).blocking_pick_file() else {
         return Ok(None);
     };
@@ -74,6 +79,11 @@ pub async fn books_pick(app: AppHandle, name: String, hint: Option<String>) -> R
 /// if cancelled. Files of other kinds are left out.
 #[tauri::command]
 pub async fn books_pick_many(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<Vec<String>>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || books_pick_many_blocking(app, name, hint)).await
+}
+
+fn books_pick_many_blocking(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<Vec<String>>> {
     let Some(files) = dialog(&app, &name, hint.as_deref()).blocking_pick_files() else {
         return Ok(None);
     };

@@ -310,6 +310,14 @@ impl UserStore {
         UserStore { conn: Mutex::new(None), error: None, recovery: None, path: None, picked_backup: Mutex::new(None) }
     }
 
+    /// Takes the daily safety snapshot in the background when the newest one is a day old (the
+    /// automatic-backup tick calls it every half hour, so a long-running app gets one a day too).
+    pub fn daily_snapshot(&self) {
+        if let (Some(path), None) = (&self.path, &self.error) {
+            safety::daily_snapshot_in_background(path);
+        }
+    }
+
     pub fn unavailable(reason: String) -> UserStore {
         UserStore { error: Some(reason), ..UserStore::empty() }
     }

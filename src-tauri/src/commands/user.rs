@@ -420,8 +420,20 @@ fn resolve_one(store: &crate::content::ContentStore, anchor: &Anchor, default_ve
     }
 }
 
+/// The read-brake key of an anchor shown as a quote: the same passage shown again within
+/// `guard::PREVIEW_RECHARGE` (an editor resolving its quotes after every change) is not charged again.
+fn quote_read_key(a: &Anchor, default_version: &str) -> String {
+    match a {
+        Anchor::Bible { version, canon_from, canon_to, word_from, word_to } => {
+            format!("quote:b:{}:{canon_from}-{canon_to}:{word_from:?}-{word_to:?}", version.as_deref().unwrap_or(default_version))
+        }
+        Anchor::Work { work_slug, lang, block_id, char_start, char_end } => format!("quote:w:{work_slug}:{lang}:{block_id}:{char_start}-{char_end}"),
+    }
+}
+
 /// Resolves anchors (embedded verses, quotes in notes, collection items) to text for display.
-/// Protected anchors count against the read throttle (`Excerpt`, one unit each).
+/// Protected anchors count against the read throttle (`Excerpt`, one unit each, once per passage
+/// within `guard::PREVIEW_RECHARGE`).
 #[tauri::command]
 pub async fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor>, default_version: Option<String>) -> Result<Vec<ResolvedQuote>> {
     if anchors.len() > RESOLVE_LIMIT {
@@ -431,17 +443,18 @@ pub async fn user_resolve_quotes(state: State<'_, AppState>, anchors: Vec<Anchor
         a.validate()?;
     }
     let default_version = default_version.unwrap_or_else(|| "LUT1912".into());
-    let protected = anchors
+    let protected: Vec<String> = anchors
         .iter()
         .filter(|a| match a {
             Anchor::Bible { version: None, .. } => guard::policy::version_protection(&default_version).unwrap_or(true),
             other => other.is_protected(),
         })
-        .count() as u32;
+        .map(|a| quote_read_key(a, &default_version))
+        .collect();
     let store = state.store()?;
     blocking(move || {
-        if protected > 0 {
-            guard::check_read(ReadKind::Excerpt, protected)?;
+        if !protected.is_empty() {
+            guard::check_read_seen(ReadKind::Excerpt, &protected)?;
         }
         Ok(anchors.iter().map(|a| resolve_one(&store, a, &default_version)).collect())
     })
@@ -592,6 +605,11 @@ fn markdown_name(title: &str) -> String {
 /// Writes a Markdown export to a file chosen in the save dialog; `None` if cancelled.
 #[tauri::command]
 pub async fn user_save_markdown(app: AppHandle, title: String, content: String) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || user_save_markdown_blocking(app, title, content)).await
+}
+
+fn user_save_markdown_blocking(app: AppHandle, title: String, content: String) -> Result<Option<String>> {
     if content.len() > MAX_MARKDOWN_BYTES {
         return Err(UserError::Invalid("export too large".into()));
     }
@@ -732,22 +750,38 @@ fn import_backup(app: &AppHandle, password: Option<String>, mode: ImportMode) ->
     // An import rewrites many rows (a replacing one deletes everything first): snapshot before.
     store.snapshot("before-import")?;
     let act = Act::new(if report.is_some() { "undo.mobile.import" } else { "undo.backup.import" });
-    let counts = if matches!(mode, ImportMode::Replace) {
-        // Replacing deletes everything first: far too large to journal. It stays in History as
-        // "cannot be undone"; the snapshot above is the way back.
-        let counts = store.with(|c| backup::restore(c, &data, mode))?;
-        if let Err(e) = store.with(|c| crate::user::undo::record_info(c, act.arg("tooLarge", true))) {
-            log::warn!("undo info not recorded: {e}");
-        }
-        let _ = app.emit(CHANGED_EVENT, serde_json::json!({ "area": "all" }));
-        let _ = app.emit(crate::commands::undo::UNDO_CHANGED_EVENT, ());
-        crate::commands::undo::too_large(app);
-        counts
-    } else {
-        undoable_mut(app, &store, "all", act, |c| backup::restore(c, &data, mode))?
-    };
+    let counts = restore_journaled(app, &store, &data, mode, act)?;
     *store.picked_backup.lock() = None;
     Ok(counts)
+}
+
+/// Restores backup data into `user.db` with the undo timeline kept consistent (backup import and
+/// full-backup restore alike). Merging is one undoable action. Replacing deletes everything first:
+/// far too large to journal, and the older entries would replay against rows the restore reused
+/// (bringing back deleted rows, or conflicts). They are discarded, and History shows the restore
+/// as "cannot be undone"; the caller's safety snapshot is the way back.
+pub(crate) fn restore_journaled(app: &AppHandle, store: &UserStore, data: &backup::BackupData, mode: ImportMode, act: Act) -> Result<Counts> {
+    if !matches!(mode, ImportMode::Replace) {
+        return undoable_mut(app, store, "all", act, |c| backup::restore(c, data, mode));
+    }
+    let counts = store.with(|c| {
+        let counts = backup::restore(c, data, mode)?;
+        if let Err(e) = restart_timeline(c, act) {
+            log::warn!("undo timeline not reset after a replacing restore: {e}");
+        }
+        Ok(counts)
+    })?;
+    let _ = app.emit(CHANGED_EVENT, serde_json::json!({ "area": "all" }));
+    let _ = app.emit(crate::commands::undo::UNDO_CHANGED_EVENT, ());
+    crate::commands::undo::too_large(app);
+    Ok(counts)
+}
+
+/// After a replacing restore: the old timeline goes, one "cannot be undone" entry stays.
+fn restart_timeline(c: &rusqlite::Connection, act: Act) -> Result<()> {
+    crate::user::undo::clear(c)?;
+    crate::user::undo::record_info(c, act.arg("tooLarge", true))?;
+    Ok(())
 }
 
 // ---- reading plans ---------------------------------------------------------------------------
@@ -800,6 +834,45 @@ pub fn user_drill_reset(app: AppHandle, store: State<'_, UserStore>, dossier: Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A study resolving its quotes after every change: a quote shown before costs the read brake
+    /// nothing within the recharge window; a new one costs one unit; equal anchors share a key.
+    #[test]
+    fn quotes_shown_again_are_not_charged_again() {
+        let verse = |v: Option<&str>| Anchor::Bible { version: v.map(str::to_string), canon_from: 43_001_001, canon_to: 43_001_001, word_from: None, word_to: None };
+        assert_eq!(quote_read_key(&verse(None), "NA28"), quote_read_key(&verse(Some("NA28")), "LUT1912"));
+        assert_ne!(quote_read_key(&verse(Some("NA28")), "NA28"), quote_read_key(&verse(Some("SBLGNT")), "NA28"));
+        let work = Anchor::Work { work_slug: "racovian".into(), lang: "la".into(), block_id: 7, char_start: 0, char_end: 40 };
+        let keys = vec![quote_read_key(&verse(Some("NA28")), "NA28"), quote_read_key(&work, "NA28")];
+        let used = || crate::guard::read_units_recorded(ReadKind::Excerpt);
+        let before = used();
+        guard::check_read_seen(ReadKind::Excerpt, &keys).unwrap();
+        assert_eq!(used() - before, 2);
+        for _ in 0..20 {
+            guard::check_read_seen(ReadKind::Excerpt, &keys).unwrap();
+        }
+        assert_eq!(used() - before, 2, "shown again: not charged again");
+    }
+
+    /// After a replacing restore the old timeline is gone (its replays would hit reused rows);
+    /// one "cannot be undone" entry is left.
+    #[test]
+    fn a_replacing_restore_restarts_the_undo_timeline() {
+        let mut c = crate::user::open_memory().unwrap();
+        for i in 0..3 {
+            crate::user::undo::action(&mut c, Act::new("undo.doc.create"), |tx| {
+                tx.execute("INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at, kind) VALUES (?1, '{}', '', 0, 0, 'note')", [format!("d{i}")])?;
+                Ok(())
+            })
+            .unwrap();
+        }
+        let n = |c: &rusqlite::Connection| c.query_row("SELECT count(*) FROM undo_action", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(n(&c), 3);
+        restart_timeline(&c, Act::new("undo.backup.import")).unwrap();
+        assert_eq!(n(&c), 1);
+        let label: String = c.query_row("SELECT label_args FROM undo_action", [], |r| r.get(0)).unwrap();
+        assert!(label.contains("tooLarge"), "{label}");
+    }
 
     /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
     #[cfg(unix)]

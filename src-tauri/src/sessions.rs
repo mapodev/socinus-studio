@@ -9,7 +9,7 @@
 //! - Lifecycle: a new window starts a new session (or reopens one from "Recent sessions"); closing
 //!   a window archives its session; archived sessions can be reopened, renamed and deleted. A
 //!   session that never got a name and holds at most one panel is dropped on close.
-//! - Bounds: at most `MAX_ARCHIVED` archived sessions are kept (oldest go first); names are capped
+//! - Bounds: at most `MAX_ARCHIVED` unnamed and `MAX_NAMED` user-named archived sessions are kept (oldest go first); names are capped
 //!   at `MAX_NAME_CHARS` characters; ids are short ASCII tokens.
 //! - Linking: `linked_to` names the link channel a session joined (another session's id); empty
 //!   means independent. The frontend syncs link groups only within one channel.
@@ -23,6 +23,9 @@ use serde_json::Value;
 pub const SESSIONS_FILE: &str = "sessions.json";
 /// Archived (closed) sessions kept for "Recent sessions".
 pub const MAX_ARCHIVED: usize = 50;
+/// Archived sessions the user named themselves: kept apart from [`MAX_ARCHIVED`], so ordinary
+/// windows closing never push out a session someone saved on purpose.
+pub const MAX_NAMED: usize = 500;
 pub const MAX_NAME_CHARS: usize = 80;
 
 /// `s-` followed by up to 40 ASCII letters, digits or dashes.
@@ -249,15 +252,21 @@ impl SessionStore {
         }
     }
 
-    /// Keeps every open session and the `MAX_ARCHIVED` most recently used archived ones.
+    /// Keeps every open session, the [`MAX_ARCHIVED`] most recently used archived ones without a
+    /// name of the user's, and the [`MAX_NAMED`] most recently used ones the user named.
     pub fn prune(&mut self, open: &dyn Fn(&str) -> bool) {
-        let mut archived: Vec<(i64, String)> = self.sessions.iter().filter(|s| !open(&s.id)).map(|s| (s.last_used, s.id.clone())).collect();
-        if archived.len() <= MAX_ARCHIVED {
-            return;
+        let mut drop = std::collections::HashSet::new();
+        for (named, keep) in [(false, MAX_ARCHIVED), (true, MAX_NAMED)] {
+            let mut archived: Vec<(i64, &str)> =
+                self.sessions.iter().filter(|s| !open(&s.id) && s.renamed == named).map(|s| (s.last_used, s.id.as_str())).collect();
+            if archived.len() > keep {
+                archived.sort_by(|a, b| b.0.cmp(&a.0));
+                drop.extend(archived.into_iter().skip(keep).map(|(_, id)| id.to_string()));
+            }
         }
-        archived.sort_by(|a, b| b.0.cmp(&a.0));
-        let drop: std::collections::HashSet<String> = archived.into_iter().skip(MAX_ARCHIVED).map(|(_, id)| id).collect();
-        self.sessions.retain(|s| !drop.contains(&s.id));
+        if !drop.is_empty() {
+            self.sessions.retain(|s| !drop.contains(&s.id));
+        }
     }
 
     /// All sessions, most recently used first; `windows` maps session ids to window labels.
@@ -382,6 +391,27 @@ mod tests {
         assert!(store.get(&open).is_some());
         // The oldest archived ones went.
         assert!(store.sessions.iter().all(|s| s.id == open || s.last_used >= 105));
+    }
+
+    /// A session the user named outlives any number of ordinary windows closed after it.
+    #[test]
+    fn prune_keeps_sessions_the_user_named() {
+        let mut store = SessionStore::default();
+        let named = store.create(SessionSeed { name: Some("Römerbrief".into()), renamed: true, ..Default::default() }, 1);
+        assert!(store.get(&named).unwrap().renamed);
+        for i in 0..(MAX_ARCHIVED * 3) {
+            store.create(SessionSeed { name: Some(format!("auto {i}")), ..Default::default() }, 100 + i as i64);
+        }
+        store.prune(&|_| false);
+        assert!(store.get(&named).is_some(), "the named session was pruned");
+        assert_eq!(store.sessions.iter().filter(|s| !s.renamed).count(), MAX_ARCHIVED);
+        // named ones have their own, larger cap
+        for i in 0..(MAX_NAMED + 3) {
+            store.create(SessionSeed { name: Some(format!("mine {i}")), renamed: true, ..Default::default() }, 10_000 + i as i64);
+        }
+        store.prune(&|_| false);
+        assert_eq!(store.sessions.iter().filter(|s| s.renamed).count(), MAX_NAMED);
+        assert!(store.get(&named).is_none(), "beyond its own cap the oldest named one goes");
     }
 
     #[test]

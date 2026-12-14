@@ -151,6 +151,18 @@ pub struct SyncState {
     /// The device list as last read ([`devices`]): shown while a cycle holds the engine, so
     /// Settings never parks a thread on the engine for the length of a slow cloud read.
     devices_seen: Mutex<Vec<DeviceView>>,
+    /// Preference pushes and pulls that found a cycle holding the engine ([`put_prefs`],
+    /// [`prefs`]): the worker records the values and asks the windows to pull again once it is free.
+    prefs_parked: Mutex<ParkedPrefs>,
+}
+
+/// See [`SyncState::prefs_parked`].
+#[derive(Default)]
+struct ParkedPrefs {
+    /// Pushes in the order they came (`values`, `only_missing`).
+    pushes: Vec<(serde_json::Map<String, Value>, bool)>,
+    /// A pull gave up: the windows pull again (and fill what the file lacks).
+    pull_missed: bool,
 }
 
 fn platform() -> &'static str {
@@ -177,7 +189,7 @@ fn content_of(app: &AppHandle) -> Option<std::sync::Arc<crate::content::ContentS
 
 impl SyncState {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None), devices_seen: Mutex::new(Vec::new()) }
+        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None), devices_seen: Mutex::new(Vec::new()), prefs_parked: Mutex::new(ParkedPrefs::default()) }
     }
 
     fn device_file(&self) -> Option<PathBuf> {
@@ -681,6 +693,7 @@ pub fn start(app: &AppHandle) {
                 let msg = rx.recv_timeout(wait);
                 let linked = app.state::<SyncState>().engine.lock().is_some();
                 record_parked_place(&app);
+                record_parked_prefs(&app);
                 match msg {
                     Ok(Msg::Quit(ack)) => {
                         if linked {
@@ -1326,17 +1339,8 @@ fn emit_quiet(app: &AppHandle, engine: &mut Engine) {
     let _ = app.emit(SHARED_EVENT, json!({"prefs": q.contains("pref"), "places": q.contains(place::ENTITY)}));
 }
 
-/// A local edit of `sync_local` rows (preferences, the own reading place) in one transaction; `None`
-/// when this device is not linked (nothing to record).
-fn quiet_edit<T>(app: &AppHandle, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>) -> T) -> Result<Option<T>> {
-    let st = app.state::<SyncState>();
-    let user = app.state::<UserStore>();
-    let mut g = st.engine.lock();
-    let Some((e, _)) = g.as_mut() else { return Ok(None) };
-    quiet_edit_in(&user, e, f).map(Some)
-}
-
-/// [`quiet_edit`] on an engine the caller already holds.
+/// A local edit of `sync_local` rows (preferences, the own reading place) in one transaction, on
+/// an engine the caller holds.
 fn quiet_edit_in<T>(user: &UserStore, e: &mut Engine, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>) -> T) -> Result<T> {
     let cat = e.cat.clone();
     user.with(|c| {
@@ -1455,22 +1459,82 @@ pub fn place_offer(app: &AppHandle) -> Option<PlaceOffer> {
 }
 
 /// §7.4: the preferences of the sync set this device applies (`shared.*`, `studio.*`), valid by
-/// their key's type; `None` when not linked.
+/// their key's type; `None` when not linked, or when a cycle holds the engine (slow cloud file
+/// access): the worker then asks the windows to pull again once it is free.
 pub fn prefs(app: &AppHandle) -> Option<serde_json::Map<String, Value>> {
-    let st = app.state::<SyncState>();
-    let user = app.state::<UserStore>();
-    let g = st.engine.lock();
-    let (e, _) = g.as_ref()?;
-    user.with(|c| Ok(prefs::applicable(c, &e.mirror, &e.cat))).ok()
+    app.state::<SyncState>().prefs_in(&app.state::<UserStore>())
 }
 
 /// Records local preference values (§7.4, [`prefs::record`]); returns the number of changed keys.
+/// Never waits for a cycle: values that find the engine busy are parked and recorded by the
+/// worker after it (0 is returned for them).
 pub fn put_prefs(app: &AppHandle, values: &serde_json::Map<String, Value>, only_missing: bool) -> Result<usize> {
-    let n = quiet_edit(app, |e, l| prefs::record(e, l, values, only_missing, now_ms()))?.unwrap_or(0);
+    let n = app.state::<SyncState>().put_prefs_in(&app.state::<UserStore>(), values, only_missing, now_ms())?;
     if n > 0 {
         changed(app);
     }
     Ok(n)
+}
+
+/// Records the parked preference pushes once the engine is free, and asks the windows to pull
+/// again after a pull that gave up.
+fn record_parked_prefs(app: &AppHandle) {
+    let (Some(st), Some(user)) = (app.try_state::<SyncState>(), app.try_state::<UserStore>()) else { return };
+    let (n, pull) = st.record_parked_prefs(&user, now_ms());
+    if n > 0 {
+        changed(app);
+    }
+    if pull {
+        let _ = app.emit(SHARED_EVENT, json!({"prefs": true, "fill": true}));
+    }
+}
+
+impl SyncState {
+    fn prefs_in(&self, user: &UserStore) -> Option<serde_json::Map<String, Value>> {
+        let Some(g) = self.engine.try_lock_for(OFFER_WAIT) else {
+            self.prefs_parked.lock().pull_missed = true;
+            return None;
+        };
+        let (e, _) = g.as_ref()?;
+        user.with(|c| Ok(prefs::applicable(c, &e.mirror, &e.cat))).ok()
+    }
+
+    fn put_prefs_in(&self, user: &UserStore, values: &serde_json::Map<String, Value>, only_missing: bool, at: i64) -> Result<usize> {
+        let Some(mut g) = self.engine.try_lock_for(OFFER_WAIT) else {
+            self.prefs_parked.lock().pushes.push((values.clone(), only_missing));
+            return Ok(0);
+        };
+        let Some((e, _)) = g.as_mut() else { return Ok(0) };
+        // earlier pushes that waited go first: a newer value is never overwritten by an older one
+        let mut n = self.record_pushes(user, e, at)?;
+        n += quiet_edit_in(user, e, |e, l| prefs::record(e, l, values, only_missing, at))?;
+        Ok(n)
+    }
+
+    /// Records the parked pushes (dropped when this device is no longer linked); returns the
+    /// changed keys and whether a pull is to be repeated.
+    fn record_parked_prefs(&self, user: &UserStore, at: i64) -> (usize, bool) {
+        let Some(mut g) = self.engine.try_lock() else { return (0, false) };
+        let pull = std::mem::take(&mut self.prefs_parked.lock().pull_missed);
+        let Some((e, _)) = g.as_mut() else {
+            self.prefs_parked.lock().pushes.clear();
+            return (0, false);
+        };
+        let n = self.record_pushes(user, e, at).unwrap_or_else(|err| {
+            log::warn!(target: "sync", "parked preferences not recorded: {err}");
+            0
+        });
+        (n, pull)
+    }
+
+    fn record_pushes(&self, user: &UserStore, e: &mut Engine, at: i64) -> Result<usize> {
+        let pushes = std::mem::take(&mut self.prefs_parked.lock().pushes);
+        let mut n = 0;
+        for (values, only_missing) in pushes {
+            n += quiet_edit_in(user, e, |e, l| prefs::record(e, l, &values, only_missing, at))?;
+        }
+        Ok(n)
+    }
 }
 
 /// Local changes were made (commands may call this to shorten the wait; the worker also polls).
@@ -1493,6 +1557,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(e.gen_outside, 9);
         assert_eq!(e.gen, e.gen_outside, "a fresh link is no restored backup");
+    }
+
+    /// A settings change or pull never waits for a cycle that holds the engine (slow cloud file
+    /// access): the values are parked and recorded after it, and the pull is asked for again.
+    #[test]
+    fn preferences_never_wait_for_a_running_cycle() {
+        use serde_json::json;
+        let dir = std::env::temp_dir().join(format!("sync-prefs-park-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = super::SyncState::new(Some(dir.clone()));
+        let user = crate::user::UserStore::open(&dir.join("user.db"));
+        let e = st.new_engine("0123456789abcdef", "Mac", None, None);
+        *st.engine.lock() = Some((e, super::Config::default()));
+        let values = |step: i64| json!({ "shared.fontStep": step }).as_object().cloned().unwrap();
+        let cycle = st.engine.lock();
+        let t = std::time::Instant::now();
+        assert!(st.prefs_in(&user).is_none(), "a pull gives up while the cycle runs");
+        assert_eq!(st.put_prefs_in(&user, &values(1), false, 1_000).unwrap(), 0, "parked");
+        assert_eq!(st.put_prefs_in(&user, &values(3), false, 2_000).unwrap(), 0, "parked");
+        assert!(t.elapsed() < Duration::from_secs(2), "waited for the cycle: {:?}", t.elapsed());
+        drop(cycle);
+        let (n, pull) = st.record_parked_prefs(&user, 3_000);
+        assert!(n >= 1 && pull, "recorded {n}, pull again {pull}");
+        assert_eq!(st.record_parked_prefs(&user, 4_000), (0, false), "recorded once");
+        // the newest parked value wins
+        let applied = st.prefs_in(&user).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(applied.get("shared.fontStep").is_none_or(|v| *v == json!(3)), "{applied:?}");
     }
 
     #[test]

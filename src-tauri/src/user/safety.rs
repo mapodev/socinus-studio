@@ -3,7 +3,10 @@
 //! backup import and once a day.
 //!
 //! Snapshots are complete SQLite files (`VACUUM INTO`) in `user-backups/` next to `user.db`,
-//! named `user-<unix ms>-<reason>.db`; the newest [`KEEP`] are kept. A damaged `user.db` is moved
+//! named `user-<unix ms>-<reason>.db`; the newest [`KEEP`] are kept, and besides them the newest
+//! daily, pre-upgrade and pre-import snapshot and one per day of the last [`DAYS_KEPT`] days
+//! ([`retained`]), so a burst of snapshots (large sync merges) never takes every clean restore
+//! point. The daily snapshot is taken at start and while the app runs. A damaged `user.db` is moved
 //! aside (never deleted) as `user.db.damaged-<unix ms>` and replaced by the newest snapshot that
 //! passes the check, or by an empty database when there is none. The UI learns about it through
 //! [`Recovery`] (`user_status`).
@@ -20,8 +23,10 @@ use serde::Serialize;
 
 use super::{now_ms, Result, UserError};
 
-/// Number of snapshots kept.
+/// Number of newest snapshots kept, whatever their reason.
 pub const KEEP: usize = 7;
+/// Days for which the newest snapshot of each day is kept besides the [`KEEP`] newest.
+pub const DAYS_KEPT: i64 = 7;
 /// Age after which the start of the app takes a fresh daily snapshot.
 pub const DAILY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -126,11 +131,53 @@ pub fn snapshot(conn: &Connection, db: &Path, reason: &str) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// Deletes all but the newest `keep` snapshots.
+/// Deletes the snapshots [`retained`] does not keep.
 pub fn prune(db: &Path, keep: usize) {
-    for (_, path) in snapshots(db).into_iter().skip(keep) {
-        let _ = std::fs::remove_file(path);
+    let snaps = snapshots(db);
+    let names: Vec<(i64, String)> = snaps.iter().map(|(t, p)| (*t, p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())).collect();
+    let keep = retained(&names, keep, now_ms());
+    for (i, (_, path)) in snaps.into_iter().enumerate() {
+        if !keep.contains(&i) {
+            let _ = std::fs::remove_file(path);
+        }
     }
+}
+
+/// The reason part of a snapshot name (`user-<ms>-<reason>.db`).
+fn snapshot_reason(name: &str) -> &str {
+    name.get(19..).and_then(|r| r.strip_suffix(".db")).unwrap_or("")
+}
+
+/// Snapshots of these kinds are restore points of their own: the newest of each is kept however
+/// many others came after it. Pre-upgrade snapshots (`before-<version>`) form one kind.
+fn protected_kind(reason: &str) -> Option<&'static str> {
+    match reason {
+        "daily" => Some("daily"),
+        "before-import" => Some("before-import"),
+        r if r.strip_prefix("before-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit())) => Some("before-version"),
+        _ => None,
+    }
+}
+
+/// Which snapshots to keep (indices into `snaps`, newest first, as `(time, file name)`): the
+/// newest `keep`, the newest of every protected kind, and the newest of each of the last
+/// [`DAYS_KEPT`] days.
+fn retained(snaps: &[(i64, String)], keep: usize, now: i64) -> std::collections::HashSet<usize> {
+    let mut out: std::collections::HashSet<usize> = (0..snaps.len().min(keep)).collect();
+    let mut kinds = std::collections::HashSet::new();
+    let mut days = std::collections::HashSet::new();
+    for (i, (t, name)) in snaps.iter().enumerate() {
+        if let Some(kind) = protected_kind(snapshot_reason(name)) {
+            if kinds.insert(kind) {
+                out.insert(i);
+            }
+        }
+        let age_days = (now - t).max(0) / DAILY_MS;
+        if age_days < DAYS_KEPT && days.insert(t.div_euclid(DAILY_MS)) {
+            out.insert(i);
+        }
+    }
+    out
 }
 
 fn sidecars(db: &Path) -> [PathBuf; 2] {
@@ -336,7 +383,8 @@ fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
 }
 
 /// Takes the daily snapshot in the background when the newest one is older than [`DAILY_MS`]
-/// (its own read connection, so the start is not delayed).
+/// (its own read connection, so the start is not delayed). Called at start and periodically
+/// while the app runs (an app left open for a week still gets one a day).
 pub fn daily_snapshot_in_background(db: &Path) {
     let newest = snapshots(db).first().map(|(t, _)| *t).unwrap_or(0);
     if now_ms() - newest < DAILY_MS || !db.exists() {
@@ -413,6 +461,33 @@ mod tests {
         let snaps = snapshots(&db);
         assert_eq!(snaps.len(), 2);
         assert!(snaps[0].1.to_string_lossy().ends_with("-before-0.2.0.db"));
+    }
+
+    /// A burst of large sync merges keeps the last clean points: the newest daily, pre-upgrade
+    /// and pre-import snapshot and one per recent day survive however many merges follow.
+    #[test]
+    fn a_burst_of_snapshots_keeps_the_older_restore_points() {
+        let day = DAILY_MS;
+        let now = 100 * day;
+        let mut snaps: Vec<(i64, String)> = Vec::new();
+        for i in 0..12 {
+            snaps.push((now - i, format!("user-{:013}-sync-merge.db", now - i)));
+        }
+        snaps.push((now - day, format!("user-{:013}-daily.db", now - day)));
+        snaps.push((now - 2 * day, format!("user-{:013}-before-0.4.1.db", now - 2 * day)));
+        snaps.push((now - 3 * day, format!("user-{:013}-before-import.db", now - 3 * day)));
+        snaps.push((now - 4 * day, format!("user-{:013}-daily.db", now - 4 * day)));
+        snaps.push((now - 30 * day, format!("user-{:013}-daily.db", now - 30 * day)));
+        snaps.push((now - 31 * day, format!("user-{:013}-before-0.3.0.db", now - 31 * day)));
+        let keep = retained(&snaps, KEEP, now);
+        let kept: Vec<&str> = (0..snaps.len()).filter(|i| keep.contains(i)).map(|i| snapshot_reason(&snaps[i].1)).collect();
+        assert_eq!(kept.iter().filter(|r| **r == "sync-merge").count(), KEEP, "{kept:?}");
+        for r in ["daily", "before-0.4.1", "before-import"] {
+            assert!(kept.contains(&r), "{r} kept: {kept:?}");
+        }
+        assert_eq!(kept.iter().filter(|r| **r == "daily").count(), 2, "the newest daily and the one of day 4 (one per day)");
+        assert!(!kept.contains(&"before-0.3.0"), "an older pre-upgrade snapshot goes");
+        assert!(keep.len() <= KEEP + 3 + DAYS_KEPT as usize);
     }
 
     #[test]

@@ -4,7 +4,10 @@
 //! user can take entries back from an older version ([`restore_in`]): records live there but
 //! deleted or changed now become local changes again; nothing is deleted.
 //!
-//! Kept 30 days and at most about 200 MB; the oldest go first. Copies of own bytes that failed
+//! Kept 30 days and at most about 200 MB. Older copies are thinned by age ([`thinned`]: every copy
+//! of the last hour, one per hour of the last day, one per day before), so an afternoon of typing
+//! (one copy per own write) does not push the older days out; beyond the size cap the oldest go
+//! first. Copies of own bytes that failed
 //! their check (`verify-failed-<ts>.sscloud`) stay beside them for a report.
 
 use std::fs;
@@ -108,21 +111,47 @@ fn files(dir: &Path) -> Vec<(String, u64, i64)> {
     out
 }
 
-/// Drops copies older than [`MAX_AGE_MS`], then the oldest while all together take more than
-/// [`MAX_BYTES`]; the newest copy always stays.
+/// Drops copies older than [`MAX_AGE_MS`] and those [`thinned`] leaves out, then the oldest while
+/// all together take more than [`MAX_BYTES`]; the newest copy always stays.
 pub fn prune(dir: &Path, now: i64) {
     prune_to(dir, now, MAX_BYTES);
+}
+
+const HOUR_MS: i64 = 3_600_000;
+const DAY_MS: i64 = 86_400_000;
+
+/// The versions to keep by age (indices into `list`, oldest first as [`files`] gives it): every
+/// one of the last hour, the newest of each hour of the last day, the newest of each day before.
+/// Copies that failed their check are always kept (until age and size take them).
+fn thinned(list: &[(String, u64, i64)], now: i64) -> std::collections::HashSet<usize> {
+    let mut keep = std::collections::HashSet::new();
+    let mut buckets = std::collections::HashSet::new();
+    for (i, (name, _, at)) in list.iter().enumerate().rev() {
+        let age = now - at;
+        let bucket = if is_failed_name(name) || age < HOUR_MS {
+            None
+        } else if age < DAY_MS {
+            Some((0, at.div_euclid(HOUR_MS)))
+        } else {
+            Some((1, at.div_euclid(DAY_MS)))
+        };
+        if bucket.is_none_or(|b| buckets.insert(b)) {
+            keep.insert(i);
+        }
+    }
+    keep
 }
 
 fn prune_to(dir: &Path, now: i64, max_bytes: u64) {
     let list = files(dir);
     let n = list.len();
+    let keep = thinned(&list, now);
     let mut total: u64 = list.iter().map(|f| f.1).sum();
     for (i, (name, size, at)) in list.iter().enumerate() {
         if i + 1 == n {
             break;
         }
-        if *at < now - MAX_AGE_MS || total > max_bytes {
+        if *at < now - MAX_AGE_MS || total > max_bytes || !keep.contains(&i) {
             if fs::remove_file(dir.join(name)).is_ok() {
                 total = total.saturating_sub(*size);
             }
@@ -236,6 +265,29 @@ mod tests {
             assert!(!is_history_name(bad), "{bad}");
         }
         assert!(read(Path::new("/tmp"), "../etc/passwd").is_err());
+    }
+
+    /// An afternoon of own writes (one copy each) does not push the older days out: older copies
+    /// are thinned to one per hour, then one per day.
+    #[test]
+    fn many_recent_copies_are_thinned_by_age_not_by_order() {
+        let now = 40 * DAY_MS;
+        let mut list: Vec<(String, u64, i64)> = Vec::new();
+        // one copy a day for 20 days, then 300 copies (one a minute) over the last 5 hours
+        for d in (1..=20).rev() {
+            list.push((version_name(100 - d as u64, &format!("{d:08x}")), 1, now - d * DAY_MS - 1000));
+        }
+        for m in (0..300).rev() {
+            list.push((version_name(1000 - m as u64, &format!("{m:08x}")), 1, now - m * 60_000));
+        }
+        list.push(("verify-failed-1-abcdef12.sscloud".into(), 1, now - 3 * HOUR_MS - 5));
+        list.sort_by_key(|f| f.2);
+        let keep = thinned(&list, now);
+        let kept_at = |from: i64, to: i64| list.iter().enumerate().filter(|(i, f)| keep.contains(i) && f.2 > now - from && f.2 <= now - to).count();
+        assert_eq!(kept_at(HOUR_MS, -1), 60, "every copy of the last hour");
+        assert!(kept_at(DAY_MS, HOUR_MS) <= 6, "one per hour after it (and the failed copy)");
+        assert_eq!(kept_at(21 * DAY_MS, DAY_MS), 20, "every older day keeps its copy");
+        assert!(list.iter().enumerate().any(|(i, f)| keep.contains(&i) && is_failed_name(&f.0)));
     }
 
     #[test]
