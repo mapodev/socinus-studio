@@ -53,11 +53,16 @@ impl From<LiveError> for crate::content::ContentError {
 
 /// Answer to a webview's request for camera, microphone or screen (app-wide handler, PLAN §6.3):
 /// the Live Studio gets camera and microphone; screen capture keeps the platform's own flow
-/// (W0 probe, PLAN §5); every other window is refused everything (wry would grant camera and
-/// microphone to any page without a handler).
+/// (W0 probe, PLAN §5). Workspace windows may read the clipboard (Edit › Paste of the in-app menu
+/// bar, `navigator.clipboard.readText`, which WebView2 asks for); every other request of every
+/// other window is refused (wry would grant camera and microphone to any page without a handler).
 pub fn permission(label: &str, kind: PermissionKind) -> PermissionResponse {
     if label != WINDOW_LABEL {
-        return PermissionResponse::Deny;
+        return if kind == PermissionKind::ClipboardRead && crate::windows::is_workspace_label(label) {
+            PermissionResponse::Allow
+        } else {
+            PermissionResponse::Deny
+        };
     }
     match kind {
         PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Allow,
@@ -240,6 +245,17 @@ mod tests {
             for kind in [PermissionKind::Camera, PermissionKind::Microphone, PermissionKind::DisplayCapture, PermissionKind::Other] {
                 assert_eq!(permission(label, kind), PermissionResponse::Deny, "{label} {kind:?}");
             }
+        }
+    }
+
+    /// Edit › Paste in the in-app menu bar (Windows) reads the clipboard: workspace windows only.
+    #[test]
+    fn only_workspace_windows_read_the_clipboard() {
+        for label in ["main", "win-2"] {
+            assert_eq!(permission(label, PermissionKind::ClipboardRead), PermissionResponse::Allow, "{label}");
+        }
+        for label in ["present", "quick", "backup-quit", "live", "Live", ""] {
+            assert_eq!(permission(label, PermissionKind::ClipboardRead), PermissionResponse::Deny, "{label}");
         }
     }
 
