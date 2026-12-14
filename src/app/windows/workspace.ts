@@ -37,7 +37,7 @@ import {
 import { addTexts, translate } from '../i18n';
 import { errorTextNow } from '../userData';
 import { applyPreset, restoreCurrent, restoreLayout, saveCurrent } from '../layouts';
-import { useLinks, useSettings } from '../store';
+import { setSettingsStateSync, useLinks, useSettings } from '../store';
 import { useUi } from '../ui';
 import { getDockApi } from '../workspaceApi';
 import { startStateSync, type SyncMessage, type SyncedStore } from './sync';
@@ -515,9 +515,11 @@ export function startWindowSync(): () => void {
     { links: initialLinkChannel(label) },
   );
   attachLinkSync(stopSync);
+  setSettingsStateSync(true);
   void refreshWindows();
   const stopList = listenAll(WINDOWS_CHANGED, () => void refreshWindows());
   return () => {
+    setSettingsStateSync(false);
     attachLinkSync(null);
     stopSync();
     stopSession();

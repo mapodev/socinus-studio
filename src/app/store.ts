@@ -123,9 +123,20 @@ function writeHintsDone(done: boolean): void {
  * `set*` setters, so the undo recording of settings (`recordSettingsChange`, package U2) must stay
  * in the setter wrappers and is not triggered here. No write loop: the write after a rehydrate
  * stores the same string, and the browser fires no `storage` event for an unchanged value.
+ *
+ * While the cross-window sync runs (`setSettingsStateSync`, workspace windows in the app) the
+ * settings already arrive as its patches; a second rehydrate of the whole store would only rebuild
+ * every object and re-render whatever selects them. The hint key still counts: it is not a patch.
  */
 export function handleSettingsStorage(key: string | null): void {
-  if (key === 'sozzini.settings' || key === HINTS_DONE_KEY) void useSettings.persist.rehydrate();
+  if (key === HINTS_DONE_KEY || (key === 'sozzini.settings' && !settingsViaStateSync)) void useSettings.persist.rehydrate();
+}
+
+let settingsViaStateSync = false;
+
+/** The cross-window sync carries the settings of this window from now on (or no longer). */
+export function setSettingsStateSync(on: boolean): void {
+  settingsViaStateSync = on;
 }
 
 /** Zero-config first run: UI language from the OS, Bible from the UI language. */

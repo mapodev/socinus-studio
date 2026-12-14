@@ -14,8 +14,18 @@ describe('cross-window sync reducer', () => {
     const set = () => undefined;
     const prev = { zoom: 1, uiLang: 'de', order: ['KJV'], set };
     expect(changedKeys(prev, { ...prev, zoom: 1.1 })).toEqual(['zoom']);
-    expect(changedKeys(prev, { ...prev, order: ['KJV'] })).toEqual(['order']);
+    expect(changedKeys(prev, { ...prev, order: ['KJV', 'LUT1912'] })).toEqual(['order']);
     expect(changedKeys(prev, { ...prev, set: () => undefined })).toEqual([]);
+  });
+
+  it('treats an equal copy of an object as no change (rehydrate, merge)', () => {
+    const prev = { order: ['KJV'], evening: { start: 1140, end: 420, scheme: 'cream' }, bible: { de: 'LUT1912' } };
+    const copy = JSON.parse(JSON.stringify(prev)) as typeof prev;
+    expect(changedKeys(prev, copy)).toEqual([]);
+    expect(changedKeys(prev, { ...copy, evening: { ...copy.evening, scheme: 'black' } })).toEqual(['evening']);
+    expect(changedKeys(prev, { ...copy, bible: { de: 'LUT1912', en: 'KJV' } })).toEqual(['bible']);
+    expect(changedKeys({ a: [1, 2] }, { a: { 0: 1, 1: 2 } })).toEqual(['a']);
+    expect(changedKeys({ a: null }, { a: {} })).toEqual(['a']);
   });
 
   it('ignores its own messages and applies newer keys only', () => {
@@ -97,6 +107,21 @@ describe('startStateSync', () => {
     stops.forEach((s) => s());
     main.getState().setZoom(2);
     expect(second.getState().zoom).toBe(1.25);
+  });
+
+  it('does not echo a state whose objects were rebuilt with the same content', async () => {
+    const b = bus();
+    const main = settings();
+    const second = settings();
+    const stops = [
+      startStateSync('main', { settings: main as unknown as SyncedStore }, b.send, b.receive),
+      startStateSync('win-2', { settings: second as unknown as SyncedStore }, b.send, b.receive),
+    ];
+    await Promise.resolve();
+    // A rehydrate from storage sets every value again, objects as fresh copies.
+    second.setState(JSON.parse(JSON.stringify(second.getState())) as Record<string, unknown>);
+    expect(b.sent()).toBe(0);
+    stops.forEach((s) => s());
   });
 });
 

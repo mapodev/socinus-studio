@@ -9,7 +9,7 @@ import './panels/search/paletteSource';
 import { handleSettingsStorage, useSettings } from './app/store';
 // Undo of panels, layouts, sessions and settings (wraps the settings setters before any render).
 import './app/undo/handlers';
-import { applyTheme, resolveScheme } from './theme/theme';
+import { applyTheme, effectiveScheme } from './theme/theme';
 import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';
 import { markStartup } from './ipc/perf';
@@ -22,7 +22,7 @@ installLogForwarding();
 
 // Before the first paint: the saved theme and zoom, so the window never flashes the wrong colours.
 const saved = useSettings.getState();
-applyTheme(resolveScheme(saved.themeMode, window.matchMedia('(prefers-color-scheme: dark)').matches, saved.evening));
+applyTheme(effectiveScheme(saved, window.matchMedia('(prefers-color-scheme: dark)').matches));
 if (saved.zoom !== 1) applyZoom(saved.zoom);
 setEditionOrder(saved.editionOrder);
 window.addEventListener('storage', (e) => handleSettingsStorage(e.key));
