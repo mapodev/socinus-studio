@@ -11,7 +11,7 @@ import { useSettings } from '../../app/store';
 import { openWork } from '../../app/workspaceApi';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { openReading } from '../plans/PlansPanel';
+import { openReading } from '../plans/openReading';
 import { readingLabel } from '../plans/plans';
 import { TOPIC_PATHS, pathById, stationLocator, type TopicPath } from './topics';
 import './topics.css';

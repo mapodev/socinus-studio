@@ -28,7 +28,8 @@ import { sortEditions } from '../ipc/api';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, zoomLabel } from './zoom';
 import { runAction } from './actions';
 import { DEFAULT_BIBLE } from './firstRun';
-import { addTexts, UI_LANGS, useT, type UiLang } from './i18n';
+import { UI_LANGS, useT, type UiLang } from './i18n';
+import { Markdown } from './Markdown';
 import { FONT_SIZE_DEFAULT, useSettings } from './store';
 import { useUi, type SettingsTab } from './ui';
 import './settings.css';
@@ -38,138 +39,7 @@ import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
 import { PanelBoundary } from './log/PanelBoundary';
-
-addTexts({
-  de: {
-    'settings.title': 'Einstellungen',
-    'settings.tab.general': 'Allgemein',
-    'settings.tab.reader': 'Lesen',
-    'settings.tab.shortcuts': 'Tastenkürzel',
-    'settings.tab.sync': 'Synchronisierung',
-    'settings.tab.about': 'Über',
-    'settings.news.englishOnly': 'Die Änderungsliste wird nur auf Englisch geführt. Kurz zu 0.4.0: Synchronisierung über einen Cloud-Ordner, Grammatiksuche mit Suchbereichen und Trefferanalyse, Wortliste, Bibelatlas, Synopse, Themenkonkordanz, ausführliche Lexika und offene Daten mit Lizenzangaben.',
-    'settings.language': 'Sprache der Oberfläche',
-    'settings.theme': 'Darstellung',
-    'settings.themeAuto': 'Automatisch wechseln',
-    'settings.themeAutoOff': 'Aus',
-    'settings.themeAutoSystem': 'Wie das System',
-    'settings.themeAutoEvening': 'Nach Tageszeit',
-    'settings.themeAutoHint': 'Nach Tageszeit: tagsüber Hell, abends die gewählte Darstellung (Uhrzeit dieses Rechners).',
-    'settings.evening': 'Abends',
-    'settings.eveningFrom': 'von',
-    'settings.eveningTo': 'bis',
-    'settings.fontSize': 'Schriftgröße',
-    'settings.zoom': 'Zoom der Oberfläche',
-    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalieren die ganze Oberfläche.',
-    'settings.editions': 'Reihenfolge der Ausgaben',
-    'settings.editionsHint': 'So erscheinen Bibelausgaben in den Auswahllisten; gilt für neu geöffnete Panels.',
-    'settings.up': 'Nach oben',
-    'settings.down': 'Nach unten',
-    'settings.bible': 'Standardbibel',
-    'settings.bibleHint': 'Je Sprache gemerkt: Beim Sprachwechsel wechselt auch die Bibel.',
-    'settings.layout': 'Arbeitsbereich',
-    'settings.layoutReset': 'Layout zurücksetzen',
-    'settings.layoutHint': 'Öffnet wieder das Studium-Layout mit Startseite, Bibel und Lexikon.',
-    'settings.hints': 'Erste Schritte wieder zeigen',
-    'settings.verseNumbers': 'Versnummern',
-    'settings.redLetters': 'Worte Jesu in Rot',
-    'settings.paragraphs': 'Fließtext statt Vers je Zeile',
-    'settings.paragraphsHint': 'Gilt für Ausgaben ohne eigene Absatzgliederung (Luther 1912, KJV, Elberfelder …).',
-    'settings.preview': 'Im Anfang war das Wort, und das Wort war bei Gott, und Gott war das Wort.',
-    'settings.about.version': 'Version',
-    'settings.about.build': 'Inhaltspaket',
-    'settings.about.noContent': 'nicht geladen',
-    'settings.about.editions': 'Bibelausgaben',
-    'settings.about.licensing': 'Lizenzen und Nachweise',
-    'settings.about.tagline': 'Bibel und sozinianische Werke studieren – ruhig, schnell, ohne Einrichtung.',
-  },
-  en: {
-    'settings.title': 'Settings',
-    'settings.tab.general': 'General',
-    'settings.tab.reader': 'Reading',
-    'settings.tab.shortcuts': 'Shortcuts',
-    'settings.tab.sync': 'Sync',
-    'settings.tab.about': 'About',
-    'settings.news.englishOnly': 'The change log is kept in English.',
-    'settings.language': 'Interface language',
-    'settings.theme': 'Appearance',
-    'settings.themeAuto': 'Switch automatically',
-    'settings.themeAutoOff': 'Off',
-    'settings.themeAutoSystem': 'Like the system',
-    'settings.themeAutoEvening': 'By time of day',
-    'settings.themeAutoHint': 'By time of day: light during the day, the chosen appearance in the evening (this computer’s clock).',
-    'settings.evening': 'In the evening',
-    'settings.eveningFrom': 'from',
-    'settings.eveningTo': 'to',
-    'settings.fontSize': 'Text size',
-    'settings.zoom': 'Interface zoom',
-    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 scale the whole interface.',
-    'settings.editions': 'Edition order',
-    'settings.editionsHint': 'How Bible editions are listed in version selectors; applies to newly opened panels.',
-    'settings.up': 'Move up',
-    'settings.down': 'Move down',
-    'settings.bible': 'Default Bible',
-    'settings.bibleHint': 'Remembered per language: switching the language switches the Bible too.',
-    'settings.layout': 'Workspace',
-    'settings.layoutReset': 'Reset layout',
-    'settings.layoutHint': 'Reopens the study layout with home, Bible and lexicon.',
-    'settings.hints': 'Show first steps again',
-    'settings.verseNumbers': 'Verse numbers',
-    'settings.redLetters': 'Words of Jesus in red',
-    'settings.paragraphs': 'Running text instead of verse per line',
-    'settings.paragraphsHint': 'Applies to editions without their own paragraphs (Luther 1912, KJV, Elberfelder …).',
-    'settings.preview': 'In the beginning was the Word, and the Word was with God, and the Word was God.',
-    'settings.about.version': 'Version',
-    'settings.about.build': 'Content package',
-    'settings.about.noContent': 'not loaded',
-    'settings.about.editions': 'Bible editions',
-    'settings.about.licensing': 'Licences and attributions',
-    'settings.about.tagline': 'Study the Bible and the Socinian works — calm, fast, nothing to set up.',
-  },
-  pl: {
-    'settings.title': 'Ustawienia',
-    'settings.tab.general': 'Ogólne',
-    'settings.tab.reader': 'Czytanie',
-    'settings.tab.shortcuts': 'Skróty',
-    'settings.tab.sync': 'Synchronizacja',
-    'settings.tab.about': 'O programie',
-    'settings.news.englishOnly': 'Lista zmian jest prowadzona tylko po angielsku. W skrócie 0.4.0: synchronizacja przez folder w chmurze, wyszukiwanie gramatyczne z zakresami i analizą trafień, lista słów, atlas biblijny, synopsa, konkordancja tematyczna, pełne leksykony i otwarte dane z licencjami.',
-    'settings.language': 'Język interfejsu',
-    'settings.theme': 'Wygląd',
-    'settings.themeAuto': 'Przełączaj automatycznie',
-    'settings.themeAutoOff': 'Wyłączone',
-    'settings.themeAutoSystem': 'Jak system',
-    'settings.themeAutoEvening': 'Według pory dnia',
-    'settings.themeAutoHint': 'Według pory dnia: w dzień jasny, wieczorem wybrany wygląd (zegar tego komputera).',
-    'settings.evening': 'Wieczorem',
-    'settings.eveningFrom': 'od',
-    'settings.eveningTo': 'do',
-    'settings.fontSize': 'Rozmiar tekstu',
-    'settings.zoom': 'Powiększenie interfejsu',
-    'settings.zoomHint': '⌘+ / ⌘− / ⌘0 skalują cały interfejs.',
-    'settings.editions': 'Kolejność przekładów',
-    'settings.editionsHint': 'Tak przekłady Biblii są wymienione na listach wyboru; dotyczy nowo otwartych paneli.',
-    'settings.up': 'W górę',
-    'settings.down': 'W dół',
-    'settings.bible': 'Domyślna Biblia',
-    'settings.bibleHint': 'Zapamiętywana dla każdego języka: zmiana języka zmienia też Biblię.',
-    'settings.layout': 'Obszar roboczy',
-    'settings.layoutReset': 'Resetuj układ',
-    'settings.layoutHint': 'Ponownie otwiera układ Studium ze stroną startową, Biblią i leksykonem.',
-    'settings.hints': 'Pokaż ponownie pierwsze kroki',
-    'settings.verseNumbers': 'Numery wersetów',
-    'settings.redLetters': 'Słowa Jezusa na czerwono',
-    'settings.paragraphs': 'Tekst ciągły zamiast wersetu w wierszu',
-    'settings.paragraphsHint': 'Dotyczy przekładów bez własnego podziału na akapity (Luter 1912, KJV, Elberfelder …).',
-    'settings.preview': 'Na początku było Słowo, a ono Słowo było u Boga, a Bogiem było ono Słowo.',
-    'settings.about.version': 'Wersja',
-    'settings.about.build': 'Pakiet treści',
-    'settings.about.noContent': 'nie wczytano',
-    'settings.about.editions': 'Wydania Biblii',
-    'settings.about.licensing': 'Licencje i podziękowania',
-    'settings.about.tagline': 'Studiuj Biblię i dzieła socyniańskie — spokojnie, szybko, bez konfiguracji.',
-  },
-});
+import './settingsTexts';
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
 const TABS: readonly SettingsTab[] = ['general', 'reader', 'shortcuts', 'sync', 'ai', 'news', 'about'];
@@ -350,75 +220,6 @@ function Reader() {
 
 function Shortcuts() {
   return <ShortcutList />;
-}
-
-/** Inline markdown: **bold**, `code`, [text](link) → text. */
-function inline(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    if (m[1]) out.push(<strong key={m.index}>{m[1]}</strong>);
-    else if (m[2]) out.push(<code key={m.index}>{m[2]}</code>);
-    else out.push(m[3]);
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
-/** Minimal markdown for LICENSING.md: headings, paragraphs, lists, tables, quotes. */
-export function Markdown({ source }: { source: string }) {
-  const blocks: ReactNode[] = [];
-  const lines = source.split('\n');
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-    const h = /^(#{1,3})\s+(.*)$/.exec(line);
-    if (h) {
-      const level = h[1]!.length;
-      blocks.push(level === 1 ? <h3 key={i}>{inline(h[2]!)}</h3> : <h4 key={i}>{inline(h[2]!)}</h4>);
-      i += 1;
-    } else if (line.startsWith('|')) {
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i]!.startsWith('|')) {
-        if (!/^\|[\s:|-]+\|$/.test(lines[i]!.trim())) rows.push(lines[i]!.split('|').slice(1, -1).map((c) => c.trim()));
-        i += 1;
-      }
-      blocks.push(
-        <table key={i}>
-          <tbody>
-            {rows.map((r, n) => (
-              <tr key={n}>{r.map((c, k) => (n === 0 ? <th key={k}>{inline(c)}</th> : <td key={k}>{inline(c)}</td>))}</tr>
-            ))}
-          </tbody>
-        </table>,
-      );
-    } else if (/^[-*]\s/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s/.test(lines[i]!)) items.push(lines[i++]!.replace(/^[-*]\s+/, ''));
-      blocks.push(
-        <ul key={i}>
-          {items.map((it, n) => (
-            <li key={n}>{inline(it)}</li>
-          ))}
-        </ul>,
-      );
-    } else {
-      const para: string[] = [];
-      while (i < lines.length && lines[i]!.trim() && !/^(#|\||[-*]\s)/.test(lines[i]!)) para.push(lines[i++]!.replace(/^>\s?/, ''));
-      const text = para.join(' ');
-      // A paragraph that is only a link ("[Deutsch](LICENSING.de.md)") points to the other language.
-      if (!/^\[[^\]]+\]\([^)]*\)$/.test(text.trim())) blocks.push(<p key={i}>{inline(text)}</p>);
-    }
-  }
-  return <div className="set-md">{blocks}</div>;
 }
 
 /** The CHANGELOG is kept in English: in DE/PL a short note in the UI language comes first. */

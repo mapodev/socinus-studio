@@ -6,7 +6,7 @@ import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { useUserData } from '../../app/userData';
 import { dayNumber, readingLabel, todayReadings } from './plans';
-import { openReading } from './PlansPanel';
+import { openReading } from './openReading';
 import { useReadingPlans } from './builder/useCustomPlans';
 import './texts';
 import './plans.css';

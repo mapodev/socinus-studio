@@ -19,17 +19,13 @@ import { useReadingPlans } from './builder/useCustomPlans';
 import './texts';
 import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
+import { openReading } from './openReading';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
 
 /** Start day of a plan: today, or the later start chosen for a custom plan. */
 const startDayFor = (plan: ReadingPlan, today: number) => Math.max(today, plan.custom?.spec.startDay ?? today);
-
-export function openReading(reading: [number, number]): void {
-  useLinks.getState().setPassage('A', readingPassage(reading));
-  openPanel('reader', {}, { reuse: true });
-}
 
 function Readings({ day, lang }: { day: PlanDay; lang: UiLang }) {
   return (

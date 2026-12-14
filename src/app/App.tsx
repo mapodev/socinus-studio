@@ -3,13 +3,12 @@
  * panels (session restored on start, one window of several — see `windows/workspace.ts`), one box (⌘K), settings (⌘,), keyboard shortcuts and the
  * native macOS menu.
  */
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import type { FunctionComponent } from 'react';
 import { DockviewReact, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
 import { Search, Settings2 } from 'lucide-react';
 import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
-import { SettingsDialog } from './SettingsDialog';
 import { HintStrip } from './HintStrip';
 import { RecoveryNotice } from './RecoveryNotice';
 import { ModuleDrop } from '../panels/modules/ModuleDrop';
@@ -42,6 +41,8 @@ import { isRedoAlias, startUndo, undoRoute } from './undo/keys';
 import { UpdateDialog } from './updates/UpdateDialog';
 import './texts';
 import './readerOptions.css';
+// The settings styles also dress the update notes, the focus bar and settings parts inside panels.
+import './settings.css';
 import { connectFocusMode, useFocusMode } from './appearance/focusMode';
 import { FocusBar } from './appearance/FocusBar';
 import { useReadingVars } from './appearance/ReadingAppearance';
@@ -66,6 +67,19 @@ const GLOBAL_IN_INPUTS = new Set([
   'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
   'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
 ]);
+
+/** Settings (⌘,) load on first open: their code (MCP, sync, backup, licences) is not part of the start chunk. */
+const SettingsDialog = lazy(() => import('./SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
+
+function SettingsHost() {
+  const open = useUi((s) => s.settings !== null);
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <SettingsDialog />
+    </Suspense>
+  );
+}
 
 export function App() {
   const t = useT();
@@ -236,7 +250,7 @@ export function App() {
       </main>
       <CommandPalette />
       <MenuDialogs />
-      <SettingsDialog />
+      <SettingsHost />
       <ModuleDrop />
       <RefHoverHost />
       <UpdateDialog />
