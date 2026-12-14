@@ -83,7 +83,7 @@ pub fn run() {
     // One instance (registered first): a second launch opens a window here and exits. `--mcp`
     // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| windows::on_second_launch(app, &args, &cwd)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(navlock::plugin())

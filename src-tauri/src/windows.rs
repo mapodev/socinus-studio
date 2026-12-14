@@ -138,13 +138,13 @@ pub enum LaunchRoute {
     Ignore,
 }
 
-/// Routes the arguments of a second launch (`args[0]` is the executable).
-pub fn route_launch(args: &[String]) -> LaunchRoute {
+/// Routes the arguments of a second launch (`args[0]` is the executable) started in `cwd`.
+pub fn route_launch(args: &[String], cwd: &Path) -> LaunchRoute {
     let rest = args.get(1..).unwrap_or(&[]);
     if rest.iter().any(|a| a == "--mcp") {
         LaunchRoute::Ignore
     } else {
-        let items = crate::deeplink::from_args(args);
+        let items = crate::deeplink::from_args(args, cwd);
         if items.is_empty() {
             LaunchRoute::NewWindow
         } else {
@@ -345,6 +345,19 @@ impl Windows {
         }
     }
 
+    /// Refreshes the stored bounds of window `label` with `capture`, which gets the previous bounds.
+    /// `capture` runs with no state lock held: off the main thread the window getters wait for the
+    /// event loop, and a main-thread handler waiting on `session` meanwhile would never answer them
+    /// (the update install's `save_all` runs on an async worker). Only a window still in the
+    /// session is updated, so a window closed during the capture does not come back.
+    fn update_bounds(&self, label: &str, capture: impl FnOnce(Option<Bounds>) -> Option<Bounds>) {
+        let Some(previous) = self.session.lock().get(label).map(|r| r.bounds) else { return };
+        let bounds = capture(previous);
+        if let Some(rec) = self.session.lock().windows.iter_mut().find(|w| w.label == label) {
+            rec.bounds = bounds;
+        }
+    }
+
     fn new_label(&self) -> String {
         format!("{PREFIX}{}", self.next.fetch_add(1, Ordering::SeqCst))
     }
@@ -378,10 +391,7 @@ fn capture<R: Runtime>(window: &Window<R>, previous: Option<Bounds>) -> Option<B
 }
 
 fn record_bounds<R: Runtime>(app: &AppHandle<R>, window: &Window<R>) {
-    let state = app.state::<Windows>();
-    let mut session = state.session.lock();
-    let rec = session.entry(window.label());
-    rec.bounds = capture(window, rec.bounds);
+    app.state::<Windows>().update_bounds(window.label(), |previous| capture(window, previous));
 }
 
 fn monitor_rects<R: Runtime>(app: &AppHandle<R>) -> Vec<Rect> {
@@ -537,9 +547,10 @@ pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Handles a second launch of the app (single-instance plugin).
-pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
-    match route_launch(args) {
+/// Handles a second launch of the app (single-instance plugin); `cwd` is that process's working
+/// directory, against which relative study pack paths resolve.
+pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], cwd: &str) {
+    match route_launch(args, Path::new(cwd)) {
         LaunchRoute::NewWindow => {
             if workspace_windows(app).is_empty() {
                 reopen(app);
@@ -613,7 +624,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 }
                 session.remove(&label);
             }
-            state.flush();
+            // Written in the background like every other change: closing a window never waits for
+            // the disk (or for a write already running); quitting writes synchronously (`save_all`).
+            flush_soon(app);
             let _ = app.emit(CHANGED_EVENT, ());
             let _ = app.emit(SESSIONS_EVENT, ());
             if !others {
@@ -646,9 +659,10 @@ pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> b
 const FLUSH_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Writes the session files on a background thread shortly after; changes in the meantime share
-/// one write. For the frequent saves (layout on every panel change, session patches), which used
-/// to rewrite both files on the main thread each time. Quitting writes synchronously
-/// ([`save_all`] from the exit events), so a pending write is never needed for safety.
+/// one write. Every change made on the main thread (layouts, session patches, window close,
+/// session rename/delete/import/restore) goes this way, so no main-thread step waits for the disk
+/// or for a write in progress. Quitting writes synchronously ([`save_all`] from the exit events),
+/// so a pending write is never needed for safety.
 fn flush_soon<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<Windows>();
     if state.write_pending.swap(true, Ordering::AcqRel) {
@@ -764,13 +778,10 @@ pub fn save_layout<R: Runtime>(app: &AppHandle<R>, window: &Window<R>, layout: V
     if state.closing.lock().contains(window.label()) || app.get_webview_window(window.label()).is_none() {
         return;
     }
-    {
-        let mut session = state.session.lock();
-        let rec = session.entry(window.label());
-        rec.bounds = capture(window, rec.bounds);
-        if let Some(id) = rec.session.clone() {
-            state.store.lock().save_layout(&id, layout, crate::user::now_ms());
-        }
+    // Bounds first, without a lock held across the window getters (`Windows::update_bounds`).
+    record_bounds(app, window);
+    if let Some(id) = session_id(app, window.label()) {
+        state.store.lock().save_layout(&id, layout, crate::user::now_ms());
     }
     flush_soon(app);
 }
@@ -808,7 +819,7 @@ pub fn rename_session<R: Runtime>(app: &AppHandle<R>, id: &str, name: &str) -> b
     let state = app.state::<Windows>();
     let ok = state.store.lock().rename(id, name);
     if ok {
-        state.flush();
+        flush_soon(app);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     ok
@@ -821,7 +832,7 @@ pub fn delete_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     if open || !state.store.lock().delete(id) {
         return false;
     }
-    state.flush();
+    flush_soon(app);
     let _ = app.emit(SESSIONS_EVENT, ());
     true
 }
@@ -839,7 +850,7 @@ pub fn import_sessions<R: Runtime>(app: &AppHandle<R>, incoming: SessionStore) -
     let state = app.state::<Windows>();
     let n = crate::user::fullbackup::merge_sessions(&mut state.store.lock(), incoming, crate::user::now_ms());
     if n > 0 {
-        state.flush();
+        flush_soon(app);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     n
@@ -856,7 +867,7 @@ pub fn restore_session<R: Runtime>(app: &AppHandle<R>, record: sessions::Session
     let id = record.id.clone();
     let restored = state.store.lock().restore(record);
     if restored {
-        state.flush();
+        flush_soon(app);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     restored || state.store.lock().get(&id).is_some()
@@ -941,16 +952,24 @@ mod tests {
     #[test]
     fn second_launch_opens_a_window_but_never_touches_mcp() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"])), LaunchRoute::NewWindow);
-        assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"])), LaunchRoute::NewWindow);
-        assert_eq!(route_launch(&args(&["studio", "--mcp"])), LaunchRoute::Ignore);
+        let dir = std::env::temp_dir().join(format!("sozzini-second-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Kurs.sstudy"), b"pack").unwrap();
+        let cwd = dir.as_path();
+        assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"]), cwd), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"]), cwd), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio", "--mcp"]), cwd), LaunchRoute::Ignore);
         let link = crate::deeplink::Incoming::Link { url: "SocinusStudio://ref/John.3.16".into() };
-        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"])), LaunchRoute::Open(vec![link]));
-        let pack = crate::deeplink::Incoming::Pack { path: "/tmp/Kurs.sstudy".into() };
-        assert_eq!(route_launch(&args(&["studio", "/tmp/Kurs.sstudy"])), LaunchRoute::Open(vec![pack]));
-        assert_eq!(route_launch(&[]), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"]), cwd), LaunchRoute::Open(vec![link]));
+        let full = dir.join("Kurs.sstudy").to_string_lossy().into_owned();
+        let pack = crate::deeplink::Incoming::Pack { path: full.clone() };
+        assert_eq!(route_launch(&args(&["studio", &full]), cwd), LaunchRoute::Open(vec![pack.clone()]));
+        // `studio Kurs.sstudy` typed in a terminal: resolved against that terminal's directory.
+        assert_eq!(route_launch(&args(&["studio", "Kurs.sstudy"]), cwd), LaunchRoute::Open(vec![pack]));
+        assert_eq!(route_launch(&[], cwd), LaunchRoute::NewWindow);
         // The executable's own path never counts as an argument.
-        assert_eq!(route_launch(&args(&["--mcp"])), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["--mcp"]), cwd), LaunchRoute::NewWindow);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1032,6 +1051,33 @@ mod tests {
         .for_start();
         assert_eq!(twice.windows[0].session.as_deref(), Some(id.as_str()));
         assert_eq!(twice.windows[1].session, None);
+    }
+
+    #[test]
+    fn bounds_are_captured_without_the_session_lock() {
+        let state = Windows::new(None);
+        let old = Bounds { x: 1.0, y: 2.0, width: 800.0, height: 600.0, maximized: false };
+        let new = Bounds { x: 10.0, y: 20.0, width: 900.0, height: 700.0, maximized: false };
+        state.session.lock().entry("win-2").bounds = Some(old);
+        // The capture runs the window getters; a main-thread handler must be able to take the
+        // session meanwhile, or the getters (answered by the main thread) never return.
+        state.update_bounds("win-2", |previous| {
+            assert_eq!(previous, Some(old));
+            assert!(state.session.try_lock().is_some(), "session lock held across the window getters");
+            assert!(state.store.try_lock().is_some(), "store lock held across the window getters");
+            Some(new)
+        });
+        assert_eq!(state.session.lock().get("win-2").and_then(|r| r.bounds), Some(new));
+
+        // A window removed while its bounds were captured is not brought back.
+        state.update_bounds("win-2", |_| {
+            state.session.lock().remove("win-2");
+            Some(old)
+        });
+        assert!(state.session.lock().get("win-2").is_none());
+        // A window without a record gets none.
+        state.update_bounds("win-3", |_| Some(new));
+        assert!(state.session.lock().get("win-3").is_none());
     }
 
     #[test]

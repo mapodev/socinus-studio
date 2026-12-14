@@ -101,9 +101,27 @@ pub fn classify(arg: &str) -> Option<Incoming> {
     is_pack_path(arg).then(|| Incoming::Pack { path: arg.to_string() })
 }
 
-/// The links and packs among the arguments of a launch (`args[0]` is the executable).
-pub fn from_args(args: &[String]) -> Vec<Incoming> {
-    args.iter().skip(1).filter_map(|a| classify(a)).take(MAX_PENDING).collect()
+/// The links and packs among the arguments of a launch (`args[0]` is the executable). A pack given
+/// relative to the launching shell is resolved against its working directory `cwd` (the approval
+/// and the import need absolute paths); a pack that is no file is dropped here, with a log line.
+pub fn from_args(args: &[String], cwd: &Path) -> Vec<Incoming> {
+    args.iter()
+        .skip(1)
+        .filter_map(|a| classify(a))
+        .filter_map(|item| match item {
+            Incoming::Pack { path } => {
+                let full = cwd.join(&path);
+                if full.is_absolute() && full.is_file() {
+                    Some(Incoming::Pack { path: full.to_string_lossy().into_owned() })
+                } else {
+                    log::warn!("study pack argument skipped: not a file");
+                    None
+                }
+            }
+            link => Some(link),
+        })
+        .take(MAX_PENDING)
+        .collect()
 }
 
 /// Items waiting for a window (managed state).
@@ -190,7 +208,8 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
         deliver(&handle, items);
     });
     // Started by a link (Windows/Linux: our own arguments; the plugin also records them).
-    let mut first: Vec<Incoming> = from_args(&std::env::args().collect::<Vec<_>>());
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut first: Vec<Incoming> = from_args(&std::env::args().collect::<Vec<_>>(), &cwd);
     if let Ok(Some(urls)) = app.deep_link().get_current() {
         for u in urls {
             if let Some(item) = classify(u.as_str()) {
@@ -238,9 +257,18 @@ mod tests {
 
     #[test]
     fn arguments_skip_the_executable_and_flags() {
-        let got = from_args(&s(&["studio.sstudy", "--flag", "socinusstudio://ref/Rom.8", "b.sstudy"]));
-        assert_eq!(got, vec![Incoming::Link { url: "socinusstudio://ref/Rom.8".into() }, Incoming::Pack { path: "b.sstudy".into() }]);
-        assert!(from_args(&[]).is_empty());
+        let dir = std::env::temp_dir().join(format!("sozzini-deeplink-args-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b.sstudy"), b"pack").unwrap();
+        let got = from_args(&s(&["studio.sstudy", "--flag", "socinusstudio://ref/Rom.8", "b.sstudy"]), &dir);
+        let b = dir.join("b.sstudy").to_string_lossy().into_owned();
+        assert_eq!(got, vec![Incoming::Link { url: "socinusstudio://ref/Rom.8".into() }, Incoming::Pack { path: b.clone() }]);
+        assert!(from_args(&[], &dir).is_empty());
+        // Relative to the launching shell, absolute stays absolute; packs that are no file are dropped.
+        assert_eq!(from_args(&s(&["studio", &b]), Path::new("/elsewhere")), vec![Incoming::Pack { path: b.clone() }]);
+        assert!(from_args(&s(&["studio", "missing.sstudy"]), &dir).is_empty());
+        assert!(from_args(&s(&["studio", "b.sstudy"]), Path::new("")).is_empty(), "no working directory: no guess");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn link(i: usize) -> Incoming {
