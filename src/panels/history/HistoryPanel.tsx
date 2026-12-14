@@ -7,7 +7,7 @@
  * announces undo and redo.
  */
 import { confirmStep } from '../../app/confirm';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Database, FileText, LayoutPanelLeft, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
 import { listenUndoChanged, undoApi, type UndoEntry } from '../../ipc/undo';
@@ -17,11 +17,14 @@ import { useSession } from '../../app/sessions/sessions';
 import { jumpTo, undoSession } from '../../app/undo';
 import { fixedWindow } from '../../app/virtual/windowing';
 import type { PanelProps } from '../registry';
+import { usePanelVisible } from '../usePanelVisible';
 import { CONFIRM_STEPS, HISTORY_FILTERS, changedStep, dayLabel, entryLabel, entrySession, historyRows, type HistoryArea, type HistoryFilter, type HistoryRow } from './model';
 import './texts';
 import './history.css';
 
 const PAGE = 200;
+/** Undo changes arriving in a burst (autosave, a jump of many steps) refresh the list once. */
+const REFRESH_DELAY = 250;
 const ROW = 46;
 const OVERSCAN = 6;
 
@@ -31,9 +34,10 @@ function time(ms: number, lang: string): string {
   return new Date(ms).toLocaleTimeString(lang === 'de' ? 'de-DE' : lang === 'pl' ? 'pl-PL' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
-export function HistoryPanel(_props: PanelProps) {
+export function HistoryPanel(props: PanelProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
+  const visible = usePanelVisible(props.api);
   const sessions = useSession((s) => s.list);
   const session = useSession((s) => s.id);
   const [entries, setEntries] = useState<UndoEntry[]>([]);
@@ -46,9 +50,17 @@ export function HistoryPanel(_props: PanelProps) {
   const box = useRef<HTMLDivElement>(null);
   const last = useRef<UndoEntry[]>([]);
 
-  // A refresh reloads as many entries as are loaded now (older pages stay in view).
-  const load = useCallback(async () => {
-    const want = Math.max(PAGE, last.current.length);
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  /**
+   * Loads run one at a time; requests made meanwhile are merged and run next, so a slow older load
+   * can never overwrite a newer list and "more" never appends to a list being replaced. A refresh
+   * reloads as many entries as are loaded (older pages stay in view; any of them may have been
+   * undone or redone), "more" only the next page.
+   */
+  const queue = useRef({ running: false, refresh: false, more: false });
+  const fetchPages = async (want: number) => {
     const list: UndoEntry[] = [];
     let more = false;
     while (list.length < want) {
@@ -58,40 +70,93 @@ export function HistoryPanel(_props: PanelProps) {
       more = page.length >= PAGE;
       if (!more) break;
     }
+    return { list, more };
+  };
+  const apply = (list: UndoEntry[], more: boolean) => {
     const step = changedStep(last.current, list);
     if (step) {
-      const action = entryLabel(step.entry, lang);
-      setAnnounce(translate(lang, step.direction === 'undo' ? 'history.announceUndo' : 'history.announceRedo', { action }));
+      const action = entryLabel(step.entry, langRef.current);
+      setAnnounce(translate(langRef.current, step.direction === 'undo' ? 'history.announceUndo' : 'history.announceRedo', { action }));
     }
     last.current = list;
     setEntries(list);
     setHasMore(more);
-  }, [lang]);
+  };
+  const run = async () => {
+    const q = queue.current;
+    if (q.running) return;
+    q.running = true;
+    try {
+      while (q.refresh || q.more) {
+        if (q.refresh) {
+          const want = Math.max(PAGE, last.current.length + (q.more ? PAGE : 0));
+          q.refresh = false;
+          q.more = false;
+          const { list, more } = await fetchPages(want);
+          // A newer refresh is waiting: it loads again, this list is already out of date.
+          if (!q.refresh) apply(list, more);
+        } else {
+          q.more = false;
+          const oldest = last.current[last.current.length - 1];
+          if (!oldest) continue;
+          const page = await undoApi.list(undoSession(), oldest.id, PAGE).catch(() => [] as UndoEntry[]);
+          if (!q.refresh) {
+            const all = [...last.current, ...page];
+            last.current = all;
+            setEntries(all);
+            setHasMore(page.length >= PAGE);
+          }
+        }
+      }
+    } finally {
+      q.running = false;
+    }
+  };
+  const refresh = () => {
+    queue.current.refresh = true;
+    void run();
+  };
+  const loadMore = () => {
+    queue.current.more = true;
+    void run();
+  };
 
+  // Undo changes: coalesced, and deferred while the panel is a background tab (it catches up when
+  // shown); every autosave and verse visit elsewhere would otherwise reload the whole list.
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const stale = useRef(false);
   useEffect(() => {
-    void load();
+    refresh();
     if (!inTauri()) return;
     let alive = true;
     let stop: (() => void) | undefined;
-    void listenUndoChanged(() => void load()).then((u) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void listenUndoChanged(() => {
+      if (!visibleRef.current) {
+        stale.current = true;
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(refresh, REFRESH_DELAY);
+    }).then((u) => {
       if (alive) stop = u;
       else u();
     });
     return () => {
       alive = false;
+      clearTimeout(timer);
       stop?.();
     };
-  }, [load]);
-
-  const loadMore = async () => {
-    const oldest = entries[entries.length - 1];
-    if (!oldest) return;
-    const page = await undoApi.list(undoSession(), oldest.id, PAGE).catch(() => [] as UndoEntry[]);
-    const all = [...entries, ...page];
-    last.current = all;
-    setEntries(all);
-    setHasMore(page.length >= PAGE);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (visible && stale.current) {
+      stale.current = false;
+      refresh();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
   const rows = useMemo(() => historyRows(entries, undoSession() ?? session, filter), [entries, session, filter]);
   const listed = rows.length > 0;
@@ -116,7 +181,7 @@ export function HistoryPanel(_props: PanelProps) {
   const clear = async () => {
     if (!(await confirmStep(t('history.clearConfirm')))) return;
     await undoApi.clear().catch(() => undefined);
-    await load();
+    refresh();
   };
 
   const show = (i: number) => {
@@ -149,7 +214,7 @@ export function HistoryPanel(_props: PanelProps) {
   const { first, last: end } = fixedWindow(rows.length, ROW, top, height, OVERSCAN);
   const nearEnd = rows.length > 0 && end >= rows.length - 3;
   useEffect(() => {
-    if (nearEnd && hasMore) void loadMore();
+    if (nearEnd && hasMore) loadMore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nearEnd, hasMore]);
 

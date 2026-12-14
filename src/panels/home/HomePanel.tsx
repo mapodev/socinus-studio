@@ -20,8 +20,9 @@ import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPal
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
-import { useUserDataChanged } from '../../app/userData';
+import { useUserData } from '../../app/userData';
 import type { PanelProps } from '../registry';
+import { usePanelVisible } from '../usePanelVisible';
 import { continueItems, continueKindKey, greetingKey, localDate, relativeTime, type ContinueItem } from './home';
 import { TodayReading } from '../plans/TodayReading';
 import './texts';
@@ -34,24 +35,25 @@ const refLang = (l: UiLang) => l;
 let worksCache: Promise<WorkInfo[]> | null = null;
 const works = () => (worksCache ??= api.listWorks().catch(() => []));
 
-function useContinue(lang: UiLang): ContinueItem[] | null {
-  const [items, setItems] = useState<ContinueItem[] | null>(null);
-  const [tick, setTick] = useState(0);
-  useUserDataChanged(['history', 'documents'], () => setTick((n) => n + 1));
-  useEffect(() => {
-    if (!inTauri()) {
-      setItems([]);
-      return;
-    }
-    let alive = true;
-    Promise.all([userApi.listHistory(30).catch(() => []), userApi.listDocuments().catch(() => []), works()]).then(([history, docs, all]) => {
-      if (alive) setItems(continueItems({ history, docs, works: all, recentWorks: loadRecentWorks(), lang: refLang(lang) }, 6));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [lang, tick]);
-  return items;
+/** Coalesces the change bursts behind "Continue" (a chapter visit, every note autosave). */
+const CONTINUE_DELAY = 500;
+
+/**
+ * "Continue": recent passages, works and notes. Reloads on history and document changes, coalesced,
+ * and not while the start page is a background tab (it catches up when shown).
+ */
+function useContinue(lang: UiLang, visible: boolean): ContinueItem[] | null {
+  const state = useUserData(
+    async () => {
+      if (!inTauri()) return [];
+      const [history, docs, all] = await Promise.all([userApi.listHistory(30).catch(() => []), userApi.listDocuments().catch(() => []), works()]);
+      return continueItems({ history, docs, works: all, recentWorks: loadRecentWorks(), lang: refLang(lang) }, 6);
+    },
+    ['history', 'documents'],
+    [lang],
+    { visible, delayMs: CONTINUE_DELAY },
+  );
+  return state.data ?? null;
 }
 
 function OneBox() {
@@ -112,10 +114,10 @@ function OneBox() {
 
 const KIND_ICON: Record<ContinueItem['kind'], ComponentType<LucideProps>> = { passage: BookOpen, work: BookText, note: NotebookPen };
 
-function Continue() {
+function Continue({ visible }: { visible: boolean }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const items = useContinue(lang);
+  const items = useContinue(lang, visible);
   const setPassage = useLinks((s) => s.setPassage);
   const open = (it: ContinueItem) => {
     if (it.kind === 'passage' && it.passage) {
@@ -162,7 +164,8 @@ function Continue() {
   );
 }
 
-function TodayCard() {
+/** `day`: today's date (`localDate`); a new day loads its verse in a session left open overnight. */
+function TodayCard({ day }: { day: string }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const version = useSettings((s) => s.defaultVersion);
@@ -175,13 +178,13 @@ function TodayCard() {
     }
     let alive = true;
     todayApi
-      .today(localDate(new Date()), lang, version)
+      .today(day, lang, version)
       .then((d) => alive && (setToday(d), setFailed(false)))
       .catch(() => alive && setFailed(true));
     return () => {
       alive = false;
     };
-  }, [lang, version]);
+  }, [day, lang, version]);
 
   const verse = today?.verse;
   const ex = today?.excerpt;
@@ -342,11 +345,18 @@ function StatusFooter() {
   );
 }
 
-export function HomePanel(_props: PanelProps) {
+export function HomePanel(props: PanelProps) {
   const t = useT();
+  const visible = usePanelVisible(props.api);
+  // The app stays open for days (tray): greeting and verse of the day follow the clock.
   const [hour, setHour] = useState(() => new Date().getHours());
+  const [day, setDay] = useState(() => localDate(new Date()));
   useEffect(() => {
-    const id = window.setInterval(() => setHour(new Date().getHours()), 60_000);
+    const id = window.setInterval(() => {
+      const now = new Date();
+      setHour(now.getHours());
+      setDay(localDate(now));
+    }, 60_000);
     return () => window.clearInterval(id);
   }, []);
   return (
@@ -358,8 +368,8 @@ export function HomePanel(_props: PanelProps) {
             <OneBox />
           </header>
           <div className="home-grid">
-            <Continue />
-            <TodayCard />
+            <Continue visible={visible} />
+            <TodayCard day={day} />
           </div>
           <RecentSessions />
           <Tiles />
