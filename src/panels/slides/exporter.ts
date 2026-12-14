@@ -9,7 +9,7 @@ import { api } from '../../ipc/api';
 import { applyGrant, exportSources, type Deck, type Slide } from './deck';
 import type { LayoutLabels } from './layout';
 import { deckPdfDocument, type HandoutLayout } from './pdf';
-import { canvasMeasure, slideFontsReady, slidePng } from './render';
+import { cachedLayout, slideFontsReady, slidePng } from './render';
 import { slideTheme } from './themes';
 
 export type ExportKind = 'pdf' | 'png';
@@ -49,6 +49,12 @@ export function exportName(deck: Pick<Deck, 'title'>, fallback: string, handout:
   return handout > 0 && handoutLabel ? `${base} – ${handoutLabel}` : base;
 }
 
+/** Slides laid out between two progress updates of a PDF export. */
+const PDF_LAYOUT_STEP = 20;
+
+/** Lets the window paint (progress) before the next step of synchronous work. */
+const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 export async function exportDeck(
   deck: Deck,
   kind: ExportKind,
@@ -72,8 +78,19 @@ export async function exportDeck(
       path = await api.slidesExportWrite(await slidePng(slides[i] as Slide, opts), i + 1, slides.length);
     }
   } else {
-    onProgress(0, slides.length);
-    const doc = deckPdfDocument(slides, { title: deck.title || meta.creator, lang: options.lang ?? 'de', format: deck.format, handout, theme, labels }, canvasMeasure);
+    // Layouts come from the canvas cache (granted slides that are unchanged are the shown objects);
+    // the rest is fitted in steps with the progress painted between them, not in one frozen frame.
+    const opts = { style: deck.style, theme: deck.theme, format: deck.format, labels };
+    for (let i = 0; i < slides.length; i++) {
+      if (i % PDF_LAYOUT_STEP === 0) {
+        onProgress(i, slides.length);
+        await nextFrame();
+      }
+      cachedLayout(slides[i] as Slide, opts);
+    }
+    const doc = deckPdfDocument(slides, { title: deck.title || meta.creator, lang: options.lang ?? 'de', format: deck.format, handout, theme, labels }, (s) =>
+      cachedLayout(s, opts),
+    );
     path = await api.slidesExportPdf(doc);
   }
   onProgress(slides.length, slides.length);
