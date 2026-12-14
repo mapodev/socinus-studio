@@ -229,13 +229,19 @@ struct PoolSlot {
 
 struct Loaded {
     info: RwLock<ModuleInfo>,
+    /// Manager order (`module.sort`), kept in step by `reload` and `reorder` so listing needs no SQL.
+    sort: std::sync::atomic::AtomicI64,
     path: PathBuf,
     slot: Mutex<PoolSlot>,
 }
 
 impl Loaded {
-    fn new(info: ModuleInfo, path: PathBuf) -> Loaded {
-        Loaded { info: RwLock::new(info), path, slot: Mutex::new(PoolSlot::default()) }
+    fn new(info: ModuleInfo, sort: i64, path: PathBuf) -> Loaded {
+        Loaded { info: RwLock::new(info), sort: std::sync::atomic::AtomicI64::new(sort), path, slot: Mutex::new(PoolSlot::default()) }
+    }
+
+    fn sort(&self) -> i64 {
+        self.sort.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The module's read pool, opened now if needed (`true` then). Only a successful open is kept;
@@ -473,28 +479,30 @@ impl ModuleStore {
 
     /// Rebuilds the in-memory registry from the index (keeps open pools of unchanged modules).
     pub fn reload(&self) -> Result<()> {
-        let rows: Vec<(ModuleInfo, String)> = {
+        let rows: Vec<(ModuleInfo, String, i64)> = {
             let idx = self.index.lock();
-            let mut s = idx.prepare(&format!("SELECT {INFO_COLS} FROM module ORDER BY sort, id"))?;
+            let mut s = idx.prepare(&format!("SELECT {INFO_COLS}, sort FROM module ORDER BY sort, id"))?;
             let v = s
-                .query_map([], |r| Ok((info_from_row(r)?, r.get::<_, String>(14)?)))?
+                .query_map([], |r| Ok((info_from_row(r)?, r.get::<_, String>(14)?, r.get::<_, i64>(16)?)))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             v
         };
         let mut loaded = self.loaded.write();
         let mut next = HashMap::new();
-        for (info, file) in rows {
+        for (info, file, sort) in rows {
             let path = self.dir.join(&file);
             if !path.exists() {
                 continue;
             }
-            match loaded.remove(&info.id) {
+            let id = info.id;
+            match loaded.remove(&id) {
                 Some(l) => {
-                    *l.info.write() = info.clone();
-                    next.insert(info.id, l);
+                    *l.info.write() = info;
+                    l.sort.store(sort, std::sync::atomic::Ordering::Relaxed);
+                    next.insert(id, l);
                 }
                 None => {
-                    next.insert(info.id, Arc::new(Loaded::new(info.clone(), path)));
+                    next.insert(id, Arc::new(Loaded::new(info, sort, path)));
                 }
             }
         }
@@ -504,26 +512,28 @@ impl ModuleStore {
 
     /// All modules (enabled and disabled), in manager order.
     pub fn list(&self) -> Vec<ModuleInfo> {
-        let mut out: Vec<ModuleInfo> = self.loaded.read().values().map(|l| l.info.read().clone()).collect();
-        let order: HashMap<i64, i64> = {
-            let idx = self.index.lock();
-            let mut map = HashMap::new();
-            if let Ok(mut s) = idx.prepare("SELECT id, sort FROM module") {
-                if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-                    for (id, sort) in rows.flatten() {
-                        map.insert(id, sort);
-                    }
-                }
-            }
-            map
-        };
-        out.sort_by_key(|m| (order.get(&m.id).copied().unwrap_or(0), m.id));
-        out
+        self.listed(|_| true)
     }
 
-    /// Enabled modules of one kind.
+    /// Enabled modules of one kind, in manager order. Called on verse clicks and hovers by every
+    /// cross-module lookup: only the matching modules are cloned, and the index is not queried.
     pub fn enabled(&self, kind: ModuleKind) -> Vec<ModuleInfo> {
-        self.list().into_iter().filter(|m| m.enabled && m.kind == kind).collect()
+        self.listed(|m| m.enabled && m.kind == kind)
+    }
+
+    /// The modules `keep` accepts, in manager order (sort, then id); only those are cloned.
+    fn listed(&self, keep: impl Fn(&ModuleInfo) -> bool) -> Vec<ModuleInfo> {
+        let mut out: Vec<(i64, ModuleInfo)> = self
+            .loaded
+            .read()
+            .values()
+            .filter_map(|l| {
+                let info = l.info.read();
+                keep(&info).then(|| (l.sort(), info.clone()))
+            })
+            .collect();
+        out.sort_by_key(|(sort, m)| (*sort, m.id));
+        out.into_iter().map(|(_, m)| m).collect()
     }
 
     pub fn info(&self, id: i64) -> Option<ModuleInfo> {
@@ -531,7 +541,10 @@ impl ModuleStore {
     }
 
     pub fn by_code(&self, code: &str) -> Option<ModuleInfo> {
-        self.loaded.read().values().map(|l| l.info.read().clone()).find(|m| m.code == code)
+        self.loaded.read().values().find_map(|l| {
+            let info = l.info.read();
+            (info.code == code).then(|| info.clone())
+        })
     }
 
     pub fn by_sha(&self, sha: &str, kind: ModuleKind) -> Option<ModuleInfo> {
@@ -654,9 +667,19 @@ impl ModuleStore {
     }
 
     pub fn reorder(&self, ids: &[i64]) -> Result<()> {
-        let idx = self.index.lock();
+        {
+            let mut idx = self.index.lock();
+            let tx = idx.transaction()?;
+            for (i, id) in ids.iter().enumerate() {
+                tx.execute("UPDATE module SET sort = ?2 WHERE id = ?1", params![id, i as i64])?;
+            }
+            tx.commit()?;
+        }
+        let loaded = self.loaded.read();
         for (i, id) in ids.iter().enumerate() {
-            idx.execute("UPDATE module SET sort = ?2 WHERE id = ?1", params![id, i as i64])?;
+            if let Some(l) = loaded.get(id) {
+                l.sort.store(i as i64, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         Ok(())
     }

@@ -1024,3 +1024,66 @@ fn books_get_section_indexes_at_import_and_from_the_indexer() {
     let s = query::book_section(&env.store, m.id, None, None).unwrap().unwrap();
     assert_eq!((s.count, s.prev, s.next), (1, None, None));
 }
+
+#[test]
+fn a_label_of_only_hidden_characters_still_installs_with_the_module_title() {
+    // Zero-width and format characters are no white space: the label passed a trim check, then
+    // `rename` refused it after the module was registered, so the import failed half-done.
+    let env = env("hiddenlabel");
+    let b = mybible_bible(&env);
+    let r = env.stage(&b).unwrap();
+    let staged = r.items[0].clone();
+    let m = import::commit(&env.store, &env.pending, &r.token, staged.index, Some("\u{200B}\u{2060}"), Some(" \u{FEFF} ")).unwrap();
+    assert_eq!(m.title, staged.title);
+    assert_eq!(m.short, staged.short);
+    assert_eq!(env.store.list().len(), 1);
+}
+
+#[test]
+fn list_order_follows_reorder_and_lookups_filter_before_cloning() {
+    let env = env("order");
+    let bible = env.one(&mybible_bible(&env));
+    let d = env.dir.join("Y.dictionary.SQLite3");
+    let c = sqlite(&d, "CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE dictionary (topic TEXT, definition TEXT);");
+    c.execute("INSERT INTO dictionary VALUES ('Abba', 'Vater')", []).unwrap();
+    drop(c);
+    let dict = env.one(&d);
+    let ids = |v: Vec<ModuleInfo>| v.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    assert_eq!(ids(env.store.list()), vec![bible.id, dict.id]);
+    env.store.reorder(&[dict.id, bible.id]).unwrap();
+    // The new order shows at once (kept in memory) and survives a reload from the index.
+    assert_eq!(ids(env.store.list()), vec![dict.id, bible.id]);
+    env.store.reload().unwrap();
+    assert_eq!(ids(env.store.list()), vec![dict.id, bible.id]);
+    assert_eq!(ids(env.store.enabled(ModuleKind::Bible)), vec![bible.id]);
+    assert_eq!(ids(env.store.enabled(ModuleKind::Dictionary)), vec![dict.id]);
+    assert_eq!(env.store.by_code(&dict.code).map(|m| m.id), Some(dict.id));
+    assert!(env.store.by_code("NO-SUCH-CODE").is_none());
+    env.store.set_enabled(dict.id, false).unwrap();
+    assert!(env.store.enabled(ModuleKind::Dictionary).is_empty());
+}
+
+#[test]
+fn entry_search_reads_only_a_window_around_the_word() {
+    // Book sections and long entries are read as a window around the query word; the snippet
+    // still shows the word with its context, also for a capitalised non-ASCII word.
+    let env = env("window");
+    let d = env.dir.join("W.dictionary.SQLite3");
+    let c = sqlite(&d, "CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE dictionary (topic TEXT, definition TEXT);");
+    let long = format!("{} Auszug aus Ägypten und weiter {}", "Füllwort ".repeat(5_000), "Nachsatz ".repeat(5_000));
+    c.execute("INSERT INTO dictionary VALUES ('Exodus', ?1)", [&long]).unwrap();
+    c.execute("INSERT INTO dictionary VALUES ('Kurz', 'nur hier steht pharao')", []).unwrap();
+    drop(c);
+    let m = env.one(&d);
+    let hits = query::search_entries(&env.store, "ägypten", Some(m.id), &[], 10);
+    assert_eq!(hits.len(), 1);
+    let s = &hits[0].snippet;
+    assert!(s.contains("Auszug aus Ägypten und weiter"), "{s}");
+    assert!(s.starts_with('…') && s.ends_with('…'), "{s}");
+    assert!(s.chars().count() <= 182, "{s}");
+    let short = query::search_entries(&env.store, "Pharao", Some(m.id), &[], 10);
+    assert_eq!(short[0].snippet, "nur hier steht pharao");
+    let dict = query::dict_search(&env.store, "ägypten", Some(m.id), 10);
+    assert_eq!(dict.len(), 1);
+    assert!(dict[0].snippet.contains("Ägypten"), "{}", dict[0].snippet);
+}

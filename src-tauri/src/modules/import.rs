@@ -582,12 +582,20 @@ pub fn commit(store: &ModuleStore, pending: &Pending, tok: &str, index: usize, t
         }
     };
     info.id = id;
-    let t = title.map(str::trim).filter(|t| !t.is_empty());
-    let s = short.map(str::trim).filter(|s| !s.is_empty());
+    // A label that is empty once cleaned (only spaces, zero-width or format characters) counts as
+    // not given, like an empty one: `rename` would refuse it after the module is already installed.
+    let t = title.map(|t| super::clean_label(t, 200)).filter(|t| !t.is_empty());
+    let s = short.map(|s| super::clean_label(s, 16)).filter(|s| !s.is_empty());
     if t.is_some() || s.is_some() {
-        let title = t.map(str::to_string).unwrap_or(info.title.clone());
-        let short = s.map(str::to_string).unwrap_or(info.short.clone());
-        return store.rename(id, &title, &short);
+        let title = t.unwrap_or_else(|| info.title.clone());
+        let short = s.unwrap_or_else(|| info.short.clone());
+        // The module is installed and registered: a label that cannot be written (file busy) must
+        // not turn the import into a failure, or the caller records no undo entry and a retry
+        // reports a duplicate. The module keeps its own label then.
+        match store.rename(id, &title, &short) {
+            Ok(info) => return Ok(info),
+            Err(e) => log::warn!("module {id}: installed, but its new label was not written: {e}"),
+        }
     }
     store.info(id).ok_or_else(|| ModuleError::new("not-found", "module not installed"))
 }

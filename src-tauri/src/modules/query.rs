@@ -144,27 +144,73 @@ pub fn fts_query(q: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// Characters of entry text SQLite hands out per hit (snippets are at most 180 wide), and how
+/// many of them lie before the first query word.
+const HIT_WINDOW: i64 = 600;
+const HIT_LEAD: i64 = 200;
+
+/// Wraps a hit query (columns `id`, `plain`, `r` = FTS rank, and `cols`; `?1` match, `?2`
+/// limit) so that SQLite returns, instead of the whole entry text, a window of [`HIT_WINDOW`]
+/// characters around the first query word (`?3` lower case, `?4` title case; see
+/// [`snippet_needles`]): book sections can be whole chapters, and a search read all of them.
+/// Columns: id, window, its 1-based start, the text's length in characters, then `cols`.
+fn windowed_hits(inner: &str, cols: &str) -> String {
+    format!(
+        "SELECT id, substr(plain, s, {HIT_WINDOW}), s, length(plain), {cols} FROM (
+           SELECT *, max(1, COALESCE(NULLIF(instr(lower(plain), ?3), 0), NULLIF(instr(plain, ?4), 0), 1) - {HIT_LEAD}) AS s
+             FROM ({inner})) ORDER BY r"
+    )
+}
+
+/// The first query word in lower case and in title case. SQLite's `lower()` folds ASCII only, so
+/// a capitalised word with a non-ASCII initial (`Ägypten`) is looked for as written too.
+fn snippet_needles(q: &str) -> (String, String) {
+    let lower = q.split_whitespace().next().unwrap_or("").to_lowercase();
+    let mut chars = lower.chars();
+    let title = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    (lower, title)
+}
+
+/// Char index of the first case-insensitive occurrence of `needle` (already lower case) in `text`.
+fn find_ci_chars(text: &str, needle: &str) -> Option<usize> {
+    let n = needle.chars().count();
+    if n == 0 {
+        return None;
+    }
+    let first = needle.chars().next()?;
+    text.char_indices().enumerate().find_map(|(ci, (bi, c))| {
+        (c.to_lowercase().next() == Some(first) && text[bi..].chars().flat_map(char::to_lowercase).take(n).eq(needle.chars())).then_some(ci)
+    })
+}
+
 /// Short excerpt of `plain` around the first query word.
 pub fn snippet(plain: &str, q: &str, width: usize) -> String {
-    let lower = plain.to_lowercase();
+    snippet_in(plain, 0, None, q, width)
+}
+
+/// Like [`snippet`], for a window of an entry text: `offset` characters of the text lie before
+/// the window, `total` is the text's length in characters (`None`: the window is the whole text).
+/// Counts characters of the original text (lower-casing can change their number).
+pub fn snippet_in(window: &str, offset: usize, total: Option<usize>, q: &str, width: usize) -> String {
+    let len = window.chars().count();
+    let total = total.unwrap_or(offset + len).max(offset + len);
     let first = q.split_whitespace().next().unwrap_or("").to_lowercase();
-    let at = if first.is_empty() { None } else { lower.find(&first) };
-    let chars: Vec<char> = plain.chars().collect();
-    let start_char = match at {
-        Some(b) => lower[..b].chars().count().saturating_sub(width / 3),
-        None => 0,
-    };
-    let start_char = start_char.min(chars.len());
-    let end = (start_char + width).min(chars.len());
-    let mut s: String = chars[start_char..end].iter().collect();
-    s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if start_char > 0 {
+    let start = find_ci_chars(window, &first).map_or(0, |at| at.saturating_sub(width / 3));
+    let start = start.min(len);
+    let end = (start + width).min(len);
+    let mut s = window.chars().skip(start).take(end - start).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    if offset + start > 0 {
         s.insert(0, '…');
     }
-    if end < chars.len() {
+    if offset + end < total {
         s.push('…');
     }
     s
+}
+
+/// One windowed hit row (see [`windowed_hits`]) as its snippet.
+fn hit_snippet(window: &str, start: i64, total: i64, q: &str, width: usize) -> String {
+    snippet_in(window, (start.max(1) - 1) as usize, Some(total.max(0) as usize), q, width)
 }
 
 fn strong_label(t: Option<String>, n: Option<i64>) -> Option<String> {
@@ -200,6 +246,7 @@ pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: 
         return vec![];
     }
     let fts = fts_query(q);
+    let needles = snippet_needles(q);
     let mods: Vec<ModuleInfo> = store.enabled(ModuleKind::Dictionary).into_iter().filter(|m| module_id.is_none_or(|id| id == m.id)).collect();
     // Headwords first: a fair share of every dictionary, so one large dictionary (word forms)
     // never hides the others; then the remaining headwords; then full-text matches.
@@ -223,21 +270,26 @@ pub fn dict_search(store: &ModuleStore, q: &str, module_id: Option<i64>, limit: 
                 if wanted.is_empty() {
                     continue;
                 }
-                store.try_with(m.id, |c| Ok(dict_rows(c, &wanted)?))
+                store.try_with(m.id, |c| Ok(dict_rows(c, &wanted)?)).map(|rows| rows.into_iter().map(|(id, topic, lemma, plain)| (id, topic, lemma, snippet(&plain, q, 140))).collect())
             } else if let Some(f) = &fts {
                 store.try_with(m.id, |c| {
-                    let mut s = c.prepare(
-                        "SELECT d.id, d.topic, d.lemma, d.plain FROM fts_entry JOIN dict_entry d ON d.id = fts_entry.rowid WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2",
-                    )?;
-                    let rows = s.query_map(params![f, (left + share) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?)))?;
+                    // Only a window of each entry text around the query word leaves SQLite.
+                    let mut s = c.prepare_cached(&windowed_hits(
+                        "SELECT d.id AS id, d.topic AS topic, d.lemma AS lemma, d.plain AS plain, fts_entry.rank AS r
+                           FROM fts_entry JOIN dict_entry d ON d.id = fts_entry.rowid WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2",
+                        "topic, lemma",
+                    ))?;
+                    let rows = s.query_map(params![f, (left + share) as i64, needles.0, needles.1], |r| {
+                        Ok((r.get(0)?, r.get(4)?, r.get(5)?, hit_snippet(&r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, q, 140)))
+                    })?;
                     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
                 })
             } else {
                 None
             };
-            for (id, topic, lemma, plain) in hits.unwrap_or_default() {
+            for (id, topic, lemma, snippet) in hits.unwrap_or_default() {
                 if out.len() < limit && !out.iter().any(|h| h.module.id == m.id && h.id == id) {
-                    out.push(DictHit { module: ModuleRef::from(m), id, topic, lemma, snippet: snippet(&plain, q, 140) });
+                    out.push(DictHit { module: ModuleRef::from(m), id, topic, lemma, snippet });
                 }
             }
         }
@@ -439,6 +491,7 @@ pub struct EntryHit {
 /// Searches commentaries, dictionaries, devotionals and books (enabled ones, or one module).
 pub fn search_entries(store: &ModuleStore, q: &str, module_id: Option<i64>, kinds: &[ModuleKind], limit: usize) -> Vec<EntryHit> {
     let Some(fts) = fts_query(q) else { return vec![] };
+    let needles = snippet_needles(q);
     let limit = limit.clamp(1, 300);
     let mut out = Vec::new();
     for m in store.list().into_iter().filter(|m| m.enabled && m.kind != ModuleKind::Bible && m.kind != ModuleKind::Crossrefs) {
@@ -450,22 +503,48 @@ pub fn search_entries(store: &ModuleStore, q: &str, module_id: Option<i64>, kind
             break;
         }
         let sql = match m.kind {
-            ModuleKind::Commentary => "SELECT e.id, '', e.plain, e.canon_from, e.canon_to FROM fts_entry JOIN commentary e ON e.id = fts_entry.rowid",
-            ModuleKind::Dictionary => "SELECT e.id, e.topic, e.plain, NULL, NULL FROM fts_entry JOIN dict_entry e ON e.id = fts_entry.rowid",
-            ModuleKind::Devotions => "SELECT e.id, e.title, e.plain, NULL, NULL FROM fts_entry JOIN devotion e ON e.id = fts_entry.rowid",
-            ModuleKind::Book => "SELECT e.id, e.title, e.plain, NULL, NULL FROM fts_entry JOIN section e ON e.id = fts_entry.rowid",
+            ModuleKind::Commentary => "SELECT e.id AS id, '' AS title, e.plain AS plain, e.canon_from AS cf, e.canon_to AS ct, fts_entry.rank AS r FROM fts_entry JOIN commentary e ON e.id = fts_entry.rowid",
+            ModuleKind::Dictionary => "SELECT e.id AS id, e.topic AS title, e.plain AS plain, NULL AS cf, NULL AS ct, fts_entry.rank AS r FROM fts_entry JOIN dict_entry e ON e.id = fts_entry.rowid",
+            ModuleKind::Devotions => "SELECT e.id AS id, e.title AS title, e.plain AS plain, NULL AS cf, NULL AS ct, fts_entry.rank AS r FROM fts_entry JOIN devotion e ON e.id = fts_entry.rowid",
+            ModuleKind::Book => "SELECT e.id AS id, e.title AS title, e.plain AS plain, NULL AS cf, NULL AS ct, fts_entry.rank AS r FROM fts_entry JOIN section e ON e.id = fts_entry.rowid",
             _ => continue,
         };
         let rows = store.try_with(m.id, |c| {
-            let mut s = c.prepare(&format!("{sql} WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2"))?;
-            let rows = s.query_map(params![fts, left as i64], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, Option<i64>>(4)?))
+            // Only a window of each entry text around the query word leaves SQLite.
+            let mut s = c.prepare_cached(&windowed_hits(&format!("{sql} WHERE fts_entry MATCH ?1 ORDER BY rank LIMIT ?2"), "title, cf, ct"))?;
+            let rows = s.query_map(params![fts, left as i64, needles.0, needles.1], |r| {
+                let snippet = hit_snippet(&r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, q, 180);
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(4)?, snippet, r.get::<_, Option<i64>>(5)?, r.get::<_, Option<i64>>(6)?))
             })?;
             Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
         });
-        for (id, title, plain, cf, ct) in rows.unwrap_or_default() {
-            out.push(EntryHit { module: ModuleRef::from(&m), kind: m.kind, id, title, snippet: snippet(&plain, q, 180), canon_from: cf, canon_to: ct });
+        for (id, title, snippet, cf, ct) in rows.unwrap_or_default() {
+            out.push(EntryHit { module: ModuleRef::from(&m), kind: m.kind, id, title, snippet, canon_from: cf, canon_to: ct });
         }
     }
     out
+}
+
+#[cfg(test)]
+mod snippet_tests {
+    use super::{snippet, snippet_in, snippet_needles};
+
+    #[test]
+    fn counts_characters_of_the_original_text() {
+        // `İ` lower-cases to two characters: positions in the lower-cased copy drifted.
+        assert_eq!(snippet("İİİİ word", "word", 6), "…İ word");
+    }
+
+    #[test]
+    fn a_window_knows_what_lies_before_and_after_it() {
+        assert_eq!(snippet_in("alpha beta", 0, None, "alpha", 20), "alpha beta");
+        assert_eq!(snippet_in("alpha beta", 400, Some(410), "beta", 20), "…alpha beta");
+        assert_eq!(snippet_in("alpha beta", 0, Some(5000), "alpha", 20), "alpha beta…");
+    }
+
+    #[test]
+    fn needles_cover_lower_and_title_case() {
+        assert_eq!(snippet_needles("ÄGYPTEN land"), ("ägypten".into(), "Ägypten".into()));
+        assert_eq!(snippet_needles("  "), (String::new(), String::new()));
+    }
 }
