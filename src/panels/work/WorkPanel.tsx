@@ -33,6 +33,7 @@ import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
 import { SectionCache } from './sectionCache';
+import { LoadBackoff } from './loadBackoff';
 import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
@@ -81,6 +82,7 @@ export function WorkPanel(props: PanelProps) {
   paramsRef.current = props.params;
   /** Sections loaded before (also those dropped from view): shown again without a new request. */
   const cacheRef = useRef(new SectionCache());
+  const backoffRef = useRef(new LoadBackoff());
 
   const byId = useMemo(() => new Map((toc?.sections ?? []).map((s) => [s.id, s])), [toc]);
 
@@ -110,6 +112,7 @@ export function WorkPanel(props: PanelProps) {
       }
       const gen = ++genRef.current;
       setError(null);
+      backoffRef.current.clear();
       const show = (sec: WorkSection) => {
         scrollToRef.current = { sectionId: sec.section.id, blockId };
         setTarget(blockId);
@@ -142,6 +145,7 @@ export function WorkPanel(props: PanelProps) {
   // Another work: its own cache.
   useEffect(() => {
     cacheRef.current.clear();
+    backoffRef.current.clear();
   }, [workId]);
 
   // Work and jump target from the params.
@@ -204,6 +208,8 @@ export function WorkPanel(props: PanelProps) {
       };
       const cached = cacheRef.current.get(id);
       if (cached) return add(cached);
+      // A failed section (reading pause, …) waits before it is asked again: `check` runs per frame.
+      if (backoffRef.current.blocked(id)) return;
       loadingRef.current = true;
       const gen = genRef.current;
       api
@@ -213,7 +219,11 @@ export function WorkPanel(props: PanelProps) {
           cacheRef.current.put(sec);
           add(sec);
         })
-        .catch((e) => gen === genRef.current && setError(errorText(e, t)))
+        .catch((e) => {
+          if (gen !== genRef.current) return;
+          backoffRef.current.fail(id, e);
+          setError(errorText(e, t));
+        })
         .finally(() => {
           if (gen === genRef.current) loadingRef.current = false;
         });
