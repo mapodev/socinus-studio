@@ -145,6 +145,11 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
   --dv-floating-box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
   --dv-floating-titlebar-background-color: var(--c-background);
   --dv-tabs-container-scrollbar-color: var(--c-separator);
+  /* The rest of the theme's colours, so no dark-on-dark scrollbar and no foreign blue remains. */
+  --dv-scrollbar-background-color: color-mix(in srgb, var(--c-text-secondary) 45%, transparent);
+  --dv-edge-dock-indicator-color: var(--c-accent);
+  --dv-floating-border: 1px solid var(--c-separator);
+  --dv-paneview-active-outline-color: var(--c-accent);
 }
 .sozzini-dock {
   height: 100%;
