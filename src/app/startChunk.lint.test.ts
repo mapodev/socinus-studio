@@ -74,4 +74,24 @@ describe('start chunk', () => {
       expect(rel.has(f), f).toBe(false);
     }
   });
+
+  it('does not contain the menu dialogs or the panels opened from menus only', () => {
+    for (const f of [
+      'panels/notes/BackupDialog.tsx',
+      'panels/notes/FullBackup.tsx',
+      'app/studypack/PackDialog.tsx',
+      'app/copyverses/CopyVersesDialog.tsx',
+      'panels/collections/CollectionsPanel.tsx',
+      'panels/topics/TopicsPanel.tsx',
+      // the reader rail and the lexicon use `RailCommentaries` / `DictEntries` instead
+      'panels/modules/CommentaryPanel.tsx',
+      'panels/modules/DictionaryPanel.tsx',
+    ]) {
+      expect(rel.has(f), f).toBe(false);
+    }
+    // their texts stay: titles, menus and the palette need them before a panel is opened
+    for (const f of ['panels/collections/texts.ts', 'panels/topics/texts.ts', 'panels/modules/RailCommentaries.tsx', 'panels/modules/DictEntries.tsx']) {
+      expect(rel.has(f), f).toBe(true);
+    }
+  });
 });

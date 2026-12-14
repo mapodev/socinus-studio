@@ -16,7 +16,7 @@ vi.mock('../../ipc/context', async (orig) => ({
   contextApi: { forVerse: (...a: unknown[]) => forVerse(...a), passages: (...a: unknown[]) => passages(...a) },
 }));
 // The rail's own sections load per verse as well; their contents are not under test here.
-vi.mock('../modules/CommentaryPanel', async (orig) => ({ ...(await orig<object>()), RailCommentaries: () => null }));
+vi.mock('../modules/RailCommentaries', async (orig) => ({ ...(await orig<object>()), RailCommentaries: () => null }));
 vi.mock('../modules/CitedIn', async (orig) => ({ ...(await orig<object>()), CitedInBooks: () => null }));
 vi.mock('../notes/VerseNotes', async (orig) => ({ ...(await orig<object>()), VerseNotes: () => null }));
 vi.mock('../openviews/StudyLinksRail', async (orig) => ({ ...(await orig<object>()), StudyLinksRail: () => null }));

@@ -33,7 +33,7 @@ import { toggleIncluded } from './variantModel';
 import './texts';
 import './paradigmTexts';
 import './wordstudy.css';
-import { ModuleStrongEntries } from '../modules/DictionaryPanel';
+import { ModuleStrongEntries } from '../modules/DictEntries';
 import { PresentButton } from '../slides/PresentMenu';
 import { errorText } from '../../app/userData';
 import { usePanelVisible } from '../usePanelVisible';

@@ -19,7 +19,7 @@ import { excerptSegments } from '../guide/excerpt';
 import { noteParts } from '../reader/noteText';
 import { passageOf, refLabel } from '../work/refs';
 import { hitMeta } from './rail';
-import { RailCommentaries } from '../modules/CommentaryPanel';
+import { RailCommentaries } from '../modules/RailCommentaries';
 import { CitedInBooks } from '../modules/CitedIn';
 import { VerseNotes } from '../notes/VerseNotes';
 import { StudyLinksRail } from '../openviews/StudyLinksRail';

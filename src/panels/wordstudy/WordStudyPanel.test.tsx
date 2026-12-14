@@ -24,7 +24,7 @@ vi.mock('../../ipc/api', async (orig) => {
 });
 vi.mock('../../app/workspaceApi', async (orig) => ({ ...(await orig<object>()), openPanel: () => undefined, openWork: () => undefined }));
 vi.mock('../slides/PresentMenu', () => ({ PresentButton: () => null }));
-vi.mock('../modules/DictionaryPanel', async (orig) => ({ ...(await orig<object>()), ModuleStrongEntries: () => null }));
+vi.mock('../modules/DictEntries', async (orig) => ({ ...(await orig<object>()), ModuleStrongEntries: () => null }));
 vi.mock('./RelatedWords', () => ({ RelatedWords: () => null, SeptuagintSection: () => null }));
 vi.mock('./Concordance', () => ({ Concordance: () => null }));
 

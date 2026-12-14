@@ -27,7 +27,7 @@ import { parseMorph } from './morph';
 import { describeMorph } from './morphLabels';
 import './texts';
 import './lexicon.css';
-import { ModuleStrongEntries } from '../modules/DictionaryPanel';
+import { ModuleStrongEntries } from '../modules/DictEntries';
 
 export function strongLabel(testament: 'OT' | 'NT', number: number): string {
   return `${testament === 'OT' ? 'H' : 'G'}${number}`;

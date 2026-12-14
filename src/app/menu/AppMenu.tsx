@@ -2,12 +2,14 @@
  * The menus in the shell: the in-app menu bar on Windows and Linux (macOS has the native bar) and
  * the small dialogs menu entries open (name prompt, backup, notices).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { BackupDialog } from '../../panels/notes/BackupDialog';
 import { useBackupAgent } from '../../panels/notes/backupAgent';
-import { PackDialog } from '../studypack/PackDialog';
-import { CopyVersesDialog } from '../copyverses/CopyVersesDialog';
+// The dialog frame (`.backup-backdrop`, `.backup-dialog`) of the prompt below and of other app
+// dialogs; it came with the backup dialog before that loaded on demand.
+import '../../panels/notes/notes.css';
+import { usePack } from '../studypack/store';
+import { useCopyVerses } from '../copyverses/store';
 import { useT } from '../i18n';
 import { PLATFORM } from '../platform';
 import { useSettings } from '../store';
@@ -20,8 +22,18 @@ import { resolveMenus } from './state';
 import './texts';
 import { useDialogFocus } from '../focusTrap';
 
-/** In-app menu bar (Windows/Linux only). */
+// Rarely used dialogs load when they open: every window parses the start bundle.
+const BackupDialog = lazy(() => import('../../panels/notes/BackupDialog').then((m) => ({ default: m.BackupDialog })));
+const PackDialog = lazy(() => import('../studypack/PackDialog').then((m) => ({ default: m.PackDialog })));
+const CopyVersesDialog = lazy(() => import('../copyverses/CopyVersesDialog').then((m) => ({ default: m.CopyVersesDialog })));
+
+/** In-app menu bar (Windows/Linux only; macOS has the native bar and renders nothing here). */
 export function AppMenuBar() {
+  return PLATFORM === 'macos' ? null : <InAppMenuBar />;
+}
+
+/** The menu model is resolved again whenever a store it reads changes: only where it is shown. */
+function InAppMenuBar() {
   const v = useMenuVersion();
   const lang = useSettings((s) => s.uiLang);
   const menus = useMemo(() => {
@@ -29,7 +41,6 @@ export function AppMenuBar() {
     return resolveMenus(plat, lang, env);
     // `v` changes whenever any store the menus read changes.
   }, [v, lang]);
-  if (PLATFORM === 'macos') return null;
   return <MenuBar menus={menus} onRun={(item) => runMenuEntry(item)} onOpen={() => void refreshMenuData()} />;
 }
 
@@ -118,15 +129,29 @@ function NoticeToast() {
 export function MenuDialogs() {
   const backup = useUi((s) => s.backup);
   const openBackup = useUi((s) => s.openBackup);
+  const packOpen = usePack((s) => s.mode !== null);
+  const copyOpen = useCopyVerses((s) => s.request !== null);
   // Automatic backups and reload after a restore (F19).
   useBackupAgent();
   return (
     <>
       <Prompt />
       <NoticeToast />
-      {backup && <BackupDialog mode={backup} onClose={() => openBackup(null)} />}
-      <PackDialog />
-      <CopyVersesDialog />
+      {backup && (
+        <Suspense fallback={null}>
+          <BackupDialog mode={backup} onClose={() => openBackup(null)} />
+        </Suspense>
+      )}
+      {packOpen && (
+        <Suspense fallback={null}>
+          <PackDialog />
+        </Suspense>
+      )}
+      {copyOpen && (
+        <Suspense fallback={null}>
+          <CopyVersesDialog />
+        </Suspense>
+      )}
     </>
   );
 }
