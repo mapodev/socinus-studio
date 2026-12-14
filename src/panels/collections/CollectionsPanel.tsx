@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { userApi, type Collection, type CollectionItem, type ResolvedQuote } from '../../ipc/api';
+import { userApi, type Collection, type CollectionItem } from '../../ipc/api';
 import { parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings } from '../../app/store';
 import { addTexts, useT } from '../../app/i18n';
@@ -15,11 +15,9 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './collections.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
+import { useQuotePreviews } from '../../app/quotePreviews';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 import { AddToBookButton, blocksForAnchors } from '../bookbuilder/AddToBook';
-
-/** Anchors per `resolveQuotes` call (the command accepts at most 50). */
-const RESOLVE_BATCH = 50;
 
 addTexts({
   de: {
@@ -207,7 +205,6 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
   const [newName, setNewName] = useState(collection.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [previews, setPreviews] = useState<Record<number, ResolvedQuote>>({});
   const items = useUserData(() => userApi.collectionItems(collection.id), ['collections'], [collection.id]);
   const list = items.data ?? [];
 
@@ -220,43 +217,10 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
     }
   };
 
-  // Previews for the rendered entries only (the list is virtualised), at most 50 per call.
+  // Previews for the rendered entries only (the list is virtualised).
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const onRange = useCallback((first: number, last: number) => setRange((r) => (r[0] === first && r[1] === last ? r : [first, last])), []);
-  const itemKey = list.map((i) => i.id).join(',');
-  /** Item ids already asked for (also failed ones: never ask twice for the same list). */
-  const requested = useRef(new Set<number>());
-  useEffect(() => {
-    requested.current = new Set();
-    setPreviews({});
-  }, [itemKey, defaultVersion]);
-  useEffect(() => {
-    const batch = list.slice(range[0], range[1]).filter((i) => !requested.current.has(i.id)).slice(0, RESOLVE_BATCH);
-    if (batch.length === 0) return;
-    let alive = true;
-    const id = window.setTimeout(() => {
-      for (const i of batch) requested.current.add(i.id);
-      userApi
-        .resolveQuotes(batch.map((i) => i.anchor), defaultVersion)
-        .then((qs) => {
-          if (!alive) return;
-          setPreviews((prev) => {
-            const next = { ...prev };
-            batch.forEach((item, idx) => {
-              const q = qs[idx];
-              if (q) next[item.id] = q;
-            });
-            return next;
-          });
-        })
-        .catch((e: unknown) => alive && setError(errorText(e, t)));
-    }, 60);
-    return () => {
-      alive = false;
-      window.clearTimeout(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemKey, defaultVersion, range]);
+  const previews = useQuotePreviews(list, range, defaultVersion, { onError: (e) => setError(errorText(e, t)) });
 
   const addCurrent = () => act(() => userApi.addCollectionItem(collection.id, passageAnchor(passage)));
   const addTyped = () =>
