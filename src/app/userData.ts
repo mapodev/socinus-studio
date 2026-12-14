@@ -31,6 +31,7 @@ addTexts({
     'userdata.changedElsewhere': 'Inzwischen anderswo geändert (anderes Gerät, anderes Fenster oder Rückgängig). Nichts wurde überschrieben; bitte die aktuelle Fassung ansehen und erneut ändern.',
     'userdata.saveTicket': 'Die gewählte Datei ist nicht mehr zum Speichern freigegeben. Bitte die Datei noch einmal auswählen.',
     'userdata.task': 'Die Aufgabe wurde im Hintergrund unerwartet abgebrochen. Bitte noch einmal versuchen.',
+    'userdata.internal': 'Ein interner Fehler hat diesen Schritt abgebrochen. Bitte noch einmal versuchen; tritt er wieder auf, hilft ein Fehlerbericht.',
     'userdata.fileExists': 'Die Datei {path} gibt es schon. Bitte beim Speichern einen anderen Namen wählen oder die Endung mit angeben.',
   },
   en: {
@@ -47,6 +48,7 @@ addTexts({
     'userdata.changedElsewhere': 'Changed elsewhere in the meantime (another device, another window or undo). Nothing was overwritten; please look at the current version and edit again.',
     'userdata.saveTicket': 'The chosen file is no longer approved for saving. Please choose the file again.',
     'userdata.task': 'The task stopped unexpectedly in the background. Please try again.',
+    'userdata.internal': 'An internal error stopped this step. Please try again; if it happens again, an error report helps.',
     'userdata.fileExists': 'The file {path} already exists. Please choose another name when saving, or type the file extension as well.',
   },
   pl: {
@@ -63,6 +65,7 @@ addTexts({
     'userdata.changedElsewhere': 'W międzyczasie zmieniono gdzie indziej (inne urządzenie, inne okno lub cofnięcie). Nic nie zostało nadpisane; sprawdź aktualną wersję i zmień ponownie.',
     'userdata.saveTicket': 'Wybrany plik nie jest już zatwierdzony do zapisu. Wybierz plik ponownie.',
     'userdata.task': 'Zadanie w tle zostało nieoczekiwanie przerwane. Spróbuj ponownie.',
+    'userdata.internal': 'Błąd wewnętrzny przerwał ten krok. Spróbuj ponownie; jeśli się powtórzy, pomoże raport o błędzie.',
     'userdata.fileExists': 'Plik {path} już istnieje. Przy zapisie wybierz inną nazwę albo podaj też rozszerzenie pliku.',
   },
 });
@@ -235,6 +238,8 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   if (exists) return t('userdata.fileExists', { path: exists[1]?.trim() || '' });
   // A background task of an async command failed to finish (`commands::blocking`).
   if (message.includes('[task]')) return t('userdata.task');
+  // A command panicked and was answered instead of hanging (`commands::dispatch`).
+  if (message.includes('[internal]')) return t('userdata.internal');
   return String(error);
 }
 
