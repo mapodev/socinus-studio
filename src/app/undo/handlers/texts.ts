@@ -9,6 +9,7 @@ addTexts({
   de: {
     'undo.panel.close': 'Panel „{title}“ schließen',
     'undo.panel.close-all': 'Alle Panels schließen',
+    'undo.panel.close-some': '{count} Panels schließen',
     'undo.panel.move': 'Panel „{title}“ verschieben',
     'undo.panel.move-group': 'Panelgruppe verschieben',
     'undo.panel.group': '„{title}“ mit Gruppe {group} verknüpfen',
@@ -55,6 +56,7 @@ addTexts({
   en: {
     'undo.panel.close': 'Close panel “{title}”',
     'undo.panel.close-all': 'Close all panels',
+    'undo.panel.close-some': 'Close {count} panels',
     'undo.panel.move': 'Move panel “{title}”',
     'undo.panel.move-group': 'Move panel group',
     'undo.panel.group': 'Link “{title}” to group {group}',
@@ -101,6 +103,7 @@ addTexts({
   pl: {
     'undo.panel.close': 'Zamknij panel „{title}”',
     'undo.panel.close-all': 'Zamknij wszystkie panele',
+    'undo.panel.close-some': 'Zamknij panele ({count})',
     'undo.panel.move': 'Przenieś panel „{title}”',
     'undo.panel.move-group': 'Przenieś grupę paneli',
     'undo.panel.group': 'Połącz „{title}” z grupą {group}',

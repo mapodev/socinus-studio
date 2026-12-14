@@ -47,25 +47,57 @@ import { addTransfers, allTransfers, panelTransfer, validTransfer } from './tran
 import { connectTabDrag } from './tabDrag';
 import { NEW_PANEL_MIME } from './mime';
 import { awaitPlacement, captureTabClose, closePanel, notePlaced, quietly, recordMove, removingQuietly, snapshotPanel } from '../undo/handlers/panels';
-import { noteReceived, trackMerge } from '../undo/handlers/layout';
+import { closeAllRecorded, noteReceived, recordLayoutChange, trackMerge } from '../undo/handlers/layout';
+import { knownPanels } from '../undo/handlers/known';
+import { closeAllPanels } from '../actions';
 
 addTexts({
   de: {
     'window.moveToNew': 'In neues Fenster verschieben',
     'window.moveTo': 'In Fenster verschieben: {title}',
     'window.closePanel': 'Panel schließen',
+    'window.closeOthers': 'Andere Panels in dieser Gruppe schließen',
+    'window.closeLeft': 'Panels links schließen',
+    'window.closeRight': 'Panels rechts schließen',
+    'window.closeGroup': 'Alle Panels dieser Gruppe schließen',
+    'window.closeAll': 'Alle Panels im Fenster schließen',
+    'window.duplicate': 'Panel duplizieren',
+    'window.maximize': 'Gruppe maximieren',
+    'window.restore': 'Maximierung aufheben',
+    'window.new': 'Neues Fenster',
+    'window.mergeAll': 'Alle Fenster zusammenführen',
     'window.moveFailed': 'Das Panel konnte nicht verschoben werden: {error}',
   },
   en: {
     'window.moveToNew': 'Move to New Window',
     'window.moveTo': 'Move to Window: {title}',
     'window.closePanel': 'Close Panel',
+    'window.closeOthers': 'Close Other Panels in This Group',
+    'window.closeLeft': 'Close Panels to the Left',
+    'window.closeRight': 'Close Panels to the Right',
+    'window.closeGroup': 'Close All Panels in This Group',
+    'window.closeAll': 'Close All Panels in Window',
+    'window.duplicate': 'Duplicate Panel',
+    'window.maximize': 'Maximize Group',
+    'window.restore': 'Restore Group Size',
+    'window.new': 'New Window',
+    'window.mergeAll': 'Merge All Windows',
     'window.moveFailed': 'The panel could not be moved: {error}',
   },
   pl: {
     'window.moveToNew': 'Przenieś do nowego okna',
     'window.moveTo': 'Przenieś do okna: {title}',
     'window.closePanel': 'Zamknij panel',
+    'window.closeOthers': 'Zamknij pozostałe panele w tej grupie',
+    'window.closeLeft': 'Zamknij panele po lewej',
+    'window.closeRight': 'Zamknij panele po prawej',
+    'window.closeGroup': 'Zamknij wszystkie panele w tej grupie',
+    'window.closeAll': 'Zamknij wszystkie panele w oknie',
+    'window.duplicate': 'Powiel panel',
+    'window.maximize': 'Maksymalizuj grupę',
+    'window.restore': 'Przywróć rozmiar grupy',
+    'window.new': 'Nowe okno',
+    'window.mergeAll': 'Scal wszystkie okna',
     'window.moveFailed': 'Nie udało się przenieść panelu: {error}',
   },
 });
@@ -178,18 +210,93 @@ export function focusWindow(label: string): void {
 }
 
 /** Entries of the tab context menu (built-in ones or labelled actions). */
-type TabMenuItem = BuiltInContextMenuItem | { label: string; action: () => void; disabled?: boolean };
+type TabMenuAction = { label: string; action: () => void; disabled?: boolean };
+type TabMenuItem = BuiltInContextMenuItem | TabMenuAction;
 
-/** Tab context menu: move the panel to a new or another window, close it. */
-export function tabContextMenu({ panel }: GetTabContextMenuItemsParams): TabMenuItem[] {
-  if (!inTauri()) return [];
-  const app = tr('app.name');
-  return [
-    { label: tr('window.moveToNew'), action: () => void movePanelToNewWindow(panel) },
-    ...otherWindows().map((w) => ({ label: tr('window.moveTo', { title: windowLabel(w, app) }), action: () => void movePanelToWindow(w.label, panel) })),
-    'separator',
+/** Which tabs of a group a "close …" entry of the tab menu closes. */
+export type CloseScope = 'others' | 'left' | 'right' | 'group';
+
+/** The panels of `group` (in tab order) that `scope` closes, relative to `panel`. */
+export function panelsToClose<T>(tabs: readonly T[], panel: T, scope: CloseScope): T[] {
+  const at = tabs.indexOf(panel);
+  if (at < 0) return [];
+  switch (scope) {
+    case 'others':
+      return tabs.filter((p) => p !== panel);
+    case 'left':
+      return tabs.slice(0, at);
+    case 'right':
+      return tabs.slice(at + 1);
+    case 'group':
+      return [...tabs];
+  }
+}
+
+const CLOSE_LABEL: Record<CloseScope, string> = {
+  others: 'window.closeOthers',
+  left: 'window.closeLeft',
+  right: 'window.closeRight',
+  group: 'window.closeGroup',
+};
+
+/** Closes several tabs of a group as one undoable step. */
+export function closePanelsOf(api: DockviewApi, panel: IDockviewPanel, scope: CloseScope): void {
+  const doomed = panelsToClose(panel.group.panels, panel, scope);
+  if (doomed.length === 0) return;
+  if (doomed.length === 1) {
+    closePanel(doomed[0]);
+    return;
+  }
+  recordLayoutChange('undo.panel.close-some', () => {
+    for (const p of doomed) if (api.getPanel(p.id)) p.api.close();
+  }, { count: doomed.length });
+}
+
+/** Opens a second copy of a panel (same kind, passage and link group) next to it. */
+export function duplicatePanel(api: DockviewApi, panel: IDockviewPanel): void {
+  const t = panelTransfer(panel);
+  addTransfers(api, [{ ...t, id: `${t.component}-${Date.now()}` }], knownPanels(), { group: panel.group, position: 'center', index: panel.group.panels.indexOf(panel) + 1 });
+}
+
+/**
+ * Tab context menu: close this, others, left, right, the group or the whole window; duplicate;
+ * maximize the group; new window, move the panel to a new or another window, merge windows.
+ */
+export function tabContextMenu({ panel, group, api }: GetTabContextMenuItemsParams): TabMenuItem[] {
+  const tabs = group.panels;
+  const at = tabs.indexOf(panel);
+  const close = (scope: CloseScope): TabMenuAction => ({
+    label: tr(CLOSE_LABEL[scope]),
+    action: () => closePanelsOf(api, panel, scope),
+    disabled: panelsToClose(tabs, panel, scope).length === 0,
+  });
+  const maximized = api.hasMaximizedGroup();
+  const items: TabMenuItem[] = [
     { label: tr('window.closePanel'), action: () => closePanel(panel) },
+    close('others'),
+    { ...close('left'), disabled: at <= 0 },
+    { ...close('right'), disabled: at < 0 || at >= tabs.length - 1 },
+    close('group'),
+    { label: tr('window.closeAll'), action: () => void closeAllRecorded(closeAllPanels) },
+    'separator',
+    { label: tr('window.duplicate'), action: () => duplicatePanel(api, panel) },
+    {
+      label: tr(maximized ? 'window.restore' : 'window.maximize'),
+      action: () => (maximized ? api.exitMaximizedGroup() : api.maximizeGroup(panel)),
+      disabled: !maximized && api.groups.length < 2,
+    },
   ];
+  if (!inTauri()) return items;
+  const app = tr('app.name');
+  const others = otherWindows();
+  items.push(
+    'separator',
+    { label: tr('window.new'), action: newWindow },
+    { label: tr('window.moveToNew'), action: () => void movePanelToNewWindow(panel) },
+    ...others.map((w) => ({ label: tr('window.moveTo', { title: windowLabel(w, app) }), action: () => void movePanelToWindow(w.label, panel) })),
+  );
+  if (others.length > 0) items.push({ label: tr('window.mergeAll'), action: mergeAllWindows });
+  return items;
 }
 
 // --- Start and wiring -----------------------------------------------------------------------
