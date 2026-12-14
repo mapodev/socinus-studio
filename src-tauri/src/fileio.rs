@@ -83,19 +83,36 @@ pub(crate) mod test_support {
 /// never an empty or cut one: a temporary file in the same folder, synced to disk, renamed over
 /// `path`, then the folder synced (so the rename itself survives).
 pub fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_replacing(path, bytes, true)
+}
+
+/// Writes `bytes` to `path` through a temporary file renamed over it, without syncing: a crash of
+/// the app leaves the old file or the new one (the system still holds the data), only a power loss
+/// before the system wrote it back can lose the change. For state written often in the background
+/// whose durable copy is written on quit ([`write_durable`] there): a sync is a full drive-cache
+/// flush on macOS (`F_FULLFSYNC`), costly when it runs every second.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_replacing(path, bytes, false)
+}
+
+fn write_replacing(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     use std::io::Write;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let tmp = path.with_file_name(format!("{name}.tmp"));
     {
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
-        f.sync_all()?;
+        if durable {
+            f.sync_all()?;
+        }
     }
     std::fs::rename(&tmp, path)?;
     #[cfg(unix)]
-    if let Some(dir) = path.parent() {
-        if let Ok(d) = File::open(dir) {
-            let _ = d.sync_all();
+    if durable {
+        if let Some(dir) = path.parent() {
+            if let Ok(d) = File::open(dir) {
+                let _ = d.sync_all();
+            }
         }
     }
     Ok(())
@@ -163,6 +180,17 @@ mod tests {
         assert_eq!(read_capped(&p, 5).unwrap(), b"12345");
         assert!(is_too_large(&read_capped(&p, 4).unwrap_err()));
         assert_eq!(read_capped(&d, 100).unwrap_err().kind(), io::ErrorKind::InvalidInput, "a folder is no file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn atomic_writes_replace_without_leftovers() {
+        let d = tmp("atomic");
+        let p = d.join("state.json");
+        write_atomic(&p, b"{\"a\":1}").unwrap();
+        write_atomic(&p, b"{\"a\":2}").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"{\"a\":2}");
+        assert!(!d.join("state.json.tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
