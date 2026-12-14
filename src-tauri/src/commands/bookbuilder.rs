@@ -48,8 +48,8 @@ fn title_of(store: &UserStore, id: i64) -> Result<String> {
 // ---- projects and blocks ------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn book_projects(app: AppHandle) -> Result<Vec<BookProject>> {
-    crate::commands::notelinks::with_store(app, |c| model::projects(c)).await
+pub fn book_projects(store: State<'_, UserStore>) -> Result<Vec<BookProject>> {
+    store.with(|c| model::projects(c))
 }
 
 #[tauri::command]
@@ -72,8 +72,8 @@ pub fn book_project_delete(app: AppHandle, store: State<'_, UserStore>, id: i64)
 }
 
 #[tauri::command]
-pub async fn book_blocks(app: AppHandle, project_id: i64) -> Result<Vec<BookBlock>> {
-    crate::commands::notelinks::with_store(app, move |c| model::blocks(c, project_id)).await
+pub fn book_blocks(store: State<'_, UserStore>, project_id: i64) -> Result<Vec<BookBlock>> {
+    store.with(|c| model::blocks(c, project_id))
 }
 
 #[derive(Serialize)]

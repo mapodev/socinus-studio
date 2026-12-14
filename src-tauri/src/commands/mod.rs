@@ -496,17 +496,13 @@ mod tests {
         assert!(offenders.is_empty(), "{offenders:#?}");
     }
 
-    /// Commands that wait for the user database (one connection that sync jobs and backups also
-    /// hold), read and parse catalogues, open every module file, or run the export guard (its file
-    /// lock is shared with the MCP process) never run on the main thread: they are `async` and
-    /// hand the work to the blocking pool.
+    /// Commands that read and parse catalogues, open every module file, or run the export guard
+    /// (its file lock is shared with the MCP process) never run on the main thread: they are
+    /// `async` and hand the work to the blocking pool. (Plain user-store commands run on the
+    /// user-db lane instead, see `userlane`.)
     #[test]
     fn waiting_commands_stay_off_the_main_thread() {
         let sources = [
-            include_str!("prayer.rs"),
-            include_str!("memory.rs"),
-            include_str!("plans.rs"),
-            include_str!("bookbuilder.rs"),
             include_str!("catalog.rs"),
             include_str!("modindex.rs"),
             include_str!("share.rs"),
@@ -514,13 +510,12 @@ mod tests {
             include_str!("library.rs"),
         ];
         let names = [
-            "prayer_lists", "prayer_items", "prayer_today", "memory_list", "memory_due", "custom_plans_list", "book_projects", "book_blocks",
             "catalog_list", "modules_index_start", "modules_index_one", "share_protected", "cite_work_quote", "errata_context", "get_work_section",
         ];
         let bodies: Vec<(String, String)> = sources.iter().flat_map(|s| async_command_bodies(s)).collect();
         for name in names {
             let Some((_, body)) = bodies.iter().find(|(n, _)| n == name) else { panic!("{name} is not an async command") };
-            assert!(body.contains("blocking(") || body.contains("with_store("), "{name} does not hand its work to the blocking pool");
+            assert!(body.contains("blocking("), "{name} does not hand its work to the blocking pool");
         }
     }
 }
