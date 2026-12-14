@@ -534,43 +534,51 @@ pub struct SlidesGrant {
     pub quotes: Vec<Option<GrantedQuote>>,
 }
 
+/// Most work blocks one export may ask for (a deck has at most [`MAX_SLIDES`] slides; the export
+/// rule grants far less anyway). Bounds the reads before the guard decides.
+pub const SLIDES_MAX_QUOTE_BLOCKS: usize = 4 * MAX_SLIDES;
+
 /// Applies the export rule (`ExportKind::Slides`, counted) to the protected sources of a deck.
 /// A quote without a range asks for what the slide shows (`clamp_quote_range`), not the whole block.
 pub fn slides_grant(store: &crate::content::ContentStore, sources: Vec<ExportSource>) -> Result<SlidesGrant> {
-    let mut texts: Vec<(i64, i64, String, u32, u32)> = Vec::new();
-    let mut normalized = Vec::with_capacity(sources.len());
-    for source in sources {
-        match source {
-            ExportSource::Work { work_id, blocks } => {
-                let mut asked = Vec::with_capacity(blocks.len());
-                for (block_id, range) in blocks {
-                    let text = block_text(store, work_id, block_id)?;
-                    let len = text.chars().count() as u32;
-                    let (s, e, _) = clamp_quote_range(len, range.map(|r| r.0), range.map(|r| r.1));
-                    texts.push((work_id, block_id, text, s, e));
-                    asked.push((block_id, Some((s, e))));
-                }
-                normalized.push(ExportSource::Work { work_id, blocks: asked });
-            }
-            bible => normalized.push(bible),
-        }
+    let asked_blocks: usize = sources.iter().map(|s| if let ExportSource::Work { blocks, .. } = s { blocks.len() } else { 0 }).sum();
+    if asked_blocks > SLIDES_MAX_QUOTE_BLOCKS {
+        return Err(other("Zu viele Werkzitate für eine Ausgabe"));
     }
+    let mut texts: Vec<(i64, i64, String, u32, u32)> = Vec::new();
+    // All block texts in one go on one connection, released before the guard's check (which reads
+    // the content itself and may wait for the shared counter file).
+    let normalized = store.with(Db::Library, |c| {
+        let mut normalized = Vec::with_capacity(sources.len());
+        for source in sources {
+            match source {
+                ExportSource::Work { work_id, blocks } => {
+                    let mut asked = Vec::with_capacity(blocks.len());
+                    for (block_id, range) in blocks {
+                        let text = block_text(c, work_id, block_id)?;
+                        let len = text.chars().count() as u32;
+                        let (s, e, _) = clamp_quote_range(len, range.map(|r| r.0), range.map(|r| r.1));
+                        texts.push((work_id, block_id, text, s, e));
+                        asked.push((block_id, Some((s, e))));
+                    }
+                    normalized.push(ExportSource::Work { work_id, blocks: asked });
+                }
+                bible => normalized.push(bible),
+            }
+        }
+        Ok(normalized)
+    })?;
     let grant = guard::check_export(&ExportRequest { kind: ExportKind::Slides, sources: normalized })?;
     Ok(SlidesGrant { quotes: granted_quotes(&grant, &texts), grant })
 }
 
 /// The text of a block of a work (`Werkstelle nicht gefunden` for a block of another work).
-fn block_text(store: &crate::content::ContentStore, work_id: i64, block_id: i64) -> Result<String> {
-    store.with(Db::Library, |c| {
-        c.query_row(
-            "SELECT json_extract(b.json, '$.text') FROM block b JOIN section s ON s.id = b.section_id WHERE b.id = ?1 AND s.work_id = ?2",
-            params![block_id, work_id],
-            |r| r.get::<_, Option<String>>(0),
-        )
+fn block_text(c: &rusqlite::Connection, work_id: i64, block_id: i64) -> Result<String> {
+    c.prepare_cached("SELECT json_extract(b.json, '$.text') FROM block b JOIN section s ON s.id = b.section_id WHERE b.id = ?1 AND s.work_id = ?2")?
+        .query_row(params![block_id, work_id], |r| r.get::<_, Option<String>>(0))
         .optional()?
         .map(Option::unwrap_or_default)
         .ok_or_else(|| other("Werkstelle nicht gefunden"))
-    })
 }
 
 /// Pairs every asked block `(work, block, text, start, end)` with its granted range (the rule keeps
@@ -952,6 +960,19 @@ pub async fn slides_export_pdf(webview: Webview, doc: crate::pdf::slides::Slides
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// An export asking for more blocks than any deck can hold is refused before anything is read
+    /// or counted (the block list comes straight from the UI).
+    #[test]
+    fn slides_grant_refuses_unbounded_block_lists() {
+        let store = crate::content::ContentStore::from_connections(std::path::Path::new("."), Vec::new(), false);
+        let blocks = (0..=SLIDES_MAX_QUOTE_BLOCKS as i64).map(|b| (b, None)).collect();
+        let err = slides_grant(&store, vec![ExportSource::Work { work_id: 1, blocks }]).err().expect("refused").to_string();
+        assert!(err.contains("Zu viele Werkzitate"), "{err}");
+        // Within the bound it gets as far as reading (no Library here).
+        let err = slides_grant(&store, vec![ExportSource::Work { work_id: 1, blocks: vec![(1, None)] }]).err().expect("no Library").to_string();
+        assert!(!err.contains("Zu viele"), "{err}");
+    }
 
     #[test]
     fn the_presentation_window_carries_the_product_name() {

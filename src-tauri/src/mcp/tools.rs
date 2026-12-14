@@ -957,8 +957,7 @@ fn get_quote(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         }
     }
     let refs: Vec<share::WorkBlockRef> = blocks.iter().map(|&b| share::WorkBlockRef { block_id: b, start: None, end: None }).collect();
-    let shared = store
-        .with(Db::Library, |c| share::load_work_with(c, work.id, &refs, &ai_check))
+    let shared = share::share_work(store, work.id, &refs, &ai_check)
         .map_err(|e| match e {
             ContentError::Other(m) if m == "nichts zu teilen" => ToolError::new("this block holds no quotable text (heading or empty); try the next block"),
             other => other.into(),

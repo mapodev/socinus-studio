@@ -86,6 +86,11 @@ impl Serialize for ContentError {
 pub type Result<T> = std::result::Result<T, ContentError>;
 
 /// Kleiner Vorrat lesender Verbindungen einer Datei.
+///
+/// Re-entrant per thread: a [`Pool::with`] inside another one on the same pool (the guard's
+/// lookups during an export check, for instance) runs on the connection the thread already holds.
+/// Taking a second connection there could wait forever: every holder of the pool might be waiting
+/// for one too, or for the connection its own thread holds.
 pub struct Pool {
     conns: Vec<Mutex<Connection>>,
     /// Count of connection releases; a caller that found every connection busy sleeps on `freed`
@@ -94,9 +99,35 @@ pub struct Pool {
     freed: Condvar,
 }
 
+thread_local! {
+    /// Connections this thread holds right now: (pool address, connection index, connection).
+    /// An entry lives exactly as long as the [`Lease`] that pushed it (see [`Held`]).
+    static HELD: std::cell::RefCell<Vec<(usize, usize, *const Connection)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Registers a leased connection as held by this thread; dropping it (before the lease, also on a
+/// panic) removes the entry again.
+struct Held;
+
+impl Held {
+    fn push(pool: &Pool, index: usize, conn: &Connection) -> Held {
+        HELD.with(|h| h.borrow_mut().push((pool.key(), index, conn as *const Connection)));
+        Held
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        HELD.with(|h| {
+            h.borrow_mut().pop();
+        });
+    }
+}
+
 /// A connection taken from the pool; dropping it (also on a panic in the query) wakes one waiter.
 struct Lease<'a> {
     pool: &'a Pool,
+    index: usize,
     conn: Option<MutexGuard<'a, Connection>>,
 }
 
@@ -108,17 +139,45 @@ impl Drop for Lease<'_> {
     }
 }
 
+impl Lease<'_> {
+    fn conn(&self) -> &Connection {
+        self.conn.as_ref().expect("leased connection")
+    }
+
+    /// Runs `f` on the leased connection, registered as held by this thread meanwhile.
+    fn run<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
+        let conn = self.conn();
+        let _held = Held::push(self.pool, self.index, conn);
+        f(conn)
+    }
+}
+
 impl Pool {
     pub fn new(conns: Vec<Connection>) -> Pool {
         assert!(!conns.is_empty(), "pool without connections");
         Pool { conns: conns.into_iter().map(Mutex::new).collect(), releases: Mutex::new(0), freed: Condvar::new() }
     }
 
-    /// Runs `f` on every connection in turn (each locked while `f` runs on it).
+    fn key(&self) -> usize {
+        self as *const Pool as usize
+    }
+
+    /// The connection of this pool the current thread already holds (innermost first), with its index.
+    fn held(&self) -> Option<(usize, *const Connection)> {
+        let key = self.key();
+        HELD.with(|h| h.borrow().iter().rev().find(|(k, _, _)| *k == key).map(|(_, i, c)| (*i, *c)))
+    }
+
+    /// Runs `f` on every connection in turn (each locked while `f` runs on it; one this thread
+    /// already holds is used as it is).
     pub fn each(&self, mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
-        for c in &self.conns {
-            let lease = Lease { pool: self, conn: Some(c.lock()) };
-            f(lease.conn.as_ref().expect("leased connection"))?;
+        let held = self.held();
+        for (i, c) in self.conns.iter().enumerate() {
+            match held {
+                // SAFETY: see `with`; the outer lease of connection `i` outlives this call.
+                Some((h, ptr)) if h == i => f(unsafe { &*ptr })?,
+                _ => Lease { pool: self, index: i, conn: Some(c.lock()) }.run(&mut f)?,
+            }
         }
         Ok(())
     }
@@ -129,9 +188,9 @@ impl Pool {
             // Read before scanning: a release between the scan and the wait moves the count, so the
             // wait below returns at once instead of missing it.
             let seen = *self.releases.lock();
-            for c in &self.conns {
+            for (index, c) in self.conns.iter().enumerate() {
                 if let Some(conn) = c.try_lock() {
-                    return Lease { pool: self, conn: Some(conn) };
+                    return Lease { pool: self, index, conn: Some(conn) };
                 }
             }
             let mut count = self.releases.lock();
@@ -142,9 +201,17 @@ impl Pool {
     }
 
     /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, mit der zuerst frei werdenden.
+    /// Inside another `with` on this pool (same thread), `f` runs on the connection already held.
     pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let lease = self.lease();
-        f(lease.conn.as_ref().expect("leased connection"))
+        if let Some((_, ptr)) = self.held() {
+            // SAFETY: the entry was pushed by a `Lease::run` further up this thread's stack: its
+            // `MutexGuard` keeps the connection locked for this thread and alive (the pool cannot
+            // drop or move while borrowed) until that frame returns, which is after this call; the
+            // entry is popped before the guard is released. The reference stays on this thread
+            // and is only shared, which SQLite allows for nested statements on one connection.
+            return f(unsafe { &*ptr });
+        }
+        self.lease().run(f)
     }
 }
 
@@ -380,7 +447,12 @@ fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Opt
 /// every connection of the Bible pool; a refused package is detached from all of them again.
 fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>) -> Result<()> {
     let path = dir.join(open::FILE);
-    let result = pool.with(|c| open::verify_hash(c, &path, cache)).and_then(|()| pool.each(|c| open::attach(c, &path, build_id)));
+    // Only the sealed hash needs a connection; the file is hashed without holding one, so Bible
+    // readers keep the whole pool meanwhile.
+    let result = pool
+        .with(|c| open::hash_to_check(c, &path, cache))
+        .and_then(|expected| expected.map_or(Ok(()), |e| open::check_file_hash(&path, &e, cache)))
+        .and_then(|()| pool.each(|c| open::attach(c, &path, build_id)));
     if result.is_err() {
         let _ = pool.each(|c| {
             open::detach(c);
@@ -548,6 +620,84 @@ mod pool_tests {
             assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(7), "the freed second connection serves the waiter");
             slow.send(()).unwrap();
         });
+    }
+
+    /// Runs `f` on a scoped thread and fails the test instead of hanging when it does not finish.
+    fn finishes_within<T: Send>(secs: u64, f: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|s| {
+            let (tx, rx) = mpsc::channel();
+            s.spawn(move || tx.send(f()).unwrap());
+            rx.recv_timeout(Duration::from_secs(secs)).expect("nested pool use deadlocked")
+        })
+    }
+
+    /// A lookup inside a held connection (the guard's checks during an export) reuses that
+    /// connection: with one connection it used to wait on itself forever.
+    #[test]
+    fn nested_use_on_the_same_thread_reuses_the_held_connection() {
+        let pool = pool(1);
+        let n = finishes_within(5, || {
+            pool.with(|outer| {
+                outer.execute_batch("CREATE TEMP TABLE t(x); INSERT INTO t VALUES (41);")?;
+                // A temp table is per connection: the nested call sees it only on the same one.
+                pool.with(|inner| Ok(inner.query_row("SELECT x + 1 FROM t", [], |r| r.get::<_, i64>(0))?))
+            })
+        });
+        assert_eq!(n.unwrap(), 42);
+        // Released again afterwards: another thread gets the connection.
+        let m = finishes_within(5, || std::thread::scope(|s| s.spawn(|| pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?))).join().unwrap()));
+        assert_eq!(m.unwrap(), 1);
+    }
+
+    /// Every connection held, each holder asking for one more inside: they used to wait for each
+    /// other forever (the self-deadlock of an export check while all connections were busy).
+    #[test]
+    fn all_holders_nesting_at_once_do_not_deadlock() {
+        let pool = pool(3);
+        let barrier = std::sync::Barrier::new(3);
+        finishes_within(10, || {
+            std::thread::scope(|s| {
+                for _ in 0..3 {
+                    let (pool, barrier) = (&pool, &barrier);
+                    s.spawn(move || {
+                        pool.with(|_| {
+                            barrier.wait();
+                            pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?))
+                        })
+                        .unwrap()
+                    });
+                }
+            })
+        });
+    }
+
+    /// `each` inside a held connection runs on that one as it is and locks only the others; a
+    /// panic inside a nested call leaves the pool usable.
+    #[test]
+    fn each_inside_with_and_panics_keep_the_pool_usable() {
+        let pool = pool(2);
+        let visited = finishes_within(5, || {
+            pool.with(|_| {
+                let mut n = 0;
+                pool.each(|_| {
+                    n += 1;
+                    Ok(())
+                })?;
+                Ok(n)
+            })
+        });
+        assert_eq!(visited.unwrap(), 2);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = pool.with(|_| pool.with(|_| -> Result<()> { panic!("query panicked") }));
+        }));
+        assert!(caught.is_err());
+        let after = finishes_within(5, || std::thread::scope(|s| {
+            let a = s.spawn(|| pool.with(|_| Ok(1)));
+            let b = s.spawn(|| pool.with(|_| Ok(2)));
+            a.join().unwrap().unwrap() + b.join().unwrap().unwrap()
+        }));
+        assert_eq!(after, 3);
+        assert!(pool.held().is_none(), "no stale entry after the panic");
     }
 
     /// Many callers on few connections all finish (no lost wake-up), also after a failing query.

@@ -22,7 +22,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::share::{cut_text, ExportCheck};
 use crate::commands::blocking;
-use crate::content::{ContentError, Db, Result};
+use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{block_text, check_export, ExportKind, ExportRequest, ExportSource};
 use crate::AppState;
 
@@ -172,6 +172,13 @@ fn granted_range(work_id: i64, block_id: i64, start: usize, end: usize, check: E
 /// One block (or `[start, end)` of it) with its citation data, after the guard.
 pub fn load_quote_with(conn: &Connection, work_id: i64, block_id: i64, range: Option<(u32, u32)>, check: ExportCheck) -> Result<CiteWorkQuote> {
     let (anchor, full) = load_anchor(conn, work_id, block_id)?;
+    quote_from(anchor, full, range, check)
+}
+
+/// The guarded part of [`load_quote_with`], without a connection: the guard's check reads the
+/// content itself and may wait for the shared counter file, so no pool connection is held meanwhile.
+pub fn quote_from(anchor: CiteAnchor, full: String, range: Option<(u32, u32)>, check: ExportCheck) -> Result<CiteWorkQuote> {
+    let (work_id, block_id) = (anchor.work.id, anchor.block_id);
     let len = full.chars().count();
     let (start, end) = match range {
         Some((s, e)) => {
@@ -198,7 +205,13 @@ pub fn load_quote_with(conn: &Connection, work_id: i64, block_id: i64, range: Op
 #[tauri::command]
 pub async fn cite_work_quote(state: State<'_, AppState>, work_id: i64, block_id: i64, start: Option<u32>, end: Option<u32>) -> Result<CiteWorkQuote> {
     let store = state.store()?;
-    blocking(move || store.with(Db::Library, |c| load_quote_with(c, work_id, block_id, start.zip(end), &check_export))).await
+    blocking(move || quote_in(&store, work_id, block_id, start.zip(end), &check_export)).await
+}
+
+/// [`load_quote_with`] on the Library pool, the connection released before the guard's check.
+pub fn quote_in(store: &ContentStore, work_id: i64, block_id: i64, range: Option<(u32, u32)>, check: ExportCheck) -> Result<CiteWorkQuote> {
+    let (anchor, full) = store.with(Db::Library, |c| load_anchor(c, work_id, block_id))?;
+    quote_from(anchor, full, range, check)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -283,6 +296,12 @@ fn trim_to_words(chars: &[char], (mut ws, mut we): (usize, usize), hit: Option<(
 
 pub fn load_errata_with(conn: &Connection, work_id: i64, block_id: i64, needle: Option<&str>, check: ExportCheck) -> Result<ErrataContext> {
     let (anchor, full) = load_anchor(conn, work_id, block_id)?;
+    errata_from(anchor, full, needle, check)
+}
+
+/// The guarded part of [`load_errata_with`], without a connection (see [`quote_from`]).
+pub fn errata_from(anchor: CiteAnchor, full: String, needle: Option<&str>, check: ExportCheck) -> Result<ErrataContext> {
+    let (work_id, block_id) = (anchor.work.id, anchor.block_id);
     let chars: Vec<char> = full.chars().collect();
     let needle = needle.map(normalize_needle).filter(|n| !n.is_empty());
     let hit = needle.as_deref().and_then(|n| find_needle(&full, n));
@@ -309,7 +328,13 @@ pub fn load_errata_with(conn: &Connection, work_id: i64, block_id: i64, needle: 
 #[tauri::command]
 pub async fn errata_context(state: State<'_, AppState>, work_id: i64, block_id: i64, needle: Option<String>) -> Result<ErrataContext> {
     let store = state.store()?;
-    blocking(move || store.with(Db::Library, |c| load_errata_with(c, work_id, block_id, needle.as_deref(), &check_export))).await
+    blocking(move || errata_in(&store, work_id, block_id, needle.as_deref(), &check_export)).await
+}
+
+/// [`load_errata_with`] on the Library pool, the connection released before the guard's check.
+pub fn errata_in(store: &ContentStore, work_id: i64, block_id: i64, needle: Option<&str>, check: ExportCheck) -> Result<ErrataContext> {
+    let (anchor, full) = store.with(Db::Library, |c| load_anchor(c, work_id, block_id))?;
+    errata_from(anchor, full, needle, check)
 }
 
 /// File kinds `cite_save_file` writes, with their extension and dialog label.
@@ -422,6 +447,27 @@ mod tests {
 
     fn pass(r: &ExportRequest) -> Result<ExportGrant> {
         Ok(ExportGrant { sources: r.sources.clone(), truncated: false, citation_required: true, citation: None, citations: Vec::new() })
+    }
+
+    /// Quote and errata context ask the guard with the Library connection released: on a
+    /// one-connection pool another thread gets it during the check (the guard's own lookups take
+    /// one; holding it meanwhile could deadlock the pool).
+    #[test]
+    fn guard_checks_run_with_the_connection_released() {
+        let store = ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Library, vec![db()])], false);
+        let shared = &store;
+        let free_during_check = |r: &ExportRequest| {
+            let n: i64 = std::thread::scope(|s| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                s.spawn(move || tx.send(shared.with(Db::Library, |c| Ok(c.query_row("SELECT count(*) FROM work", [], |r| r.get(0))?))).unwrap());
+                rx.recv_timeout(std::time::Duration::from_secs(5)).expect("Library connection still held during the guard check")
+            })?;
+            assert_eq!(n, 2);
+            pass(r)
+        };
+        assert_eq!(quote_in(&store, 7, 1, Some((0, 4)), &free_during_check).unwrap().text, "Gott");
+        let e = errata_in(&store, 7, 5, Some("Fehlerwort"), &free_during_check).unwrap();
+        assert!(e.context.contains("Fehlerwort"));
     }
 
     #[test]

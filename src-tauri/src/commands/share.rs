@@ -108,11 +108,6 @@ pub fn cap_parts(parts: Vec<SharePart>, max_chars: usize) -> (Vec<SharePart>, bo
 /// Export check used by the loaders; injectable so unit tests do not depend on the global guard state.
 pub type ExportCheck<'a> = &'a dyn Fn(&ExportRequest) -> Result<ExportGrant>;
 
-/// Passages of one work, after the guard.
-pub fn load_work(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef]) -> Result<ShareProtected> {
-    load_work_with(conn, work_id, blocks, &check_export)
-}
-
 /// A requested block as it will be shown, before the guard decides.
 struct Prepared {
     block_id: i64,
@@ -131,7 +126,29 @@ fn utf16_len(text: &str) -> u32 {
     text.encode_utf16().count() as u32
 }
 
+/// What a share of one work will show, read before the guard decides ([`prepare_work`]).
+pub struct PreparedShare {
+    work_id: i64,
+    blocks: Vec<Prepared>,
+    truncated: bool,
+    /// Title, author and language of the work.
+    meta: (String, Option<String>, String),
+}
+
+/// Passages of one work, after the guard.
 pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], check: ExportCheck) -> Result<ShareProtected> {
+    share_from(prepare_work(conn, work_id, blocks)?, check)
+}
+
+/// Passages of one work from the Library pool, after the guard. The connection is released before
+/// the guard's check: that check reads the content itself and may wait for the shared counter file.
+pub fn share_work(store: &crate::content::ContentStore, work_id: i64, blocks: &[WorkBlockRef], check: ExportCheck) -> Result<ShareProtected> {
+    let prepared = store.with(Db::Library, |c| prepare_work(c, work_id, blocks))?;
+    share_from(prepared, check)
+}
+
+/// Reads the requested blocks and the work's metadata (all the database work of a share).
+pub fn prepare_work(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef]) -> Result<PreparedShare> {
     if blocks.is_empty() {
         return Err(ContentError::Other("keine Stellen gewählt".into()));
     }
@@ -195,6 +212,14 @@ pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], 
     if prepared.is_empty() {
         return Err(ContentError::Other("nichts zu teilen".into()));
     }
+    let meta = conn.query_row("SELECT title, author, lang FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(PreparedShare { work_id, blocks: prepared, truncated, meta })
+}
+
+/// The guarded part of a share, without a connection: asks the guard for the prepared ranges and
+/// keeps only what it grants.
+pub fn share_from(share: PreparedShare, check: ExportCheck) -> Result<ShareProtected> {
+    let PreparedShare { work_id, blocks: prepared, mut truncated, meta: (title, author, lang) } = share;
     let request = ExportRequest {
         kind: ExportKind::Share,
         sources: vec![ExportSource::Work { work_id, blocks: prepared.iter().map(|p| (p.block_id, Some(p.range))).collect() }],
@@ -235,11 +260,6 @@ pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], 
     if parts.is_empty() {
         return Err(ContentError::Other("nichts zu teilen".into()));
     }
-    let (title, author, lang): (String, Option<String>, String) = conn.query_row(
-        "SELECT title, author, lang FROM work WHERE id = ?1",
-        [work_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
     sections.dedup();
     let section = if sections.len() == 1 { sections.pop().flatten() } else { None };
     Ok(ShareProtected {
@@ -256,9 +276,9 @@ pub fn load_work_with(conn: &Connection, work_id: i64, blocks: &[WorkBlockRef], 
 pub async fn share_protected(state: State<'_, AppState>, request: ShareProtectedRequest) -> Result<ShareProtected> {
     let store = state.store()?;
     crate::commands::blocking(move || {
-        store.with(Db::Library, |c| match &request {
-            ShareProtectedRequest::Work { work_id, blocks } => load_work(c, *work_id, blocks),
-        })
+        match &request {
+            ShareProtectedRequest::Work { work_id, blocks } => share_work(&store, *work_id, blocks, &check_export),
+        }
     })
     .await
 }
@@ -592,6 +612,27 @@ mod tests {
         let shown: usize = r.parts.iter().map(|p| p.text.chars().count()).sum();
         assert!(shown <= SHARE_WORK_MAX_CHARS);
         assert!(r.parts[1].text.starts_with("wort0 ") && r.parts[1].text.ends_with('…'));
+    }
+
+    /// The guard's check runs with the Library connection released: on a one-connection pool
+    /// another thread gets it during the check (the guard's own lookups take one, and holding it
+    /// meanwhile could deadlock the pool).
+    #[test]
+    fn share_work_releases_the_connection_before_the_guard() {
+        let store = crate::content::ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Library, vec![db()])], false);
+        let shared = &store;
+        let free_during_check = |r: &ExportRequest| {
+            let title: String = std::thread::scope(|s| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                s.spawn(move || tx.send(shared.with(Db::Library, |c| Ok(c.query_row("SELECT title FROM work", [], |r| r.get(0))?))).unwrap());
+                rx.recv_timeout(std::time::Duration::from_secs(5)).expect("Library connection still held during the guard check")
+            })?;
+            assert_eq!(title, "Über die Obrigkeit");
+            pass(r)
+        };
+        let r = share_work(&store, 7, &[WorkBlockRef { block_id: 1, start: None, end: None }], &free_during_check).unwrap();
+        assert_eq!(r.parts[0].text, "Erster Absatz.");
+        assert_eq!(r.work.unwrap().title, "Über die Obrigkeit");
     }
 
     /// A range the guard shortened is shown shortened, with an ellipsis.
