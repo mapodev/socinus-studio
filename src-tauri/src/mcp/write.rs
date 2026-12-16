@@ -1367,6 +1367,11 @@ fn export_target(ctx: &Context, wanted: Option<String>, title: &str) -> Result<P
     let mut path = match wanted {
         None => base.join(file_name(title)),
         Some(w) => {
+            // Checked on the string as given: joined to a verbatim home folder (`\\?\C:\…`, what
+            // `canonicalize` returns on Windows) `..` is resolved instead of kept as a component.
+            if w.split(['/', '\\']).any(|c| c == "..") {
+                return Err(ToolError::new("the path must not contain \"..\""));
+            }
             let p = match w.strip_prefix("~/").or_else(|| w.strip_prefix("~\\")) {
                 Some(rest) => home.join(rest),
                 None if w == "~" => home.clone(),
@@ -1375,6 +1380,12 @@ fn export_target(ctx: &Context, wanted: Option<String>, title: &str) -> Result<P
             let p = if p.is_relative() { base.join(p) } else { p };
             if p.components().any(|c| matches!(c, Component::ParentDir)) {
                 return Err(ToolError::new("the path must not contain \"..\""));
+            }
+            // A network share (`\\server\share`, also behind `~/`) is refused before the file
+            // system is asked anything: on Windows merely looking at it opens a session with the
+            // user's credentials, to a server the caller names.
+            if !crate::commands::approved::local(&p) && !p.starts_with(&home) && !p.starts_with(&base) {
+                return Err(ToolError::new(format!("PDFs can only be saved inside the home folder ({})", home.display())));
             }
             if p.is_dir() || w.ends_with('/') || w.ends_with('\\') {
                 p.join(file_name(title))
@@ -1608,5 +1619,45 @@ mod tests {
     fn query_values_are_percent_encoded() {
         assert_eq!(pct("Gott & Welt?"), "Gott%20%26%20Welt%3F");
         assert_eq!(file_name("Römer 8: Gnade/Recht"), "Römer 8_ Gnade_Recht.pdf");
+    }
+
+    /// `export_pdf` writes inside the home folder only, in any spelling of it (Windows: another
+    /// case, backslashes), and never asks the file system about a network share.
+    #[test]
+    fn export_targets_stay_inside_the_home_folder() {
+        let root = std::env::temp_dir().join(format!("sozzini-export-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("Home");
+        std::fs::create_dir_all(home.join("Desktop")).unwrap();
+        let ctx = Context::new(None, String::new(), Some(root.join("data"))).with_home(home.clone());
+        let canonical = home.canonicalize().unwrap();
+        let target = |w: &str| export_target(&ctx, Some(w.to_string()), "Grace");
+        let refused = |w: &str| {
+            let e = target(w).unwrap_err().0;
+            assert!(e.contains("home folder"), "{w}: {e}");
+        };
+        assert_eq!(target("~/Desktop/").unwrap(), canonical.join("Desktop").join("Grace.pdf"));
+        assert_eq!(target("~/Desktop/x").unwrap(), canonical.join("Desktop").join("x.pdf"));
+        assert_eq!(export_target(&ctx, None, "Grace").unwrap(), canonical.join("Documents").join("Socinus Studio").join("Grace.pdf"));
+        let inside = home.join("Desktop").join("y.pdf");
+        assert_eq!(target(inside.to_str().unwrap()).unwrap(), canonical.join("Desktop").join("y.pdf"));
+        refused(root.join("elsewhere.pdf").to_str().unwrap());
+        refused("//server/share/x.pdf");
+        // `..` in any spelling, also where joining to the canonical home would resolve it.
+        for w in ["~/../x.pdf", "~\\..\\x.pdf", "~/Desktop/../../x.pdf", "../x.pdf"] {
+            assert!(target(w).unwrap_err().0.contains(".."), "{w}");
+        }
+        #[cfg(windows)]
+        {
+            refused("\\\\server\\share\\x.pdf");
+            // Another case and separator of the home folder is the home folder (NTFS ignores case).
+            let upper = inside.to_str().unwrap().to_uppercase().replace('\\', "/");
+            assert_eq!(target(&upper).unwrap(), canonical.join("Desktop").join("Y.pdf"));
+            // A share named behind `~/` or as a device path is refused, too.
+            refused("~/\\\\server\\share\\x.pdf");
+            refused("\\\\?\\UNC\\server\\share\\x.pdf");
+            refused("C:\\Windows\\x.pdf");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
