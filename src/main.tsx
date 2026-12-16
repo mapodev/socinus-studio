@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import 'dockview-react/dist/styles/dockview.css';
+// Trimmed dockview stylesheet (base rules + light theme); regenerate with `npm run dockview:css`.
+import './theme/dockview.css';
 import './theme/fonts.css';
 import './styles.css';
 import { App } from './app/App';

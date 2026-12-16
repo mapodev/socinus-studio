@@ -4,6 +4,7 @@
   --font-small: 'Inter Small', system-ui, sans-serif;
   --font-display: 'Inter Display', system-ui, sans-serif;
   --font-hebrew: 'Noto Sans Hebrew', 'Inter Text', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --radius: 8px;
   --bar-h: 48px;
 }

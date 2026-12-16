@@ -7,7 +7,7 @@ Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. 
 - TS calls only through `src/ipc/api.ts` (no `invoke` in panels).
 - Panels: `src/panels/<name>/`, registered in `src/panels/registry.tsx`; one CSS file per panel, imported by the panel.
 - UI texts: `addTexts({de,en,pl})` in the owning module; keys `<area>.<name>`.
-- Colors only via CSS variables `--c-*` (palettes of Socinus Bible, `src/theme/colors.ts`); fonts `--font-text/small/display/hebrew`.
+- Colors only via CSS variables `--c-*` (palettes of Socinus Bible, `src/theme/colors.ts`); fonts `--font-text/small/display/hebrew/mono`.
 - Link groups: `useLinks` (passage/word per group A/B/C), panel header `PanelHeader`.
 
 ## Content protection (non-negotiable)

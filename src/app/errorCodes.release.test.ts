@@ -205,8 +205,6 @@ const QUIET: Record<string, string> = {
  * Each entry says where the raw text reaches the user.
  */
 const KNOWN_MISSING: Record<string, string> = {
-  'module:cancelled': 'search-index build of a module cancelled (modules/refindex.rs); useModuleError has no modules.err.cancelled and falls back to the raw text',
-  'module:changed': 'module replaced or deleted while it was indexed (modules/indexer.rs); no modules.err.changed text, raw text shown',
   'audit:io': 'RefAuditPanel shows the raw error text when a manuscript cannot be read or the report cannot be written',
   'audit:corrupt': 'RefAuditPanel shows the raw error text for a damaged DOCX/ODT/PDF',
   'audit:too-large': 'RefAuditPanel shows the raw error text for a too large manuscript',

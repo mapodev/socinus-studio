@@ -19,6 +19,10 @@ const PROVIDER_NAMES: Record<SyncPhoneLink['provider'], string | null> = {
   other: null,
 };
 
+/** QR light and dark modules: fixed black on white in every palette (scanners need the contrast). */
+const QR_LIGHT = '#ffffff';
+const QR_DARK = '#000000';
+
 /** The QR code as SVG. Black on white whatever the palette: scanners need the contrast. */
 export function QrCode({ width, modules, label }: { width: number; modules: string; label: string }) {
   const d = qrPath(width, modules);
@@ -26,8 +30,8 @@ export function QrCode({ width, modules, label }: { width: number; modules: stri
   const side = width + 2 * QR_QUIET;
   return (
     <svg className="sync-qr" role="img" aria-label={label} viewBox={`0 0 ${side} ${side}`} shapeRendering="crispEdges">
-      <rect width={side} height={side} fill="#fff" />
-      <path d={d} fill="#000" />
+      <rect width={side} height={side} fill={QR_LIGHT} />
+      <path d={d} fill={QR_DARK} />
     </svg>
   );
 }

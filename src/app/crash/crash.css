@@ -18,7 +18,7 @@
 .crash-text {
   flex: 1;
   min-height: 260px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
   white-space: pre;

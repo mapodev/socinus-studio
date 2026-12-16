@@ -15,7 +15,8 @@
     "test:release": "node scripts/release-tests.mjs",
     "shots": "node scripts/shots.mjs",
     "menu:json": "UPDATE_MENU_JSON=1 vitest run src/app/menu/model.test.ts",
-    "e2e:dnd": "node scripts/e2e/dnd.mjs"
+    "e2e:dnd": "node scripts/e2e/dnd.mjs",
+    "dockview:css": "node scripts/dockview-css.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

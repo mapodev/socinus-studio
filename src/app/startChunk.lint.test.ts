@@ -80,6 +80,8 @@ describe('start chunk', () => {
     for (const f of [
       'panels/notes/BackupDialog.tsx',
       'panels/notes/FullBackup.tsx',
+      // the background agent loads it with its first tick
+      'panels/notes/fullBackupModel.ts',
       'app/studypack/PackDialog.tsx',
       'app/copyverses/CopyVersesDialog.tsx',
       'panels/collections/CollectionsPanel.tsx',
