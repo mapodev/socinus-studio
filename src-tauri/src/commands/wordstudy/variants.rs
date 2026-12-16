@@ -865,7 +865,7 @@ mod content_tests {
                     if !r.partial {
                         assert_eq!(own, s.n, "{testament}{number} {version} {}", s.key);
                     }
-                    assert!(r.ms < 1500, "{version} {} took {} ms", s.key, r.ms);
+                    assert!((r.ms as f64) < 1500.0 * crate::budget::timing_scale(), "{version} {} took {} ms", s.key, r.ms);
                 }
             }
         }

@@ -1636,7 +1636,7 @@ mod tests {
         let took = started.elapsed();
         assert_eq!(blocks.len(), 300_000);
         assert!(blocks.iter().all(|b| b.k == "p"), "too many candidates: no inferred headings");
-        assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
+        assert!(took < std::time::Duration::from_secs_f64(5.0 * crate::budget::timing_scale()), "took {took:?}");
         // Just below the cap the inference runs: the opening bold lines form one title.
         let n = MAX_HEADING_CANDIDATES;
         let started = std::time::Instant::now();
@@ -1645,7 +1645,7 @@ mod tests {
         assert_eq!(blocks.len(), 1 + 3 * n);
         assert_eq!(blocks[0].k, "h1");
         assert!(blocks[1..].iter().all(|b| b.k == "p"));
-        assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
+        assert!(took < std::time::Duration::from_secs_f64(2.0 * crate::budget::timing_scale()), "took {took:?}");
     }
 
     /// Above the candidate cap the heuristic is skipped (below it, the same lines would be headings).

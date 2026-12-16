@@ -13,6 +13,12 @@
 //! is measured again after a pause, up to [`ATTEMPTS`] times, so a burst of other tests or builds
 //! on the machine does not fail it; a real regression stays over the limit in every attempt.
 //!
+//! A slower or busy development machine (a debug build on a USB disk, other builds in parallel)
+//! may set `SOZZINI_TIMING_SCALE` (a factor ≥ 1; `4` on a Windows PC with the build on a USB
+//! disk) to widen these limits and the other timing assertions of the unit tests
+//! ([`timing_scale`]). The release workflow never sets it, so the budgets stay as they are
+//! wherever they are enforced.
+//!
 //! Every case prints one machine-readable line `BUDGET|<case>|<median ms>|<max ms>|<limit ms>`
 //! that `npm run budget` (scripts/budget.mjs) turns into a table. Without a content package (no
 //! key material) the suite is skipped.
@@ -90,6 +96,14 @@ pub fn report(case: &str, s: Stats, limit_ms: f64) -> bool {
     ms(s.median) <= limit_ms
 }
 
+/// Factor for the time limits of timing tests: `SOZZINI_TIMING_SCALE` (≥ 1; anything else, and
+/// no value, is 1). Only for development machines that are slower than the budgets assume; CI
+/// leaves it unset.
+#[cfg(test)]
+pub fn timing_scale() -> f64 {
+    std::env::var("SOZZINI_TIMING_SCALE").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|f| f.is_finite() && *f >= 1.0).unwrap_or(1.0)
+}
+
 pub fn content_dir() -> Option<PathBuf> {
     locate_content_dir(None)
 }
@@ -115,6 +129,7 @@ mod tests {
     /// growing pause), reports the best attempt and fails if none was within the limit.
     fn check(case: &str, limit: f64, mut run: impl FnMut() -> Stats) {
         let _serial = SERIAL.lock();
+        let limit = limit * timing_scale();
         let mut best: Option<Stats> = None;
         for attempt in 0..ATTEMPTS {
             if attempt > 0 {
