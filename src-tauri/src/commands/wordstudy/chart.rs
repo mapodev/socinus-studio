@@ -1146,9 +1146,10 @@ mod content_tests {
         assert!(filter_ids(&store, "NT", 26, &f).is_err());
     }
 
-    /// D5 budget: every dimension of θεός and אֱלֹהִים well within 300 ms (debug build, generous).
+    /// Every dimension of θεός and אֱלֹהִים is large and answers in time (a load-tolerant bound;
+    /// the D5 budget of 300 ms is gated by `budget::tests::budget_word_charts`).
     #[test]
-    fn budget_theos_elohim() {
+    fn theos_elohim_charts_are_large_and_answer() {
         let Some(store) = store() else { return };
         for (t, n) in [("NT", 2316), ("OT", 430)] {
             for (dim, version, sub) in [
@@ -1163,7 +1164,7 @@ mod content_tests {
                 let ms = start.elapsed().as_millis();
                 eprintln!("{t}{n} {dim:?}: {} slices, {ms} ms", c.slices.len());
                 assert!(c.total > 1000);
-                assert!(ms < 1500, "{t}{n} {dim:?} took {ms} ms");
+                assert!((ms as f64) < 1500.0 * crate::budget::timing_scale(), "{t}{n} {dim:?} took {ms} ms");
             }
         }
     }

@@ -6,7 +6,7 @@
  *
  *   npm run test:release [source]              repository checks, TypeScript, vitest, tab drag and
  *                                              drop in headless WebKit/Chromium (e2e:dnd), Rust (all
- *                                              tests with the content package, budgets serially,
+ *                                              tests with the content package, the perf gate,
  *                                              the import matrix as golden test)
  *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
  *                                              .deb [+ .AppImage] (smoke-linux.sh, Docker), Windows
@@ -23,7 +23,8 @@
  *                                              (scripts/release/verify-updater.mjs, same arguments)
  *
  * Options of `source`: `--debug` tests the debug profile (faster when no release build is cached);
- * default is the release profile the bundles are built with.
+ * default is the release profile the bundles are built with. `--no-perf` leaves out the perf gate
+ * (scripts/release/perf.mjs; the GitHub workflow runs it as its own step).
  * Environment: SOZZINI_CONTENT_DIR (default: ./content), SOZZINI_TESTFILES (private test documents
  * of the import matrix, default ../sozzini-studio-targets/testdateien next to the checkout's parent),
  * SOZZINI_RELEASE_NO_PRIVATE_DOCS=1 (no private documents on this machine: the matrix step is
@@ -37,6 +38,7 @@ import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirS
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RUST_FILTER, tolerantScale } from './release/perf.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -137,6 +139,11 @@ function e2eCount(text) {
   const m = /e2e:dnd: (\d+) passed, (\d+) failed, (\d+) skipped/.exec(text);
   return m ? `${m[1]} passed${m[2] !== '0' ? `, ${m[2]} failed` : ''}` : '';
 }
+/** "N passed" of scripts/release/perf.mjs (cases within budget). */
+function perfCount(text) {
+  const m = /perf: (\d+) of (\d+) cases within budget/.exec(text);
+  return m ? `${m[1]} passed${m[1] !== m[2] ? `, ${Number(m[2]) - Number(m[1])} over` : ''}` : '';
+}
 function vitestCount(text) {
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   const m = plain.match(/Tests\s+(.*?)\s*\(\d+\)/);
@@ -196,15 +203,18 @@ async function source() {
   const cwd = join(ROOT, 'src-tauri');
   await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
   await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
-  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { count: vitestCount, min: 2000 });
+  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { env: { SOZZINI_TIMING_SCALE: tolerantScale() }, count: vitestCount, min: 2000 });
   // Tab drag and drop in the real frontend, headless WebKit + Chromium (scripts/e2e/dnd.mjs).
   if (process.env.SOZZINI_RELEASE_NO_E2E === '1') skipped('tab drag and drop (e2e:dnd)', 'SOZZINI_RELEASE_NO_E2E=1');
   else await step('tab drag and drop (e2e:dnd, WebKit + Chromium)', 'node', ['scripts/e2e/dnd.mjs'], { count: e2eCount, min: 20 });
   // Syntax of the bundle probes (parsed only: no __pycache__ in the tree).
   await step('python probes parse', 'python3', ['-I', '-c', 'import ast, sys\nfor f in sys.argv[1:]: ast.parse(open(f, encoding="utf-8").read(), f)', 'scripts/release/mcp_probe.py', 'scripts/release/old_data_probe.py']);
-  // The timing budgets fail under parallel load: everything else in parallel, the budgets alone.
-  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', 'budget_'], { cwd, env: rustEnv, count: cargoCount, min: 900 });
-  await step('Rust timing budgets (serial)', 'cargo', ['test', '--lib', ...profile, 'budget_', '--', '--test-threads=1'], { cwd, env: rustEnv, count: cargoCount, min: 8 });
+  // The timing budgets fail under parallel load: everything else in parallel with the load-tolerant
+  // scale for the remaining timing assertions, the budgets alone in the perf gate (scripts/release/perf.mjs;
+  // on GitHub its own workflow step, so `--no-perf` here).
+  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', RUST_FILTER], { cwd, env: { ...rustEnv, SOZZINI_TIMING_SCALE: tolerantScale() }, count: cargoCount, min: 900 });
+  if (args.includes('--no-perf')) skipped('performance budgets (perf gate)', '--no-perf');
+  else await step('performance budgets (perf gate)', 'node', ['scripts/release/perf.mjs', ...(release ? [] : ['--debug'])], { env: rustEnv, count: perfCount });
   const dirs = matrixDirs();
   if (dirs) {
     await step('import matrix golden test', 'cargo', ['test', '--lib', ...profile, 'modules::tests::matrix::release_import_matrix_golden', '--', '--ignored', '--exact'], {

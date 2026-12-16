@@ -1948,7 +1948,8 @@ mod real {
             let _ = concept_search_in(&s, q, scope, lang, None, 50).unwrap();
             let ms = best_ms(|| concept_search_in(&s, q, scope, lang, None, 50).unwrap().ms);
             eprintln!("{q}: {ms} ms warm");
-            assert!(ms <= budget, "{q}: {ms} ms (budget {budget} ms)");
+            let limit = budget as f64 * crate::budget::timing_scale();
+            assert!(ms as f64 <= limit, "{q}: {ms} ms (budget {budget} ms, limit {limit} ms)");
         }
     }
 

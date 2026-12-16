@@ -514,7 +514,7 @@ fn bdb_part_stays_linear_on_hostile_html() {
     let html = format!("{}<blockquote><span class=\"strongs-number\">430</span></blockquote>", "</blockquote>".repeat(200_000));
     let t = std::time::Instant::now();
     assert!(lexica::bdb_part(&html, 430).is_some());
-    assert!(t.elapsed() < std::time::Duration::from_millis(500), "took {:?}", t.elapsed());
+    assert!(t.elapsed() < std::time::Duration::from_secs_f64(0.5 * crate::budget::timing_scale()), "took {:?}", t.elapsed());
 }
 
 #[test]

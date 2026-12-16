@@ -465,7 +465,8 @@ mod tests {
             let median = times[times.len() / 2];
             eprintln!("{version}: {mapped}/{total} anchors from the edition, median verse {median:.1} ms");
             assert!(total > 0 && mapped * 2 >= total, "{version}: {mapped}/{total}");
-            assert!(median < 20.0, "{version}: {median} ms");
+            // Load-tolerant bound; the cross-reference budget is gated by `budget::tests::budget_cross_references`.
+            assert!(median < 20.0 * crate::budget::timing_scale(), "{version}: {median} ms");
         }
     }
 }

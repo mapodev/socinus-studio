@@ -670,7 +670,10 @@ jobs:
     # Release tests, stages source and ui (docs/RELEASE.md "Release tests"), on every OS the
     # installers are built for: repository checks, TypeScript, vitest (with the coverage gate of the
     # feature flows), tab drag and drop in headless WebKit/Chromium, every Rust test with the content
-    # package, then the feature flows in a debug build of the app (QA hook) with the content package.
+    # package; then the perf gate: the timing budgets alone, single-threaded, with the scale factor of
+    # the runner's OS (scripts/release/perf.mjs, PERF_SCALES), whose JSON report is uploaded as the
+    # artifact perf-<runner> (numbers and case names only); then the feature flows in a debug build
+    # of the app (QA hook) with the content package.
     # The private import-matrix documents are not on GitHub (SOZZINI_RELEASE_NO_PRIVATE_DOCS). A
     # failure here stops the release job: no draft is created. Logs stay on the runner
     # (dist-release-tests/); the public log shows only check names (scripts/release-tests.mjs).
@@ -794,8 +797,27 @@ jobs:
 
       - name: Release tests, stage source
         id: source
-        # The content package is ./content (the default of release-tests.mjs).
-        run: node scripts/release-tests.mjs source
+        # The content package is ./content (the default of release-tests.mjs). The budgets are not
+        # part of it (--no-perf): they run in the next step, on an otherwise idle runner.
+        run: node scripts/release-tests.mjs source --no-perf
+
+      - name: Performance budgets (perf gate)
+        id: perf
+        # Also after a red stage source: one run shows every failure. Reuses the release-profile
+        # test binary of stage source; the scale factor per OS is PERF_SCALES in perf.mjs.
+        if: ${{ !cancelled() && steps.material.outcome == 'success' && steps.content.outcome == 'success' }}
+        env:
+          SOZZINI_RELEASE_REQUIRE_CONTENT: '1'
+        run: node scripts/release/perf.mjs --label "${{ matrix.name }}" --out "$RUNNER_TEMP/perf/perf-report-${{ matrix.name }}.json"
+
+      - name: Upload the performance report
+        if: ${{ !cancelled() && steps.perf.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ matrix.name }}
+          path: ${{ runner.temp }}/perf/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Release tests, stage ui (feature flows)
         id: ui
@@ -924,7 +946,8 @@ jobs:
 
   cleanup:
     # Also after a failed build or release job: the installers of this run must not stay
-    # downloadable from the public run page.
+    # downloadable from the public run page. The performance reports (perf-*: case names and
+    # timings only) stay for comparing runs.
     name: Delete build artifacts
     needs: [build, build-macos, sign-macos, verify-macos, tests, release]
     if: always()
@@ -939,6 +962,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].id')
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[] | select(.name | startswith("perf-") | not) | .id')
           for id in $ids; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
           echo "deleted $(echo "$ids" | grep -c . || true) artifacts"

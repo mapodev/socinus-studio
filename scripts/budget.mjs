@@ -24,6 +24,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { acquireLock } from './applock.mjs';
+import { median } from './release/perf.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -42,10 +43,6 @@ const IDENTIFIER = 'de.mapodev.socinusstudio.budget';
 const rows = [];
 let failed = false;
 
-const median = (xs) => {
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
 
 function backend() {
   console.log('» backend budget tests (cargo test --lib budget::tests)…');

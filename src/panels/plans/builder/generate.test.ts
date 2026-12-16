@@ -4,6 +4,7 @@ import type { PlanSpec } from '../../../ipc/plans';
 import { planDayDate, planStatus, planToday, readingPassage, todayReadings, type ReadingPlan } from '../plans';
 import { checkSpec, customReadingPlan, generateDays, nthReadingDay, readingDaysBetween, weekdayOf, WORKDAYS } from './generate';
 import { parseRanges } from './parseRanges';
+import { withinBudget } from '../../../testing/budget';
 
 /** Monday, 2027-01-04. */
 const MONDAY = 20_822;
@@ -125,12 +126,12 @@ describe('custom plan generator', () => {
     expect(generateDays({ ...spec({}), v: 2 as 1 })).toEqual([]);
   });
 
-  it('ten years stay fast', () => {
-    const t0 = performance.now();
+  it('stays fast: ten years', () => {
     const days = generateDays(spec({ pace: { kind: 'days', days: 3650 } }));
     expect(days).toHaveLength(3650);
     expect(days.reduce((s, d) => s + d.verses, 0)).toBe(31_102);
-    expect(performance.now() - t0).toBeLessThan(1500);
+    const r = withinBudget('reading plan, ten years of days', 1500, () => generateDays(spec({ pace: { kind: 'days', days: 3650 } })), 3);
+    expect(r.median, r.line).toBeLessThanOrEqual(r.limit);
   });
 });
 
