@@ -20,20 +20,20 @@ Measured: start JS 2,003,562 → 1,895,604 B; start CSS 260.5 → 170.8 KB; back
 ## 2. Open audit findings
 
 ### User data, sync, backup (audit round 3)
-- **P2** src/panels/bookbuilder/BlockEditor.tsx:16, 54-71 — book-builder block edits use their own 500 ms debounce that is not registered with `flushOnHide` and not wrapped in `trackSave`; edits typed < 0.5 s before ⌘Q (or before app undo) are lost. Fix: register the draft with `flushOnHide({ flush, pending })`, wrap the save in `trackSave`.
-- **P2 (needs runtime check)** src-tauri/src/windows.rs:705-708 — closing a workspace window (or the last window on Windows/Linux) has no save round; pending autosaves rely on `pagehide`/`beforeunload`/`visibilitychange` (src/app/autosave.ts:161-178). Fix if confirmed: hold `CloseRequested`, send the window the quit-save event, close after `app_quit_ready` or 1.5 s.
-- **P3** src/panels/slides/store.ts:156, 174 — working-deck edits of the last 500 ms are written to localStorage only on the debounce or `pagehide`, not in the quit-save round. Fix: export a flush and call it in `saveForQuit`.
-- **P3** src-tauri/src/sync/runtime.rs `SyncState::record_pushes` (called near put_prefs_in / record_parked_prefs) — takes all parked preference pushes and stops at the first `quiet_edit_in` error; the rest are dropped. Fix: put unprocessed pushes back.
+- ~~**P2** src/panels/bookbuilder/BlockEditor.tsx:16, 54-71 — book-builder block edits use their own 500 ms debounce that is not registered with `flushOnHide` and not wrapped in `trackSave`; edits typed < 0.5 s before ⌘Q (or before app undo) are lost. Fix: register the draft with `flushOnHide({ flush, pending })`, wrap the save in `trackSave`.~~ **Fixed** (fix/handover-audit, bookbuilder: drafts registered with `flushOnHide`, saves wrapped in `trackSave`; `BlockEditor.quit.test.tsx`).
+- ~~**P2 (needs runtime check)** src-tauri/src/windows.rs:705-708 — closing a workspace window (or the last window on Windows/Linux) has no save round; pending autosaves rely on `pagehide`/`beforeunload`/`visibilitychange` (src/app/autosave.ts:161-178). Fix if confirmed: hold `CloseRequested`, send the window the quit-save event, close after `app_quit_ready` or 1.5 s.~~ **Fixed** (fix/handover-audit, windows/quitsave: confirmed by analysis (the page is torn down with the window, `pagehide` and its IPC are not guaranteed); `CloseRequested` is held, `window-will-close` sent to that window, closed after `app_quit_ready` or `WINDOW_WAIT` (1.5 s); ⌘Q unchanged. Still worth the hand test in §4).
+- ~~**P3** src/panels/slides/store.ts:156, 174 — working-deck edits of the last 500 ms are written to localStorage only on the debounce or `pagehide`, not in the quit-save round. Fix: export a flush and call it in `saveForQuit`.~~ **Fixed** (fix/handover-audit, slides: `flushSlidesStorage` registered via `addQuitFlush`, run first in `saveForQuit`).
+- ~~**P3** src-tauri/src/sync/runtime.rs `SyncState::record_pushes` (called near put_prefs_in / record_parked_prefs) — takes all parked preference pushes and stops at the first `quiet_edit_in` error; the rest are dropped. Fix: put unprocessed pushes back.~~ **Fixed** (fix/handover-audit, sync (now `sync/runtime/shared.rs`): the failed push and the rest are parked again, a push made meanwhile waits behind them).
 - **P3 (low confidence)** src/app/sync/prefs.ts:233-262 — a parked preference push can make a setting jump back briefly on the next pull. Fix: report "parked" from `put_prefs`, treat those keys as busy.
-- **P3** src-tauri/src/user/safety.rs:388-399, 121-127 — two daily snapshots can run at once (open + first auto-backup tick) and share a `.tmp` name in the same millisecond. Fix: in-flight `AtomicBool`.
-- **P3** src-tauri/src/commands/fullbackup.rs:937-947 — the quit-backup timer always exits with code 0 at 25 s; check after c30ccd6 that it is cancelled once the backup returned and that it cannot cut a running quit round short.
-- **P3** src-tauri/src/fileio.rs:101 — `write_replacing` uses a fixed `<name>.tmp` and does not remove it on failure; safe today only because callers are serialized. Fix: random name with `create_new`, remove on error.
-- **P3** src-tauri/src/user/safety.rs `recover` — confirm that stale `user.db-wal` / `-shm` sidecars are moved aside together with the restored file.
+- ~~**P3** src-tauri/src/user/safety.rs:388-399, 121-127 — two daily snapshots can run at once (open + first auto-backup tick) and share a `.tmp` name in the same millisecond. Fix: in-flight `AtomicBool`.~~ **Fixed** (fix/handover-audit, userdata: per-database in-flight claim (`DailyClaim`)).
+- ~~**P3** src-tauri/src/commands/fullbackup.rs:937-947 — the quit-backup timer always exits with code 0 at 25 s; check after c30ccd6 that it is cancelled once the backup returned and that it cannot cut a running quit round short.~~ **Fixed** (fix/handover-audit, fullbackup: it could not cut the quit round (that round finishes before the backup starts), but it was never cancelled; now `quit_deadline` ends with the backup).
+- ~~**P3** src-tauri/src/fileio.rs:101 — `write_replacing` uses a fixed `<name>.tmp` and does not remove it on failure; safe today only because callers are serialized. Fix: random name with `create_new`, remove on error.~~ **Fixed** (fix/handover-audit, fileio: `.<name>.<random>.tmp` with `create_new`, removed on error).
+- ~~**P3** src-tauri/src/user/safety.rs `recover` — confirm that stale `user.db-wal` / `-shm` sidecars are moved aside together with the restored file.~~ **Fixed** (fix/handover-audit, userdata: confirmed, the sidecars already went aside with the damaged copy before the restore; a failed move now deletes them instead of leaving them next to the restored file; test added).
 - **Note** src-tauri/src/user/autobackup.rs — after an unreadable (locked) `autobackup.json` the UI shows automatic backup "off" for that run while the file still says on; no notice text for this case yet.
 - **Note** after a damaged `autobackup.json`, re-enabling automatic backup can wait up to an hour for the first interval backup (existing retry throttle, `failed_at` is set).
 
 ### Live Studio
-- **P3** src/live/LiveStudio.tsx (key field, "Remove key") — deletes the keychain entry at once without confirmation or announced result.
+- ~~**P3** src/live/LiveStudio.tsx (key field, "Remove key") — deletes the keychain entry at once without confirmation or announced result.~~ **Fixed** (fix/handover-audit, live: native confirmation, result announced in the key's status line).
 - **Open question** src-tauri/src/live/rtmp.rs:210 — format 1/2 chunk headers on a new chunk stream are rejected (FFmpeg accepts them); not seen from a real server.
 - **Open question** rtmp.rs — `MSG_ABORT` is ignored; a partly received message on that chunk stream would be reassembled wrongly.
 - **P3** a stuck Live page cannot close its window while on air (⌘Q still works); option: a second close within a few seconds bypasses the page.
@@ -43,7 +43,7 @@ Measured: start JS 2,003,562 → 1,895,604 B; start CSS 260.5 → 170.8 KB; back
 - **P3** `Pool::lease` waits for a release when another thread is growing, even if a third slot is free (harmless).
 
 ### Frontend
-- `src/app/HintStrip.tsx:7` imports the backup texts statically, which keeps `backup-*.js` (21 KB) in the start preloads.
+- ~~`src/app/HintStrip.tsx:7` imports the backup texts statically, which keeps `backup-*.js` (21 KB) in the start preloads.~~ **Fixed** (fix/handover-audit, start: the one text moved to `hints.restore`; start preload `backup-*.js` 22.1 KB → 1.5 KB (the IPC wrapper `useBackupAgent` needs), `backupTexts` no longer preloaded).
 
 ## 3. Not started
 
