@@ -101,9 +101,28 @@ pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
 
-/// Reads the state; a missing or damaged file is the default (off).
+/// Marks the status of a state rebuilt from a damaged `autobackup.json` (the UI explains it).
+pub const DAMAGED: &str = "[backup:config-damaged]";
+
+/// Reads the state; a missing file is the default (off). A damaged or unreadable file is kept
+/// aside (`fileio::read_json_state`) and the default is saved with [`DAMAGED`] as the last error,
+/// so the user sees that automatic backup was turned off instead of finding it silently off.
 pub fn load(data_dir: &Path) -> AutoState {
-    std::fs::read(path(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let p = path(data_dir);
+    let existed = p.exists();
+    if let Some(st) = crate::fileio::read_json_state(&p) {
+        return st;
+    }
+    let mut st = AutoState::default();
+    if existed {
+        log::warn!("{FILE} was damaged: automatic backup is off until it is set up again");
+        st.status.last_error = Some(format!("{DAMAGED} {FILE}"));
+        st.status.failed_at = Some(crate::user::now_ms());
+        if let Err(e) = save(data_dir, &st) {
+            log::warn!("{FILE} could not be written again: {e}");
+        }
+    }
+    st
 }
 
 /// Writes atomically; the file is created owner-only on Unix (it may hold the password), so it is
@@ -238,6 +257,23 @@ mod tests {
         s.last_at = None;
         assert!(!due_on_quit(&c, &s, now) && !is_due(&c, &s, now));
         assert_eq!(AutoConfig { keep: 0, every_days: 1000, password: Some(String::new()), ..Default::default() }.cleaned().keep, 1);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside_and_reported() {
+        let d = std::env::temp_dir().join(format!("sozzini-autobackup-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(load(&d), AutoState::default(), "a missing file is plain off");
+        assert!(!path(&d).exists());
+        std::fs::write(path(&d), b"{\"config\": {\"enabled\": tru").unwrap();
+        let st = load(&d);
+        assert!(!st.config.enabled);
+        assert!(st.status.last_error.as_deref().is_some_and(|e| e.starts_with(DAMAGED)) && st.status.failed_at.is_some());
+        let aside = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{FILE}.damaged-"))).count();
+        assert_eq!(aside, 1, "the damaged file is kept");
+        assert_eq!(load(&d), st, "the notice survives the next load");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     const ID: &str = "0a1b2c3d";

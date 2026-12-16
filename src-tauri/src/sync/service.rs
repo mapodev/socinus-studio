@@ -189,7 +189,7 @@ fn apply_tx(
             }
             db::set_applying(&tx, true)?;
             let cat = engine.cat.clone();
-            let mut local = DbLocal { c: &tx, content, cat: &cat };
+            let mut local = DbLocal::new(&tx, content, &cat);
             db::stamp_captures(engine, &mut local)?;
             let guarded;
             let opts = if guard {
@@ -200,6 +200,7 @@ fn apply_tx(
             };
             // the cycle up to the write decision; the encoding follows after the commit
             let out = engine.cycle_plan(&mut local, inputs, at, opts);
+            local.check()?; // a lost local write rolls the cycle back (the engine is reloaded)
             if out.0.needs_snapshot || (guard && engine.held_deletes.len() > held_before) {
                 return Ok(None); // rolled back with the transaction (stopped before encoding)
             }
@@ -249,8 +250,9 @@ pub fn stamp(conn: &mut Connection, engine: &mut Engine) -> Result<usize> {
     let mirror_before = engine.mirror.clone();
     let tx = conn.transaction()?;
     let cat = engine.cat.clone();
-    let mut local = DbLocal { c: &tx, content: &super::anchor::NoContent, cat: &cat };
+    let mut local = DbLocal::new(&tx, &super::anchor::NoContent, &cat);
     let n = db::stamp_captures(engine, &mut local)?;
+    local.check()?; // a lost stamp rolls the pass back: the captures stay for the next one
     db::save_state(&tx, engine)?;
     tx.commit()?;
     #[cfg(test)]
@@ -314,7 +316,7 @@ fn confirm_checked(conn: &mut Connection, engine: &mut Engine, content: &dyn Con
     let before = engine.mirror.clone();
     let tx = conn.transaction()?;
     let cat = engine.cat.clone();
-    let mut local = DbLocal { c: &tx, content, cat: &cat };
+    let mut local = DbLocal::new(&tx, content, &cat);
     let confirmed = engine.confirm_checked(&mut local, job, back, decodes);
     db::save_engine(&tx, engine, &before)?;
     tx.commit()?;
@@ -495,7 +497,7 @@ pub fn preview(conn: &mut Connection, engine: &mut Engine, content: &dyn Content
     let tx = conn.transaction()?;
     db::clear(&tx)?;
     let cat = engine.cat.clone();
-    let mut local = DbLocal { c: &tx, content, cat: &cat };
+    let mut local = DbLocal::new(&tx, content, &cat);
     let p = db::seed(engine, &mut local, file_state, wall, false)?;
     tx.rollback()?;
     Ok(p)
@@ -569,7 +571,7 @@ fn link_steps(
         let tx = conn.transaction()?;
         db::clear(&tx)?;
         let cat = engine.cat.clone();
-        let mut local = DbLocal { c: &tx, content, cat: &cat };
+        let mut local = DbLocal::new(&tx, content, &cat);
         // the stored mirror is gone (`clear`); a re-join starts from the file like a first join,
         // and reads every sibling again (one merged into the cleared mirror is in no file yet)
         engine.mirror = State::new();

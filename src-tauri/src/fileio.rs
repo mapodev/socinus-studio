@@ -107,15 +107,23 @@ fn write_replacing(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
         }
     }
     std::fs::rename(&tmp, path)?;
-    #[cfg(unix)]
     if durable {
-        if let Some(dir) = path.parent() {
-            if let Ok(d) = File::open(dir) {
-                let _ = d.sync_all();
-            }
-        }
+        sync_parent_dir(path);
     }
     Ok(())
+}
+
+/// Syncs the folder of `path` after a rename into it, so the rename itself survives a power loss
+/// (Unix; elsewhere the rename is durable once the file is). Best effort, like the callers' use.
+pub fn sync_parent_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Reads a JSON state file: `None` when it is missing. A file that cannot be parsed is moved

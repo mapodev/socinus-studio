@@ -988,7 +988,7 @@ fn a_mass_deletion_arriving_in_the_file_waits_for_the_user() {
         let before = d.e.mirror.clone();
         let cat = d.e.cat.clone();
         let tx = d.c.transaction().unwrap();
-        let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+        let mut l = db::DbLocal::new(&tx, &Fake, &cat);
         d.e.resolve_deletes(&mut l, apply, at);
         db::save_engine(&tx, &d.e, &before).unwrap();
         tx.commit().unwrap();
@@ -1069,7 +1069,7 @@ fn held_mass_deletes_are_not_acknowledged_and_applying_them_captures_nothing() {
     let before = b.e.mirror.clone();
     let cat = b.e.cat.clone();
     let tx = b.c.transaction().unwrap();
-    let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+    let mut l = db::DbLocal::new(&tx, &Fake, &cat);
     db::resolve_deletes(&mut b.e, &mut l, true, T0 + 5000).unwrap();
     db::save_engine(&tx, &b.e, &before).unwrap();
     tx.commit().unwrap();
@@ -1257,7 +1257,7 @@ fn a_large_merge_found_by_the_guard_stops_before_encoding() {
     {
         let tx = b.c.transaction().unwrap();
         let cat = b.e.cat.clone();
-        let mut local = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+        let mut local = db::DbLocal::new(&tx, &Fake, &cat);
         let guarded = CycleOpts { snapshot_above: Some(service::SNAPSHOT_APPLIED), ..opts() };
         let (r, job) = b.e.cycle(&mut local, &inputs, at, &guarded);
         assert!(r.needs_snapshot && job.is_none(), "{r:?}");
@@ -1305,6 +1305,32 @@ fn the_stamp_pass_stamps_captures_without_the_mirror() {
     assert_eq!(count(&a.c, "SELECT count(*) FROM sync_capture"), 0);
     assert!(db::dirty_count(&a.c).unwrap() > 0);
     assert!(a.e.clock.l >= clock_before);
+    sync(&mut a, &f, T0 + 3000);
+    sync(&mut b, &f, T0 + 4000);
+    assert_eq!(text(&b.c, "SELECT body FROM note WHERE id = 1"), "zwei");
+}
+
+/// A local write that fails inside the stamp pass (here: every insert into `sync_dirty`) fails
+/// the pass and rolls it back: the captures stay for the next pass instead of being dropped with
+/// the stamps, so the change is never shown as synced without being sent.
+#[test]
+fn a_failing_dirty_write_rolls_the_stamp_pass_back() {
+    let dir = Folder::new("stamp-dirty-fail");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    a.c.execute("UPDATE note SET body = 'zwei' WHERE id = 1", []).unwrap();
+    let captured = count(&a.c, "SELECT count(*) FROM sync_capture");
+    assert!(captured > 0);
+    a.c.execute_batch("CREATE TRIGGER fail_dirty BEFORE INSERT ON sync_dirty BEGIN SELECT RAISE(ABORT, 'forced'); END;").unwrap();
+    assert!(service::stamp(&mut a.c, &mut a.e).is_err(), "a lost stamp must fail the pass");
+    assert_eq!(count(&a.c, "SELECT count(*) FROM sync_capture"), captured, "the captures stay");
+    assert_eq!(db::dirty_count(&a.c).unwrap(), 0);
+    a.c.execute_batch("DROP TRIGGER fail_dirty").unwrap();
+    assert!(service::stamp(&mut a.c, &mut a.e).unwrap() > 0);
+    assert!(db::dirty_count(&a.c).unwrap() > 0);
     sync(&mut a, &f, T0 + 3000);
     sync(&mut b, &f, T0 + 4000);
     assert_eq!(text(&b.c, "SELECT body FROM note WHERE id = 1"), "zwei");

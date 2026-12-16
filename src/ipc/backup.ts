@@ -76,6 +76,8 @@ export interface RestoreResult {
   books: number;
   modules: number;
   skippedModules: number;
+  /** Parts that failed after the user data was restored (details in the log). */
+  warnings: string[];
 }
 
 export interface AutoStatus {

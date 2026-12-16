@@ -156,7 +156,7 @@ fn the_mass_delete_limit_scales_with_the_set_and_counts_a_day() {
         let before = d.e.mirror.clone();
         let cat = d.e.cat.clone();
         let tx = d.c.transaction().unwrap();
-        let mut l = super::db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+        let mut l = super::db::DbLocal::new(&tx, &Fake, &cat);
         super::db::resolve_deletes(&mut d.e, &mut l, true, at).unwrap();
         super::db::save_engine(&tx, &d.e, &before).unwrap();
         tx.commit().unwrap();

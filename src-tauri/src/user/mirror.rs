@@ -86,9 +86,10 @@ pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
 
-/// Reads the state; a missing or damaged file is the default (off).
+/// Reads the state; a missing file is the default (off). A damaged one is kept aside
+/// (`fileio::read_json_state`), so the files it listed can still be found there.
 pub fn load(data_dir: &Path) -> MirrorState {
-    std::fs::read(path(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::fileio::read_json_state(&path(data_dir)).unwrap_or_default()
 }
 
 /// Writes `bytes` to `target` through a temporary file in the same folder (never half a file). The

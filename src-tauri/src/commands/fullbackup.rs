@@ -593,6 +593,8 @@ pub struct RestoreResult {
     pub modules: usize,
     /// Modules already installed (or unusable) and therefore not copied.
     pub skipped_modules: usize,
+    /// Parts that failed after the user data was already restored (settings, slide decks).
+    pub warnings: Vec<String>,
 }
 
 /// Restores the chosen backup. User data is merged or replaced (snapshot first); modules,
@@ -642,32 +644,59 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
                 return Err(e);
             }
         };
-        store.snapshot("before-import")?;
-        result.counts = crate::commands::user::restore_journaled(app, &store, &x.user, request.mode, Act::new("undo.backup.import"))?;
-        // What gets overwritten is kept first (user data has its snapshot above).
+        let applied = store
+            .snapshot("before-import")
+            .and_then(|_| crate::commands::user::restore_journaled(app, &store, &x.user, request.mode, Act::new("undo.backup.import")));
+        result.counts = match applied {
+            Ok(counts) => counts,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(e);
+            }
+        };
+        // User data is replaced from here on: a later failure is a warning in the result, never
+        // the result itself. What gets overwritten is kept first (user data has its snapshot
+        // above); what cannot be kept is not overwritten.
+        let mut warn = |what: &str, e: std::io::Error| {
+            log::warn!("restore: {what}: {e}");
+            result.warnings.push(format!("{what}: {e}"));
+        };
         let undo = undo_folder(&dir);
-        if let (true, Some(prev)) = (inc.settings && x.settings.is_some(), request.previous_settings.as_ref()) {
-            std::fs::create_dir_all(&undo)?;
-            std::fs::write(undo.join("settings.json"), serde_json::to_vec(&clean_settings(prev.clone())).unwrap_or_default())?;
+        let mut settings = if inc.settings { x.settings } else { None };
+        if let (true, Some(prev)) = (settings.is_some(), request.previous_settings.as_ref()) {
+            let kept = std::fs::create_dir_all(&undo).and_then(|()| std::fs::write(undo.join("settings.json"), serde_json::to_vec(&clean_settings(prev.clone())).unwrap_or_default()));
+            if let Err(e) = kept {
+                warn("settings not restored, the current ones could not be kept", e);
+                settings = None;
+            }
         }
+        let mut slides_done = 0;
         if inc.slides {
             let slides = dir.join("slides");
-            std::fs::create_dir_all(&slides)?;
-            for (id, deck) in x.slides {
-                let existing = slides.join(format!("{id}.json"));
-                let exists = existing.exists();
-                if exists && request.mode != ImportMode::Replace {
-                    continue;
-                }
-                if exists {
-                    std::fs::create_dir_all(undo.join("slides"))?;
-                    std::fs::copy(&existing, undo.join("slides").join(format!("{id}.json")))?;
-                }
-                if crate::commands::slides::save_deck_in(&slides, &id, deck).is_ok() {
-                    result.slides += 1;
+            match std::fs::create_dir_all(&slides) {
+                Err(e) => warn("slide decks not restored", e),
+                Ok(()) => {
+                    for (id, deck) in x.slides {
+                        let existing = slides.join(format!("{id}.json"));
+                        let exists = existing.exists();
+                        if exists && request.mode != ImportMode::Replace {
+                            continue;
+                        }
+                        if exists {
+                            let kept = std::fs::create_dir_all(undo.join("slides")).and_then(|()| std::fs::copy(&existing, undo.join("slides").join(format!("{id}.json"))));
+                            if let Err(e) = kept {
+                                warn(&format!("slide deck {id} not restored, the current one could not be kept"), e);
+                                continue;
+                            }
+                        }
+                        if crate::commands::slides::save_deck_in(&slides, &id, deck).is_ok() {
+                            slides_done += 1;
+                        }
+                    }
                 }
             }
         }
+        result.slides = slides_done;
         if let (true, Some(s)) = (inc.sessions, x.sessions) {
             result.sessions = crate::windows::import_sessions(app, s);
         }
@@ -685,7 +714,7 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
             }
         }
         let _ = std::fs::remove_dir_all(&staging);
-        result.settings = if inc.settings { x.settings } else { None };
+        result.settings = settings;
     } else {
         let bytes = read_small_backup(&path)?;
         let (data, _) = open_small(app, &bytes, password)?;

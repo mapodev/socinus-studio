@@ -191,6 +191,9 @@ export function nextAutoAt(v: AutoView, now: number): number | null {
 /** Status line of the automatic backup: text key and values. */
 export function autoStatusLine(v: AutoView): { key: string; vars?: Record<string, string | number> } {
   if (v.running) return { key: 'fullBackup.auto.running' };
+  // `autobackup.json` was damaged and reset (kept aside): shown until the next backup succeeds
+  const failedLast = !!v.status.failedAt && (v.status.lastAt == null || v.status.failedAt > v.status.lastAt);
+  if (failedLast && v.status.lastError?.includes('[backup:config-damaged]')) return { key: 'fullBackup.auto.damaged' };
   if (!v.enabled || !v.folder) return { key: 'fullBackup.auto.off' };
   if (!v.folderOk) return { key: 'fullBackup.auto.folderGone' };
   if (v.status.lastError && v.status.failedAt && (v.status.lastAt == null || v.status.failedAt > v.status.lastAt)) {

@@ -157,7 +157,7 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
   },
   // Full backup: `backupErrorKey` (+ `autoStatusLine` for the quit timeout of the automatic backup).
   {
-    match: (c) => c === 'backup:quit-timeout',
+    match: (c) => c === 'backup:quit-timeout' || c === 'backup:config-damaged',
     explain: (c, lang) => translate(lang, autoStatusLine(autoFailed(sample(c))).key),
   },
   {

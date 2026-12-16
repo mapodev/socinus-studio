@@ -552,6 +552,7 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
             <p>{t('fullBackup.restoredMore', { books: done.books, modules: done.modules, slides: done.slides, sessions: done.sessions })}</p>
           )}
           {done.skippedModules > 0 && <p className="muted">{t('fullBackup.skipped', { n: done.skippedModules })}</p>}
+          {(done.warnings?.length ?? 0) > 0 && <p className="error small">{t('fullBackup.restoreWarnings', { n: done.warnings.length })}</p>}
           {(done.counts.customPlansSkipped ?? 0) > 0 && <p className="muted">{t('backup.plansSkipped', { n: done.counts.customPlansSkipped ?? 0 })}</p>}
           {(done.counts.categoriesSkipped ?? 0) > 0 && <p className="muted">{t('bookmarks.categoriesSkipped', { n: done.counts.categoriesSkipped ?? 0 })}</p>}
           {(done.counts.searchesSkipped ?? 0) > 0 && <p className="muted">{t('backup.searchesSkipped', { n: done.counts.searchesSkipped ?? 0 })}</p>}

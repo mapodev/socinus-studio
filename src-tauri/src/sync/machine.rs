@@ -103,7 +103,9 @@ pub fn write_private(p: &Path, v: &Value) -> std::io::Result<()> {
     drop(f);
     // on the file that replaces the old one, so every rewrite stays excluded
     exclude_from_backups(&tmp);
-    std::fs::rename(&tmp, p)
+    std::fs::rename(&tmp, p)?;
+    crate::fileio::sync_parent_dir(p); // the rename itself survives a power loss
+    Ok(())
 }
 
 /// Keeps a file out of Time Machine (macOS; elsewhere nothing to do).

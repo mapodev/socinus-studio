@@ -126,7 +126,10 @@ pub fn snapshot(conn: &Connection, db: &Path, reason: &str) -> Result<PathBuf> {
     let tmp = target.with_extension("tmp");
     let _ = std::fs::remove_file(&tmp);
     conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+    // synced before and after the rename: a power loss never leaves a cut or vanished snapshot
+    std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
     std::fs::rename(&tmp, &target)?;
+    crate::fileio::sync_parent_dir(&target);
     prune(db, KEEP);
     Ok(target)
 }
@@ -224,12 +227,7 @@ fn copy_durable(from: &Path, to: &Path) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     copied?;
-    #[cfg(unix)]
-    if let Some(dir) = to.parent() {
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
-    }
+    crate::fileio::sync_parent_dir(to);
     Ok(())
 }
 

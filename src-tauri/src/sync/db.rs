@@ -177,6 +177,27 @@ pub struct DbLocal<'a> {
     pub c: &'a Connection,
     pub content: &'a dyn Content,
     pub cat: &'a Catalogue,
+    /// The first failed write (the `Local` trait returns nothing): the caller fails its
+    /// transaction with it ([`DbLocal::check`]), so a lost stamp is never committed as synced.
+    err: Option<rusqlite::Error>,
+}
+
+impl<'a> DbLocal<'a> {
+    pub fn new(c: &'a Connection, content: &'a dyn Content, cat: &'a Catalogue) -> Self {
+        DbLocal { c, content, cat, err: None }
+    }
+
+    /// The first write that failed since the last check (the transaction must then roll back).
+    pub fn check(&mut self) -> rusqlite::Result<()> {
+        self.err.take().map_or(Ok(()), Err)
+    }
+
+    fn note<T>(&mut self, r: rusqlite::Result<T>) {
+        if let Err(e) = r {
+            log::warn!(target: "sync", "local sync write failed: {e}");
+            self.err.get_or_insert(e);
+        }
+    }
 }
 
 impl DbLocal<'_> {
@@ -190,11 +211,12 @@ impl DbLocal<'_> {
         t.and_then(|s| serde_json::from_str(&s).ok())
     }
 
-    fn set_json_row(&self, table: &str, e: &str, id: &str, row: Option<Row>) {
-        let _ = match row {
+    fn set_json_row(&mut self, table: &str, e: &str, id: &str, row: Option<Row>) {
+        let r = match row {
             Some(r) => self.c.execute(&format!("INSERT OR REPLACE INTO {table} (entity, id, row) VALUES (?1, ?2, ?3)"), params![e, id, Value::Object(r).to_string()]),
             None => self.c.execute(&format!("DELETE FROM {table} WHERE entity = ?1 AND id = ?2"), params![e, id]),
         };
+        self.note(r);
     }
 }
 
@@ -240,7 +262,8 @@ impl Local for DbLocal<'_> {
                 if studio::delete(self.c, e, &k).is_err() {
                     return Projected::Pending;
                 }
-                let _ = self.c.execute("DELETE FROM sync_map WHERE entity = ?1 AND lkey = ?2", params![e, k]);
+                let r = self.c.execute("DELETE FROM sync_map WHERE entity = ?1 AND lkey = ?2", params![e, k]);
+                self.note(r);
             }
             return Projected::Removed;
         };
@@ -252,14 +275,16 @@ impl Local for DbLocal<'_> {
             .and_then(|k| studio::read(&self.ctx(), e, &k).map_err(Into::into));
         match result {
             Ok(Some(back)) => {
-                let _ = self.c.execute_batch("RELEASE sync_project");
+                let r = self.c.execute_batch("RELEASE sync_project");
+                self.note(r);
                 Projected::Done(back)
             }
             Ok(None) | Err(_) => {
                 if let Err(err) = &result {
                     log::debug!(target: "sync", "pending {e}: {}", err.0);
                 }
-                let _ = self.c.execute_batch("ROLLBACK TO sync_project; RELEASE sync_project");
+                let r = self.c.execute_batch("ROLLBACK TO sync_project; RELEASE sync_project");
+                self.note(r);
                 Projected::Pending
             }
         }
@@ -288,14 +313,17 @@ impl Local for DbLocal<'_> {
     }
 
     fn set_dirty(&mut self, k: &Key, entry: &DirtyEntry) {
-        let _ = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        let r = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        self.note(r);
         for (f, h) in entry {
-            let _ = self.c.execute("INSERT INTO sync_dirty (entity, id, field, h) VALUES (?1, ?2, ?3, ?4)", params![k.0, k.1, f, h]);
+            let r = self.c.execute("INSERT INTO sync_dirty (entity, id, field, h) VALUES (?1, ?2, ?3, ?4)", params![k.0, k.1, f, h]);
+            self.note(r);
         }
     }
 
     fn undirty(&mut self, k: &Key) {
-        let _ = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        let r = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        self.note(r);
     }
 
     fn evict(&mut self, e: &str, id: &str) {
