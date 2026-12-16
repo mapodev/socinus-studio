@@ -6,6 +6,7 @@
  * Stream keys go one way: `keySet` stores them in the keychain; no call returns them.
  */
 import { invoke } from './invoke';
+import { emitToWindow } from './windows';
 
 export type LivePreset = 'youtube' | 'tiktok' | 'custom';
 export type LiveOutputFormat = 'landscape' | 'portrait';
@@ -101,6 +102,15 @@ export const LIVE_CUE = 'live:cue';
 export const LIVE_KEYFRAME = 'live:keyframe';
 /** Event to the Live Studio: the user wants to close it while on air (confirm, then `close`). */
 export const LIVE_CLOSE_REQUESTED = 'live:close-requested';
+/** Event to the Live Studio: the run sheet moved to a cue (`LiveRunCue`); logged while on air. */
+export const LIVE_RUN_CUE = 'live:run-cue';
+/** Label of the Live Studio window (`live::WINDOW_LABEL`). */
+export const LIVE_WINDOW = 'live';
+
+/** A cue of the run sheet (FEATURES A5): only its label, for the session log's time mark. */
+export interface LiveRunCue {
+  label: string;
+}
 
 export const liveApi = {
   /** Opens or focuses the Live Studio; with `cue` the verses go on its lower third. */
@@ -118,6 +128,8 @@ export const liveApi = {
   /** Stops the stream (bounded) and closes the Live Studio without asking again. */
   close: () => invoke<void>('live_close'),
   status: () => invoke<LiveSessionStatus | null>('live_status'),
+  /** Tells an open Live Studio the run sheet's current cue (nothing happens when it is closed). */
+  runCue: (label: string) => emitToWindow(LIVE_WINDOW, LIVE_RUN_CUE, { label } satisfies LiveRunCue),
   /** A work quote through the export rule (`ExportKind::Stream`). */
   quote: (workId: number, blockId: number, start: number | null, end: number | null) =>
     invoke<LiveQuote>('live_quote', { workId, blockId, start, end }),

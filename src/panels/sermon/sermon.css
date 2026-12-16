@@ -59,6 +59,30 @@
 .sermon-ref-input { width: 200px; padding: 2px 8px; border: 1px solid var(--c-accent); border-radius: 999px; background: var(--c-sheet); color: var(--c-text); font-size: 12px; }
 .sermon-add-row { display: flex; gap: 4px; padding-left: 38px; flex-wrap: wrap; }
 
+/* Run sheet pane (FEATURES A5) */
+.runsheet-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.runsheet-empty p { margin: 0; }
+.runsheet-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.runsheet-cues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 420px; overflow: auto; }
+.runsheet-cue { display: flex; align-items: flex-start; gap: 6px; padding: 4px 6px; border-radius: 6px; background: var(--c-background); }
+.runsheet-cue.main { box-shadow: inset 3px 0 0 var(--c-accent); }
+.runsheet-at { width: 3.6em; flex: none; padding-top: 4px; font-variant-numeric: tabular-nums; }
+.runsheet-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sermon-runsheet input, .sermon-runsheet select, .sermon-runsheet textarea {
+  padding: 2px 6px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-background); color: var(--c-text); font-size: 12.5px; font-family: inherit;
+}
+.runsheet-title { width: 100%; }
+.runsheet-notes { width: 100%; resize: vertical; }
+.runsheet-duration { width: 4.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.runsheet-duration.fixed { border-color: var(--c-accent); }
+.runsheet-duration.invalid { border-color: var(--c-danger); }
+.runsheet-start { width: 4.2em; }
+.runsheet-star { color: var(--c-accent); margin-top: 5px; flex: none; }
+.runsheet-src { padding-top: 4px; }
+.runsheet-tools { display: inline-flex; gap: 1px; flex: none; }
+.runsheet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.runsheet-total { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+
 @container (max-width: 620px) {
   /* Kind, text and tools wrap: the tools only take a row on the item being edited. */
   .sermon-kind { width: 76px; }
@@ -102,7 +126,7 @@
 .sermon-target-under { background: var(--c-surface); color: var(--c-text-secondary); }
 .sermon-target-over { background: var(--c-surface); color: var(--c-reference); border: 1px solid var(--c-separator); }
 
-.sermon-passages, .sermon-library {
+.sermon-passages, .sermon-library, .sermon-runsheet {
   display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-sheet);
 }
 .sermon-pane-head { display: flex; align-items: center; gap: 8px; }

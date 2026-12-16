@@ -3,6 +3,7 @@
  * mark — verse and comparison slides by their passage, the others by their title; a work quote by
  * its reference ("author, work"), never its text. When the presentation ends, the session is saved
  * in the preaching log (N20) and the log opens with its outputs (chapters, description, verse list).
+ * With slides made from a run sheet (FEATURES A5) every cue that becomes current is a mark too.
  */
 import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -57,11 +58,22 @@ export class PresentationLog {
   constructor(
     private readonly clock: () => number = Date.now,
     private readonly saved: (input: PreachingInput) => void = saveAndOpen,
+    /** Label of the run sheet's current cue while its deck is shown (FEATURES A5), else null. */
+    private readonly currentCue: () => string | null = () => null,
   ) {}
+
+  /** A cue of the run sheet became current: one time mark while presenting. */
+  cue(label: string): void {
+    if (this.recorder && label.trim()) this.recorder.mark(this.clock(), { label });
+  }
 
   /** Follows the slides store: start, every slide change, end. */
   update(s: State, prev: State): void {
-    if (s.presenting && !prev.presenting) this.recorder = new SessionRecorder(this.clock());
+    if (s.presenting && !prev.presenting) {
+      this.recorder = new SessionRecorder(this.clock());
+      const cue = this.currentCue();
+      if (cue) this.recorder.mark(this.clock(), { label: cue });
+    }
     if (s.presenting && this.recorder && !s.blackout) {
       const slides = shownSlides(s);
       this.recorder.mark(this.clock(), slideMark(slides[s.current]));

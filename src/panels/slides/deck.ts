@@ -278,7 +278,8 @@ export interface PassageRange {
 
 const CHAPTER_END = 999;
 
-function rangeFromCanon(from: number, to: number): PassageRange {
+/** The passage request of a canon id range (a whole chapter may end in verse 0). */
+export function rangeFromCanon(from: number, to: number): PassageRange {
   const a = fromCanonId(from);
   const b = fromCanonId(to);
   return {

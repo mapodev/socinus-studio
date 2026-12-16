@@ -16,9 +16,11 @@ import {
   liveApi,
   LIVE_CLOSE_REQUESTED,
   LIVE_CUE,
+  LIVE_RUN_CUE,
   LIVE_KEYFRAME,
   type LiveConfig,
   type LiveCue,
+  type LiveRunCue,
   type LiveDestination,
   type LivePreset,
   type LiveSessionStatus,
@@ -356,6 +358,10 @@ function Studio({ initial }: { initial: LiveSettings }) {
     const keep = (off: () => void) => (disposed ? off() : offs.push(off));
     void listenHere<LiveCue>(LIVE_CUE, (e) => void showCueRef.current(e.payload).catch(failRef.current)).then(keep, failRef.current);
     void listenHere(LIVE_KEYFRAME, () => engineRef.current?.requestKeyFrame()).then(keep, failRef.current);
+    // Run sheet cues (FEATURES A5): one time mark each while on air (the recorder exists only then).
+    void listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => {
+      if (typeof e.payload?.label === 'string') recorderRef.current?.mark(Date.now(), { label: e.payload.label });
+    }).then(keep, failRef.current);
     void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequestedRef.current()).then(keep, failRef.current);
     void liveApi
       .takeCue()

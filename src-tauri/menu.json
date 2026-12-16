@@ -1878,6 +1878,16 @@
     },
     {
      "kind": "item",
+     "id": "teleprompter",
+     "label": [
+      "Teleprompter",
+      "Teleprompter",
+      "Prompter"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "preaching-log",
      "label": [
       "Predigtbuch",

@@ -32,7 +32,7 @@ const FILES = sources(SRC).map((path) => ({ path, rel: relative(SRC, path), text
 const SAME_AS_EN: Record<'de' | 'pl', ReadonlySet<string>> = {
   de: new Set([
     'Banner', 'Code', 'Design', 'Forum', 'Passphrase', 'Form', 'Format', 'Illustration', 'Interlinear', 'Layout', 'Layouts', 'Lemma', 'Live', 'Minimal', 'Name', 'Parallel',
-    'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'Stream', 'Stream {date}', 'System',
+    'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'Stream', 'Stream {date}', 'System', 'Teleprompter',
     'Testament', 'Text', 'Version', 'Website socinianism.com',
   ]),
   pl: new Set(['Format', 'Forum', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),

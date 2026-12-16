@@ -61,12 +61,12 @@ fn other(msg: impl Into<String>) -> ContentError {
     ContentError::Other(msg.into())
 }
 
-fn tauri_err(e: tauri::Error) -> ContentError {
+pub(crate) fn tauri_err(e: tauri::Error) -> ContentError {
     other(e.to_string())
 }
 
 /// Only workspace windows may call slide commands (not the presentation window).
-fn require_main(webview: &Webview) -> Result<()> {
+pub(crate) fn require_main(webview: &Webview) -> Result<()> {
     if crate::windows::is_workspace_label(webview.label()) {
         Ok(())
     } else {
@@ -733,11 +733,10 @@ pub fn slides_monitors(webview: Webview) -> Result<Vec<MonitorInfo>> {
         .collect())
 }
 
-/// Öffnet das Präsentationsfenster im Vollbild auf `monitor` (Index aus `slides_monitors`); ohne
-/// Angabe auf dem ersten Bildschirm, der nicht der des Hauptfensters ist, sonst auf dem aktuellen.
-#[tauri::command]
-pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Option<usize>) -> Result<usize> {
-    require_main(&webview)?;
+/// The screen for a full-screen window of `webview`'s window (presentation, teleprompter):
+/// `monitor` (index from `slides_monitors`) when it exists, else the first screen that is not the
+/// one of the calling window, else that one.
+pub(crate) fn target_monitor(webview: &Webview, monitor: Option<usize>) -> Result<(usize, tauri::Monitor)> {
     let main = webview.window();
     let monitors = main.available_monitors().map_err(tauri_err)?;
     let current = main.current_monitor().map_err(tauri_err)?;
@@ -747,6 +746,15 @@ pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Opti
         .or_else(|| current.as_ref().and_then(|c| monitors.iter().position(|m| same_monitor(c, m))))
         .unwrap_or(0);
     let target = monitors.get(index).cloned().ok_or_else(|| other("kein Bildschirm gefunden"))?;
+    Ok((index, target))
+}
+
+/// Öffnet das Präsentationsfenster im Vollbild auf `monitor` (Index aus `slides_monitors`); ohne
+/// Angabe auf dem ersten Bildschirm, der nicht der des Hauptfensters ist, sonst auf dem aktuellen.
+#[tauri::command]
+pub async fn slides_present_open(app: AppHandle, webview: Webview, monitor: Option<usize>) -> Result<usize> {
+    require_main(&webview)?;
+    let (index, target) = target_monitor(&webview, monitor)?;
     let scale = target.scale_factor();
     let pos = target.position().to_logical::<f64>(scale);
     let size = target.size().to_logical::<f64>(scale);

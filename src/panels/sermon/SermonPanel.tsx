@@ -8,8 +8,11 @@
  * moved and collapsed as a whole, numbering styles, a "main point" marker, the illustration library
  * and a pane with every cited passage. Every outline change is a document edit, so the undo
  * journal takes it like typing.
+ *
+ * Run sheet (FEATURES A5): a pane builds the service's run sheet from the outline, edits it, makes
+ * its slides and opens the teleprompter.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -21,6 +24,7 @@ import {
   ChevronsUp,
   IndentDecrease,
   IndentIncrease,
+  ListChecks,
   ListTree,
   Plus,
   Presentation,
@@ -29,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { fromCanonId, parseQuery } from '../../core/bibleref';
-import { api, illustrationApi, inTauri, sermonApi, userApi, type Illustration, type ResolvedQuote } from '../../ipc/api';
+import { api, illustrationApi, inTauri, userApi, type Illustration, type ResolvedQuote } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { FLOAT_TIP, Floating } from '../../app/floating';
@@ -74,10 +78,12 @@ import {
   type NumberingStyle,
   type SermonDoc,
 } from './model';
-import { DEFAULT_WPM, clock, effectiveWpm, estimate, rangeKey, readAloudRanges } from './timing';
+import { DEFAULT_WPM, clock, effectiveWpm, estimate } from './timing';
+import { usePassageWords } from './usePassageWords';
 import { TimingBar } from './TimingBar';
 import { PassagePanel } from './PassagePanel';
 import { IllustrationLibrary, Uses } from './IllustrationLibrary';
+import { RunSheetPane } from './RunSheetPane';
 import './texts';
 import '../study/study.css';
 import './sermon.css';
@@ -267,33 +273,11 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   const [refInput, setRefInput] = useState<{ id: string; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pane, setPane] = useState<'passages' | 'library' | null>(null);
+  const [pane, setPane] = useState<'passages' | 'library' | 'runsheet' | null>(null);
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
   /** Id of the line last focused: the library inserts after it. */
   const lastLine = useRef<string | null>(null);
-  const [words, setWords] = useState<ReadonlyMap<string, number | null>>(new Map());
-
-  // Words of the read-aloud passages in the chosen edition (numbers only), asked again when the
-  // passages or the edition change.
-  const aloud = useMemo(() => (doc ? readAloudRanges(doc) : []), [doc]);
-  const aloudKey = `${doc?.version ?? ''}|${aloud.map(rangeKey).join(',')}`;
-  useEffect(() => {
-    const [version, list] = aloudKey.split('|') as [string, string];
-    if (!version || !list || !inTauri()) {
-      setWords(new Map());
-      return;
-    }
-    let alive = true;
-    const keys = list.split(',');
-    const spans = keys.map((k) => k.split('-').map(Number) as [number, number]);
-    sermonApi
-      .passageWords(version, spans)
-      .then((counts) => alive && setWords(new Map(keys.map((k, i) => [k, counts[i] ?? null]))))
-      .catch(() => alive && setWords(new Map()));
-    return () => {
-      alive = false;
-    };
-  }, [aloudKey]);
+  const words = usePassageWords(doc);
 
   // Focus a new or moved line once (its textarea exists after the doc update), then let go:
   // refocusing on every doc change would pull the focus back from the palette or other panels.
@@ -433,6 +417,9 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
           <button type="button" className={`study-add sermon-pane-toggle${pane === 'library' ? ' active' : ''}`} aria-pressed={pane === 'library'} onClick={() => setPane((p) => (p === 'library' ? null : 'library'))}>
             <BookMarked size={13} /> {t('sermon.library')}
           </button>
+          <button type="button" className={`study-add sermon-pane-toggle${pane === 'runsheet' ? ' active' : ''}`} aria-pressed={pane === 'runsheet'} onClick={() => setPane((p) => (p === 'runsheet' ? null : 'runsheet'))}>
+            <ListChecks size={13} /> {t('runsheet.title')}
+          </button>
           <span className="muted small">{t('sermon.hint')}</span>
         </div>
         {doc.passage && <RepeatHint ranges={[[doc.passage.canonFrom, doc.passage.canonTo]]} className="sermon-repeat" />}
@@ -447,6 +434,9 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
         />
         {pane === 'passages' && <PassagePanel ranges={sermonRanges(doc)} readAloud={words} group={group} onClose={() => setPane(null)} />}
         {pane === 'library' && <IllustrationLibrary onInsert={insertFromLibrary} onClose={() => setPane(null)} />}
+        {pane === 'runsheet' && (
+          <RunSheetPane doc={doc} title={title} docId={shown} wpm={wpm} words={words} versions={versions} group={group} setDoc={setDoc} flush={flush} onClose={() => setPane(null)} />
+        )}
         <ol className="sermon-items">
           {doc.items.map((it, i) => {
             if (hidden.has(it.id)) return null;

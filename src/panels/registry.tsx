@@ -27,6 +27,7 @@ import './persons/texts';
 import './plans/texts';
 import './search/texts';
 import './sermon/texts';
+import './prompter/texts'; // run sheet + teleprompter (A5): panel title, cue kinds
 import './share/texts';
 import './slides/texts';
 import './study/texts';
@@ -80,6 +81,7 @@ const ConstructionPanel = lazyPanel(() => import('./textcrit/ConstructionPanel')
 const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m) => ({ default: m.RefAuditPanel })));
 const BookmarksPanel = lazyPanel(() => import('./bookmarks/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
 const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => ({ default: m.PrayerPanel })));
+const PrompterPanel = lazyPanel(() => import('./prompter/PrompterPanel').then((m) => ({ default: m.PrompterPanel })));
 const PreachingLogPanel = lazyPanel(() => import('./preachinglog/PreachingLogPanel').then((m) => ({ default: m.PreachingLogPanel })));
 const TrainerPanel = lazyPanel(() => import('./trainer/TrainerPanel').then((m) => ({ default: m.TrainerPanel })));
 const WordListPanel = lazyPanel(() => import('./wordlist/WordListPanel').then((m) => ({ default: m.WordListPanel })));
@@ -135,6 +137,7 @@ export const PANELS: PanelDef[] = [
   ...MODULE_PANELS,
   { id: 'study', titleKey: 'panel.study', component: StudyPanel, icon: 'BookMarked', linkable: true },
   { id: 'sermon', titleKey: 'panel.sermon', component: SermonPanel, icon: 'Mic', linkable: true },
+  { id: 'prompter', titleKey: 'panel.prompter', component: PrompterPanel, icon: 'MonitorPlay', linkable: false },
   { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
   { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
   { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },

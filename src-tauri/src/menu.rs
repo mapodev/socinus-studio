@@ -647,7 +647,7 @@ mod tests {
     #[test]
     fn labels_are_translated() {
         // Language names in their own language, and words German/Polish share with English.
-        const SAME: [&str; 9] = ["Socinus Studio", "Deutsch", "English", "Polski", "Layouts", "Parallel", "Interlinear", "Website socinianism.com", "Forum"];
+        const SAME: [&str; 10] = ["Socinus Studio", "Deutsch", "English", "Polski", "Layouts", "Parallel", "Interlinear", "Website socinianism.com", "Forum", "Teleprompter"];
         let clean = |s: &str| s.replacen('&', "", 1).trim_end_matches('…').trim().to_string();
         let mut labels: Vec<&[String; 3]> = model().menus.iter().map(|m| &m.label).collect();
         for n in all() {

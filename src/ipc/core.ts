@@ -106,6 +106,9 @@ export const api = {
   slidesMonitors: () => invoke<MonitorInfo[]>('slides_monitors'),
   slidesPresentOpen: (monitor: number | null) => invoke<number>('slides_present_open', { monitor }),
   slidesPresentClose: () => invoke<void>('slides_present_close'),
+  /** Opens the teleprompter on a second screen (FEATURES A5; like the presentation window). */
+  prompterOpen: (monitor: number | null) => invoke<number>('prompter_open', { monitor }),
+  prompterClose: () => invoke<void>('prompter_close'),
   /**
    * Starts a slide export: the target dialog first (`null` when cancelled, nothing counted), then
    * the export guard for the deck's protected `sources`. `files`: files written at most (PNG: the

@@ -8,6 +8,7 @@ import type { ExportedQuote, PdfData, Anchor } from '../../ipc/api';
 import type { UiLang } from '../../app/i18n';
 import { rangeLabel, type CanonRange } from '../../app/docTitle';
 import type { OutlineDoc, OutlineSection } from '../slides/deck';
+import { parseRunSheet, type RunSheet } from './runsheet';
 
 export type ItemKind = 'point' | 'passage' | 'illustration' | 'note';
 export const ITEM_KINDS: readonly ItemKind[] = ['point', 'passage', 'illustration', 'note'];
@@ -21,7 +22,7 @@ export interface SermonItem {
   text: string;
   /** Passage chips of the item. */
   refs: CanonRange[];
-  /** "Main point" marker (the run sheet takes these later). */
+  /** "Main point" marker (the run sheet gives each one a cue). */
   main?: boolean;
   /** Sub-items hidden in the editor. */
   collapsed?: boolean;
@@ -46,6 +47,8 @@ export interface SermonDoc {
   wpm?: number;
   /** Target length in minutes. */
   targetMin?: number;
+  /** Run sheet built from the outline and edited by the user (`runsheet.ts`). */
+  runSheet?: RunSheet;
 }
 
 /** Speaking rate bounds and longest target (as checked by `user/structured.rs`). */
@@ -94,6 +97,8 @@ export function parseSermon(value: unknown): SermonDoc | null {
   if (wpm != null) doc.wpm = wpm;
   const target = cleanTarget(v.targetMin);
   if (target != null) doc.targetMin = target;
+  const sheet = parseRunSheet(v.runSheet);
+  if (sheet) doc.runSheet = sheet;
   return doc;
 }
 

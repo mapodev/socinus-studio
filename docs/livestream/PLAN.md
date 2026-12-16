@@ -133,10 +133,10 @@ Legend: **0.4.2** = in the release; **0.4.x** = follow-up patch/minor right afte
 | "Show on stream" in the reader/search/collections context menus and in the command palette | 0.4.2 |
 | Live verse box in the Live Studio: type a passage (same parser as the slides `LiveView`), Enter puts it on preview or program | 0.4.2 |
 | Edition switcher on the fly (verse stays, edition changes), parallel two-edition lower third (e.g. DE/EN) | 0.4.2 (switch), 0.4.x (parallel) |
-| Run sheet from a sermon/slide deck: verses and slides of a deck become the queue | 0.4.2 |
+| Run sheet from a sermon/slide deck: verses and slides of a deck become the queue | 0.4.2 — sermon side done (FEATURES A5): the run sheet model (`src/panels/sermon/runsheet.ts`, stored in the sermon) and its slides exist; cue changes reach the Live Studio's session log (`live:run-cue`). Putting a cue's verses or slides on air from the run sheet is W5 |
 | Hebrew/Greek word on screen from the word study panel | 0.4.x |
 | Bilingual stream (DE + PL lower thirds) | 0.4.x |
-| Teleprompter view for the speaker (FEATURES N22) next to the program | later |
+| Teleprompter view for the speaker (FEATURES N22) next to the program | done outside the Live Studio (A5): Teleprompter panel and `prompter` window on a second screen; showing it inside the Live Studio window is later |
 
 ### 2.8 Live Studio window layout (OBS-inspired)
 
@@ -398,6 +398,7 @@ Scenes, sources library, layers, drag/resize/crop/rotate, snapping, safe areas, 
 - **Test:** vitest for scene model, transforms, hit-testing, snapping, sanitising; Rust tests for show validation.
 
 ### W5 — Bible overlays and run sheet (M)
+**Status 2026-12-16:** the run sheet's model is in place from the sermon side (FEATURES A5): `src/panels/sermon/runsheet.ts` (cues with kind song/prayer/reading/point/illustration/announcement, planned durations, start time; stored in the sermon document and checked in `user/structured.rs`), slides from it (`runSlides.ts`, cue per slide id), the run store `src/panels/prompter/run.ts` (current cue, run clock; follows the presented deck), and cue marks in the session log of presentations and — through the event `live:run-cue` — of the Live Studio while on air. Still open for W5: the run sheet drawer in the Live Studio (scene/verse/slide cues on air by hotkey), the full-screen verse styles, countdown templates and the pixel comparison.
 Verse lower third + full-screen verse in the four share-card styles, edition switch, long-verse paging, run sheet (verses, slides, scene cues), slide source from decks, countdown/starting-soon/end templates, clock/timer, "Show on stream" in search and collections, command-palette entries.
 - **Acceptance:** a prepared run sheet of 20 items runs by hotkey without touching the mouse; slides look identical to the presentation window.
 - **Test:** vitest for run-sheet model and verse paging; visual check against `drawSlide` output (pixel comparison of a rendered frame).
@@ -437,7 +438,7 @@ fMP4 writer from the same tags; record-only mode; file naming; disk-space check.
 - **Acceptance:** guard tests for stream exports (limits, rate, citation required); notarised build streams on a fresh macOS account; review findings closed.
 - **Test:** `npx tsc --noEmit`, `npx vitest run`, `cargo test --lib`; release checklist (`docs/RELEASING.md`).
 
-**Later (0.4.x and after):** work quote and word-study cards if not in W12; macOS desktop audio (ScreenCaptureKit); chroma key; video file sources; RNNoise suppression; audio monitoring; SRT; WHIP; HEVC/AV1 via Enhanced RTMP; YouTube OAuth (broadcast creation, read-only chat); phone remote (N23); teleprompter (N22); virtual camera; Stream Deck; Linux support.
+**Later (0.4.x and after):** work quote and word-study cards if not in W12; macOS desktop audio (ScreenCaptureKit); chroma key; video file sources; RNNoise suppression; audio monitoring; SRT; WHIP; HEVC/AV1 via Enhanced RTMP; YouTube OAuth (broadcast creation, read-only chat); phone remote (N23); teleprompter inside the Live Studio window (the panel and second-screen prompter shipped with A5); virtual camera; Stream Deck; Linux support.
 
 ---
 

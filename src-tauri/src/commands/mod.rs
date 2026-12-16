@@ -10,6 +10,7 @@ pub mod user;
 pub mod reader;
 pub mod xref_anchor;
 pub mod slides;
+pub mod prompter;
 pub mod today;
 pub mod wordstudy;
 pub mod wordlist;
@@ -116,6 +117,8 @@ pub(crate) fn build_keyed<V: Clone>(slots: &KeyedSlots<V>, key: &str, make: impl
 pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
     (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected", "log_write"]),
     (slides::PRESENT_LABEL, &[]),
+    // The teleprompter on a second screen (FEATURES A5): events only, like the presentation window.
+    (prompter::PROMPTER_LABEL, &[]),
     // The Live Studio (livestream PLAN §3 no. 7): its own commands, bounded Bible reads (one
     // chapter per call, every edition is free) and the guarded work quote; nothing else.
     (
@@ -320,6 +323,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         slides::slides_monitors,
         slides::slides_present_open,
         slides::slides_present_close,
+        prompter::prompter_open,
+        prompter::prompter_close,
         live::live_open,
         live::live_take_cue,
         live::live_settings,

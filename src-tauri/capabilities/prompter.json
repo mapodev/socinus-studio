@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "prompter",
+  "description": "Teleprompter on a second screen (FEATURES A5): receives text frames as events and reports keys and the current cue to the workspace window that opened it; no content commands.",
+  "windows": ["prompter"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to"
+  ]
+}

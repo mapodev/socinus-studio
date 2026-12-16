@@ -34,6 +34,8 @@ export default defineConfig(({ mode }) => ({
         // Live Studio window (docs/livestream/PLAN.md); its compositor worker and audio worklet are
         // bundled as separate files (CSP 'self').
         live: 'live.html',
+        // Teleprompter on a second screen (FEATURES A5): only listens for frames, like `present`.
+        prompter: 'prompter.html',
       },
     },
   },
