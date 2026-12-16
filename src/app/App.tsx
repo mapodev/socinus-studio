@@ -34,6 +34,8 @@ import { startPlaceRecorder } from './sync/place';
 import { startPrefsSync } from './sync/prefs';
 import { startQuitSave } from './quitSave';
 import { SessionChip } from './sessions/SessionChip';
+import { TaskChecklist } from './tasks/TaskChecklist';
+import { connectTasks } from './tasks/tasks';
 import './sessions/contextMenu';
 import { startQuickBridge } from '../quick/bridge';
 import { startDeepLinks } from './deeplinks';
@@ -208,6 +210,8 @@ export function App() {
     setDockApi(event.api);
     connectDockContext(event.api);
     connectFocusMode(event.api);
+    // Task checklists (FEATURES L05) tick from the window's panels, link groups and actions.
+    connectTasks(event.api);
     // This window's layout from the session; zero-config first run: the study layout at John 1.
     void restoreWorkspace(event.api, KNOWN_PANELS).then(() => {
       markStartup('workspace-restored');
@@ -264,6 +268,7 @@ export function App() {
       <UpdateDialog />
       <ReportHint />
       <ForumHint />
+      <TaskChecklist />
       <CrashHost />
     </div>
   );

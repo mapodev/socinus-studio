@@ -22,7 +22,7 @@ export const ALL_PANELS = [
 
 /** Panels without a flow of their own yet (warning of the coverage gate). */
 export const SHALLOW = [
-  'home', 'lexicon', 'share', 'library', 'guide', 'context', 'compare', 'wordstudy', 'wordlist', 'instant', 'pdf',
+  'lexicon', 'share', 'library', 'guide', 'context', 'compare', 'wordstudy', 'wordlist', 'instant', 'pdf',
   'modules', 'commentary', 'dictionary', 'book', 'mybooks', 'study', 'sermon', 'explore', 'shortcuts',
   'plans', 'topics', 'persons', 'drill', 'rebuttal', 'witnesses', 'timeline', 'constructions', 'refaudit', 'prayer',
   'history', 'memory', 'bookbuilder', 'atlas', 'synopsis', 'topical', 'quotes',

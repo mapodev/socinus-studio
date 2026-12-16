@@ -49,6 +49,12 @@ describe('automatic session title', () => {
     expect(parseMeta(undefined)).toEqual({ parts: [] });
   });
 
+  it('keeps the task checklist of the session (read by src/app/tasks), objects only', () => {
+    const task = { id: 'sermon', done: ['passage'] };
+    expect(parseMeta({ parts: [], task })).toEqual({ parts: [], task });
+    expect(parseMeta({ parts: [], task: 'sermon' })).toEqual({ parts: [] });
+  });
+
   it('titles the window by the session, else by its panels', () => {
     expect(sessionWindowTitle('Socinus Studio', 'Johannes 1 – Logos', ['Reader'])).toBe('Socinus Studio — Johannes 1 – Logos');
     expect(sessionWindowTitle('Socinus Studio', '', ['Reader', 'Lexicon'])).toBe('Socinus Studio — Reader, Lexicon');

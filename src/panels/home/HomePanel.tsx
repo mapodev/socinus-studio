@@ -1,5 +1,6 @@
 /**
- * Start page: greeting, the one box (same engine as ⌘K), "Continue" (passages, works, notes),
+ * Start page: greeting, the one box (same engine as ⌘K), task starts with checklists (FEATURES L05),
+ * "Continue" (passages, works, notes),
  * recent sessions (reopen a closed window's session),
  * the "Today" card (verse of the day + a short Socinian excerpt, chosen in Rust by date), quick
  * tiles for the tools, a dismissible pointer to the Socinus forum and a quiet content-status footer.
@@ -21,6 +22,7 @@ import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteIte
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
 import { ForumCard } from './ForumCard';
+import { TaskStarts } from './TaskStarts';
 import { errorText, useUserData } from '../../app/userData';
 import type { PanelProps } from '../registry';
 import { usePanelVisible } from '../usePanelVisible';
@@ -369,6 +371,7 @@ export function HomePanel(props: PanelProps) {
             <h1 className="home-greeting">{t(greetingKey(hour))}</h1>
             <OneBox />
           </header>
+          <TaskStarts />
           <div className="home-grid">
             <Continue visible={visible} />
             <TodayCard day={day} />

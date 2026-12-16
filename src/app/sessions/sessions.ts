@@ -92,6 +92,7 @@ let restoring = false;
 
 /** Saves the link groups now (also on unload). */
 export function flushSession(): void {
+  flushMeta();
   window.clearTimeout(linksTimer);
   if (!pendingLinks || !inTauri()) return;
   pendingLinks = false;
@@ -158,8 +159,34 @@ export function noteSessionEvent(event: NamePart): void {
   const parts = nextParts(s.meta.parts, event);
   const name = autoName(parts);
   if (name === s.name && parts.length === s.meta.parts.length) return;
-  useSession.setState({ name, meta: { parts } });
-  if (inTauri()) void sessionsApi.update({ name, meta: { parts } }).catch(() => undefined);
+  const meta = { ...s.meta, parts };
+  useSession.setState({ name, meta });
+  if (inTauri()) void sessionsApi.update({ name, meta }).catch(() => undefined);
+}
+
+let metaTimer: number | undefined;
+let pendingMeta = false;
+
+function flushMeta(): void {
+  window.clearTimeout(metaTimer);
+  if (!pendingMeta || !inTauri()) return;
+  pendingMeta = false;
+  void trackSave(sessionsApi.update({ meta: useSession.getState().meta })).catch(() => undefined);
+}
+
+/**
+ * Sets the task checklist of this session (`src/app/tasks/`); null removes it. Saved with the
+ * session shortly after (several ticks in a row are one write).
+ */
+export function setSessionTask(task: object | null): void {
+  const meta: SessionMeta = { ...useSession.getState().meta };
+  if (task) meta.task = task;
+  else delete meta.task;
+  useSession.setState({ meta });
+  if (!inTauri()) return;
+  pendingMeta = true;
+  window.clearTimeout(metaTimer);
+  metaTimer = window.setTimeout(flushMeta, 300);
 }
 
 /** A search was run in this window (search panel, one box). */
