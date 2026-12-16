@@ -64,6 +64,8 @@ interface Props {
   wordClass?: WordFn<string | undefined>;
   /** Visual-filter slot of a word (`data-vf`, visualFilters/). */
   wordVf?: WordFn<string | undefined>;
+  /** Grammar-filter slots of a word (`data-gf`, grammarFilters/). */
+  wordGf?: WordFn<string | undefined>;
 }
 
 export function safeTokens(json: string): VerseToken[] {
@@ -91,7 +93,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, linkOf, lemma, wordClass, wordVf }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, linkOf, lemma, wordClass, wordVf, wordGf }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -180,6 +182,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                     linkOf={linkOf}
                     wordClass={wordClass}
                     wordVf={wordVf}
+                    wordGf={wordGf}
                     t={t}
                     uiLang={uiLang}
                   />
@@ -229,12 +232,13 @@ interface PieceProps {
   linkOf: WordFn<LinkKind> | undefined;
   wordClass: WordFn<string | undefined> | undefined;
   wordVf: WordFn<string | undefined> | undefined;
+  wordGf: WordFn<string | undefined> | undefined;
   t: ReturnType<typeof useT>;
   uiLang: string;
 }
 
 /** One verse (or the piece of a verse in one paragraph/line), re-rendered only when its own props change. */
-const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, showNumber, sel, foc, heat: h, mark, lemma, handlers, linkOf, wordClass, wordVf, t, uiLang }: PieceProps) {
+const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, showNumber, sel, foc, heat: h, mark, lemma, handlers, linkOf, wordClass, wordVf, wordGf, t, uiLang }: PieceProps) {
   const dossier = showNumber ? dossiersStartingAt(row.canonIds)[0] : undefined;
   const dossierTitle = dossier ? (dossierById(dossier, uiLang)?.title ?? dossier) : '';
   return (
@@ -324,6 +328,7 @@ const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, s
             data-ctx="word"
             data-tok={token.index}
             data-vf={wordVf?.(row, token)}
+            data-gf={wordGf?.(row, token)}
             className={`w${link ? (link === 'cand' ? ' linked cand' : ' linked') : ''}${cls ? ` ${cls}` : ''}${extra ? ` ${extra}` : ''}${lemma?.has(token.index) ? ' lemma-hl' : ''}`}
             onMouseEnter={link ? (e) => handlers.onWordEnter(row, token, e.currentTarget) : undefined}
             onMouseLeave={link ? handlers.onWordLeave : undefined}

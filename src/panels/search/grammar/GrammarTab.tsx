@@ -29,53 +29,19 @@ import { HitsInSelect, OpenInButton, useHitsTarget, useVersesIn } from '../HitsI
 import { RangeSelect, spansOfKey, useSavedRanges } from '../RangeSelect';
 import { builtinName, BUILTIN_RANGES, parseRangeKey } from '../ranges';
 import { extractInlineRange } from '../inlineRange';
-import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot, type Vocabulary } from './model';
+import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot } from './model';
 import { EXPORT_MAX, exportBlocks, exportMarkdown, type ExportInput } from './export';
 import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from '../analysis/ViewSwitch';
 import { useTabResults } from '../analysis/results';
 import { SaveSearchButton, useSavedRun } from '../saved/SavedSearches';
 import { sanitizeGrammar } from '../saved/model';
+import { useFacets, vocabOf } from './facets';
 import './texts';
 import './grammar.css';
 
 const PAGE = 50;
 const EMPTY: GrammarState = { testament: 'NT', slots: [emptySlot()], links: [] };
 
-const facetCache = new Map<GrammarTestament, Promise<GrammarFacets>>();
-function loadFacets(t: GrammarTestament): Promise<GrammarFacets> {
-  let p = facetCache.get(t);
-  if (!p) {
-    p = grammarApi.facets(t);
-    p.catch(() => facetCache.delete(t));
-    facetCache.set(t, p);
-  }
-  return p;
-}
-
-function useFacets(t: GrammarTestament): GrammarFacets | null {
-  const [f, setF] = useState<{ t: GrammarTestament; f: GrammarFacets } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadFacets(t)
-      .then((x) => alive && setF({ t, f: x }))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [t]);
-  return f?.t === t ? f.f : null;
-}
-
-/** Values per dimension over all parts of speech (for the text form). */
-function vocabOf(f: GrammarFacets | null): Vocabulary {
-  const all = f?.byPos['*'] ?? {};
-  const out: Vocabulary = {};
-  for (const d of DIMS) {
-    const v = all[d];
-    if (v) out[d] = v.map(([x]) => x);
-  }
-  return out;
-}
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);

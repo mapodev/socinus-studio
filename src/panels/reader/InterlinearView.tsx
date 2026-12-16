@@ -24,6 +24,8 @@ interface Props {
   srcClass?: (srcWordId: number | null) => string | undefined;
   /** Visual-filter slot of an original-language word (`data-vf`, visualFilters/). */
   srcVf?: (srcWordId: number | null) => string | undefined;
+  /** Grammar-filter slots of an original-language word (`data-gf`, grammarFilters/); its translation word gets them too. */
+  srcGf?: (srcWordId: number | null) => string | undefined;
   /** Token indexes per local verse of the lemma highlighted everywhere (`lemma-hl`). */
   lemma?: ReadonlyMap<number, ReadonlySet<number>>;
 }
@@ -36,7 +38,7 @@ interface Cell {
   entries: WordEntry[];
 }
 
-export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers, srcClass, srcVf, lemma }: Props) {
+export const InterlinearView = memo(function InterlinearView({ panelId, data, interlinear, lookups, title, selected, focused, handlers, srcClass, srcVf, srcGf, lemma }: Props) {
   const t = useT();
 
   const rows = useMemo(() => {
@@ -83,7 +85,7 @@ export const InterlinearView = memo(function InterlinearView({ panelId, data, in
           </button>
           {lead && <span className="rd-il-lead">{lead}</span>}
           {cells.map((c) => (
-            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} onHover={handlers.onWordHover} t={t} srcClass={srcClass} srcVf={srcVf} hl={lemma?.get(row.verse)?.has(c.token.index) ?? false} />
+            <IlCell key={c.token.index} cell={c} row={row} onClick={handlers.onWordClick} onHover={handlers.onWordHover} t={t} srcClass={srcClass} srcVf={srcVf} srcGf={srcGf} hl={lemma?.get(row.verse)?.has(c.token.index) ?? false} />
           ))}
         </div>
       ))}
@@ -99,6 +101,7 @@ function IlCell({
   t,
   srcClass,
   srcVf,
+  srcGf,
   hl,
 }: {
   cell: Cell;
@@ -108,9 +111,11 @@ function IlCell({
   t: (k: string, v?: Record<string, string | number>) => string;
   srcClass?: Props['srcClass'];
   srcVf?: Props['srcVf'];
+  srcGf?: Props['srcGf'];
   hl: boolean;
 }) {
   const { token } = cell;
+  const wordGf = srcGf ? cell.entries.map((e) => srcGf(e.srcWordId)).find((v) => v != null) : undefined;
   return (
     // a11y-ignore: see ChapterView: word cells are a mouse shortcut
     <span
@@ -121,7 +126,7 @@ function IlCell({
       onMouseEnter={cell.entries.length && onHover ? () => onHover(row, token) : undefined}
       onMouseLeave={cell.entries.length && onHover ? () => onHover(row, null) : undefined}
     >
-      <span className="rd-il-word">
+      <span className="rd-il-word" data-gf={wordGf}>
         {cell.text}
         {cell.trail && <span className="rd-il-trail">{cell.trail}</span>}
       </span>
@@ -131,7 +136,7 @@ function IlCell({
           className={`rd-il-src${e.kind && e.kind !== 'sicher' ? ' cand' : ''}`}
           title={e.confidence != null && e.kind ? t('reader.candidate', { p: Math.round(e.confidence * 100) }) : undefined}
         >
-          <span data-vf={srcVf?.(e.srcWordId)} className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
+          <span data-vf={srcVf?.(e.srcWordId)} data-gf={srcGf?.(e.srcWordId)} className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
           <span className="rd-il-translit">{e.translit ?? ''}</span>
           <span className="rd-il-strong">{e.strong != null ? strongLabel(e.testament, e.strong) : ''}</span>
           <span className="rd-il-morph" title={e.morphLabel?.text}>

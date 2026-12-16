@@ -7,6 +7,7 @@
 export const FLOW_FILES = [
   'import.mjs',
   'reader.mjs',
+  'grammarfilters.mjs',
   'panels.mjs',
   'search.mjs',
   'answer.mjs',

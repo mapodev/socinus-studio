@@ -106,11 +106,19 @@ function sourceOf(row: ReaderVerse, byCanon: ReadonlyMap<number, SourceWord[]>):
   return row.canonIds.flatMap((id) => byCanon.get(id) ?? []);
 }
 
+/** One verse without tokens of its own: its words, the source words and the partner of each word (-1 = none). */
+interface PairedVerse {
+  row: ReaderVerse;
+  words: EditionWord[];
+  src: SourceWord[];
+  pairs: number[];
+}
+
 /**
- * The chapter with plain word tokens on every verse that has none, and the slot of each such word
- * under `preset`. Verses that already carry tokens are left as they are.
+ * The chapter with plain word tokens on every verse that has none; `visit` sees each such verse
+ * with its pairing. Verses that already carry tokens are left as they are.
  */
-export function filterChapter(data: ChapterData, source: readonly SourceWord[], testament: Testament, preset: PresetId, basis: Basis | null = null): FilteredChapter {
+function pairVerses(data: ChapterData, source: readonly SourceWord[], testament: Testament, basis: Basis | null, visit: (v: PairedVerse) => void): ChapterData {
   const byCanon = new Map<number, SourceWord[]>();
   for (const w of [...source].sort((x, y) => x.canonId - y.canonId || x.ordinal - y.ordinal)) {
     if (w.testament !== testament || !inBasis(w, testament === 'NT' ? basis : null)) continue;
@@ -119,7 +127,6 @@ export function filterChapter(data: ChapterData, source: readonly SourceWord[], 
     else byCanon.set(w.canonId, [w]);
   }
   const same = testament === 'NT' ? sameGreekWord : (x: string, y: string) => x === y;
-  const slots = new Map<string, number>();
   const verses = data.verses.map((row) => {
     if (row.tokensJson.trim() !== '[]' && row.tokensJson.trim() !== '') return row;
     const words = editionWords(row.text, testament);
@@ -129,6 +136,19 @@ export function filterChapter(data: ChapterData, source: readonly SourceWord[], 
       src.map((s) => wordKey(s.surface, testament)),
       same,
     );
+    visit({ row, words, src, pairs });
+    return { ...row, tokensJson: plainTokensJson(words) };
+  });
+  return { ...data, verses };
+}
+
+/**
+ * The chapter with plain word tokens on every verse that has none, and the slot of each such word
+ * under `preset`. Verses that already carry tokens are left as they are.
+ */
+export function filterChapter(data: ChapterData, source: readonly SourceWord[], testament: Testament, preset: PresetId, basis: Basis | null = null): FilteredChapter {
+  const slots = new Map<string, number>();
+  const out = pairVerses(data, source, testament, basis, ({ row, words, src, pairs }) => {
     // Unpaired words keep their form for the article check (classify.ts); the θεός neighbourhood is
     // the displayed edition's own word order.
     const seq: VfWord[] = pairs.map((j, i) =>
@@ -137,9 +157,28 @@ export function filterChapter(data: ChapterData, source: readonly SourceWord[], 
     classifyVerse(seq, testament, preset).forEach((slot, i) => {
       if (slot != null) slots.set(`${row.verse}:${i}`, slot);
     });
-    return { ...row, tokensJson: plainTokensJson(words) };
   });
-  return { data: { ...data, verses }, slots };
+  return { data: out, slots };
+}
+
+export interface PairedChapter {
+  data: ChapterData;
+  /** `src_word.id` of the partner per `verse:tokenIndex` of the plain tokens. */
+  ids: Map<string, number>;
+}
+
+/**
+ * The chapter with plain word tokens on every verse that has none (the same tokens as
+ * `filterChapter`), and the tagged partner of each such word (grammar filters).
+ */
+export function pairChapter(data: ChapterData, source: readonly SourceWord[], testament: Testament, basis: Basis | null = null): PairedChapter {
+  const ids = new Map<string, number>();
+  const out = pairVerses(data, source, testament, basis, ({ row, src, pairs }) => {
+    pairs.forEach((j, i) => {
+      if (j >= 0) ids.set(`${row.verse}:${i}`, src[j]!.id);
+    });
+  });
+  return { data: out, ids };
 }
 
 /**

@@ -70,6 +70,9 @@ import { markedClasses, witnessClassName, type WitnessKind } from '../textcrit/m
 import { useReadAloud } from './ReadAloud';
 // Visual filters: morphology colouring (FEATURES N18).
 import { VisualFilterLegend, VisualFilterMenu, useVfReader } from './visualFilters';
+// Grammar filters: grammar search hits highlighted in the chapter (FEATURES B10).
+import { GrammarFilterLegend, GrammarFilterMenu, stepHit, useGrammarFilters } from './grammarFilters';
+import type { GrammarFilter } from './grammarFilters/model';
 import { DEFAULT_FONT, MAX_PARALLEL, NO_COLUMNS, NO_HEAT, defaultParallel, lemmaTokensOf, localVerses, passageCanon, tokenEntries, type Mode } from './readerModel';
 import { useReaderRail } from './useReaderRail';
 import { useSympathetic } from './useSympathetic';
@@ -417,6 +420,19 @@ export function ReaderPanel(props: PanelProps) {
   useEffect(() => setPeek(null), [passage.verse, setPeek]);
 
   const vf = useVfReader({ data: shownData, mode, version, lang: versionLang, book: passage.book, lookups });
+  const saveGrammarFilters = useCallback((list: GrammarFilter[]) => setParams({ grammarFilters: list }), [setParams]);
+  const gf = useGrammarFilters({
+    raw: props.params.grammarFilters,
+    save: saveGrammarFilters,
+    data: shownData,
+    vfData: vf.data,
+    mode,
+    version,
+    lang: versionLang,
+    book: passage.book,
+    chapter: passage.chapter,
+    lookups,
+  });
 
   const focusedCanon = useMemo(() => passageCanon(passage), [passage]);
   const selectedVerses = useMemo(() => localVerses(data, selection), [data, selection]);
@@ -446,6 +462,12 @@ export function ReaderPanel(props: PanelProps) {
 
   const book = books.find((b) => b.book === passage.book);
   const title = book ? `${bookLong(book, uiLang)} ${passage.chapter}` : '';
+
+  /** The next or previous verse with a grammar-filter hit, wrapping around the chapter. */
+  const stepGrammarHit = (dir: 1 | -1) => {
+    const to = stepHit(gf.hits, [...focusedCanon][0] ?? null, dir);
+    if (to != null) go({ book: passage.book, chapter: passage.chapter, verse: to % 1000 }, false);
+  };
 
   const step = (delta: 1 | -1) => {
     const to = neighborChapter(books, passage, delta);
@@ -1043,6 +1065,7 @@ export function ReaderPanel(props: PanelProps) {
         )}
         {aloud.button}
         {vf.testament && <VisualFilterMenu testament={vf.testament} />}
+        {gf.testament && <GrammarFilterMenu testament={gf.testament} filters={gf.filters} save={gf.save} />}
         <span className="rd-sep" />
         <button
           type="button"
@@ -1061,6 +1084,7 @@ export function ReaderPanel(props: PanelProps) {
       {witnessOn && <WitnessBar witnessKind={witnessKind} group={group} book={passage.book} setParams={setParams} />}
 
       <VisualFilterLegend vf={vf} />
+      <GrammarFilterLegend gf={gf} current={[...focusedCanon][0] ?? null} onStep={stepGrammarHit} />
 
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} editionLang={versions.find((v) => v.code === booksVersion)?.lang} />}
 
@@ -1082,15 +1106,15 @@ export function ReaderPanel(props: PanelProps) {
       >
         {error && <p className="error rd-message">{error}</p>}
         {empty && !error && <p className="muted rd-message">{t('reader.empty')}</p>}
-        {mode === 'read' && vf.data && (
+        {mode === 'read' && gf.data && (
           <ChapterView
             panelId={props.api.id}
-            data={vf.data}
+            data={gf.data}
             lang={versionLang}
             title={title}
             selected={selectedVerses}
             focused={focusedVerses}
-            margin={vf.data.version === 'RNT1630'}
+            margin={gf.data.version === 'RNT1630'}
             heat={heatMap}
             marks={verseMarks}
             versePerLine={versePerLine}
@@ -1099,6 +1123,7 @@ export function ReaderPanel(props: PanelProps) {
             lemma={lemmaTokens}
             wordClass={witnessWordClass}
             wordVf={vf.wordVf}
+            wordGf={gf.wordGf}
           />
         )}
         {mode === 'interlinear' && shownData && (
@@ -1113,6 +1138,7 @@ export function ReaderPanel(props: PanelProps) {
             handlers={handlers}
             srcClass={witnessSrcClass}
             srcVf={vf.srcVf}
+            srcGf={gf.srcGf}
             lemma={lemmaTokens}
           />
         )}

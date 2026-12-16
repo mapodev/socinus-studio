@@ -3,7 +3,7 @@
  * Reader panel wiring: the book list belongs to the edition shown even when answers arrive out of
  * order, and hovering words does not re-render the reader or its context rail.
  */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { memo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../app/store';
@@ -199,5 +199,19 @@ describe('ReaderPanel', () => {
       globalThis.ResizeObserver = Original;
     }
   });
-});
 
+  it('mounts the grammar filters: header button, legend from the panel parameter, saved back into it', async () => {
+    listBooks.mockResolvedValue([book('John')]);
+    api.updateParameters.mockClear();
+    const filter = { id: 'f1', preset: 'aoristParticiple', name: '', grammar: { testament: 'NT', slots: [{ strongs: [], morph: { tense: ['aorist'], mood: ['participle'] } }], links: [] }, basis: 'all', on: true };
+    render(<ReaderPanel {...props('KJV', { grammarFilters: [filter] })} />);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Grammar filters' })).toBeTruthy();
+    const legend = screen.getByRole('group', { name: 'Grammar filters' });
+    const toggle = within(legend).getByRole('button', { pressed: true });
+    expect(toggle.textContent).toContain('Aorist participles');
+    act(() => toggle.click());
+    const saved = api.updateParameters.mock.calls.at(-1)![0] as { grammarFilters: { on: boolean }[] };
+    expect(saved.grammarFilters.map((f) => f.on)).toEqual([false]);
+  });
+});
