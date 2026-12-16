@@ -415,7 +415,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         notelinks::links_backlinks, notelinks::links_for_passage, notelinks::links_targets, notelinks::links_resolve_title,
         notelinks::mirror_get, notelinks::mirror_set, notelinks::mirror_pick_folder, notelinks::mirror_run_now, notelinks::mirror_open_folder,
         perf::perf_mark,
-        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds,
+        dossier::dossier_status, dossier::dossier_get, dossier::dossier_passages, dossier::rebuttal_build, dossier::dossier_embeds, dossier::check::dossier_check,
         user::user_drill_cards, user::user_drill_save, user::user_drill_reset,
         audit::audit_pick, audit::audit_scan, audit::audit_scan_text, audit::audit_export,
         // Undo/redo timeline (V030-PLAN §4)

@@ -1,0 +1,36 @@
+/* "Check against dossiers" and the dossier badges of passage chips. Colors via --c-* only. */
+.dc-anchor { display: inline-flex; position: relative; }
+.dc-button { display: inline-flex; align-items: center; gap: 4px; }
+.dc-button-label { font-family: var(--font-small); font-size: 12px; }
+@container (max-width: 520px) { .dc-button-label { display: none; } }
+
+.dc-popover {
+  width: 420px; max-height: 70vh; overflow: auto; padding: 10px 12px; background: var(--c-sheet);
+  border: 1px solid var(--c-separator); border-radius: 8px; color: var(--c-text);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 20%, transparent);
+}
+.dc-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-family: var(--font-small); }
+.dc-summary { margin: 4px 0 8px; font-weight: 600; }
+.dc-entries { list-style: none; margin: 0; padding: 0; }
+.dc-entry { padding: 8px 0; border-top: 1px solid var(--c-separator); font-size: 13px; line-height: 1.45; }
+.dc-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.dc-ref { font-weight: 600; color: var(--c-reference); }
+.dc-dossier {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0; border: none; background: transparent; cursor: pointer;
+  text-align: left; color: var(--c-text); font: inherit;
+}
+.dc-dossier:hover { color: var(--c-accent); }
+.dc-h { font-family: var(--font-small); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-secondary); }
+.dc-terms, .dc-diff, .dc-readings { margin-top: 3px; }
+.dc-diff.major .dc-major { color: var(--c-danger); }
+.dc-readings ul { margin: 2px 0 0; padding-left: 18px; }
+.dc-greek { font-family: var(--font-text); }
+
+/* Badge beside a passage chip (title only; a click opens the dossier). */
+.dossier-badges { display: inline-flex; gap: 1px; margin-left: 2px; vertical-align: 0.35em; user-select: none; }
+.dossier-badge {
+  display: inline-flex; padding: 0; margin: 0; border: none; background: transparent; cursor: pointer;
+  color: var(--c-reference); opacity: 0.75; line-height: 1;
+}
+.dossier-badge svg { width: 0.75em; height: 0.75em; stroke-width: 2.4; }
+.dossier-badge:hover, .dossier-badge:focus-visible { opacity: 1; color: var(--c-accent); }

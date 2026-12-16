@@ -47,6 +47,8 @@ import './sermon.css';
 import { DocumentList } from '../study/DocumentList';
 import { Backlinks } from '../notes/WikiParts';
 import { RepeatHint } from '../preachinglog/RepeatHint';
+import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
+import { sermonRanges } from '../dossier/docCheck';
 
 export function SermonPanel(props: PanelProps) {
   const t = useT();
@@ -186,6 +188,7 @@ function Chip({ range, version, lang, onRemove }: { range: CanonRange; version: 
   return (
     <span ref={chip} className="sermon-chip" onMouseEnter={load} onMouseLeave={() => setOpen(false)} onFocus={load} onBlur={() => setOpen(false)} tabIndex={0}>
       {rangeLabel(range, lang)}
+      <DossierBadges range={range} />
       <button type="button" className="sermon-chip-x" title={t('sermon.removeRef')} aria-label={t('sermon.removeRef')} onClick={onRemove}>
         <X size={11} />
       </button>
@@ -298,6 +301,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
             <Presentation size={15} /> {t('sermon.toSlides')}
           </button>
           <ExportButtons documentId={shown} beforeExport={flush} label={t('sermon.handout')} onStatus={status_} panelApi={panelApi} />
+          <DocCheckButton ranges={() => sermonRanges(doc)} />
           <CopyDocLinkButton documentId={shown} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect key={shown} documentId={shown} folderId={folderId} />

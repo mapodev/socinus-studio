@@ -25,6 +25,10 @@ import { Floating } from '../../app/floating';
 import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
 import { openWikiLink, wikiAttrsOf } from './wikiOpen';
 import { Backlinks, WikiSuggestPopup } from './WikiParts';
+import { DossierBadges, dossierBadgesKey } from './dossierBadges';
+import { DocCheckButton } from '../dossier/DocCheck';
+import { noteRanges } from '../dossier/docCheck';
+import { openDossier } from '../../app/workspaceApi';
 
 
 function splitTags(s: string): string[] {
@@ -86,6 +90,11 @@ export function NoteEditor({
       DossierEmbed,
       WikiLink.configure({ lang: () => useSettings.getState().uiLang }),
       WikiSuggest.configure({ onChange: (s) => setSuggest(s), onKey: (e) => suggestKeys.current(e) }),
+      DossierBadges.configure({
+        lang: () => useSettings.getState().uiLang,
+        label: (title) => translate(useSettings.getState().uiLang, 'dossier.badge', { t: title }),
+        open: openDossier,
+      }),
     ],
     editorProps: {
       attributes: { class: 'note-prose', spellcheck: 'true' },
@@ -110,6 +119,12 @@ export function NoteEditor({
   });
 
   const flush = useCallback(() => autosave.flush(), [autosave]);
+
+  // Dossier badges carry titles in the interface language: redraw them when it changes.
+  const uiLang = useSettings((s) => s.uiLang);
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(dossierBadgesKey, true));
+  }, [editor, uiLang]);
 
   function schedule() {
     if (!editorReady.current) return;
@@ -350,6 +365,7 @@ export function NoteEditor({
             {tool(t('notes.ordered'), active?.ordered, () => editor.chain().focus().toggleOrderedList().run(), ListOrdered)}
             {tool(t('notes.quote'), active?.quote, () => editor.chain().focus().toggleBlockquote().run(), Quote)}
             <EmbedButton editor={editor} group={group} icon={BookOpenText} />
+            <DocCheckButton ranges={() => noteRanges(editor.getJSON() as DocJson)} />
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>

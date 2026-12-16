@@ -37,6 +37,8 @@ import './study.css';
 import { DocumentList } from './DocumentList';
 import { anchorKey, resolveCached } from './quoteCache';
 import { Backlinks } from '../notes/WikiParts';
+import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
+import { studyRanges } from '../dossier/docCheck';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
 function groupPassageText(p: { book: number; chapter: number; verse?: number; verseTo?: number } | undefined, lang: UiLang): string {
@@ -239,6 +241,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
         <div className="study-toolbar" role="toolbar">
           <ExportButtons documentId={shown} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <ExportButtons documentId={shown} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <DocCheckButton ranges={() => studyRanges(doc)} />
           <CopyDocLinkButton documentId={shown} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect key={shown} documentId={shown} folderId={folderId} />
@@ -258,7 +261,8 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
         <section className="study-passage">
           <header>
             <h2>
-              {ref} <span className="study-version">{doc.version}</span>
+              {ref}
+              <DossierBadges range={doc.passage} /> <span className="study-version">{doc.version}</span>
             </h2>
             <button
               type="button"

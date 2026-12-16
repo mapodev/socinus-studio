@@ -157,6 +157,57 @@ export interface DossierEmbed {
   error: string | null;
 }
 
+/** A dossier at a passage a document cites: link text only (the badge shows the title). */
+export interface CheckDossier {
+  id: string;
+  label: string;
+  title: string;
+}
+
+/** A key original-language term of a dossier: the word with free lexicon data, never the note. */
+export interface CheckTerm {
+  testament: 'OT' | 'NT';
+  strong: number;
+  lemma: string | null;
+  translit: string | null;
+  gloss: LText | null;
+}
+
+/** How the Greek editions differ in the disputed verses (TAGNT; NT only). */
+export interface EditionDifferences {
+  verses: number;
+  /** Words only in the TR/KJV text. */
+  tr: number;
+  /** Words only in NA. */
+  na: number;
+  /** NA words where the TR reads differently. */
+  diff: number;
+  /** At least one difference affects the translation. */
+  major: boolean;
+}
+
+export interface CheckEntry {
+  canonFrom: number;
+  canonTo: number;
+  dossiers: CheckDossier[];
+  moreDossiers: number;
+  terms: CheckTerm[];
+  differences: EditionDifferences | null;
+}
+
+/** "Check my document": the disputed passages among the passages a document cites (bounded). */
+export interface DossierCheck {
+  /** Distinct passages checked. */
+  checked: number;
+  /** Passages with a dossier (= `entries.length`). */
+  disputed: number;
+  entries: CheckEntry[];
+  /** More than 200 distinct passages: the rest was not checked. */
+  truncated: boolean;
+  /** No dossier package: no key terms. */
+  dossiersMissing: boolean;
+}
+
 /** Stored SM-2 state of a trainer card (`user::drill`). */
 export interface DrillCardState {
   cardId: string;
@@ -179,6 +230,8 @@ export const dossierApi = {
   rebuttal: (ranges: RebuttalRange[], uiLang: string, versions: string[]) => invoke<Rebuttal>('rebuttal_build', { ranges, uiLang, versions }),
   /** Text of dossiers embedded in a note: `display` (read throttle) or `export` (cap + export pot). */
   embeds: (refs: DossierRef[], purpose: 'display' | 'export') => invoke<DossierEmbed[]>('dossier_embeds', { refs, purpose }),
+  /** Disputed passages among a document's passages: index data, term identities, edition differences; no dossier text. */
+  check: (ranges: CanonRange[], uiLang: string) => invoke<DossierCheck>('dossier_check', { ranges, uiLang }),
   drillCards: () => invoke<DrillCardState[]>('user_drill_cards'),
   drillSave: (card: DrillCardState) => invoke<DrillCardState>('user_drill_save', { card }),
   drillReset: (dossier: string | null) => invoke<number>('user_drill_reset', { dossier }),

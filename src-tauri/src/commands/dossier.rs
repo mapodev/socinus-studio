@@ -26,6 +26,11 @@
 //! display (read throttle) and for Markdown/PDF export (30,000 characters per action and the
 //! dossier export pot, `guard::check_dossier_export`). Study packs (`.sstudy`) carry the reference
 //! only.
+//!
+//! "Check my document" ([`check::dossier_check`], FEATURES N02/B11) lists the disputed passages a
+//! document cites with index data, key-term identities and edition differences only (no text).
+
+pub mod check;
 
 use std::collections::HashMap;
 

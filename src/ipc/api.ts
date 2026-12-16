@@ -20,6 +20,7 @@ export { readerApi } from './reader';
 export { contextApi } from './context';
 export { timelineApi } from './timeline';
 export { dossierApi } from './dossier';
+export type { CheckDossier, CheckEntry, CheckTerm, DossierCheck, EditionDifferences } from './dossier';
 export { prayerApi } from './prayer';
 export { preachingApi, PREACHING_PAGE, PREACHING_MAX_MARKS, PREACHING_MAX_QUERY } from './preaching';
 export type { CanonSpan, EarlierUse, PreachingEdit, PreachingEntry, PreachingInput, PreachingKind, PreachingMark, PreachingPage } from './preaching';
