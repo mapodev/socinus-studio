@@ -274,19 +274,20 @@ impl SyncState {
             Ok(Some((e, Config::from(&cfg), db::meta(c, "rejoin")?.is_some())))
         });
         if let Ok(Some((e, cfg, rejoin))) = loaded {
-            {
-                // the status guard is dropped before the engine lock: elsewhere the engine is
-                // locked first (`stamp_now`), so holding both here could deadlock
-                let mut st = self.status.lock();
-                st.linked = true;
-                st.rejoin = rejoin;
-                st.state = if e.status == "removed" { "removed".into() } else { "syncing".into() };
-                st.file = Some(cfg.path.clone());
-                st.device_name = e.name.clone();
-                st.device_id = e.device_id.clone();
-                st.encrypted = cfg.encrypted;
-            }
+            let state = if e.status == "removed" { "removed" } else { "syncing" };
+            let (name, device_id, file, encrypted) = (e.name.clone(), e.device_id.clone(), cfg.path.clone(), cfg.encrypted);
+            // the engine is set before the status says linked (a caller seeing `linked` finds it),
+            // and the status guard is never held while the engine is taken: elsewhere the engine
+            // is locked first (`stamp_now`), so holding both here could deadlock
             *self.engine.lock() = Some((e, cfg));
+            let mut st = self.status.lock();
+            st.linked = true;
+            st.rejoin = rejoin;
+            st.state = state.into();
+            st.file = Some(file);
+            st.device_name = name;
+            st.device_id = device_id;
+            st.encrypted = encrypted;
         }
     }
 
@@ -1046,7 +1047,7 @@ fn device_edit(app: &AppHandle, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>
         user.with(|c| {
             let tx = c.transaction()?;
             let mut local = db::DbLocal::new(&tx, &NoContent, &cat);
-            let r = f(e, &mut local).and_then(|_| db::save_engine(&tx, e, &before)).and_then(|_| tx.commit());
+            let r = f(e, &mut local).and_then(|_| local.check()).and_then(|_| db::save_engine(&tx, e, &before)).and_then(|_| tx.commit());
             if let Err(err) = r {
                 // memory follows the rolled back database
                 e.mirror = before;
@@ -1352,7 +1353,7 @@ fn quiet_edit_in<T>(user: &UserStore, e: &mut Engine, f: impl FnOnce(&mut Engine
         let mut local = db::DbLocal::new(&tx, &NoContent, &cat);
         let out = f(e, &mut local);
         // local edits change the clock and the dirty list, never the mirror (no copy of it)
-        let r = db::save_state(&tx, e).and_then(|_| tx.commit());
+        let r = local.check().and_then(|_| db::save_state(&tx, e)).and_then(|_| tx.commit());
         if let Err(err) = r {
             let _ = db::load_engine(c, e);
             return Err(err.into());

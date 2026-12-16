@@ -314,13 +314,23 @@ pub fn confirm(conn: &mut Connection, engine: &mut Engine, content: &dyn Content
 /// [`confirm`] with the read-back already decoded (`decodes`), outside the database lock.
 fn confirm_checked(conn: &mut Connection, engine: &mut Engine, content: &dyn Content, job: &WriteJob, back: Option<&[u8]>, decodes: bool) -> Result<bool> {
     let before = engine.mirror.clone();
-    let tx = conn.transaction()?;
-    let cat = engine.cat.clone();
-    let mut local = DbLocal::new(&tx, content, &cat);
-    let confirmed = engine.confirm_checked(&mut local, job, back, decodes);
-    db::save_engine(&tx, engine, &before)?;
-    tx.commit()?;
-    Ok(confirmed)
+    let run = |conn: &mut Connection, engine: &mut Engine| -> Result<bool> {
+        let tx = conn.transaction()?;
+        let cat = engine.cat.clone();
+        let mut local = DbLocal::new(&tx, content, &cat);
+        let confirmed = engine.confirm_checked(&mut local, job, back, decodes);
+        local.check()?; // a lost local write is never committed as confirmed
+        db::save_engine(&tx, engine, &before)?;
+        tx.commit()?;
+        Ok(confirmed)
+    };
+    let r = run(conn, engine);
+    if r.is_err() {
+        // rolled back: the engine goes back to what the database holds
+        engine.mirror = before;
+        let _ = db::load_engine(conn, engine);
+    }
+    r
 }
 
 /// Phase 4 with the outcome of phase 3: a failed write is reported as `E_WRITE` (the status shows
@@ -582,6 +592,7 @@ fn link_steps(
         engine.not_synced.clear();
         engine.link(&mut local, sync_id, at);
         db::seed(engine, &mut local, file_state, engine.wall(at), false)?;
+        local.check()?; // a lost seed write leaves nothing linked
         db::set_enabled(&tx, true)?;
         db::save_engine(&tx, engine, &State::new())?;
         tx.commit()?;

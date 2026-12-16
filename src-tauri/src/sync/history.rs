@@ -232,7 +232,8 @@ pub fn restore_in(db: &impl Db, engine: &mut Engine, content: &dyn Content, byte
         let tx = c.transaction()?;
         let cat = engine.cat.clone();
         let mut local = DbLocal::new(&tx, content, &cat);
-        let r = db::restore(engine, &mut local, &dec.state, at).and_then(|n| db::save_state(&tx, engine).map(|_| n));
+        // a lost local write rolls the restore back (`DbLocal::check`)
+        let r = db::restore(engine, &mut local, &dec.state, at).and_then(|n| local.check().map(|_| n)).and_then(|n| db::save_state(&tx, engine).map(|_| n));
         match r.and_then(|n| tx.commit().map(|_| n)) {
             Ok(n) => Ok(n),
             Err(e) => {

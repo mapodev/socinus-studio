@@ -106,21 +106,28 @@ pub const DAMAGED: &str = "[backup:config-damaged]";
 
 /// Reads the state; a missing file is the default (off). A damaged or unreadable file is kept
 /// aside (`fileio::read_json_state`) and the default is saved with [`DAMAGED`] as the last error,
-/// so the user sees that automatic backup was turned off instead of finding it silently off.
+/// so the user sees that automatic backup was turned off instead of finding it silently off. A
+/// file that can be neither read nor moved aside (a sharing lock) is no damage: the default is
+/// returned but not saved, and [`save`] replaces the file only after moving it aside
+/// (`fileio::check_held`); every load reads the file again, so the configuration comes back as
+/// soon as the lock is gone.
 pub fn load(data_dir: &Path) -> AutoState {
-    let p = path(data_dir);
-    let existed = p.exists();
-    if let Some(st) = crate::fileio::read_json_state(&p) {
-        return st;
-    }
+    use crate::fileio::StateFile;
     let mut st = AutoState::default();
-    if existed {
-        log::warn!("{FILE} was damaged: automatic backup is off until it is set up again");
-        st.status.last_error = Some(format!("{DAMAGED} {FILE}"));
-        st.status.failed_at = Some(crate::user::now_ms());
-        if let Err(e) = save(data_dir, &st) {
-            log::warn!("{FILE} could not be written again: {e}");
+    match crate::fileio::read_json_state(&path(data_dir)) {
+        StateFile::Loaded(st) => return st,
+        StateFile::Missing => return st,
+        StateFile::Unreadable => {
+            log::warn!("{FILE} could not be read; it is kept as it is and not overwritten");
+            return st;
         }
+        StateFile::Damaged => {}
+    }
+    log::warn!("{FILE} was damaged: automatic backup is off until it is set up again");
+    st.status.last_error = Some(format!("{DAMAGED} {FILE}"));
+    st.status.failed_at = Some(crate::user::now_ms());
+    if let Err(e) = save(data_dir, &st) {
+        log::warn!("{FILE} could not be written again: {e}");
     }
     st
 }
@@ -144,7 +151,7 @@ pub fn save(data_dir: &Path, state: &AutoState) -> std::io::Result<()> {
         f.write_all(&serde_json::to_vec_pretty(state).map_err(std::io::Error::other)?)?;
         f.sync_all()
     });
-    let r = written.and_then(|()| std::fs::rename(&tmp, path(data_dir)));
+    let r = written.and_then(|()| crate::fileio::check_held(&path(data_dir))).and_then(|()| std::fs::rename(&tmp, path(data_dir)));
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -273,6 +280,33 @@ mod tests {
         let aside = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{FILE}.damaged-"))).count();
         assert_eq!(aside, 1, "the damaged file is kept");
         assert_eq!(load(&d), st, "the notice survives the next load");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A file locked by another program (neither readable nor movable) is no damage: no notice,
+    /// nothing written over it, and the configuration is back once it reads again.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_file_is_not_reset() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("sozzini-autobackup-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let on = AutoState { config: AutoConfig { enabled: true, ..Default::default() }, ..Default::default() };
+        save(&d, &on).unwrap();
+        let bytes = std::fs::read(path(&d)).unwrap();
+        std::fs::set_permissions(path(&d), std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let locked = std::fs::read(path(&d)).is_err();
+        if locked {
+            let st = load(&d);
+            assert_eq!(st, AutoState::default(), "no damage notice for a lock");
+            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(path(&d), std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(std::fs::read(path(&d)).unwrap(), bytes, "not overwritten");
+            assert!(load(&d).config.enabled, "back once it reads again");
+        }
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 

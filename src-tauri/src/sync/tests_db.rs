@@ -1335,3 +1335,22 @@ fn a_failing_dirty_write_rolls_the_stamp_pass_back() {
     sync(&mut b, &f, T0 + 4000);
     assert_eq!(text(&b.c, "SELECT body FROM note WHERE id = 1"), "zwei");
 }
+
+/// A local write that fails while a link seeds the rows (here: every insert into `sync_dirty`)
+/// fails the link before anything is committed (`DbLocal::check`): nothing stays linked, and the
+/// next link sends every row.
+#[test]
+fn a_failing_seed_write_leaves_nothing_linked() {
+    let dir = Folder::new("seed-fail");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    a.c.execute_batch("CREATE TRIGGER fail_dirty BEFORE INSERT ON sync_dirty BEGIN SELECT RAISE(ABORT, 'forced'); END;").unwrap();
+    let r = service::link(&mut a.c, &mut a.e, &Fake, &f, "66666666666666666666666666666666", None, T0 + 1000);
+    assert!(r.is_err(), "a lost seed write must fail the link: {r:?}");
+    assert_eq!(count(&a.c, "SELECT enabled FROM sync_ctx"), 0, "nothing linked");
+    a.c.execute_batch("DROP TRIGGER fail_dirty").unwrap();
+    create(&mut a, &f, T0 + 2000);
+    join(&mut b, &f, T0 + 3000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), count(&a.c, "SELECT count(*) FROM note"));
+}

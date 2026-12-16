@@ -134,7 +134,7 @@ impl SessionStore {
     /// as `.damaged-<ms>`, `fileio::read_json_state`). Records with invalid or duplicate ids are
     /// dropped.
     pub fn load(path: &Path) -> SessionStore {
-        let mut store: SessionStore = crate::fileio::read_json_state(path).unwrap_or_default();
+        let mut store: SessionStore = crate::fileio::read_json_state(path).ok().unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         store.sessions.retain(|s| is_session_id(&s.id) && seen.insert(s.id.clone()));
         store
@@ -142,6 +142,7 @@ impl SessionStore {
 
     /// Writes atomically and durably (`fileio::write_durable`).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::fileio::check_held(path)?;
         crate::fileio::write_durable(path, &serde_json::to_vec(self)?)
     }
 

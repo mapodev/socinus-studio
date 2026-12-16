@@ -64,6 +64,8 @@ pub async fn live_open(app: AppHandle, state: State<'_, LiveState>, cue: Option<
         return Ok(());
     }
     *state.cue.lock() = cue;
+    // A close confirmed for an earlier window never lets this one close unasked.
+    state.close_confirmed.store(false, Ordering::SeqCst);
     let window = WebviewWindowBuilder::new(&app, WINDOW_LABEL, WebviewUrl::App("live.html".into()))
         .on_new_window(crate::navlock::deny_new_window)
         .title(WINDOW_TITLE)
@@ -284,6 +286,9 @@ pub async fn live_stop(webview: Webview, state: State<'_, LiveState>) -> Result<
 #[tauri::command]
 pub async fn live_close(webview: Webview, state: State<'_, LiveState>) -> Result<()> {
     require_live(&webview)?;
+    // Set before the stop: a second close during the stop finds it set too, and the window's
+    // `Destroyed` clears it after whichever close came last (a new window clears it as well).
+    state.close_confirmed.store(true, Ordering::SeqCst);
     if let Some(session) = state.take() {
         crate::commands::blocking(move || {
             session.stop();
@@ -291,7 +296,6 @@ pub async fn live_close(webview: Webview, state: State<'_, LiveState>) -> Result
         })
         .await?;
     }
-    state.close_confirmed.store(true, Ordering::SeqCst);
     webview.window().close().map_err(|e| other(e.to_string()))
 }
 

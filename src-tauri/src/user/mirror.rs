@@ -87,9 +87,10 @@ pub fn path(data_dir: &Path) -> PathBuf {
 }
 
 /// Reads the state; a missing file is the default (off). A damaged one is kept aside
-/// (`fileio::read_json_state`), so the files it listed can still be found there.
+/// (`fileio::read_json_state`), so the files it listed can still be found there; one that can be
+/// neither read nor moved aside is not overwritten by [`save`] (`fileio::check_held`).
 pub fn load(data_dir: &Path) -> MirrorState {
-    crate::fileio::read_json_state(&path(data_dir)).unwrap_or_default()
+    crate::fileio::read_json_state(&path(data_dir)).ok().unwrap_or_default()
 }
 
 /// Writes `bytes` to `target` through a temporary file in the same folder (never half a file). The
@@ -128,6 +129,7 @@ fn remove_stale_tmp(folder: &Path) {
 pub fn save(data_dir: &Path, st: &MirrorState) -> std::io::Result<()> {
     std::fs::create_dir_all(data_dir)?;
     let bytes = serde_json::to_vec_pretty(st).map_err(std::io::Error::other)?;
+    crate::fileio::check_held(&path(data_dir))?;
     write_atomic(&path(data_dir), &bytes)
 }
 

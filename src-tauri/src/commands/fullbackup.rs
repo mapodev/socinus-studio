@@ -689,8 +689,9 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
                                 continue;
                             }
                         }
-                        if crate::commands::slides::save_deck_in(&slides, &id, deck).is_ok() {
-                            slides_done += 1;
+                        match crate::commands::slides::save_deck_in(&slides, &id, deck) {
+                            Ok(()) => slides_done += 1,
+                            Err(e) => warn(&format!("slide deck {id} not restored"), std::io::Error::other(e.to_string())),
                         }
                     }
                 }

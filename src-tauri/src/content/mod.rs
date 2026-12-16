@@ -108,6 +108,16 @@ pub struct Pool {
     /// until it moves, then takes whichever connection came free (not always the first).
     releases: Mutex<u64>,
     freed: Condvar,
+    /// When opening a further connection last failed: no new try before [`RETRY_AFTER`] (a
+    /// caller waits for a busy connection instead of deriving the key again on every call).
+    grow_failed: Mutex<Option<std::time::Instant>>,
+}
+
+/// How long a failed open of a content connection is not tried again.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn recent(at: Option<std::time::Instant>) -> bool {
+    at.is_some_and(|t| t.elapsed() < RETRY_AFTER)
 }
 
 thread_local! {
@@ -169,13 +179,13 @@ pub type Opener = Box<dyn Fn() -> Result<Connection> + Send + Sync>;
 impl Pool {
     pub fn new(conns: Vec<Connection>) -> Pool {
         assert!(!conns.is_empty(), "pool without connections");
-        Pool { conns: conns.into_iter().map(|c| OnceLock::from(Mutex::new(c))).collect(), more: None, grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new() }
+        Pool { conns: conns.into_iter().map(|c| OnceLock::from(Mutex::new(c))).collect(), more: None, grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new(), grow_failed: Mutex::new(None) }
     }
 
     /// A pool of up to `size` connections, `first` open; `more` opens the others when needed.
     pub fn lazy(first: Connection, size: usize, more: Opener) -> Pool {
         let conns = std::iter::once(OnceLock::from(Mutex::new(first))).chain((1..size).map(|_| OnceLock::new())).collect();
-        Pool { conns, more: Some(more), grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new() }
+        Pool { conns, more: Some(more), grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new(), grow_failed: Mutex::new(None) }
     }
 
     /// The open connections with their slot index.
@@ -247,13 +257,18 @@ impl Pool {
         let more = self.more.as_ref()?;
         let _grow = self.grow.try_lock()?;
         let (index, slot) = self.conns.iter().enumerate().find(|(_, c)| c.get().is_none())?;
+        if recent(*self.grow_failed.lock()) {
+            return None;
+        }
         match more() {
             Ok(conn) => {
+                *self.grow_failed.lock() = None;
                 let conn = slot.get_or_init(|| Mutex::new(conn)).try_lock()?;
                 Some(Lease { pool: self, index, conn: Some(conn) })
             }
             Err(e) => {
                 log::warn!("further content connection not opened: {e}");
+                *self.grow_failed.lock() = Some(std::time::Instant::now());
                 None
             }
         }
@@ -281,6 +296,9 @@ pub struct ContentStore {
     pools: HashMap<Db, OnceLock<Pool>>,
     /// Serializes opening an optional file on first use.
     opening: Mutex<()>,
+    /// Optional files whose first open failed: when, and why. Such a file is not available
+    /// ([`ContentStore::has`]) and not opened again before [`RETRY_AFTER`].
+    failed: Mutex<HashMap<Db, (std::time::Instant, String)>>,
     /// How a further Bible connection is readied ([`OPEN_PLAIN`], [`OPEN_ATTACH`],
     /// [`OPEN_FALLBACK`]): like the open ones, so every connection reads the same data.
     open_mode: Arc<AtomicU8>,
@@ -412,6 +430,7 @@ impl ContentStore {
             dir: dir.to_path_buf(),
             pools,
             opening: Mutex::new(()),
+            failed: Mutex::new(HashMap::new()),
             open_mode,
             generation,
             open_data: (open_data == OpenData::Attached).into(),
@@ -473,6 +492,7 @@ impl ContentStore {
             dir: dir.to_path_buf(),
             pools,
             opening: Mutex::new(()),
+            failed: Mutex::new(HashMap::new()),
             open_mode: Arc::new(AtomicU8::new(OPEN_PLAIN)),
             generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             open_data: open_data.into(),
@@ -485,8 +505,13 @@ impl ContentStore {
     pub fn has(&self, db: Db) -> bool {
         match db {
             Db::Module(id) => crate::modules::module_exists(id),
-            _ => self.pools.contains_key(&db),
+            _ => self.pools.contains_key(&db) && !self.open_failed(db),
         }
+    }
+
+    /// Whether the last open of optional file `db` failed less than [`RETRY_AFTER`] ago.
+    fn open_failed(&self, db: Db) -> bool {
+        recent(self.failed.lock().get(&db).map(|f| f.0))
     }
 
     pub fn with<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -507,12 +532,22 @@ impl ContentStore {
         if let Some(pool) = cell.get() {
             return Ok(pool);
         }
-        let pool = content_pool(&self.dir, db, open_content(&self.dir, db)?, Box::new(|_| Ok(())));
+        if let Some((at, why)) = self.failed.lock().get(&db) {
+            if recent(Some(*at)) {
+                return Err(ContentError::Other(why.clone()));
+            }
+        }
+        let first = open_content(&self.dir, db).inspect_err(|e| {
+            log::warn!("{} not opened: {e}", db.file_name());
+            self.failed.lock().insert(db, (std::time::Instant::now(), e.to_string()));
+        })?;
+        self.failed.lock().remove(&db);
+        let pool = content_pool(&self.dir, db, first, Box::new(|_| Ok(())));
         Ok(cell.get_or_init(|| pool))
     }
 
     pub fn loaded(&self) -> Vec<Db> {
-        Db::ALL.into_iter().filter(|d| self.pools.contains_key(d)).collect()
+        Db::ALL.into_iter().filter(|d| self.pools.contains_key(d) && !self.open_failed(*d)).collect()
     }
 }
 
@@ -944,5 +979,30 @@ mod pool_tests {
             }
         });
         assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 16 * 50);
+    }
+}
+
+#[cfg(test)]
+mod failed_open_tests {
+    use super::*;
+
+    /// An optional file whose first open fails is not reported as available, and is not opened
+    /// again on every call (the failure is remembered for [`RETRY_AFTER`]).
+    #[test]
+    fn a_failed_optional_open_is_not_available() {
+        let dir = std::env::temp_dir().join(format!("sozzini-content-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(Db::Dossiers.file_name()), b"not a database").unwrap();
+        let mut store = ContentStore::from_connections(&dir, vec![], false);
+        store.pools.insert(Db::Dossiers, OnceLock::new());
+        assert!(store.has(Db::Dossiers), "before the first use the file counts");
+        assert!(store.with(Db::Dossiers, |_| Ok(())).is_err());
+        assert!(!store.has(Db::Dossiers), "a failed open is remembered");
+        assert!(!store.loaded().contains(&Db::Dossiers));
+        let at = store.failed.lock()[&Db::Dossiers].0;
+        assert!(store.with(Db::Dossiers, |_| Ok(())).is_err());
+        assert_eq!(store.failed.lock()[&Db::Dossiers].0, at, "not opened again within the back-off");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

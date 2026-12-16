@@ -177,11 +177,12 @@ impl Session {
     /// Reads the session; a missing or damaged file is an empty session (a damaged one is kept
     /// beside as `.damaged-<ms>`, `fileio::read_json_state`).
     pub fn load(path: &Path) -> Session {
-        crate::fileio::read_json_state(path).unwrap_or_default()
+        crate::fileio::read_json_state(path).ok().unwrap_or_default()
     }
 
     /// Writes atomically and durably (`fileio::write_durable`).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::fileio::check_held(path)?;
         crate::fileio::write_durable(path, &serde_json::to_vec(self)?)
     }
 
@@ -324,6 +325,8 @@ fn write_state(path: &Path, bytes: &[u8], last: &mut Option<Written>, durable: b
     let hash = hash_bytes(bytes);
     let now = std::time::Instant::now();
     let Some(sync) = write_mode(*last, hash, durable, now) else { return Ok(false) };
+    // A file that could not be read at start is never replaced while it is still in place.
+    crate::fileio::check_held(path)?;
     if sync {
         crate::fileio::write_durable(path, bytes)?;
     } else {

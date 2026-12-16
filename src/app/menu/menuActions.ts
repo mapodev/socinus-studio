@@ -96,13 +96,14 @@ async function contentCheck(): Promise<void> {
 }
 
 async function exportSlides(handout: boolean): Promise<void> {
-  const s = (await loadSlidesStore()).getState();
-  if (s.deck.slides.length === 0) {
-    notice(tr('menu.slidesEmpty'), true);
-    return;
-  }
-  const layout = handout ? (s.handout > 0 ? s.handout : 4) : 0;
   try {
+    // A chunk that fails to load is reported like a failed export, never an unhandled rejection.
+    const s = (await loadSlidesStore()).getState();
+    if (s.deck.slides.length === 0) {
+      notice(tr('menu.slidesEmpty'), true);
+      return;
+    }
+    const layout = handout ? (s.handout > 0 ? s.handout : 4) : 0;
     const [{ exportDeck }, { slideLabels }] = await Promise.all([import('../../panels/slides/exporter'), import('../../panels/slides/presentation')]);
     const r = await exportDeck(s.deck, 'pdf', slideLabels(), { creator: tr('slides.wordmark') }, () => undefined, {
       handout: layout,
@@ -275,9 +276,13 @@ export function installMenuActions(): void {
     if (w) void presentFrom({ kind: 'word', testament: w.testament, number: w.strong, canonId: w.canonId ?? null });
   });
   menuAction('present-start', async () => {
-    if ((await loadSlidesStore()).getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
-    openPanel('slides', {}, { reuse: true });
-    await (await import('../../panels/slides/presentation')).presentOrNotify();
+    try {
+      if ((await loadSlidesStore()).getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
+      openPanel('slides', {}, { reuse: true });
+      await (await import('../../panels/slides/presentation')).presentOrNotify();
+    } catch (e) {
+      notice(errorTextNow(e), true);
+    }
   }, { keywords: 'present second screen zweiter bildschirm prezentuj beamer' });
 
   // Window
