@@ -1,9 +1,11 @@
 /**
  * Library catalogue (PLAN §5.6): all works, filtered by language, author, year and a title/author
- * search, grouped by author. Opening a card shows the work in the `work` panel.
+ * search, grouped by author. Opening a card shows the work in the `work` panel. "Ask this author"
+ * (group heading) and "Ask these works" (header, for a narrowing filter) open the answer panel
+ * scoped (`answer/askScope.ts`).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { MessageCircleQuestion, Search } from 'lucide-react';
 import { api, type WorkInfo } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -15,6 +17,8 @@ import './library.css';
 import { MyBooks } from '../modules/MyContent';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { errorText } from '../../app/userData';
+import { askAbout } from '../answer/askScope';
+import { catalogScope } from '../answer/scope';
 
 export interface CatalogFilter {
   query: string;
@@ -91,6 +95,7 @@ export function LibraryPanel(props: PanelProps) {
   const langs = useMemo(() => WORK_LANGS.filter((l) => works.some((w) => w.lang === l)), [works]);
   const groups = useMemo(() => catalog(works, filter), [works, filter]);
   const count = groups.reduce((n, g) => n + g.works.length, 0);
+  const askScope = useMemo(() => catalogScope(filter, groups.flatMap((g) => g.works)), [filter, groups]);
   const set = (patch: Partial<CatalogFilter>) => setFilter((f) => ({ ...f, ...patch }));
 
   return (
@@ -98,6 +103,11 @@ export function LibraryPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.library')}</span>
         <span className="lib-count">{t('library.count', { n: count })}</span>
+        {askScope && (
+          <button type="button" className="icon-btn lib-ask-all" onClick={() => askAbout(askScope, askScope.kind === 'work' ? (groups[0]?.works[0]?.title ?? null) : null)} aria-label={t('answer.askWorks')} title={t('answer.askWorks')}>
+            <MessageCircleQuestion size={16} />
+          </button>
+        )}
       </PanelHeader>
       <div className="lib-filters">
         <label className="lib-search">
@@ -146,7 +156,14 @@ export function LibraryPanel(props: PanelProps) {
             const g = groups[i]!;
             return (
               <section className="lib-group">
-                <h2 className="lib-author">{g.author ?? t('library.author.unknown')}</h2>
+                <h2 className="lib-author">
+                  {g.author ?? t('library.author.unknown')}
+                  {g.author && (
+                    <button type="button" className="lib-ask" onClick={() => askAbout({ kind: 'author', author: g.author! }, g.author)} aria-label={t('answer.askAuthor')} title={t('answer.askAuthor')}>
+                      <MessageCircleQuestion size={14} />
+                    </button>
+                  )}
+                </h2>
                 <div className="lib-grid">
                   {g.works.map((w) => (
                     <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang}>

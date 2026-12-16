@@ -540,6 +540,28 @@ mod with_content {
         for e in v["excerpts"].as_array().unwrap() {
             assert!(e["excerpt"].as_str().unwrap().chars().count() <= tools::EXCERPT_CHARS);
         }
+        assert!(v["scopeWorks"].is_null(), "the whole library by default");
+        // "Ask this work": the same bounds, excerpts of that work only.
+        let work = v["excerpts"][0]["citation"]["workId"].as_i64().expect("an excerpt");
+        let w = run(&ctx, "cited_answer", json!({ "question": "Ist Christus der höchste Gott?", "lang": "de", "scope": { "kind": "work", "workId": work } }));
+        assert_eq!(w["scopeWorks"], 1);
+        let excerpts = w["excerpts"].as_array().unwrap();
+        assert!(!excerpts.is_empty() && excerpts.len() <= crate::commands::semantic::ANSWER_EXCERPTS);
+        for e in excerpts {
+            assert_eq!(e["citation"]["workId"].as_i64(), Some(work));
+            assert!(e["excerpt"].as_str().unwrap().chars().count() <= tools::EXCERPT_CHARS);
+        }
+        for bad in [
+            json!({ "kind": "work", "workId": 999_999_999 }),
+            json!({ "kind": "works", "workIds": [] }),
+            json!({ "kind": "years", "from": 1700, "to": 1600 }),
+            json!({ "kind": "author", "author": "No Such Author" }),
+            json!({ "kind": "everything" }),
+            json!("all"),
+        ] {
+            let e = tools::call(&ctx, "cited_answer", &args(json!({ "question": "Ist Christus Gott?", "scope": bad }))).expect_err("refused");
+            assert!(!e.0.is_empty());
+        }
     }
 
     /// The Racovian NT 1630 is free through MCP like LUT1912 (ADR 0010): whole chapters, several

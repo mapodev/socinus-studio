@@ -227,7 +227,11 @@ def full():
     expect(server, "de", "list_works", {"lang": "de"}, lambda v: v["total"] > 20)
     expect(server, "", "list_authors", {}, lambda v: len(v["authors"]) > 3)
     expect(server, "", "meaning_search", {"query": "Der Sohn empfängt alles vom Vater", "lang": "de", "limit": 5}, lambda v: v["verses"])
-    expect(server, "", "cited_answer", {"question": "Ist Christus der höchste Gott?", "lang": "de"}, lambda v: all(len(e["excerpt"]) <= 300 for e in v["excerpts"]))
+    answer = expect(server, "", "cited_answer", {"question": "Ist Christus der höchste Gott?", "lang": "de"}, lambda v: v["scopeWorks"] is None and all(len(e["excerpt"]) <= 300 for e in v["excerpts"]))
+    if answer and answer.get("excerpts"):
+        # "Ask this work": the optional scope keeps every excerpt in the work and in the same bounds.
+        work = answer["excerpts"][0]["citation"]["workId"]
+        expect(server, "within one work", "cited_answer", {"question": "Ist Christus der höchste Gott?", "lang": "de", "scope": {"kind": "work", "workId": work}}, lambda v: v["scopeWorks"] == 1 and 0 < len(v["excerpts"]) <= 3 and all(e["citation"]["workId"] == work and len(e["excerpt"]) <= 300 for e in v["excerpts"]))
     # Invalid input of the reading tools: a readable tool error, never a crash or a result.
     refused(server, "without a query", "bible_search", {})
     refused(server, "of an invalid reference", "compare_editions", {"reference": "Xyz 99,99", "editions": ["KJV", "LUT1912"]})
@@ -240,6 +244,8 @@ def full():
     refused(server, "of an unknown work", "get_quote", {"work": 999999999, "section": 1, "block": 1})
     refused(server, "without a query", "meaning_search", {})
     refused(server, "without a question", "cited_answer", {})
+    refused(server, "with an unknown work in the scope", "cited_answer", {"question": "Ist Christus Gott?", "scope": {"kind": "work", "workId": 999999999}}, "unknown work")
+    refused(server, "with more than 50 works in the scope", "cited_answer", {"question": "Ist Christus Gott?", "scope": {"kind": "works", "workIds": list(range(1, 52))}})
     refused(server, "of an invalid reference", "socinians_on_verse", {"reference": "Xyz 99,99"})
     refused(server, "of an unknown dossier", "dispute_dossier", {"id": "no-such-dossier"})
     refused(server, "of an invalid reference", "catechism_on_verse", {"reference": "Xyz 99,99"})

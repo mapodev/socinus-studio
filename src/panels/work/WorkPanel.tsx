@@ -10,7 +10,7 @@
  * Params: `{ workId, sectionId?, blockId?, nav? }` (`openWork` in `app/workspaceApi.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronUp, Flag, Library, PanelLeft, Underline } from 'lucide-react';
+import { ChevronDown, ChevronUp, Flag, Library, MessageCircleQuestion, PanelLeft, Underline } from 'lucide-react';
 import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
 import { undoEntry } from '../../app/undo';
 import { useT } from '../../app/i18n';
@@ -37,6 +37,7 @@ import { LoadBackoff } from './loadBackoff';
 import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
+import { askAbout } from '../answer/askScope';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
 import './ctxItems';
@@ -425,6 +426,9 @@ export function WorkPanel(props: PanelProps) {
             </button>
           </span>
         )}
+        <button type="button" className="icon-btn work-ask" onClick={() => askAbout({ kind: 'work', workId }, toc?.work.title ?? null)} aria-label={t('answer.askWork')} title={t('answer.askWork')}>
+          <MessageCircleQuestion size={16} />
+        </button>
         {slug && <CopyLinkButton link={() => ({ kind: 'work', slug, lang: workLang, section: current ?? undefined })} />}
       </PanelHeader>
       <div className={`work-body${tocOpen ? ' with-toc' : ''}`}>

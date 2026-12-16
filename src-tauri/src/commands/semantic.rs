@@ -322,9 +322,14 @@ impl SemanticIndex {
 
     /// Two-stage cosine ranking over the documents `[from, to)`: (document index, cosine).
     pub fn rank(&self, q: &[f32], (from, to): (usize, usize), k: usize) -> Vec<(usize, f32)> {
+        self.rank_docs(q, from..to, k)
+    }
+
+    /// [`rank`](Self::rank) over any set of documents (the paragraphs of a scope).
+    fn rank_docs(&self, q: &[f32], docs: impl ExactSizeIterator<Item = usize>, k: usize) -> Vec<(usize, f32)> {
         let prefix = PREFIX_DIMS.min(self.dim);
-        let mut first: Vec<(f32, usize)> = Vec::with_capacity(to.saturating_sub(from));
-        for d in from..to {
+        let mut first: Vec<(f32, usize)> = Vec::with_capacity(docs.len());
+        for d in docs {
             first.push((self.dot(d, q, prefix), d));
         }
         let keep = CANDIDATES.max(k).min(first.len());
@@ -1385,6 +1390,8 @@ pub struct AnswerExcerpt {
 pub struct CitedAnswer {
     pub lang: String,
     pub version: String,
+    /// Works of the scope (`None` for the whole library).
+    pub scope_works: Option<u32>,
     pub no_meaning: bool,
     pub excerpts: Vec<AnswerExcerpt>,
     /// Matching verses (only with the first page).
@@ -1392,6 +1399,123 @@ pub struct CitedAnswer {
     /// Cursor for "more", `None` when the list (or the budget) is exhausted.
     pub next: Option<u32>,
     pub ms: u64,
+}
+
+/// Where a cited answer looks (FEATURES B21, "ask this work"): the whole library, one author, one
+/// work, a set of works or the works written in a time range. Resolved and checked in Rust
+/// ([`scope_works`]); the frontend never names tables or columns.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum AnswerScope {
+    #[default]
+    All,
+    Author {
+        author: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Work {
+        work_id: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Works {
+        work_ids: Vec<i64>,
+    },
+    Years {
+        from: i64,
+        to: i64,
+    },
+}
+
+/// Most works a "works" scope may list.
+pub const SCOPE_MAX_WORKS: usize = 50;
+/// Longest author name a scope may carry (characters).
+pub const SCOPE_MAX_AUTHOR: usize = 200;
+/// Years a time-range scope may name (`work.year_orig`).
+pub const SCOPE_YEARS: (i64, i64) = (1000, 2100);
+/// Excerpts per work and question when the answer looks in several works (or everywhere): the
+/// answer stays a survey. A one-work scope walks its sections instead (still one excerpt per
+/// section and at most [`ANSWER_MAX_CURSOR`] per question, like every answer).
+const ANSWER_PER_WORK: usize = 2;
+
+fn scope_error(msg: impl Into<String>) -> ContentError {
+    ContentError::Other(msg.into())
+}
+
+fn existing_works(c: &Connection, ids: &[i64]) -> Result<Vec<i64>> {
+    let mut stmt = c.prepare_cached("SELECT 1 FROM work WHERE id = ?1")?;
+    for id in ids {
+        if !stmt.exists([id])? {
+            return Err(scope_error(format!("unknown work {id}")));
+        }
+    }
+    Ok(ids.to_vec())
+}
+
+/// The works of a scope, validated: `None` for the whole library. Unknown authors and works,
+/// empty or oversized lists and impossible year ranges are refused; a valid year range without
+/// works gives an empty list.
+pub fn scope_works(c: &Connection, scope: &AnswerScope) -> Result<Option<Vec<i64>>> {
+    match scope {
+        AnswerScope::All => Ok(None),
+        AnswerScope::Author { author } => {
+            let author = author.trim();
+            if author.is_empty() || author.chars().count() > SCOPE_MAX_AUTHOR {
+                return Err(scope_error("invalid author in the answer scope"));
+            }
+            let mut stmt = c.prepare_cached("SELECT id FROM work WHERE author = ?1 ORDER BY id")?;
+            let ids = stmt.query_map([author], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
+            if ids.is_empty() {
+                return Err(scope_error("unknown author in the answer scope"));
+            }
+            Ok(Some(ids))
+        }
+        AnswerScope::Work { work_id } => existing_works(c, &[*work_id]).map(Some),
+        AnswerScope::Works { work_ids } => {
+            if work_ids.is_empty() || work_ids.len() > SCOPE_MAX_WORKS {
+                return Err(scope_error(format!("an answer scope lists 1 to {SCOPE_MAX_WORKS} works")));
+            }
+            let mut ids = work_ids.clone();
+            ids.sort_unstable();
+            ids.dedup();
+            existing_works(c, &ids).map(Some)
+        }
+        AnswerScope::Years { from, to } => {
+            let (min, max) = SCOPE_YEARS;
+            if from > to || *from < min || *to > max {
+                return Err(scope_error(format!("an answer scope covers years {min} to {max}, from before to")));
+            }
+            let mut stmt = c.prepare_cached("SELECT id FROM work WHERE year_orig BETWEEN ?1 AND ?2 ORDER BY id")?;
+            let ids = stmt.query_map([from, to], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
+            Ok(Some(ids))
+        }
+    }
+}
+
+/// Excerpts one work may contribute to one question.
+fn per_work_cap(works: Option<&[i64]>) -> usize {
+    match works {
+        Some([_]) => ANSWER_MAX_CURSOR,
+        _ => ANSWER_PER_WORK,
+    }
+}
+
+/// [`work_pool`] over the paragraphs of the given works (any language): meaning and words fused.
+fn scoped_pool(store: &ContentStore, idx: &SemanticIndex, q: &[f32], text: &str, works: &[i64]) -> Result<Pool> {
+    if works.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let list = works.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let blocks: Vec<i64> = store.with(Db::Library, |c| {
+        let mut stmt = c.prepare(&format!("SELECT b.id FROM block b JOIN section s ON s.id = b.section_id WHERE s.work_id IN ({list})"))?;
+        let v = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
+        Ok(v)
+    })?;
+    let mut docs: Vec<usize> = blocks.iter().filter_map(|b| idx.block_docs.get(&(*b as i32)).copied()).collect();
+    docs.sort_unstable();
+    let ranked: Vec<usize> = idx.rank_docs(q, docs.into_iter(), WORK_POOL).into_iter().map(|h| h.0).collect();
+    let semantic: Vec<i64> = ranked.iter().map(|&d| idx.ref_of(d)).collect();
+    let lexical = lexical_blocks_in(store, text, works, WORK_POOL)?;
+    Ok((fuse(&[(&semantic, 1.0), (&lexical, 0.8)]), ranked))
 }
 
 const STOPWORDS: &[&str] = &[
@@ -1402,6 +1526,16 @@ const STOPWORDS: &[&str] = &[
 
 /// Literal ranking over the works of one language (FTS5 BM25, any of the content words).
 fn lexical_blocks(store: &ContentStore, question: &str, lang: &str, k: usize) -> Result<Vec<i64>> {
+    let ids: Vec<i64> = store.with(Db::Library, |c| {
+        let mut s = c.prepare_cached("SELECT id FROM work WHERE lang = ?1")?;
+        let v = s.query_map([lang], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
+        Ok(v)
+    })?;
+    lexical_blocks_in(store, question, &ids, k)
+}
+
+/// Literal ranking over the given works (FTS5 BM25, any of the content words).
+fn lexical_blocks_in(store: &ContentStore, question: &str, ids: &[i64], k: usize) -> Result<Vec<i64>> {
     let words: Vec<String> = question
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.chars().count() >= 4)
@@ -1409,15 +1543,7 @@ fn lexical_blocks(store: &ContentStore, question: &str, lang: &str, k: usize) ->
         .filter(|w| !STOPWORDS.contains(&w.as_str()))
         .take(12)
         .collect();
-    if words.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids: Vec<i64> = store.with(Db::Library, |c| {
-        let mut s = c.prepare_cached("SELECT id FROM work WHERE lang = ?1")?;
-        let v = s.query_map([lang], |r| r.get(0))?.collect::<std::result::Result<Vec<i64>, _>>()?;
-        Ok(v)
-    })?;
-    if ids.is_empty() {
+    if words.is_empty() || ids.is_empty() {
         return Ok(Vec::new());
     }
     let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
@@ -1460,12 +1586,17 @@ fn following_block(c: &Connection, b: &BlockRow) -> Result<Option<(i64, String)>
 
 /// Up to three cited excerpts from the works for a question, plus matching verses (first page).
 /// `cursor` continues a previous answer ("more"); nothing is generated.
-pub fn cited_answer_in(store: &ContentStore, question: &str, lang: &str, version: Option<&str>, cursor: usize) -> Result<CitedAnswer> {
+/// `scope` narrows the works the excerpts come from; every bound (page size, excerpt length,
+/// cursor limit, read throttle) is the same as for the whole library.
+pub fn cited_answer_in(store: &ContentStore, question: &str, lang: &str, version: Option<&str>, cursor: usize, scope: &AnswerScope) -> Result<CitedAnswer> {
     let t0 = Instant::now();
+    // Checked first: an invalid scope is an error even for a question without meaning.
+    let works = store.with(Db::Library, |c| scope_works(c, scope))?;
     let idx = index(store)?;
     let wlang = work_lang(lang);
     let (version, vlang) = display_version(store, version, lang)?;
-    let mut out = CitedAnswer { lang: wlang.into(), version, no_meaning: false, excerpts: Vec::new(), verses: Vec::new(), next: None, ms: 0 };
+    let scope_count = works.as_ref().map(|w| w.len() as u32);
+    let mut out = CitedAnswer { lang: wlang.into(), version, scope_works: scope_count, no_meaning: false, excerpts: Vec::new(), verses: Vec::new(), next: None, ms: 0 };
     let question: String = question.chars().take(500).collect();
     let (q, carrying) = idx.embed(&question);
     if carrying == 0 {
@@ -1475,10 +1606,14 @@ pub fn cited_answer_in(store: &ContentStore, question: &str, lang: &str, version
     if cursor >= ANSWER_MAX_CURSOR {
         return Ok(out);
     }
-    let pool = work_pool(store, &idx, &q, &question, wlang)?;
+    let pool = match &works {
+        None => work_pool(store, &idx, &q, &question, wlang)?,
+        Some(w) => scoped_pool(store, &idx, &q, &question, w)?,
+    };
     let fused = &pool.0;
+    let cap = per_work_cap(works.as_deref());
 
-    // Walk the fused list: one excerpt per section, at most two per work, until the page is full.
+    // Walk the fused list: one excerpt per section, at most `cap` per work, until the page is full.
     let want = (cursor + ANSWER_EXCERPTS).min(ANSWER_MAX_CURSOR);
     let mut picked: Vec<i64> = Vec::new();
     let mut sections = HashSet::new();
@@ -1493,7 +1628,7 @@ pub fn cited_answer_in(store: &ContentStore, question: &str, lang: &str, version
                 continue;
             }
             let n = per_work.entry(b.work_id).or_default();
-            if *n >= 2 {
+            if *n >= cap {
                 continue;
             }
             *n += 1;
@@ -1542,7 +1677,8 @@ pub fn cited_answer_in(store: &ContentStore, question: &str, lang: &str, version
     out.next = (!out.excerpts.is_empty() && shown < ANSWER_MAX_CURSOR && (!exhausted || picked.len() > shown)).then_some(shown as u32);
 
     if cursor == 0 {
-        let shared = Some(&pool).filter(|_| work_lang(vlang) == wlang);
+        // A scope's paragraphs steer the verses too (they are what the answer is about).
+        let shared = Some(&pool).filter(|_| works.is_some() || work_lang(vlang) == wlang);
         out.verses = ranked_verses(store, &idx, &q, &question, (vlang, &out.version), (shared, true), ANSWER_VERSES)?;
     }
     out.ms = t0.elapsed().as_millis() as u64;
@@ -1578,9 +1714,17 @@ pub async fn spelling_suggest(state: State<'_, AppState>, text: String, target: 
 }
 
 #[tauri::command]
-pub async fn cited_answer(state: State<'_, AppState>, question: String, lang: String, version: Option<String>, cursor: Option<u32>) -> Result<CitedAnswer> {
+pub async fn cited_answer(
+    state: State<'_, AppState>,
+    question: String,
+    lang: String,
+    version: Option<String>,
+    cursor: Option<u32>,
+    scope: Option<AnswerScope>,
+) -> Result<CitedAnswer> {
     let store = state.store()?;
-    blocking(move || cited_answer_in(&store, &question, &lang, version.as_deref(), cursor.unwrap_or(0) as usize)).await
+    let scope = scope.unwrap_or_default();
+    blocking(move || cited_answer_in(&store, &question, &lang, version.as_deref(), cursor.unwrap_or(0) as usize, &scope)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1629,6 +1773,76 @@ mod unit {
         let t = "Erstens. Zweitens? Ja: drei";
         let s = sentences(t);
         assert_eq!(s.iter().map(|&r| utf16_slice(t, r)).collect::<Vec<_>>(), vec!["Erstens.", "Zweitens?", "Ja:", "drei"]);
+    }
+
+    fn library() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE work (id INTEGER PRIMARY KEY, lang TEXT, title TEXT, author TEXT, year_orig INTEGER);
+             INSERT INTO work VALUES (1, 'de', 'Erstes Werk', 'Fausto Sozzini', 1594);
+             INSERT INTO work VALUES (2, 'pl', 'Drugie dzieło', 'Fausto Sozzini', 1604);
+             INSERT INTO work VALUES (3, 'en', 'Third Work', 'Johann Crell', 1631);
+             INSERT INTO work VALUES (4, 'en', 'Undated Work', NULL, NULL);",
+        )
+        .unwrap();
+        c
+    }
+
+    fn works(scope: AnswerScope) -> Result<Option<Vec<i64>>> {
+        scope_works(&library(), &scope)
+    }
+
+    #[test]
+    fn answer_scopes_deserialize_from_the_app_and_mcp_shape() {
+        let p = |v: serde_json::Value| serde_json::from_value::<AnswerScope>(v);
+        assert_eq!(p(serde_json::json!({ "kind": "all" })).unwrap(), AnswerScope::All);
+        assert_eq!(p(serde_json::json!({ "kind": "work", "workId": 7 })).unwrap(), AnswerScope::Work { work_id: 7 });
+        assert_eq!(p(serde_json::json!({ "kind": "works", "workIds": [1, 2] })).unwrap(), AnswerScope::Works { work_ids: vec![1, 2] });
+        assert_eq!(p(serde_json::json!({ "kind": "author", "author": "X" })).unwrap(), AnswerScope::Author { author: "X".into() });
+        assert_eq!(p(serde_json::json!({ "kind": "years", "from": 1600, "to": 1650 })).unwrap(), AnswerScope::Years { from: 1600, to: 1650 });
+        // No SQL, no free-form filters: only these shapes are accepted.
+        assert!(p(serde_json::json!({ "kind": "sql", "where": "1=1" })).is_err());
+        assert!(p(serde_json::json!({ "kind": "work", "workId": "1 OR 1=1" })).is_err());
+        assert!(p(serde_json::json!({ "kind": "work" })).is_err());
+        assert_eq!(AnswerScope::default(), AnswerScope::All);
+    }
+
+    #[test]
+    fn answer_scopes_resolve_to_existing_works_only() {
+        assert_eq!(works(AnswerScope::All).unwrap(), None);
+        assert_eq!(works(AnswerScope::Author { author: " Fausto Sozzini ".into() }).unwrap(), Some(vec![1, 2]));
+        assert_eq!(works(AnswerScope::Work { work_id: 3 }).unwrap(), Some(vec![3]));
+        assert_eq!(works(AnswerScope::Works { work_ids: vec![3, 1, 3] }).unwrap(), Some(vec![1, 3]));
+        assert_eq!(works(AnswerScope::Years { from: 1590, to: 1610 }).unwrap(), Some(vec![1, 2]));
+        assert_eq!(works(AnswerScope::Years { from: 1600, to: 1600 }).unwrap(), Some(vec![]));
+        // Unknown ids and authors are refused, never silently widened to the whole library.
+        assert!(works(AnswerScope::Work { work_id: 99 }).unwrap_err().to_string().contains("unknown work 99"));
+        assert!(works(AnswerScope::Works { work_ids: vec![1, 99] }).is_err());
+        assert!(works(AnswerScope::Author { author: "Nobody".into() }).is_err());
+        // Matching is exact: no patterns.
+        assert!(works(AnswerScope::Author { author: "%".into() }).is_err());
+    }
+
+    #[test]
+    fn answer_scopes_are_bounded() {
+        assert!(works(AnswerScope::Works { work_ids: vec![] }).is_err());
+        assert!(works(AnswerScope::Works { work_ids: vec![1; SCOPE_MAX_WORKS + 1] }).is_err(), "too many ids, even repeated");
+        assert!(works(AnswerScope::Works { work_ids: vec![1; SCOPE_MAX_WORKS] }).is_ok());
+        assert!(works(AnswerScope::Author { author: "   ".into() }).is_err());
+        assert!(works(AnswerScope::Author { author: "a".repeat(SCOPE_MAX_AUTHOR + 1) }).is_err());
+        assert!(works(AnswerScope::Years { from: 1650, to: 1600 }).is_err());
+        assert!(works(AnswerScope::Years { from: SCOPE_YEARS.0 - 1, to: 1600 }).is_err());
+        assert!(works(AnswerScope::Years { from: 1600, to: SCOPE_YEARS.1 + 1 }).is_err());
+        assert!(works(AnswerScope::Years { from: i64::MIN, to: i64::MAX }).is_err());
+    }
+
+    #[test]
+    fn only_a_one_work_scope_walks_one_work() {
+        assert_eq!(per_work_cap(None), ANSWER_PER_WORK);
+        assert_eq!(per_work_cap(Some(&[])), ANSWER_PER_WORK);
+        assert_eq!(per_work_cap(Some(&[1, 2])), ANSWER_PER_WORK);
+        // Still bounded by the cursor limit of every answer.
+        assert_eq!(per_work_cap(Some(&[1])), ANSWER_MAX_CURSOR);
     }
 
     #[test]
@@ -1768,7 +1982,7 @@ mod real {
     fn cited_answers_are_bounded_and_linked() {
         let Some(s) = store() else { return };
         for (q, lang) in [("Ist Jesus Christus von Natur Gott?", "de"), ("Why did Christ die?", "en"), ("Czy Duch Święty jest osobą?", "pl")] {
-            let a = cited_answer_in(&s, q, lang, None, 0).unwrap();
+            let a = cited_answer_in(&s, q, lang, None, 0, &AnswerScope::All).unwrap();
             eprintln!("== {q} ({} ms)", a.ms);
             assert!(!a.excerpts.is_empty() && a.excerpts.len() <= ANSWER_EXCERPTS);
             assert!(!a.verses.is_empty());
@@ -1788,11 +2002,100 @@ mod real {
             }
             let first: HashSet<i64> = a.excerpts.iter().map(|e| e.block_id).collect();
             let next = a.next.expect("more is offered");
-            let more = cited_answer_in(&s, q, lang, None, next as usize).unwrap();
+            let more = cited_answer_in(&s, q, lang, None, next as usize, &AnswerScope::All).unwrap();
             assert!(more.excerpts.len() <= ANSWER_EXCERPTS && more.verses.is_empty());
             assert!(more.excerpts.iter().all(|e| !first.contains(&e.block_id)));
         }
-        let end = cited_answer_in(&s, "Gnade", "de", None, ANSWER_MAX_CURSOR).unwrap();
+        let end = cited_answer_in(&s, "Gnade", "de", None, ANSWER_MAX_CURSOR, &AnswerScope::All).unwrap();
+        assert!(end.excerpts.is_empty() && end.next.is_none());
+    }
+
+    /// Pages through one question to the end: every page within the bounds of an unscoped answer,
+    /// every excerpt charged to the read throttle once. Returns all excerpts.
+    fn all_pages(s: &ContentStore, q: &str, lang: &str, scope: &AnswerScope) -> Vec<AnswerExcerpt> {
+        let mut out: Vec<AnswerExcerpt> = Vec::new();
+        let mut cursor = 0usize;
+        loop {
+            let before = crate::guard::read_units_recorded(ReadKind::Excerpt);
+            let a = cited_answer_in(s, q, lang, None, cursor, scope).unwrap();
+            let charged = crate::guard::read_units_recorded(ReadKind::Excerpt) - before;
+            assert_eq!(charged as usize, a.excerpts.len(), "{q}: every excerpt is charged once");
+            assert!(a.excerpts.len() <= ANSWER_EXCERPTS);
+            for e in &a.excerpts {
+                let units = e.excerpt.text.encode_utf16().count() + e.question.as_ref().map_or(0, |t| t.encode_utf16().count());
+                assert!(units <= ANSWER_CHARS, "{units} units");
+                assert!(out.iter().all(|o| o.block_id != e.block_id), "no excerpt twice");
+            }
+            out.extend(a.excerpts);
+            match a.next {
+                Some(n) => {
+                    assert!((n as usize) > cursor);
+                    cursor = n as usize;
+                }
+                None => break,
+            }
+        }
+        assert!(out.len() <= ANSWER_MAX_CURSOR, "{q}: {} excerpts", out.len());
+        out
+    }
+
+    /// "Ask this work / author / these years": excerpts only from the scope, never more text than
+    /// an answer over the whole library may show, every excerpt through the read throttle.
+    #[test]
+    fn scoped_answers_stay_in_scope_and_within_the_bounds() {
+        let Some(s) = store() else { return };
+        let q = "Ist Jesus Christus von Natur Gott?";
+        let whole = cited_answer_in(&s, q, "de", None, 0, &AnswerScope::All).unwrap();
+        assert_eq!(whole.scope_works, None);
+        let first = whole.excerpts.first().expect("an excerpt");
+        let (work, author, year): (i64, Option<String>, Option<i64>) = s
+            .with(Db::Library, |c| Ok(c.query_row("SELECT id, author, year_orig FROM work WHERE id = ?1", [first.work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?))
+            .unwrap();
+
+        let one = all_pages(&s, q, "de", &AnswerScope::Work { work_id: work });
+        assert!(!one.is_empty());
+        assert!(one.iter().all(|e| e.work_id == work));
+        let sections: HashSet<i64> = one.iter().map(|e| e.section_id).collect();
+        assert_eq!(sections.len(), one.len(), "one excerpt per section");
+        let w = cited_answer_in(&s, q, "de", None, 0, &AnswerScope::Work { work_id: work }).unwrap();
+        assert_eq!(w.scope_works, Some(1));
+        assert!(!w.verses.is_empty() && w.verses.len() <= ANSWER_VERSES);
+
+        if let Some(author) = author {
+            let scope = AnswerScope::Author { author: author.clone() };
+            let ids = s.with(Db::Library, |c| scope_works(c, &scope)).unwrap().unwrap();
+            let list = all_pages(&s, q, "de", &scope);
+            assert!(!list.is_empty());
+            assert!(list.iter().all(|e| ids.contains(&e.work_id) && e.author.as_deref() == Some(author.as_str())));
+            if ids.len() > 1 {
+                let mut per: HashMap<i64, usize> = HashMap::new();
+                for e in &list {
+                    *per.entry(e.work_id).or_default() += 1;
+                }
+                assert!(per.values().all(|&n| n <= ANSWER_PER_WORK), "{per:?}");
+            }
+        }
+        if let Some(y) = year {
+            let scope = AnswerScope::Years { from: y - 5, to: y + 5 };
+            let ids = s.with(Db::Library, |c| scope_works(c, &scope)).unwrap().unwrap();
+            let list = all_pages(&s, q, "de", &scope);
+            assert!(list.iter().all(|e| ids.contains(&e.work_id)));
+        }
+        let set = AnswerScope::Works { work_ids: whole.excerpts.iter().map(|e| e.work_id).collect() };
+        let list = all_pages(&s, q, "de", &set);
+        assert!(list.iter().all(|e| whole.excerpts.iter().any(|w| w.work_id == e.work_id)));
+
+        // The whole library and the default scope are the same answer.
+        let again = cited_answer_in(&s, q, "de", None, 0, &AnswerScope::default()).unwrap();
+        assert_eq!(again.excerpts.iter().map(|e| e.block_id).collect::<Vec<_>>(), whole.excerpts.iter().map(|e| e.block_id).collect::<Vec<_>>());
+
+        // Invalid scopes fail before any text is read or charged.
+        let before = crate::guard::read_units_recorded(ReadKind::Excerpt);
+        assert!(cited_answer_in(&s, q, "de", None, 0, &AnswerScope::Work { work_id: i64::MAX }).is_err());
+        assert!(cited_answer_in(&s, "?!", "de", None, 0, &AnswerScope::Works { work_ids: vec![] }).is_err());
+        assert_eq!(crate::guard::read_units_recorded(ReadKind::Excerpt), before);
+        // The cursor limit holds in a scope too.
+        let end = cited_answer_in(&s, q, "de", None, ANSWER_MAX_CURSOR, &AnswerScope::Work { work_id: work }).unwrap();
         assert!(end.excerpts.is_empty() && end.next.is_none());
     }
 

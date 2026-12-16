@@ -4,7 +4,7 @@
  * the panel keeps a small back history of the pages opened in it.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, ChartColumn, Library } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChartColumn, Library, MessageCircleQuestion } from 'lucide-react';
 import { api, entityApi, type LexiconEntry, type WordStudy, type WorksResult } from '../../ipc/api';
 import type { AuthorPage, BookPage, CitedVerse, WordPage, WorkPage } from '../../ipc/entity';
 import { useT, type UiLang } from '../../app/i18n';
@@ -19,6 +19,7 @@ import { LangBadge } from '../lexicon/LangBadge';
 import { BREAK, definitionRuns } from '../lexicon/lexiconMarkup';
 import { bibleVersionForLang, passageOf, refLabel } from '../work/refs';
 import { BookStrip } from './BookStrip';
+import { askAbout } from '../answer/askScope';
 import { parseEntity, type EntityRef } from './entityRef';
 import './texts';
 import './entity.css';
@@ -302,6 +303,11 @@ function AuthorView({ name }: { name: string }) {
         <Stat label={t('entity.refs')} value={fmt(a.totalRefs, uiLang)} />
         <Stat label={t('entity.books')} value={a.books.length} />
       </div>
+      <div className="en-actions">
+        <button type="button" className="en-btn quiet en-ask" onClick={() => askAbout({ kind: 'author', author: a.name }, a.name)}>
+          <MessageCircleQuestion size={15} aria-hidden="true" /> {t('answer.askAuthor')}
+        </button>
+      </div>
       <Block title={t('entity.chart.books')} hint={t('entity.chart.hint')}>
         <BookStrip books={a.books} uiLang={uiLang} onBook={(b) => openEntity('book', b)} />
       </Block>
@@ -352,6 +358,9 @@ function WorkView({ workId, props }: { workId: number; props: PanelProps }) {
       <div className="en-actions">
         <button type="button" className="en-btn" onClick={() => openWork(w.work.id)}>
           <BookOpen size={15} aria-hidden="true" /> {t('entity.openWork')}
+        </button>
+        <button type="button" className="en-btn quiet en-ask" onClick={() => askAbout({ kind: 'work', workId: w.work.id }, w.work.title)}>
+          <MessageCircleQuestion size={15} aria-hidden="true" /> {t('answer.askWork')}
         </button>
         {w.editions.length > 0 && (
           <span className="en-editions">

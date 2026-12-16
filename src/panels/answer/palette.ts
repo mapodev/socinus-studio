@@ -24,7 +24,8 @@ export function askItems(query: string): PaletteItem[] {
       section: 'command',
       // A typed keyword wins; a question-like input comes right after passages and commands.
       fixedScore: ask.explicit ? 2100 : 1500,
-      run: () => openPanel('answer', { question: ask.question, nav: Date.now() }, { reuse: true }),
+      // The one box asks the whole library (a reused panel drops its scope).
+      run: () => openPanel('answer', { question: ask.question, scope: null, scopeLabel: null, nav: Date.now() }, { reuse: true }),
     });
   }
   if (!ask?.explicit && !/\d/.test(q)) {

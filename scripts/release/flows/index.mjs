@@ -9,6 +9,7 @@ export const FLOW_FILES = [
   'reader.mjs',
   'panels.mjs',
   'search.mjs',
+  'answer.mjs',
   'notes.mjs',
   'lists.mjs',
   'marks.mjs',

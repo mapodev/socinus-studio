@@ -230,7 +230,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | # | Feature | Value (one line) | Size |
 |---|---|---|---|
 | B20 | **Highlight a lemma everywhere** | Toggle: every occurrence of a Strong number lights up in all open editions (via alignment) | S |
-| B21 | **Cited answers, no hallucination** | Questions answered with exact quotes + sources from Bible and works; nothing invented; max 3 excerpts × 300 characters, more on click (D3) | M |
+| B21 | **Cited answers, no hallucination** | Questions answered with exact quotes + sources from Bible and works; nothing invented; max 3 excerpts × 300 characters, more on click (D3). **Scoped answers ("ask this work", develop):** an answer can be limited to one author, one work, a set of up to 50 works or a time range (year of the original); "Ask this work" in the work reader and on the work page, "Ask this author" on the author page and the library's author headings, "Ask these works" for a filtered library; the scope shows as a removable chip. Checked in Rust (`semantic::scope_works`: unknown works/authors refused, bounded lists and years); same page size, excerpt length, cursor limit and read throttle as the whole library; MCP `cited_answer` takes the same optional `scope` | M |
 | B22 | **Verses like this** | Semantic neighbours + shared lemmas of any verse, one click | S |
 | B23 | **Range words in plain language** | "Trinität im AT", "love NT", "in Paul" parsed without syntax | S |
 | B24 | **Alignment-aware comparison** | Click a Greek/Hebrew word → see how each edition renders it in this verse | M |

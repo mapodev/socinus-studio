@@ -99,6 +99,32 @@ pub(super) fn ref_prop() -> Value {
     json!({ "type": "string", "description": "Bible reference in German, English or Polish notation, e.g. \"John 3:16-18\", \"Joh 3,16\", \"1 Kor 13\", \"J 3,16\", \"Ps 23\". Several references separated by \";\"." })
 }
 
+/// Scope of `cited_answer` (`semantic::AnswerScope`): the same shape the app sends.
+fn scope_prop() -> Value {
+    json!({
+        "type": "object",
+        "description": "Where the excerpts come from (default: the whole library). {\"kind\": \"author\", \"author\": name as in list_authors}, {\"kind\": \"work\", \"workId\": id as in list_works}, {\"kind\": \"works\", \"workIds\": [ids]} or {\"kind\": \"years\", \"from\": year, \"to\": year} (year of the original edition).",
+        "properties": {
+            "kind": { "type": "string", "enum": ["all", "author", "work", "works", "years"] },
+            "author": { "type": "string", "maxLength": semantic::SCOPE_MAX_AUTHOR },
+            "workId": { "type": "integer" },
+            "workIds": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": semantic::SCOPE_MAX_WORKS },
+            "from": { "type": "integer", "minimum": semantic::SCOPE_YEARS.0, "maximum": semantic::SCOPE_YEARS.1 },
+            "to": { "type": "integer", "minimum": semantic::SCOPE_YEARS.0, "maximum": semantic::SCOPE_YEARS.1 }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+    })
+}
+
+/// The optional `scope` of `cited_answer`; checked again (and resolved) by `semantic::scope_works`.
+fn scope_arg(args: &Args) -> Result<semantic::AnswerScope, ToolError> {
+    match args.get("scope") {
+        None | Some(Value::Null) => Ok(semantic::AnswerScope::All),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| ToolError::new(format!("invalid scope: {e}"))),
+    }
+}
+
 pub(super) fn object(props: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
@@ -188,8 +214,8 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "cited_answer",
-            description: "Extractive answer to a question from the works: up to 3 verbatim excerpts (≤ 300 characters each) with exact citations, plus related verses. No generated text. Use `cursor` from the previous answer for more.",
-            schema: object(json!({ "question": { "type": "string" }, "lang": lang_prop(), "cursor": { "type": "integer", "minimum": 0 } }), &["question"]),
+            description: "Extractive answer to a question from the works: up to 3 verbatim excerpts (≤ 300 characters each) with exact citations, plus related verses. No generated text. Use `cursor` from the previous answer for more. Optional `scope` limits the excerpts to one author, one work, a few works or a time range (same limits per answer).",
+            schema: object(json!({ "question": { "type": "string" }, "lang": lang_prop(), "cursor": { "type": "integer", "minimum": 0 }, "scope": scope_prop() }), &["question"]),
         },
         ToolDef {
             name: "socinians_on_verse",
@@ -1004,7 +1030,8 @@ fn cited_answer(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let question = need_str(args, "question")?;
     let cursor = int_arg(args, "cursor").unwrap_or(0).max(0) as usize;
-    let a = semantic::cited_answer_in(store, &question, lang.code(), None, cursor)?;
+    let scope = scope_arg(args)?;
+    let a = semantic::cited_answer_in(store, &question, lang.code(), None, cursor, &scope)?;
     let excerpts: Vec<Value> = a
         .excerpts
         .iter()
@@ -1022,7 +1049,7 @@ fn cited_answer(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         .map(|v| json!({ "reference": refs::from_canon(v.canon_id).label(lang), "text": v.text, "link": refs::from_canon(v.canon_id).link() }))
         .collect();
     Ok(json!({
-        "lang": a.lang, "edition": a.version, "noMeaning": a.no_meaning, "excerpts": excerpts, "verses": verses, "nextCursor": a.next,
+        "lang": a.lang, "edition": a.version, "scopeWorks": a.scope_works, "noMeaning": a.no_meaning, "excerpts": excerpts, "verses": verses, "nextCursor": a.next,
         "note": "Verbatim excerpts only; quote them with their citations. No generated answer.",
     }))
 }

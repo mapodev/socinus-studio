@@ -155,7 +155,7 @@ Separate several references with `;`.
 | `search_works` | `query`, `lang?`, `author?`, `limit?` (≤ 8) | Full-text hits in the works as cited excerpts of ≤ 300 characters, plus hit counts per work. |
 | `get_quote` | `work` (id or slug), `block`, `section?`, `following?` (≤ 5), `lang?` | One quote of ≤ 1,200 characters from one section, with citation. |
 | `meaning_search` | `query`, `scope?` (`bible`, `works` or `all`), `lang?`, `limit?` (≤ 10) | Verses and work paragraphs closest in meaning (semantic index), with cited excerpts. |
-| `cited_answer` | `question`, `lang?`, `cursor?` | Up to 3 verbatim excerpts with citations, plus related verses. The answer is extractive: no generated text. |
+| `cited_answer` | `question`, `lang?`, `cursor?`, `scope?` | Up to 3 verbatim excerpts with citations, plus related verses. The answer is extractive: no generated text. `scope` limits the excerpts: `{"kind": "author", "author": …}` (name as in `list_authors`), `{"kind": "work", "workId": …}`, `{"kind": "works", "workIds": […]}` (1–50) or `{"kind": "years", "from": …, "to": …}` (1000–2100); unknown works or authors are refused, the limits per answer stay the same. `scopeWorks` in the result is the number of works searched. |
 | `socinians_on_verse` | `reference`, `lang?`, `offset?` | Ranked work passages citing the verse or range, 5 per call. |
 | `dispute_dossier` | `id?` or `reference?`, `lang?` | Without arguments, all 63 dossiers. Otherwise the dossier with its question, work excerpts and catechism questions. |
 | `catechism_on_verse` | `reference`, `lang?` | Questions of the Racovian Catechism that cite the passage. To read a question with its answer, call `get_quote` with the question's block and `following`. |
