@@ -19,6 +19,7 @@ import { LangBadge } from '../lexicon/LangBadge';
 import { BREAK, definitionRuns } from '../lexicon/lexiconMarkup';
 import { bibleVersionForLang, passageOf, refLabel } from '../work/refs';
 import { BookStrip } from './BookStrip';
+import { AuthorFingerprint } from './AuthorFingerprint';
 import { askAbout } from '../answer/askScope';
 import { parseEntity, type EntityRef } from './entityRef';
 import './texts';
@@ -67,7 +68,7 @@ export function EntityPanel(props: PanelProps) {
       <div className="en-body">
         {!current && <p className="muted en-pad">{t('entity.empty')}</p>}
         {current?.kind === 'word' && <WordView testament={current.testament} number={current.number} props={props} />}
-        {current?.kind === 'author' && <AuthorView name={current.id} />}
+        {current?.kind === 'author' && <AuthorView name={current.id} props={props} />}
         {current?.kind === 'work' && <WorkView workId={current.number} props={props} />}
         {current?.kind === 'book' && <BookView book={current.number} props={props} />}
       </div>
@@ -283,9 +284,9 @@ function Definition({ html, testament, group }: { html: string; testament: 'OT' 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Author page: works, dates, citations per Bible book
+// Author page: works, dates, citations per Bible book, citation fingerprint (B11)
 
-function AuthorView({ name }: { name: string }) {
+function AuthorView({ name, props }: { name: string; props: PanelProps }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const page = useLoad<AuthorPage>(() => entityApi.author(name), [name]);
@@ -310,6 +311,9 @@ function AuthorView({ name }: { name: string }) {
       </div>
       <Block title={t('entity.chart.books')} hint={t('entity.chart.hint')}>
         <BookStrip books={a.books} uiLang={uiLang} onBook={(b) => openEntity('book', b)} />
+      </Block>
+      <Block title={t('entity.fp.title')} hint={t('entity.fp.hint')}>
+        <AuthorFingerprint name={a.name} props={props} />
       </Block>
       <Block title={t('entity.author.works')}>
         <ul className="en-works">

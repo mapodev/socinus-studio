@@ -10,6 +10,7 @@ export const FLOW_FILES = [
   'panels.mjs',
   'search.mjs',
   'answer.mjs',
+  'fingerprint.mjs',
   'notes.mjs',
   'lists.mjs',
   'marks.mjs',

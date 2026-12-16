@@ -21,6 +21,7 @@ pub mod modules;
 pub mod catalog;
 pub mod study;
 pub mod entity;
+pub mod fingerprint;
 pub mod semantic;
 pub mod mcp;
 pub mod windows;
@@ -376,6 +377,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         entity::explore_intertext,
         entity::explore_ot_nt,
         entity::explore_pair_verses,
+        fingerprint::author_fingerprint,
+        fingerprint::author_compare,
+        fingerprint::author_passage_works,
         semantic::concept_search,
         semantic::similar_verses,
         semantic::spelling_suggest,
