@@ -4,9 +4,31 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.4.2] – 2026-12-16
+
+A preview of live streaming and a round of speed and reliability work. The new Live Studio sends your camera and Bible verses straight to YouTube or any other RTMP(S) service, with no extra software. AI assistants connected through MCP can now work in the app when you allow it, the Racovian New Testament 1630 is free to quote and export, and tabs get a richer context menu. Under the hood, Studio starts and switches faster, keeps heavy work off the main thread, and a third review round closed gaps around quitting, updating, sync and backups. Installations of 0.3.x and 0.4.x update themselves (or use Check for Updates…).
+
+### Added
+
+- **Live Studio** (Tools › Live Studio; macOS 14 or newer and Windows; greyed out with an explanation on Linux and older systems): stream the camera and microphone to YouTube, TikTok (where TikTok shows you a server URL and key) or any RTMP/RTMPS server. Bible verses go on screen as a lower third in under a second — from the verse box or with "Show on stream" in the context menus of verses and search hits — and long verses are paged like slides. Camera and microphone selection with mirror and level meter, quality 720p30 or 1080p30, Go live/Stop and a health line. Stream keys are kept only in the system keychain and never appear in logs or files. The picture is composed and encoded inside Studio (H.264 + AAC) and sent by Studio itself, without ffmpeg. Closing the window while on air asks first; quitting ends the broadcast cleanly. A wrong or expired key stops the destination after three refusals with a clear message instead of retrying forever. Scenes, recording, several destinations at once and the 9:16 portrait output follow in later versions.
+- **AI can work in the app** (Settings › AI, two new switches below "Allow AI access", both off by default): "Allow changes to my data" lets a connected assistant highlight verses and add or edit notes, note documents, bookmarks, verse lists, studies, sermons, slide decks, memory verses, prayer items and reading-plan progress; "Allow controlling the app" lets it open places in the app and export PDFs. Every change is one undo step labelled "AI (MCP)" and syncs like your own edits; PDF export follows the export rule.
+- **Richer tab context menu:** close other tabs, tabs to the left or right, the whole group or all panels of the window; duplicate a panel; maximise or restore its group; open a new window or merge all windows. Closing several tabs is one undo step.
+
 ### Changed
 
 - The Racovian New Testament 1630 (`RNT1630`) is no longer protected content (owner decision 2026-12-14, [ADR 0010](docs/adr/0010-rnt1630-free.md)). It can be read, quoted and exported like Luther 1912 or the KJV: copy, share cards and verse images, PDF, slides, note export, read aloud, compare, MCP tools; no read throttle, no export limits or counting. The works, footnotes, glossaries and dossiers stay protected. RNT1630 still ships inside the encrypted `library.szdb`.
+- **Faster start and smoother work:** less code and CSS load before the first chapter (start script −108 KB, start stylesheet −90 KB: the slide builder, the present menu, the sync settings texts, the backup model and unused dock themes load on demand); content databases open lazily (opening the content store 25 → 11 ms) and the open data package gets a larger page cache; searches, user-data commands and other heavy work run off the main thread; hidden tabs and lists stay idle until shown; the native menu bar is patched in place instead of rebuilt; window and session state is written only when it changed.
+- In the Bible reader every word with an alignment can be clicked, not only the reliably linked ones; candidates below 50 % are set apart with a dotted underline and the tooltip names the confidence.
+
+### Fixed
+
+- **Quitting and updating keep every edit:** a second quit request no longer cuts the final save short, and restarting for an update saves first and restarts afterwards. The backup on quit runs after the last edits are written.
+- **Sync and backups:** the sync file is protected against bad writes, lost updates and crashes (compare-and-swap, read-back check, 30 days of versions with restore, backoff and a paused state after repeated failures); a failed local write fails the sync cycle instead of marking a change as synced; session and window files that cannot be read are kept aside instead of being replaced by an empty set; a damaged automatic-backup setting is kept and reported; start-up recovery, snapshots and sync versions are written durably; a restore that cannot keep aside your settings or a slide deck reports it as a warning and finishes.
+- A list measuring loop could crash a window ("Maximum update depth exceeded").
+- Slides, PDF and share output no longer loop, count twice or freeze; saving a deck keeps changes made meanwhile.
+- A command that panics is rejected with an explanation instead of leaving the app waiting.
+- Error messages from module imports and from the Live Studio (camera or microphone denied, encoder problems) are shown in your language.
+- Many smaller fixes in the reader, word study, search, library, atlas, workspace and windows.
 
 ## [0.4.1] – 2026-12-11
 
