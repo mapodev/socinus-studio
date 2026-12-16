@@ -50,6 +50,7 @@ import { useReadingVars } from './appearance/ReadingAppearance';
 import { withBoundary } from './log/PanelBoundary';
 import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
+import { ForumHint } from './forum/ForumHint';
 import { SyncIndicator } from './sync/SyncIndicator';
 import { CrashHost } from './crash/CrashReportDialog';
 import { CrashNotice } from './crash/CrashNotice';
@@ -262,6 +263,7 @@ export function App() {
       <RefHoverHost />
       <UpdateDialog />
       <ReportHint />
+      <ForumHint />
       <CrashHost />
     </div>
   );

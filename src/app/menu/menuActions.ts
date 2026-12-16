@@ -30,6 +30,7 @@ import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
 import { reportProblem, showLog } from '../log/report';
+import { openForum } from '../forum/forum';
 import './texts';
 import { MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_UNDERLINE_ID } from './markKeys';
 // Actions of menu entries that live in their own feature modules.
@@ -191,6 +192,8 @@ export function installMenuActions(): void {
   menuAction('report-problem', () => void reportProblem(), { keywords: 'bug problem fehler błąd report melden zgłoś github issue' });
   menuAction('website', website, { keywords: 'website internet socinianism' });
   menuAction('website-pl', () => void openAppLink('website-pl'), { keywords: 'website socynianizm polski' });
+  // The Studio subforum of the UI language (`src/app/forum/forum.ts`).
+  menuAction('forum', () => void openForum(lang()), { keywords: 'forum community gemeinschaft społeczność discussion diskussion dyskusja questions fragen pytania feedback' });
   // Quits the app with all its windows (they reopen on the next start).
   menuAction('quit', () => (inTauri() ? void windowsApi.quit() : undefined), { item: 'exit', hidden: true });
   registerAction('shortcuts', { labelKey: 'action.shortcuts', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => openPanel('shortcuts', {}, { reuse: true }) });

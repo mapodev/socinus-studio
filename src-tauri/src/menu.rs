@@ -501,6 +501,10 @@ pub fn link_url(link: &str) -> Option<&'static str> {
         "website-en" => Some("https://socinianism.com/"),
         "website-pl" => Some("https://socynianizm.pl/"),
         "report" => Some("https://github.com/mapodev/socinus-studio/issues/new"),
+        // The "Socinus Studio" subforum of the shared forum per UI language (`src/app/forum/forum.ts`).
+        "forum-de" => Some("https://forum.socinianism.com/viewforum.php?f=20"),
+        "forum-en" => Some("https://forum.socinianism.com/viewforum.php?f=18"),
+        "forum-pl" => Some("https://forum.socinianism.com/viewforum.php?f=22"),
         _ => None,
     }
 }
@@ -643,7 +647,7 @@ mod tests {
     #[test]
     fn labels_are_translated() {
         // Language names in their own language, and words German/Polish share with English.
-        const SAME: [&str; 8] = ["Socinus Studio", "Deutsch", "English", "Polski", "Layouts", "Parallel", "Interlinear", "Website socinianism.com"];
+        const SAME: [&str; 9] = ["Socinus Studio", "Deutsch", "English", "Polski", "Layouts", "Parallel", "Interlinear", "Website socinianism.com", "Forum"];
         let clean = |s: &str| s.replacen('&', "", 1).trim_end_matches('…').trim().to_string();
         let mut labels: Vec<&[String; 3]> = model().menus.iter().map(|m| &m.label).collect();
         for n in all() {
@@ -747,5 +751,14 @@ mod tests {
         assert_eq!(link_url("website-en"), Some("https://socinianism.com/"));
         assert!(link_url("report").unwrap().starts_with("https://"));
         assert_eq!(link_url("file:///etc/passwd"), None);
+    }
+
+    #[test]
+    fn forum_links_point_to_the_studio_subforum_of_each_language() {
+        assert_eq!(link_url("forum-en"), Some("https://forum.socinianism.com/viewforum.php?f=18"));
+        assert_eq!(link_url("forum-de"), Some("https://forum.socinianism.com/viewforum.php?f=20"));
+        assert_eq!(link_url("forum-pl"), Some("https://forum.socinianism.com/viewforum.php?f=22"));
+        assert_eq!(link_url("forum"), None);
+        assert_eq!(link_url("forum-fr"), None);
     }
 }

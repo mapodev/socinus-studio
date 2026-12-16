@@ -2,7 +2,7 @@
  * Start page: greeting, the one box (same engine as ⌘K), "Continue" (passages, works, notes),
  * recent sessions (reopen a closed window's session),
  * the "Today" card (verse of the day + a short Socinian excerpt, chosen in Rust by date), quick
- * tiles for the tools and a quiet content-status footer.
+ * tiles for the tools, a dismissible pointer to the Socinus forum and a quiet content-status footer.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
@@ -20,6 +20,7 @@ import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPal
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
+import { ForumCard } from './ForumCard';
 import { errorText, useUserData } from '../../app/userData';
 import type { PanelProps } from '../registry';
 import { usePanelVisible } from '../usePanelVisible';
@@ -374,6 +375,7 @@ export function HomePanel(props: PanelProps) {
           </div>
           <RecentSessions />
           <Tiles />
+          <ForumCard />
           <StatusFooter />
         </div>
       </div>

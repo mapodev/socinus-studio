@@ -29,10 +29,14 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.contextRail',
   'sozzini.cite',
   'sozzini.hintsDone',
+  'sozzini.forumCard',
   'sozzini.bookmarks.sort',
 ];
-/** App keys that never travel (update check state, the one-time report hint and the dismissed sync place offer of this installation). */
-export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.sync.placeOfferDismissed'];
+/**
+ * App keys that never travel (update check state, the one-time report and forum hints, the first
+ * start with the forum feature and the dismissed sync place offer of this installation).
+ */
+export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.forumHint', 'sozzini.forumSince', 'sozzini.sync.placeOfferDismissed'];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);
 /** Larger single values stay out (nothing the app writes comes close). */

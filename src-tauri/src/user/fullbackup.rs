@@ -259,6 +259,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sozzini.contextRail",
     "sozzini.cite",
     "sozzini.hintsDone",
+    "sozzini.forumCard",
     "sozzini.bookmarks.sort",
 ];
 

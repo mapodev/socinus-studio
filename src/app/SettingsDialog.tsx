@@ -39,6 +39,8 @@ import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
 import { PanelBoundary } from './log/PanelBoundary';
+import { FORUM_HOST, forumUrl, openForum } from './forum/forum';
+import './forum/texts';
 import './settingsTexts';
 
 const LANG_NAMES: Record<UiLang, string> = { de: 'Deutsch', en: 'English', pl: 'Polski' };
@@ -261,6 +263,21 @@ function About({ versions }: { versions: VersionInfo[] }) {
         <dd>{APP_VERSION}</dd>
         <dt>{t('settings.about.build')}</dt>
         <dd>{status?.ok && status.buildId ? <code>{status.buildId}</code> : t('settings.about.noContent')}</dd>
+        <dt>{t('forum.label')}</dt>
+        <dd>
+          <a
+            href={forumUrl(uiLang)}
+            className="set-about-forum"
+            title={t('forum.about.hint')}
+            onClick={(e) => {
+              e.preventDefault();
+              void openForum(uiLang);
+            }}
+          >
+            {FORUM_HOST}
+          </a>
+          <div className="set-hint">{t('forum.about.hint')}</div>
+        </dd>
       </dl>
       {status?.openData === 'pending' && <p className="set-hint">{t('content.openPending')}</p>}
       {status?.openData === 'unavailable' && (

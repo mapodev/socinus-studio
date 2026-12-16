@@ -2338,6 +2338,15 @@
      ]
     },
     {
+     "kind": "item",
+     "id": "forum",
+     "label": [
+      "Socinus-Forum …",
+      "Forum…",
+      "Forum…"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {

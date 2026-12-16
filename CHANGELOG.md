@@ -7,6 +7,7 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 ### Added
 
 - Session log for streams and presentations, and a Preaching Log (Tools › Preaching Log): while the Live Studio is on air or slides are presented, Studio notes every verse and slide shown with its time. Afterwards a dialog offers YouTube chapter lines (first at 00:00, at least 10 seconds apart), a description with the full references, and "Save as Verse List" (one undo step). Each session becomes a preaching-log entry with date, title, place and passages; own sermons can be added by hand, the log can be searched by passage, and the sermon editor and the Live Studio say when a passage was already used before. Only references and titles are stored, never text.
+- **Socinus forum:** Studio now points to the "Socinus Studio" section of the Socinus forum at forum.socinianism.com, in the UI language (English, German or Polish), for questions, feedback and discussion: Help › Forum…, a forum line in Settings › About, a small "Join the conversation" card on the start page (with "Don't show again") and a single, non-blocking mention a while after updating or after a few days of use. The forum opens in your browser only when you click; the app itself loads nothing from it and sends nothing there.
 
 ### Fixed
 

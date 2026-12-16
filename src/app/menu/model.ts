@@ -448,6 +448,7 @@ export const MENUS: readonly TopMenu[] = [
       item('report-problem', ['Problem auf GitHub melden …', 'Report a Problem on GitHub…', 'Zgłoś problem na GitHubie…']),
       item('website', ['Website socinianism.com', 'Website socinianism.com', 'Strona socinianism.com']),
       item('website-pl', ['Polnische Website socynianizm.pl', 'Polish Website socynianizm.pl', 'Strona socynianizm.pl']),
+      item('forum', ['Socinus-Forum …', 'Forum…', 'Forum…']),
       SEP,
       item('licences', ['Lizenzen', 'Licences', 'Licencje']),
       item('help-check-updates', ['Nach Updates suchen …', 'Check for Updates…', 'Sprawdź aktualizacje…'], { action: 'check-updates', only: 'other' }),

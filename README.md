@@ -10,7 +10,7 @@ Socinus Studio is a free desktop app for studying the Bible together with the wr
 
 The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
+> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues). Questions, feedback and discussion are welcome in the [Socinus Studio forum](https://forum.socinianism.com/viewforum.php?f=18) (also in [German](https://forum.socinianism.com/viewforum.php?f=20) and [Polish](https://forum.socinianism.com/viewforum.php?f=22); Help › Forum… in the app).
 
 ![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
 
