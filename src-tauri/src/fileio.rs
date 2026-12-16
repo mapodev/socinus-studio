@@ -105,22 +105,42 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_replacing(path, bytes, false)
 }
 
+/// The temporary file has a name of its own (`.<name>.<random>.tmp`, created with `create_new`),
+/// so two writers of the same file never write into one temporary file and an existing file (or
+/// a link planted under a fixed name) is never opened; it is removed again when the write fails.
 fn write_replacing(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     use std::io::Write;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-    let tmp = path.with_file_name(format!("{name}.tmp"));
-    {
-        let mut f = File::create(&tmp)?;
+    let (tmp, mut f) = create_temp_beside(path, &name)?;
+    let written = (|| {
         f.write_all(bytes)?;
         if durable {
             f.sync_all()?;
         }
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    std::fs::rename(&tmp, path)?;
     if durable {
         sync_parent_dir(path);
     }
     Ok(())
+}
+
+/// Creates a new temporary file next to `path` under a name no other writer uses.
+fn create_temp_beside(path: &Path, name: &str) -> io::Result<(std::path::PathBuf, File)> {
+    let mut tries = 0;
+    loop {
+        let tmp = path.with_file_name(format!(".{name}.{:016x}.tmp", rand::random::<u64>()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Syncs the folder of `path` after a rename into it, so the rename itself survives a power loss
@@ -247,7 +267,7 @@ mod tests {
         write_durable(&p, b"{\"a\":1}").unwrap();
         write_durable(&p, b"{\"a\":2}").unwrap();
         assert_eq!(read_json_state::<serde_json::Value>(&p).ok().unwrap()["a"], 2);
-        assert!(!d.join("state.json.tmp").exists());
+        assert_eq!(leftovers(&d), Vec::<String>::new());
         assert_eq!(read_json_state::<serde_json::Value>(&d.join("missing.json")), StateFile::Missing);
         std::fs::write(&p, b"").unwrap(); // a file cut by a power loss
         assert_eq!(read_json_state::<serde_json::Value>(&p), StateFile::Damaged);
@@ -336,7 +356,42 @@ mod tests {
         write_atomic(&p, b"{\"a\":1}").unwrap();
         write_atomic(&p, b"{\"a\":2}").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"{\"a\":2}");
-        assert!(!d.join("state.json.tmp").exists());
+        assert_eq!(leftovers(&d), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Temporary files left in `d`.
+    fn leftovers(d: &Path) -> Vec<String> {
+        std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect()
+    }
+
+    /// Audit 0.4.2: a failed write removes its temporary file, a file under the old fixed temporary
+    /// name is left alone, and parallel writers of one file never share a temporary file.
+    #[test]
+    fn replacing_writes_use_their_own_temporary_file() {
+        let d = tmp("own-tmp");
+        let p = d.join("state.json");
+        std::fs::write(d.join("state.json.tmp"), b"someone else's").unwrap();
+        write_durable(&p, b"{}").unwrap();
+        assert_eq!(std::fs::read(d.join("state.json.tmp")).unwrap(), b"someone else's");
+        std::fs::remove_file(d.join("state.json.tmp")).unwrap();
+        // the rename fails: a folder stands where the file goes
+        let blocked = d.join("blocked");
+        std::fs::create_dir_all(blocked.join("inside")).unwrap();
+        assert!(write_durable(&blocked, b"{}").is_err());
+        assert_eq!(leftovers(&d), Vec::<String>::new(), "temporary file removed after the failure");
+        let writers: Vec<_> = (0..8)
+            .map(|i| {
+                let p = p.clone();
+                std::thread::spawn(move || write_atomic(&p, format!("{{\"w\":{i}}}").as_bytes()))
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap().unwrap();
+        }
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert!(v["w"].is_number(), "one whole write won: {v}");
+        assert_eq!(leftovers(&d), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&d);
     }
 

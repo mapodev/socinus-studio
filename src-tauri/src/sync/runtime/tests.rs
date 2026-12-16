@@ -40,6 +40,53 @@ fn preferences_never_wait_for_a_running_cycle() {
     assert!(applied.get("shared.fontStep").is_none_or(|v| *v == json!(3)), "{applied:?}");
 }
 
+/// Audit 0.4.2: a parked push that cannot be written (user.db refuses) is kept with the ones after
+/// it, and a push made meanwhile waits behind them; once the database writes again all are
+/// recorded in order (the newest value wins).
+#[test]
+fn parked_preferences_survive_a_failed_write() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("sync-prefs-retry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let st = super::SyncState::new(Some(dir.clone()));
+    let user = crate::user::UserStore::open(&dir.join("user.db"));
+    let e = st.new_engine("0123456789abcdef", "Mac", None, None);
+    *st.engine.lock() = Some((e, super::Config::default()));
+    let values = |step: i64| json!({ "shared.fontStep": step }).as_object().cloned().unwrap();
+    {
+        let _cycle = st.engine.lock();
+        assert_eq!(st.put_prefs_in(&user, &values(1), false, 1_000).unwrap(), 0, "parked");
+        assert_eq!(st.put_prefs_in(&user, &values(2), false, 2_000).unwrap(), 0, "parked");
+    }
+    let refuse = |on: bool| {
+        user.with(|c| {
+            let sql = if on {
+                "CREATE TEMP TRIGGER refuse_i BEFORE INSERT ON sync_meta BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+                 CREATE TEMP TRIGGER refuse_u BEFORE UPDATE ON sync_meta BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+            } else {
+                "DROP TRIGGER refuse_i; DROP TRIGGER refuse_u;"
+            };
+            c.execute_batch(sql)?;
+            Ok(())
+        })
+        .unwrap()
+    };
+    refuse(true);
+    assert_eq!(st.record_parked_prefs(&user, 3_000).0, 0, "nothing written");
+    assert_eq!(st.prefs_parked.lock().pushes.len(), 2, "both parked pushes kept");
+    assert!(st.put_prefs_in(&user, &values(3), false, 4_000).is_err());
+    let parked: Vec<_> = st.prefs_parked.lock().pushes.iter().map(|(v, _)| v["shared.fontStep"].clone()).collect();
+    assert_eq!(parked, vec![json!(1), json!(2), json!(3)], "in order, the new one behind");
+    refuse(false);
+    let (n, _) = st.record_parked_prefs(&user, 5_000);
+    assert!(n >= 1, "recorded {n}");
+    assert!(st.prefs_parked.lock().pushes.is_empty());
+    let applied = st.prefs_in(&user).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(applied.get("shared.fontStep").is_none_or(|v| *v == json!(3)), "{applied:?}");
+}
+
 #[test]
 fn days_format_as_calendar_dates() {
     assert_eq!(super::chrono_day(0), "1970-01-01");

@@ -180,8 +180,15 @@ impl SyncState {
             return Ok(0);
         };
         let Some((e, _)) = g.as_mut() else { return Ok(0) };
-        // earlier pushes that waited go first: a newer value is never overwritten by an older one
-        let mut n = self.record_pushes(user, e, at)?;
+        // earlier pushes that waited go first: a newer value is never overwritten by an older one;
+        // if they cannot be written now, this one waits behind them
+        let mut n = match self.record_pushes(user, e, at) {
+            Ok(n) => n,
+            Err(err) => {
+                self.prefs_parked.lock().pushes.push((values.clone(), only_missing));
+                return Err(err);
+            }
+        };
         n += quiet_edit_in(user, e, |e, l| prefs::record(e, l, values, only_missing, at))?;
         Ok(n)
     }
@@ -202,11 +209,21 @@ impl SyncState {
         (n, pull)
     }
 
+    /// Records the parked pushes in order. On an error the failed push and the ones after it are
+    /// parked again, ahead of any parked meanwhile, for the next try (none is dropped).
     pub(super) fn record_pushes(&self, user: &UserStore, e: &mut Engine, at: i64) -> Result<usize> {
-        let pushes = std::mem::take(&mut self.prefs_parked.lock().pushes);
+        let mut pushes = std::mem::take(&mut self.prefs_parked.lock().pushes).into_iter();
         let mut n = 0;
-        for (values, only_missing) in pushes {
-            n += quiet_edit_in(user, e, |e, l| prefs::record(e, l, &values, only_missing, at))?;
+        while let Some((values, only_missing)) = pushes.next() {
+            match quiet_edit_in(user, e, |e, l| prefs::record(e, l, &values, only_missing, at)) {
+                Ok(k) => n += k,
+                Err(err) => {
+                    let mut parked = self.prefs_parked.lock();
+                    let newer = std::mem::take(&mut parked.pushes);
+                    parked.pushes = std::iter::once((values, only_missing)).chain(pushes).chain(newer).collect();
+                    return Err(err);
+                }
+            }
         }
         Ok(n)
     }

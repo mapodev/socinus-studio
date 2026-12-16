@@ -195,9 +195,17 @@ fn recover(db: &Path) -> Result<Recovery> {
     let damaged_name = format!("{}.damaged-{at}", db.file_name().and_then(|n| n.to_str()).unwrap_or("user.db"));
     let damaged = db.with_file_name(&damaged_name);
     std::fs::rename(db, &damaged)?;
+    // The WAL and shared-memory files belong to the damaged file: left in place, SQLite would
+    // replay the old log into the restored snapshot. They go aside with it (or, if that fails, are
+    // deleted); one that cannot be removed at all stops the recovery before the snapshot is put
+    // in place.
     for (i, side) in sidecars(db).iter().enumerate() {
         if side.exists() {
-            let _ = std::fs::rename(side, damaged.with_file_name(format!("{damaged_name}-{}", ["wal", "shm"][i])));
+            let aside = damaged.with_file_name(format!("{damaged_name}-{}", ["wal", "shm"][i]));
+            if let Err(e) = std::fs::rename(side, &aside) {
+                log::warn!("{side:?} not moved aside ({e}); deleting it");
+                std::fs::remove_file(side)?;
+            }
         }
     }
     for (time, snap) in snapshots(db) {
@@ -407,17 +415,50 @@ fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
 /// Takes the daily snapshot in the background when the newest one is older than [`DAILY_MS`]
 /// (its own read connection, so the start is not delayed). Called at start and periodically
 /// while the app runs (an app left open for a week still gets one a day).
+///
+/// At most one daily snapshot per database runs at a time: the start and the first periodic
+/// tick could otherwise both find the newest snapshot too old and write two at once (sharing a
+/// temporary name when they land in the same millisecond).
 pub fn daily_snapshot_in_background(db: &Path) {
     let newest = snapshots(db).first().map(|(t, _)| *t).unwrap_or(0);
     if now_ms() - newest < DAILY_MS || !db.exists() {
         return;
     }
+    let Some(claim) = DailyClaim::take(db) else { return };
     let db = db.to_path_buf();
-    std::thread::spawn(move || {
+    let spawned = std::thread::Builder::new().name("user-db-daily".into()).spawn(move || {
+        let _claim = claim;
         if let Err(e) = snapshot_file(&db, "daily") {
             log::warn!("daily user.db snapshot failed: {e}");
         }
     });
+    if let Err(e) = spawned {
+        log::warn!("daily user.db snapshot not started: {e}");
+    }
+}
+
+/// Databases whose daily snapshot is running (in-flight flag per file; tests use several).
+static DAILY_RUNNING: parking_lot::Mutex<Vec<PathBuf>> = parking_lot::Mutex::new(Vec::new());
+
+/// The right to take the daily snapshot of one database; released when dropped.
+struct DailyClaim(PathBuf);
+
+impl DailyClaim {
+    /// `None` while another daily snapshot of `db` runs.
+    fn take(db: &Path) -> Option<DailyClaim> {
+        let mut running = DAILY_RUNNING.lock();
+        if running.iter().any(|p| p == db) {
+            return None;
+        }
+        running.push(db.to_path_buf());
+        Some(DailyClaim(db.to_path_buf()))
+    }
+}
+
+impl Drop for DailyClaim {
+    fn drop(&mut self) {
+        DAILY_RUNNING.lock().retain(|p| p != &self.0);
+    }
 }
 
 #[cfg(test)]
@@ -552,6 +593,50 @@ mod tests {
         assert_eq!(note_count(&c), 1, "state of the snapshot");
         assert!(connection_is_sound(&c));
         assert!(!dir.join("user.db.recover-tmp").exists(), "the snapshot is copied through a temporary file");
+    }
+
+    /// Audit 0.4.2: the stale `-wal`/`-shm` of a damaged file go aside with it, so the restored
+    /// snapshot does not get the old log replayed into it.
+    #[test]
+    fn recovery_moves_the_stale_wal_aside_with_the_damaged_file() {
+        let dir = temp_dir("recover-wal");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "kept in the snapshot");
+            snapshot(&c, &db, "daily").unwrap();
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        }
+        std::fs::write(&db, b"not a database any more").unwrap();
+        let [wal, shm] = sidecars(&db);
+        std::fs::write(&wal, b"stale log").unwrap();
+        std::fs::write(&shm, b"stale index").unwrap();
+        let rec = recover(&db).unwrap();
+        assert!(rec.restored_from.is_some());
+        assert!(!wal.exists() && !shm.exists(), "no stale sidecar next to the restored file");
+        assert_eq!(std::fs::read(dir.join(format!("{}-wal", rec.damaged_copy))).unwrap(), b"stale log");
+        assert_eq!(std::fs::read(dir.join(format!("{}-shm", rec.damaged_copy))).unwrap(), b"stale index");
+        let c = Connection::open(&db).unwrap();
+        assert_eq!(note_count(&c), 1, "state of the snapshot");
+    }
+
+    /// Audit 0.4.2: only one daily snapshot of a database runs at a time.
+    #[test]
+    fn only_one_daily_snapshot_runs_at_a_time() {
+        let dir = temp_dir("daily-once");
+        let db = dir.join("user.db");
+        let other = dir.join("other.db");
+        let claim = DailyClaim::take(&db).expect("free");
+        assert!(DailyClaim::take(&db).is_none(), "a second one is refused");
+        assert!(DailyClaim::take(&other).is_some(), "another database is not held up");
+        // while one runs, the start and the periodic tick start no second snapshot
+        drop(open_checked(&db, "0.1.0").unwrap());
+        daily_snapshot_in_background(&db);
+        daily_snapshot_in_background(&db);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(snapshots(&db).iter().all(|(_, p)| !p.to_string_lossy().ends_with("-daily.db")));
+        drop(claim);
+        assert!(DailyClaim::take(&db).is_some(), "released when done");
     }
 
     /// A recovery that cannot copy the snapshot (full disk, a vanished file) leaves no partial

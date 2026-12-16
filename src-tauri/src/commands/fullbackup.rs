@@ -965,23 +965,65 @@ pub fn on_quit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
             log::warn!("progress window on quit: {e}");
         }
         let timer = handle.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(QUIT_LIMIT);
-            JOBS.cancel.store(true, Ordering::SeqCst);
-            std::thread::sleep(QUIT_GRACE);
-            timer.exit(0);
-        });
+        let deadline = quit_deadline(QUIT_LIMIT, QUIT_GRACE, || JOBS.cancel.store(true, Ordering::SeqCst), move || timer.exit(0));
         if let Err(e) = run_auto(&handle, true) {
             log::warn!("automatic backup on quit: {e}");
         }
+        // the backup returned: the timer ends without a second exit request
+        drop(deadline);
         handle.exit(0);
     });
     true
 }
 
+/// The time limit of the backup on quit: after `limit` it runs `cancel`, after `grace` more it
+/// runs `exit`. Dropping the returned guard (the backup returned) ends the timer without either,
+/// so it can never cut short what runs after the backup.
+fn quit_deadline(limit: Duration, grace: Duration, cancel: impl FnOnce() + Send + 'static, exit: impl FnOnce() + Send + 'static) -> std::sync::mpsc::Sender<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if !matches!(wait.recv_timeout(limit), Err(RecvTimeoutError::Timeout)) {
+            return;
+        }
+        cancel();
+        if matches!(wait.recv_timeout(grace), Err(RecvTimeoutError::Timeout)) {
+            exit();
+        }
+    });
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit 0.4.2: the quit-backup timer ends when the backup returned (no cancel, no exit);
+    /// only a backup that overruns is cancelled and, after the grace time, ended.
+    #[test]
+    fn the_quit_deadline_ends_with_the_backup() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+        let run = |limit_ms: u64, grace_ms: u64, backup_ms: u64| {
+            let (cancels, exits) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (c, e) = (cancels.clone(), exits.clone());
+            let guard = quit_deadline(
+                Duration::from_millis(limit_ms),
+                Duration::from_millis(grace_ms),
+                move || void(c.fetch_add(1, Ordering::SeqCst)),
+                move || void(e.fetch_add(1, Ordering::SeqCst)),
+            );
+            std::thread::sleep(Duration::from_millis(backup_ms));
+            drop(guard);
+            std::thread::sleep(Duration::from_millis(limit_ms + grace_ms + 300));
+            (cancels.load(Ordering::SeqCst), exits.load(Ordering::SeqCst))
+        };
+        fn void(_: usize) {}
+        // Wide margins: the timer thread may start late on a loaded machine (CI, parallel builds).
+        assert_eq!(run(1500, 1500, 10), (0, 0), "returned in time: the timer does nothing");
+        assert_eq!(run(100, 4000, 1500), (1, 0), "cancelled, then returned within the grace time");
+        assert_eq!(run(50, 50, 2500), (1, 1), "a target that does not answer: the app ends anyway");
+    }
 
     /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
     #[cfg(unix)]
