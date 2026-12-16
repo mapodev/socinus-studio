@@ -892,6 +892,10 @@ pub fn attach(conn: &Connection, path: &Path, build_id: &str) -> Result<()> {
             Some(b) => return Err(ContentError::WrongBuild { file: file.clone(), found: b, expected: build_id.into() }),
             None => return Err(ContentError::Other(format!("Inhaltsdatei {file} ohne build_id"))),
         }
+        // An attached database starts with SQLite's default page cache (2 MB), not the one set on
+        // the connection: the package gets the same as the Bible beside it.
+        let cache: i64 = conn.query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
+        conn.execute_batch(&format!("PRAGMA {SCHEMA}.cache_size = {cache};"))?;
         for s in &SPLIT {
             let own = format!("{}_own", s.name);
             if !has_table(conn, "main", &own)? || !has_table(conn, SCHEMA, s.name)? {

@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
 use rusqlite::{Connection, OpenFlags};
@@ -91,8 +93,17 @@ pub type Result<T> = std::result::Result<T, ContentError>;
 /// lookups during an export check, for instance) runs on the connection the thread already holds.
 /// Taking a second connection there could wait forever: every holder of the pool might be waiting
 /// for one too, or for the connection its own thread holds.
+///
+/// A content pool starts with one open connection and opens the others only when every open one is
+/// busy ([`Pool::lazy`]); the slots never move, so the addresses in `HELD` stay valid.
 pub struct Pool {
-    conns: Vec<Mutex<Connection>>,
+    conns: Vec<OnceLock<Mutex<Connection>>>,
+    /// Opens a further connection into a free slot (lazy pools only).
+    more: Option<Opener>,
+    /// Held while a connection is added (opened, readied, put in its slot) and while
+    /// [`Pool::each_after`] takes its snapshot, so each connection is either in the snapshot or
+    /// readied after the change made before it (attaching the open data package).
+    grow: Mutex<()>,
     /// Count of connection releases; a caller that found every connection busy sleeps on `freed`
     /// until it moves, then takes whichever connection came free (not always the first).
     releases: Mutex<u64>,
@@ -152,10 +163,24 @@ impl Lease<'_> {
     }
 }
 
+/// Opens one further connection of a lazy pool, ready for use.
+pub type Opener = Box<dyn Fn() -> Result<Connection> + Send + Sync>;
+
 impl Pool {
     pub fn new(conns: Vec<Connection>) -> Pool {
         assert!(!conns.is_empty(), "pool without connections");
-        Pool { conns: conns.into_iter().map(Mutex::new).collect(), releases: Mutex::new(0), freed: Condvar::new() }
+        Pool { conns: conns.into_iter().map(|c| OnceLock::from(Mutex::new(c))).collect(), more: None, grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new() }
+    }
+
+    /// A pool of up to `size` connections, `first` open; `more` opens the others when needed.
+    pub fn lazy(first: Connection, size: usize, more: Opener) -> Pool {
+        let conns = std::iter::once(OnceLock::from(Mutex::new(first))).chain((1..size).map(|_| OnceLock::new())).collect();
+        Pool { conns, more: Some(more), grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new() }
+    }
+
+    /// The open connections with their slot index.
+    fn open_conns(&self) -> impl Iterator<Item = (usize, &Mutex<Connection>)> {
+        self.conns.iter().enumerate().filter_map(|(i, c)| c.get().map(|c| (i, c)))
     }
 
     fn key(&self) -> usize {
@@ -168,11 +193,22 @@ impl Pool {
         HELD.with(|h| h.borrow().iter().rev().find(|(k, _, _)| *k == key).map(|(_, i, c)| (*i, *c)))
     }
 
-    /// Runs `f` on every connection in turn (each locked while `f` runs on it; one this thread
-    /// already holds is used as it is).
-    pub fn each(&self, mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+    /// Runs `f` on every open connection in turn (each locked while `f` runs on it; one this
+    /// thread already holds is used as it is).
+    pub fn each(&self, f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+        self.each_after(|| {}, f)
+    }
+
+    /// [`Pool::each`] over the connections open once `before` ran; `before` runs while no
+    /// connection is being added, so one added later is readied after it (and not visited twice).
+    fn each_after(&self, before: impl FnOnce(), mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+        let open: Vec<(usize, &Mutex<Connection>)> = {
+            let _grow = self.grow.lock();
+            before();
+            self.open_conns().collect()
+        };
         let held = self.held();
-        for (i, c) in self.conns.iter().enumerate() {
+        for (i, c) in open {
             match held {
                 // SAFETY: see `with`; the outer lease of connection `i` outlives this call.
                 Some((h, ptr)) if h == i => f(unsafe { &*ptr })?,
@@ -182,20 +218,43 @@ impl Pool {
         Ok(())
     }
 
-    /// Takes a free connection; when all are busy, waits for the first one released, whichever it is.
+    /// Takes a free connection; when all are busy, opens a further one (lazy pool with a free slot)
+    /// or waits for the first one released, whichever it is.
     fn lease(&self) -> Lease<'_> {
         loop {
             // Read before scanning: a release between the scan and the wait moves the count, so the
             // wait below returns at once instead of missing it.
             let seen = *self.releases.lock();
-            for (index, c) in self.conns.iter().enumerate() {
+            for (index, c) in self.open_conns() {
                 if let Some(conn) = c.try_lock() {
                     return Lease { pool: self, index, conn: Some(conn) };
                 }
             }
+            if let Some(lease) = self.grow() {
+                return lease;
+            }
             let mut count = self.releases.lock();
             while *count == seen {
                 self.freed.wait(&mut count);
+            }
+        }
+    }
+
+    /// Opens a further connection into a free slot and leases it. `None` (the caller then waits
+    /// for a release) when the pool is fixed or full, another thread is adding one, or opening
+    /// failed (logged; the open connections keep serving).
+    fn grow(&self) -> Option<Lease<'_>> {
+        let more = self.more.as_ref()?;
+        let _grow = self.grow.try_lock()?;
+        let (index, slot) = self.conns.iter().enumerate().find(|(_, c)| c.get().is_none())?;
+        match more() {
+            Ok(conn) => {
+                let conn = slot.get_or_init(|| Mutex::new(conn)).try_lock()?;
+                Some(Lease { pool: self, index, conn: Some(conn) })
+            }
+            Err(e) => {
+                log::warn!("further content connection not opened: {e}");
+                None
             }
         }
     }
@@ -217,7 +276,14 @@ impl Pool {
 
 pub struct ContentStore {
     pub dir: PathBuf,
-    pools: HashMap<Db, Pool>,
+    /// One entry per content file present. The required files are open from the start (one
+    /// connection each, checked like every connection); the optional ones open on first use.
+    pools: HashMap<Db, OnceLock<Pool>>,
+    /// Serializes opening an optional file on first use.
+    opening: Mutex<()>,
+    /// How a further Bible connection is readied ([`OPEN_PLAIN`], [`OPEN_ATTACH`],
+    /// [`OPEN_FALLBACK`]): like the open ones, so every connection reads the same data.
+    open_mode: Arc<AtomicU8>,
     /// Distinct for every opened store (caches of derived data key on it).
     pub generation: u64,
     /// The open data package (`open.sqlite`, ADR 0006) is attached to the Bible pool.
@@ -247,6 +313,12 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 const POOL_SIZE: usize = 3;
 /// Page cache of the 2nd and 3rd connection of a content pool (KiB; the first one has 32 MB).
 const OVERFLOW_CACHE_KIB: u32 = 8_000;
+/// A further Bible connection needs nothing (no open data package, an old Bible package).
+const OPEN_PLAIN: u8 = 0;
+/// A further Bible connection gets the verified package attached ([`open::attach`]).
+const OPEN_ATTACH: u8 = 1;
+/// A further Bible connection gets the stand-ins ([`open::fallback`]): package pending or refused.
+const OPEN_FALLBACK: u8 = 2;
 /// Soft limit of SQLite's heap for the whole process: past it the page caches recycle their least
 /// recently used pages instead of growing (decrypted pages of every package and module otherwise
 /// pile up over a long session).
@@ -299,40 +371,48 @@ impl ContentStore {
         Self::open_with(dir, true)
     }
 
+    /// Opens the first connection of every required file (a missing, foreign or damaged one fails
+    /// here, as before); the other connections and the optional files open when needed.
     fn open_with(dir: &Path, defer: bool) -> Result<ContentStore> {
         limit_sqlite_memory();
         let material = keys::material().ok_or(ContentError::NoMaterial)?;
         let mut pools = HashMap::new();
         let mut open_data = OpenData::Absent;
+        let open_mode = Arc::new(AtomicU8::new(OPEN_PLAIN));
         for db in Db::ALL {
-            let path = dir.join(db.file_name());
-            if !path.exists() {
+            if !dir.join(db.file_name()).exists() {
                 if db.required() {
                     return Err(ContentError::Missing(db.file_name().into()));
                 }
                 continue;
             }
-            let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
-            let mut conns = Vec::with_capacity(POOL_SIZE);
-            for i in 0..POOL_SIZE {
-                let conn = open_encrypted(&path, &key, &material.build_id, true)?;
-                if i > 0 {
-                    // The pool hands out the first free connection: the first one carries the warm
-                    // cache, the others serve overflow and get a smaller one (caches are per
-                    // connection under SQLCipher).
-                    conn.execute_batch(&format!("PRAGMA cache_size = -{OVERFLOW_CACHE_KIB};"))?;
-                }
-                conns.push(conn);
+            let cell = OnceLock::new();
+            if db.required() {
+                let first = open_content(dir, db)?;
+                let ready: Box<dyn Fn(&Connection) -> Result<()> + Send + Sync> = if db == Db::Bible {
+                    open_data = attach_open_data(std::slice::from_ref(&first), dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
+                    open_mode.store(
+                        match open_data {
+                            OpenData::Absent => OPEN_PLAIN,
+                            OpenData::Attached => OPEN_ATTACH,
+                            OpenData::Pending | OpenData::Refused(_) => OPEN_FALLBACK,
+                        },
+                        Ordering::SeqCst,
+                    );
+                    bible_ready(dir, &material.build_id, open_mode.clone())
+                } else {
+                    Box::new(|_| Ok(()))
+                };
+                let _ = cell.set(content_pool(dir, db, first, ready));
             }
-            if db == Db::Bible {
-                open_data = attach_open_data(&conns, dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
-            }
-            pools.insert(db, Pool::new(conns));
+            pools.insert(db, cell);
         }
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(ContentStore {
             dir: dir.to_path_buf(),
             pools,
+            opening: Mutex::new(()),
+            open_mode,
             generation,
             open_data: (open_data == OpenData::Attached).into(),
             open_pending: (open_data == OpenData::Pending).into(),
@@ -368,8 +448,8 @@ impl ContentStore {
         if !self.open_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Ok(self.open_data());
         }
-        let Some(pool) = self.pools.get(&Db::Bible) else { return Ok(false) };
-        match finish_open_data(pool, &self.dir, &self.build_id, open_hash_cache().as_deref()) {
+        let Some(pool) = self.pools.get(&Db::Bible).and_then(OnceLock::get) else { return Ok(false) };
+        match finish_open_data(pool, &self.dir, &self.build_id, open_hash_cache().as_deref(), &self.open_mode) {
             Ok(()) => {
                 self.open_data.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(true)
@@ -388,10 +468,12 @@ impl ContentStore {
     /// A store over ready connections (tests with fixture databases).
     #[cfg(test)]
     pub fn from_connections(dir: &Path, dbs: Vec<(Db, Vec<Connection>)>, open_data: bool) -> ContentStore {
-        let pools = dbs.into_iter().map(|(db, conns)| (db, Pool::new(conns))).collect();
+        let pools = dbs.into_iter().map(|(db, conns)| (db, OnceLock::from(Pool::new(conns)))).collect();
         ContentStore {
             dir: dir.to_path_buf(),
             pools,
+            opening: Mutex::new(()),
+            open_mode: Arc::new(AtomicU8::new(OPEN_PLAIN)),
             generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             open_data: open_data.into(),
             open_pending: false.into(),
@@ -411,12 +493,62 @@ impl ContentStore {
         if let Db::Module(id) = db {
             return crate::modules::with_module(id, f);
         }
-        self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?.with(f)
+        self.pool(db)?.with(f)
+    }
+
+    /// The pool of `db`; an optional file is opened on its first use (each connection checked as
+    /// at the start; a failure is reported to this caller and tried again on the next use).
+    fn pool(&self, db: Db) -> Result<&Pool> {
+        let cell = self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?;
+        if let Some(pool) = cell.get() {
+            return Ok(pool);
+        }
+        let _opening = self.opening.lock();
+        if let Some(pool) = cell.get() {
+            return Ok(pool);
+        }
+        let pool = content_pool(&self.dir, db, open_content(&self.dir, db)?, Box::new(|_| Ok(())));
+        Ok(cell.get_or_init(|| pool))
     }
 
     pub fn loaded(&self) -> Vec<Db> {
         Db::ALL.into_iter().filter(|d| self.pools.contains_key(d)).collect()
     }
+}
+
+/// Opens one read connection of content file `db` (the key derived anew, never kept).
+fn open_content(dir: &Path, db: Db) -> Result<Connection> {
+    let material = keys::material().ok_or(ContentError::NoMaterial)?;
+    let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
+    open_encrypted(&dir.join(db.file_name()), &key, &material.build_id, true)
+}
+
+/// A pool over content file `db` with `first` open. The further connections open when every open
+/// one is busy, readied by `ready`; the first one carries the warm cache, the others serve overflow
+/// and get a smaller one (caches are per connection under SQLCipher).
+fn content_pool(dir: &Path, db: Db, first: Connection, ready: Box<dyn Fn(&Connection) -> Result<()> + Send + Sync>) -> Pool {
+    let dir = dir.to_path_buf();
+    Pool::lazy(
+        first,
+        POOL_SIZE,
+        Box::new(move || {
+            let conn = open_content(&dir, db)?;
+            conn.execute_batch(&format!("PRAGMA cache_size = -{OVERFLOW_CACHE_KIB};"))?;
+            ready(&conn)?;
+            Ok(conn)
+        }),
+    )
+}
+
+/// Readies a further Bible connection like the open ones ([`ContentStore::open_mode`]): the
+/// package attached only once it was verified, else the stand-ins.
+fn bible_ready(dir: &Path, build_id: &str, mode: Arc<AtomicU8>) -> Box<dyn Fn(&Connection) -> Result<()> + Send + Sync> {
+    let (path, build_id) = (dir.join(open::FILE), build_id.to_string());
+    Box::new(move |conn| match mode.load(Ordering::SeqCst) {
+        OPEN_ATTACH => open::attach(conn, &path, &build_id),
+        OPEN_FALLBACK => open::fallback(conn),
+        _ => Ok(()),
+    })
 }
 
 /// Attaches the open data package (`open::FILE`) to every Bible connection. Required once the Bible
@@ -468,16 +600,19 @@ fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Opt
 
 /// The deferred part of [`attach_open_data`]: hashes the package in full, then attaches it to
 /// every connection of the Bible pool; a refused package is detached from all of them again.
-fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>) -> Result<()> {
+/// `mode` tells how a connection opened later is readied; it changes together with the snapshot of
+/// the open ones each pass works on, so every connection is readied exactly once.
+fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>, mode: &AtomicU8) -> Result<()> {
     let path = dir.join(open::FILE);
     // Only the sealed hash needs a connection; the file is hashed without holding one, so Bible
     // readers keep the whole pool meanwhile.
     let result = pool
         .with(|c| open::hash_to_check(c, &path, cache))
         .and_then(|expected| expected.map_or(Ok(()), |e| open::check_file_hash(&path, &e, cache)))
-        .and_then(|()| pool.each(|c| open::attach(c, &path, build_id)));
+        // Verified: from here on a further connection gets the package, too.
+        .and_then(|()| pool.each_after(|| mode.store(OPEN_ATTACH, Ordering::SeqCst), |c| open::attach(c, &path, build_id)));
     if result.is_err() {
-        let _ = pool.each(|c| {
+        let _ = pool.each_after(|| mode.store(OPEN_FALLBACK, Ordering::SeqCst), |c| {
             open::detach(c);
             Ok(())
         });
@@ -729,6 +864,61 @@ mod pool_tests {
         limit_sqlite_memory();
         // A negative argument only reads the current limit.
         assert_eq!(unsafe { rusqlite::ffi::sqlite3_soft_heap_limit64(-1) }, SQLITE_SOFT_HEAP_LIMIT);
+    }
+
+    /// A lazy pool opens a further connection only while every open one is busy, never more than
+    /// its size, and `each` reaches the connections opened later.
+    #[test]
+    fn a_lazy_pool_opens_further_connections_only_when_busy() {
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = opened.clone();
+        let pool = Pool::lazy(
+            Connection::open_in_memory().unwrap(),
+            2,
+            Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok(Connection::open_in_memory()?)
+            }),
+        );
+        for _ in 0..3 {
+            pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?)).unwrap();
+        }
+        assert_eq!(opened.load(Ordering::SeqCst), 0, "one caller at a time needs no second connection");
+        std::thread::scope(|s| {
+            let first = hold(s, &pool);
+            let second = hold(s, &pool);
+            assert_eq!(opened.load(Ordering::SeqCst), 1, "the busy pool opened its second connection");
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || done_tx.send(pool.with(|_| Ok(3)).unwrap()).unwrap());
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "a full pool makes the third caller wait");
+            first.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(3));
+            second.send(()).unwrap();
+        });
+        assert_eq!(opened.load(Ordering::SeqCst), 1, "never more than the pool size");
+        let mut visited = 0;
+        pool.each(|_| {
+            visited += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(visited, 2);
+    }
+
+    /// A failing further connection leaves the pool serving on the open ones.
+    #[test]
+    fn a_failing_further_connection_waits_for_an_open_one() {
+        let pool = Pool::lazy(Connection::open_in_memory().unwrap(), 3, Box::new(|| Err(ContentError::Other("gone".into()))));
+        std::thread::scope(|s| {
+            let held = hold(s, &pool);
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || done_tx.send(pool.with(|_| Ok(1)).unwrap()).unwrap());
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err());
+            held.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+        });
     }
 
     /// Many callers on few connections all finish (no lost wake-up), also after a failing query.

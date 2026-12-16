@@ -645,7 +645,9 @@ fn an_unverified_package_is_attached_later_in_the_background() {
     assert_eq!(super::attach_open_data(&first, &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
     assert!(first.iter().all(|c| !attached(c)));
     let pool = super::Pool::new(first);
-    super::finish_open_data(&pool, &s.dir, BUILD, Some(&cache)).unwrap();
+    let mode = std::sync::atomic::AtomicU8::new(super::OPEN_FALLBACK);
+    super::finish_open_data(&pool, &s.dir, BUILD, Some(&cache), &mode).unwrap();
+    assert_eq!(mode.into_inner(), super::OPEN_ATTACH, "a connection opened later gets the package, too");
     pool.each(|c| {
         assert!(attached(c));
         Ok(())
@@ -660,7 +662,9 @@ fn an_unverified_package_is_attached_later_in_the_background() {
     Connection::open(&pkg).unwrap().execute_batch("INSERT INTO xref VALUES (1, 1, 'x', 9, 1, 1);").unwrap();
     let late = super::Pool::new(conns());
     assert_eq!(super::attach_open_data(&conns(), &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
-    assert!(super::finish_open_data(&late, &s.dir, BUILD, Some(&cache)).is_err());
+    let mode = std::sync::atomic::AtomicU8::new(super::OPEN_FALLBACK);
+    assert!(super::finish_open_data(&late, &s.dir, BUILD, Some(&cache), &mode).is_err());
+    assert_eq!(mode.into_inner(), super::OPEN_FALLBACK, "a connection opened later gets the stand-ins");
     late.each(|c| {
         assert!(!attached(c));
         Ok(())
