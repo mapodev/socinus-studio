@@ -30,6 +30,7 @@ import {
 } from './deck';
 import type { HandoutLayout } from './pdf';
 import { slideTheme, type ThemeId } from './themes';
+import { useSlidesPresenting } from './lazy';
 
 export type SlidesMode = 'edit' | 'present' | 'live';
 
@@ -298,6 +299,11 @@ export const useSlides = create<SlidesState>()(
     },
   ),
 );
+
+// The shell reads `presenting` without loading this store at start (`lazy.ts`).
+useSlides.subscribe((s) => {
+  if (s.presenting !== useSlidesPresenting.getState().presenting) useSlidesPresenting.setState({ presenting: s.presenting });
+});
 
 /** Appends a work quote (by reference only) to the open deck and selects it. */
 export function addWorkQuoteToSlides(ref: WorkQuoteRef, author: string, work: string): void {

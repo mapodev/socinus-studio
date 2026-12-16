@@ -20,6 +20,7 @@ import { useSettings } from '../store';
 import { useUserDataChanged } from '../userData';
 import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
 import './texts';
+import './indicatorTexts'; // `sync.state.*`
 import './sync.css';
 import { confirmPart, confirmStep } from '../confirm';
 import { PhoneConnect } from './PhoneConnect';

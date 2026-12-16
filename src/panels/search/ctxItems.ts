@@ -4,8 +4,7 @@ import { copyPlain, openInGroup, passageOf, refText, showPassageIn, strongLabel,
 import '../../app/contextmenu/hooks';
 import { useLinks } from '../../app/store';
 import { openEntity, openPanel } from '../../app/workspaceApi';
-import { presentFrom } from '../slides/gather';
-import { presentEntries } from '../slides/PresentMenu';
+import { presentFrom } from '../slides/lazy';
 import '../slides/ctxItems';
 import '../../live/ctxItems';
 import { citeChildren } from '../../app/contextmenu/citeItems';
@@ -76,8 +75,8 @@ contribute<'lexiconEntry'>([
     kinds: ['lexiconEntry'],
     group: 'present',
     label: 'ctx.verse.present',
-    children: (t) =>
-      presentEntries({ kind: 'word', testament: t.testament, number: t.strong }).map((e) => ({
+    children: async (t) =>
+      (await import('../slides/PresentMenu')).presentEntries({ kind: 'word', testament: t.testament, number: t.strong }).map((e) => ({
         label: e.label,
         run: async () => {
           const err = await presentFrom(e.source, { append: e.append });

@@ -6,7 +6,7 @@
  * risk data (held deletes, removed device, refused file, unconfirmed write, pause) show a one-time
  * non-modal notice.
  */
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Cloud, RefreshCw } from 'lucide-react';
 import { inTauri, listenSyncStatus, syncApi, type SyncStatus } from '../../ipc/api';
 import { useCrashReport } from '../crash/CrashReportDialog';
@@ -14,10 +14,11 @@ import { useT } from '../i18n';
 import { PanelBoundary } from '../log/PanelBoundary';
 import { useUi } from '../ui';
 import { freshEvents, indicatorLevel, isTrouble, type NoticeEvent } from './indicatorLogic';
-import { VersionsDialog } from './VersionsDialog';
 import './indicatorTexts';
-import './texts';
 import './syncIndicator.css';
+
+// Opened from the menu only; it brings the Settings › Sync texts (`sync.err.*`) along.
+const VersionsDialog = lazy(() => import('./VersionsDialog').then((m) => ({ default: m.VersionsDialog })));
 
 function Indicator() {
   const t = useT();
@@ -65,7 +66,12 @@ function Indicator() {
   }, [s, t, openCrash]);
 
   const level = indicatorLevel(s, troubleSince, now);
-  if (level === 'hidden' || !s) return versions ? <VersionsDialog onClose={() => setVersions(false)} /> : null;
+  const dialog = versions && (
+    <Suspense fallback={null}>
+      <VersionsDialog onClose={() => setVersions(false)} />
+    </Suspense>
+  );
+  if (level === 'hidden' || !s) return dialog || null;
   const stateText = t(`sync.state.${s.state}`);
   const detail = [
     s.error ? t(`sync.code.${s.error}`) : '',
@@ -103,7 +109,7 @@ function Indicator() {
           )}
         </div>
       )}
-      {versions && <VersionsDialog onClose={() => setVersions(false)} />}
+      {dialog}
     </div>
   );
 }

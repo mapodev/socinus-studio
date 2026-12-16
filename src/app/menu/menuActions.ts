@@ -19,10 +19,7 @@ import { errorTextNow, passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
-import { presentFrom } from '../../panels/slides/gather';
-import { exportDeck } from '../../panels/slides/exporter';
-import { presentOrNotify, slideLabels } from '../../panels/slides/presentation';
-import { useSlides } from '../../panels/slides/store';
+import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
 import { routeUndo } from '../undo/keys';
@@ -99,13 +96,14 @@ async function contentCheck(): Promise<void> {
 }
 
 async function exportSlides(handout: boolean): Promise<void> {
-  const s = useSlides.getState();
+  const s = (await loadSlidesStore()).getState();
   if (s.deck.slides.length === 0) {
     notice(tr('menu.slidesEmpty'), true);
     return;
   }
   const layout = handout ? (s.handout > 0 ? s.handout : 4) : 0;
   try {
+    const [{ exportDeck }, { slideLabels }] = await Promise.all([import('../../panels/slides/exporter'), import('../../panels/slides/presentation')]);
     const r = await exportDeck(s.deck, 'pdf', slideLabels(), { creator: tr('slides.wordmark') }, () => undefined, {
       handout: layout,
       lang: lang(),
@@ -277,9 +275,9 @@ export function installMenuActions(): void {
     if (w) void presentFrom({ kind: 'word', testament: w.testament, number: w.strong, canonId: w.canonId ?? null });
   });
   menuAction('present-start', async () => {
-    if (useSlides.getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
+    if ((await loadSlidesStore()).getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
     openPanel('slides', {}, { reuse: true });
-    await presentOrNotify();
+    await (await import('../../panels/slides/presentation')).presentOrNotify();
   }, { keywords: 'present second screen zweiter bildschirm prezentuj beamer' });
 
   // Window

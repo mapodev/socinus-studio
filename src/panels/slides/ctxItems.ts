@@ -5,11 +5,12 @@
 import { contribute } from '../../app/contextmenu/registry';
 import type { DynamicChild } from '../../app/contextmenu/types';
 import '../../app/contextmenu/hooks';
-import { presentFrom } from './gather';
-import { presentEntries, type PresentContext } from './PresentMenu';
+import { presentFrom } from './lazy';
+import type { PresentContext } from './PresentMenu';
 
-function children(ctx: PresentContext): DynamicChild[] {
-  const entries = presentEntries(ctx);
+// The menu code (and the deck builder behind it) loads when a 'Present' submenu is opened.
+async function children(ctx: PresentContext): Promise<DynamicChild[]> {
+  const entries = (await import('./PresentMenu')).presentEntries(ctx);
   const out: DynamicChild[] = [];
   entries.forEach((e, i) => {
     // The 'add to current deck' entries come after a line, like in the former menu.

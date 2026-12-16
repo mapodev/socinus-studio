@@ -1,7 +1,8 @@
 /**
  * What every window parses before the first chapter is readable: the modules reachable from
  * `main.tsx` through static value imports. Heavy, on-demand code must stay out of that graph:
- * the note editor (Tiptap/ProseMirror), the settings dialog and the lazily registered panels.
+ * the note editor (Tiptap/ProseMirror), the settings dialog, the lazily registered panels and the
+ * slide builder behind the "Present" entries of menus and context menus.
  * One stray value import (a constant, a helper) once pulled each of them back in.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -91,6 +92,32 @@ describe('start chunk', () => {
     }
     // their texts stay: titles, menus and the palette need them before a panel is opened
     for (const f of ['panels/collections/texts.ts', 'panels/topics/texts.ts', 'panels/modules/RailCommentaries.tsx', 'panels/modules/DictEntries.tsx']) {
+      expect(rel.has(f), f).toBe(true);
+    }
+  });
+
+  it('does not contain the slide builder, its exporter, the present menu or the sync settings texts', () => {
+    for (const f of [
+      'panels/slides/store.ts',
+      'panels/slides/deck.ts',
+      'panels/slides/gather.ts',
+      'panels/slides/generators.ts',
+      'panels/slides/themes.ts',
+      'panels/slides/texts.themes.ts',
+      'panels/slides/exporter.ts',
+      'panels/slides/render.ts',
+      'panels/slides/layout.ts',
+      'panels/slides/qr.ts',
+      'panels/slides/pdf.ts',
+      'panels/slides/presentation.ts',
+      'panels/slides/PresentMenu.tsx',
+      'app/sync/texts.ts',
+      'app/sync/VersionsDialog.tsx',
+    ]) {
+      expect(rel.has(f), f).toBe(false);
+    }
+    // the shell reaches them through these; titles, menus and the indicator need the texts at once
+    for (const f of ['panels/slides/lazy.ts', 'panels/slides/presentExtras.ts', 'panels/slides/ctxItems.ts', 'panels/slides/texts.ts', 'app/sync/indicatorTexts.ts']) {
       expect(rel.has(f), f).toBe(true);
     }
   });

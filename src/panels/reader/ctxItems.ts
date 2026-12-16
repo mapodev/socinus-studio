@@ -26,7 +26,7 @@ import { getDockApi, openEntity, openPanel } from '../../app/workspaceApi';
 import { movePanelToNewWindow } from '../../app/windows/workspace';
 import { translate } from '../../app/i18n';
 import { dossiersAt } from '../slides/dossiers';
-import { presentFrom } from '../slides/gather';
+import { presentFrom } from '../slides/lazy';
 import { openShare } from '../share/openShare';
 import { copySelectedVerses } from './MarkToolbar';
 import { verseQuotable, type VerseSelection } from '../../app/cite/copy';

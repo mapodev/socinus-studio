@@ -9,6 +9,7 @@ import { useT } from '../i18n';
 import { useSettings } from '../store';
 import { errorKey } from './logic';
 import './indicatorTexts';
+import './texts'; // `sync.err.*` (errorKey)
 import './syncIndicator.css';
 
 function size(n: number): string {

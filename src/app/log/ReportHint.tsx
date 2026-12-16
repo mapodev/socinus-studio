@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../i18n';
 import { useFocusMode } from '../appearance/focusMode';
-import { useSlides } from '../../panels/slides/store';
+import { useSlidesPresenting } from '../../panels/slides/lazy';
 import { hintAllowed, hintDone, markHintDone, shouldShowHint, startReportHint, useReportHint } from './hintState';
 import { reportProblem, showLog } from './report';
 import './log.css';
@@ -12,7 +12,7 @@ export function ReportHint() {
   const t = useT();
   const pending = useReportHint((s) => s.pending);
   const focusMode = useFocusMode((s) => s.active);
-  const presenting = useSlides((s) => s.presenting);
+  const presenting = useSlidesPresenting((s) => s.presenting);
   const logOpen = useReportHint((s) => s.logPanels > 0);
   const muted = useReportHint((s) => s.muted);
   const [focused, setFocused] = useState(() => typeof document !== 'undefined' && document.hasFocus());

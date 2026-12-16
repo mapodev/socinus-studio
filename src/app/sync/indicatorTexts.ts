@@ -1,12 +1,27 @@
 /**
- * Texts of the shell's sync indicator, its one-time notices, the Versions dialog, the `paused`
- * state and the status codes of the write safety (E_VERIFY, E_CHANGED, E_PLACEHOLDER, E_PANIC …).
+ * Texts of the shell's sync indicator, its one-time notices, the Versions dialog, every
+ * `sync.state.*` (the indicator's tooltip; Settings › Sync shows them too) and the status codes
+ * of the write safety (E_VERIFY, E_CHANGED, E_PLACEHOLDER, E_PANIC …).
  */
 import { addTexts } from '../i18n';
 
 addTexts({
   de: {
     'sync.state.paused': 'Abgleich angehalten – bitte prüfen und „Jetzt abgleichen“ wählen',
+    'sync.state.unlinked': 'Nicht eingerichtet',
+    'sync.state.syncing': 'Wird abgeglichen …',
+    'sync.state.synced': 'Abgeglichen',
+    'sync.state.waiting': 'Warte auf die Datei (der Cloud-Dienst lädt sie noch)',
+    'sync.state.missing': 'Datei nicht gefunden – ist der Cloud-Dienst aktiv?',
+    'sync.state.key': 'Passphrase nötig',
+    'sync.state.newer': 'Die Datei stammt von einer neueren Version – bitte Socinus Studio aktualisieren',
+    'sync.state.foreign': 'Das ist keine gültige Sync-Datei',
+    'sync.state.otherSet': 'Am Ort liegt jetzt eine andere Sync-Datei',
+    'sync.state.security': 'Die Datei wurde abgelehnt (Prüfung fehlgeschlagen)',
+    'sync.state.tooLarge': 'Die Datei ist zu groß',
+    'sync.state.removed': 'Dieses Gerät wurde auf einem anderen Gerät entfernt',
+    'sync.state.readOnly': 'Nur lesen: die Datei braucht eine neuere Version zum Schreiben',
+    'sync.state.error': 'Fehler beim Abgleich',
     'sync.code.E_VERIFY': 'Die geschriebene Datei ließ sich nicht bestätigen; die Änderungen bleiben hier und werden erneut geschrieben.',
     'sync.code.E_CHANGED': 'Die Datei wurde gerade auf einem anderen Gerät geändert; sie wird neu gelesen.',
     'sync.code.E_PLACEHOLDER': 'Die Datei liegt nur in iCloud; sie wird heruntergeladen.',
@@ -46,6 +61,20 @@ addTexts({
   },
   en: {
     'sync.state.paused': 'Sync paused – please check and choose “Sync now”',
+    'sync.state.unlinked': 'Not set up',
+    'sync.state.syncing': 'Syncing…',
+    'sync.state.synced': 'Synced',
+    'sync.state.waiting': 'Waiting for the file (the cloud service is still downloading it)',
+    'sync.state.missing': 'File not found – is the cloud service running?',
+    'sync.state.key': 'Passphrase needed',
+    'sync.state.newer': 'The file comes from a newer version – please update Socinus Studio',
+    'sync.state.foreign': 'This is not a valid sync file',
+    'sync.state.otherSet': 'A different sync file is now in that place',
+    'sync.state.security': 'The file was refused (check failed)',
+    'sync.state.tooLarge': 'The file is too large',
+    'sync.state.removed': 'This device was removed on another device',
+    'sync.state.readOnly': 'Read only: writing the file needs a newer version',
+    'sync.state.error': 'Sync error',
     'sync.code.E_VERIFY': 'The written file could not be confirmed; the changes stay here and are written again.',
     'sync.code.E_CHANGED': 'The file was just changed on another device; it is read again.',
     'sync.code.E_PLACEHOLDER': 'The file is kept in iCloud only; it is being downloaded.',
@@ -85,6 +114,20 @@ addTexts({
   },
   pl: {
     'sync.state.paused': 'Synchronizacja wstrzymana – sprawdź i wybierz „Synchronizuj teraz”',
+    'sync.state.unlinked': 'Nieskonfigurowana',
+    'sync.state.syncing': 'Synchronizacja…',
+    'sync.state.synced': 'Zsynchronizowano',
+    'sync.state.waiting': 'Czekam na plik (usługa w chmurze jeszcze go pobiera)',
+    'sync.state.missing': 'Nie znaleziono pliku – czy usługa w chmurze działa?',
+    'sync.state.key': 'Potrzebne hasło',
+    'sync.state.newer': 'Plik pochodzi z nowszej wersji – zaktualizuj Socinus Studio',
+    'sync.state.foreign': 'To nie jest prawidłowy plik synchronizacji',
+    'sync.state.otherSet': 'W tym miejscu leży teraz inny plik synchronizacji',
+    'sync.state.security': 'Plik odrzucono (kontrola nie powiodła się)',
+    'sync.state.tooLarge': 'Plik jest za duży',
+    'sync.state.removed': 'To urządzenie usunięto na innym urządzeniu',
+    'sync.state.readOnly': 'Tylko odczyt: zapis pliku wymaga nowszej wersji',
+    'sync.state.error': 'Błąd synchronizacji',
     'sync.code.E_VERIFY': 'Nie udało się potwierdzić zapisanego pliku; zmiany zostają tutaj i zostaną zapisane ponownie.',
     'sync.code.E_CHANGED': 'Plik został właśnie zmieniony na innym urządzeniu; zostanie odczytany ponownie.',
     'sync.code.E_PLACEHOLDER': 'Plik jest przechowywany tylko w iCloud; trwa pobieranie.',
