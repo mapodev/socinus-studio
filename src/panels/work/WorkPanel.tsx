@@ -7,6 +7,8 @@
  * button) offers highlights, copy with citation through the guard (`citeApi.workQuote`) and an
  * errata report (`ErrataDialog`).
  *
+ * Reading ruler (FEATURES C6): `ReadingRuler` over the text, as in the Bible reader.
+ *
  * Params: `{ workId, sectionId?, blockId?, nav? }` (`openWork` in `app/workspaceApi.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -28,6 +30,7 @@ import { SectionView, InlineText, type InlineHandlers } from './WorkText';
 import { TocTree, ancestorsOf } from './TocTree';
 import { RefIndex } from './RefIndex';
 import { Popover, type PopoverAnchor } from './Popover';
+import { ReadingRuler } from '../../app/appearance/ReadingRuler';
 import { CopyMenu } from '../../app/cite/CopyMenu';
 import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
@@ -508,6 +511,7 @@ export function WorkPanel(props: PanelProps) {
             />
           </div>
         )}
+        {tab === 'text' && <ReadingRuler scrollRef={scrollRef} />}
       </div>
       {pop && (
         <Popover anchor={pop.anchor} onClose={closePop} label={pop.kind}>

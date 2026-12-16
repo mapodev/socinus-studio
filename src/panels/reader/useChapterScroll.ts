@@ -23,9 +23,14 @@ export interface ChapterScrollOptions {
   passage: Passage;
   /** Element id of the first focused row, or null when the rows on screen hold none. */
   focusId: string | null;
+  /**
+   * Continuous scroll: the scroll offset of the chapter's top among the chapters on screen, or
+   * null to stay where the view is (the user scrolled into the chapter). Default: 0.
+   */
+  chapterTop?: () => number | null;
 }
 
-export function useChapterScroll({ scrollRef, shown, rows, mode, passage, focusId }: ChapterScrollOptions) {
+export function useChapterScroll({ scrollRef, shown, rows, mode, passage, focusId, chapterTop }: ChapterScrollOptions) {
   /** The chapter last scrolled to its top. */
   const topOf = useRef<string | null>(null);
   /** Set by `keep`: no centring for this passage while these rows are on screen. */
@@ -38,7 +43,8 @@ export function useChapterScroll({ scrollRef, shown, rows, mode, passage, focusI
     if (key !== null && key !== topOf.current) {
       topOf.current = key;
       kept.current = null;
-      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      const top = chapterTop ? chapterTop() : 0;
+      if (scrollRef.current && top != null) scrollRef.current.scrollTop = top;
     }
     const k = kept.current;
     kept.current = null;

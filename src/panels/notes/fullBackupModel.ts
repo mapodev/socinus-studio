@@ -27,6 +27,7 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.palette.recent',
   'sozzini.guide.sections',
   'sozzini.contextRail',
+  'sozzini.focusReading',
   'sozzini.cite',
   'sozzini.hintsDone',
   'sozzini.forumCard',

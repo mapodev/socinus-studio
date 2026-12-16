@@ -48,6 +48,7 @@ import './readerOptions.css';
 import './settings.css';
 import { connectFocusMode, useFocusMode } from './appearance/focusMode';
 import { FocusBar } from './appearance/FocusBar';
+import { useFocusTypography } from './appearance/focusReading';
 import { useReadingVars } from './appearance/ReadingAppearance';
 import { withBoundary } from './log/PanelBoundary';
 import { OPEN_DATA_PANELS } from './openData';
@@ -104,6 +105,7 @@ export function App() {
   const notes = useSettings((s) => s.notes);
   const openPalette = useUi((s) => s.openPalette);
   const focusMode = useFocusMode((s) => s.active);
+  const focusStyle = useFocusTypography(focusMode);
   const { maximized, fullscreen } = useWindowState();
   const workspace = useRef<HTMLElement>(null);
   useEffect(() => (workspace.current ? pinDockViews(workspace.current) : undefined), []);
@@ -220,7 +222,7 @@ export function App() {
   };
 
   return (
-    <div className={`app${focusMode ? ' focus-mode' : ''}`}>
+    <div className={`app${focusMode ? ' focus-mode' : ''}`} style={focusStyle}>
       <FocusBar macWindowed={PLATFORM === 'macos' && !fullscreen} controls={PLATFORM !== 'macos' && <WindowControls maximized={maximized} />} />
       {/* The whole bar drags the window ("deep"); its buttons stay clickable. Double-click zooms. */}
       <header className={`topbar platform-${PLATFORM}${fullscreen ? ' is-fullscreen' : ''}`} data-tauri-drag-region="deep">

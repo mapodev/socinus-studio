@@ -78,6 +78,13 @@ import { useReaderRail } from './useReaderRail';
 import { useSympathetic } from './useSympathetic';
 import { keyboardHitOf, readerTarget } from './readerTarget';
 import { ParallelChips, ReaderToast, WitnessBar, type Toast } from './ReaderBars';
+// Continuous scroll and the reading ruler (FEATURES C6).
+import { useFocusReading } from '../../app/appearance/focusReading';
+import { ReadingRuler } from '../../app/appearance/ReadingRuler';
+import { SECTION_ATTR, useContinuous } from './useContinuous';
+import { ContinuousChapter, type NeighbourCallbacks } from './ContinuousChapter';
+import { refKey } from './continuous';
+import type { ChapterRef } from './navigate';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -111,8 +118,27 @@ export function ReaderPanel(props: PanelProps) {
   const [loaded, setLoaded] = useState<{ key: string; data: ChapterData } | null>(null);
   const [loadedIl, setLoadedIl] = useState<{ key: string; data: InterlinearData } | null>(null);
   const [loadedCols, setLoadedCols] = useState<{ key: string; columns: VersionColumn[] } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Continuous scroll (read mode): the neighbouring chapters above and below, loaded like the
+  // chapter itself (useContinuous). Its callbacks are set further down, once what they call exists.
+  const contOn = useFocusReading((s) => s.continuous) && mode === 'read';
+  const contCalls = useRef({ error: (_e: unknown) => undefined as void, visible: (_r: ChapterRef) => undefined as void });
+  const loadedHere = loaded?.key === chapterKey ? loaded.data : null;
+  const centerRef = useMemo(() => ({ book: passage.book, chapter: passage.chapter }), [passage.book, passage.chapter]);
+  const cont = useContinuous({
+    enabled: contOn,
+    version,
+    lang: uiLang,
+    books,
+    center: centerRef,
+    have: loadedHere,
+    scrollRef,
+    onError: (e) => contCalls.current.error(e),
+    onVisible: (r) => contCalls.current.visible(r),
+  });
   /** The chapter of the passage, or null while it loads. */
-  const data = loaded?.key === chapterKey ? loaded.data : null;
+  const data = loadedHere ?? (contOn ? cont.cached(centerRef) : null);
   const interlinear = loadedIl?.key === chapterKey ? loadedIl.data : null;
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Set<number>>(new Set());
@@ -126,8 +152,6 @@ export function ReaderPanel(props: PanelProps) {
   const setReaderOption = useSettings((s) => s.setReaderOption);
   const hebrewAccents = useSettings((s) => s.hebrewAccents);
   const hebrewVowels = useSettings((s) => s.hebrewVowels);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   // Find on page (⌘F / Ctrl+F while the reader is the active panel).
   const find = useFindBar(props.api.id, scrollRef);
 
@@ -145,7 +169,7 @@ export function ReaderPanel(props: PanelProps) {
   /** The rows on screen are not (yet) those of the passage and mode. */
   const stale = mode === 'parallel' ? loadedCols != null && columns === NO_COLUMNS : loaded != null && data == null;
   // What the views draw: the rows loaded last, stale ones included (see `stale`).
-  const drawn = mode === 'parallel' ? null : (loaded?.data ?? null);
+  const drawn = mode === 'parallel' ? null : (data ?? loaded?.data ?? null);
   const shownData = useMemo(() => {
     if (!drawn || plainHebrew || !isHebrew(versionLang)) return drawn;
     return { ...drawn, verses: drawn.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) };
@@ -233,10 +257,17 @@ export function ReaderPanel(props: PanelProps) {
   /** Book and chapter of the rows on screen, once they are those of the passage. */
   const rowsReady = mode === 'parallel' ? columns !== NO_COLUMNS : data != null;
   const shownChapter = rowsReady ? { book: passage.book, chapter: passage.chapter } : null;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
   useEffect(() => {
-    if (mode === 'parallel') return;
-    let live = true;
+    // Continuous scroll loads the chapter itself; rows already loaded for the key are not loaded again.
+    if (mode === 'parallel' || contOn) return;
     const key = `${version}|${passage.book}|${passage.chapter}|${uiLang}`;
+    if (loadedRef.current?.key === key) {
+      setError(null);
+      return;
+    }
+    let live = true;
     readerApi
       .chapter(version, passage.book, passage.chapter, uiLang)
       .then((d) => {
@@ -248,7 +279,13 @@ export function ReaderPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [mode, version, passage.book, passage.chapter, uiLang]);
+  }, [mode, contOn, version, passage.book, passage.chapter, uiLang]);
+  // Continuous scroll: the chapter it loaded becomes the reader's rows (also when it is turned off).
+  useEffect(() => {
+    if (!contOn || !data) return;
+    setLoaded((l) => (l?.key === chapterKey ? l : { key: chapterKey, data }));
+    setError(null);
+  }, [contOn, data, chapterKey]);
   // Cold-start budget (D5): the first chapter is on screen.
   useEffect(() => {
     if (data && data.verses.length > 0) markStartup('chapter-ready', true);
@@ -441,6 +478,8 @@ export function ReaderPanel(props: PanelProps) {
   // A new chapter opens at its top; the focused passage is centred when it or the rows change
   // (not after the user's own selection).
   const firstFocused = mode === 'parallel' ? [...focusedCanon][0] : [...focusedVerses][0];
+  /** Chapter (`book:chapter`) the user scrolled or clicked into: the view stays put when it becomes current. */
+  const stayRef = useRef<string | null>(null);
   const { keep: keepScroll } = useChapterScroll({
     scrollRef,
     shown: shownChapter,
@@ -448,6 +487,15 @@ export function ReaderPanel(props: PanelProps) {
     mode,
     passage,
     focusId: firstFocused == null ? null : `${props.api.id}-${mode === 'parallel' ? 'c' : 'v'}${firstFocused}`,
+    // Continuous scroll: a chapter opens at its own top among its neighbours; one the user scrolled
+    // (or clicked) into stays where it is.
+    chapterTop: contOn
+      ? () => {
+          const stay = stayRef.current === refKey(passage);
+          stayRef.current = null;
+          return stay ? null : (cont.topOf(passage) ?? 0);
+        }
+      : undefined,
   });
 
   // `record`: a jump the history keeps (it stores the place left, with its verse); selections and
@@ -462,6 +510,32 @@ export function ReaderPanel(props: PanelProps) {
 
   const book = books.find((b) => b.book === passage.book);
   const title = book ? `${bookLong(book, uiLang)} ${passage.chapter}` : '';
+
+  // Continuous scroll: the chapter at the reading line becomes the passage (link group, last-read
+  // place) without a history entry, like a verse step; a later jump records the chapter being read.
+  const goRef = useRef(go);
+  goRef.current = go;
+  contCalls.current = {
+    error: (e) => setError(errorText(e, t)),
+    visible: (r) => {
+      if (r.book === passage.book && r.chapter === passage.chapter) return;
+      stayRef.current = refKey(r);
+      go({ book: r.book, chapter: r.chapter }, false);
+    },
+  };
+  const chapterTitle = (r: ChapterRef) => {
+    const b = books.find((x) => x.book === r.book);
+    return b ? `${bookLong(b, uiLang)} ${r.chapter}` : '';
+  };
+  /** Neighbouring chapters drawn as the edition shows them (Hebrew vowels and accents). */
+  const asShown = useCallback(
+    (d: ChapterData): ChapterData => (plainHebrew || !isHebrew(versionLang) ? d : { ...d, verses: d.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) }),
+    [plainHebrew, versionLang, hebrewOpts],
+  );
+  const contBefore = cont.before?.data;
+  const contAfter = cont.after?.data;
+  const beforeShown = useMemo(() => (contBefore ? asShown(contBefore) : null), [contBefore, asShown]);
+  const afterShown = useMemo(() => (contAfter ? asShown(contAfter) : null), [contAfter, asShown]);
 
   /** The next or previous verse with a grammar-filter hit, wrapping around the chapter. */
   const stepGrammarHit = (dir: 1 | -1) => {
@@ -575,6 +649,32 @@ export function ReaderPanel(props: PanelProps) {
       },
     };
   }, [entriesOf, hoverOf]);
+
+  /** Continuous scroll: what the verses of a neighbouring chapter do (ContinuousChapter). */
+  const neighbourCalls = useMemo<NeighbourCallbacks>(
+    () => ({
+      onVerse: (r, verse) => {
+        stayRef.current = refKey(r);
+        goRef.current({ book: r.book, chapter: r.chapter, verse }, false);
+      },
+      onWordEnter: (entries, el) => {
+        if (entries.length > 0) tooltip.current?.show(anchorOf(el), entries);
+      },
+      onWordLeave: () => tooltip.current?.hide(),
+      onWordClick: (row, entries) => {
+        const { group: g, setWord: sw } = latest.current;
+        const e = entries.find((x) => x.strong != null);
+        if (g && e && e.strong != null) sw(g, { testament: e.testament, strong: e.strong, srcWordId: e.srcWordId ?? undefined, canonId: row.canonId });
+      },
+      onNote: (n, el) => setNote({ note: n, anchor: anchorOf(el) }),
+      onXref: (row) => {
+        const { group: g, version: v } = latest.current;
+        openPanel('crossrefs', { group: g, canonId: row.canonIds[0], version: v }, { reuse: true });
+      },
+      onRef: (canon) => latest.current.goCanon(canon),
+    }),
+    [],
+  );
 
   /** Parallel mode: a tagged word of a column hovered or clicked. */
   const onParallelWord = useCallback(
@@ -914,6 +1014,7 @@ export function ReaderPanel(props: PanelProps) {
   useEffect(() => () => window.clearTimeout(recordTimer.current), []);
   const onScroll = () => {
     tooltip.current?.hide();
+    if (contOn) cont.onScroll();
     if (mode !== 'read') return;
     window.clearTimeout(recordTimer.current);
     const { book: b, chapter: c } = passage;
@@ -943,6 +1044,27 @@ export function ReaderPanel(props: PanelProps) {
     }
     return out;
   }, [mode, data, bookmarks.data, spots, passage.book, passage.chapter, chapterBase, props.api.id, t, uiLang]);
+
+  const chapterView = mode === 'read' && gf.data ? (
+    <ChapterView
+      panelId={props.api.id}
+      data={gf.data}
+      lang={versionLang}
+      title={title}
+      selected={selectedVerses}
+      focused={focusedVerses}
+      margin={gf.data.version === 'RNT1630'}
+      heat={heatMap}
+      marks={verseMarks}
+      versePerLine={versePerLine}
+      handlers={handlers}
+      linkOf={linkOfWord}
+      lemma={lemmaTokens}
+      wordClass={witnessWordClass}
+      wordVf={vf.wordVf}
+      wordGf={gf.wordGf}
+    />
+  ) : null;
 
   const empty = rowsReady && (mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data!.verses.length === 0);
 
@@ -1092,7 +1214,7 @@ export function ReaderPanel(props: PanelProps) {
       <div className="rd-scrollwrap">
       <div
         ref={scrollRef}
-        className={`rd-scroll${isProtected ? ' protected' : ''}${stale ? ' rd-stale' : ''}`}
+        className={`rd-scroll${isProtected ? ' protected' : ''}${stale ? ' rd-stale' : ''}${contOn ? ' rd-continuous' : ''}`}
         aria-busy={stale || undefined}
         style={{ fontSize }}
         tabIndex={0}
@@ -1102,28 +1224,36 @@ export function ReaderPanel(props: PanelProps) {
         onCut={blockCopy}
         onContextMenu={onContextMenu}
         onScroll={onScroll}
+        onWheel={contOn ? (e) => cont.onWheel(e.deltaY) : undefined}
         onMouseOver={rail !== 'hidden' ? onPeek : undefined}
       >
         {error && <p className="error rd-message">{error}</p>}
         {empty && !error && <p className="muted rd-message">{t('reader.empty')}</p>}
-        {mode === 'read' && gf.data && (
-          <ChapterView
+        {mode === 'read' && gf.data && contOn && cont.before && beforeShown && (
+          <ContinuousChapter
+            key={refKey(cont.before.ref)}
             panelId={props.api.id}
-            data={gf.data}
+            chapter={cont.before.ref}
+            data={beforeShown}
+            title={chapterTitle(cont.before.ref)}
             lang={versionLang}
-            title={title}
-            selected={selectedVerses}
-            focused={focusedVerses}
-            margin={gf.data.version === 'RNT1630'}
-            heat={heatMap}
-            marks={verseMarks}
             versePerLine={versePerLine}
-            handlers={handlers}
-            linkOf={linkOfWord}
-            lemma={lemmaTokens}
-            wordClass={witnessWordClass}
-            wordVf={vf.wordVf}
-            wordGf={gf.wordGf}
+            highlights={highlights}
+            callbacks={neighbourCalls}
+          />
+        )}
+        {mode === 'read' && gf.data && (contOn ? <div className="rd-cs" {...{ [SECTION_ATTR]: refKey(passage) }}>{chapterView}</div> : chapterView)}
+        {mode === 'read' && gf.data && contOn && cont.after && afterShown && (
+          <ContinuousChapter
+            key={refKey(cont.after.ref)}
+            panelId={props.api.id}
+            chapter={cont.after.ref}
+            data={afterShown}
+            title={chapterTitle(cont.after.ref)}
+            lang={versionLang}
+            versePerLine={versePerLine}
+            highlights={highlights}
+            callbacks={neighbourCalls}
           />
         )}
         {mode === 'interlinear' && shownData && (
@@ -1157,6 +1287,7 @@ export function ReaderPanel(props: PanelProps) {
         )}
       </div>
       {find.bar}
+      <ReadingRuler scrollRef={scrollRef} />
       <ScrollMarks scrollRef={scrollRef} marks={stripMarks} layoutKey={`${fontSize}-${versePerLine}`} />
       {toolVerses.length > 0 && (
         <MarkToolbar

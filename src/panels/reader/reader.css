@@ -283,3 +283,10 @@
 .rd-showin-more { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 26px; border-radius: 6px; color: var(--c-text-secondary); }
 .rd-showin-more select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .rd-showin-more:focus-within { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+
+/* Continuous scroll (FEATURES C6): chapters one after another, each with its own heading. The
+   reader keeps the position itself when chapters come and go above the view (useContinuous). */
+.rd-scroll.rd-continuous { overflow-anchor: none; }
+.rd-scroll.rd-stale > .rd-cs > article { opacity: 0.55; transition: opacity 0.15s ease 0.25s; }
+.rd-cs:not(:last-child) > .rd-page { padding-bottom: 1.6em; }
+.rd-cs + .rd-cs > .rd-page { border-top: 1px solid var(--c-separator); padding-top: 2em; }

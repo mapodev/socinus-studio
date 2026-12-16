@@ -54,3 +54,44 @@
 .fm-exit:hover { background: var(--c-accent); color: var(--c-on-accent); }
 .fm-bar button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .fm-bar, .fm-zone .window-controls { transition: none; } }
+
+/* Typography presets of focus mode (focusReading.ts): `--reader-measure` and `--reader-leading`
+   come from the app element; the text size scales the page, not the panel chrome. */
+.app.focus-mode .rd-scroll > :is(article, .rd-parallel, .rd-cs), .app.focus-mode .work-text > * { font-size: calc(var(--focus-scale, 1) * 1em); }
+
+/* The focus menu (reading aids) below the focus bar. */
+.fm-zone.open .fm-bar { transform: translate(-50%, 0); opacity: 1; }
+.fm-menu-btn { display: inline-flex; align-items: center; gap: 5px; border: none; border-radius: 7px; padding: 5px 9px; cursor: pointer; background: transparent; color: var(--c-text); font-family: var(--font-small); font-size: 12.5px; }
+.fm-menu-btn:hover, .fm-menu-btn[aria-expanded="true"] { background: var(--c-accent-surface); color: var(--c-accent); }
+.fm-menu {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: 320px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--c-sheet); color: var(--c-text);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent), 0 0 0 1px var(--c-separator);
+  font-family: var(--font-small); font-size: 12.5px;
+}
+.fm-zone.mac .fm-menu { top: calc(100% + 10px); }
+.fm-menu h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-text-secondary); }
+.fm-menu label.fm-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.fm-menu .fm-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fm-menu .fm-row > span:first-child { color: var(--c-text-secondary); }
+.fm-menu input[type="range"] { width: 140px; accent-color: var(--c-accent); }
+.fm-menu input:disabled { opacity: 0.45; }
+.fm-seg { display: inline-flex; border-radius: 7px; box-shadow: 0 0 0 1px var(--c-separator); overflow: hidden; }
+.fm-seg button { border: none; padding: 4px 8px; background: transparent; color: var(--c-text); cursor: pointer; font: inherit; }
+.fm-seg button + button { box-shadow: -1px 0 0 var(--c-separator); }
+.fm-seg button[aria-pressed="true"] { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.fm-menu button:focus-visible, .fm-menu input:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.fm-keys { color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+
+/* ---- Reading ruler (ReadingRuler.tsx) ------------------------------------------------------ */
+.ruler { position: absolute; z-index: 4; pointer-events: none; overflow: hidden; }
+.ruler-shade { position: absolute; left: 0; right: 0; background: var(--c-background); opacity: var(--ruler-dim, 0.55); }
+.ruler-above { top: 0; }
+.ruler-below { bottom: 0; }
+.ruler-band {
+  position: absolute; top: 0; left: 0; right: 0;
+  border-top: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent);
+  transition: transform 90ms ease-out;
+}
+.ruler-shade { transition: height 90ms ease-out, top 90ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .ruler-band, .ruler-shade { transition: none; } }
