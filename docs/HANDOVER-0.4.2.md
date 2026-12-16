@@ -1,6 +1,6 @@
 # Handover: 0.4.2 preparation (night of 2026-12-15/16)
 
-State: `develop` carries version 0.4.2 and a draft `CHANGELOG.md` section `[0.4.2]` (date to be set at release). Nothing is tagged, released, merged to `main`, and no updater manifest exists. Checks on the final state: `tsc` clean, `vitest` 277/277 files green, `cargo test --lib` green except the load-sensitive timing tests `budget::tests::*` (green when run alone on an idle machine).
+State: `develop` carries version 0.4.2 and a draft `CHANGELOG.md` section `[0.4.2]` (date to be set at release). Nothing is tagged, released, merged to `main`, and no updater manifest exists. Checks on the final state: `tsc` clean, `vitest` 277/277 files green, `cargo test --lib` green except the load-sensitive timing tests (`budget::tests::*`, vitest `query.test.ts` "stays fast"), which fail only under load average 30+ and pass when run alone.
 
 Commits of the night: d6a245f (test environment Node 25 / rustc 1.100), 932b5f7 (start chunk), d7dce61 (Live Studio audit), 3bc256d (lazy content open), d18b007 (start CSS, --font-mono, module errors), c30ccd6 + 4f8a9e1 + 678318c (user data / sync / backup audit and review fixes), 381c300 (version 0.4.2 + changelog draft).
 
@@ -30,6 +30,7 @@ Measured: start JS 2,003,562 → 1,895,604 B; start CSS 260.5 → 170.8 KB; back
 - **P3** src-tauri/src/fileio.rs:101 — `write_replacing` uses a fixed `<name>.tmp` and does not remove it on failure; safe today only because callers are serialized. Fix: random name with `create_new`, remove on error.
 - **P3** src-tauri/src/user/safety.rs `recover` — confirm that stale `user.db-wal` / `-shm` sidecars are moved aside together with the restored file.
 - **Note** src-tauri/src/user/autobackup.rs — after an unreadable (locked) `autobackup.json` the UI shows automatic backup "off" for that run while the file still says on; no notice text for this case yet.
+- **Note** after a damaged `autobackup.json`, re-enabling automatic backup can wait up to an hour for the first interval backup (existing retry throttle, `failed_at` is set).
 
 ### Live Studio
 - **P3** src/live/LiveStudio.tsx (key field, "Remove key") — deletes the keychain entry at once without confirmation or announced result.
@@ -54,7 +55,8 @@ Measured: start JS 2,003,562 → 1,895,604 B; start CSS 260.5 → 170.8 KB; back
 - Live Studio hand tests in `docs/livestream/TESTING.md`: 30-minute YouTube stream with the owner's key, stop/start three times, TCC prompts, minimised window 10 min, Wi-Fi reconnect, key hygiene, macOS 14.
 - Live Studio: close confirmation while on air, clean unpublish on quit (`LiveState::shutdown`), a wrong key stopping after three refusals.
 - Quit and update: ⌘Q twice in a row, quit with automatic backup on quit (backup after the quit round), update restart (`update_restart` → `save_then` → restart) keeps the last edits.
-- Window close (⌘W, last window on Windows/Linux) with an edit typed < 0.5 s before (finding above).
+- Window close (⌘W, last window on Windows/Linux) with an edit typed < 0.5 s before (finding above): the last edit must be kept.
+- Restore from a full backup with slides on a nearly full disk: user data replaced, warnings shown, staging folder removed (no automated test, `restore()` needs an AppHandle).
 - Windows: a `sessions.json` / `windows.json` locked by antivirus or OneDrive is held, not overwritten.
 - A damaged optional content file (`bibles.szdb`, `semantic`, `dossiers`, LXX): the app starts, the feature reports the error, retry after 30 s.
 - Dock look with the trimmed `src/theme/dockview.css` (light and dark palettes, drop indicators, floating groups).
