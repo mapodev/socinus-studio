@@ -6,7 +6,7 @@ import { dynamicItems } from '../palette/builtins';
 import { useCopyVerses } from './store';
 import { useCopyVersesPrefs } from './templates';
 import { actionDef } from '../actions';
-import { useLinks } from '../store';
+import { useLinks, useSettings } from '../store';
 
 describe('parsePassages', () => {
   it('reads several German ranges separated by semicolons', () => {
@@ -112,6 +112,7 @@ describe('entry points', () => {
   });
 
   it('Edit › Copy Bible Verses starts an empty field with the passage of link group A', () => {
+    useSettings.setState({ uiLang: 'de' }); // the expected labels are German, whatever the OS language
     useLinks.getState().setPassage('A', { book: 45, chapter: 8, verse: 28, verseTo: 30 });
     useCopyVersesPrefs.setState({ passage: '' });
     void actionDef('copy-verses')!.run();

@@ -25,5 +25,11 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  test: { environment: 'node', include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'] },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'],
+    // Node 25 enables its own Web Storage by default; without `--localstorage-file` its global
+    // `localStorage` has no methods and shadows the happy-dom storage the tests use.
+    execArgv: ['--no-experimental-webstorage'],
+  },
 }));

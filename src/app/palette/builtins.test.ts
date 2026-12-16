@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dynamicItems, staticItems } from './builtins';
 import { rankItems } from './rank';
 import { formatKeys, matchesKeys } from '../actions';
+import { useSettings } from '../store';
 
 const ids = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.id);
 const labels = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.label);
@@ -54,6 +55,7 @@ describe('one box: built-in items', () => {
   });
 
   it('reaches every panel and action by typing, in any UI language', () => {
+    useSettings.setState({ uiLang: 'de' }); // the current language is ranked apart; pin it, whatever the OS language
     const all = staticItems('de');
     const top = (q: string) => rankItems(all, q)[0]?.id;
     expect(top('wortstudie')).toBe('open-wordstudy');
