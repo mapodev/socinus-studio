@@ -12,6 +12,7 @@ import { translate } from '../../app/i18n';
 import { errorTextNow } from '../../app/userData';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
+import { addQuitFlush } from '../../app/quitSave';
 import './texts';
 import {
   capSlides,
@@ -130,7 +131,7 @@ export const SLIDES_PERSIST_DELAY_MS = 500;
  * (flushed when the page goes away), strips the deck only then, and a failed write is reported
  * once instead of breaking the store.
  */
-function slidesStorage(): PersistStorage<PersistedSlides> {
+function slidesStorage(): PersistStorage<PersistedSlides> & { flush: () => void } {
   const storage = (): Storage | null => (typeof localStorage === 'undefined' ? null : localStorage);
   let last: PersistedSlides | null = null;
   let pending: { name: string; value: StorageValue<PersistedSlides> } | null = null;
@@ -158,6 +159,7 @@ function slidesStorage(): PersistStorage<PersistedSlides> {
   const unchanged = (a: PersistedSlides, b: PersistedSlides) =>
     a.deck === b.deck && a.monitor === b.monitor && a.liveHistory === b.liveHistory && a.closingUrl === b.closingUrl && a.handout === b.handout;
   return {
+    flush: write,
     getItem: (name) => {
       const raw = storage()?.getItem(name);
       if (!raw) return null;
@@ -180,6 +182,17 @@ function slidesStorage(): PersistStorage<PersistedSlides> {
       storage()?.removeItem(name);
     },
   };
+}
+
+const persistedSlides = slidesStorage();
+addQuitFlush(flushSlidesStorage);
+
+/**
+ * Writes a working-deck change still waiting in the persist debounce now. The quit-save round
+ * calls it (registered with `addQuitFlush`), so edits of the last 500 ms survive ⌘Q.
+ */
+export function flushSlidesStorage(): void {
+  persistedSlides.flush();
 }
 
 /**
@@ -281,7 +294,7 @@ export const useSlides = create<SlidesState>()(
     {
       name: 'sozzini.slides',
       version: 1,
-      storage: slidesStorage(),
+      storage: persistedSlides,
       // References only: the deck is stripped (`deckForStorage`) when it is actually written.
       partialize: (s): PersistedSlides => ({ deck: s.deck, monitor: s.monitor, liveHistory: s.liveHistory, closingUrl: s.closingUrl, handout: s.handout }),
       merge: (persisted, current) => {

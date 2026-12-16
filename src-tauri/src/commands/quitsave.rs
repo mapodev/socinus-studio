@@ -5,6 +5,10 @@
 //! holds `user.db`). The first quit request is held: every workspace window is asked to write its
 //! pending edits ([`WILL_QUIT_EVENT`]) and answers with `app_quit_ready` once they are written
 //! (bounded by [`WINDOW_WAIT`]); then the lane is drained ([`LANE_WAIT`]) and the app quits for real.
+//!
+//! Closing a single workspace window runs the same save for that window alone
+//! ([`save_window_then`], [`WILL_CLOSE_EVENT`]): the page is torn down with the window, and the
+//! `pagehide`/`beforeunload` handlers are not reliably run (or their IPC delivered) before that.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +19,10 @@ use tauri::{AppHandle, Emitter, Runtime, Webview};
 
 /// Asks the windows to write their pending edits; they answer with [`app_quit_ready`].
 pub const WILL_QUIT_EVENT: &str = "app-will-quit";
-/// How long quitting waits for the windows' answers.
+/// Asks one workspace window to write its pending edits before it closes; it answers with
+/// [`app_quit_ready`] as well.
+pub const WILL_CLOSE_EVENT: &str = "window-will-close";
+/// How long quitting waits for the windows' answers (and closing a window for its answer).
 pub const WINDOW_WAIT: Duration = Duration::from_millis(1500);
 /// How long quitting waits for the user-db lane to run what is queued.
 pub const LANE_WAIT: Duration = Duration::from_secs(3);
@@ -127,10 +134,74 @@ pub fn save_then<R: Runtime>(app: &AppHandle<R>, then: impl FnOnce() + Send + 's
     Begin::Started
 }
 
-/// A window wrote its pending edits after [`WILL_QUIT_EVENT`].
+/// Windows asked to save before they close, each with the channel its answer is sent on.
+struct Closing {
+    waiting: Mutex<Vec<(String, std::sync::mpsc::Sender<()>)>>,
+}
+
+static CLOSING: Closing = Closing { waiting: parking_lot::const_mutex(Vec::new()) };
+
+impl Closing {
+    /// Starts waiting for `label`; `None` while it is already being waited for (a second click on
+    /// the close button during the save is held by that save).
+    fn begin(&self, label: &str) -> Option<std::sync::mpsc::Receiver<()>> {
+        let mut w = self.waiting.lock();
+        if w.iter().any(|(l, _)| l == label) {
+            return None;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        w.push((label.to_string(), tx));
+        Some(rx)
+    }
+
+    fn ready(&self, label: &str) {
+        let mut w = self.waiting.lock();
+        if let Some(i) = w.iter().position(|(l, _)| l == label) {
+            let (_, tx) = w.swap_remove(i);
+            let _ = tx.send(());
+        }
+    }
+
+    fn end(&self, label: &str) {
+        self.waiting.lock().retain(|(l, _)| l != label);
+    }
+
+    /// Waits for the answer of a window or `timeout`; true if it answered.
+    fn wait(rx: &std::sync::mpsc::Receiver<()>, timeout: Duration) -> bool {
+        rx.recv_timeout(timeout).is_ok()
+    }
+}
+
+/// A workspace window is asked to close: unless the app is quitting (that round saves every
+/// window), the window is told to write its pending edits ([`WILL_CLOSE_EVENT`]) and `then` runs
+/// once it answered or [`WINDOW_WAIT`] passed. True: the close is held (the caller prevents it
+/// and `then` closes the window again); false: the close goes through now.
+pub fn save_window_then<R: Runtime>(app: &AppHandle<R>, label: &str, then: impl FnOnce() + Send + 'static) -> bool {
+    if ROUND.running.load(Ordering::SeqCst) || ROUND.done.load(Ordering::SeqCst) {
+        return false;
+    }
+    let Some(rx) = CLOSING.begin(label) else { return true };
+    let _ = app.emit_to(tauri::EventTarget::webview_window(label), WILL_CLOSE_EVENT, ());
+    let owned = label.to_string();
+    let spawned = std::thread::Builder::new().name("close-save".into()).spawn(move || {
+        if !Closing::wait(&rx, WINDOW_WAIT) {
+            log::warn!("close: no answer from {owned} within {} ms", WINDOW_WAIT.as_millis());
+        }
+        CLOSING.end(&owned);
+        then();
+    });
+    if spawned.is_err() {
+        CLOSING.end(label);
+        return false;
+    }
+    true
+}
+
+/// A window wrote its pending edits after [`WILL_QUIT_EVENT`] or [`WILL_CLOSE_EVENT`].
 #[tauri::command]
 pub fn app_quit_ready(webview: Webview) {
     ROUND.ready(webview.label());
+    CLOSING.ready(webview.label());
 }
 
 #[cfg(test)]
@@ -170,6 +241,26 @@ mod tests {
         let t = Instant::now();
         assert_eq!(r.wait(Duration::from_millis(100)), vec!["hung".to_string()]);
         assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    /// Audit 0.4.2: closing one window waits for that window's answer (its last edits), at most
+    /// `WINDOW_WAIT`; a second close request during the save is held by it.
+    #[test]
+    fn a_closing_window_is_waited_for_once() {
+        let closing = Closing { waiting: parking_lot::const_mutex(Vec::new()) };
+        let rx = closing.begin("w-7").expect("first close request");
+        assert!(closing.begin("w-7").is_none(), "a second click is held by the running save");
+        let other = closing.begin("w-8").expect("another window closes on its own");
+        closing.ready("w-7");
+        let t = Instant::now();
+        assert!(Closing::wait(&rx, Duration::from_secs(5)), "answered");
+        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(closing.begin("w-7").is_some(), "the answer ended the wait");
+        let t = Instant::now();
+        assert!(!Closing::wait(&other, Duration::from_millis(100)), "a page that does not answer");
+        assert!(t.elapsed() < Duration::from_secs(2), "does not keep the window open");
+        closing.end("w-8");
+        assert!(closing.begin("w-8").is_some());
     }
 
     #[test]

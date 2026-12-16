@@ -12,6 +12,7 @@ const { saveDeck, useSlides, SLIDES_PERSIST_DELAY_MS } = await import('./store')
 const { newDeck, quoteSlide } = await import('./deck');
 const { useUi } = await import('../../app/ui');
 const { useSettings } = await import('../../app/store');
+const { saveForQuit } = await import('../../app/quitSave');
 
 const slide = { kind: 'title', title: 'Röm 8', subtitle: '' } as never;
 
@@ -113,6 +114,23 @@ describe('slides store', () => {
       expect(() => useSlides.getState().setTitle('Bigger')).not.toThrow();
       vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
       expect(useUi.getState().notice).toMatchObject({ error: true });
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('writes a working-deck edit of the last 500 ms in the quit-save round', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(SLIDES_PERSIST_DELAY_MS);
+      const spy = vi.spyOn(localStorage, 'setItem');
+      useSlides.getState().setDeck(newDeck('Quit deck', [slide], 14));
+      useSlides.getState().setTitle('Typed before quit');
+      expect(spy).not.toHaveBeenCalled();
+      await saveForQuit(async () => undefined);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(spy.mock.calls[0]?.[1] as string).state.deck.title).toBe('Typed before quit');
       spy.mockRestore();
     } finally {
       vi.useRealTimers();

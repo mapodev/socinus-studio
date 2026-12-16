@@ -268,6 +268,9 @@ pub struct Windows {
     /// Windows closing because their panels moved elsewhere (merge, last panel moved out) or
     /// because of undo/redo: their close is not recorded as an undoable step.
     quiet: Mutex<HashSet<String>>,
+    /// Windows whose page wrote its pending edits before the close (`quitsave::save_window_then`):
+    /// their next close request goes through.
+    close_saved: Mutex<HashSet<String>>,
     quitting: AtomicBool,
     next: AtomicU32,
     focused: Mutex<Option<String>>,
@@ -399,6 +402,7 @@ impl Windows {
             pending: Mutex::new(HashMap::new()),
             closing: Mutex::new(HashSet::new()),
             quiet: Mutex::new(HashSet::new()),
+            close_saved: Mutex::new(HashSet::new()),
             quitting: AtomicBool::new(false),
             next: AtomicU32::new(next),
             focused: Mutex::new(None),
@@ -705,11 +709,32 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             let _ = app.emit(CHANGED_EVENT, ());
         }
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
+            // Closing a window (⌘W, close button, the last window on Windows/Linux) first lets the
+            // page write the edits still waiting in an editor's autosave debounce: the close is
+            // held until the page answered or `quitsave::WINDOW_WAIT` passed, then made again.
+            // Quitting runs its own round for every window (`quitsave::hold_exit`).
+            if !state.close_saved.lock().remove(&label) && !state.quitting.load(Ordering::SeqCst) {
+                let handle = app.clone();
+                let target = label.clone();
+                let held = crate::commands::quitsave::save_window_then(app, &label, move || {
+                    let Some(w) = handle.get_webview_window(&target) else { return };
+                    handle.state::<Windows>().close_saved.lock().insert(target.clone());
+                    if let Err(e) = w.close() {
+                        handle.state::<Windows>().close_saved.lock().remove(&target);
+                        log::warn!("window {target} not closed after its save: {e}");
+                    }
+                });
+                if held {
+                    api.prevent_close();
+                    return;
+                }
+            }
             record_bounds(app, window);
             state.closing.lock().insert(label);
         }
         WindowEvent::Destroyed => {
+            state.close_saved.lock().remove(&label);
             state.menus.lock().remove(&label);
             state.pending.lock().remove(&label);
             {
