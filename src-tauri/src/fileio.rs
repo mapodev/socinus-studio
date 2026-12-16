@@ -19,12 +19,22 @@ pub fn open_regular(path: &Path) -> io::Result<(File, u64)> {
         // A FIFO opened for reading would block until a writer appears.
         opts.custom_flags(libc::O_NONBLOCK);
     }
-    let f = opts.open(path)?;
+    let f = match opts.open(path) {
+        Ok(f) => f,
+        // Windows refuses to open a folder as a file with "Access is denied": the same refusal as
+        // on other systems, not a permission problem the user should look into.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && std::fs::metadata(path).is_ok_and(|m| m.is_dir()) => return Err(not_regular()),
+        Err(e) => return Err(e),
+    };
     let m = f.metadata()?;
     if !m.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+        return Err(not_regular());
     }
     Ok((f, m.len()))
+}
+
+fn not_regular() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
 }
 
 /// Reads a whole regular file of at most `max` bytes; larger files fail with `FileTooLarge`
