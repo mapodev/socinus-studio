@@ -1,0 +1,21 @@
+/**
+ * Order of the flow files (release tests, stage `ui`). The import flows run first (as in 0.4.0:
+ * drop, in-app drag, duplicate, then find), `session` last: it restarts the app and checks the log
+ * of the whole run. A new area goes between them; its file is listed here and covered by
+ * coverage.test.mjs.
+ */
+export const FLOW_FILES = [
+  'import.mjs',
+  'reader.mjs',
+  'panels.mjs',
+  'search.mjs',
+  'notes.mjs',
+  'lists.mjs',
+  'marks.mjs',
+  'slides.mjs',
+  'preaching.mjs',
+  'settings.mjs',
+  'guard.mjs',
+  'mcp.mjs',
+  'session.mjs',
+];

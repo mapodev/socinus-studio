@@ -42,6 +42,7 @@ draft. It starts only by hand (`workflow_dispatch`, normally through `ci-prepare
 | macOS-x86_64 | `macos-15-intel` | the same natively on Intel |
 | Windows-x64 | `windows-2025` | `build-windows.sh native` (MSVC, Strawberry Perl for the vendored OpenSSL), package check (7-Zip), `smoke-windows.sh`: silent install, MCP probes, GUI start with WebView2; unsigned as before |
 | Linux-amd64, Linux-arm64 | `ubuntu-24.04`, `ubuntu-24.04-arm` | `build-linux.sh` in the Debian 12 container as on the Mac, natively on both architectures (so the x86_64 AppImage exists now), package check, `smoke-linux.sh` |
+| Tests (5 jobs: Windows-x64, Linux-amd64, Linux-arm64, macOS-aarch64, macOS-x86_64) | the runner of the matrix row | release tests stage `source` (repository check, tsc, vitest with the flow coverage gate, tab drag and drop in Playwright WebKit/Chromium, every Rust test in the release profile with the content package; `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1`) and stage `ui` (debug build of the app, feature flows through the QA hook; Linux on the runner with WebKitGTK and Xvfb); parallel to the builds, the draft needs all five green (`docs/RELEASE.md`, "Release tests") |
 | Draft release | `ubuntu-24.04` | `ci-assemble.sh`: takes exactly the expected files of the five build jobs (any other file stops it), checks each job's `SHA256SUMS`, signs the updater packages with the minisign key, writes `SHA256SUMS` and `latest.json`, `verify-updater.mjs` against the key of the previous tag; replaces an earlier draft of the tag by a fresh one pointing at the built commit (`--prerelease` for test versions), uploads `latest.json` last, checks that it is still a draft, that name, size and SHA-256 of every asset match and that `releases/latest` is unchanged |
 | Delete build artifacts | `ubuntu-24.04` | always, also after a failure: deletes the run's artifacts (compiled macOS binaries, signed and checked installers between the jobs) |
 
@@ -66,10 +67,10 @@ and tags `v*` may use:
 
 The variable `SOZZINI_CONTENT_BUILD_ID` names the content package a tag push builds with.
 
-Who sees what: the build, sign and verify jobs get the key material and the content token. Only the
+Who sees what: the build, sign, verify and tests jobs get the key material and the content token. Only the
 two sign jobs get the Apple credentials – the `.p12` only while it is imported into a temporary
 keychain with a random password, the `.p8` only during the signing step – and they run no build code:
-code of a dependency runs in the compile jobs and the verify jobs (starting the app), and none of
+code of a dependency runs in the compile, verify and tests jobs (starting the app), and none of
 them references an Apple secret. Only the release job gets the updater
 key, and it runs no build code (`npm ci --ignore-scripts`, then the Tauri CLI signs). The plan job has
 no secrets. `ci.mjs material` masks every byte array of the material in the log, and the MCP probes

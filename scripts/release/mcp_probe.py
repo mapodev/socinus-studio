@@ -50,6 +50,12 @@ if not args:
 
 failures = []
 
+# Every tool of the MCP server (src-tauri/src/mcp/tools.rs, write.rs). The coverage gate
+# (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
+# each tool has a valid (`expect`) and an invalid (`refused`) call below.
+READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights"}
+WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf"}
+
 
 # Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
 QUIET = os.environ.get("GITHUB_ACTIONS") == "true"
@@ -63,9 +69,9 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def settings(enabled, user_data=False):
+def settings(enabled, user_data=False, write=False, control=False):
     with open(os.path.join(data_dir, "mcp.json"), "w", encoding="utf-8") as f:
-        json.dump({"enabled": enabled, "userData": user_data}, f)
+        json.dump({"enabled": enabled, "userData": user_data, "allowWrite": write, "allowControl": control}, f)
 
 
 class Server:
@@ -179,11 +185,14 @@ def full():
     server = Server()
     tools = server.request("tools/list").get("result", {}).get("tools", [])
     names = {t["name"] for t in tools}
-    want = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights"}
-    check("tools/list has every documented tool", want <= names, f"missing {sorted(want - names)}")
+    check("tools/list has every documented tool", (READ_TOOLS | WRITE_TOOLS) <= names, f"missing {sorted((READ_TOOLS | WRITE_TOOLS) - names)}")
+    check("tools/list has no tool this probe does not test", names <= (READ_TOOLS | WRITE_TOOLS), f"untested {sorted(names - READ_TOOLS - WRITE_TOOLS)}")
     unknown = server.request("no/such/method")
     check("unknown method is -32601", unknown.get("error", {}).get("code") == -32601, json.dumps(unknown)[:200])
     refused(server, "while AI access is off", "bible_passage", {"reference": "John 3:16"}, "")
+    # Tools without required arguments: their invalid call is the call while AI access is off.
+    for name in ("list_editions", "list_works", "list_authors", "list_highlight_colors", "my_lists"):
+        refused(server, "while AI access is off", name, {})
 
     settings(True)  # read on every call: no restart needed
     # Free editions, default edition per language.
@@ -219,6 +228,21 @@ def full():
     expect(server, "", "list_authors", {}, lambda v: len(v["authors"]) > 3)
     expect(server, "", "meaning_search", {"query": "Der Sohn empfängt alles vom Vater", "lang": "de", "limit": 5}, lambda v: v["verses"])
     expect(server, "", "cited_answer", {"question": "Ist Christus der höchste Gott?", "lang": "de"}, lambda v: all(len(e["excerpt"]) <= 300 for e in v["excerpts"]))
+    # Invalid input of the reading tools: a readable tool error, never a crash or a result.
+    refused(server, "without a query", "bible_search", {})
+    refused(server, "of an invalid reference", "compare_editions", {"reference": "Xyz 99,99", "editions": ["KJV", "LUT1912"]})
+    refused(server, "without strong or lemma", "word_study", {})
+    refused(server, "with an invalid Strong number", "lexicon_entry", {"strong": "X1"})
+    refused(server, "of an invalid reference", "original_text", {"reference": "Xyz 99,99"})
+    refused(server, "of an invalid reference", "cross_references", {"reference": "Xyz 99,99"})
+    refused(server, "of an invalid reference", "passage_guide", {"reference": "Xyz 99,99"})
+    refused(server, "without a query", "search_works", {})
+    refused(server, "of an unknown work", "get_quote", {"work": 999999999, "section": 1, "block": 1})
+    refused(server, "without a query", "meaning_search", {})
+    refused(server, "without a question", "cited_answer", {})
+    refused(server, "of an invalid reference", "socinians_on_verse", {"reference": "Xyz 99,99"})
+    refused(server, "of an unknown dossier", "dispute_dossier", {"id": "no-such-dossier"})
+    refused(server, "of an invalid reference", "catechism_on_verse", {"reference": "Xyz 99,99"})
     # RNT 1630 is a free edition like LUT1912 (ADR 0010): whole chapters, several chapters, untruncated hits.
     expect(server, "RNT1630 is free", "bible_passage", {"reference": "Joh 1", "edition": "RNT1630", "lang": "de"}, lambda v: len(v["verses"]) >= 40 and chars(v["verses"]) > 1502 and v["truncated"] is False)
     expect(server, "RNT1630 over two chapters", "bible_passage", {"reference": "Joh 1-2", "edition": "RNT1630"}, lambda v: len(v["verses"]) > 60 and v["truncated"] is False)
@@ -228,6 +252,9 @@ def full():
     check("resources/read editions", "RNT1630" in json.dumps(res.get("result", {})), json.dumps(res)[:200])
     # The user's data: off unless the second switch is on.
     refused(server, "while 'Notes and highlights' is off", "my_notes", {})
+    refused(server, "while 'Notes and highlights' is off", "my_highlights", {"reference": "John 3:16"})
+    refused(server, "while 'Allow changes to my data' is off", "add_bookmark", {"reference": "John 3:16"}, "changes")
+    refused(server, "while 'Allow controlling the app' is off", "export_pdf", {"reference": "John 3:16"}, "controlling")
     settings(True, True)
     if seed:
         expect(server, "of the seeded user.db", "my_notes", {}, lambda v: any(d["title"].startswith("Alte Notiz") for d in v["documents"]) and v["notes"])
@@ -235,7 +262,61 @@ def full():
         expect(server, "John 3:16", "my_highlights", {"reference": "John 3:16"}, lambda v: any(h["color"] == "yellow" for h in v["highlights"]))
     else:
         expect(server, "without user data", "my_notes", {}, lambda v: isinstance(v["notes"], list))
+    settings(True, True, write=True, control=True)
+    if seed:
+        acting(server)
+    else:
+        refused(server, "without a user.db", "add_bookmark", {"reference": "John 3:16"}, "no user data")
     server.close()
+
+
+def acting(server):
+    """The acting tools (src-tauri/src/mcp/write.rs) on the seeded user.db, each with a valid and an
+    invalid call. `open_in_app` needs the running app: here it is refused as such; the release tests
+    of stage ui (scripts/release/flows/mcp.mjs) open a passage in the running window with it."""
+    expect(server, "", "list_highlight_colors", {}, lambda v: "yellow" in json.dumps(v["colors"]) and "fill" in v["styles"])
+    expect(server, "", "my_lists", {}, lambda v: isinstance(v["verseLists"], list) and any(p["planId"] == "nt-90" for p in v["readingPlans"]))
+    expect(server, "John 3:16 green", "highlight_verses", {"reference": "John 3:16", "color": "green"}, lambda v: v["created"] and v["undoEntry"] is not None)
+    refused(server, "of an invalid reference", "highlight_verses", {"reference": "Xyz 99,99"})
+    expect(server, "John 3:16 green", "remove_highlights", {"reference": "John 3:16", "color": "green"}, lambda v: v["removed"])
+    refused(server, "without ids or reference", "remove_highlights", {})
+    note = expect(server, "on John 3:16", "add_note", {"reference": "John 3:16", "text": "Release probe note"}, lambda v: v["created"]["noteId"] > 0)
+    refused(server, "without text", "add_note", {"reference": "John 3:16"})
+    if note:
+        nid = note["created"]["noteId"]
+        expect(server, "append", "update_note", {"id": nid, "text": " – appended", "mode": "append"}, lambda v: v["updated"]["noteId"] == nid)
+    refused(server, "of an unknown note", "update_note", {"id": 999999999, "text": "x"})
+    doc = expect(server, "", "create_note_document", {"title": "Release probe", "text": "# Heading\n\n- first point\n- second point"}, lambda v: v["created"]["documentId"] > 0 and v["created"]["blocks"] >= 2)
+    refused(server, "without text", "create_note_document", {"title": "Release probe"})
+    if doc:
+        did = doc["created"]["documentId"]
+        expect(server, "", "append_to_document", {"id": did, "text": "One more paragraph."}, lambda v: v["updated"]["documentId"] == did and v["updated"]["blocksAdded"] >= 1)
+    refused(server, "of an unknown document", "append_to_document", {"id": 999999999, "text": "x"})
+    expect(server, "John 3:16", "add_bookmark", {"reference": "John 3:16", "label": "probe"}, lambda v: v["bookmarkId"] > 0)
+    refused(server, "in an unknown category", "add_bookmark", {"reference": "John 3:16", "category": "no such category"})
+    lst = expect(server, "with two passages", "create_verse_list", {"name": "Release probe list", "references": "Eph 2:8-9; Rom 3:24"}, lambda v: v["created"]["items"] == 2)
+    refused(server, "without a name", "create_verse_list", {})
+    if lst:
+        expect(server, "", "add_to_verse_list", {"list": lst["created"]["listId"], "references": "John 3:16"}, lambda v: len(v["addedItemIds"]) == 1)
+    refused(server, "of an unknown list", "add_to_verse_list", {"list": "no such list", "references": "John 3:16"})
+    expect(server, "", "create_study", {"title": "Release probe study", "reference": "John 1:1-3", "edition": "KJV", "questions": [{"text": "Who is the Word?", "section": "observe"}]}, lambda v: v["created"]["questions"] == 1)
+    refused(server, "without questions", "create_study", {"title": "x", "reference": "John 1:1"})
+    expect(server, "", "create_sermon", {"title": "Release probe sermon", "points": [{"text": "Grace", "level": 0, "references": "Eph 2:8"}]}, lambda v: v["created"]["points"] == 1)
+    refused(server, "without points", "create_sermon", {"title": "x"})
+    expect(server, "Ps 23 KJV", "create_slide_deck", {"title": "Release probe deck", "reference": "Ps 23", "edition": "KJV"}, lambda v: v["created"]["slides"] >= 6)
+    refused(server, "over more than 3 chapters", "create_slide_deck", {"title": "x", "reference": "Gen 1-4", "edition": "KJV"})
+    expect(server, "John 3:16", "add_memory_verse", {"reference": "John 3:16", "edition": "KJV"}, lambda v: v["memoryVerseId"] > 0)
+    refused(server, "of more than 30 verses", "add_memory_verse", {"reference": "Ps 119", "edition": "KJV"})
+    expect(server, "", "add_prayer_item", {"title": "Release probe", "list": "Release probe prayers", "schedule": "daily"}, lambda v: v["prayerItemId"] > 0)
+    refused(server, "with an invalid schedule", "add_prayer_item", {"title": "x", "schedule": "hourly"})
+    expect(server, "nt-90 day 2", "set_reading_plan_day", {"plan": "nt-90", "day": 2}, lambda v: v["planId"] == "nt-90" and v["done"] is True)
+    refused(server, "of a plan not started", "set_reading_plan_day", {"plan": "no-such-plan", "day": 1})
+    refused(server, "without a target", "open_in_app", {})
+    refused(server, "while the app is not running", "open_in_app", {"reference": "John 3:16"}, "not running")
+    pdf = expect(server, "John 3:16 KJV", "export_pdf", {"reference": "John 3:16", "editions": ["KJV"], "path": f"~/socinus-release-probe-{os.getpid()}.pdf"}, lambda v: v["bytes"] > 1000 and v["pages"] >= 1)
+    if pdf and pdf.get("path") and os.path.exists(pdf["path"]):
+        os.remove(pdf["path"])
+    refused(server, "without reference or document", "export_pdf", {})
 
 
 if data_dir:

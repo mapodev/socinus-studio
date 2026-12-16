@@ -29,6 +29,12 @@ setEditionOrder(saved.editionOrder);
 window.addEventListener('storage', (e) => handleSettingsStorage(e.key));
 // Screenshot mode (`npm run shots`): only when Rust hands over a script, development builds only.
 if (import.meta.env.DEV) void import('./app/shots/runner').then((m) => m.startShots());
+// Release tests, stage `ui` (scripts/release/ui-flows.mjs): the flows load their test bridge on
+// demand. Only in QA builds (SOZZINI_QA_BUILD=1, debug only, vite.config.ts): elsewhere the constant
+// is false and the bundler drops the listener and the bridge.
+if (__SOZZINI_QA__) {
+  window.addEventListener('sozzini-qa', () => void import('./app/qa/bridge').then((m) => m.installQaBridge()), { once: true });
+}
 if (import.meta.env.DEV && window.location.search) {
   void import('./app/devStart').then((m) => m.applyDevStart(window.location.search));
 }

@@ -81,7 +81,7 @@ A tag run takes about 90 minutes (0.4.1: Linux 21–24 minutes, Windows 46, Mac 
 silicon) and 52 (Intel), signing and notarisation 8–12, Gatekeeper and release tests 3–8, the draft
 7). It builds without a Rust cache: GitHub lets a run restore only caches of its own ref and of the
 default branch (`main`), and every tag is a new ref. With warm caches (the probe build 0.4.1-ci.1
-on a branch) the same run took 63 minutes. A failed job can be re-run from the run page. If it
+on a branch) the same run took 63 minutes. The jobs `tests` (release tests `source` and `ui` on every OS, parallel to the builds) add about 30–60 minutes to a cold tag run: the draft waits for the slowest of them (macOS Intel compiles the release-profile tests and a debug app). A failed job can be re-run from the run page. If it
 fails, nothing is published, and a later run replaces the draft.
 
 ## 5. Check the draft
