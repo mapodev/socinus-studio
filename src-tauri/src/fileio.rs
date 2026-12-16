@@ -120,28 +120,44 @@ fn write_replacing(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
 
 /// Reads a JSON state file: `None` when it is missing. A file that cannot be parsed is moved
 /// aside as `<name>.damaged-<unix ms>` (kept for the user, never overwritten by the next save)
-/// and also gives `None`.
+/// and also gives `None`. A file that exists but cannot be read (permissions, a lock held by
+/// another program, a failing disk) is tried again briefly and then moved aside as
+/// `<name>.unreadable-<unix ms>`: the caller starts empty and saves soon, and that save must not
+/// replace sessions it could not read.
 pub fn read_json_state<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-        Err(e) => {
-            log::warn!("{} not readable: {e}", path.display());
-            return None;
+    let mut tries = 0;
+    let bytes = loop {
+        match std::fs::read(path) {
+            Ok(b) => break b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+            Err(e) if tries < 2 => {
+                tries += 1;
+                log::warn!("{} not readable ({e}); trying again", path.display());
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => {
+                keep_aside(path, "unreadable", &e.to_string());
+                return None;
+            }
         }
     };
     match serde_json::from_slice(&bytes) {
         Ok(v) => Some(v),
         Err(e) => {
-            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let aside = path.with_file_name(format!("{name}.damaged-{at}"));
-            match std::fs::rename(path, &aside) {
-                Ok(()) => log::warn!("{name} was damaged ({e}); kept as {}", aside.display()),
-                Err(re) => log::warn!("{name} was damaged ({e}) and could not be moved aside: {re}"),
-            }
+            keep_aside(path, "damaged", &e.to_string());
             None
         }
+    }
+}
+
+/// Moves a state file that cannot be used aside as `<name>.<what>-<unix ms>`.
+fn keep_aside(path: &Path, what: &str, why: &str) {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let aside = path.with_file_name(format!("{name}.{what}-{at}"));
+    match std::fs::rename(path, &aside) {
+        Ok(()) => log::warn!("{name} was {what} ({why}); kept as {}", aside.display()),
+        Err(re) => log::warn!("{name} was {what} ({why}) and could not be moved aside: {re}"),
     }
 }
 
@@ -163,6 +179,32 @@ mod tests {
         assert!(!p.exists(), "moved aside, so the next save cannot hide it");
         let kept: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(kept.iter().any(|n| n.starts_with("state.json.damaged-")), "{kept:?}");
+    }
+
+    /// A state file the app cannot read is not taken for a missing one: it is moved aside, so the
+    /// empty state the app starts with is never saved over the sessions it holds.
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_state_is_kept_aside() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("unreadable");
+        let p = d.join("sessions.json");
+        std::fs::write(&p, b"{\"a\":1}").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&p).is_ok() {
+            // running as root: permissions do not stop the read
+            let _ = std::fs::remove_dir_all(&d);
+            return;
+        }
+        assert!(read_json_state::<serde_json::Value>(&p).is_none());
+        assert!(!p.exists(), "moved aside, so the next save cannot replace it");
+        let kept: Vec<std::path::PathBuf> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).collect();
+        let aside = kept.iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with("sessions.json.unreadable-")).expect("kept aside");
+        std::fs::set_permissions(aside, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read(aside).unwrap(), b"{\"a\":1}");
+        write_durable(&p, b"{}").unwrap();
+        assert_eq!(std::fs::read(aside).unwrap(), b"{\"a\":1}", "the next save leaves the kept file alone");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {

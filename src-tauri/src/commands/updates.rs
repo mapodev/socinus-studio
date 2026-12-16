@@ -361,10 +361,16 @@ pub fn update_flushed(window: WebviewWindow, state: State<'_, UpdateState>) {
     state.unflushed.lock().remove(window.label());
 }
 
-/// Restarts into the installed version through the normal exit path (windows are saved).
+/// Restarts into the installed version through the normal exit path (windows are saved). A
+/// restart cannot be held on `ExitRequested`, so the quit round runs first: edits typed since the
+/// install's flush are written and the user-db lane drained (`quitsave::save_then`). While a quit
+/// round already runs, that quit ends the app (the update is used at the next start).
 #[tauri::command]
 pub fn update_restart(app: AppHandle) {
-    app.request_restart();
+    let restart = app.clone();
+    if crate::commands::quitsave::save_then(&app, move || restart.request_restart()) == crate::commands::quitsave::Begin::Through {
+        app.request_restart();
+    }
 }
 
 /// Opens the release download page in the system browser.

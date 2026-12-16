@@ -24,21 +24,43 @@ pub const LANE_WAIT: Duration = Duration::from_secs(3);
 struct Round {
     waiting: Mutex<Option<HashSet<String>>>,
     answered: Condvar,
-    /// The held quit has run its round: the next request goes through.
+    /// A round was started (it runs until [`Round::finish`]).
+    running: AtomicBool,
+    /// The held quit has run its round (windows answered, lane drained): the next request goes through.
     done: AtomicBool,
 }
 
-static ROUND: Round = Round { waiting: parking_lot::const_mutex(None), answered: Condvar::new(), done: AtomicBool::new(false) };
+static ROUND: Round = Round { waiting: parking_lot::const_mutex(None), answered: Condvar::new(), running: AtomicBool::new(false), done: AtomicBool::new(false) };
+
+/// What a quit request meets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begin {
+    /// A new round started: the request is held.
+    Started,
+    /// A round is still running (windows writing, lane draining): this request is held as well, the
+    /// round ends the app itself. A second ⌘Q must not cut the round short.
+    Held,
+    /// The round is over: the request goes through.
+    Through,
+}
 
 impl Round {
-    /// Starts a round for `labels`; false when one runs or ran already.
-    fn start(&self, labels: HashSet<String>) -> bool {
+    /// Starts a round for `labels`, unless one runs ([`Begin::Held`]) or ran ([`Begin::Through`]).
+    fn start(&self, labels: HashSet<String>) -> Begin {
         let mut w = self.waiting.lock();
-        if w.is_some() || self.done.load(Ordering::SeqCst) {
-            return false;
+        if self.done.load(Ordering::SeqCst) {
+            return Begin::Through;
+        }
+        if self.running.swap(true, Ordering::SeqCst) {
+            return Begin::Held;
         }
         *w = Some(labels);
-        true
+        Begin::Started
+    }
+
+    /// The round is over; the next request goes through.
+    fn finish(&self) {
+        self.done.store(true, Ordering::SeqCst);
     }
 
     fn ready(&self, label: &str) {
@@ -57,21 +79,35 @@ impl Round {
                 break;
             }
         }
-        let late = w.take().map(|s| s.into_iter().collect()).unwrap_or_default();
-        self.done.store(true, Ordering::SeqCst);
-        late
+        w.take().map(|s| s.into_iter().collect()).unwrap_or_default()
     }
 }
 
 /// Called on `ExitRequested` once the app really quits: true holds the exit (the caller prevents
-/// it) while the windows write and the lane drains; the app then exits with `code` itself.
+/// it) while the windows write and the lane drains; the app then exits with `code` itself. A
+/// restart ignores the hold (Tauri), so it is never held here: [`save_then`] runs the round before
+/// the restart is requested (`updates::update_restart`).
 pub fn hold_exit<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
-    let labels: HashSet<String> = crate::windows::workspace_windows(app).iter().map(|w| w.label().to_string()).collect();
-    if !ROUND.start(labels) {
+    if code == Some(tauri::RESTART_EXIT_CODE) {
         return false;
     }
-    let _ = app.emit(WILL_QUIT_EVENT, ());
     let handle = app.clone();
+    match save_then(app, move || handle.exit(code.unwrap_or(0))) {
+        Begin::Started | Begin::Held => true,
+        Begin::Through => false,
+    }
+}
+
+/// Starts the quit round: every workspace window writes its pending edits (at most
+/// [`WINDOW_WAIT`]), the user-db lane runs what is queued (at most [`LANE_WAIT`]), then `then`
+/// runs on the round's thread. Only on [`Begin::Started`] is `then` run.
+pub fn save_then<R: Runtime>(app: &AppHandle<R>, then: impl FnOnce() + Send + 'static) -> Begin {
+    let labels: HashSet<String> = crate::windows::workspace_windows(app).iter().map(|w| w.label().to_string()).collect();
+    let begin = ROUND.start(labels);
+    if begin != Begin::Started {
+        return begin;
+    }
+    let _ = app.emit(WILL_QUIT_EVENT, ());
     let spawned = std::thread::Builder::new().name("quit-save".into()).spawn(move || {
         let late = ROUND.wait(WINDOW_WAIT);
         if !late.is_empty() {
@@ -80,14 +116,15 @@ pub fn hold_exit<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
         if !super::userlane::drain(LANE_WAIT) {
             log::warn!("quit: the user-db lane did not finish within {} ms", LANE_WAIT.as_millis());
         }
-        handle.exit(code.unwrap_or(0));
+        ROUND.finish();
+        then();
     });
     if spawned.is_err() {
-        // no thread: quit now, as before (the lane is drained once more on `Exit`)
-        ROUND.done.store(true, Ordering::SeqCst);
-        return false;
+        // no thread: go through now, as before (the lane is drained once more on `Exit`)
+        ROUND.finish();
+        return Begin::Through;
     }
-    true
+    Begin::Started
 }
 
 /// A window wrote its pending edits after [`WILL_QUIT_EVENT`].
@@ -101,14 +138,14 @@ mod tests {
     use super::*;
 
     fn round() -> Round {
-        Round { waiting: parking_lot::const_mutex(None), answered: Condvar::new(), done: AtomicBool::new(false) }
+        Round { waiting: parking_lot::const_mutex(None), answered: Condvar::new(), running: AtomicBool::new(false), done: AtomicBool::new(false) }
     }
 
     #[test]
     fn a_held_quit_waits_for_every_window_once() {
         let r = std::sync::Arc::new(round());
-        assert!(r.start(["main".to_string(), "w-2".to_string()].into()));
-        assert!(!r.start(HashSet::new()), "one round at a time");
+        assert_eq!(r.start(["main".to_string(), "w-2".to_string()].into()), Begin::Started);
+        assert_eq!(r.start(HashSet::new()), Begin::Held, "one round at a time; a second request is held too");
         let r2 = r.clone();
         let answers = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(30));
@@ -119,13 +156,16 @@ mod tests {
         assert!(r.wait(Duration::from_secs(5)).is_empty());
         assert!(t.elapsed() < Duration::from_secs(2), "returned once both answered");
         answers.join().unwrap();
-        assert!(!r.start(HashSet::new()), "after the round the next quit request goes through");
+        // the lane still drains after the windows answered: a request meanwhile is still held
+        assert_eq!(r.start(HashSet::new()), Begin::Held, "a second ⌘Q during the round does not cut it short");
+        r.finish();
+        assert_eq!(r.start(HashSet::new()), Begin::Through, "after the round the next quit request goes through");
     }
 
     #[test]
     fn a_window_that_does_not_answer_does_not_keep_the_app_alive() {
         let r = round();
-        assert!(r.start(["main".to_string(), "hung".to_string()].into()));
+        assert_eq!(r.start(["main".to_string(), "hung".to_string()].into()), Begin::Started);
         r.ready("main");
         let t = Instant::now();
         assert_eq!(r.wait(Duration::from_millis(100)), vec!["hung".to_string()]);
@@ -135,7 +175,7 @@ mod tests {
     #[test]
     fn no_windows_no_wait() {
         let r = round();
-        assert!(r.start(HashSet::new()));
+        assert_eq!(r.start(HashSet::new()), Begin::Started);
         let t = Instant::now();
         assert!(r.wait(Duration::from_secs(5)).is_empty());
         assert!(t.elapsed() < Duration::from_millis(500));

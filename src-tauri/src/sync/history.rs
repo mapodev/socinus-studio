@@ -56,14 +56,17 @@ pub fn is_history_name(n: &str) -> bool {
     is_version_name(n) || is_failed_name(n)
 }
 
-/// Writes `bytes` under `name` atomically (temporary file, then rename).
+/// Writes `bytes` under `name` atomically and durably (temporary file synced, then renamed): a
+/// version cut by a power loss would keep its name, and [`save`] never writes a name it finds
+/// again, so the damaged copy would stay the only one.
 fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    use std::io::Write;
     fs::create_dir_all(dir)?;
     let target = dir.join(name);
     let mut r = [0u8; 6];
     rand::rngs::OsRng.fill_bytes(&mut r);
     let tmp = dir.join(format!(".{name}.tmp-{}", hex::encode(r)));
-    let res = fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, &target));
+    let res = fs::File::create(&tmp).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all())).and_then(|_| fs::rename(&tmp, &target));
     if res.is_err() {
         let _ = fs::remove_file(&tmp);
     }

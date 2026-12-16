@@ -199,7 +199,7 @@ fn recover(db: &Path) -> Result<Recovery> {
     }
     for (time, snap) in snapshots(db) {
         if file_is_sound(&snap) {
-            std::fs::copy(&snap, db)?;
+            copy_durable(&snap, db)?;
             let name = snap.file_name().map(|n| n.to_string_lossy().to_string());
             log::warn!("user.db was damaged; restored {name:?}, damaged copy kept as {damaged_name}");
             return Ok(Recovery { damaged_copy: damaged_name, restored_from: name, restored_at: Some(time) });
@@ -207,6 +207,30 @@ fn recover(db: &Path) -> Result<Recovery> {
     }
     log::warn!("user.db was damaged and no sound snapshot exists; starting empty (damaged copy {damaged_name})");
     Ok(Recovery { damaged_copy: damaged_name, restored_from: None, restored_at: None })
+}
+
+/// Copies `from` over `to` through a synced temporary file renamed into place, then syncs the
+/// folder: a crash, power loss or full disk during the recovery leaves no half-copied `user.db`
+/// (which the app would open and write to).
+fn copy_durable(from: &Path, to: &Path) -> std::io::Result<()> {
+    let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "user.db".into());
+    let tmp = to.with_file_name(format!("{name}.recover-tmp"));
+    let copied = (|| {
+        std::fs::copy(from, &tmp)?;
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, to)
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    copied?;
+    #[cfg(unix)]
+    if let Some(dir) = to.parent() {
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
 }
 
 fn is_corruption(e: &UserError) -> bool {
@@ -529,6 +553,22 @@ mod tests {
         assert!(dir.join(&rec.damaged_copy).exists(), "damaged copy kept");
         assert_eq!(note_count(&c), 1, "state of the snapshot");
         assert!(connection_is_sound(&c));
+        assert!(!dir.join("user.db.recover-tmp").exists(), "the snapshot is copied through a temporary file");
+    }
+
+    /// A recovery that cannot copy the snapshot (full disk, a vanished file) leaves no partial
+    /// `user.db` behind for the app to open and write to.
+    #[test]
+    fn a_failed_recovery_copy_leaves_no_half_database() {
+        let dir = temp_dir("recover-copy");
+        let to = dir.join("user.db");
+        assert!(copy_durable(&dir.join("missing.db"), &to).is_err());
+        assert!(!to.exists());
+        assert!(!dir.join("user.db.recover-tmp").exists());
+        std::fs::write(dir.join("snap.db"), b"snapshot bytes").unwrap();
+        copy_durable(&dir.join("snap.db"), &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"snapshot bytes");
+        assert!(!dir.join("user.db.recover-tmp").exists());
     }
 
     #[test]

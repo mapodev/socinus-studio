@@ -231,8 +231,11 @@ pub fn run() {
         // The automatic backup "on quit" (F19) holds the exit for a bounded time, then quits.
         tauri::RunEvent::ExitRequested { code, api, .. } => {
             // The windows write their pending edits and the user-db lane runs what is queued
-            // before the app ends (`quitsave`); it then exits itself.
-            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) || commands::quitsave::hold_exit(app, code) {
+            // before the app ends (`quitsave`); it then exits itself. The backup on quit comes
+            // after that round, so it holds the last edits too. A restart cannot be held (Tauri
+            // ignores `prevent_exit` then; `update_restart` runs the round first).
+            let restart = code == Some(tauri::RESTART_EXIT_CODE);
+            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app))) {
                 api.prevent_exit();
             }
         }
