@@ -305,3 +305,5 @@ Studio streams directly to YouTube, TikTok and similar platforms, with no extra 
 Protected texts of the works follow the same export rules on screen as in every other output.
 
 **Detailed plan, feasibility spike, architecture and work packages W0–W12: [`docs/livestream/PLAN.md`](livestream/PLAN.md)** (2026-12-14). Recommended pipeline: compositor and WebCodecs encoders (H.264 + AAC) in the Live Studio webview, FLV/RTMP(S) multistreaming and recording in Rust, no ffmpeg.
+
+**Handover of the 0.4.2 preparation (2026-12-16):** open audit findings, owner decisions and real-build checks in [`docs/HANDOVER-0.4.2.md`](HANDOVER-0.4.2.md).
