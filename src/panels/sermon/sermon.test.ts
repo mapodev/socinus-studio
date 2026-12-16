@@ -2,9 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { slidesFromOutline, outlineQueries, type PassageInput } from '../slides/deck';
 import {
   addChips,
+  hiddenItems,
+  insertIllustration,
   insertItem,
   itemNumbers,
+  linkIllustration,
+  mainPoints,
+  moveBlock,
   moveItem,
+  setDocOption,
+  toggleCollapsed,
+  toggleMain,
   newSermon,
   parseChips,
   parseSermon,
@@ -148,5 +156,101 @@ describe('chips in Polish (QA 0.4.0 round 4)', () => {
       { canonFrom: 43003016, canonTo: 43003016 },
       { canonFrom: 45008028, canonTo: 45008028 },
     ]);
+  });
+});
+
+describe('outline structure tools', () => {
+  /** I (1, 1.a, 2), II (1), III. */
+  function sections(): SermonDoc {
+    const id = ids('s');
+    let d = newSermon(null, 'KJV', 'en', id);
+    const set = (i: number, level: number, text: string) => {
+      d = updateItem(d, d.items[i]!.id, { level, text });
+    };
+    set(0, 0, 'I');
+    for (const [level, text] of [[1, 'I.1'], [2, 'I.1.a'], [1, 'I.2'], [0, 'II'], [1, 'II.1'], [0, 'III']] as const) {
+      d = insertItem(d, d.items.length - 1, 'point', id).doc;
+      set(d.items.length - 1, level, text);
+    }
+    return d;
+  }
+  const texts = (d: SermonDoc) => d.items.map((i) => i.text);
+
+  it('numbers in four styles', () => {
+    const d = sections();
+    expect(itemNumbers(d.items)).toEqual(['I.', '1.', 'a)', '2.', 'II.', '1.', 'III.']);
+    expect(itemNumbers(d.items, 'outline')).toEqual(['I.', 'A.', '1.', 'B.', 'II.', 'A.', 'III.']);
+    expect(itemNumbers(d.items, 'decimal')).toEqual(['1.', '1.1', '1.1.1', '1.2', '2.', '2.1', '3.']);
+    expect(itemNumbers(d.items, 'none')).toEqual(['', '', '', '', '', '', '']);
+  });
+
+  it('moves a whole section up and down past its neighbour', () => {
+    const d = sections();
+    const ii = d.items[4]!.id;
+    expect(texts(moveBlock(d, ii, -1))).toEqual(['II', 'II.1', 'I', 'I.1', 'I.1.a', 'I.2', 'III']);
+    expect(texts(moveBlock(d, ii, 1))).toEqual(['I', 'I.1', 'I.1.a', 'I.2', 'III', 'II', 'II.1']);
+    // a sub-point moves with its own sub-points, only among its siblings
+    const i1 = d.items[1]!.id;
+    expect(texts(moveBlock(d, i1, 1))).toEqual(['I', 'I.2', 'I.1', 'I.1.a', 'II', 'II.1', 'III']);
+    expect(moveBlock(d, i1, -1)).toBe(d);
+    expect(moveBlock(d, d.items[0]!.id, -1)).toBe(d);
+    expect(moveBlock(d, d.items[6]!.id, 1)).toBe(d);
+    expect(moveBlock(d, 'nope', 1)).toBe(d);
+  });
+
+  it('collapses an item with sub-items and hides them', () => {
+    const d = sections();
+    const c = toggleCollapsed(d, d.items[0]!.id);
+    expect(c.items[0]!.collapsed).toBe(true);
+    expect([...hiddenItems(c.items)]).toEqual([d.items[1]!.id, d.items[2]!.id, d.items[3]!.id]);
+    // nested collapse inside a collapsed section hides nothing more
+    const both = toggleCollapsed(c, d.items[1]!.id);
+    expect(hiddenItems(both.items).size).toBe(3);
+    // a leaf does not collapse; expanding removes the field
+    expect(toggleCollapsed(d, d.items[6]!.id)).toBe(d);
+    expect('collapsed' in toggleCollapsed(c, d.items[0]!.id).items[0]!).toBe(false);
+  });
+
+  it('marks main points for the run sheet', () => {
+    const d = sections();
+    const m = toggleMain(toggleMain(d, d.items[0]!.id), d.items[3]!.id);
+    expect(mainPoints(m).map((i) => i.text)).toEqual(['I', 'I.2']);
+    expect('main' in toggleMain(m, d.items[0]!.id).items[0]!).toBe(false);
+    // the marker and the collapse survive a save and load
+    const c = toggleCollapsed(m, d.items[0]!.id);
+    expect(parseSermon(JSON.parse(JSON.stringify(c)))).toEqual(c);
+  });
+
+  it('keeps numbering, rate and target only when valid', () => {
+    const d = sections();
+    const o = setDocOption(d, { numbering: 'decimal', wpm: 128.4, targetMin: 25 });
+    expect([o.numbering, o.wpm, o.targetMin]).toEqual(['decimal', 128, 25]);
+    const back = parseSermon(JSON.parse(JSON.stringify(o)));
+    expect(back).toEqual(o);
+    const cleared = setDocOption(o, { numbering: 'classic', wpm: null, targetMin: 0 });
+    expect(['numbering' in cleared, 'wpm' in cleared, 'targetMin' in cleared]).toEqual([false, false, false]);
+    expect(setDocOption(d, { wpm: 5000 }).wpm).toBeUndefined();
+    expect(parseSermon({ ...JSON.parse(JSON.stringify(d)), numbering: 'fancy', wpm: 'fast' })).toEqual(d);
+  });
+
+  it('inserts an illustration from the library and links a line to it', () => {
+    const d = sections();
+    const r = insertIllustration(d, 0, { uid: '0123456789abcdef', title: 'Weaver', body: ' The weaver ', passages: [[45_008_028, 45_008_028]] }, () => 'new');
+    const it = r.doc.items[1]!;
+    expect(it).toMatchObject({ id: 'new', kind: 'illustration', level: 1, text: 'The weaver', illustration: '0123456789abcdef' });
+    expect(it.refs).toEqual([{ canonFrom: 45_008_028, canonTo: 45_008_028 }]);
+    const titleOnly = insertIllustration(d, 6, { uid: '0123456789abcdef', title: 'Only a title', body: '', passages: [] }, () => 'x').doc;
+    expect(titleOnly.items.at(-1)!.text).toBe('Only a title');
+    expect('illustration' in linkIllustration(r.doc, 'new', null).items[1]!).toBe(false);
+    expect(linkIllustration(d, d.items[0]!.id, 'abcdef0123456789').items[0]!.illustration).toBe('abcdef0123456789');
+  });
+
+  it('writes the chosen numbering into the PDF data and the Markdown', () => {
+    const d = setDocOption(sections(), { numbering: 'decimal' });
+    expect(sermonPdfData(d, 'x').outline!.map((o) => o.number)).toEqual(['1.', '1.1', '1.1.1', '1.2', '2.', '2.1', '3.']);
+    expect(sermonPdfData(sections(), 'x').outline!.every((o) => o.number === undefined)).toBe(true);
+    const md = sermonMarkdown(d, 'T', LABELS, []);
+    expect(md).toContain('   - 1.1 I.1\n');
+    expect(sermonMarkdown(setDocOption(d, { numbering: 'none' }), 'T', LABELS, [])).toContain('\n- **I**\n');
   });
 });

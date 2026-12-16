@@ -99,6 +99,11 @@ pub struct BackupData {
     /// read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic_paths: Option<Vec<serde_json::Value>>,
+    /// Illustration library of the sermon editor (`user::illustrations::Illustration`); absent in
+    /// older backups (then `Replace` leaves it untouched). JSON values, so one entry this version
+    /// cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub illustrations: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -135,6 +140,8 @@ pub struct Counts {
     pub preaching: usize,
     /// Own topic paths.
     pub topic_paths: usize,
+    /// Illustrations of the sermon editor's library.
+    pub illustrations: usize,
 }
 
 impl BackupData {
@@ -162,6 +169,7 @@ impl BackupData {
             books_skipped: 0,
             preaching: self.preaching.as_ref().map_or(0, Vec::len),
             topic_paths: self.topic_paths.as_ref().map_or(0, Vec::len),
+            illustrations: self.illustrations.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -244,6 +252,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         topic_paths: Some(
             super::topicpaths::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        illustrations: Some(
+            super::illustrations::export(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -392,6 +407,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.topic_paths.is_some() {
             tx.execute_batch("DELETE FROM topic_path; DELETE FROM topic_station;")?;
+        }
+        if data.illustrations.is_some() {
+            tx.execute_batch("DELETE FROM illustration; DELETE FROM illustration_tag; DELETE FROM illustration_passage;")?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -566,6 +584,13 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 if super::topicpaths::merge(&tx, &p, &docs, &lists)? {
                     n.topic_paths += 1;
                 }
+            }
+        }
+    }
+    for value in data.illustrations.iter().flatten() {
+        if let Ok(it) = serde_json::from_value::<super::illustrations::Illustration>(value.clone()) {
+            if super::illustrations::merge(&tx, &it)? {
+                n.illustrations += 1;
             }
         }
     }

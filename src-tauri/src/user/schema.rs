@@ -201,6 +201,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::ranges::MIGRATION,       // V16 named search ranges (0.4.0, V040-ACCORDANCE #4; local, not synced)
     super::preaching::MIGRATION,    // V17 preaching log and stream/presentation session marks (N20, A4; local, not synced)
     super::topicpaths::MIGRATION,   // V18 own topic paths (A7; local, not synced)
+    super::illustrations::MIGRATION, // V19 illustration library of the sermon editor (L64; local, not synced)
 ];
 
 /// Current schema version.

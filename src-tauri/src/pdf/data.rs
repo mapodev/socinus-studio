@@ -92,6 +92,9 @@ pub struct OutlineItem {
     /// `point` (default), `passage`, `illustration` or `note` (sermon editor).
     #[serde(default)]
     pub kind: String,
+    /// Number in the outline's own style ("1.2", "A."); absent = the template numbers it.
+    #[serde(default)]
+    pub number: Option<String>,
 }
 
 /// One question of a Bible study (own text, or a work passage by reference only).
@@ -1421,7 +1424,8 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
             "passage" | "illustration" | "note" => item.kind.as_str(),
             _ => "point",
         };
-        outline.push(json!({ "text": clip(item.text.trim(), MAX_NOTE_CHARS), "level": item.level.min(3), "refs": rs, "kind": kind }));
+        let number = item.number.as_deref().map(|n| clip(n.trim(), 16));
+        outline.push(json!({ "text": clip(item.text.trim(), MAX_NOTE_CHARS), "level": item.level.min(3), "refs": rs, "kind": kind, "number": number }));
     }
     let questions: Vec<String> =
         data.questions.iter().take(100).map(|q| clip(q.trim(), MAX_NOTE_CHARS)).filter(|q| !q.is_empty()).collect();

@@ -3,11 +3,33 @@
  * notes. Passage chips show their text on hover. One click turns the outline into a slide deck
  * (slides module) or a handout PDF (Typst template "sermon"). Sermons are note documents of kind
  * `sermon`.
+ *
+ * Depth (sermon editor depth): speaking time per section and in total against a target, sections
+ * moved and collapsed as a whole, numbering styles, a "main point" marker, the illustration library
+ * and a pane with every cited passage. Every outline change is a document edit, so the undo
+ * journal takes it like typing.
  */
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, IndentDecrease, IndentIncrease, Plus, Presentation, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookMarked,
+  BookmarkPlus,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
+  IndentDecrease,
+  IndentIncrease,
+  ListTree,
+  Plus,
+  Presentation,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { fromCanonId, parseQuery } from '../../core/bibleref';
-import { api, inTauri, userApi, type ResolvedQuote } from '../../ipc/api';
+import { api, illustrationApi, inTauri, sermonApi, userApi, type Illustration, type ResolvedQuote } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { FLOAT_TIP, Floating } from '../../app/floating';
@@ -26,10 +48,20 @@ import { ExportButtons, FolderSelect } from '../notes/DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import {
   ITEM_KINDS,
+  NUMBERING_STYLES,
   addChips,
+  blockEnd,
+  hasChildren,
+  hiddenItems,
+  insertIllustration,
   insertItem,
   itemNumbers,
+  linkIllustration,
+  moveBlock,
   moveItem,
+  setDocOption,
+  toggleCollapsed,
+  toggleMain,
   newSermon,
   parseChips,
   parseSermon,
@@ -39,8 +71,13 @@ import {
   shiftItem,
   updateItem,
   type ItemKind,
+  type NumberingStyle,
   type SermonDoc,
 } from './model';
+import { DEFAULT_WPM, clock, effectiveWpm, estimate, rangeKey, readAloudRanges } from './timing';
+import { TimingBar } from './TimingBar';
+import { PassagePanel } from './PassagePanel';
+import { IllustrationLibrary, Uses } from './IllustrationLibrary';
 import './texts';
 import '../study/study.css';
 import './sermon.css';
@@ -230,7 +267,33 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   const [refInput, setRefInput] = useState<{ id: string; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pane, setPane] = useState<'passages' | 'library' | null>(null);
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
+  /** Id of the line last focused: the library inserts after it. */
+  const lastLine = useRef<string | null>(null);
+  const [words, setWords] = useState<ReadonlyMap<string, number | null>>(new Map());
+
+  // Words of the read-aloud passages in the chosen edition (numbers only), asked again when the
+  // passages or the edition change.
+  const aloud = useMemo(() => (doc ? readAloudRanges(doc) : []), [doc]);
+  const aloudKey = `${doc?.version ?? ''}|${aloud.map(rangeKey).join(',')}`;
+  useEffect(() => {
+    const [version, list] = aloudKey.split('|') as [string, string];
+    if (!version || !list || !inTauri()) {
+      setWords(new Map());
+      return;
+    }
+    let alive = true;
+    const keys = list.split(',');
+    const spans = keys.map((k) => k.split('-').map(Number) as [number, number]);
+    sermonApi
+      .passageWords(version, spans)
+      .then((counts) => alive && setWords(new Map(keys.map((k, i) => [k, counts[i] ?? null]))))
+      .catch(() => alive && setWords(new Map()));
+    return () => {
+      alive = false;
+    };
+  }, [aloudKey]);
 
   // Focus a new or moved line once (its textarea exists after the doc update), then let go:
   // refocusing on every doc change would pull the focus back from the palette or other panels.
@@ -242,15 +305,45 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   }, [focusId, doc]);
 
   if (!doc) return <p className="muted study-placeholder">{error ?? t('notes.loading')}</p>;
-  const numbers = itemNumbers(doc.items);
+  const numbers = itemNumbers(doc.items, doc.numbering);
   const lang = refLangOf(uiLang);
+  const hidden = hiddenItems(doc.items);
+  const wpm = effectiveWpm(doc, uiLang);
+  const times = estimate(doc, wpm, words);
+  const sectionTime = new Map(times.sections.map((x) => [x.id, x.seconds]));
 
-  const add = (index: number, kind: ItemKind) => {
+  const insertFromLibrary = (it: Illustration) => {
+    let newId = '';
+    setDoc((d) => {
+      const at = lastLine.current ? d.items.findIndex((x) => x.id === lastLine.current) : -1;
+      const r = insertIllustration(d, at >= 0 ? at : d.items.length - 1, it);
+      newId = r.id;
+      return r.doc;
+    });
+    setFocusId(newId);
+  };
+
+  const saveToLibrary = async (itemId: string) => {
+    const it = doc.items.find((x) => x.id === itemId);
+    if (!it?.text.trim()) return;
+    try {
+      const firstLine = it.text.trim().split('\n')[0]!;
+      const title = firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine;
+      const saved = await illustrationApi.create({ kind: 'illustration', title, body: it.text, source: '', tags: [], passages: it.refs.map((r) => [r.canonFrom, r.canonTo]) });
+      setDoc((d) => linkIllustration(d, itemId, saved.uid));
+      setMessage({ text: t('sermon.libSaved'), error: false });
+    } catch (e) {
+      setMessage({ text: errorText(e, t), error: true });
+    }
+  };
+
+  /** A new line after `index`; `level` puts it at that level (after a collapsed item's hidden sub-items). */
+  const add = (index: number, kind: ItemKind, level?: number) => {
     let newId = '';
     setDoc((d) => {
       const r = insertItem(d, index, kind);
       newId = r.id;
-      return r.doc;
+      return level == null ? r.doc : updateItem(r.doc, r.id, { level });
     });
     setFocusId(newId);
   };
@@ -324,112 +417,211 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
             <Chip range={doc.passage} version={doc.version} lang={doc.lang} onRemove={() => setDoc((d) => ({ ...d, passage: null }))} />
           )}
           <VersionSelect value={doc.version} versions={versions} onChange={(v) => setDoc((d) => ({ ...d, version: v }))} />
+          <label className="sermon-numbering">
+            <span className="muted small">{t('sermon.numbering')}</span>
+            <select value={doc.numbering ?? 'classic'} onChange={(e) => setDoc((d) => setDocOption(d, { numbering: e.target.value as NumberingStyle }))}>
+              {NUMBERING_STYLES.map((n) => (
+                <option key={n} value={n}>
+                  {t(`sermon.numbering.${n}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={`study-add sermon-pane-toggle${pane === 'passages' ? ' active' : ''}`} aria-pressed={pane === 'passages'} onClick={() => setPane((p) => (p === 'passages' ? null : 'passages'))}>
+            <ListTree size={13} /> {t('sermon.passages')}
+          </button>
+          <button type="button" className={`study-add sermon-pane-toggle${pane === 'library' ? ' active' : ''}`} aria-pressed={pane === 'library'} onClick={() => setPane((p) => (p === 'library' ? null : 'library'))}>
+            <BookMarked size={13} /> {t('sermon.library')}
+          </button>
           <span className="muted small">{t('sermon.hint')}</span>
         </div>
         {doc.passage && <RepeatHint ranges={[[doc.passage.canonFrom, doc.passage.canonTo]]} className="sermon-repeat" />}
+        <TimingBar
+          estimate={times}
+          edition={doc.version}
+          wpm={doc.wpm}
+          defaultWpm={DEFAULT_WPM[uiLang]}
+          targetMin={doc.targetMin}
+          onWpm={(v) => setDoc((d) => setDocOption(d, { wpm: v }))}
+          onTarget={(v) => setDoc((d) => setDocOption(d, { targetMin: v }))}
+        />
+        {pane === 'passages' && <PassagePanel ranges={sermonRanges(doc)} readAloud={words} group={group} onClose={() => setPane(null)} />}
+        {pane === 'library' && <IllustrationLibrary onInsert={insertFromLibrary} onClose={() => setPane(null)} />}
         <ol className="sermon-items">
-          {doc.items.map((it, i) => (
-            <li key={it.id} className={`sermon-item kind-${it.kind} level-${it.level}`} style={{ marginLeft: `${it.level * 26}px` }}>
-              <span className="sermon-num">{it.kind === 'point' ? numbers[i] : ''}</span>
-              <div className="sermon-item-body">
-                <div className="sermon-item-row">
-                  <select
-                    className="sermon-kind"
-                    value={it.kind}
-                    aria-label={t(`sermon.kind.${it.kind}`)}
-                    onChange={(e) => setDoc((d) => updateItem(d, it.id, { kind: e.target.value as ItemKind }))}
-                  >
-                    {ITEM_KINDS.map((k) => (
-                      <option key={k} value={k}>
-                        {t(`sermon.kind.${k}`)}
-                      </option>
-                    ))}
-                  </select>
-                  <textarea
-                    ref={(el) => {
-                      if (el) inputs.current.set(it.id, el);
-                      else inputs.current.delete(it.id);
-                    }}
-                    rows={1}
-                    className="sermon-text"
-                    value={it.text}
-                    placeholder={t(`sermon.placeholder.${it.kind}`)}
-                    aria-label={t(`sermon.kind.${it.kind}`)}
-                    onChange={(e) => setDoc((d) => updateItem(d, it.id, { text: e.target.value }))}
-                    onBlur={(e) => {
-                      const chips = parseChips(e.target.value, lang);
-                      if (chips.length > 0) setDoc((d) => addChips(d, it.id, chips));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        add(i, it.kind === 'point' ? 'point' : it.kind);
-                      } else if (e.key === 'Tab') {
-                        e.preventDefault();
-                        setDoc((d) => shiftItem(d, it.id, e.shiftKey ? -1 : 1));
-                      } else if (e.key === 'Backspace' && it.text === '' && doc.items.length > 1) {
-                        e.preventDefault();
-                        setFocusId(doc.items[i - 1]?.id ?? doc.items[i + 1]?.id ?? null);
-                        setDoc((d) => removeItem(d, it.id));
-                      }
-                    }}
-                  />
-                  <span className="sermon-tools">
-                    <button type="button" className="icon-btn" title={t('sermon.outdent')} aria-label={t('sermon.outdent')} onClick={() => setDoc((d) => shiftItem(d, it.id, -1))}>
-                      <IndentDecrease size={13} />
-                    </button>
-                    <button type="button" className="icon-btn" title={t('sermon.indent')} aria-label={t('sermon.indent')} onClick={() => setDoc((d) => shiftItem(d, it.id, 1))}>
-                      <IndentIncrease size={13} />
-                    </button>
-                    <button type="button" className="icon-btn" disabled={i === 0} title={t('sermon.up')} aria-label={t('sermon.up')} onClick={() => setDoc((d) => moveItem(d, it.id, -1))}>
-                      <ArrowUp size={13} />
-                    </button>
+          {doc.items.map((it, i) => {
+            if (hidden.has(it.id)) return null;
+            const parent = hasChildren(doc.items, i);
+            const section = it.kind === 'point' && it.level === 0;
+            const seconds = section ? sectionTime.get(it.id) : undefined;
+            return (
+              <li
+                key={it.id}
+                className={`sermon-item kind-${it.kind} level-${it.level}${it.main ? ' main' : ''}${it.collapsed ? ' collapsed' : ''}`}
+                style={{ marginLeft: `${it.level * 26}px` }}
+                data-item={it.id}
+              >
+                <span className="sermon-num">
+                  {parent ? (
                     <button
                       type="button"
-                      className="icon-btn"
-                      disabled={i === doc.items.length - 1}
-                      title={t('sermon.down')}
-                      aria-label={t('sermon.down')}
-                      onClick={() => setDoc((d) => moveItem(d, it.id, 1))}
+                      className="sermon-collapse"
+                      aria-expanded={!it.collapsed}
+                      title={t(it.collapsed ? 'sermon.expand' : 'sermon.collapse')}
+                      aria-label={t(it.collapsed ? 'sermon.expand' : 'sermon.collapse')}
+                      onClick={() => setDoc((d) => toggleCollapsed(d, it.id))}
                     >
-                      <ArrowDown size={13} />
+                      {it.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                     </button>
-                    <button type="button" className="icon-btn" title={t('sermon.remove')} aria-label={t('sermon.remove')} onClick={() => setDoc((d) => removeItem(d, it.id))}>
-                      <X size={13} />
-                    </button>
-                  </span>
-                </div>
-                <div className="sermon-chips">
-                  {it.refs.map((r, k) => (
-                    <Chip key={`${r.canonFrom}-${r.canonTo}`} range={r} version={doc.version} lang={doc.lang} onRemove={() => setDoc((d) => removeChip(d, it.id, k))} />
-                  ))}
-                  {refInput?.id === it.id ? (
-                    <input
-                      className="sermon-ref-input"
-                      autoFocus
-                      value={refInput.text}
-                      placeholder={t('sermon.addRef')}
-                      aria-label={t('sermon.addRef')}
-                      onChange={(e) => setRefInput({ id: it.id, text: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          const chips = parseChips(refInput.text, lang);
-                          if (chips.length > 0) setDoc((d) => addChips(d, it.id, chips));
-                          setRefInput(null);
-                        }
-                        if (e.key === 'Escape') setRefInput(null);
+                  ) : null}
+                  {it.kind === 'point' ? numbers[i] : ''}
+                </span>
+                <div className="sermon-item-body">
+                  <div className="sermon-item-row">
+                    <select
+                      className="sermon-kind"
+                      value={it.kind}
+                      aria-label={t(`sermon.kind.${it.kind}`)}
+                      onChange={(e) => setDoc((d) => updateItem(d, it.id, { kind: e.target.value as ItemKind }))}
+                    >
+                      {ITEM_KINDS.map((k) => (
+                        <option key={k} value={k}>
+                          {t(`sermon.kind.${k}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <textarea
+                      ref={(el) => {
+                        if (el) inputs.current.set(it.id, el);
+                        else inputs.current.delete(it.id);
                       }}
-                      onBlur={() => setRefInput(null)}
+                      rows={1}
+                      className="sermon-text"
+                      value={it.text}
+                      placeholder={t(`sermon.placeholder.${it.kind}`)}
+                      aria-label={t(`sermon.kind.${it.kind}`)}
+                      onChange={(e) => setDoc((d) => updateItem(d, it.id, { text: e.target.value }))}
+                      onFocus={() => {
+                        lastLine.current = it.id;
+                      }}
+                      onBlur={(e) => {
+                        const chips = parseChips(e.target.value, lang);
+                        if (chips.length > 0) setDoc((d) => addChips(d, it.id, chips));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                          e.preventDefault();
+                          const delta = e.key === 'ArrowUp' ? -1 : 1;
+                          setDoc((d) => (e.shiftKey ? moveBlock(d, it.id, delta) : moveItem(d, it.id, delta)));
+                          setFocusId(it.id);
+                        } else if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          // below a collapsed item the new line comes after its hidden sub-items
+                          if (it.collapsed) add(blockEnd(doc.items, i) - 1, it.kind, it.level);
+                          else add(i, it.kind === 'point' ? 'point' : it.kind);
+                        } else if (e.key === 'Tab') {
+                          e.preventDefault();
+                          setDoc((d) => shiftItem(d, it.id, e.shiftKey ? -1 : 1));
+                        } else if (e.key === 'Backspace' && it.text === '' && doc.items.length > 1) {
+                          e.preventDefault();
+                          setFocusId(doc.items[i - 1]?.id ?? doc.items[i + 1]?.id ?? null);
+                          setDoc((d) => removeItem(d, it.id));
+                        }
+                      }}
                     />
-                  ) : (
-                    <button type="button" className="sermon-add-ref" title={t('sermon.addRef')} aria-label={t('sermon.addRef')} onClick={() => setRefInput({ id: it.id, text: '' })}>
-                      <Plus size={11} />
-                    </button>
-                  )}
+                    {seconds != null && seconds > 0 && (
+                      <span className="sermon-section-time muted small" title={t('sermon.time')}>
+                        {t('sermon.timeSection', { t: clock(seconds) })}
+                      </span>
+                    )}
+                    {it.main && (
+                      <span className="sermon-main-badge" title={t('sermon.mainBadge')}>
+                        <Star size={12} aria-hidden /> {t('sermon.mainBadge')}
+                      </span>
+                    )}
+                    {it.collapsed && <span className="muted small">{t('sermon.hiddenCount', { n: hiddenCount(doc.items, i) })}</span>}
+                    <span className="sermon-tools">
+                      <button
+                        type="button"
+                        className={`icon-btn${it.main ? ' active' : ''}`}
+                        aria-pressed={!!it.main}
+                        title={t(it.main ? 'sermon.unmain' : 'sermon.main')}
+                        aria-label={t(it.main ? 'sermon.unmain' : 'sermon.main')}
+                        onClick={() => setDoc((d) => toggleMain(d, it.id))}
+                      >
+                        <Star size={13} />
+                      </button>
+                      {it.kind === 'illustration' && !it.illustration && it.text.trim() !== '' && (
+                        <button type="button" className="icon-btn" title={t('sermon.libToLibrary')} aria-label={t('sermon.libToLibrary')} onClick={() => void saveToLibrary(it.id)}>
+                          <BookmarkPlus size={13} />
+                        </button>
+                      )}
+                      {section && (
+                        <>
+                          <button type="button" className="icon-btn" title={t('sermon.sectionUp')} aria-label={t('sermon.sectionUp')} onClick={() => setDoc((d) => moveBlock(d, it.id, -1))}>
+                            <ChevronsUp size={13} />
+                          </button>
+                          <button type="button" className="icon-btn" title={t('sermon.sectionDown')} aria-label={t('sermon.sectionDown')} onClick={() => setDoc((d) => moveBlock(d, it.id, 1))}>
+                            <ChevronsDown size={13} />
+                          </button>
+                        </>
+                      )}
+                      <button type="button" className="icon-btn" title={t('sermon.outdent')} aria-label={t('sermon.outdent')} onClick={() => setDoc((d) => shiftItem(d, it.id, -1))}>
+                        <IndentDecrease size={13} />
+                      </button>
+                      <button type="button" className="icon-btn" title={t('sermon.indent')} aria-label={t('sermon.indent')} onClick={() => setDoc((d) => shiftItem(d, it.id, 1))}>
+                        <IndentIncrease size={13} />
+                      </button>
+                      <button type="button" className="icon-btn" disabled={i === 0} title={t('sermon.up')} aria-label={t('sermon.up')} onClick={() => setDoc((d) => moveItem(d, it.id, -1))}>
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={i === doc.items.length - 1}
+                        title={t('sermon.down')}
+                        aria-label={t('sermon.down')}
+                        onClick={() => setDoc((d) => moveItem(d, it.id, 1))}
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button type="button" className="icon-btn" title={t('sermon.remove')} aria-label={t('sermon.remove')} onClick={() => setDoc((d) => removeItem(d, it.id))}>
+                        <X size={13} />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="sermon-chips">
+                    {it.refs.map((r, k) => (
+                      <Chip key={`${r.canonFrom}-${r.canonTo}`} range={r} version={doc.version} lang={doc.lang} onRemove={() => setDoc((d) => removeChip(d, it.id, k))} />
+                    ))}
+                    {refInput?.id === it.id ? (
+                      <input
+                        className="sermon-ref-input"
+                        autoFocus
+                        value={refInput.text}
+                        placeholder={t('sermon.addRef')}
+                        aria-label={t('sermon.addRef')}
+                        onChange={(e) => setRefInput({ id: it.id, text: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            const chips = parseChips(refInput.text, lang);
+                            if (chips.length > 0) setDoc((d) => addChips(d, it.id, chips));
+                            setRefInput(null);
+                          }
+                          if (e.key === 'Escape') setRefInput(null);
+                        }}
+                        onBlur={() => setRefInput(null)}
+                      />
+                    ) : (
+                      <button type="button" className="sermon-add-ref" title={t('sermon.addRef')} aria-label={t('sermon.addRef')} onClick={() => setRefInput({ id: it.id, text: '' })}>
+                        <Plus size={11} />
+                      </button>
+                    )}
+                  </div>
+                  {it.illustration && <LibraryOrigin uid={it.illustration} documentId={shown} />}
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
         <div className="sermon-add-row">
           {ITEM_KINDS.map((k) => (
@@ -439,6 +631,37 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Items hidden under the collapsed item `index`. */
+function hiddenCount(items: SermonDoc['items'], index: number): number {
+  let n = 0;
+  for (let k = index + 1; k < items.length && items[k]!.level > items[index]!.level; k += 1) n += 1;
+  return n;
+}
+
+/** "From the library: …" under an item taken from it, with the other sermons that used it. */
+function LibraryOrigin({ uid, documentId }: { uid: string; documentId: number }) {
+  const t = useT();
+  const [title, setTitle] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inTauri()) return;
+    let alive = true;
+    illustrationApi
+      .byUids([uid])
+      .then(([it]) => alive && setTitle(it?.title ?? null))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [uid]);
+  if (title == null) return null;
+  return (
+    <div className="sermon-origin">
+      <span className="muted small">{t('sermon.libFrom', { title })}</span>
+      <Uses uid={uid} exclude={documentId} also />
     </div>
   );
 }

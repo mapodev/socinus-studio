@@ -26,6 +26,8 @@ export { preachingApi, PREACHING_PAGE, PREACHING_MAX_MARKS, PREACHING_MAX_QUERY 
 export type { CanonSpan, EarlierUse, PreachingEdit, PreachingEntry, PreachingInput, PreachingKind, PreachingMark, PreachingPage } from './preaching';
 export { topicPathsApi, TOPIC_PATH_LIMITS } from './topicpaths';
 export type { OwnPathInput, OwnPathSummary, OwnTopicPath, Station, StationInput, StationKind, StationText, StationWorkRef } from './topicpaths';
+export { illustrationApi, sermonApi, ILLUSTRATION_PAGE, ILLUSTRATION_MAX_PASSAGES, ILLUSTRATION_MAX_TAGS, SERMON_MAX_WORD_RANGES } from './sermon';
+export type { Illustration, IllustrationInput, IllustrationKind, IllustrationPage, IllustrationQuery, IllustrationTag, IllustrationUse } from './sermon';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';

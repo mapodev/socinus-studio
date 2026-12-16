@@ -47,6 +47,7 @@ pub mod notelinks;
 pub mod prayer;
 pub mod preaching;
 pub mod topicpaths;
+pub mod sermon;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -457,6 +458,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         topicpaths::topicpath_list, topicpaths::topicpath_get, topicpaths::topicpath_create, topicpaths::topicpath_update,
         topicpaths::topicpath_delete, topicpaths::topicpath_station_add, topicpaths::topicpath_station_update,
         topicpaths::topicpath_station_delete, topicpaths::topicpath_reorder, topicpaths::topicpath_export, topicpaths::topicpath_import,
+        // Sermon editor depth (L64): illustration library (private, local, not exposed through MCP)
+        // and the word counts of the speaking-time estimate (numbers only, never text)
+        sermon::illustration_search, sermon::illustration_get, sermon::illustration_by_uids, sermon::illustration_create,
+        sermon::illustration_update, sermon::illustration_delete, sermon::illustration_tags, sermon::illustration_uses,
+        sermon::sermon_passage_words,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

@@ -53,7 +53,7 @@ export interface PdfData {
   workQuotes?: boolean;
   quotes?: { workId: number; blockId: number; start?: number; end?: number }[];
   strong?: { testament: Testament; number: number };
-  outline?: { text: string; level: number; refs: PdfPassage[]; kind?: 'point' | 'passage' | 'illustration' | 'note' }[];
+  outline?: { text: string; level: number; refs: PdfPassage[]; kind?: 'point' | 'passage' | 'illustration' | 'note'; number?: string }[];
   questions?: string[];
   noteLines?: number;
   study?: PdfStudy;

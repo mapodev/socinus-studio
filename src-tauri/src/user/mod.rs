@@ -14,6 +14,7 @@ pub mod bookbuilder;
 pub mod doc;
 pub mod drill;
 pub mod highlights;
+pub mod illustrations;
 pub mod links;
 pub mod fullbackup;
 pub mod memory;
