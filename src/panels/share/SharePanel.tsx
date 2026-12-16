@@ -70,7 +70,7 @@ export function SharePanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [params, loadLang]);
+  }, [params, loadLang, uiLang, t]);
 
   const imageAllowed = loaded !== null && 'content' in loaded.image;
   const activeMode: Mode = mode === 'image' && imageAllowed ? 'image' : 'card';
@@ -109,7 +109,7 @@ export function SharePanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [loaded, fits, activeMode, templateId, cardStyle, format, numbers, hint, withBody, brand]);
+  }, [loaded, fits, activeMode, templateId, cardStyle, format, numbers, hint, withBody, brand, t]);
 
   useEffect(
     () => () => {

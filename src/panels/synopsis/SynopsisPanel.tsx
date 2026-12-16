@@ -50,8 +50,7 @@ export function SynopsisPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [harmony]);
+  }, [harmony, t]);
 
   // The reader's verse selects its section (the other harmony when the book belongs there).
   const canon = linked?.verse ? linked.book * 1_000_000 + linked.chapter * 1000 + linked.verse : null;
@@ -70,7 +69,7 @@ export function SynopsisPanel(props: PanelProps) {
     }
     const hit = sections?.find((s) => sectionHas(s.refs, canon));
     if (hit && hit.id !== selectedId) setParams({ section: hit.id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follow only a new verse or loaded sections, not a harmony or section the user picked
   }, [canon, sections]);
 
   const list = useMemo(() => (sections ?? []).filter((s) => !christology || christologicalNote(s.refs)), [sections, christology]);
@@ -80,7 +79,7 @@ export function SynopsisPanel(props: PanelProps) {
   const specs: ColumnSpec[] = cols.map((c) => ({ key: c.col, version, ranges: c.ranges }));
   const texts = useColumns(specs);
   const tokens = cols.map((c) => columnTokens(texts[c.col]));
-  const unique = useMemo(() => uniqueStems(tokens.map((v) => v.flat())), [texts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unique = useMemo(() => uniqueStems(tokens.map((v) => v.flat())), [texts]); // eslint-disable-line react-hooks/exhaustive-deps -- `tokens` is rebuilt every render from `texts`
   const note = section ? christologicalNote(section.refs) : null;
   const vlang = versions.find((v) => v.code === version)?.lang ?? lang;
   const noteLang = lang === 'de' || lang === 'pl' ? lang : 'en';

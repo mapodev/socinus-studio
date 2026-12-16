@@ -6,7 +6,7 @@
  *
  * The popup only reads settings (theme, language, default Bible) and never writes workspace state.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Search } from 'lucide-react';
 import { inTauri, quickApi, type QuickPreview, type TrayModel } from '../ipc/api';
 import { useSettings } from '../app/store';
@@ -100,8 +100,9 @@ export function QuickPopup() {
 
   useEffect(() => setSelected(0), [input]);
 
-  // Preview of the chosen candidate; short debounce while typing, cached per request.
-  useEffect(() => {
+  // Preview of the chosen candidate; short debounce while typing, cached per request. Runs only
+  // when `currentKey` (the candidate, the edition and the language) changes.
+  const loadPreview = useEffectEvent(() => {
     setError(null);
     if (!current || !currentKey || !inTauri()) {
       setPreview(null);
@@ -132,8 +133,8 @@ export function QuickPopup() {
       alive = false;
       window.clearTimeout(timer);
     };
-    // `currentKey` stands for the candidate, the edition and the language.
-  }, [currentKey]);
+  });
+  useEffect(() => loadPreview(), [currentKey]);
 
   const hide = (giveBack: boolean) => {
     if (inTauri()) void quickApi.hide(giveBack);

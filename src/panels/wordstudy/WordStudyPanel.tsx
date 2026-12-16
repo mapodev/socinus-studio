@@ -3,7 +3,7 @@
  * translations per version with alignment level, morphology distribution, concordance (KWIC) and
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   api,
@@ -95,6 +95,9 @@ export function WordStudyPanel(props: PanelProps) {
     api.listVersions().then(setVersions).catch(() => setVersions([]));
   }, []);
 
+  // Formats an error in the current UI language; a language switch must not reload the report
+  // (which would clear the book, word and chart selections).
+  const errorOf = useEffectEvent((e: unknown) => errorText(e, t));
   useEffect(() => {
     setError(null);
     if (!wantTestament || !wantStrong) {
@@ -115,7 +118,7 @@ export function WordStudyPanel(props: PanelProps) {
       .catch((e) => {
         if (!live) return;
         setReport(null);
-        setError(errorText(e, t));
+        setError(errorOf(e));
       });
     return () => {
       live = false;
@@ -568,7 +571,7 @@ export function WorksSection({ testament, strong, onPassage }: { testament: 'OT'
     return () => {
       live = false;
     };
-  }, [testament, strong, lang]);
+  }, [testament, strong, lang, t]);
   const refStyle = refLang(uiLang);
   return (
     <>

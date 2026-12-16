@@ -3,7 +3,7 @@
  * combination (recorded from a key press, checked by Rust: reserved by the system, needs a
  * modifier, already used by another program), the menu-bar/tray icon and "keep running".
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { inTauri, listenAll, quickApi, QUICK_SETTINGS, type QuickSettings as Settings, type QuickStatus } from '../ipc/api';
 import { useT } from '../app/i18n';
 import { PLATFORM } from '../app/platform';
@@ -48,6 +48,7 @@ export function QuickSettingsSection() {
     if (status) recordQuick(status.settings, next);
     return quickApi.set(next).then(setStatus).catch(() => undefined);
   };
+  const saveRecorded = useEffectEvent((next: Settings) => save(next));
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -78,7 +79,7 @@ export function QuickSettingsSection() {
       const accel = shortcutFromEvent(e);
       if (!accel || !status) return;
       setRecording(false);
-      void save({ ...status.settings, hotkey: accel, hotkeyEnabled: true });
+      void saveRecorded({ ...status.settings, hotkey: accel, hotkeyEnabled: true });
     };
     // Capture phase: before the settings dialog closes on Escape or the app runs a shortcut.
     window.addEventListener('keydown', onKey, true);

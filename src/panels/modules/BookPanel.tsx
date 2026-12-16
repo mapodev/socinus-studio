@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -59,6 +59,11 @@ export function BookPanel(props: PanelProps) {
       .catch((e) => setError(explain(e)));
   };
 
+  // Non-reactive parts of the effects below: the section to open is read when the book or the
+  // navigation request changes, not whenever the params change.
+  const explainNow = useEffectEvent((e: unknown) => explain(e));
+  const showInitial = useEffectEvent(() => show((props.params.sectionId as number | undefined) ?? null, null));
+
   useEffect(() => {
     if (moduleId == null) return;
     setSection(null);
@@ -70,9 +75,8 @@ export function BookPanel(props: PanelProps) {
         setToc(toc);
         setError(null);
       })
-      .catch((e) => setError(explain(e)));
-    show((props.params.sectionId as number | undefined) ?? null, null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch((e) => setError(explainNow(e)));
+    showInitial();
   }, [moduleId, props.params.nav]);
 
   // Scroll to an anchor (TOC entry or internal link) once the section is rendered.
@@ -98,13 +102,12 @@ export function BookPanel(props: PanelProps) {
       modulesApi
         .search(q, { id: moduleId, limit: 80 })
         .then((h) => live && setHits(h))
-        .catch((e) => live && setError(explain(e)));
+        .catch((e) => live && setError(explainNow(e)));
     }, 180);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, moduleId]);
 
   /** Internal link `doc#frag`: scroll if the target is on screen, else load its section. */

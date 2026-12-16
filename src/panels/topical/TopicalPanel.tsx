@@ -51,8 +51,7 @@ export function TopicalPanel(props: PanelProps) {
       live = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, t]);
 
   const canon = linked?.verse ? linked.book * 1_000_000 + linked.chapter * 1000 + linked.verse : null;
   const canonTo = linked?.verse ? canon! + Math.max(0, (linked.verseTo ?? linked.verse) - linked.verse) : null;
@@ -69,8 +68,7 @@ export function TopicalPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canon, canonTo]);
+  }, [canon, canonTo, t]);
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -94,8 +92,7 @@ export function TopicalPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topicId, lang]);
+  }, [topicId, lang, t]);
 
   const list = query.trim() ? hits : atVerse;
   const heading = query.trim() ? null : canon != null ? t('nave.atVerse', { ref: readingLabel([canon, canonTo ?? canon], lang) }) : null;

@@ -148,14 +148,14 @@ export function HistoryPanel(props: PanelProps) {
       clearTimeout(timer);
       stop?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- subscribe once; `refresh` works through refs only
   }, []);
   useEffect(() => {
     if (visible && stale.current) {
       stale.current = false;
       refresh();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `refresh` works through refs only
   }, [visible]);
 
   const rows = useMemo(() => historyRows(entries, undoSession() ?? session, filter), [entries, session, filter]);
@@ -215,7 +215,7 @@ export function HistoryPanel(props: PanelProps) {
   const nearEnd = rows.length > 0 && end >= rows.length - 3;
   useEffect(() => {
     if (nearEnd && hasMore) loadMore();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `loadMore` works through refs only
   }, [nearEnd, hasMore]);
 
   // Day headers and the "Now" line are drawn for the eye only; options carry both as hidden text.

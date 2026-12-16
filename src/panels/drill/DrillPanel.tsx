@@ -55,12 +55,13 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
   const card = useRef<HTMLDivElement>(null);
   const id = list[pos];
   const parts = id ? splitCardId(id) : null;
+  const dossierId = parts?.dossierId;
 
   useEffect(() => {
     setShown(false);
     setPage(null);
-    if (!parts) return;
-    const key = `${parts.dossierId}:${lang}`;
+    if (dossierId == null) return;
+    const key = `${dossierId}:${lang}`;
     const hit = cache.current.get(key);
     if (hit) {
       setPage(hit);
@@ -68,7 +69,7 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
     }
     let alive = true;
     dossierApi
-      .get(parts.dossierId, lang)
+      .get(dossierId, lang)
       .then((p) => {
         cache.current.set(key, p);
         if (alive) (setPage(p), setError(null));
@@ -77,8 +78,7 @@ function Session({ queue, cards, onSaved, onEnd }: { queue: string[]; cards: Map
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, lang]);
+  }, [id, dossierId, lang, t]);
 
   const grade = (g: Grade) => {
     if (!id || !shown) return;

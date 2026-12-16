@@ -62,7 +62,7 @@ export function SermonPanel(props: PanelProps) {
 
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- push only a changed selection into the params; params/api are read fresh then
   }, [selected]);
 
   // After a conflict copy the panel shows the copy (list, backlinks, layout) while the editor keeps

@@ -5,7 +5,7 @@
  */
 import './dossier.css';
 import './texts';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { dossierApi, type DossierKeyTerm, type DossierReading, type WorkAnchor } from '../../ipc/dossier';
 import type { ContextHit } from '../../ipc/context';
 import { inTauri } from '../../ipc/api';
@@ -92,12 +92,12 @@ export function WorkPassages({ canonFrom, canonTo, onChange }: { canonFrom: numb
       .finally(() => setBusy(false));
   };
 
+  const loadFirst = useEffectEvent((empty: LoadedWorks) => load(0, empty));
   useEffect(() => {
     const empty = { hits: [], anchors: [] };
     setWorks(empty);
     setTotal(null);
-    load(0, empty);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadFirst(empty);
   }, [canonFrom, canonTo, uiLang]);
 
   const left = total != null ? total - works.hits.length : 0;

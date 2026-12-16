@@ -61,7 +61,7 @@ export function StudyPanel(props: PanelProps) {
 
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- push only a changed selection into the params; params/api are read fresh then
   }, [selected]);
 
   // After a conflict copy the panel shows the copy (list, backlinks, layout) while the editor keeps
@@ -188,7 +188,7 @@ function useResolved(doc: StudyDoc | null): Map<string, ResolvedQuote> | null {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `anchors` is derived from `key`; resolve again only when the anchor set changes
   }, [key]);
   return resolved;
 }

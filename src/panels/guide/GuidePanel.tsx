@@ -6,7 +6,7 @@
  * Socinians say?" (short excerpts only) and links on (book page, context rail). Every section folds;
  * which sections are open is remembered.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookMarked, ChevronRight, Milestone, PanelRight, Waypoints } from 'lucide-react';
 import { api, entityApi, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
 import type { OriginalText, Outline } from '../../ipc/entity';
@@ -121,7 +121,7 @@ export function GuidePanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [range, from, to, effScope, uiLang, xrefVersion]);
+  }, [range, from, to, effScope, uiLang, xrefVersion, t]);
 
   // Long book outlines scroll so that the passage's section is in view.
   useEffect(() => {
@@ -131,6 +131,8 @@ export function GuidePanel(props: PanelProps) {
   }, [outline, open.outline]);
 
   const langIndexed = indexed.includes(lang);
+  // Not a dependency: a UI language switch must not drop the pages already loaded.
+  const showWorkRefsError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     setHits([]);
     setTotal(0);
@@ -143,7 +145,7 @@ export function GuidePanel(props: PanelProps) {
         setHits(r.hits);
         setTotal(r.total);
       })
-      .catch((e) => alive && setError(errorText(e, t)));
+      .catch((e) => alive && showWorkRefsError(e));
     return () => {
       alive = false;
     };

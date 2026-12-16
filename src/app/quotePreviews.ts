@@ -89,8 +89,7 @@ export function useQuotePreviews<T extends QuoteEntry>(
         });
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-    // `list` is covered by `keys` (same identity changes); `wants` lives in a ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, range, defaultVersion, resetKey]);
+    // `wants` lives in a ref; `keys` changes exactly when `list` does.
+  }, [list, keys, range, defaultVersion, resetKey]);
   return previews;
 }

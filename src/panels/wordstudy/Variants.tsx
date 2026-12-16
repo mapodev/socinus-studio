@@ -217,8 +217,7 @@ export function VariantVerses({
     return () => {
       live = false;
     };
-    // keyId covers the arrays by value.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `keyId` covers testament, strong, version and the arrays by value
   }, [keyId]);
 
   const more = () => {

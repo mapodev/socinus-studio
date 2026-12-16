@@ -29,6 +29,7 @@ const HISTORY_MAX = 30;
 export function EntityPanel(props: PanelProps) {
   const t = useT();
   const current = parseEntity(props.params.kind, props.params.id);
+  const currentKey = current ? `${current.kind}:${current.id}` : null;
   const nav = props.params.nav;
   const history = useRef<EntityRef[]>([]);
   const last = useRef<string | null>(null);
@@ -36,7 +37,7 @@ export function EntityPanel(props: PanelProps) {
 
   // Remember where we came from whenever a new page is opened in this panel.
   useEffect(() => {
-    const key = current ? `${current.kind}:${current.id}` : null;
+    const key = currentKey;
     if (last.current && key && last.current !== key) {
       const [kind, ...rest] = last.current.split(':');
       const prev = parseEntity(kind, rest.join(':'));
@@ -44,8 +45,7 @@ export function EntityPanel(props: PanelProps) {
       force((n) => n + 1);
     }
     last.current = key;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.kind, current?.id, nav]);
+  }, [currentKey, nav]);
 
   const back = () => {
     const prev = history.current.at(-1);
@@ -91,7 +91,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller passes the deps of `load` (useEffect-like contract)
   }, deps);
   return { data, error };
 }

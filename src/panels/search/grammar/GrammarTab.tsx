@@ -5,7 +5,7 @@
  * matched words marked, hits per book as a small bar chart, click → reader, export as Markdown/PDF.
  * Loaded lazily with the tab.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, FileDown, FileText, Plus, RotateCcw, X } from 'lucide-react';
 import { api, inTauri, userApi, type BookInfo, type StrongHit, type VersionInfo } from '../../../ipc/api';
 import { grammarApi, grammarErrorKey, type GrammarBasis, type GrammarDim, type GrammarFacets, type GrammarLink, type GrammarPage, type GrammarTestament } from '../../../ipc/grammar';
@@ -314,7 +314,7 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const at = props.params.grammarAt as number | undefined;
   // Optional NT basis of the request (the paradigm explorer counts TR or NA).
   const askedBasis = props.params.grammarBasis as GrammarBasis | undefined;
-  useEffect(() => {
+  const onRequest = useEffectEvent(() => {
     const g = props.params.grammar as GrammarState | undefined;
     if (g && at) {
       setState(g);
@@ -322,8 +322,9 @@ export function GrammarTab({ props }: { props: PanelProps }) {
       setBuilderOpen(false);
       if (askedBasis === 'na' || askedBasis === 'tr' || askedBasis === 'all') setBasis(askedBasis);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at]);
+  });
+  // Only a new request (`grammarAt`) replaces the builder, not every parameter update.
+  useEffect(() => onRequest(), [at]);
   const [basis, setBasis] = useState<GrammarBasis>(askedBasis === 'tr' || askedBasis === 'all' ? askedBasis : 'na');
   const [range, setRange] = useState('');
   const [savedRanges] = useSavedRanges();
@@ -464,11 +465,13 @@ export function GrammarTab({ props }: { props: PanelProps }) {
 
   const [view, setView] = useState<HitView>('list');
   const publish = useTabResults((s) => s.publish);
+  const total = page?.total ?? 0;
+  // The label is read when the results change, not on every keystroke ahead of the debounced query.
+  const labelNow = useEffectEvent(() => text);
   useEffect(() => {
     if (loading) return;
-    publish('grammar', query && page && page.total > 0 ? { label: text, source: { kind: 'grammar', query: JSON.parse(query) }, total: page.total } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, page?.total, loading]);
+    publish('grammar', query && total > 0 ? { label: labelNow(), source: { kind: 'grammar', query: JSON.parse(query) }, total } : null);
+  }, [publish, query, total, loading]);
   const freeVersion = versions.find((v) => v.code === readerVersion && !v.protected) ? readerVersion : 'LUT1912';
 
   const go = (h: GrammarPage['hits'][number]) => {

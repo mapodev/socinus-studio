@@ -2,7 +2,7 @@
  * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { CircleHelp, Search, X } from 'lucide-react';
 import {
   api,
@@ -194,6 +194,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const [entries, setEntries] = useState<StrongHit[]>([]);
   const [picked, setPicked] = useState<{ testament: Testament; number: number } | null>(null);
   const [gate] = useState(() => new PageGate());
+  // Errors are worded in the current UI language without searching again on a language switch.
+  const searchError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   const savedNote = useSavedRun(props, [mode], (r) => {
     setInput(r.query);
     if (r.filters.version) setVersion(r.filters.version);
@@ -250,8 +252,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   useEffect(() => {
     if (loading || error) return;
     publish(mode, hitSource && page.total > 0 ? { label: hitLabel, source: hitSource, total: page.total } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hitSource, page.total, loading, error, mode]);
+  }, [publish, hitLabel, hitSource, page.total, loading, error, mode]);
 
   // Neue Suche bei Änderung von Eingabe, Ausgabe oder Bereich.
   useEffect(() => {
@@ -274,10 +275,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         setError(null);
         gate.settle(id);
       })
-      .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
+      .catch((e) => gate.isCurrent(id) && searchError(e))
       .finally(() => gate.isCurrent(id) && setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchPage, inline.unknown.length]);
+  }, [fetchPage, inline.unknown.length, strongTarget, textMode, parsed.error, gate]);
 
   // Lexikon-Kandidaten im Reiter Grundtext.
   useEffect(() => {
@@ -310,7 +310,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       })
       .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
       .finally(() => gate.settle(id));
-  }, [page.more, page.hits.length, fetchPage, gate]);
+  }, [page.more, page.hits.length, fetchPage, gate, t]);
 
   const commit = () => setHistory(pushHistory(input));
   const go = (h: BibleSearchPage['hits'][number]) => {
@@ -578,6 +578,8 @@ function WorksTab({ props }: { props: PanelProps }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gate] = useState(() => new PageGate());
+  // Errors are worded in the current UI language without searching again on a language switch.
+  const searchError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   const savedNote = useSavedRun(props, ['works'], (r) => {
     setInput(r.query);
     setLang(r.filters.lang ?? '');
@@ -627,9 +629,9 @@ function WorksTab({ props }: { props: PanelProps }) {
         setError(null);
         gate.settle(id);
       })
-      .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
+      .catch((e) => gate.isCurrent(id) && searchError(e))
       .finally(() => gate.isCurrent(id) && setLoading(false));
-  }, [run, parsed.error]);
+  }, [run, parsed.error, gate]);
 
   const loadMore = useCallback(() => {
     if (!more) return;
@@ -644,7 +646,7 @@ function WorksTab({ props }: { props: PanelProps }) {
       })
       .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
       .finally(() => gate.settle(id));
-  }, [more, hits.length, run, gate]);
+  }, [more, hits.length, run, gate, t]);
 
   const counts = useMemo(() => new Map(works.map((w) => [w.workId, w.count])), [works]);
   const rows = useMemo(() => {

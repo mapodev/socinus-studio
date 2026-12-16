@@ -134,8 +134,7 @@ export function WikiSuggestPopup({
       alive = false;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.query, documentId, uiLang]);
+  }, [state.query, documentId, uiLang, t]);
 
   const choose = async (o: WikiOption | undefined) => {
     if (!o) return;

@@ -99,7 +99,7 @@ function BooksExplorer() {
 
   useEffect(() => {
     entityApi.books().then(setStats).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
 
   const items = useMemo(() => (stats ?? []).map((s) => ({ book: s.book, value: s[metric] })), [stats, metric]);
   const total = items.reduce((a, b) => a + b.value, 0) || 1;
@@ -191,7 +191,7 @@ function Intertext() {
     return () => {
       alive = false;
     };
-  }, [lang]);
+  }, [lang, t]);
 
   const cell = Math.max(5, (width - LABEL_W - 8) / 66);
   const x = (book: number) => LABEL_W + (book - 1) * cell;
@@ -293,7 +293,7 @@ function Arcs({ props }: { props: PanelProps }) {
 
   useEffect(() => {
     entityApi.otNt().then(setLinks).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
   useEffect(() => {
     setVerses(null);
     if (!pair) return;
@@ -305,7 +305,7 @@ function Arcs({ props }: { props: PanelProps }) {
     return () => {
       alive = false;
     };
-  }, [pair]);
+  }, [pair, t]);
 
   const shown = useMemo(() => {
     const top = (links ?? []).slice(0, TOP_ARCS);

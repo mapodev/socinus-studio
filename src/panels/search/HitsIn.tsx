@@ -67,8 +67,7 @@ export function useVersesIn(target: string | null, canonIds: readonly number[]):
           for (const id of chunk) inFlight.delete(id);
         });
     }
-    // `map` is derived from `loaded`; re-running on it would refetch chunks in flight.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `map` is derived from `loaded`; re-running on it would refetch chunks in flight
   }, [target, canonIds]);
   return map;
 }

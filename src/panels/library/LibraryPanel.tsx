@@ -81,7 +81,7 @@ export function LibraryPanel(props: PanelProps) {
 
   useEffect(() => {
     api.listWorks().then(setWorks).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
 
   const authors = useMemo(
     () => [...new Set(works.filter((w) => !filter.lang || w.lang === filter.lang).map((w) => w.author ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b)),

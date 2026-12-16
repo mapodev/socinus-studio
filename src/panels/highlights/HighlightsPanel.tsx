@@ -197,8 +197,7 @@ export function HighlightsPanel(props: PanelProps) {
       }
     }, 60);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, range, defaultVersion, paused]);
+  }, [list, range, defaultVersion, paused, t]);
 
   const run = async (job: () => Promise<string | null>) => {
     try {

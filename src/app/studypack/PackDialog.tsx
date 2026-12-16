@@ -3,7 +3,7 @@
  * preview (new / already here / identical / conflict) and per-item choices. Work quotes travel as
  * references only; Rust sanitizes on both sides (`commands/pack.rs`).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { BookMarked, FileText, ListChecks, Mic, Package, Presentation, StickyNote, Highlighter } from 'lucide-react';
 import { inTauri, packApi, type PackApplied, type PackCatalog, type PackChoice, type PackEntry, type PackPreview, type PackSection } from '../../ipc/api';
 import { useT } from '../i18n';
@@ -286,10 +286,11 @@ function ImportView({ path, nonce, onClose }: { path: string | null; nonce: numb
       .catch((e: unknown) => setError(errorText(e, t)))
       .finally(() => setBusy(false));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => load(path), [path, nonce]);
+  // Loads again only for a new pack or a new request (`nonce`), not when the language changes.
+  const loadRequested = useEffectEvent((p: string | null) => load(p));
+  useEffect(() => loadRequested(path), [path, nonce]);
 
-  const entries = preview?.entries ?? [];
+  const entries = useMemo(() => preview?.entries ?? [], [preview]);
   const groups = useMemo(() => bySection(entries), [entries]);
   const counts = statusCounts(entries);
   const choices = choicesFor(entries, picked);

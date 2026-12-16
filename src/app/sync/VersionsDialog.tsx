@@ -32,8 +32,8 @@ export function VersionsDialog({ onClose }: { onClose: () => void }) {
         const { key, code } = errorKey(e);
         setMessage({ text: t(key, { code }), error: true });
       });
-    // once per opening
-  }, []);
+    // once per opening (and again if the language changes, for the message)
+  }, [t]);
   const restore = (name: string) => {
     if (confirm !== name) {
       setConfirm(name);

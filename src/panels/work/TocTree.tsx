@@ -68,8 +68,7 @@ export function TocTree({ sections, current, onOpen }: { sections: TocEntry[]; c
   useEffect(() => {
     const i = rows.findIndex((r) => r.entry.id === current);
     if (i >= 0) listRef.current?.scrollToIndex(i, 'nearest');
-    // Only when the current section (or the open branches) change, not on every new rows array.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scroll only when the current section or the open branches change, not on every new rows array
   }, [current, open]);
 
   const toggle = (id: number) =>

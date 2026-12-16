@@ -164,8 +164,7 @@ export function MeasuredList({
   lastKeys.current = keys;
   const offsets = useMemo(
     () => rowOffsets(keys.map((k) => heights.current.get(k)), heights.current.estimate(estimate)),
-    // `version` changes whenever a measured height does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` changes whenever a measured height (in a ref) does
     [keys, estimate, version],
   );
   const { first, last } = variableWindow(offsets, view.top, view.height, overscan);
@@ -242,7 +241,7 @@ export function MeasuredList({
     pendingScroll.current = null;
     if (scroll === 'self' && box.current) box.current.scrollTop = 0;
     setVersion((v) => v + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resets only for a new `resetKey`, not when `scroll` changes
   }, [resetKey]);
 
   /**
@@ -254,6 +253,7 @@ export function MeasuredList({
 
   // Measure what was just rendered before the browser paints; repeat until heights are stable,
   // then put the anchored row back in place and finish a pending jump.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- measures after every render; bounded by MAX_LAYOUT_PASSES
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;

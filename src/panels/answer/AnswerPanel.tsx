@@ -79,8 +79,7 @@ export function AnswerPanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [question, uiLang, props.params.nav]);
+  }, [question, uiLang, defaultVersion, t, props.params.nav]);
 
   const more = () => {
     if (answer?.next == null) return;

@@ -90,7 +90,7 @@ export function PdfPanel(props: PanelProps) {
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
 
   // Passages handed over by other panels (context menu "Print / PDF"): `passages`, `version`, `nav`.
   const paramPassages = props.params.passages as string | undefined;
@@ -129,7 +129,7 @@ export function PdfPanel(props: PanelProps) {
         .finally(() => id === request.current && setRendering(false));
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [data, options, form.template, problem]);
+  }, [data, options, form.template, problem, slot, t]);
 
   const urls = useSvgUrls(preview?.svgPages ?? []);
   const update = (patch: Partial<PdfForm>) => setForm((f) => ({ ...f, ...patch }));

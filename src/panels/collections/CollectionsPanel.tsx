@@ -39,7 +39,7 @@ export function CollectionsPanel(props: PanelProps) {
 
   useEffect(() => {
     if ((props.params.collectionId ?? null) !== selected) props.api.updateParameters({ ...props.params, collectionId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- write the selection back only when it changes; `props` are this render's
   }, [selected]);
 
   const act = async (fn: () => Promise<unknown>) => {

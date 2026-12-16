@@ -39,6 +39,8 @@ export function VisualFilterMenu({ testament }: { testament: Testament }) {
     };
   }, [open]);
 
+  // Focus only when the menu opens or is first placed, not on every reposition.
+  const placed = pos != null;
   useEffect(() => {
     if (!open) return;
     const m = menu.current;
@@ -48,9 +50,7 @@ export function VisualFilterMenu({ testament }: { testament: Testament }) {
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-    // Focus only when the menu opens, not on every reposition.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pos != null]);
+  }, [open, placed]);
 
   const close = () => {
     setOpen(false);

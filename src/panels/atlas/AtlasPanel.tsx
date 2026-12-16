@@ -6,7 +6,7 @@
  */
 import '../openviews/texts';
 import '../openviews/openviews.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { BookOpen, Maximize2, MapPin, Minus, Plus } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
 import { openViewsApi, type AtlasMap, type PlaceDetail, type PlaceHit, type SocinianPlace } from '../../ipc/openviews';
@@ -54,7 +54,8 @@ export function AtlasPanel(props: PanelProps) {
   const [socinian, setSocinian] = useState<SocinianPlace[]>([]);
   // One error per source: a load that succeeds again clears its own error only.
   const [errors, setErrors] = useState<Record<'map' | 'socinian' | 'places' | 'place', string | null>>({ map: null, socinian: null, places: null, place: null });
-  const failed = (k: keyof typeof errors) => (e: unknown) => setErrors((x) => ({ ...x, [k]: errorText(e, t) }));
+  // Effect event: the message follows the current language without re-running the loads.
+  const failed = useEffectEvent((k: keyof typeof errors, e: unknown) => setErrors((x) => ({ ...x, [k]: errorText(e, t) })));
   const loaded = (k: keyof typeof errors) => setErrors((x) => (x[k] == null ? x : { ...x, [k]: null }));
   const error = errors.map ?? errors.socinian ?? errors.places ?? errors.place;
   const [view, setView] = useState<View>(LEVANT_VIEW);
@@ -78,11 +79,10 @@ export function AtlasPanel(props: PanelProps) {
         setMap(m);
         loaded('map');
       })
-      .catch((e: unknown) => live && failed('map')(e));
+      .catch((e: unknown) => live && failed('map', e));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!inTauri()) return;
@@ -95,24 +95,24 @@ export function AtlasPanel(props: PanelProps) {
         setSocinian(list);
         loaded('socinian');
       })
-      .catch((e: unknown) => live && failed('socinian')(e));
+      .catch((e: unknown) => live && failed('socinian', e));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
 
   // Places of the linked passage: the verse, else the chapter.
   const range = passageRange(linked);
+  const [from, to] = range ?? [null, null];
   useEffect(() => {
-    if (!range || !inTauri()) {
+    if (from == null || to == null || !inTauri()) {
       setHits(null);
       loaded('places');
       return;
     }
     let live = true;
     openViewsApi
-      .placesAt(range[0], range[1])
+      .placesAt(from, to)
       .then((h) => {
         if (!live) return;
         setHits(h);
@@ -120,12 +120,11 @@ export function AtlasPanel(props: PanelProps) {
         const pts = h.filter((x) => x.lon != null && x.lat != null).map((x) => project(x.lon!, x.lat!));
         if (pts.length > 0) setView(fitPoints(pts, 0.2, 1.2));
       })
-      .catch((e: unknown) => live && failed('places')(e));
+      .catch((e: unknown) => live && failed('places', e));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range?.[0], range?.[1]]);
+  }, [from, to]);
 
   useEffect(() => {
     setShown(VERSE_PAGE);
@@ -142,11 +141,10 @@ export function AtlasPanel(props: PanelProps) {
         setDetail(d);
         loaded('place');
       })
-      .catch((e: unknown) => live && failed('place')(e));
+      .catch((e: unknown) => live && failed('place', e));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
   // Element size → aspect of the view box.
@@ -343,8 +341,6 @@ export function AtlasPanel(props: PanelProps) {
         </circle>
       );
     });
-    // `markerProps` and `paramsApi` are stable in effect (the latter reads the current params).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showBible, places, hitIds, selected, r, labelledKey]);
 
   return (

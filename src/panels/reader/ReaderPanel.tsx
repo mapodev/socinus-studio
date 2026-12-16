@@ -11,7 +11,7 @@
 import './reader.css';
 import './texts';
 import './markTexts';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useFindBar } from '../../app/find/FindBar';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
@@ -253,13 +253,15 @@ export function ReaderPanel(props: PanelProps) {
     selection,
     label: placeLabel,
   });
-  const { history, back, forward } = nav;
+  const { history, back, forward, expect } = nav;
 
   const booksVersion = mode === 'parallel' ? parallelVersions[0] ?? version : version;
   const parallelKey = parallelVersions.join(',');
 
+  // Load errors are worded in the current UI language without reloading on a language switch.
+  const loadError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
-    api.listVersions().then(setVersions).catch((e) => setError(errorText(e, t)));
+    api.listVersions().then(setVersions).catch((e) => loadError(e));
   }, []);
   useEffect(() => {
     // Editions switched quickly: only the answer for the edition shown may set the book list.
@@ -267,7 +269,7 @@ export function ReaderPanel(props: PanelProps) {
     api
       .listBooks(booksVersion)
       .then((b) => live && setBooks(b))
-      .catch((e) => live && setError(errorText(e, t)));
+      .catch((e) => live && loadError(e));
     return () => {
       live = false;
     };
@@ -287,7 +289,7 @@ export function ReaderPanel(props: PanelProps) {
         setLoaded({ key, data: d });
         setError(null);
       })
-      .catch((e) => live && setError(errorText(e, t)));
+      .catch((e) => live && loadError(e));
     return () => {
       live = false;
     };
@@ -402,7 +404,7 @@ export function ReaderPanel(props: PanelProps) {
     readerApi
       .interlinear(version, passage.book, passage.chapter, uiLang)
       .then((d) => live && setLoadedIl({ key, data: d }))
-      .catch((e) => live && setError(errorText(e, t)));
+      .catch((e) => live && loadError(e));
     return () => {
       live = false;
     };
@@ -434,7 +436,6 @@ export function ReaderPanel(props: PanelProps) {
       }
       return undefined;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [witnessSrcClass, lookups]);
 
   useEffect(() => {
@@ -449,7 +450,7 @@ export function ReaderPanel(props: PanelProps) {
         setError(null);
         if (c.length > 0) markStartup('chapter-ready', true);
       })
-      .catch((e) => live && setError(errorText(e, t)));
+      .catch((e) => live && loadError(e));
     return () => {
       live = false;
     };
@@ -472,7 +473,7 @@ export function ReaderPanel(props: PanelProps) {
   // A new chapter opens at its top; the focused passage is centred when it or the rows change
   // (not after the user's own selection).
   const firstFocused = mode === 'parallel' ? [...focusedCanon][0] : [...focusedVerses][0];
-  const chapterScroll = useChapterScroll({
+  const { keep: keepScroll } = useChapterScroll({
     scrollRef,
     shown: shownChapter,
     rows: mode === 'parallel' ? columns : data,
@@ -485,11 +486,10 @@ export function ReaderPanel(props: PanelProps) {
   // verse steps are not recorded.
   const go = useCallback(
     (p: Passage, record = true) => {
-      nav.expect(p, record);
+      expect(p, record);
       apply(p, record);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [apply],
+    [expect, apply],
   );
 
   const book = books.find((b) => b.book === passage.book);
@@ -510,11 +510,10 @@ export function ReaderPanel(props: PanelProps) {
       const last = sorted.at(-1)! % 1000;
       const cur = linked ?? ownPassage;
       const to: Passage = { book: cur.book, chapter: cur.chapter, verse: first, verseTo: last > first ? last : undefined };
-      chapterScroll.keep(to);
+      keepScroll(to);
       go(to, false);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [go, linked, ownPassage],
+    [keepScroll, go, linked, ownPassage],
   );
 
   const toggleVerse = useCallback(
@@ -664,7 +663,7 @@ export function ReaderPanel(props: PanelProps) {
     pendingEdge.current = { ...to, last: s.delta < 0 };
     go(to, false);
   };
-  useEffect(() => {
+  const onEdgeRows = useEffectEvent(() => {
     const edge = pendingEdge.current;
     if (!edge) return;
     if (edge.book !== passage.book || edge.chapter !== passage.chapter) {
@@ -676,8 +675,8 @@ export function ReaderPanel(props: PanelProps) {
     pendingEdge.current = null;
     const units = verseUnits();
     if (units.length > 0) selectUnit(units, edge.last ? units.length - 1 : 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, columns, passage.book, passage.chapter]);
+  });
+  useEffect(() => onEdgeRows(), [data, columns, passage.book, passage.chapter]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -900,7 +899,7 @@ export function ReaderPanel(props: PanelProps) {
   useEffect(() => {
     if (!data || !import.meta.env.DEV) return;
     runContextMenuDemo(props.api.id, () => go({ book: 43, chapter: 3 }), (kind) => demoRef.current(kind));
-  }, [data, props.api.id]);
+  }, [data, props.api.id, go]);
 
   // "Highlight this lemma everywhere": the words of the lemma in this reader, rendered by the views
   // (a class set from outside would be lost whenever React rewrites a word's class).

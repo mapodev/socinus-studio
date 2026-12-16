@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useT } from '../../app/i18n';
 import { useLinks } from '../../app/store';
 import { modulesApi, type DictEntry, type DictHit, type ModuleInfo } from '../../ipc/modules';
@@ -36,6 +36,7 @@ export function DictionaryPanel(props: PanelProps) {
       .catch(() => setMods([]));
   }, [revision]);
 
+  const explainNow = useEffectEvent((e: unknown) => explain(e));
   useEffect(() => {
     const q = query.trim();
     if (!q) {
@@ -51,13 +52,12 @@ export function DictionaryPanel(props: PanelProps) {
           setHits(h);
           setError(null);
         })
-        .catch((e) => live && setError(explain(e)));
+        .catch((e) => live && setError(explainNow(e)));
     }, 140);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, moduleId, revision]);
 
   // Follow the group's word: entries keyed by its Strong number.

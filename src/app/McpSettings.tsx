@@ -255,7 +255,7 @@ export function McpSettings() {
       window.clearInterval(id);
       window.removeEventListener(RUST_SETTINGS_CHANGED, load);
     };
-  }, [refreshLog]);
+  }, [refreshLog, t]);
 
   if (!inTauri()) return <p className="set-hint">{t('mcp.unavailable')}</p>;
 

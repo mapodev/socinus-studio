@@ -42,6 +42,7 @@ export function useShortcutGroups(): ShortcutGroup[] {
       })
       .filter((g) => g.rows.length > 0);
     // `v` changes whenever the menus may look different.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `v` re-reads the menu state
   }, [v, lang]);
 }
 

@@ -4,7 +4,7 @@
  * Edit › Copy Bible Verses…, the verse context menu ("Copy as…") and the one box (`copy Joh 3,16`).
  * Mounted once in `MenuDialogs`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ClipboardCopy, X } from 'lucide-react';
 import { api, citeApi, inTauri, type VersionInfo } from '../../ipc/api';
 import { CITE_STYLE_NAMES } from '../../core/cite/styles';
@@ -77,8 +77,10 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const size = sizeOf(parsed.ranges);
   const rangesKey = parsed.ranges.map((r) => `${r.from}-${r.to}`).join(';');
 
-  // Live preview.
-  useEffect(() => {
+  // Live preview. Re-runs only when the passage, the editions or the options really change
+  // (`rangesKey` and `codesKey` stand for the arrays, which are rebuilt more often).
+  const codesKey = codes.join(',');
+  const preview = useEffectEvent(() => {
     setError(null);
     if (parsed.ranges.length === 0 || editions.length === 0 || tooMany || !inTauri()) {
       setLoaded(null);
@@ -94,8 +96,8 @@ function Dialog({ onClose }: { onClose: () => void }) {
       live = false;
       window.clearTimeout(id);
     };
-    // `rangesKey` and the joined codes stand for the arrays.
-  },[rangesKey, codes.join(','), options.headings, tooMany]);
+  });
+  useEffect(() => preview(), [rangesKey, codesKey, options.headings, tooMany]);
 
   const rendered = useMemo(
     () => (loaded ? renderCopyVerses({ passages: loaded.passages, options, style, citeLang }) : null),

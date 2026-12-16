@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { modulesApi, type CommentaryGroup, type ModuleInfo } from '../../ipc/modules';
@@ -44,6 +44,7 @@ export function CommentaryPanel(props: PanelProps) {
   }, [revision]);
 
   const chapterModule = moduleId ?? mods?.[0]?.id ?? null;
+  const explainNow = useEffectEvent((e: unknown) => explain(e));
   useEffect(() => {
     let live = true;
     const load: Promise<CommentaryGroup[]> =
@@ -56,11 +57,10 @@ export function CommentaryPanel(props: PanelProps) {
         setGroups(g);
         setError(null);
       })
-      .catch((e) => live && setError(explain(e)));
+      .catch((e) => live && setError(explainNow(e)));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canon, book, chapter, mode, moduleId, chapterModule, revision]);
 
   const setModule = (id: number | null) => props.api.updateParameters({ ...props.params, moduleId: id });

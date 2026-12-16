@@ -224,7 +224,7 @@ export function useUserData<T>(load: () => Promise<T>, areas: readonly UserDataA
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caller-supplied deps (as in useEffect); `markFresh` is stable, `load` is read from a ref
   }, [tick, ...deps]);
 
   return { data, error, loading, reload };

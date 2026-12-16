@@ -114,8 +114,7 @@ export function MeaningTab({ props }: { props: PanelProps }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, scope, version, workLang, like]);
+  }, [debounced, scope, version, workLang, like, usable, uiLang, t]);
 
   useEffect(() => {
     if (like == null || !version) {
@@ -136,8 +135,7 @@ export function MeaningTab({ props }: { props: PanelProps }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [like, version]);
+  }, [like, version, uiLang, t]);
 
   const goVerse = (v: ConceptVerse) => {
     setPassage(group ?? 'A', { book: v.book, chapter: v.chapter, verse: v.verse });

@@ -7,7 +7,7 @@
  */
 import '../openviews/texts';
 import '../openviews/openviews.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Quote } from 'lucide-react';
 import { inTauri } from '../../ipc/api';
 import { openViewsApi, type OtQuote } from '../../ipc/openviews';
@@ -35,6 +35,9 @@ function osisLabel(osis: string, lang: 'de' | 'en' | 'pl'): string {
     .join('; ');
 }
 
+/** True when quotation `q` touches the canon range `[a, b]` (NT or OT side). */
+const touches = (q: OtQuote, [a, b]: readonly [number, number]) => [...q.ntRefs, ...q.otRefs].some(([x, y]) => x <= b && y >= a);
+
 export function QuotesPanel(props: PanelProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
@@ -57,19 +60,20 @@ export function QuotesPanel(props: PanelProps) {
       .otQuotes()
       .then(setAll)
       .catch((e: unknown) => setError(errorText(e, t)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [t]);
 
   // Quotations touching the reader's chapter (NT or OT side).
-  const chapter = linked ? [linked.book * 1_000_000 + linked.chapter * 1000, linked.book * 1_000_000 + linked.chapter * 1000 + 999] : null;
-  const touches = (q: OtQuote, [a, b]: number[]) => [...q.ntRefs, ...q.otRefs].some(([x, y]) => x <= b! && y >= a!);
-  const inChapter = useMemo(() => (chapter && all ? all.filter((q) => touches(q, chapter)) : []), [all, chapter?.[0]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chapterStart = linked ? linked.book * 1_000_000 + linked.chapter * 1000 : null;
+  const chapter = chapterStart == null ? null : [chapterStart, chapterStart + 999];
+  const inChapter = useMemo(() => (chapterStart != null && all ? all.filter((q) => touches(q, [chapterStart, chapterStart + 999])) : []), [all, chapterStart]);
+  // The reader's verse selects its quotation; a quotation the user picks stays until the verse changes.
+  const followVerse = useEffectEvent((canon: number, quotes: OtQuote[]) => {
+    const hit = quotes.find((q) => touches(q, [canon, canon]));
+    if (hit && hit.id !== selectedId) setParams({ quote: hit.id });
+  });
   useEffect(() => {
     if (!linked?.verse || !all) return;
-    const canon = linked.book * 1_000_000 + linked.chapter * 1000 + linked.verse;
-    const hit = all.find((q) => touches(q, [canon, canon]));
-    if (hit && hit.id !== selectedId) setParams({ quote: hit.id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    followVerse(linked.book * 1_000_000 + linked.chapter * 1000 + linked.verse, all);
   }, [linked?.book, linked?.chapter, linked?.verse, all]);
 
   const quote = all?.find((q) => q.id === selectedId) ?? null;

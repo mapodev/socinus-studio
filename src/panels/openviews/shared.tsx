@@ -65,7 +65,7 @@ export function useColumns(specs: readonly ColumnSpec[]): Record<string, ColumnT
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for `specs` (callers pass a new array each render)
   }, [sig]);
   return out;
 }

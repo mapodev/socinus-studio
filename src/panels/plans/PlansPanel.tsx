@@ -62,8 +62,7 @@ function Pairing({ day }: { day: PlanDay }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` changes identity on every render
-  }, [first, lang]);
+  }, [first, lang, t]);
   if (!first) return null;
   return (
     <figure className="plan-pairing">

@@ -360,7 +360,7 @@ export function ModulesPanel(props: PanelProps) {
         setError(null);
       })
       .catch((e) => setError(explain(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `explain` is a fresh closure each render; `load` must stay stable (effect below, IndexStatus subscription)
   }, []);
   useEffect(load, [load, revision]);
 

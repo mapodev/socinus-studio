@@ -39,7 +39,7 @@ function InAppMenuBar() {
   const menus = useMemo(() => {
     const { plat, env } = menuEnv();
     return resolveMenus(plat, lang, env);
-    // `v` changes whenever any store the menus read changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `v` changes whenever a store the menus read changes
   }, [v, lang]);
   return <MenuBar menus={menus} onRun={(item) => runMenuEntry(item)} onOpen={() => void refreshMenuData()} />;
 }

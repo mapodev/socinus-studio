@@ -223,7 +223,7 @@ function Session({
       alive = false;
     };
     // The same verse may come twice in a row ("again"): `pos` re-runs the effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per card only; a list, level or UI language change must not reset the card being answered
   }, [id, pos]);
   useEffect(() => {
     if ((text != null || error != null) && !typing) card.current?.focus({ preventScroll: true });

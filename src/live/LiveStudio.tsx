@@ -3,7 +3,7 @@
  * a verse lower third — with microphone, one destination (key in the keychain), Go live / Stop and
  * a health line. Verses come from the verse box or from "Show on stream" in a workspace window.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useT } from '../app/i18n';
 import { errorText } from '../app/userData';
 import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
@@ -63,7 +63,9 @@ export function LiveStudio() {
   const [settings, setSettings] = useState<LiveSettings | null>(null);
   const [support, setSupport] = useState<Support | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loadFailed = useEffectEvent((e: unknown) => setError(errorText(e, t)));
 
+  // Loaded and probed once (not again on a language switch).
   useEffect(() => {
     if (!inTauri()) return;
     void (async () => {
@@ -72,11 +74,9 @@ export function LiveStudio() {
         setSettings(s);
         setSupport(supportOf(s.platform, await probeEnvironment()));
       } catch (e) {
-        setError(errorText(e, t));
+        loadFailed(e);
       }
     })();
-    // Loaded once; `t` changes with the language only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (error && !settings) return <div className="live-blocked">{t('live.error', { message: error })}</div>;
@@ -201,17 +201,24 @@ function Studio({ initial }: { initial: LiveSettings }) {
   // Engine: one per canvas. The canvas is made here, not in JSX: control of a canvas moves to the
   // worker once (`transferControlToOffscreen`), so a re-run of this effect (StrictMode, a new
   // quality preset off air) needs a fresh element.
+  // Texts the engine is made with (fixed per engine: a language switch must not restart it on air).
+  const engineLabels = useEffectEvent(() => ({ program: t('live.program'), testPicture: t('live.testPicture') }));
+  // Engine messages in the current language.
+  const engineMessage = useEffectEvent((key: 'live.error' | 'live.encoderRecovered', m: Parameters<typeof liveErrorText>[0]) =>
+    setMessage(t(key, { message: liveErrorText(m, t) })),
+  );
   useEffect(() => {
     const wrap = canvasWrapRef.current;
     if (!wrap) return;
+    const labels = engineLabels();
     const canvas = document.createElement('canvas');
     canvas.className = 'live-canvas';
-    canvas.setAttribute('aria-label', t('live.program'));
+    canvas.setAttribute('aria-label', labels.program);
     wrap.appendChild(canvas);
-    const engine = new LiveEngine(canvas, video, t('live.testPicture'), {
+    const engine = new LiveEngine(canvas, video, labels.testPicture, {
       stats: setStats,
-      error: (m) => setMessage(t('live.error', { message: liveErrorText(m, t) })),
-      recovered: (m) => setMessage(t('live.encoderRecovered', { message: liveErrorText(m, t) })),
+      error: (m) => engineMessage('live.error', m),
+      recovered: (m) => engineMessage('live.encoderRecovered', m),
       failed: (m) => engineFailedRef.current(m),
     });
     engineRef.current = engine;
@@ -221,8 +228,6 @@ function Studio({ initial }: { initial: LiveSettings }) {
       if (engineRef.current === engine) engineRef.current = null;
       canvas.remove();
     };
-    // Label texts are fixed per engine.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video, engineKey]);
 
   const refreshDevices = useCallback(async () => {
@@ -257,8 +262,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
       ?.setMicrophone(mic)
       .then(refreshDevices)
       .catch((e: unknown) => deviceFailRef.current(e, 'microphone'));
-    // The microphone (and with it the sample rate) changes only off air.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the microphone (and with it the sample rate) changes only off air; going off air must not re-apply it
   }, [mic, engineGen, refreshDevices]);
 
   useEffect(() => {

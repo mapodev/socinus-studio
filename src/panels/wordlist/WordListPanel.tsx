@@ -82,8 +82,8 @@ export function WordListPanel(props: PanelProps) {
       live = false;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangeKey, max, min, lang]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rangeKey` covers `range` by value
+  }, [rangeKey, max, min, lang, t]);
 
   const sorted = useMemo(() => (list ? sortEntries(list.entries, sort) : []), [list, sort]);
   const testament = sorted.length > 0 && sorted.filter((e) => e.testament === 'NT').length * 2 >= sorted.length ? 'NT' : 'OT';

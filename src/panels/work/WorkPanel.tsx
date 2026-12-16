@@ -139,6 +139,7 @@ export function WorkPanel(props: PanelProps) {
           if (gen === genRef.current) loadingRef.current = false;
         });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` only formats the error; a new `openAt` would re-run the params effect and jump back to the params target
     [workId],
   );
 
@@ -177,7 +178,7 @@ export function WorkPanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [workId, props.api]);
+  }, [workId, props.api, t]);
 
   // After each change: keep the position or scroll to the target.
   useLayoutEffect(() => {
@@ -228,7 +229,7 @@ export function WorkPanel(props: PanelProps) {
           if (gen === genRef.current) loadingRef.current = false;
         });
     },
-    [workId],
+    [workId, t],
   );
 
   /** Load more, drop what is far out of view, track the current section. */

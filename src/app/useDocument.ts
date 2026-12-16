@@ -4,7 +4,7 @@
  * (before export, before switching documents). `onBlur` on the editor root ends its undo entry:
  * typing after focus came back is a new entry (as in the note editor).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
 import { changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
 import { useT } from './i18n';
@@ -103,15 +103,20 @@ export function useTypedDocument<T extends object>(
     }
   };
 
+  // The latest `write`: an older one would save the untitled fallback and messages in the language
+  // the editor had when `schedule` was made.
+  const writeRef = useRef(write);
+  writeRef.current = write;
+
   const schedule = useCallback(() => {
     const c = current.current;
-    save.current = () => write(c);
+    save.current = () => writeRef.current(c);
     setStatus('saving');
     autosave.touch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autosave]);
 
-  useEffect(() => {
+  // Loads only when the document id changes (a language switch must not reload the editor).
+  const open = useEffectEvent((id: number | null) => {
     if (id != null && redirect.current?.to === id) {
       // the panel follows the conflict copy this editor already shows: keep the state (pending
       // edits of the original id still go to the copy through `redirect`)
@@ -147,8 +152,8 @@ export function useTypedDocument<T extends object>(
       alive = false;
       void flush();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  });
+  useEffect(() => open(id), [id]);
 
   // App undo/redo or another window changed this document: show it unless edits are pending. App
   // undo of the save that made the conflict copy shown here goes back to the original.

@@ -4,7 +4,7 @@
  * Folders (notebooks, L69) group documents; studies and sermons open in their own editors.
  * Backup and restore of all user data live in the header.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
 import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
@@ -60,10 +60,10 @@ export function NotesPanel(props: PanelProps) {
   }, [paramDoc]);
 
   // Remember the open document in the panel parameters (restored with the layout).
-  useEffect(() => {
-    if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  const rememberSelected = useEffectEvent((documentId: number | null) => {
+    if ((props.params.documentId ?? null) !== documentId) props.api.updateParameters({ ...props.params, documentId });
+  });
+  useEffect(() => rememberSelected(selected), [selected]);
 
   // After a conflict copy the panel shows the copy (list, layout) while the editor keeps its state:
   // it stays keyed by the document it was opened with.
@@ -91,8 +91,7 @@ export function NotesPanel(props: PanelProps) {
       alive = false;
       window.clearTimeout(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, t]);
 
   const create = async () => {
     try {

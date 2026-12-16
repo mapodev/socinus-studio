@@ -4,6 +4,11 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Fixed
+
+- After switching the UI language, error and status messages in many panels and dialogs, an untitled document's autosaved title and the "similar verses" and concept search in Search › Meaning now use the new language at once.
+- The AI answer panel asks again when the default edition changes, so "more" no longer mixes two editions in one answer.
+
 ## [0.4.2] – 2026-12-16
 
 A preview of live streaming and a round of speed and reliability work. The new Live Studio sends your camera and Bible verses straight to YouTube or any other RTMP(S) service, with no extra software. AI assistants connected through MCP can now work in the app when you allow it, the Racovian New Testament 1630 is free to quote and export, and tabs get a richer context menu. Under the hood, Studio starts and switches faster, keeps heavy work off the main thread, and a third review round closed gaps around quitting, updating, sync and backups. Installations of 0.3.x and 0.4.x update themselves (or use Check for Updates…).

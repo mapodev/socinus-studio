@@ -38,8 +38,7 @@ export function CrashReportDialog({ input, onClose }: { input: CrashInput; onClo
     return () => {
       live = false;
     };
-    // the input of one opening does not change
-  }, []);
+  }, [input, t]);
   const version = report ? (/^Version: (.+)$/m.exec(report)?.[1] ?? '') : '';
   const copy = async (text: string) => navigator.clipboard.writeText(text);
   const run = (f: () => Promise<string | null>) => () => {

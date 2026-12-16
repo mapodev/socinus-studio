@@ -33,8 +33,8 @@ export function VerseEmbedView({ node, selected }: ReactNodeViewProps) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorKey, storedText, defaultVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `anchorKey` stands for `anchor` (a new object each render)
+  }, [anchorKey, storedText, defaultVersion, t]);
 
   if (!anchor) return <NodeViewWrapper className="verse-embed broken" />;
   const isProtected = quote?.protected ?? anchor.type === 'work';

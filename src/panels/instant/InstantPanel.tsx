@@ -84,7 +84,7 @@ export function InstantPanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `requestsKey` encodes the words, canonId and lang (= the language of `t`)
   }, [requestsKey]);
 
   // The most telling word first (a KJV token "the Word" stands for the article and the noun).

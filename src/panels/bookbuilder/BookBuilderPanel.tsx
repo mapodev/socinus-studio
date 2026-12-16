@@ -47,7 +47,7 @@ function Settings({ project, onError }: { project: BookProject; onError: (e: unk
   const key = `${project.id}:${project.updatedAt}`;
   useEffect(() => {
     if (!pending.current) setDraft(project);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sync only when the stored project changes (`key` = id + updatedAt)
   }, [key]);
   const flush = () => {
     clearTimeout(timer.current);
@@ -64,7 +64,8 @@ function Settings({ project, onError }: { project: BookProject; onError: (e: unk
     if (now) flush();
     else timer.current = setTimeout(flush, 500);
   };
-  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- save on unmount only; Settings is keyed by project id
+  useEffect(() => () => flush(), []);
 
   const segments = <K extends keyof BookSettings>(k: K, values: readonly BookSettings[K][], label: (v: BookSettings[K]) => string) => (
     <div className="bb-segments" role="radiogroup" aria-label={t(`book.${k === 'pageSize' ? 'pageSize' : k}`)}>
@@ -290,7 +291,7 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
     }
     const timer = setTimeout(() => render.current(), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers id, updatedAt and blockCount; `render` reads the latest project
   }, [key]);
 
   const urls = useSvgUrls(preview?.svgPages ?? []);
@@ -380,7 +381,7 @@ export function BookBuilderPanel(props: PanelProps) {
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(onError);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; `onError` only sets the message
   }, []);
   // "Add to Book…" elsewhere opens the panel at that book.
   useEffect(() => {

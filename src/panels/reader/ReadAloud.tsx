@@ -11,7 +11,7 @@
  * the granted verses (starting again goes on from the next verse) and at the end of the chapter.
  */
 import '../../app/speech/speech.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react';
 import type { ChapterData } from '../../ipc/reader';
 import { translate, useT } from '../../app/i18n';
@@ -145,10 +145,10 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       queueRef.current?.stop();
     },
   }));
-  const stop = () => {
+  const stop = useCallback(() => {
     owner.stop();
     releaseSpeech(owner);
-  };
+  }, [owner]);
 
   const items = (data: ChapterData) => chapterItems(data, { headings: useSpeech.getState().headings });
 
@@ -259,11 +259,11 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
 
   // Screen readers: start, stop and each continued chapter.
   const wasActive = useRef(false);
+  const announceActive = useEffectEvent((on: boolean) => input.announce(on ? t('speech.started') : t('speech.stopped')));
   useEffect(() => {
     if (active === wasActive.current) return;
     wasActive.current = active;
-    input.announce(active ? t('speech.started') : t('speech.stopped'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    announceActive(active);
   }, [active]);
 
   // Navigation: only the awaited next chapter keeps reading; anything else stops.
@@ -273,10 +273,9 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     if (lastPlace.current === placeKey) return;
     lastPlace.current = placeKey;
     if (pendingRef.current == null || `${pendingRef.current}|on` !== placeKey) stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeKey]);
+  }, [placeKey, stop]);
   // The awaited chapter arrived: read it from the beginning (an empty one counts as read).
-  useEffect(() => {
+  const onChapterArrived = useEffectEvent(() => {
     const { data, version } = input;
     const target = pendingRef.current;
     if (target == null || !data || target !== placeOf(version, input) || data.version !== version) return;
@@ -292,8 +291,8 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       input.announce(t('speech.chapter', { n: input.chapter }));
       q.start(list, 0);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input.data, pending]);
+  });
+  useEffect(() => onChapterArrived(), [input.data, pending]);
   // The next chapter did not come (load error, refused, …): give up.
   useEffect(() => {
     if (pending == null) return;
@@ -301,15 +300,12 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
       if (pendingRef.current != null) stop();
     }, CONTINUE_TIMEOUT_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending]);
+  }, [pending, stop]);
   // The voice went away (voice list changed): stop.
   useEffect(() => {
     if (active && !voice && voices != null) stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voice]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => () => stop(), []);
+  }, [active, voice, voices, stop]);
+  useEffect(() => () => stop(), [stop]);
 
   // Mark the verse being read; re-applied after every render (React resets the class names).
   useLayoutEffect(() => {
@@ -327,8 +323,7 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     const box = root.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     if (r.top < box.top + 24 || r.bottom > box.bottom - 24) el.scrollIntoView({ block: 'center' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verse]);
+  }, [verse, input.scrollRef, input.panelId]);
 
   if (voices == null || voices.length === 0) return { button: null, bar: null, active };
 

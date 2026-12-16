@@ -105,8 +105,7 @@ function DossierView({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, lang]);
+  }, [id, lang, t]);
 
   if (!index) return <p className="muted">{t('dossier.count', { n: 0 })}</p>;
   const d = page?.dossier;

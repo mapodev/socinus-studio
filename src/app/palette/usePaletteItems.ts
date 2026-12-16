@@ -67,6 +67,6 @@ export function usePaletteItems(query: string, active = true): PaletteItem[] {
   return useMemo(() => {
     if (!active) return [];
     return paletteItemsSync(query, lang, query.trim() ? extra : []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the items read the scheme from the store (checked entries)
   }, [query, extra, lang, scheme, active]);
 }

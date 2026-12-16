@@ -67,7 +67,7 @@ export function CrossrefsPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [canon, version, lang]);
+  }, [canon, version, lang, t]);
 
   const groups = useMemo(() => {
     // TSK groups by anchor word; imported modules form one group each, labelled with their source.

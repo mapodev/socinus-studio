@@ -49,7 +49,7 @@ function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => 
       latest.current = value;
       setDraftState(value);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the value's content; a new object with equal content must not reset the draft
   }, [key]);
   const flush = useCallback(() => {
     clearTimeout(timer.current);

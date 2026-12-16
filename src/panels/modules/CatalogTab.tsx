@@ -5,7 +5,7 @@
  * and installed here through the normal import (`modulesApi.commit`, undoable).
  * Loaded lazily when the tab is first opened.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Check, Download, RefreshCw, Search } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -93,6 +93,8 @@ function Row({ e, installed, state, busy, onDownload }: { e: CatalogEntry; insta
   );
 }
 
+const NO_ENTRIES: CatalogEntry[] = [];
+
 export default function CatalogTab({ hidden }: { hidden: boolean }) {
   const t = useT();
   const explain = useModuleError();
@@ -107,13 +109,13 @@ export default function CatalogTab({ hidden }: { hidden: boolean }) {
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [active, setActive] = useState<string | null>(null);
 
+  const explainNow = useEffectEvent((e: unknown) => explain(e));
   useEffect(() => {
     if (!inTauri()) return;
     catalogApi
       .list()
       .then(setView)
-      .catch((e) => setError(explain(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch((e) => setError(explainNow(e)));
   }, []);
   useEffect(() => {
     if (!inTauri()) return;
@@ -135,7 +137,7 @@ export default function CatalogTab({ hidden }: { hidden: boolean }) {
     };
   }, []);
 
-  const entries = view?.entries ?? [];
+  const entries = view?.entries ?? NO_ENTRIES;
   const list = useMemo(() => filterEntries(entries, filter, lang), [entries, filter, lang]);
   const langs = useMemo(() => languageOptions(entries, lang), [entries, lang]);
   const licenses = useMemo(() => licenseOptions(entries), [entries]);

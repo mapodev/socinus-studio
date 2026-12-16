@@ -136,8 +136,7 @@ export const ContextRail = memo(function ContextRail({ canonId: liveCanon, group
       alive = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canonId, uiLang]);
+  }, [canonId, uiLang, t]);
 
   /** The next page of passages for the verse shown; dropped if the verse changed meanwhile. */
   const more = () => {

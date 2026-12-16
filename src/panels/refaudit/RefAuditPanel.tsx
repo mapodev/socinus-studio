@@ -138,7 +138,7 @@ export function RefAuditPanel(props: PanelProps) {
         setBusy(false);
       }
     },
-    [ui],
+    [ui, t],
   );
 
   // Scan on source, options or interface language change.

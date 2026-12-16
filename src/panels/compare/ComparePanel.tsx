@@ -87,7 +87,7 @@ export function ComparePanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [from, to, lang]);
+  }, [from, to, lang, t]);
 
   const diff = useMemo(() => {
     const rnt = columns?.find((c) => c.version === 'RNT1630');

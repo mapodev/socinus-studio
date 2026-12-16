@@ -8,7 +8,7 @@
  * Right-click, long press, ⌥-click or the menu key on ←/→ (and the ▾ button) list the recent
  * places. Navigation is never journaled for undo.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type RefObject } from 'react';
 import type { Passage } from '../../app/store';
 import { isContextMenuKey, popupMenu } from '../../app/contextmenu/open';
 import type { MenuNode } from '../../app/contextmenu/types';
@@ -56,11 +56,11 @@ export function useReaderHistory({ passage, saved, save, apply, isQuiet, scrollR
   historyRef.current = history;
 
   const historySaved = useRef(history);
+  const saveHistory = useEffectEvent((h: History<Place>) => save(savedHistory(h)));
   useEffect(() => {
     if (historySaved.current === history) return;
     historySaved.current = history;
-    save(savedHistory(history));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    saveHistory(history);
   }, [history]);
 
   const latest = useRef({ selection, passage });
@@ -77,7 +77,7 @@ export function useReaderHistory({ passage, saved, save, apply, isQuiet, scrollR
   const shown = useRef(passage);
   /** Set by `expect`: true = own jump (record even within the chapter), false = do not record. */
   const pending = useRef<boolean | null>(null);
-  useLayoutEffect(() => {
+  const onPassage = useEffectEvent(() => {
     const prev = shown.current;
     shown.current = passage;
     const record = pending.current;
@@ -90,13 +90,13 @@ export function useReaderHistory({ passage, saved, save, apply, isQuiet, scrollR
     }
     const entry = position(prev);
     setHistory((h) => pushHistory(h, entry, samePlace));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [passage.book, passage.chapter, passage.verse, passage.verseTo]);
+  });
+  useLayoutEffect(() => onPassage(), [passage.book, passage.chapter, passage.verse, passage.verseTo]);
 
   /** Announces an own navigation to `p` (record = a jump the user may want to return from). */
-  const expect = (p: Passage, record: boolean) => {
+  const expect = useCallback((p: Passage, record: boolean) => {
     if (!sameFull(latest.current.passage, p)) pending.current = record;
-  };
+  }, []);
 
   // A place kept as its top row: scrolled to the top of the view once its chapter is rendered.
   const pendingTop = useRef<Place | null>(null);

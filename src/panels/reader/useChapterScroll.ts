@@ -9,7 +9,7 @@
  *   selection (`keep`): the verse clicked is on screen already. `keep` names the passage it is
  *   for, so a selection that does not change the passage cannot swallow the next jump's scroll.
  */
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { Passage } from '../../app/store';
 import { samePassage } from './history';
 
@@ -34,7 +34,7 @@ export function useChapterScroll({ scrollRef, shown, rows, mode, passage, focusI
   latest.current = { rows, focusId };
 
   const key = shown ? `${shown.book}:${shown.chapter}` : null;
-  useLayoutEffect(() => {
+  const onShown = useEffectEvent(() => {
     if (key !== null && key !== topOf.current) {
       topOf.current = key;
       kept.current = null;
@@ -45,13 +45,13 @@ export function useChapterScroll({ scrollRef, shown, rows, mode, passage, focusI
     if (k && k.rows === rows && samePassage(k.passage, passage)) return;
     if (passage.verse == null || !focusId) return;
     document.getElementById(focusId)?.scrollIntoView({ block: 'center' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, rows, mode, passage.book, passage.chapter, passage.verse, passage.verseTo]);
+  });
+  // Runs on these changes only (not when just the focused row's id changes).
+  useLayoutEffect(() => onShown(), [key, rows, mode, passage.book, passage.chapter, passage.verse, passage.verseTo]);
 
-  return {
-    /** The user selected `p` on screen: do not scroll to it. */
-    keep: (p: Passage) => {
-      kept.current = { passage: p, rows: latest.current.rows };
-    },
-  };
+  /** The user selected `p` on screen: do not scroll to it. */
+  const keep = useCallback((p: Passage) => {
+    kept.current = { passage: p, rows: latest.current.rows };
+  }, []);
+  return { keep };
 }

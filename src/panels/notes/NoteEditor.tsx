@@ -2,7 +2,7 @@
  * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
  * links and embedded passages. Saves automatically (debounced) through `userApi`.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2 } from 'lucide-react';
@@ -109,7 +109,7 @@ export function NoteEditor({
     onUpdate: () => scheduleRef.current(),
   });
 
-  const flush = () => autosave.flush();
+  const flush = useCallback(() => autosave.flush(), [autosave]);
 
   function schedule() {
     if (!editorReady.current) return;
@@ -188,6 +188,7 @@ export function NoteEditor({
   const [folderId, setFolderId] = useState<number | null>(null);
 
   // Load the document when the selection changes; save the previous one first.
+  const loadFailed = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     if (!editor) return;
     if (redirect.current?.to === id) {
@@ -217,13 +218,12 @@ export function NoteEditor({
         setStatus('idle');
         setError(null);
       })
-      .catch((e: unknown) => alive && setError(errorText(e, t)));
+      .catch((e: unknown) => alive && loadFailed(e));
     return () => {
       alive = false;
       void flush();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, editor]);
+  }, [id, editor, flush]);
 
   // While the editor has focus, ⌘Z / ⇧⌘Z undo its typing only (TipTap history); app undo is the
   // toolbar button or ⌘Z elsewhere.
@@ -413,13 +413,16 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const box = useRef<HTMLSpanElement>(null);
   const popId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    api.listVersions().then(setVersions).catch(() => setVersions([]));
+  // Prefill from the passage shown when the popover opens; later navigation leaves the field alone.
+  const prefill = useEffectEvent(() => {
     const a = passageAnchor(passage);
     if (a.type === 'bible') setRef(formatReference(a.canonFrom, a.canonTo, lang, 'short'));
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (!open) return;
+    api.listVersions().then(setVersions).catch(() => setVersions([]));
+    prefill();
   }, [open]);
 
   const insert = async () => {

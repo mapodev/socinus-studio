@@ -2,7 +2,7 @@
  * Complete backup / move to a new computer (FEATURES F19): the export with target choice, the
  * restore with preview, and the automatic backup to a folder. Mounted by `BackupDialog`.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import type { ImportMode } from '../../ipc/api';
 import {
   backupApi,
@@ -115,6 +115,7 @@ export function FullExport() {
   const [error, setError] = useState<string | null>(null);
   const progress = useProgress();
 
+  const fail = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     backupApi
       .plan()
@@ -123,8 +124,7 @@ export function FullExport() {
         setInc(defaultInclude(p));
         setTarget(p.targets.find((x) => x.kind === 'removable') ?? null);
       })
-      .catch((e) => setError(errorText(e, t)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(fail);
   }, []);
 
   if (!plan || !inc) return error ? <p className="error small">{error}</p> : <p className="muted small">…</p>;

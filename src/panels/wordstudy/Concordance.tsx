@@ -95,6 +95,7 @@ export function Concordance({
         })
         .finally(() => gen === generation.current && loading.current.delete(page));
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `filterKey` covers query.filter; a new `t` must not reset the list
     [query.testament, query.strong, query.version, query.book, query.kind, filterKey, key],
   );
 
@@ -148,6 +149,7 @@ export function Concordance({
     }
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a fresh cache per UI language
   const morphCache = useMemo(() => new Map<string, string>(), [uiLang]);
   const morphTitle = (code: string | null) => {
     if (!code) return '';

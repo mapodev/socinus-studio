@@ -91,8 +91,7 @@ export default function DiffReport({ editions, book, chapter, from, to }: Props)
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, lang]);
+  }, [a, b, book, chapter, key, lang, t]);
 
   const sides = useMemo(() => {
     if (!data || data.key !== key) return null;
@@ -101,8 +100,8 @@ export default function DiffReport({ editions, book, chapter, from, to }: Props)
     const rb = reportVerses(data.b);
     return { a: ra.verses.filter(inScope), b: rb.verses.filter(inScope), lemmas: ra.lemmas && rb.lemmas };
   }, [data, key, scope, from, to]);
-  const effective: DiffOptions = { ...opts, byLemma: opts.byLemma && !!sides?.lemmas };
-  const rows = useMemo(() => (sides ? compareVerses(sides.a, sides.b, effective) : []), [sides, effective.ignoreCase, effective.ignorePunct, effective.ignoreAccents, effective.byLemma]); // eslint-disable-line react-hooks/exhaustive-deps
+  const effective = useMemo<DiffOptions>(() => ({ ...opts, byLemma: opts.byLemma && !!sides?.lemmas }), [opts, sides?.lemmas]);
+  const rows = useMemo(() => (sides ? compareVerses(sides.a, sides.b, effective) : []), [sides, effective]);
   const total = sides ? new Set([...sides.a, ...sides.b].map((v) => v.canonId)).size : 0;
 
   const edA = editions.find((e) => e.version === a);

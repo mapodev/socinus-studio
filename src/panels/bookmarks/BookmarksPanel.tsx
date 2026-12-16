@@ -27,6 +27,8 @@ type Tab = 'bookmarks' | 'recent';
 const TABS: readonly Tab[] = ['bookmarks', 'recent'];
 const SORT_KEY = 'sozzini.bookmarks.sort';
 const SORTS: readonly BookmarkSort[] = ['manual', 'canon', 'date'];
+/** Stable empty list while categories load (keeps the memo below from re-running every render). */
+const NO_CATEGORIES: BookmarkCategory[] = [];
 
 function loadSort(): BookmarkSort {
   try {
@@ -133,7 +135,7 @@ function BookmarkTab({
     delayMs: LIST_DELAY_MS,
     visible,
   });
-  const categories = cats.data ?? [];
+  const categories = cats.data ?? NO_CATEGORIES;
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const refOf = useCallback((b: BookmarkEntry) => anchorTitle(b.anchor, uiLang, catalog.works), [uiLang, catalog.works]);

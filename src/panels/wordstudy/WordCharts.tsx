@@ -160,7 +160,7 @@ export function WordCharts({
     return () => {
       live = false;
     };
-  }, [testament, strong, dim, edition, sub, uiLang, withKey]);
+  }, [testament, strong, dim, edition, sub, uiLang, withKey, t]);
 
   const labelsOf = useSliceLabels(dim, sub, testament);
   const dimLabel = t(`wordstudy.chart.dim.${dim}`);
@@ -470,7 +470,7 @@ function CompareChart({ word, dim, edition, sub, onClose }: { word: { testament:
     return () => {
       live = false;
     };
-  }, [word.testament, word.number, dim, edition, sub, uiLang]);
+  }, [word.testament, word.number, dim, edition, sub, uiLang, t]);
   const labelsOf = useSliceLabels(dim, sub, word.testament);
   const otherLabel = t('wordstudy.chart.other');
   const slices = useMemo(() => {

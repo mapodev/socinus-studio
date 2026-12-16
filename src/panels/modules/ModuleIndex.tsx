@@ -6,7 +6,7 @@
 import { confirmStep } from '../../app/confirm';
 import './indexTexts';
 import './moduleIndex.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { ChevronDown, ChevronRight, ListTree, RefreshCw, Search, X } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -61,6 +61,7 @@ export function BatchResults({ explain }: { explain: (e: unknown) => string }) {
 export function IndexStatus({ onDone }: { onDone: () => void }) {
   const t = useT();
   const [p, setP] = useState<IndexProgress | null>(null);
+  const done = useEffectEvent(() => onDone());
   useEffect(() => {
     if (!inTauri()) return;
     let off: (() => void) | null = null;
@@ -72,7 +73,7 @@ export function IndexStatus({ onDone }: { onDone: () => void }) {
     modIndexApi
       .onIndex((n) => {
         setP(n);
-        if (n.phase !== 'indexing') onDone();
+        if (n.phase !== 'indexing') done();
       })
       .then((f) => {
         if (live) off = f;
@@ -83,7 +84,6 @@ export function IndexStatus({ onDone }: { onDone: () => void }) {
       live = false;
       off?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const running = p?.phase === 'indexing';
   return (

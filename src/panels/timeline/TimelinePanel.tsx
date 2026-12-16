@@ -95,9 +95,8 @@ export function TimelinePanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // One call per verse and language (each spends excerpt budget); `t` changes on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canonId, uiLang]);
+    // One call per verse and language (each spends excerpt budget); `t` changes only with `uiLang`.
+  }, [canonId, uiLang, t]);
 
   const view = data && data.canonId === canonId ? data : null;
   const fathers = useMemo(() => groupFathers(view?.fathers ?? []), [view]);
