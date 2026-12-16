@@ -191,6 +191,8 @@ export interface BackupCounts {
   collectionHeadings?: number;
   /** Smart lists (B5). */
   smartLists?: number;
+  /** Bible quizzes. */
+  quizzes?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
@@ -229,7 +231,7 @@ export interface UserDataChange {
 }
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {

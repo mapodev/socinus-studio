@@ -51,6 +51,7 @@ pub mod topicpaths;
 pub mod sermon;
 pub mod trainer;
 pub mod lists;
+pub mod quiz;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -478,6 +479,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         lists::list_item_note, lists::list_headings, lists::list_heading_add, lists::list_heading_rename, lists::list_heading_delete,
         lists::list_entries, lists::list_entries_reorder, lists::smart_lists, lists::smart_list_create, lists::smart_list_update,
         lists::smart_list_delete, lists::smart_list_freeze, lists::smart_rule_items,
+        // Bible quizzes (N25/A9): private, local, not exposed through MCP; drafts from free editions only
+        quiz::quiz_list, quiz::quiz_get, quiz::quiz_create, quiz::quiz_update, quiz::quiz_delete, quiz::quiz_generate,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

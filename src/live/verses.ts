@@ -67,3 +67,21 @@ export async function cuePages(cue: LiveCue, editions: readonly VersionInfo[]): 
   if (!edition) return null;
   return { edition, pages: await loadPages(cueRanges(cue.canonIds), edition) };
 }
+
+/** Longest texts of a quiz card (the overlay shows at most three lines of text anyway). */
+const QUIZ_CARD_MAX = { reference: 160, text: 1200, edition: 160 } as const;
+
+/**
+ * The lower third of a Bible quiz sent by a workspace window (`LIVE_QUIZ`), checked: three strings,
+ * shortened; anything else (and null) takes the card off.
+ */
+export function quizCardOf(payload: unknown): LowerThird | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : null);
+  const reference = str(p.reference, QUIZ_CARD_MAX.reference);
+  const text = str(p.text, QUIZ_CARD_MAX.text);
+  const edition = str(p.edition, QUIZ_CARD_MAX.edition);
+  if (reference === null || text === null || edition === null || (!reference.trim() && !text.trim())) return null;
+  return { reference, text, edition };
+}

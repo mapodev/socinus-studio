@@ -98,6 +98,11 @@ export interface LiveQuote {
 
 /** Event to the Live Studio with a `LiveCue`. */
 export const LIVE_CUE = 'live:cue';
+/**
+ * Event to the Live Studio with the lower third of a running Bible quiz (`LowerThird` of
+ * `src/live/overlay.ts`, or null to take it off); sent from a workspace window ("show on stream").
+ */
+export const LIVE_QUIZ = 'live:quiz';
 /** Event to the Live Studio: a destination (re)connected and waits for a key frame. */
 export const LIVE_KEYFRAME = 'live:keyframe';
 /** Event to the Live Studio: the user wants to close it while on air (confirm, then `close`). */

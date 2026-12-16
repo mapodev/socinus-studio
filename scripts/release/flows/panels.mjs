@@ -17,7 +17,7 @@ export const ALL_PANELS = [
   'modules', 'commentary', 'dictionary', 'book', 'mybooks',
   'study', 'sermon', 'entity', 'explore', 'answer', 'shortcuts', 'plans', 'topics', 'persons', 'drill', 'rebuttal',
   'witnesses', 'timeline', 'constructions', 'refaudit', 'bookmarks', 'prayer', 'highlights', 'history', 'memory', 'bookbuilder',
-  'log', 'atlas', 'synopsis', 'topical', 'quotes', 'preachinglog', 'trainer', 'prompter',
+  'log', 'atlas', 'synopsis', 'topical', 'quotes', 'preachinglog', 'trainer', 'prompter', 'quiz',
 ];
 
 /** Panels without a flow of their own yet (warning of the coverage gate). */

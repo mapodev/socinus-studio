@@ -18,6 +18,7 @@ import {
   LIVE_CUE,
   LIVE_RUN_CUE,
   LIVE_KEYFRAME,
+  LIVE_QUIZ,
   type LiveConfig,
   type LiveCue,
   type LiveRunCue,
@@ -34,7 +35,8 @@ import { AUDIO, videoSettings, type VideoSettings } from './encode';
 import { LiveEngine, PUSH_BACKLOG_WARN } from './engine';
 import type { EngineStats } from './engine/protocol';
 import { probeEnvironment, supportOf, type Support } from './support';
-import { cuePages, loadPages, lowerThirdOf, type LivePage } from './verses';
+import { cuePages, loadPages, lowerThirdOf, quizCardOf, type LivePage } from './verses';
+import type { LowerThird } from './overlay';
 import { preachingApi, type PreachingEntry } from '../ipc/api';
 import { dateLabel } from '../panels/preachinglog/chapters';
 import { SessionRecorder, spanOf, spansOf } from '../panels/preachinglog/recorder';
@@ -316,7 +318,9 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   // Lower third follows page and visibility.
   const current = pages[page] ?? null;
-  const onAir = useMemo(() => (shown && current ? lowerThirdOf(current) : null), [shown, current]);
+  // A running Bible quiz ("show on stream" in its presenter) takes the lower third while it sends.
+  const [quizCard, setQuizCard] = useState<LowerThird | null>(null);
+  const onAir = useMemo(() => quizCard ?? (shown && current ? lowerThirdOf(current) : null), [quizCard, shown, current]);
   useEffect(() => {
     if (engineGen === 0) return;
     engineRef.current?.setLowerThird(onAir).catch((e: unknown) => failRef.current(e));
@@ -361,6 +365,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
     // Run sheet cues (FEATURES A5): one time mark each while on air (the recorder exists only then).
     void listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => {
       if (typeof e.payload?.label === 'string') recorderRef.current?.mark(Date.now(), { label: e.payload.label });
+    }).then(keep, failRef.current);
+    // The quiz sends its card again every few seconds: keep the same object while it is unchanged.
+    void listenHere<unknown>(LIVE_QUIZ, (e) => {
+      const card = quizCardOf(e.payload);
+      setQuizCard((prev) => (prev && card && prev.reference === card.reference && prev.text === card.text && prev.edition === card.edition ? prev : card));
     }).then(keep, failRef.current);
     void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequestedRef.current()).then(keep, failRef.current);
     void liveApi
@@ -660,6 +669,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
             <input value={passage} onChange={(e) => setPassage(e.target.value)} placeholder={t('live.passagePlaceholder')} aria-label={t('live.verse')} />
             <button type="submit">{t('live.load')}</button>
           </form>
+          {quizCard && (
+            <div className="live-verse-preview live-quiz-card" role="status">
+              <strong>{t('live.quizOnAir')}</strong> <span className="live-note">{quizCard.reference}</span>
+            </div>
+          )}
           {current && (
             <div className="live-verse-preview">
               <strong>{current.reference}</strong> <span className="live-note">{current.edition}</span>

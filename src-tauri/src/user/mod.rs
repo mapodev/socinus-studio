@@ -26,6 +26,7 @@ pub mod pack;
 pub mod plans;
 pub mod prayer;
 pub mod preaching;
+pub mod quiz;
 pub mod safety;
 pub mod schema;
 pub mod searches;

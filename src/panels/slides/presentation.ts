@@ -109,6 +109,8 @@ export function initPresentation(): void {
   // Only events meant for this window: another window may run its own presentation.
   listenHere(EV_READY, () => sendFrame()).catch(() => undefined);
   listenHere<string>(EV_KEY, (e) => {
+    // The window may show another presenter's pictures (the Bible quiz): its keys are not ours.
+    if (!useSlides.getState().presenting) return;
     const action = keyAction(e.payload);
     if (action) runAction(action);
   }).catch(() => undefined);

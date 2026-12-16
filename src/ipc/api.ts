@@ -32,6 +32,8 @@ export { trainerApi, TRAINER_MAX_DECK_WORDS, TRAINER_MAX_PARSE_ITEMS, TRAINER_MA
 export type { DayTally, DeckSpec, DeckWords, ParseCategory, ParseItem, ParseRequest, ParseSet, ParseStat, ResetScope, TrainerDeck, TrainerState, VocabCard } from './trainer';
 export { listsApi, SMART_MAX_ITEMS, NOTE_MAX, HEADING_MAX } from './lists';
 export type { EntryRef, ListHeading, RuleSearch, SmartItems, SmartList, SmartRule } from './lists';
+export { quizApi, QUIZ_KINDS, QUIZ_GEN_KINDS, QUIZ_LIMITS } from './quiz';
+export type { Quiz, QuizBody, QuizGenKind, QuizGenRequest, QuizInput, QuizKind, QuizQuestion, QuizSummary } from './quiz';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';
@@ -42,7 +44,7 @@ export { windowsApi, sessionsApi, listenHere, listenAll, emitAll, emitToWindow, 
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, SessionSeed, SessionPatch, SessionSummary } from './windows';
 export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
 export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
-export { liveApi, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE } from './live';
+export { liveApi, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, LIVE_QUIZ } from './live';
 export type {
   LiveConfig,
   LiveCue,

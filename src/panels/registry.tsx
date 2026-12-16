@@ -40,6 +40,7 @@ import './refaudit/texts';
 import './bookmarks/ctxItems'; // texts + "Add Bookmark to" context-menu items
 import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
 import './preachinglog/texts'; // preaching log + session log (N20, A4): panel title, undo labels
+import './quiz/texts'; // Bible quiz (N25/A9): panel title, undo labels
 import './highlights/texts';
 import './wordlist/texts';
 import './trainer/texts'; // vocabulary and parsing trainer (N13): panel title, undo labels
@@ -84,6 +85,7 @@ const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => (
 const PrompterPanel = lazyPanel(() => import('./prompter/PrompterPanel').then((m) => ({ default: m.PrompterPanel })));
 const PreachingLogPanel = lazyPanel(() => import('./preachinglog/PreachingLogPanel').then((m) => ({ default: m.PreachingLogPanel })));
 const TrainerPanel = lazyPanel(() => import('./trainer/TrainerPanel').then((m) => ({ default: m.TrainerPanel })));
+const QuizPanel = lazyPanel(() => import('./quiz/QuizPanel').then((m) => ({ default: m.QuizPanel })));
 const WordListPanel = lazyPanel(() => import('./wordlist/WordListPanel').then((m) => ({ default: m.WordListPanel })));
 const InstantPanel = lazyPanel(() => import('./instant/InstantPanel').then((m) => ({ default: m.InstantPanel })));
 const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').then((m) => ({ default: m.HighlightsPanel })));
@@ -155,6 +157,7 @@ export const PANELS: PanelDef[] = [
   { id: 'bookmarks', titleKey: 'panel.bookmarks', component: BookmarksPanel, icon: 'Bookmark', linkable: true },
   { id: 'prayer', titleKey: 'panel.prayer', component: PrayerPanel, icon: 'HandHeart', linkable: true },
   { id: 'preachinglog', titleKey: 'panel.preachinglog', component: PreachingLogPanel, icon: 'NotebookTabs', linkable: false },
+  { id: 'quiz', titleKey: 'panel.quiz', component: QuizPanel, icon: 'Trophy', linkable: false },
   { id: 'highlights', titleKey: 'panel.highlights', component: HighlightsPanel, icon: 'Highlighter', linkable: true },
   { id: 'history', titleKey: 'panel.history', component: HistoryPanel, icon: 'History', linkable: false },
   { id: 'memory', titleKey: 'panel.memory', component: MemoryPanel, icon: 'Brain', linkable: false },

@@ -117,6 +117,10 @@ pub struct BackupData {
     /// them untouched). JSON values, so one rule this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smart_lists: Option<Vec<serde_json::Value>>,
+    /// Bible quizzes (`user::quiz::Quiz`); absent in older backups (then `Replace` leaves them
+    /// untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quizzes: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -161,6 +165,8 @@ pub struct Counts {
     pub collection_headings: usize,
     /// Smart lists (B5).
     pub smart_lists: usize,
+    /// Bible quizzes.
+    pub quizzes: usize,
 }
 
 impl BackupData {
@@ -196,6 +202,7 @@ impl BackupData {
                 .map_or(0, |t| t.decks.len() + t.cards.len()),
             collection_headings: self.collection_headings.as_ref().map_or(0, Vec::len),
             smart_lists: self.smart_lists.as_ref().map_or(0, Vec::len),
+            quizzes: self.quizzes.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -293,6 +300,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         trainer: Some(serde_json::to_value(super::trainer::export(c)?).map_err(|e| UserError::Format(e.to_string()))?),
         collection_headings: Some(super::lists::export_headings(c)?),
         smart_lists: Some(super::lists::export_smart(c)?),
+        quizzes: Some(
+            super::quiz::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
     })
 }
 
@@ -447,6 +461,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         tx.execute_batch("DELETE FROM collection_heading;")?;
         if data.smart_lists.is_some() {
             tx.execute_batch("DELETE FROM smart_list;")?;
+        }
+        if data.quizzes.is_some() {
+            tx.execute_batch("DELETE FROM quiz;")?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -655,6 +672,13 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     }
     if let Some(t) = data.trainer.as_ref().and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok()) {
         n.trainer += super::trainer::merge(&tx, &t)?;
+    }
+    for value in data.quizzes.iter().flatten() {
+        if let Ok(it) = serde_json::from_value::<super::quiz::Quiz>(value.clone()) {
+            if super::quiz::merge(&tx, &it)? {
+                n.quizzes += 1;
+            }
+        }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);

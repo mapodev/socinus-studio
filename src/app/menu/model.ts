@@ -379,6 +379,7 @@ export const MENUS: readonly TopMenu[] = [
       item('sermon-editor', ['Predigt-Editor', 'Sermon Editor', 'Edytor kazań'], { action: 'panel-sermon' }),
       item('teleprompter', ['Teleprompter', 'Teleprompter', 'Prompter'], { action: 'panel-prompter', requires: ['prompter'] }),
       item('preaching-log', ['Predigtbuch', 'Preaching Log', 'Dziennik kazań'], { action: 'panel-preachinglog', requires: ['preachinglog'] }),
+      item('bible-quiz', ['Bibelquiz', 'Bible Quiz', 'Quiz biblijny'], { action: 'panel-quiz', requires: ['quiz'] }),
       item('pdf-templates', ['PDF-Vorlagen', 'PDF Templates', 'Szablony PDF'], { action: 'panel-pdf' }),
       item('book-builder', ['Buch-Baukasten', 'Book Builder', 'Kreator książki'], { action: 'panel-bookbuilder', requires: ['bookbuilder'] }),
       item('share-card', ['Teilen-Karte', 'Share Card', 'Karta do udostępnienia'], { action: 'panel-share' }),

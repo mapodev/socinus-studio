@@ -24,6 +24,7 @@ export const FLOW_FILES = [
   'sermon.mjs',
   'trainer.mjs',
   'runsheet.mjs',
+  'quiz.mjs',
   'settings.mjs',
   'guard.mjs',
   'mcp.mjs',
