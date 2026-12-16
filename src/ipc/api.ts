@@ -24,6 +24,8 @@ export type { CheckDossier, CheckEntry, CheckTerm, DossierCheck, EditionDifferen
 export { prayerApi } from './prayer';
 export { preachingApi, PREACHING_PAGE, PREACHING_MAX_MARKS, PREACHING_MAX_QUERY } from './preaching';
 export type { CanonSpan, EarlierUse, PreachingEdit, PreachingEntry, PreachingInput, PreachingKind, PreachingMark, PreachingPage } from './preaching';
+export { topicPathsApi, TOPIC_PATH_LIMITS } from './topicpaths';
+export type { OwnPathInput, OwnPathSummary, OwnTopicPath, Station, StationInput, StationKind, StationText, StationWorkRef } from './topicpaths';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';

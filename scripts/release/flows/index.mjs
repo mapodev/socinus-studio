@@ -15,6 +15,7 @@ export const FLOW_FILES = [
   'fingerprint.mjs',
   'notes.mjs',
   'lists.mjs',
+  'topicpaths.mjs',
   'marks.mjs',
   'slides.mjs',
   'preaching.mjs',

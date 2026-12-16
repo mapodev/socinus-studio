@@ -15,6 +15,7 @@ import { MODULE_PANELS } from './modules/panels';
 import './answer/texts';
 import './collections/texts';
 import './topics/texts';
+import './topics/ctxItems'; // own topic paths (A7): texts + "Add to Topic Path…" context-menu items
 import './context/texts';
 import './timeline/texts';
 import './entity/texts';

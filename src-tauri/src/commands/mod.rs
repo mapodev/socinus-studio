@@ -46,6 +46,7 @@ pub mod personal;
 pub mod notelinks;
 pub mod prayer;
 pub mod preaching;
+pub mod topicpaths;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -452,6 +453,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Preaching log and stream/presentation session log (N20, A4; private, not exposed through MCP)
         preaching::preaching_list, preaching::preaching_get, preaching::preaching_save, preaching::preaching_update,
         preaching::preaching_delete, preaching::preaching_verse_list, preaching::preaching_earlier,
+        // Own topic paths (A7; private, not exposed through MCP; share files only via system dialogs)
+        topicpaths::topicpath_list, topicpaths::topicpath_get, topicpaths::topicpath_create, topicpaths::topicpath_update,
+        topicpaths::topicpath_delete, topicpaths::topicpath_station_add, topicpaths::topicpath_station_update,
+        topicpaths::topicpath_station_delete, topicpaths::topicpath_reorder, topicpaths::topicpath_export, topicpaths::topicpath_import,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

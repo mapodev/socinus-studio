@@ -517,14 +517,14 @@ mod tests {
             let n: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [t], |r| r.get(0)).unwrap();
             assert_eq!(n, 1, "{t}");
         }
-        // the step is the last one, so an older database migrates to it
-        assert_eq!(crate::user::schema::MIGRATIONS.last().unwrap(), &MIGRATION);
+        // the step is registered, so an older database migrates to it
+        assert!(crate::user::schema::MIGRATIONS.contains(&MIGRATION));
     }
 
     #[test]
     fn an_older_database_migrates_and_keeps_its_data() {
         let mut c = rusqlite::Connection::open_in_memory().unwrap();
-        let steps = crate::user::schema::MIGRATIONS.len() - 1;
+        let steps = crate::user::schema::MIGRATIONS.iter().position(|m| *m == MIGRATION).unwrap();
         let tx = c.transaction().unwrap();
         for step in &crate::user::schema::MIGRATIONS[..steps] {
             for ddl in *step {
@@ -535,7 +535,7 @@ mod tests {
         tx.execute("INSERT INTO tag (name, created_at) VALUES ('kept', 1)", []).unwrap();
         tx.commit().unwrap();
         crate::user::migrate(&mut c).unwrap();
-        assert_eq!(crate::user::schema_version(&c).unwrap(), steps as i64 + 1);
+        assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::current_version());
         let kept: i64 = c.query_row("SELECT count(*) FROM tag WHERE name = 'kept'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
         crate::user::undo::install(&c).unwrap();

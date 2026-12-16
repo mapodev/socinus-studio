@@ -16,7 +16,7 @@ use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use rand::RngCore;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
@@ -94,6 +94,11 @@ pub struct BackupData {
     /// (then `Replace` leaves it untouched). JSON values, so one entry this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preaching: Option<Vec<serde_json::Value>>,
+    /// Own topic paths with their stations (`user::topicpaths::TopicPath`, A7); absent in older
+    /// backups (then `Replace` leaves them untouched). JSON values, so one path this version cannot
+    /// read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_paths: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -128,6 +133,8 @@ pub struct Counts {
     pub books_skipped: usize,
     /// Preaching log entries.
     pub preaching: usize,
+    /// Own topic paths.
+    pub topic_paths: usize,
 }
 
 impl BackupData {
@@ -154,6 +161,7 @@ impl BackupData {
             books: self.books.as_ref().map_or(0, Vec::len),
             books_skipped: 0,
             preaching: self.preaching.as_ref().map_or(0, Vec::len),
+            topic_paths: self.topic_paths.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -229,6 +237,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         preaching: Some(
             super::preaching::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        topic_paths: Some(
+            super::topicpaths::export(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -374,6 +389,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.preaching.is_some() {
             tx.execute_batch("DELETE FROM preaching_entry; DELETE FROM preaching_passage; DELETE FROM preaching_mark;")?;
+        }
+        if data.topic_paths.is_some() {
+            tx.execute_batch("DELETE FROM topic_path; DELETE FROM topic_station;")?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -524,6 +542,30 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if let Ok(e) = serde_json::from_value::<super::preaching::Entry>(value.clone()) {
             if super::preaching::merge(&tx, &e)? {
                 n.preaching += 1;
+            }
+        }
+    }
+    if data.topic_paths.is_some() {
+        // Note and verse-list stations follow their note or list to its id here (matched like the
+        // merge above: documents by title and kind, lists by name).
+        let mut docs = std::collections::HashMap::new();
+        for d in &data.documents {
+            let id: Option<i64> = tx
+                .query_row("SELECT id FROM note_document WHERE title = ?1 AND kind = ?2 ORDER BY id LIMIT 1", rusqlite::params![d.title, d.kind], |r| r.get(0))
+                .optional()?;
+            if let Some(id) = id {
+                docs.insert(d.id, id);
+            }
+        }
+        let lists: std::collections::HashMap<i64, i64> = {
+            let here = model::list_collections(&tx)?;
+            data.collections.iter().filter_map(|col| here.iter().find(|e| e.name == col.name).map(|e| (col.id, e.id))).collect()
+        };
+        for value in data.topic_paths.iter().flatten() {
+            if let Ok(p) = serde_json::from_value::<super::topicpaths::TopicPath>(value.clone()) {
+                if super::topicpaths::merge(&tx, &p, &docs, &lists)? {
+                    n.topic_paths += 1;
+                }
             }
         }
     }

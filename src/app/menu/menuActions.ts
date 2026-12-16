@@ -19,6 +19,7 @@ import { errorTextNow, passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
+import { installTopicPathActions } from '../../panels/topics/ctxItems';
 import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
@@ -245,6 +246,7 @@ export function installMenuActions(): void {
   for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book', 'prev-verse', 'next-verse'] as const) menuAction(id, () => undefined, { hidden: true });
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
   installBookmarkActions(); // all-bookmarks, all-visited
+  installTopicPathActions(); // topicpath-add-here (palette)
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });

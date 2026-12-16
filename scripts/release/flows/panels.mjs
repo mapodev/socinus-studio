@@ -24,7 +24,7 @@ export const ALL_PANELS = [
 export const SHALLOW = [
   'lexicon', 'share', 'library', 'guide', 'context', 'compare', 'wordstudy', 'wordlist', 'instant', 'pdf',
   'modules', 'commentary', 'dictionary', 'book', 'mybooks', 'study', 'sermon', 'explore', 'shortcuts',
-  'plans', 'topics', 'persons', 'drill', 'rebuttal', 'witnesses', 'timeline', 'constructions', 'refaudit', 'prayer',
+  'plans', 'persons', 'drill', 'rebuttal', 'witnesses', 'timeline', 'constructions', 'refaudit', 'prayer',
   'history', 'memory', 'bookbuilder', 'atlas', 'synopsis', 'topical', 'quotes',
 ];
 
