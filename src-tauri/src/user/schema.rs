@@ -203,6 +203,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::topicpaths::MIGRATION,   // V18 own topic paths (A7; local, not synced)
     super::illustrations::MIGRATION, // V19 illustration library of the sermon editor (L64; local, not synced)
     super::trainer::MIGRATION,       // V20 vocabulary and parsing trainer (N13; local, not synced)
+    super::lists::MIGRATION,         // V21 verse list notes, headings and smart lists (B5; local, not synced)
 ];
 
 /// Current schema version.

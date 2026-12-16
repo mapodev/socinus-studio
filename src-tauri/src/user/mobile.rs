@@ -258,6 +258,7 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
                 collection_id,
                 anchor,
                 label: String::new(),
+                note: String::new(),
                 position: position as i64,
                 added_at,
             });

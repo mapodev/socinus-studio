@@ -30,6 +30,8 @@ export { illustrationApi, sermonApi, ILLUSTRATION_PAGE, ILLUSTRATION_MAX_PASSAGE
 export type { Illustration, IllustrationInput, IllustrationKind, IllustrationPage, IllustrationQuery, IllustrationTag, IllustrationUse } from './sermon';
 export { trainerApi, TRAINER_MAX_DECK_WORDS, TRAINER_MAX_PARSE_ITEMS, TRAINER_MAX_RANGES } from './trainer';
 export type { DayTally, DeckSpec, DeckWords, ParseCategory, ParseItem, ParseRequest, ParseSet, ParseStat, ResetScope, TrainerDeck, TrainerState, VocabCard } from './trainer';
+export { listsApi, SMART_MAX_ITEMS, NOTE_MAX, HEADING_MAX } from './lists';
+export type { EntryRef, ListHeading, RuleSearch, SmartItems, SmartList, SmartRule } from './lists';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';

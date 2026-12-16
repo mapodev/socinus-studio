@@ -16,6 +16,7 @@ pub mod drill;
 pub mod highlights;
 pub mod illustrations;
 pub mod links;
+pub mod lists;
 pub mod fullbackup;
 pub mod memory;
 pub mod mirror;

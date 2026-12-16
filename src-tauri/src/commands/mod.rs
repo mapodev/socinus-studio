@@ -49,6 +49,7 @@ pub mod preaching;
 pub mod topicpaths;
 pub mod sermon;
 pub mod trainer;
+pub mod lists;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -468,6 +469,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         trainer::trainer_deck_words, trainer::trainer_parse_items, trainer::trainer_state, trainer::trainer_deck_save,
         trainer::trainer_deck_delete, trainer::trainer_card_save, trainer::trainer_parse_record, trainer::trainer_goal_set,
         trainer::trainer_reset, trainer::trainer_lookup_add,
+        // Verse list notes, headings and smart lists (B5; local, not synced)
+        lists::list_item_note, lists::list_headings, lists::list_heading_add, lists::list_heading_rename, lists::list_heading_delete,
+        lists::list_entries, lists::list_entries_reorder, lists::smart_lists, lists::smart_list_create, lists::smart_list_update,
+        lists::smart_list_delete, lists::smart_list_freeze, lists::smart_rule_items,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

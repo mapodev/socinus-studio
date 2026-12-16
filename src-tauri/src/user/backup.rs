@@ -108,6 +108,15 @@ pub struct BackupData {
     /// (then `Replace` leaves it untouched). A JSON value, so a trainer this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trainer: Option<serde_json::Value>,
+    /// Section headings of the verse lists (`user::lists::Heading`, B5; `collection_id` = the
+    /// list's id in this backup); absent in older backups. JSON values, so one unreadable heading
+    /// is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_headings: Option<Vec<serde_json::Value>>,
+    /// Smart lists (`user::lists::SmartList`, B5); absent in older backups (then `Replace` leaves
+    /// them untouched). JSON values, so one rule this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_lists: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -148,6 +157,10 @@ pub struct Counts {
     pub illustrations: usize,
     /// Trainer decks and word cards.
     pub trainer: usize,
+    /// Verse list headings (B5).
+    pub collection_headings: usize,
+    /// Smart lists (B5).
+    pub smart_lists: usize,
 }
 
 impl BackupData {
@@ -181,6 +194,8 @@ impl BackupData {
                 .as_ref()
                 .and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok())
                 .map_or(0, |t| t.decks.len() + t.cards.len()),
+            collection_headings: self.collection_headings.as_ref().map_or(0, Vec::len),
+            smart_lists: self.smart_lists.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -276,6 +291,8 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
         trainer: Some(serde_json::to_value(super::trainer::export(c)?).map_err(|e| UserError::Format(e.to_string()))?),
+        collection_headings: Some(super::lists::export_headings(c)?),
+        smart_lists: Some(super::lists::export_smart(c)?),
     })
 }
 
@@ -426,6 +443,11 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if data.trainer.is_some() {
             super::trainer::clear(&tx)?;
         }
+        // the headings went with their lists (trigger); stray ones of a damaged file as well
+        tx.execute_batch("DELETE FROM collection_heading;")?;
+        if data.smart_lists.is_some() {
+            tx.execute_batch("DELETE FROM smart_list;")?;
+        }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
     // not a scan of every existing row: a large merge runs inside the user.db lock).
@@ -469,6 +491,8 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         n.documents += 1;
     }
     let existing_c = model::list_collections(&tx)?;
+    let headings: Vec<super::lists::Heading> =
+        data.collection_headings.iter().flatten().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
     for col in &data.collections {
         // A collection with the same name receives the items (without duplicates).
         let target = match existing_c.iter().find(|e| e.name == col.name) {
@@ -481,12 +505,32 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         let present: HashSet<Anchor> = model::list_items(&tx, target)?.into_iter().map(|p| p.anchor).collect();
         let mut items: Vec<&CollectionItem> = data.collection_items.iter().filter(|i| i.collection_id == col.id).collect();
         items.sort_by_key(|i| (i.position, i.id));
+        // entries and headings in the backup's order (at an equal position the heading first)
+        let mut rows: Vec<(i64, u8, i64, super::lists::RestoreRow<'_>)> = Vec::new();
         for item in items {
             if present.contains(&item.anchor) {
                 continue;
             }
-            model::add_item(&tx, target, &item.anchor, &item.label)?;
+            let added = model::add_item(&tx, target, &item.anchor, &item.label)?;
+            if !item.note.is_empty() {
+                super::lists::set_item_note(&tx, added.id, &item.note)?;
+            }
+            rows.push((item.position, 1, item.id, super::lists::RestoreRow::Item(added.id)));
             n.collection_items += 1;
+        }
+        let own: Vec<&super::lists::Heading> = headings.iter().filter(|h| h.collection_id == col.id).collect();
+        if !own.is_empty() {
+            rows.extend(own.iter().map(|h| (h.position, 0, h.id, super::lists::RestoreRow::Heading(h.title.as_str()))));
+            rows.sort_by_key(|r| (r.0, r.1, r.2));
+            let order: Vec<super::lists::RestoreRow<'_>> = rows.iter().map(|r| r.3).collect();
+            n.collection_headings += super::lists::restore_order(&tx, target, &order)?;
+        }
+    }
+    for value in data.smart_lists.iter().flatten() {
+        if let Ok(s) = serde_json::from_value::<super::lists::SmartList>(value.clone()) {
+            if super::lists::merge_smart(&tx, &s).unwrap_or(false) {
+                n.smart_lists += 1;
+            }
         }
     }
     // Bookmark categories merge by name; bookmarks keep category, note and manual order.

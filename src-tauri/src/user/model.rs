@@ -730,6 +730,10 @@ pub struct CollectionItem {
     pub collection_id: i64,
     pub anchor: Anchor,
     pub label: String,
+    /// Longer note of the entry (multi-line plain text, `user::lists`; local, not synced). Absent
+    /// in backups from before schema 18.
+    #[serde(default)]
+    pub note: String,
     pub position: i64,
     pub added_at: i64,
 }
@@ -826,7 +830,7 @@ fn check_permutation(ids: &[i64], total: i64) -> Result<()> {
     Ok(())
 }
 
-const ITEM_SELECT: &str = "SELECT id, collection_id, label, position, added_at, ";
+const ITEM_SELECT: &str = "SELECT id, collection_id, label, position, added_at, note, ";
 
 fn item_row(r: &Row<'_>) -> rusqlite::Result<CollectionItem> {
     Ok(CollectionItem {
@@ -835,7 +839,8 @@ fn item_row(r: &Row<'_>) -> rusqlite::Result<CollectionItem> {
         label: r.get(2)?,
         position: r.get(3)?,
         added_at: r.get(4)?,
-        anchor: Anchor::from_row(r, 5)?,
+        note: r.get(5)?,
+        anchor: Anchor::from_row(r, 6)?,
     })
 }
 
@@ -864,12 +869,13 @@ pub fn add_item(c: &Connection, collection_id: i64, anchor: &Anchor, label: &str
     let now = now_ms();
     let mut values: Vec<rusqlite::types::Value> = vec![collection_id.into()];
     values.extend(anchor.values());
-    values.extend([label.to_string().into(), collection_id.into(), now.into()]);
+    values.extend([label.to_string().into(), collection_id.into(), collection_id.into(), now.into()]);
     c.execute(
         &format!(
             "INSERT INTO collection_item (collection_id, {ANCHOR_COLUMNS}, label, position, added_at)
-             VALUES (?, {}, ?, (SELECT coalesce(max(position), -1) + 1 FROM collection_item WHERE collection_id = ?), ?)",
-            anchor_placeholders()
+             VALUES (?, {}, ?, {}, ?)",
+            anchor_placeholders(),
+            super::lists::NEXT_POSITION
         ),
         params_from_iter(values),
     )?;
@@ -892,12 +898,8 @@ pub fn reorder_items(c: &mut Connection, collection_id: i64, ids: &[i64]) -> Res
     let tx = c.transaction()?;
     let total: i64 = tx.query_row("SELECT count(*) FROM collection_item WHERE collection_id = ?1", [collection_id], |r| r.get(0))?;
     check_permutation(ids, total)?;
-    for (pos, id) in ids.iter().enumerate() {
-        ensure_changed(tx.execute(
-            "UPDATE collection_item SET position = ?3 WHERE id = ?1 AND collection_id = ?2",
-            params![id, collection_id, pos as i64],
-        )?)?;
-    }
+    // headings (`user::lists`) keep their places among the entries
+    super::lists::reorder_items_keep_headings(&tx, collection_id, ids)?;
     tx.commit()?;
     Ok(())
 }

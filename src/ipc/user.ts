@@ -124,6 +124,8 @@ export interface CollectionItem {
   collectionId: number;
   anchor: Anchor;
   label: string;
+  /** Longer note of the entry (multi-line plain text; local, not synced — `user::lists`). */
+  note: string;
   position: number;
   addedAt: number;
 }
@@ -185,6 +187,10 @@ export interface BackupCounts {
   illustrations?: number;
   /** Trainer decks and word cards. */
   trainer?: number;
+  /** Verse list headings (B5). */
+  collectionHeadings?: number;
+  /** Smart lists (B5). */
+  smartLists?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
