@@ -24,6 +24,6 @@ describe('context menus of search hits, lexicon entries and work blocks', () => 
 
   it('a work block copies only through the citations pack (guarded quote), never plain text', async () => {
     const list = ids(await resolveMenu({ kind: 'workBlock', workId: 1, blockId: 2, title: 'De Jesu Christo Servatore' }, 'en'));
-    expect(list).toEqual(['workBlock.info', 'workBlock.cite', 'workBlock.citeAs', 'workBlock.openPanel', 'workBlock.openWindow']);
+    expect(list).toEqual(['workBlock.info', 'workBlock.cite', 'workBlock.citeAs', 'workBlock.echoes', 'workBlock.openPanel', 'workBlock.openWindow']);
   });
 });

@@ -4,7 +4,7 @@
  * and click-to-remove on a marked one.
  */
 import { Fragment, memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { Highlighter } from 'lucide-react';
+import { Highlighter, Waves } from 'lucide-react';
 import type { GlossaryEntry, Mark, RefSpan, WorkBlock, WorkFootnote, WorkSection } from '../../ipc/api';
 import { markClass, type VerseMark } from '../reader/marks';
 import { buildRuns, countFootnotes } from './inline';
@@ -128,6 +128,8 @@ export const SectionView = memo(function SectionView({
   onMarkMenu,
   onMarkRemove,
   markLabel = '',
+  onEchoes,
+  echoesLabel = '',
 }: {
   section: WorkSection;
   idPrefix: string;
@@ -140,6 +142,9 @@ export const SectionView = memo(function SectionView({
   /** Plain click on a highlighted block: remove its newest mark. */
   onMarkRemove?: (mark: VerseMark) => void;
   markLabel?: string;
+  /** Gutter button: echoes of the block in other works (FEATURES B21b). */
+  onEchoes?: (block: WorkBlock) => void;
+  echoesLabel?: string;
 }) {
   const notesByBlock = new Map<number, Map<number, WorkFootnote>>();
   for (const f of section.footnotes) {
@@ -199,6 +204,11 @@ export const SectionView = memo(function SectionView({
               {markable && (
                 <button type="button" className="wb-mark-btn" title={markLabel} aria-label={markLabel} onClick={(e) => onMarkMenu(block, e.currentTarget)}>
                   <Highlighter size={13} />
+                </button>
+              )}
+              {onEchoes && block.kind !== 'hr' && block.kind !== 'h' && block.text.length > 0 && (
+                <button type="button" className="wb-echo-btn" title={echoesLabel} aria-label={echoesLabel} onClick={() => onEchoes(block)}>
+                  <Waves size={13} />
                 </button>
               )}
               {content}

@@ -13,6 +13,7 @@ import { MODULE_PANELS } from './modules/panels';
 // Texts of the lazy panels stay in the start bundle: titles, menus and the palette need them before
 // a panel is opened (and the backup dialog of the app menu uses the notes texts).
 import './answer/texts';
+import './echoes/texts';
 import './collections/texts';
 import './topics/texts';
 import './topics/ctxItems'; // own topic paths (A7): texts + "Add to Topic Path…" context-menu items
@@ -68,6 +69,7 @@ const SermonPanel = lazyPanel(() => import('./sermon/SermonPanel').then((m) => (
 const EntityPanel = lazyPanel(() => import('./entity/EntityPanel').then((m) => ({ default: m.EntityPanel })));
 const ExplorePanel = lazyPanel(() => import('./explore/ExplorePanel').then((m) => ({ default: m.ExplorePanel })));
 const AnswerPanel = lazyPanel(() => import('./answer/AnswerPanel').then((m) => ({ default: m.AnswerPanel })));
+const EchoesPanel = lazyPanel(() => import('./echoes/EchoesPanel').then((m) => ({ default: m.EchoesPanel })));
 const CollectionsPanel = lazyPanel(() => import('./collections/CollectionsPanel').then((m) => ({ default: m.CollectionsPanel })));
 const TopicsPanel = lazyPanel(() => import('./topics/TopicsPanel').then((m) => ({ default: m.TopicsPanel })));
 const ShortcutsPanel = lazyPanel(() => import('./shortcuts/ShortcutsPanel').then((m) => ({ default: m.ShortcutsPanel })));
@@ -143,6 +145,7 @@ export const PANELS: PanelDef[] = [
   { id: 'entity', titleKey: 'panel.entity', component: EntityPanel, icon: 'BookMarked', linkable: true },
   { id: 'explore', titleKey: 'panel.explore', component: ExplorePanel, icon: 'ChartScatter', linkable: true },
   { id: 'answer', titleKey: 'panel.answer', component: AnswerPanel, icon: 'MessageCircleQuestion', linkable: true },
+  { id: 'echoes', titleKey: 'panel.echoes', component: EchoesPanel, icon: 'Waves', linkable: true },
   { id: 'shortcuts', titleKey: 'panel.shortcuts', component: ShortcutsPanel, icon: 'Keyboard', linkable: false },
   { id: 'plans', titleKey: 'panel.plans', component: PlansPanel, icon: 'CalendarCheck', linkable: false },
   { id: 'topics', titleKey: 'panel.topics', component: TopicsPanel, icon: 'Signpost', linkable: false },

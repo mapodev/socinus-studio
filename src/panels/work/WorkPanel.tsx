@@ -5,7 +5,8 @@
  * section and its neighbours; scrolling adds sections and drops those far out of view.
  * No free selection, no copying, no context menu in the work text. A paragraph's menu (marker
  * button) offers highlights, copy with citation through the guard (`citeApi.workQuote`) and an
- * errata report (`ErrataDialog`).
+ * errata report (`ErrataDialog`). "Echoes in the library" (margin button, context menu) opens the
+ * echoes panel for a paragraph (`../echoes`).
  *
  * Reading ruler (FEATURES C6): `ReadingRuler` over the text, as in the Bible reader.
  *
@@ -41,6 +42,7 @@ import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
 import { askAbout } from '../answer/askScope';
+import { openBlockEchoes } from '../echoes/open';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
 import './ctxItems';
@@ -319,6 +321,12 @@ export function WorkPanel(props: PanelProps) {
     [group, setPassage],
   );
   const closePop = useCallback(() => setPop(null), []);
+  const onEchoes = useCallback(
+    (block: WorkBlock) => {
+      if (workId != null) openBlockEchoes(workId, block.id);
+    },
+    [workId],
+  );
 
   // Block highlights: stored as anchors (slug, language, block, character range), never as text.
   const slug = toc?.work.slug ?? null;
@@ -494,6 +502,8 @@ export function WorkPanel(props: PanelProps) {
                   onMarkMenu={slug ? onMarkMenu : undefined}
                   onMarkRemove={onMarkRemove}
                   markLabel={t('mark.toolbar')}
+                  onEchoes={onEchoes}
+                  echoesLabel={t('echoes.action')}
                 />
               ))}
               {lastSection && lastSection.nextId == null && <p className="work-end">{t('work.end')}</p>}

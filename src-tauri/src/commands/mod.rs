@@ -24,6 +24,7 @@ pub mod study;
 pub mod entity;
 pub mod fingerprint;
 pub mod semantic;
+pub mod echoes;
 pub mod mcp;
 pub mod windows;
 pub mod locate;
@@ -396,6 +397,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         semantic::similar_verses,
         semantic::spelling_suggest,
         semantic::cited_answer,
+        echoes::work_echoes,
+        echoes::text_echoes,
         mcp::mcp_status,
         mcp::mcp_set,
         mcp::mcp_log,

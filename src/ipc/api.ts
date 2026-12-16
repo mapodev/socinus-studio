@@ -39,6 +39,8 @@ export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';
 export type { InstantWord } from './instant';
 export { semanticApi } from './semantic';
+export { echoesApi, ECHO_PAGE, ECHO_MAX_PAGE, ECHO_MAX_SHOWN, SELECTION_MAX_CHARS } from './echoes';
+export type { Echo, EchoResult, EchoSource, SharedRef } from './echoes';
 export { markStartup } from './perf';
 export { windowsApi, sessionsApi, listenHere, listenAll, emitAll, emitToWindow, currentLabel } from './windows';
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, SessionSeed, SessionPatch, SessionSummary } from './windows';

@@ -56,7 +56,7 @@ pub const ANSWER_MAX_CURSOR: usize = 30;
 /// Matching verses shown with an answer.
 const ANSWER_VERSES: usize = 8;
 /// Minimum length of a paragraph used as an answer excerpt (characters).
-const ANSWER_MIN_CHARS: usize = 100;
+pub(crate) const ANSWER_MIN_CHARS: usize = 100;
 /// Words kept in the encoding cache before it starts afresh.
 const WORD_CACHE: usize = 200_000;
 /// Prefix terms matching more rows than this fall back to the exact word.
@@ -293,7 +293,7 @@ impl SemanticIndex {
     }
 
     /// Vector of a stored document as a unit query.
-    fn doc_vector(&self, index: usize) -> Vec<f32> {
+    pub(crate) fn doc_vector(&self, index: usize) -> Vec<f32> {
         let mut v: Vec<f32> = self.docs[index * self.dim..(index + 1) * self.dim].iter().map(|&x| x as f32).collect();
         normalize(&mut v);
         v
@@ -326,7 +326,7 @@ impl SemanticIndex {
     }
 
     /// [`rank`](Self::rank) over any set of documents (the paragraphs of a scope).
-    fn rank_docs(&self, q: &[f32], docs: impl ExactSizeIterator<Item = usize>, k: usize) -> Vec<(usize, f32)> {
+    pub(crate) fn rank_docs(&self, q: &[f32], docs: impl ExactSizeIterator<Item = usize>, k: usize) -> Vec<(usize, f32)> {
         let prefix = PREFIX_DIMS.min(self.dim);
         let mut first: Vec<(f32, usize)> = Vec::with_capacity(docs.len());
         for d in docs {
@@ -373,6 +373,11 @@ impl SemanticIndex {
     /// Cosine between a stored document and a unit query.
     fn cosine(&self, doc: usize, q: &[f32]) -> f32 {
         self.dot(doc, q, self.dim) / 127.0
+    }
+
+    /// Document of a work paragraph (`None` for paragraphs without a vector).
+    pub(crate) fn block_doc(&self, block_id: i64) -> Option<usize> {
+        self.block_docs.get(&(block_id as i32)).copied()
     }
 
     /// Cosine between a work paragraph and a unit query (`None` for paragraphs without a vector).
@@ -598,7 +603,7 @@ fn utf16_slice(text: &str, (s, e): (usize, usize)) -> String {
 }
 
 /// Folded stems of the content words of a query, for picking the sentence that uses them.
-fn query_stems(text: &str) -> Vec<String> {
+pub(crate) fn query_stems(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.chars().count() >= 4 && !STOPWORDS.contains(&w.to_lowercase().as_str()))
         .map(|w| {
@@ -612,7 +617,7 @@ fn query_stems(text: &str) -> Vec<String> {
 /// Excerpt of a paragraph around one sentence (highlighted): the first sentence using most of the
 /// query's words (`stems`), otherwise the one closest in meaning to `q`. A paragraph of a single
 /// sentence is shown whole without a highlight.
-fn best_excerpt(idx: &SemanticIndex, text: &str, stems: &[String], q: &[f32], max: usize) -> Excerpt {
+pub(crate) fn best_excerpt(idx: &SemanticIndex, text: &str, stems: &[String], q: &[f32], max: usize) -> Excerpt {
     let spans = sentences(text);
     if spans.len() <= 1 {
         return make_excerpt(text, 0, 0, max);
@@ -1121,7 +1126,7 @@ pub fn similar_verses_in(store: &ContentStore, canon_id: i64, version: Option<&s
 // Typo tolerance (L21)
 
 /// Fold for the vocabulary: lowercase, umlauts and ß spelled out, diacritics removed.
-fn vocab_fold(word: &str) -> String {
+pub(crate) fn vocab_fold(word: &str) -> String {
     let mut out = String::with_capacity(word.len());
     for c in word.to_lowercase().chars() {
         match c {
@@ -1435,7 +1440,7 @@ pub const SCOPE_YEARS: (i64, i64) = (1000, 2100);
 /// Excerpts per work and question when the answer looks in several works (or everywhere): the
 /// answer stays a survey. A one-work scope walks its sections instead (still one excerpt per
 /// section and at most [`ANSWER_MAX_CURSOR`] per question, like every answer).
-const ANSWER_PER_WORK: usize = 2;
+pub(crate) const ANSWER_PER_WORK: usize = 2;
 
 fn scope_error(msg: impl Into<String>) -> ContentError {
     ContentError::Other(msg.into())
@@ -1518,7 +1523,7 @@ fn scoped_pool(store: &ContentStore, idx: &SemanticIndex, q: &[f32], text: &str,
     Ok((fuse(&[(&semantic, 1.0), (&lexical, 0.8)]), ranked))
 }
 
-const STOPWORDS: &[&str] = &[
+pub(crate) const STOPWORDS: &[&str] = &[
     "aber", "alle", "also", "auch", "dass", "denn", "dies", "diese", "dieser", "durch", "eine", "einem", "einen", "einer", "haben", "nicht", "oder",
     "sein", "sind", "über", "warum", "welche", "welcher", "wenn", "werden", "wird", "wurde", "about", "does", "from", "have", "that", "their", "there",
     "they", "this", "what", "when", "where", "which", "with", "would", "czym", "dlaczego", "jest", "jako", "oraz", "przez", "tego", "jaki", "jakie",

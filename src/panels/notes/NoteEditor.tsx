@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2 } from 'lucide-react';
+import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2, Waves } from 'lucide-react';
 import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
@@ -30,7 +30,15 @@ import { DocCheckButton } from '../dossier/DocCheck';
 import { noteRanges } from '../dossier/docCheck';
 import { openDossier } from '../../app/workspaceApi';
 import { FIND_ROOT } from '../../app/find/registry';
+import { openTextEchoes } from '../echoes/open';
 
+
+/** Echoes in the library (FEATURES B21b) of the selection, or of the paragraph at the cursor. */
+function echoNote(editor: Editor): void {
+  const { from, to, empty, $from } = editor.state.selection;
+  const text = empty ? $from.parent.textContent : editor.state.doc.textBetween(from, to, '\n');
+  openTextEchoes(text, useSettings.getState().uiLang);
+}
 
 function splitTags(s: string): string[] {
   return s
@@ -367,6 +375,7 @@ export function NoteEditor({
             {tool(t('notes.quote'), active?.quote, () => editor.chain().focus().toggleBlockquote().run(), Quote)}
             <EmbedButton editor={editor} group={group} icon={BookOpenText} />
             <DocCheckButton ranges={() => noteRanges(editor.getJSON() as DocJson)} />
+            {tool(t('echoes.noteAction'), undefined, () => echoNote(editor), Waves)}
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>

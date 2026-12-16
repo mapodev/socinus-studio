@@ -1,0 +1,84 @@
+/* Echoes in the library. Colours only via --c-*: carmine (--c-reference, --c-margin-rule) marks
+   sources and quoted text, ultramarine (--c-accent) is for controls only. */
+
+.ech-panel { display: flex; flex-direction: column; height: 100%; background: var(--c-background); }
+.ech-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 40px; display: flex; flex-direction: column; gap: 12px; }
+
+.ech-head { display: flex; align-items: flex-start; gap: 8px; color: var(--c-text-secondary); }
+.ech-head svg { flex: none; margin-top: 2px; color: var(--c-reference); }
+.ech-of { margin: 0; font-family: var(--font-small); font-size: 13px; line-height: 1.5; color: var(--c-text-secondary); }
+.ech-of-work { color: var(--c-reference); font-weight: 650; }
+.ech-of-text { font-family: var(--font-text); font-style: italic; color: var(--c-text); }
+.ech-explain { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--c-text-secondary); max-width: 62ch; }
+.ech-error { margin: 0; font-size: 13px; color: var(--c-danger); }
+.ech-note { margin: 6px 0 0; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+
+.ech-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ech-order { display: inline-flex; border: 1px solid var(--c-separator); border-radius: 8px; overflow: hidden; }
+.ech-order-btn {
+  border: none; background: transparent; padding: 4px 10px; cursor: pointer; font: inherit; font-family: var(--font-small); font-size: 12.5px;
+  color: var(--c-text-secondary);
+}
+.ech-order-btn + .ech-order-btn { border-left: 1px solid var(--c-separator); }
+.ech-order-btn.on { background: var(--c-accent-surface); color: var(--c-accent); font-weight: 600; }
+.ech-order-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.ech-same { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-small); font-size: 12.5px; color: var(--c-text-secondary); cursor: pointer; }
+
+.ech-era { display: flex; flex-direction: column; }
+.ech-era-title {
+  margin: 4px 0 8px; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--c-text-secondary);
+}
+.ech-author { margin: 0 0 6px; }
+.ech-author-name { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 650; color: var(--c-text); }
+.ech-author-year { font-family: var(--font-small); font-size: 12px; font-weight: 400; color: var(--c-text-secondary); }
+
+.ech-card {
+  margin: 0 0 10px; padding: 9px 14px; border-left: 2px solid var(--c-margin-rule);
+  border-radius: 0 9px 9px 0; background: var(--c-sheet);
+}
+.ech-excerpt { margin: 0; font-family: var(--font-text); font-size: 14.5px; line-height: 1.6; color: var(--c-text); }
+.ech-excerpt mark { background: none; color: var(--c-text); font-weight: 600; box-shadow: inset 0 -0.4em 0 color-mix(in srgb, var(--c-highlight) 70%, transparent); }
+.ech-why { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.ech-why-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.ech-why-label { font-weight: 600; }
+.ech-ref { color: var(--c-reference); font-weight: 600; }
+.ech-term { padding: 0 6px; border-radius: 999px; background: var(--c-surface); color: var(--c-text); }
+.ech-source {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 7px; padding: 4px 6px 4px 0;
+  border: none; background: none; cursor: pointer; text-align: left;
+  font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.ech-source svg { color: var(--c-reference); flex: none; }
+.ech-work { color: var(--c-reference); font-weight: 650; }
+.ech-section { font-style: italic; }
+.ech-score { font-variant-numeric: tabular-nums; }
+.ech-go { opacity: 0; transition: opacity 120ms ease; }
+.ech-source:hover .ech-go, .ech-source:focus-visible .ech-go { opacity: 1; }
+.ech-source:hover .ech-work { text-decoration: underline; }
+
+.ech-more {
+  align-self: flex-start; border: 1px solid var(--c-separator); background: transparent; color: var(--c-accent);
+  border-radius: 8px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+}
+.ech-more:hover { background: var(--c-accent-surface); }
+.ech-more:disabled { opacity: 0.5; cursor: default; }
+
+.ech-skeleton { display: flex; flex-direction: column; gap: 10px; }
+.ech-skeleton span { height: 60px; border-radius: 9px; background: var(--c-surface); animation: ech-pulse 1.2s ease-in-out infinite; }
+@keyframes ech-pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .ech-skeleton span { animation: none; } .ech-go { transition: none; } }
+
+.ech-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.ech-scope-label { font-family: var(--font-small); font-size: 11.5px; color: var(--c-text-secondary); }
+.ech-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 10px;
+  border: 1px solid var(--c-separator); border-radius: 999px; background: var(--c-accent-surface);
+  font-family: var(--font-small); font-size: 12.5px; color: var(--c-text);
+}
+.ech-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ech-chip button {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+  border: none; border-radius: 50%; background: transparent; color: var(--c-text-secondary); cursor: pointer;
+}
+.ech-chip button:hover, .ech-chip button:focus-visible { background: var(--c-surface); color: var(--c-accent); }
