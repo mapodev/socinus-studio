@@ -339,8 +339,11 @@ mod tests {
     #[test]
     fn targets_and_stems() {
         assert!(target("relativ.md", "md").is_err());
-        assert_eq!(target("/tmp/Buch-nicht-da", "pdf").unwrap(), (PathBuf::from("/tmp/Buch-nicht-da.pdf"), true));
-        assert_eq!(target("/tmp/a.MD", "md").unwrap(), (PathBuf::from("/tmp/a.MD"), false));
+        // An absolute path on this platform (`/tmp` is not absolute on Windows: it has no drive).
+        let dir = std::env::temp_dir();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        assert_eq!(target(&path("Buch-nicht-da"), "pdf").unwrap(), (dir.join("Buch-nicht-da.pdf"), true));
+        assert_eq!(target(&path("a.MD"), "md").unwrap(), (dir.join("a.MD"), false));
         assert_eq!(file_stem("Psalm 23: Der Hirte"), "Psalm 23_ Der Hirte");
         assert_eq!(file_stem("///"), "___");
         assert_eq!(file_stem("  "), "book");

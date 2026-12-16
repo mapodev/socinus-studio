@@ -1,7 +1,7 @@
 //! Protocol round trips over an in-memory pipe, switches, and (with real packages) every tool and
 //! the guard limits as seen through MCP.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -663,7 +663,8 @@ mod with_content {
             let again = exported(&ctx, json!({ "reference": "Joh 3,16-21", "lang": "de" })).unwrap();
             assert_ne!(again["path"], v["path"]);
         }
-        assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "John 3", "path": "/tmp/out.pdf" }).as_object().unwrap()).unwrap_err().0.contains("home folder"));
+        let outside = std::env::temp_dir().join("out.pdf");
+        assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "John 3", "path": outside }).as_object().unwrap()).unwrap_err().0.contains("home folder"));
         assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "John 3", "path": "~/../x.pdf" }).as_object().unwrap()).unwrap_err().0.contains(".."));
         assert!(tools::call(&ctx, "export_pdf", json!({ "reference": "Gen 1-41" }).as_object().unwrap()).unwrap_err().0.contains("40 chapters"));
         // The Racovian NT is free (ADR 0010): the Sermon on the Mount (111 verses) goes out uncut,
@@ -677,7 +678,7 @@ mod with_content {
         let d = run(&ctx, "create_note_document", json!({ "title": "Grace", "text": "# Grace\nIt is free.\n- in Paul" }));
         if let Some(v) = exported(&ctx, json!({ "documentId": d["created"]["documentId"], "path": "~/Desktop/" })) {
             assert_eq!(v["template"], "document");
-            assert!(v["path"].as_str().unwrap().ends_with("Desktop/Grace.pdf"), "{v}");
+            assert!(Path::new(v["path"].as_str().unwrap()).ends_with(Path::new("Desktop").join("Grace.pdf")), "{v}");
         }
         // A Bible study as handout (participant's copy) and a sermon outline.
         let study = run(&ctx, "create_study", json!({ "title": "Doers", "reference": "Jas 1:22-25", "edition": "KJV", "questions": [{ "text": "What does James ask?", "answer": "Do it", "section": "observe" }] }));

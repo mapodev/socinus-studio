@@ -500,6 +500,16 @@ mod tests {
         assert!(more.iter().all(|p| list.find(p.to_str().unwrap(), |_| true).is_some()));
     }
 
+    /// An absolute path on this platform for a fixture written with `/` (`/Users/t/a.docx`): on
+    /// Windows a path without a drive is not absolute, so it gets one (`C:/Users/t/a.docx`).
+    fn abs(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_string()
+        }
+    }
+
     /// A scratch folder with the given files (created empty).
     fn scratch(name: &str, files: &[&str]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("approved-{name}-{}", std::process::id()));
@@ -515,7 +525,7 @@ mod tests {
     fn a_path_in_another_unicode_form_or_spelling_is_the_approved_file() {
         // The tester's folder and file names (0.3.1, Intel Mac), approved decomposed, asked composed
         // and the other way round; the command gets the approved path back.
-        let nfd: String = "/Users/t/ARTIEKLN UND BÜCHER/Bibel Projekt/Trinität/Studium Trójcy Świętej – notatki.docx".nfd().collect();
+        let nfd: String = abs("/Users/t/ARTIEKLN UND BÜCHER/Bibel Projekt/Trinität/Studium Trójcy Świętej – notatki.docx").nfd().collect();
         let nfc: String = nfd.nfc().collect();
         assert_ne!(nfd, nfc);
         let list = Approved::new(8);
@@ -527,12 +537,19 @@ mod tests {
         assert_eq!(list.find(&nfd, |_| true), Some((PathBuf::from(&nfc), Match::Normalised)));
         // `.`, doubled and trailing separators are spelling, `..` is not.
         let list = Approved::new(8);
-        list.approve(&[PathBuf::from("/Users/t/Docs/a.docx")]);
-        for same in ["/Users/t/./Docs//a.docx", "/Users/t/Docs/a.docx/"] {
-            assert!(list.find(same, |_| true).is_some(), "{same}");
+        list.approve(&[PathBuf::from(abs("/Users/t/Docs/a.docx"))]);
+        for same in ["/Users/t/./Docs//a.docx", "/Users/t/Docs/a.docx/"].map(abs) {
+            assert!(list.find(&same, |_| true).is_some(), "{same}");
         }
-        assert!(list.find("/Users/t/Docs/x/../a.docx", |_| true).is_none(), "`..` resolves only on disk (and x does not exist)");
+        assert!(list.find(&abs("/Users/t/Docs/x/../a.docx"), |_| true).is_none(), "`..` resolves only on disk (and x does not exist)");
         assert_eq!(key(Path::new("/A/B.DOCX")) == key(Path::new("/a/b.docx")), cfg!(any(target_os = "macos", windows)));
+        #[cfg(windows)]
+        {
+            // Backslashes, a lower-case drive and a verbatim prefix are spellings of the same path.
+            for same in ["c:\\users\\T\\Docs\\A.docx", "\\\\?\\C:\\Users\\t\\Docs\\a.docx"] {
+                assert_eq!(list.find(same, |_| true), Some((PathBuf::from(abs("/Users/t/Docs/a.docx")), Match::Normalised)), "{same}");
+            }
+        }
     }
 
     #[test]
@@ -545,7 +562,8 @@ mod tests {
         let real = std::fs::canonicalize(&doc).unwrap();
         let got = list.find(real.to_str().unwrap(), |_| true).unwrap();
         assert_eq!(got.0, doc);
-        assert!(matches!(got.1, Match::Exact | Match::Canonical), "{got:?}");
+        // Windows: the canonical path carries a verbatim prefix (`\\?\C:\…`), which the key drops.
+        assert!(matches!(got.1, Match::Exact | Match::Normalised | Match::Canonical), "{got:?}");
         #[cfg(unix)]
         {
             // A linked folder, and a second (hard) link of the same file.
@@ -584,7 +602,8 @@ mod tests {
             assert!(!local(Path::new("\\\\?\\UNC\\server\\share\\a.docx")));
         }
         let list = Approved::new(4);
-        list.approve(&[PathBuf::from("/Users/t/a.docx")]);
+        list.approve(&[PathBuf::from(abs("/Users/t/a.docx"))]);
+        assert!(list.find(&abs("/Users/t/a.docx"), |_| true).is_some());
         assert!(list.find("//server/share/a.docx", |_| true).is_none());
         assert!(list.find("\\\\server\\share\\a.docx", |_| true).is_none());
     }

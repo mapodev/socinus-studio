@@ -306,7 +306,6 @@ pub async fn pdf_open(app: AppHandle, state: State<'_, AppState>, template: Temp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     /// Print copies older than the keep time are removed, newer ones and folders stay.
     #[test]
@@ -340,9 +339,11 @@ mod tests {
     #[test]
     fn target_paths() {
         assert!(target_path(PathBuf::from("relativ.pdf")).is_err());
-        let (p, fresh) = target_path(PathBuf::from("/tmp/Mappe")).unwrap();
-        assert_eq!((p.as_path(), fresh), (Path::new("/tmp/Mappe.pdf"), true), "an added extension needs a new file");
-        assert_eq!(target_path(PathBuf::from("/tmp/a.PDF")).unwrap(), (PathBuf::from("/tmp/a.PDF"), false));
+        // An absolute path on this platform (`/tmp` is not absolute on Windows: it has no drive).
+        let dir = std::env::temp_dir();
+        let (p, fresh) = target_path(dir.join("Mappe")).unwrap();
+        assert_eq!((p.as_path(), fresh), (dir.join("Mappe.pdf").as_path(), true), "an added extension needs a new file");
+        assert_eq!(target_path(dir.join("a.PDF")).unwrap(), (dir.join("a.PDF"), false));
     }
 
     #[test]
