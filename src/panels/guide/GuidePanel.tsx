@@ -27,6 +27,8 @@ import './texts';
 import './guide.css';
 import { PresentButton } from '../slides/PresentMenu';
 import { errorText } from '../../app/userData';
+import { FIND_ROOT } from '../../app/find/registry';
+import { instantAttrs } from '../../app/instantTargets';
 
 /** Main free versions shown in the text section. */
 const MAIN_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
@@ -204,11 +206,11 @@ export function GuidePanel(props: PanelProps) {
         </div>
         <PresentButton context={from ? { kind: 'guide', from, to } : null} />
       </PanelHeader>
-      <div className="gd-body">
+      <div className="gd-body" {...FIND_ROOT}>
         {error && <p className="error">{error}</p>}
 
         <nav className="gd-links" aria-label={t('guide.links')}>
-          <button type="button" className="gd-link" onClick={() => openEntity('book', passage.book)}>
+          <button type="button" className="gd-link" onClick={() => openEntity('book', passage.book)} {...instantAttrs('book', passage.book)}>
             <BookMarked size={14} aria-hidden="true" /> {t('guide.link.book')}
           </button>
           <button type="button" className="gd-link" onClick={() => openPanel('context', { group }, { reuse: true })}>
@@ -364,11 +366,11 @@ export function GuidePanel(props: PanelProps) {
           {works.map((w) => (
             <div key={w.workId} className="gd-work">
               <div className="gd-work-head">
-                <button type="button" className="gd-work-title" onClick={() => openEntity('work', w.workId)}>
+                <button type="button" className="gd-work-title" onClick={() => openEntity('work', w.workId)} {...instantAttrs('work', w.workId)}>
                   {w.title}
                 </button>
                 {w.author && (
-                  <button type="button" className="gd-work-author" onClick={() => openEntity('author', w.author!)}>
+                  <button type="button" className="gd-work-author" onClick={() => openEntity('author', w.author!)} {...instantAttrs('author', w.author!)}>
                     {w.author}
                   </button>
                 )}
@@ -433,7 +435,7 @@ export function GuidePanel(props: PanelProps) {
                       {id} · {t('guide.occurrences', { n: k.total })}
                     </span>
                   </button>
-                  <button type="button" className="gd-kw-page" onClick={() => openEntity('word', id)} title={t('guide.link.word')} aria-label={t('guide.link.word')}>
+                  <button type="button" className="gd-kw-page" onClick={() => openEntity('word', id)} {...instantAttrs('word', id)} title={t('guide.link.word')} aria-label={t('guide.link.word')}>
                     <BookMarked size={13} aria-hidden="true" />
                   </button>
                 </div>

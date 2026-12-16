@@ -20,6 +20,7 @@ import './texts';
 import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openReading } from './openReading';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
@@ -251,6 +252,10 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
         estimate={64}
         resetKey={plan.id}
         itemKey={(i) => plan.days[i]!.day}
+        findText={(i) => {
+          const day = plan.days[i]!;
+          return `${t('plans.day', { day: day.day })} ${day.readings.map((r) => readingLabel(r, lang)).join(' ')}`;
+        }}
         render={(i) => {
           const day = plan.days[i]!;
           const done = status?.completed.includes(day.day) ?? false;
@@ -315,7 +320,7 @@ export function PlansPanel(props: PanelProps) {
         <BookOpen size={15} aria-hidden />
         <span className="panel-title">{t('panel.plans')}</span>
       </PanelHeader>
-      <div className="plans-scroll">
+      <div className="plans-scroll" {...FIND_ROOT}>
         <div className="plans-page">
           {error ? <p className="error small">{errorText(error, t) || t('plans.unavailable')}</p> : null}
           {builder === 'new' || editing?.custom ? (

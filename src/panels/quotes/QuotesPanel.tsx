@@ -20,6 +20,7 @@ import type { PanelProps } from '../registry';
 import { readingLabel } from '../plans/plans';
 import { agreement, stem, verdict } from '../openviews/model';
 import { Attribution, ColumnVerses, Missing, RefLink, columnTokens, firstInstalled, useColumns, useVersions, type ColumnSpec } from '../openviews/shared';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Greek NT editions in order of preference (critical text first, as the LXX comparison). */
 const GREEK_NT = ['NES1904', 'WH1881', 'TISCH8', 'RP2018', 'SCR1894', 'TR1550', 'ELZ1624'];
@@ -152,7 +153,7 @@ export function QuotesPanel(props: PanelProps) {
       {all && all.length === 0 ? (
         <Missing />
       ) : (
-        <div className="ov-split">
+        <div className="ov-split" {...FIND_ROOT}>
           <nav className="ov-nav" aria-label={t('panel.quotes')}>
             <p className="ov-part">{chapter && inChapter.length > 0 ? t('q.inChapter', { ref: readingLabel([chapter[0]!, chapter[1]!], lang) }) : t('q.all')}</p>
             {!all && <p className="muted ov-message">{t('ov.loading')}</p>}

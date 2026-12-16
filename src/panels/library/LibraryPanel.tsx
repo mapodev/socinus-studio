@@ -9,7 +9,7 @@ import { MessageCircleQuestion, Search } from 'lucide-react';
 import { api, type WorkInfo } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
-import { openWork } from '../../app/workspaceApi';
+import { openEntity, openWork } from '../../app/workspaceApi';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { WORK_LANGS } from './texts';
@@ -19,6 +19,8 @@ import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { errorText } from '../../app/userData';
 import { askAbout } from '../answer/askScope';
 import { catalogScope } from '../answer/scope';
+import { FIND_ROOT } from '../../app/find/registry';
+import { instantAttrs } from '../../app/instantTargets';
 
 export interface CatalogFilter {
   query: string;
@@ -141,7 +143,7 @@ export function LibraryPanel(props: PanelProps) {
           </select>
         )}
       </div>
-      <div className="lib-body">
+      <div className="lib-body" {...FIND_ROOT}>
         {error && <p className="error">{error}</p>}
         <MyBooks query={filter.query} />
         {!error && works.length > 0 && count === 0 && <p className="muted">{t('library.empty')}</p>}
@@ -152,12 +154,22 @@ export function LibraryPanel(props: PanelProps) {
           count={groups.length}
           estimate={160}
           itemKey={(i) => groupKey(groups[i]!)}
+          findText={(i) => {
+            const g = groups[i]!;
+            return [g.author ?? t('library.author.unknown'), ...g.works.map((w) => [w.title, w.lang.toUpperCase(), w.yearOrig ?? '', w.edition ?? ''].join(' '))].join(' ');
+          }}
           render={(i) => {
             const g = groups[i]!;
             return (
               <section className="lib-group">
                 <h2 className="lib-author">
-                  {g.author ?? t('library.author.unknown')}
+                  {g.author ? (
+                    <button type="button" className="lib-author-link" onClick={() => openEntity('author', g.author!)} {...instantAttrs('author', g.author)}>
+                      {g.author}
+                    </button>
+                  ) : (
+                    t('library.author.unknown')
+                  )}
                   {g.author && (
                     <button type="button" className="lib-ask" onClick={() => askAbout({ kind: 'author', author: g.author! }, g.author)} aria-label={t('answer.askAuthor')} title={t('answer.askAuthor')}>
                       <MessageCircleQuestion size={14} />
@@ -166,7 +178,7 @@ export function LibraryPanel(props: PanelProps) {
                 </h2>
                 <div className="lib-grid">
                   {g.works.map((w) => (
-                    <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang}>
+                    <button key={w.id} type="button" className="lib-card" onClick={() => openWork(w.id)} lang={w.lang} {...instantAttrs('work', w.id)}>
                       <span className="lib-title">{w.title}</span>
                       <span className="lib-meta">
                         <span className="lib-lang">{w.lang.toUpperCase()}</span>

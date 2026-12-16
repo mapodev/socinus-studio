@@ -23,6 +23,7 @@ import { diffAgainstBase, hebrewDisplay, isGreek, isHebrew, markedPieces } from 
 import { errorText } from '../../app/userData';
 import { useSettledValue } from '../../app/useSettled';
 import { usePanelVisible } from '../usePanelVisible';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Verse steps (held arrow key) settle this long before all editions are loaded. */
 const SETTLE_MS = 120;
@@ -109,7 +110,7 @@ export function ComparePanel(props: PanelProps) {
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.compare')}</span>
       </PanelHeader>
-      <div className="cmp-body">
+      <div className="cmp-body" {...FIND_ROOT}>
         <div className="cmp-tools">
           <div className="cmp-head">{refLabel(from, to, lang)}</div>
           <span className="cmp-rep-grow" />

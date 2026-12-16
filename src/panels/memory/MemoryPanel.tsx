@@ -44,6 +44,7 @@ import {
   type Diff,
   type Mode,
 } from './practice';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Deck filter: `null` = all verses, `''` = verses without a deck. */
 type DeckFilter = string | null;
@@ -482,7 +483,7 @@ export function MemoryPanel(props: PanelProps) {
         <Brain size={15} aria-hidden />
         <span className="panel-title">{t('panel.memory')}</span>
       </PanelHeader>
-      <div className="mm-scroll">
+      <div className="mm-scroll" {...FIND_ROOT}>
         <div className="mm-wrap">
           {session ? (
             <>

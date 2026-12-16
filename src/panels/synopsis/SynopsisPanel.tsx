@@ -17,6 +17,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { christologicalNote, sectionColumns, sectionHas, uniqueStems } from '../openviews/model';
 import { Attribution, ColumnVerses, Missing, RefLink, columnTokens, useColumns, useFiltered, useVersions, type ColumnSpec } from '../openviews/shared';
+import { FIND_ROOT } from '../../app/find/registry';
 
 const HARMONIES: HarmonyId[] = ['robertson-harmony', 'crockett-harmony'];
 
@@ -123,7 +124,7 @@ export function SynopsisPanel(props: PanelProps) {
       {sections && sections.length === 0 ? (
         <Missing />
       ) : (
-        <div className="ov-split">
+        <div className="ov-split" {...FIND_ROOT}>
           <nav className="ov-nav" aria-label={t('panel.synopsis')}>
             <input className="ov-search wide" type="search" value={filter} placeholder={t('ov.filter')} aria-label={t('ov.filter')} onChange={(e) => setFilter(e.target.value)} />
             {!sections && <p className="muted ov-message">{t('ov.loading')}</p>}

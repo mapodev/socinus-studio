@@ -21,6 +21,7 @@ import { canonOfPassage } from '../context/rail';
 import { excerptSegments } from '../guide/excerpt';
 import { refLabel } from '../work/refs';
 import { datedVoices, groupFathers, type VoiceDate } from './model';
+import { FIND_ROOT } from '../../app/find/registry';
 
 function Cite({ c }: { c: FatherCite }) {
   const t = useT();
@@ -112,7 +113,7 @@ export function TimelinePanel(props: PanelProps) {
           </span>
         )}
       </PanelHeader>
-      <div className="tl-body">
+      <div className="tl-body" {...FIND_ROOT}>
         {canonId == null && <p className="tl-explain">{t('timeline.pick')}</p>}
         {error && <p className="error">{error}</p>}
         {canonId != null && !view && !error && <p className="tl-explain">{t('timeline.loading')}</p>}

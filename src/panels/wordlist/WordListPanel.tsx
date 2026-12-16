@@ -25,6 +25,7 @@ import { dayNumber } from '../plans/plans';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { csvTable, deckAnchors, filterNumber, labelBounds, deckVersion, markdownTable, SCOPES, scopeRange, sortEntries, SORT_KEYS, strongLabel, type Scope, type SortKey } from './model';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Rows rendered at once (the list can hold thousands; the export takes all). */
 const SHOWN = 500;
@@ -222,7 +223,7 @@ export function WordListPanel(props: PanelProps) {
       {!inTauri() && <p className="muted wl-msg">{t('wordlist.unavailable')}</p>}
       {list && sorted.length === 0 && !loading && <p className="muted wl-msg">{t('wordlist.empty')}</p>}
       {sorted.length > 0 && (
-        <div className="wl-scroll">
+        <div className="wl-scroll" {...FIND_ROOT}>
           <table className="wl-table">
             <thead>
               <tr>

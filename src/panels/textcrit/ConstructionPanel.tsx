@@ -21,6 +21,7 @@ import { readingLabel } from '../plans/plans';
 import { PRESETS, presetInfo } from './presets';
 import { exportBlocks, exportMarkdown, exportTitle, groupText, hitKey, labelText, witnessClassName, type ExportInput } from './model';
 import { Attribution, NT_BOOKS, ntBookName, openVerse } from './shared';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Hits rendered at once; the rest follow with "more". */
 const PAGE = 300;
@@ -176,7 +177,7 @@ export function ConstructionPanel(props: PanelProps) {
         <Waypoints size={15} aria-hidden />
         <span className="panel-title">{t('panel.constructions')}</span>
       </PanelHeader>
-      <div className="tc-scroll">
+      <div className="tc-scroll" {...FIND_ROOT}>
         <div className="tc-page">
           <div className="tc-controls">
             <label className="tc-field">

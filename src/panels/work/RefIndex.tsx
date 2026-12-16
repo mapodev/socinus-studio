@@ -7,6 +7,7 @@ import { useSettings } from '../../app/store';
 import { refLabel } from './refs';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
 import { errorText } from '../../app/userData';
+import { refAttrs } from '../../app/RefHoverCard';
 
 const BOOKS = 66;
 const OT_BOOKS = 39;
@@ -124,6 +125,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
                     key={`${e.canonFrom}-${e.canonTo}`}
                     type="button"
                     className="ri-chip"
+                    {...refAttrs(e.canonFrom, e.canonTo)}
                     onClick={() => jump(e)}
                     title={e.locations.length > 1 ? t('work.refs.places', { n: e.locations.length }) : undefined}
                   >

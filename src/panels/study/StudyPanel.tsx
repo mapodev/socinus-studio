@@ -39,6 +39,7 @@ import { anchorKey, resolveCached } from './quoteCache';
 import { Backlinks } from '../notes/WikiParts';
 import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
 import { studyRanges } from '../dossier/docCheck';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
 function groupPassageText(p: { book: number; chapter: number; verse?: number; verseTo?: number } | undefined, lang: UiLang): string {
@@ -257,7 +258,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
         </div>
         {(message || error) && <p className={message?.error || error ? 'error small' : 'muted small'}>{message?.text ?? error}</p>}
       </div>
-      <div className="study-body">
+      <div className="study-body" {...FIND_ROOT}>
         <section className="study-passage">
           <header>
             <h2>

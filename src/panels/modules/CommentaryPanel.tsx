@@ -16,6 +16,7 @@ import { goToRange, RichText } from './RichText';
 import { commentaryRange, commentaryTarget } from './rich';
 import { useModuleImport } from './importStore';
 import { useModuleError } from './moduleError';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type Mode = 'verse' | 'chapter';
 
@@ -85,7 +86,7 @@ export function CommentaryPanel(props: PanelProps) {
           ))}
         </select>
       </PanelHeader>
-      <div className="mc-body">
+      <div className="mc-body" {...FIND_ROOT}>
         <div className="mc-head">
           <span className="mc-ref">{mode === 'chapter' ? commentaryRange(book * 1_000_000 + chapter * 1000, 0, lang, '') : refLabel(canon, canon, lang)}</span>
           <span className="mc-tabs" role="tablist">

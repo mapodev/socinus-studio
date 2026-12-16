@@ -21,6 +21,8 @@ import { usePanelVisible } from '../usePanelVisible';
 import { CONFIRM_STEPS, HISTORY_FILTERS, changedStep, dayLabel, entryLabel, entrySession, historyRows, type HistoryArea, type HistoryFilter, type HistoryRow } from './model';
 import './texts';
 import './history.css';
+import { FIND_ROOT } from '../../app/find/registry';
+import { ITEM_ATTR, useFindItems } from '../../app/find/models';
 
 const PAGE = 200;
 /** Undo changes arriving in a burst (autosave, a jump of many steps) refresh the list once. */
@@ -211,6 +213,19 @@ export function HistoryPanel(props: PanelProps) {
     show(next);
   };
 
+  // Find on page searches every loaded entry, not only the rendered window (`find/models.ts`).
+  const findAttrs = useFindItems({
+    count: rows.length,
+    text: (i) => {
+      const r = rows[i];
+      return r?.kind === 'entry' ? entryLabel(r.entry, lang) : '';
+    },
+    reveal: (i) => {
+      const el = box.current;
+      if (el) el.scrollTop = Math.max(0, i * ROW - (el.clientHeight - ROW) / 2);
+    },
+  });
+
   const { first, last: end } = fixedWindow(rows.length, ROW, top, height, OVERSCAN);
   const nearEnd = rows.length > 0 && end >= rows.length - 3;
   useEffect(() => {
@@ -276,7 +291,7 @@ export function HistoryPanel(props: PanelProps) {
   const items = [];
   for (let i = first; i < end; i++) {
     items.push(
-      <div key={i} className="hist-row" role="none" style={{ top: i * ROW, height: ROW }}>
+      <div key={i} className="hist-row" {...{ [ITEM_ATTR]: String(i) }} role="none" style={{ top: i * ROW, height: ROW }}>
         {renderRow(rows[i]!, i)}
       </div>,
     );
@@ -307,6 +322,8 @@ export function HistoryPanel(props: PanelProps) {
       ) : (
         <div
           ref={box}
+          {...FIND_ROOT}
+          {...findAttrs}
           className="hist-list"
           role="listbox"
           aria-label={t('panel.history')}

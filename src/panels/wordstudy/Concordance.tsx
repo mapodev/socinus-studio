@@ -10,6 +10,7 @@ import { parseMorph } from '../lexicon/morph';
 import { describeMorph } from '../lexicon/morphLabels';
 import { kwicParts } from './kwic';
 import { errorText } from '../../app/userData';
+import { ITEM_ATTR, useFindItems } from '../../app/find/models';
 
 const ROW_H = 30;
 const PAGE = 100;
@@ -123,6 +124,19 @@ export function Concordance({
   // Until the first page of the current query arrives, the rows are blanks (never the last query's).
   const rowAt = (i: number): KwicRow | undefined => (total === null ? undefined : pages.get(Math.floor(i / PAGE))?.[i % PAGE]);
 
+  // Find on page searches every loaded row, not only the rendered window (`find/models.ts`).
+  const findAttrs = useFindItems({
+    count: total ?? 0,
+    text: (i) => {
+      const row = rowAt(i);
+      return row ? `${refLabel(row)} ${row.text}` : '';
+    },
+    reveal: (i) => {
+      const el = listRef.current;
+      if (el) el.scrollTop = Math.max(0, i * ROW_H - (el.clientHeight - ROW_H) / 2);
+    },
+  });
+
   const moveTo = (i: number) => {
     if (total === null || total === 0) return;
     const next = Math.max(0, Math.min(total - 1, i));
@@ -175,6 +189,7 @@ export function Concordance({
       <div
         key={i}
         id={id}
+        {...{ [ITEM_ATTR]: String(i) }}
         role="option"
         aria-selected={i === active}
         className={`ws-kwic-row${i === active ? ' active' : ''}${parts.found ? '' : ' nokw'}`}
@@ -208,6 +223,7 @@ export function Concordance({
       {error && <p className="error">{error}</p>}
       <div
         ref={listRef}
+        {...findAttrs}
         className="ws-kwic-list"
         role="listbox"
         tabIndex={0}

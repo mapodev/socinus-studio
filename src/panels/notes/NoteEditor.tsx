@@ -29,6 +29,7 @@ import { DossierBadges, dossierBadgesKey } from './dossierBadges';
 import { DocCheckButton } from '../dossier/DocCheck';
 import { noteRanges } from '../dossier/docCheck';
 import { openDossier } from '../../app/workspaceApi';
+import { FIND_ROOT } from '../../app/find/registry';
 
 
 function splitTags(s: string): string[] {
@@ -395,7 +396,7 @@ export function NoteEditor({
       {error && <p className="error note-error">{error}</p>}
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
       <div className="note-body-row">
-        <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+        <div className="note-body" ref={bodyRef} {...FIND_ROOT}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
         {showBacklinks && <Backlinks documentId={shown} className="note-backlinks" />}
       </div>
       {editor && suggest && (

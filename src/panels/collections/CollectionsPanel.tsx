@@ -19,6 +19,8 @@ import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { useQuotePreviews } from '../../app/quotePreviews';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 import { AddToBookButton, blocksForAnchors } from '../bookbuilder/AddToBook';
+import { FIND_ROOT } from '../../app/find/registry';
+import { refAttrs } from '../../app/RefHoverCard';
 
 
 function move<T>(list: T[], from: number, to: number): T[] {
@@ -111,7 +113,7 @@ export function CollectionsPanel(props: PanelProps) {
           </ul>
           {error && <p className="error col-small">{error}</p>}
         </aside>
-        <section className="collections-main">
+        <section className="collections-main" {...FIND_ROOT}>
           {current ? (
             <CollectionView key={current.id} collection={current} group={group} onDeleted={() => setSelected(null)} />
           ) : (
@@ -244,6 +246,11 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
         estimate={96}
         itemKey={(i) => list[i]!.id}
         onRange={onRange}
+        findText={(i) => {
+          const item = list[i]!;
+          const q = previews[item.id];
+          return `${anchorLabel(item.anchor, uiLang)} ${q && !q.error ? q.parts.map((p) => p.text).join(' ').slice(0, 240) : ''}`;
+        }}
         render={(i) => {
           const item = list[i]!;
           const q = previews[item.id];
@@ -261,7 +268,7 @@ function CollectionView({ collection, group, onDeleted }: { collection: Collecti
               }}
             >
               <div className="entry-main">
-                <button type="button" className="entry-ref" onClick={() => open(item)}>
+                <button type="button" className="entry-ref" onClick={() => open(item)} {...(item.anchor.type === 'bible' ? refAttrs(item.anchor.canonFrom, item.anchor.canonTo) : {})}>
                   {anchorLabel(item.anchor, uiLang)}
                 </button>
                 {q && !q.error && (

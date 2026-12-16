@@ -8,6 +8,7 @@ import { useT } from '../i18n';
 import { useOpenDataEpoch } from '../openData';
 import { logUiError } from './forward';
 import { showLog } from './report';
+import { PanelFindHost } from '../find/PanelFindHost';
 import './log.css';
 
 function Crashed({ onRetry }: { onRetry: () => void }) {
@@ -53,11 +54,20 @@ function Reloading<P extends object>({ Panel, props }: { Panel: FunctionComponen
   return <Panel key={epoch} {...props} />;
 }
 
-/** `Panel` wrapped in a [`PanelBoundary`]; `openData`: it reads open data (see `openData.ts`). */
+/**
+ * `Panel` wrapped in a [`PanelBoundary`]; `openData`: it reads open data (see `openData.ts`). A dock
+ * panel (props with `api.id`) also gets the shared find-on-page host (`find/PanelFindHost.tsx`).
+ */
 export function withBoundary<P extends object>(Panel: FunctionComponent<P>, openData = false): FunctionComponent<P> {
-  const Wrapped = (props: P) => (
-    <PanelBoundary>{openData ? <Reloading Panel={Panel} props={props} /> : <Panel {...props} />}</PanelBoundary>
-  );
+  const Wrapped = (props: P) => {
+    const panelId = (props as { api?: { id?: unknown } }).api?.id;
+    return (
+      <>
+        <PanelBoundary>{openData ? <Reloading Panel={Panel} props={props} /> : <Panel {...props} />}</PanelBoundary>
+        {typeof panelId === 'string' && <PanelFindHost panelId={panelId} />}
+      </>
+    );
+  };
   Wrapped.displayName = `Boundary(${Panel.displayName ?? Panel.name})`;
   return Wrapped;
 }

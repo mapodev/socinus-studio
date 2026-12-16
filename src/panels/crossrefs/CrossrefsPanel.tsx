@@ -19,6 +19,8 @@ import type { PanelProps } from '../registry';
 import { errorText } from '../../app/userData';
 import { useSettledValue } from '../../app/useSettled';
 import { usePanelVisible } from '../usePanelVisible';
+import { FIND_ROOT } from '../../app/find/registry';
+import { refAttrs } from '../../app/RefHoverCard';
 
 /** Verse steps (held arrow key) settle this long before the references and previews load. */
 const SETTLE_MS = 120;
@@ -104,7 +106,7 @@ export function CrossrefsPanel(props: PanelProps) {
           <VersionOptions versions={versions} label={(v) => versionOption(v, t('modules.badge'))} />
         </select>
       </PanelHeader>
-      <div className="xr-body">
+      <div className="xr-body" {...FIND_ROOT}>
         <div className="xr-head">{refLabel(canon, canon, lang)}</div>
         <div className="xr-sub">{refs ? t('crossrefs.count', { n: refs.length }) : t('reader.loading')}</div>
         {error && <p className="error">{error}</p>}
@@ -120,7 +122,7 @@ export function CrossrefsPanel(props: PanelProps) {
               </div>
             )}
             {g.items.map((r, i) => (
-              <button key={i} type="button" className="xr-item" onClick={() => go(r)}>
+              <button key={i} type="button" className="xr-item" onClick={() => go(r)} {...refAttrs(r.targetFrom, r.targetTo, group)}>
                 <span className="xr-ref">{refLabel(r.targetFrom, r.targetTo, lang)}</span>
                 {r.previewVersion !== version && <span className="xr-ver">{r.previewVersion}</span>}
                 <div className="xr-preview">{r.preview}</div>

@@ -19,6 +19,7 @@ import { usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { PASSAGES_FIRST, barPct, decadeColumns, otherAuthors, passageKey, similarityPct, testamentShare } from './fingerprint';
 import './fingerprintTexts';
+import { instantAttrs } from '../../app/instantTargets';
 
 type Load<T> = { data: T | null; error: string | null };
 
@@ -52,7 +53,7 @@ function CitingWorks({ author, passage }: { author: string; passage: PassageCoun
     <ul className="fp-works" aria-label={t('entity.fp.works.label', { author, ref: refLabel(passage.canonFrom, passage.canonTo, uiLang) })}>
       {works.map((w) => (
         <li key={w.workId}>
-          <button type="button" className="en-inline" onClick={() => openEntity('work', w.workId)}>
+          <button type="button" className="en-inline" onClick={() => openEntity('work', w.workId)} {...instantAttrs('work', w.workId)}>
             {w.title}
           </button>
           <span className="fp-meta">

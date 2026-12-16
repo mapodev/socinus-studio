@@ -18,6 +18,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { readingLabel } from '../plans/plans';
 import { Attribution, Missing, RefLink } from '../openviews/shared';
+import { FIND_ROOT } from '../../app/find/registry';
 
 export function TopicalPanel(props: PanelProps) {
   const t = useT();
@@ -108,7 +109,7 @@ export function TopicalPanel(props: PanelProps) {
       {missing ? (
         <Missing />
       ) : (
-        <div className="ov-split">
+        <div className="ov-split" {...FIND_ROOT}>
           <nav className="ov-nav" aria-label={t('panel.topical')}>
             <input
               className="ov-search wide"

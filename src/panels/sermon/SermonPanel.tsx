@@ -49,6 +49,7 @@ import { Backlinks } from '../notes/WikiParts';
 import { RepeatHint } from '../preachinglog/RepeatHint';
 import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
 import { sermonRanges } from '../dossier/docCheck';
+import { FIND_ROOT } from '../../app/find/registry';
 
 export function SermonPanel(props: PanelProps) {
   const t = useT();
@@ -92,7 +93,7 @@ export function SermonPanel(props: PanelProps) {
           {sermons.data && sermons.data.length === 0 && <p className="muted small">{t('sermon.none')}</p>}
           {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
-        <section className="study-main">
+        <section className="study-main" {...FIND_ROOT}>
           {selected == null ? (
             <NewSermon group={group} onCreated={setSelected} />
           ) : (

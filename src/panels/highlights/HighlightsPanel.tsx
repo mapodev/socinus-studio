@@ -426,6 +426,7 @@ export function HighlightsPanel(props: PanelProps) {
 
       <MeasuredList
         className="hl-list"
+        findRoot
         scroll="self"
         count={list.length}
         estimate={58}
@@ -434,6 +435,12 @@ export function HighlightsPanel(props: PanelProps) {
         itemKey={itemKey}
         onRange={onRange}
         onNearEnd={loadMore}
+        findText={(i) => {
+          const r = list[i]!;
+          if (r.kind === 'head') return r.label;
+          const q = previews[anchorKey(r.row.anchor)];
+          return `${rowRef(r.row, uiLang)} ${q && !q.error ? q.parts.map((p) => p.text).join(' ').slice(0, 200) : ''}`;
+        }}
         render={(i) => {
           const r = list[i]!;
           if (r.kind === 'head') {

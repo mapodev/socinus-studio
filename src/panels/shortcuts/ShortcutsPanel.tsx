@@ -61,6 +61,7 @@ export function ShortcutList({ filter = '' }: { filter?: string }) {
         { id: 'r-find', label: t('action.findInPanel'), keys: formatKeys('mod+f', mac) },
         { id: 'r-find-step', label: t('shortcuts.find.enter'), keys: mac ? '↩ · ⇧↩' : 'Enter · Shift+Enter' },
         { id: 'r-find-esc', label: t('shortcuts.find.esc'), keys: 'Esc' },
+        { id: 'r-instant', label: t('instantCard.keys'), keys: mac ? '⌥↩' : 'Alt+Enter' },
       ],
     },
     ...(mac ? [] : [{ id: 'menubar', title: t('shortcuts.menubar'), rows: [{ id: 'm-alt', label: t('shortcuts.menubar.alt'), keys: 'Alt · F10' }] }]),

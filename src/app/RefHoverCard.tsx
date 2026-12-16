@@ -1,8 +1,12 @@
 /**
- * Hover cards for Bible references (FEATURES L52): hovering (or focusing) any element that carries
- * `data-passage-from`/`data-passage-to` shows a small card with the verse text in the free edition
- * of the UI language and quick actions. One host (`RefHoverHost`, mounted once in the shell) listens
- * on the document, so panels only add the attributes (`refAttrs`); note links already carry them.
+ * Hover cards for Bible references (FEATURES L52) and instant details of words, authors, works,
+ * Bible books and dispute dossiers (feature 08 gaps): hovering (or focusing) any element that carries
+ * `data-passage-from`/`data-passage-to` or `data-instant` (`instantTargets.ts`) shows a small card
+ * after the same delay — for a passage the verse text in the free edition of the UI language, for
+ * the others a bounded summary (`InstantCard.tsx`) — with quick actions. Alt+Enter shows the card
+ * of the focused element at once and moves the focus into it; Esc closes it and gives the focus
+ * back. One host (`RefHoverHost`, mounted once in the shell) listens on the document, so panels only
+ * add the attributes (`refAttrs`, `instantAttrs`); note links already carry them.
  * `pinRefCard` opens the card at once (click on a reference in a work).
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
@@ -12,8 +16,10 @@ import { api, type PassageText } from '../ipc/api';
 import { bibleVersionForLang, passageOf, refLabel } from '../panels/work/refs';
 import { FLOAT_TIP, Floating } from './floating';
 import { addTexts, useT } from './i18n';
-import { LINK_GROUPS, useLinks, useSettings, type LinkGroup } from './store';
+import { useLinks, useSettings, type LinkGroup } from './store';
 import { openEntity, openPanel } from './workspaceApi';
+import { INSTANT_HIDE_DELAY, INSTANT_SHOW_DELAY, keyboardTarget, TARGET_SELECTOR, targetKey, targetOf as instantTargetOf, type InstantTarget } from './instantTargets';
+import { cardLabel, InstantCardBody } from './InstantCard';
 import './refHover.css';
 
 addTexts({
@@ -40,8 +46,8 @@ addTexts({
   },
 });
 
-const SHOW_DELAY = 380;
-const HIDE_DELAY = 220;
+const SHOW_DELAY = INSTANT_SHOW_DELAY;
+const HIDE_DELAY = INSTANT_HIDE_DELAY;
 const CARD_VERSES = 4;
 
 /** Attributes that make an element show a hover card for a canon range. */
@@ -50,26 +56,27 @@ export function refAttrs(from: number, to: number = from, group?: LinkGroup | nu
 }
 
 interface Target {
-  from: number;
-  to: number;
-  group: LinkGroup;
+  what: InstantTarget;
   /** The reference element: the card follows it (layout change, resize) and hides with it. */
   el: Element;
-  /** Distinguishes two cards for the same range (another link, shown again). */
+  /** Distinguishes two cards for the same target (another link, shown again). */
   seq: number;
+  /** Opened by the keyboard: the focus moves into the card and comes back on Esc. */
+  keyboard?: boolean;
 }
 
 let seq = 0;
 
 const useCard = create<{ target: Target | null; set: (t: Target | null) => void }>((set) => ({ target: null, set: (target) => set({ target }) }));
 
-function targetOf(el: Element): Target | null {
-  const from = Number(el.getAttribute('data-passage-from'));
-  const to = Number(el.getAttribute('data-passage-to') ?? from);
-  if (!Number.isFinite(from) || from <= 0) return null;
-  // The group may sit on the element or on a container (a whole work text).
-  const g = el.closest('[data-passage-group]')?.getAttribute('data-passage-group') as LinkGroup | null | undefined;
-  return { from, to: Number.isFinite(to) && to >= from ? to : from, group: g && LINK_GROUPS.includes(g) ? g : 'A', el, seq: ++seq };
+function targetOf(el: Element, keyboard = false): Target | null {
+  const what = instantTargetOf(el);
+  return what ? { what, el, seq: ++seq, keyboard } : null;
+}
+
+/** Alt+Enter (Option+Enter): the card of the focused element at once. */
+export function isInstantKey(e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>): boolean {
+  return e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 }
 
 /** Shows the card for an element with `refAttrs` immediately. */
@@ -100,9 +107,16 @@ export function RefHoverHost() {
   }, [setTarget]);
 
   useEffect(() => {
+    /** The element the focus was given back to (Esc): its focus must not open the card again. */
+    let returned: Element | null = null;
     const enter = (e: Event) => {
-      const el = (e.target as Element | null)?.closest?.('[data-passage-from]');
+      const el = (e.target as Element | null)?.closest?.(TARGET_SELECTOR);
       if (!el || cardRef.current?.contains(el)) return;
+      if (e.type === 'focusin' && el === returned) {
+        returned = null;
+        return;
+      }
+      returned = null;
       clearTimers();
       showTimer.current = window.setTimeout(() => {
         const t = targetOf(el);
@@ -110,7 +124,7 @@ export function RefHoverHost() {
       }, SHOW_DELAY);
     };
     const leave = (e: Event) => {
-      const el = (e.target as Element | null)?.closest?.('[data-passage-from]');
+      const el = (e.target as Element | null)?.closest?.(TARGET_SELECTOR);
       if (!el || cardRef.current?.contains(el)) return;
       const next = (e as PointerEvent).relatedTarget as Node | null;
       if (next && (el.contains(next) || cardRef.current?.contains(next))) return;
@@ -118,9 +132,25 @@ export function RefHoverHost() {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const open = useCard.getState().target;
         clearTimers();
+        if (!open) return;
         setTarget(null);
+        // Opened by the keyboard, or the focus is in the card: back to the element it belongs to.
+        if ((open.keyboard || cardRef.current?.contains(document.activeElement)) && open.el instanceof HTMLElement && open.el.isConnected) {
+          returned = open.el;
+          open.el.focus();
+        }
+        return;
       }
+      if (!isInstantKey(e)) return;
+      const el = keyboardTarget();
+      const t = el ? targetOf(el, true) : null;
+      if (!t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimers();
+      setTarget(t);
     };
     // Scrolling anything but the card (wheel, scrollbar, keys, a jump to a section) closes it.
     const scroll = (e: Event) => {
@@ -132,7 +162,7 @@ export function RefHoverHost() {
     document.addEventListener('pointerout', leave);
     document.addEventListener('focusin', enter);
     document.addEventListener('focusout', leave);
-    document.addEventListener('keydown', key);
+    document.addEventListener('keydown', key, { capture: true });
     document.addEventListener('wheel', scroll, { passive: true });
     document.addEventListener('scroll', scroll, { capture: true, passive: true });
     return () => {
@@ -141,7 +171,7 @@ export function RefHoverHost() {
       document.removeEventListener('pointerout', leave);
       document.removeEventListener('focusin', enter);
       document.removeEventListener('focusout', leave);
-      document.removeEventListener('keydown', key);
+      document.removeEventListener('keydown', key, { capture: true });
       document.removeEventListener('wheel', scroll);
       document.removeEventListener('scroll', scroll, { capture: true });
     };
@@ -150,7 +180,7 @@ export function RefHoverHost() {
   if (!target) return null;
   return (
     <Card
-      key={`${target.from}-${target.to}-${target.seq}`}
+      key={`${targetKey(target.what)}-${target.seq}`}
       target={target}
       cardRef={cardRef}
       onEnter={clearTimers}
@@ -161,6 +191,34 @@ export function RefHoverHost() {
 }
 
 function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; cardRef: RefObject<HTMLDivElement | null>; onEnter: () => void; onLeave: () => void; onClose: () => void }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const what = target.what;
+
+  // Opened by the keyboard: the focus goes to the card's first action (Esc brings it back).
+  useEffect(() => {
+    if (!target.keyboard) return;
+    const id = window.setTimeout(() => cardRef.current?.querySelector<HTMLElement>('button')?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [target.keyboard, cardRef]);
+
+  return (
+    <Floating
+      anchor={target.el}
+      floatingRef={cardRef}
+      zIndex={FLOAT_TIP}
+      className={`rh-card rh-${what.kind}`}
+      role="dialog"
+      aria-label={what.kind === 'passage' ? refLabel(what.from, what.to, uiLang) : cardLabel(what, uiLang, t)}
+      onPointerEnter={onEnter}
+      onPointerLeave={onLeave}
+    >
+      {what.kind === 'passage' ? <PassageBody target={what} onClose={onClose} /> : <InstantCardBody target={what} onDone={onClose} />}
+    </Floating>
+  );
+}
+
+function PassageBody({ target, onClose }: { target: Extract<InstantTarget, { kind: 'passage' }>; onClose: () => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const setPassage = useLinks((s) => s.setPassage);
@@ -192,16 +250,7 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
   };
 
   return (
-    <Floating
-      anchor={target.el}
-      floatingRef={cardRef}
-      zIndex={FLOAT_TIP}
-      className="rh-card"
-      role="dialog"
-      aria-label={refLabel(target.from, target.to, uiLang)}
-      onPointerEnter={onEnter}
-      onPointerLeave={onLeave}
-    >
+    <>
       <div className="rh-head">
         <span className="rh-ref">{refLabel(target.from, target.to, uiLang)}</span>
         <span className="rh-version">{version}</span>
@@ -234,6 +283,6 @@ function Card({ target, cardRef, onEnter, onLeave, onClose }: { target: Target; 
           <Library size={14} aria-hidden="true" /> {t('hover.book')}
         </button>
       </div>
-    </Floating>
+    </>
   );
 }

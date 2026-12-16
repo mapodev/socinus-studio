@@ -16,6 +16,7 @@ import { openReading } from '../plans/openReading';
 import { readingLabel } from '../plans/plans';
 import { TOPIC_PATHS, pathById, stationLocator, type TopicPath } from './topics';
 import './topics.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
 
 /** Work passages of all stations of a path (one call), `undefined` while loading. */
@@ -109,7 +110,7 @@ export function TopicsPanel(props: PanelProps) {
         <Signpost size={15} aria-hidden />
         <span className="panel-title">{t('panel.topics')}</span>
       </PanelHeader>
-      <div className="topics-scroll">
+      <div className="topics-scroll" {...FIND_ROOT}>
         <div className="topics-page">
           {path ? (
             <PathView path={path} onBack={() => setPath(null)} />

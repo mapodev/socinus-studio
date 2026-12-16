@@ -23,6 +23,7 @@ import { dossierById, dossierGroups } from '../slides/dossiers';
 import { ReadingView } from '../dossier/parts';
 import { buildQueue, GRADES, NEW_PER_SESSION, previewIntervals, review, splitCardId, type Direction, type Grade } from './sm2';
 import { confirmStep } from '../../app/confirm';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type DirChoice = Direction | 'both';
 
@@ -213,7 +214,7 @@ export function DrillPanel(props: PanelProps) {
         <GraduationCap size={15} aria-hidden />
         <span className="panel-title">{t('panel.drill')}</span>
       </PanelHeader>
-      <div className="ds-scroll">
+      <div className="ds-scroll" {...FIND_ROOT}>
         <div className="ds-wrap">
           {full === false && <p className="ds-notice">{t('drill.missing')}</p>}
           {session ? (

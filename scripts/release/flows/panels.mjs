@@ -15,16 +15,16 @@ export const ALL_PANELS = [
   'home', 'reader', 'lexicon', 'search', 'share', 'library', 'work', 'guide', 'context', 'notes', 'collections',
   'crossrefs', 'compare', 'slides', 'wordstudy', 'wordlist', 'instant', 'pdf',
   'modules', 'commentary', 'dictionary', 'book', 'mybooks',
-  'study', 'sermon', 'entity', 'explore', 'answer', 'shortcuts', 'plans', 'topics', 'persons', 'dossier', 'drill', 'rebuttal',
+  'study', 'sermon', 'entity', 'explore', 'answer', 'shortcuts', 'plans', 'topics', 'persons', 'drill', 'rebuttal',
   'witnesses', 'timeline', 'constructions', 'refaudit', 'bookmarks', 'prayer', 'highlights', 'history', 'memory', 'bookbuilder',
   'log', 'atlas', 'synopsis', 'topical', 'quotes', 'preachinglog',
 ];
 
 /** Panels without a flow of their own yet (warning of the coverage gate). */
 export const SHALLOW = [
-  'home', 'lexicon', 'share', 'library', 'guide', 'context', 'crossrefs', 'compare', 'wordstudy', 'wordlist', 'instant', 'pdf',
+  'home', 'lexicon', 'share', 'library', 'guide', 'context', 'compare', 'wordstudy', 'wordlist', 'instant', 'pdf',
   'modules', 'commentary', 'dictionary', 'book', 'mybooks', 'study', 'sermon', 'explore', 'shortcuts',
-  'plans', 'topics', 'persons', 'dossier', 'drill', 'rebuttal', 'witnesses', 'timeline', 'constructions', 'refaudit', 'prayer',
+  'plans', 'topics', 'persons', 'drill', 'rebuttal', 'witnesses', 'timeline', 'constructions', 'refaudit', 'prayer',
   'history', 'memory', 'bookbuilder', 'atlas', 'synopsis', 'topical', 'quotes',
 ];
 

@@ -22,6 +22,9 @@ import type { PanelProps } from '../registry';
 import { bibleVersionForLang, passageOf, refLabel } from '../work/refs';
 import { dossierById, dossierGroups } from '../slides/dossiers';
 import { KeyTerms, ReadingView, WorkPassages } from './parts';
+import { FIND_ROOT } from '../../app/find/registry';
+import { refAttrs } from '../../app/RefHoverCard';
+import { instantAttrs } from '../../app/instantTargets';
 
 export function openRange(canonFrom: number, canonTo: number): void {
   useLinks.getState().setPassage('A', passageOf(canonFrom, canonTo));
@@ -188,7 +191,7 @@ function DossierView({ id }: { id: string }) {
               <h3 className="ds-h">{t('dossier.compare')}</h3>
               <div className="ds-chips">
                 {d.compare.map((c) => (
-                  <button key={c.canonFrom} type="button" className="ds-chip" onClick={() => openRange(c.canonFrom, c.canonTo)}>
+                  <button key={c.canonFrom} type="button" className="ds-chip" onClick={() => openRange(c.canonFrom, c.canonTo)} {...refAttrs(c.canonFrom, c.canonTo)}>
                     {refLabel(c.canonFrom, c.canonTo, lang)}
                   </button>
                 ))}
@@ -201,7 +204,7 @@ function DossierView({ id }: { id: string }) {
               <ul className="ds-related">
                 {page.related.map((r) => (
                   <li key={r.id}>
-                    <button type="button" onClick={() => openDossier(r.id)}>
+                    <button type="button" onClick={() => openDossier(r.id)} {...instantAttrs('dossier', r.id)}>
                       <span className="ds-list-label">{r.label}</span> {r.title}
                     </button>
                   </li>
@@ -232,7 +235,7 @@ export function DossierPanel(props: PanelProps) {
         <Scale size={15} aria-hidden />
         <span className="panel-title">{t('panel.dossier')}</span>
       </PanelHeader>
-      <div className="ds-scroll">
+      <div className="ds-scroll" {...FIND_ROOT}>
         <div className="ds-wrap">
           {id ? (
             <>

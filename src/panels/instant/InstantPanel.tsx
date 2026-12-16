@@ -22,6 +22,7 @@ import { LangBadge } from '../lexicon/LangBadge';
 import { useWordHover, type HoverWord } from '../reader/hover';
 import { strongLabel } from '../reader/words';
 import { MAX_WORDS, Recent, requestKey, sameGloss, sortByRarity } from './model';
+import { FIND_ROOT } from '../../app/find/registry';
 
 const cache = new Recent<InstantWord | null>(200);
 
@@ -114,7 +115,7 @@ export function InstantPanel(props: PanelProps) {
           {pinned ? <PinOff size={15} aria-hidden /> : <Pin size={15} aria-hidden />}
         </button>
       </PanelHeader>
-      <div className="id-scroll" aria-live="polite" aria-busy={pending}>
+      <div className="id-scroll" aria-live="polite" aria-busy={pending} {...FIND_ROOT}>
         {!shown && <p className="muted id-empty">{t('instant.empty')}</p>}
         {shown && pending && words.every((w) => w === undefined) && <p className="muted id-empty">{t('instant.loading')}</p>}
         {words.map((l, i) => {

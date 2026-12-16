@@ -19,6 +19,7 @@ import type { PanelProps } from '../registry';
 import { dayNumber, msToMidnight, formatSchedule, listMarkdown, parseSchedule, scheduleLabel, toggleDay, weekdayNames, WORKDAYS, type Schedule } from './schedule';
 import './texts';
 import './prayer.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>;
 
@@ -96,7 +97,7 @@ export function PrayerPanel(props: PanelProps) {
       ) : (
         <div className="prayer-layout">
           <ListsSide lists={list} loaded={!!lists.data} selected={current?.id ?? null} onSelect={(id) => setParams({ listId: id })} />
-          <section className="prayer-main">
+          <section className="prayer-main" {...FIND_ROOT}>
             {current ? (
               <ListView key={current.id} list={current} group={group} editItem={(props.params.editItem as number | undefined) ?? null} onEdit={(id) => setParams({ editItem: id })} onDeleted={() => setParams({ listId: null })} />
             ) : (

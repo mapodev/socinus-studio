@@ -22,6 +22,7 @@ import { anchorTitle, openAnchor, useCatalog, type Catalog } from './nav';
 import { useBookmarkPreviews } from './previews';
 import './texts';
 import './bookmarks.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type Tab = 'bookmarks' | 'recent';
 const TABS: readonly Tab[] = ['bookmarks', 'recent'];
@@ -393,7 +394,7 @@ function BookmarkTab({
         {error && <p className="error bm-small bm-error">{error}</p>}
         {all.data && total === 0 && <p className="muted bm-empty">{t('bookmarks.empty', { keys: formatKeys('mod+d') })}</p>}
         {all.data && total > 0 && list.length === 0 && <p className="muted bm-empty">{t('bookmarks.noMatch')}</p>}
-        <div className="bm-scroll">
+        <div className="bm-scroll" {...FIND_ROOT}>
           <MeasuredList
             as="div"
             role="listbox"
@@ -406,6 +407,11 @@ function BookmarkTab({
             onRange={onRange}
             handle={listHandle}
             aria-label={t('panel.bookmarks')}
+            findText={(i) => {
+              const b = list[i]!;
+              const q = previews[b.id];
+              return [refOf(b), b.label, q ? q.parts.map((p) => p.text).join(' ').slice(0, 200) : '', b.note].join(' ');
+            }}
             render={(i) => {
               const b = list[i]!;
               const cat = b.categoryId != null ? catById.get(b.categoryId) : undefined;

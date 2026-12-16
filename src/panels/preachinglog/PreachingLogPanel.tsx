@@ -21,6 +21,7 @@ import { RepeatHint } from './RepeatHint';
 import { SessionDialog } from './SessionDialog';
 import './texts';
 import './preachinglog.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** `YYYY-MM-DD` of a time in local time (for `<input type="date">`). */
 export function dayInput(ms: number): string {
@@ -111,7 +112,7 @@ export function PreachingLogPanel(props: PanelProps) {
           {t('preaching.add')}
         </button>
       </PanelHeader>
-      <div className="pl-body">
+      <div className="pl-body" {...FIND_ROOT}>
         <form
           className="pl-search"
           role="search"

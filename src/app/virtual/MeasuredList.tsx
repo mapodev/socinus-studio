@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { HeightCache, rowAt, rowOffsets, sameKeys, scrollToReveal, variableWindow } from './windowing';
+import { ITEM_ATTR, useFindItems } from '../find/models';
 
 export interface MeasuredListHandle {
   /** Scrolls so that row `index` is visible (`nearest`) or at the top (`start`). */
@@ -46,6 +47,13 @@ interface Props {
   'aria-label'?: string;
   /** For `role="listbox"` with several selectable rows. */
   'aria-multiselectable'?: boolean;
+  /**
+   * Text of row `index` as shown: makes the whole list searchable with find on page (the model is
+   * searched, not only the rendered rows; `find/models.ts`).
+   */
+  findText?: (index: number) => string;
+  /** The list is the panel's find-on-page text area (`data-find-root`). */
+  findRoot?: boolean;
 }
 
 interface View {
@@ -95,6 +103,8 @@ export function MeasuredList({
   role,
   'aria-label': ariaLabel,
   'aria-multiselectable': multiselectable,
+  findText,
+  findRoot,
 }: Props) {
   const box = useRef<HTMLElement | null>(null);
   const heights = useRef(new HeightCache());
@@ -313,24 +323,21 @@ export function MeasuredList({
     onRange?.(first, last);
   }, [first, last, onRange]);
 
-  useImperativeHandle(
-    handle,
-    () => ({
-      scrollToIndex: (index, align = 'nearest') => {
-        const now = measureView();
-        if (!now || index < 0 || index >= count) return;
-        const rowTop = offsets[index]!;
-        anchor.current = null;
-        // Offsets above an unmeasured target are estimates: corrected after the next measurement.
-        pendingScroll.current = { key: keys[index]!, align, fixes: 0 };
-        scrollListTo(scrollToReveal(rowTop, offsets[index + 1]! - rowTop, now.top, now.height, align));
-        readView();
-        // A layout pass settles the correction now, even when the view did not move.
-        setVersion((v) => v + 1);
-      },
-    }),
-    [count, keys, offsets, measureView, scrollListTo, readView],
-  );
+  const scrollToIndex = (index: number, align: 'nearest' | 'start' = 'nearest') => {
+    const now = measureView();
+    if (!now || index < 0 || index >= count) return;
+    const rowTop = offsets[index]!;
+    anchor.current = null;
+    // Offsets above an unmeasured target are estimates: corrected after the next measurement.
+    pendingScroll.current = { key: keys[index]!, align, fixes: 0 };
+    scrollListTo(scrollToReveal(rowTop, offsets[index + 1]! - rowTop, now.top, now.height, align));
+    readView();
+    // A layout pass settles the correction now, even when the view did not move.
+    setVersion((v) => v + 1);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `scrollToIndex` reads the values listed
+  useImperativeHandle(handle, () => ({ scrollToIndex }), [count, keys, offsets, measureView, scrollListTo, readView]);
+  const findAttrs = useFindItems(findText ? { count, text: findText, reveal: (i) => scrollToIndex(i, 'nearest') } : null);
 
   const Tag = as;
   const Row = as === 'div' ? 'div' : 'li';
@@ -345,6 +352,7 @@ export function MeasuredList({
         data-vk={String(key)}
         data-vkn={typeof key === 'number' ? '1' : undefined}
         data-vi={i}
+        {...(findText ? { [ITEM_ATTR]: String(i) } : {})}
         // flow-root: margins of the row's content stay inside the row and are measured.
         style={ROW_STYLE}
         ref={observeRow}
@@ -367,6 +375,8 @@ export function MeasuredList({
       role={role}
       aria-label={ariaLabel}
       aria-multiselectable={multiselectable}
+      {...findAttrs}
+      {...(findRoot ? { 'data-find-root': '' } : {})}
     >
       {spacer(offsets[first] ?? 0, '__top')}
       {rows}

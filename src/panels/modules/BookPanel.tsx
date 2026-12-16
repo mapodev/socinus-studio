@@ -19,6 +19,7 @@ import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { opensWithTitle } from './rich';
 import { useModuleImport } from './importStore';
 import { useModuleError } from './moduleError';
+import { FIND_ROOT } from '../../app/find/registry';
 
 export function BookPanel(props: PanelProps) {
   const t = useT();
@@ -192,7 +193,7 @@ export function BookPanel(props: PanelProps) {
               />
             )}
           </nav>
-          <div className="mb-main" ref={main}>
+          <div className="mb-main" ref={main} {...FIND_ROOT}>
             {error && <p className="mm-error">{error}</p>}
             {section && (
               <>

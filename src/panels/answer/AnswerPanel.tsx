@@ -23,6 +23,8 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { excerptSegments } from '../guide/excerpt';
 import { refLabel } from '../work/refs';
+import { FIND_ROOT } from '../../app/find/registry';
+import { refAttrs } from '../../app/RefHoverCard';
 
 function ExcerptCard({ e }: { e: AnswerExcerpt }) {
   const t = useT();
@@ -121,7 +123,7 @@ export function AnswerPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.answer')}</span>
       </PanelHeader>
-      <div className="ans-body">
+      <div className="ans-body" {...FIND_ROOT}>
         <form
           className="ans-ask"
           onSubmit={(e) => {
@@ -181,7 +183,7 @@ export function AnswerPanel(props: PanelProps) {
                 <ul className="ans-verses">
                   {answer.verses.map((v) => (
                     <li key={v.canonId}>
-                      <button type="button" onClick={() => goVerse(v)}>
+                      <button type="button" onClick={() => goVerse(v)} {...refAttrs(v.canonId)}>
                         <span className="ans-ref">{refLabel(v.canonId, v.canonId, uiLang)}</span>
                         <span className="ans-vtext">{v.text}</span>
                         {v.cited > 0 && <span className="ans-cited">{t('answer.cited', { n: v.cited })}</span>}

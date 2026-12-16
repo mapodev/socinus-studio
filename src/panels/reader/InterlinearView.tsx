@@ -10,6 +10,7 @@ import { useT } from '../../app/i18n';
 import { safeTokens, type VerseHandlers } from './ChapterView';
 import { alignKey, alignmentIndex, entriesForAligns, entriesForToken, strongLabel, type WordEntry, type WordLookups } from './words';
 import { LangBadge } from '../lexicon/LangBadge';
+import { wordAttrs } from '../../app/instantTargets';
 
 interface Props {
   panelId: string;
@@ -136,7 +137,7 @@ function IlCell({
           className={`rd-il-src${e.kind && e.kind !== 'sicher' ? ' cand' : ''}`}
           title={e.confidence != null && e.kind ? t('reader.candidate', { p: Math.round(e.confidence * 100) }) : undefined}
         >
-          <span data-vf={srcVf?.(e.srcWordId)} data-gf={srcGf?.(e.srcWordId)} className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
+          <span {...(e.strong != null ? wordAttrs(e.testament, e.strong) : {})} data-vf={srcVf?.(e.srcWordId)} data-gf={srcGf?.(e.srcWordId)} className={`rd-il-orig${e.testament === 'OT' ? ' hebrew' : ''}${srcClass?.(e.srcWordId) ? ` ${srcClass(e.srcWordId)}` : ''}`}>{e.surface ?? e.lemma ?? ''}</span>
           <span className="rd-il-translit">{e.translit ?? ''}</span>
           <span className="rd-il-strong">{e.strong != null ? strongLabel(e.testament, e.strong) : ''}</span>
           <span className="rd-il-morph" title={e.morphLabel?.text}>
