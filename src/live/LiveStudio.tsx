@@ -7,7 +7,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useT } from '../app/i18n';
 import { errorText } from '../app/userData';
 import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
-import { confirmStep } from '../app/confirm';
+import { confirmPart, confirmStep } from '../app/confirm';
 import { useSettings } from '../app/store';
 import {
   api,
@@ -136,6 +136,8 @@ function Studio({ initial }: { initial: LiveSettings }) {
   const [shown, setShown] = useState(false);
 
   const [keyInput, setKeyInput] = useState('');
+  /** Result of the last key action, announced in the key's status line. */
+  const [keyNote, setKeyNote] = useState<string | null>(null);
   /** Bumped when a save moved a key out of the URL: the server field starts again from the saved URL. */
   const [savedRev, setSavedRev] = useState(0);
   const [phase, setPhase] = useState<Phase>('off');
@@ -438,6 +440,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
       if (saved.movedKeys.length > 0) {
         // The saved URL may equal the one before; restart the field so the pasted key disappears.
         setSavedRev((r) => r + 1);
+        setKeyNote(null);
         setMessage(t('live.keyMovedFromUrl'));
       }
     } catch (e) {
@@ -461,6 +464,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
     try {
       await liveApi.keySet(dest.id, keyInput);
       setKeyInput('');
+      setKeyNote(null);
       setSettings(await liveApi.settings());
     } catch (e) {
       fail(e);
@@ -469,8 +473,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   const removeKey = async () => {
     if (!dest) return;
+    // The key cannot be shown again: removing it means pasting it from the platform once more.
+    if (!(await confirmStep(t('live.keyRemoveConfirm', { name: confirmPart(dest.name) }), t('live.keyRemoveOk')))) return;
     try {
       await liveApi.keyDelete(dest.id);
+      setKeyNote(t('live.keyRemoved'));
       setSettings(await liveApi.settings());
     } catch (e) {
       fail(e);
@@ -700,7 +707,9 @@ function Studio({ initial }: { initial: LiveSettings }) {
                 {t('live.keyRemove')}
               </button>
             </div>
-            <p className="live-note">{hasKey ? t('live.keyStored') : t('live.keyMissing')}</p>
+            <p className="live-note" role="status">
+              {keyNote ?? (hasKey ? t('live.keyStored') : t('live.keyMissing'))}
+            </p>
             <label className="live-field">
               <span>{t('live.quality')}</span>
               <select value={preset} disabled={!offAir} onChange={(e) => void saveConfig({ ...config, video: e.target.value as LiveVideoPreset })}>
