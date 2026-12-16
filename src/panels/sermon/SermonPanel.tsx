@@ -46,6 +46,7 @@ import '../study/study.css';
 import './sermon.css';
 import { DocumentList } from '../study/DocumentList';
 import { Backlinks } from '../notes/WikiParts';
+import { RepeatHint } from '../preachinglog/RepeatHint';
 
 export function SermonPanel(props: PanelProps) {
   const t = useT();
@@ -320,6 +321,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
           <VersionSelect value={doc.version} versions={versions} onChange={(v) => setDoc((d) => ({ ...d, version: v }))} />
           <span className="muted small">{t('sermon.hint')}</span>
         </div>
+        {doc.passage && <RepeatHint ranges={[[doc.passage.canonFrom, doc.passage.canonTo]]} className="sermon-repeat" />}
         <ol className="sermon-items">
           {doc.items.map((it, i) => (
             <li key={it.id} className={`sermon-item kind-${it.kind} level-${it.level}`} style={{ marginLeft: `${it.level * 26}px` }}>

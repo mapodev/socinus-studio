@@ -1868,6 +1868,16 @@
     },
     {
      "kind": "item",
+     "id": "preaching-log",
+     "label": [
+      "Predigtbuch",
+      "Preaching Log",
+      "Dziennik kazań"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "pdf-templates",
      "label": [
       "PDF-Vorlagen",

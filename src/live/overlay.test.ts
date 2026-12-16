@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Measure } from '../panels/slides/layout';
 import { layoutLowerThird, MAX_TEXT_LINES, SAFE_MARGIN } from './overlay';
 import { supportOf, type Environment } from './support';
-import { cueRanges, lowerThirdPages } from './verses';
+import { cueRanges, lowerThirdOf, lowerThirdPages } from './verses';
 
 /** Average glyph width of half the font size. */
 const measure: Measure = (text, font) => text.length * font.size * 0.5;
@@ -100,5 +100,9 @@ describe('verse pages', () => {
     expect(pages[0]!.text).toBe(JOHN.text);
     expect(pages.every((p) => p.edition === 'Lutherbibel 1912' && p.reference.length > 0)).toBe(true);
     expect(pages.slice(1).map((p) => p.text).join(' ')).toBe(long);
+    // the session log reads the verse of each page; the engine gets the lower third without it
+    expect(pages[0]!.canonIds).toEqual([43_003_016]);
+    expect(pages.slice(1).every((p) => p.canonIds.join() === '43003017')).toBe(true);
+    expect(lowerThirdOf(pages[0]!)).toEqual({ reference: pages[0]!.reference, text: JOHN.text, edition: 'Lutherbibel 1912' });
   });
 });

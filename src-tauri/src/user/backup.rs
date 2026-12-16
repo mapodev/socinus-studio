@@ -90,6 +90,10 @@ pub struct BackupData {
     /// `Replace` leaves them untouched). Counted with the saved searches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ranges: Option<Vec<serde_json::Value>>,
+    /// Preaching log with session marks (`user::preaching::Entry`, N20); absent in older backups
+    /// (then `Replace` leaves it untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preaching: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -122,6 +126,8 @@ pub struct Counts {
     pub books: usize,
     /// Books of the backup that were not imported (unreadable or invalid).
     pub books_skipped: usize,
+    /// Preaching log entries.
+    pub preaching: usize,
 }
 
 impl BackupData {
@@ -147,6 +153,7 @@ impl BackupData {
             searches_skipped: 0,
             books: self.books.as_ref().map_or(0, Vec::len),
             books_skipped: 0,
+            preaching: self.preaching.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -215,6 +222,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         ranges: Some(
             super::ranges::list(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        preaching: Some(
+            super::preaching::export(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -357,6 +371,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.ranges.is_some() {
             tx.execute_batch("DELETE FROM search_range;")?;
+        }
+        if data.preaching.is_some() {
+            tx.execute_batch("DELETE FROM preaching_entry; DELETE FROM preaching_passage; DELETE FROM preaching_mark;")?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -501,6 +518,13 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         match serde_json::from_value::<super::ranges::SearchRange>(value.clone()) {
             Ok(r) if super::ranges::merge(&tx, &r)? => {}
             _ => n.searches_skipped += 1,
+        }
+    }
+    for value in data.preaching.iter().flatten() {
+        if let Ok(e) = serde_json::from_value::<super::preaching::Entry>(value.clone()) {
+            if super::preaching::merge(&tx, &e)? {
+                n.preaching += 1;
+            }
         }
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();

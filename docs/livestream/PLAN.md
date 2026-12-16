@@ -84,6 +84,7 @@ Legend: **0.4.2** = in the release; **0.4.x** = follow-up patch/minor right afte
 | Hotkeys: go live/stop, record, scene 1–9, next/previous verse, clear overlay, mute mic, transition; app-local and optional global (`tauri-plugin-global-shortcut`, already a dependency) | 0.4.2 |
 | Stream Deck / MIDI control | later |
 | Panic button: switch program to a safe scene and mute all | 0.4.2 |
+| **Session log (A4)**: every verse put on air (and every slide of a presentation) with its time offset; after Stop a dialog offers YouTube chapter lines (00:00 first, ≥ 10 s apart, repeats merged), a description with full references and "Save as verse list"; the session becomes a preaching-log entry (FEATURES N20). References and titles only, work quotes as "author, work" | shipped (Unreleased) |
 
 ### 2.4 Output formats
 

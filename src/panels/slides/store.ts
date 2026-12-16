@@ -42,7 +42,7 @@ export interface LiveEntry {
 
 const MAX_HISTORY = 40;
 
-interface SlidesState {
+export interface SlidesState {
   deck: Deck;
   selected: number;
   dirty: boolean;

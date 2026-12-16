@@ -376,6 +376,7 @@ export const MENUS: readonly TopMenu[] = [
       SEP,
       item('study-builder', ['Bibelarbeit-Baukasten', 'Bible Study Builder', 'Kreator studium biblijnego'], { action: 'panel-study' }),
       item('sermon-editor', ['Predigt-Editor', 'Sermon Editor', 'Edytor kazań'], { action: 'panel-sermon' }),
+      item('preaching-log', ['Predigtbuch', 'Preaching Log', 'Dziennik kazań'], { action: 'panel-preachinglog', requires: ['preachinglog'] }),
       item('pdf-templates', ['PDF-Vorlagen', 'PDF Templates', 'Szablony PDF'], { action: 'panel-pdf' }),
       item('book-builder', ['Buch-Baukasten', 'Book Builder', 'Kreator książki'], { action: 'panel-bookbuilder', requires: ['bookbuilder'] }),
       item('share-card', ['Teilen-Karte', 'Share Card', 'Karta do udostępnienia'], { action: 'panel-share' }),

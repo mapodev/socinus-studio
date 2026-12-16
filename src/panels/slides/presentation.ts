@@ -13,6 +13,7 @@ import { useUi } from '../../app/ui';
 import { errorTextNow } from '../../app/userData';
 import type { LayoutLabels } from './layout';
 import { shownSlides, useSlides } from './store';
+import { PresentationLog } from './sessionLog';
 import { EV_CLOSED, EV_FRAME, EV_KEY, EV_READY, keyAction, PRESENT_WINDOW, type PresentAction, type PresentFrame } from './sync';
 
 export function slideLabels(): LayoutLabels {
@@ -111,6 +112,9 @@ export function initPresentation(): void {
     if (action) runAction(action);
   }).catch(() => undefined);
   listenHere(EV_CLOSED, () => useSlides.getState().setPresenting(false)).catch(() => undefined);
+  // Session log (A4): every slide shown, saved in the preaching log when the presentation ends.
+  const log = new PresentationLog();
+  useSlides.subscribe((s, prev) => log.update(s, prev));
   useSlides.subscribe((s, prev) => {
     if (!s.presenting) return;
     if (

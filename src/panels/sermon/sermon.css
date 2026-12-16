@@ -66,3 +66,4 @@
   .sermon-item:focus-within .sermon-tools { display: flex; }
   .sermon-chips { padding-left: 0; }
 }
+.sermon-repeat { margin: 6px 0 2px; }

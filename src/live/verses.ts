@@ -31,14 +31,24 @@ export function cueRanges(canonIds: readonly number[]): PassageRange[] {
   return out;
 }
 
+/** A lower-third page with the canon ids of its verse (for the session log, A4; never sent to the engine). */
+export interface LivePage extends LowerThird {
+  canonIds: number[];
+}
+
 /** Lower-third pages of a passage: one per verse, long verses in parts. */
-export function lowerThirdPages(p: PassageInput): LowerThird[] {
-  return verseSlides(p).map((s) => ({ reference: s.reference, text: s.text, edition: s.edition }));
+export function lowerThirdPages(p: PassageInput): LivePage[] {
+  return verseSlides(p).map((s) => ({ reference: s.reference, text: s.text, edition: s.edition, canonIds: s.source.canonIds }));
+}
+
+/** The lower third the engine paints (without the canon ids). */
+export function lowerThirdOf(page: LivePage): LowerThird {
+  return { reference: page.reference, text: page.text, edition: page.edition };
 }
 
 /** Loads the verses of `ranges` in `edition` (one chapter per call) and pages them. */
-export async function loadPages(ranges: readonly PassageRange[], edition: VersionInfo): Promise<LowerThird[]> {
-  const pages: LowerThird[] = [];
+export async function loadPages(ranges: readonly PassageRange[], edition: VersionInfo): Promise<LivePage[]> {
+  const pages: LivePage[] = [];
   for (const range of ranges) {
     const rows = (await Promise.all(chaptersOf(range).map((c) => api.getChapter(edition.code, range.book, c)))).flat();
     const verses = versesInRange(
@@ -52,7 +62,7 @@ export async function loadPages(ranges: readonly PassageRange[], edition: Versio
 }
 
 /** Pages of a cue from a workspace window; `null` when its edition is not installed. */
-export async function cuePages(cue: LiveCue, editions: readonly VersionInfo[]): Promise<{ edition: VersionInfo; pages: LowerThird[] } | null> {
+export async function cuePages(cue: LiveCue, editions: readonly VersionInfo[]): Promise<{ edition: VersionInfo; pages: LivePage[] } | null> {
   const edition = editions.find((v) => v.code === cue.version);
   if (!edition) return null;
   return { edition, pages: await loadPages(cueRanges(cue.canonIds), edition) };

@@ -44,6 +44,7 @@ pub mod modindex;
 pub mod personal;
 pub mod notelinks;
 pub mod prayer;
+pub mod preaching;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -131,6 +132,12 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             // Native close confirmation while on air; write-only, rate-limited app log.
             "confirm_dialog",
             "log_write",
+            // Session log after Stop (A4): save and name the session, verse list from it, and the
+            // bounded duplicate-passage check (references and titles only, never text).
+            "preaching_save",
+            "preaching_update",
+            "preaching_verse_list",
+            "preaching_earlier",
         ],
     ),
 ];
@@ -436,6 +443,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         prayer::prayer_lists, prayer::prayer_list_create, prayer::prayer_list_rename, prayer::prayer_list_delete,
         prayer::prayer_lists_reorder, prayer::prayer_items, prayer::prayer_item_create, prayer::prayer_item_update,
         prayer::prayer_item_status, prayer::prayer_item_delete, prayer::prayer_items_reorder, prayer::prayer_today, prayer::prayer_log,
+        // Preaching log and stream/presentation session log (N20, A4; private, not exposed through MCP)
+        preaching::preaching_list, preaching::preaching_get, preaching::preaching_save, preaching::preaching_update,
+        preaching::preaching_delete, preaching::preaching_verse_list, preaching::preaching_earlier,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)
@@ -523,10 +533,12 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write"] {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier"] {
             assert!(command_allowed("live", c), "{c}");
         }
-        for c in ["get_work_section", "share_protected", "slides_quotes", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge"] {
+        // The session log: its own save/edit/list commands only; no listing, reading or deleting
+        // of the log, and no general user-data writes.
+        for c in ["get_work_section", "share_protected", "slides_quotes", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge", "preaching_list", "preaching_get", "preaching_delete", "user_create_collection_with_items"] {
             assert!(!command_allowed("live", c), "{c}");
         }
         for label in ["present", "quick", "backup-quit", "Live", "live2", ""] {

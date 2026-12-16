@@ -31,9 +31,13 @@ import { refLang } from '../panels/slides/build';
 import { AUDIO, videoSettings, type VideoSettings } from './encode';
 import { LiveEngine, PUSH_BACKLOG_WARN } from './engine';
 import type { EngineStats } from './engine/protocol';
-import type { LowerThird } from './overlay';
 import { probeEnvironment, supportOf, type Support } from './support';
-import { cuePages, loadPages } from './verses';
+import { cuePages, loadPages, lowerThirdOf, type LivePage } from './verses';
+import { preachingApi, type PreachingEntry } from '../ipc/api';
+import { dateLabel } from '../panels/preachinglog/chapters';
+import { SessionRecorder, spanOf, spansOf } from '../panels/preachinglog/recorder';
+import { RepeatHint } from '../panels/preachinglog/RepeatHint';
+import { SessionDialog } from '../panels/preachinglog/SessionDialog';
 
 type Phase = 'off' | 'starting' | 'live' | 'stopping';
 type Probe = { kind: 'ok'; label: string; w: number; h: number } | { kind: 'failed'; error: string } | { kind: 'timeout' } | { kind: 'missing' } | { kind: 'running' };
@@ -127,7 +131,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
   const [editions, setEditions] = useState<VersionInfo[]>([]);
   const [edition, setEdition] = useState<string>('');
   const [passage, setPassage] = useState('');
-  const [pages, setPages] = useState<LowerThird[]>([]);
+  const [pages, setPages] = useState<LivePage[]>([]);
   const [page, setPage] = useState(0);
   const [shown, setShown] = useState(false);
 
@@ -137,6 +141,10 @@ function Studio({ initial }: { initial: LiveSettings }) {
   const [phase, setPhase] = useState<Phase>('off');
   const [status, setStatus] = useState<LiveSessionStatus | null>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
+  /** Session log while on air (A4): every verse put on the lower third, with its time. */
+  const recorderRef = useRef<SessionRecorder | null>(null);
+  /** The saved session whose outputs dialog is open (after Stop). */
+  const [session, setSession] = useState<PreachingEntry | null>(null);
 
   const fail = useCallback((e: unknown) => setMessage(liveErrorText(e, t)), [t]);
   const deviceFail = useCallback((e: unknown, device: MediaDevice) => setMessage(mediaErrorText(e, device, t)), [t]);
@@ -150,6 +158,26 @@ function Studio({ initial }: { initial: LiveSettings }) {
   phaseRef.current = phase;
   /** Bumped by every cue and passage load: a slower, older one never overwrites a newer one. */
   const versesSeq = useRef(0);
+
+  /**
+   * Saves the session log of the broadcast that just ended in the preaching log (nothing for a short
+   * test or when no verse was shown); with `show`, its outputs dialog opens.
+   */
+  const finishSession = useCallback(
+    async (show: boolean) => {
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      const input = recorder?.finish(Date.now(), 'stream', t('preaching.streamTitle', { date: dateLabel(recorder.startedAt, uiLang) }));
+      if (!input) return;
+      try {
+        const entry = await preachingApi.save(input);
+        if (show) setSession(entry);
+      } catch (e) {
+        setMessage(errorText(e, t));
+      }
+    },
+    [t, uiLang],
+  );
 
   /**
    * Ends the broadcast: the encoder stops (bounded, `WORKER_REPLY_MS`) and Rust stops publishing
@@ -179,8 +207,9 @@ function Studio({ initial }: { initial: LiveSettings }) {
       if (why) setMessage(why);
       else if (problem) fail(problem);
       if (engine?.closed) setEngineKey((k) => k + 1);
+      await finishSession(true);
     },
-    [fail],
+    [fail, finishSession],
   );
   const endBroadcastRef = useRef(endBroadcast);
   endBroadcastRef.current = endBroadcast;
@@ -283,10 +312,21 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   // Lower third follows page and visibility.
   const current = pages[page] ?? null;
+  const onAir = useMemo(() => (shown && current ? lowerThirdOf(current) : null), [shown, current]);
   useEffect(() => {
     if (engineGen === 0) return;
-    engineRef.current?.setLowerThird(shown ? current : null).catch((e: unknown) => failRef.current(e));
-  }, [current, shown, engineGen]);
+    engineRef.current?.setLowerThird(onAir).catch((e: unknown) => failRef.current(e));
+  }, [onAir, engineGen]);
+
+  // Session log: a verse on the lower third while live is one time mark (the parts of a long
+  // verse are one mark; the recorder drops repeats).
+  useEffect(() => {
+    if (phase !== 'live' || !shown || !current) return;
+    const range = spanOf(current.canonIds);
+    recorderRef.current?.mark(Date.now(), range ? { range } : { label: current.reference });
+  }, [phase, shown, current]);
+  // The passages loaded in the verse box, for the duplicate-passage hint.
+  const loadedSpans = useMemo(() => spansOf(pages.flatMap((p) => p.canonIds)), [pages]);
 
   const showCue = useCallback(
     async (cue: LiveCue) => {
@@ -358,7 +398,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
     if (asking.current) return;
     asking.current = true;
     try {
-      if (await confirmStep(t('live.closeConfirm'), t('live.closeConfirmOk'))) await liveApi.close();
+      if (await confirmStep(t('live.closeConfirm'), t('live.closeConfirmOk'))) {
+        // The window goes away: the session is saved without its dialog (the preaching log has it).
+        await finishSession(false);
+        await liveApi.close();
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -464,7 +508,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
       return;
     }
     // A failure reported while starting has already turned the phase back.
-    if (phaseRef.current === 'starting') setPhase('live');
+    if (phaseRef.current === 'starting') {
+      recorderRef.current = new SessionRecorder(Date.now());
+      setSession(null);
+      setPhase('live');
+    }
   };
 
   // getDisplayMedia probe (W0): must run inside the click handler (user gesture).
@@ -605,6 +653,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
               <p>{current.text}</p>
             </div>
           )}
+          <RepeatHint ranges={loadedSpans} />
           <div className="live-row">
             <button type="button" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
               {t('live.prev')}
@@ -695,6 +744,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           )}
         </section>
       </aside>
+      {session && <SessionDialog key={session.id} entry={session} onClose={() => setSession(null)} />}
     </div>
   );
 }

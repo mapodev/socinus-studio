@@ -21,6 +21,8 @@ export { contextApi } from './context';
 export { timelineApi } from './timeline';
 export { dossierApi } from './dossier';
 export { prayerApi } from './prayer';
+export { preachingApi, PREACHING_PAGE, PREACHING_MAX_MARKS, PREACHING_MAX_QUERY } from './preaching';
+export type { CanonSpan, EarlierUse, PreachingEdit, PreachingEntry, PreachingInput, PreachingKind, PreachingMark, PreachingPage } from './preaching';
 export { entityApi } from './entity';
 export { semanticApi } from './semantic';
 export { markStartup } from './perf';

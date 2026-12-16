@@ -4,6 +4,10 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- Session log for streams and presentations, and a Preaching Log (Tools › Preaching Log): while the Live Studio is on air or slides are presented, Studio notes every verse and slide shown with its time. Afterwards a dialog offers YouTube chapter lines (first at 00:00, at least 10 seconds apart), a description with the full references, and "Save as Verse List" (one undo step). Each session becomes a preaching-log entry with date, title, place and passages; own sermons can be added by hand, the log can be searched by passage, and the sermon editor and the Live Studio say when a passage was already used before. Only references and titles are stored, never text.
+
 ### Fixed
 
 - After switching the UI language, error and status messages in many panels and dialogs, an untitled document's autosaved title and the "similar verses" and concept search in Search › Meaning now use the new language at once.
