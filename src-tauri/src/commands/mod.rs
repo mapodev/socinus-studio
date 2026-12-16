@@ -49,6 +49,7 @@ pub mod notelinks;
 pub mod prayer;
 pub mod preaching;
 pub mod topicpaths;
+pub mod crosslinks;
 pub mod sermon;
 pub mod trainer;
 pub mod lists;
@@ -469,6 +470,11 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         topicpaths::topicpath_list, topicpaths::topicpath_get, topicpaths::topicpath_create, topicpaths::topicpath_update,
         topicpaths::topicpath_delete, topicpaths::topicpath_station_add, topicpaths::topicpath_station_update,
         topicpaths::topicpath_station_delete, topicpaths::topicpath_reorder, topicpaths::topicpath_export, topicpaths::topicpath_import,
+        // Own cross references and chains (A1; private, local, not exposed through MCP; chain files only via system dialogs)
+        crosslinks::crosslink_at, crosslinks::crosslink_get, crosslinks::crosslink_create, crosslinks::crosslink_update,
+        crosslinks::crosslink_delete, crosslinks::chain_list, crosslinks::chain_get, crosslinks::chain_at, crosslinks::chain_create,
+        crosslinks::chain_update, crosslinks::chain_delete, crosslinks::chain_member_add, crosslinks::chain_member_update,
+        crosslinks::chain_member_delete, crosslinks::chain_reorder, crosslinks::chain_export, crosslinks::chain_import,
         // Sermon editor depth (L64): illustration library (private, local, not exposed through MCP)
         // and the word counts of the speaking-time estimate (numbers only, never text)
         sermon::illustration_search, sermon::illustration_get, sermon::illustration_by_uids, sermon::illustration_create,

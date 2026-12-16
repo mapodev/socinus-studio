@@ -15,6 +15,9 @@
 //! - Plans keep their id, start day, state and completed days; history keeps verse and work visits.
 //! - Memory verses ("Lernverse", `memorize`) become memory verses in the deck named by their first
 //!   tag (none without tags); their Leitner box becomes an SM-2 state (`memory::from_mobile`).
+//! - Own cross references (`userXrefs`: `from`/`to` canon ranges, `note`, `createdAt`) become own
+//!   cross references without a type or label (`crosslinks::merge_link`: the same link in either
+//!   direction is not added twice; an empty note takes the file's).
 //! - Times: seconds in the file, milliseconds in Studio.
 //!
 //! The snippets and fingerprints of the file are not stored (Studio anchors never hold text).
@@ -43,11 +46,10 @@ const IGNORED_KEYS: &[&str] = &[
     "listening",
     "strongFavorites",
     "readingPlaces",
-    "userXrefs",
     "customPlans",
     "moduleFavorites",
 ];
-const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize"];
+const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize", "userXrefs"];
 
 /// Places anchors of the file in this content package.
 pub trait Resolver {
@@ -323,6 +325,17 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
         data.memory = Some(verses);
     }
+    if root.get("userXrefs").is_some_and(Value::is_array) {
+        let mut links = Vec::new();
+        for e in list(&root, "userXrefs") {
+            match user_xref(e) {
+                Some(_) if links.len() as i64 >= super::crosslinks::MAX_LINKS => cv.report.skip("tooMany"),
+                Some(link) => links.push(serde_json::to_value(link).map_err(|e| UserError::Format(e.to_string()))?),
+                None => cv.report.skip("invalidEntry"),
+            }
+        }
+        data.cross_links = Some(links);
+    }
     for key in IGNORED_KEYS {
         let n = root.get(*key).and_then(Value::as_array).map_or(0, Vec::len);
         if n > 0 {
@@ -330,6 +343,34 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
     }
     Ok((data, cv.report))
+}
+
+/// An own cross reference of the app (`{from: {canonFrom, canonTo}, to: …, note, createdAt}`), or
+/// `None` when a passage is missing or invalid. A note longer than Studio keeps is cut.
+fn user_xref(e: &Value) -> Option<super::crosslinks::CrossLink> {
+    let range = |key: &str| -> Option<[i64; 2]> {
+        let r = e.get(key)?;
+        let range = [int(r, "canonFrom")?, int(r, "canonTo")?];
+        super::crosslinks::check_range(&range).ok().map(|_| range)
+    };
+    let (from, to) = (range("from")?, range("to")?);
+    if from == to {
+        return None;
+    }
+    // line breaks of other systems become plain ones; other control characters are dropped
+    let note: String = text(e, "note")
+        .unwrap_or("")
+        .replace("\r\n", "\n")
+        .chars()
+        .map(|c| if c == '\r' { '\n' } else { c })
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(super::crosslinks::MAX_NOTE)
+        .collect();
+    let at = ms(int(e, "createdAt"));
+    Some(super::crosslinks::CrossLink { id: 0, from, to, kind: String::new(), label: String::new(), note, created_at: at, updated_at: at })
 }
 
 /// Character offset (Unicode scalar values) of a UTF-16 offset in `text`, clamped to the end.

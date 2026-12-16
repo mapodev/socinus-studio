@@ -26,6 +26,8 @@ export { preachingApi, PREACHING_PAGE, PREACHING_MAX_MARKS, PREACHING_MAX_QUERY 
 export type { CanonSpan, EarlierUse, PreachingEdit, PreachingEntry, PreachingInput, PreachingKind, PreachingMark, PreachingPage } from './preaching';
 export { topicPathsApi, TOPIC_PATH_LIMITS } from './topicpaths';
 export type { OwnPathInput, OwnPathSummary, OwnTopicPath, Station, StationInput, StationKind, StationText, StationWorkRef } from './topicpaths';
+export { crosslinksApi, CROSSLINK_LIMITS, LINK_KINDS } from './crosslinks';
+export type { CanonPair, Chain, ChainHit, ChainInput, ChainMember, ChainSummary, CrossLink, LinkCreated, LinkInput, CrossLinkKind, LinksAt, MemberInput } from './crosslinks';
 export { illustrationApi, sermonApi, ILLUSTRATION_PAGE, ILLUSTRATION_MAX_PASSAGES, ILLUSTRATION_MAX_TAGS, SERMON_MAX_WORD_RANGES } from './sermon';
 export type { Illustration, IllustrationInput, IllustrationKind, IllustrationPage, IllustrationQuery, IllustrationTag, IllustrationUse } from './sermon';
 export { trainerApi, TRAINER_MAX_DECK_WORDS, TRAINER_MAX_PARSE_ITEMS, TRAINER_MAX_RANGES } from './trainer';

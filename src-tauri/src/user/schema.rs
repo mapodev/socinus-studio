@@ -205,6 +205,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::trainer::MIGRATION,       // V20 vocabulary and parsing trainer (N13; local, not synced)
     super::lists::MIGRATION,         // V21 verse list notes, headings and smart lists (B5; local, not synced)
     super::quiz::MIGRATION,          // V22 Bible quizzes (N25/A9; local, not synced)
+    super::crosslinks::MIGRATION,    // V23 own cross references and chains (A1; local, not synced)
 ];
 
 /// Current schema version.

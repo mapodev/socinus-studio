@@ -10,6 +10,7 @@ pub mod autobackup;
 pub mod backup;
 pub mod bookmarks;
 pub mod custom_plans;
+pub mod crosslinks;
 pub mod bookbuilder;
 pub mod doc;
 pub mod drill;

@@ -20,6 +20,7 @@ import { useLinks, useSettings, type LinkGroup } from './store';
 import { openEntity, openPanel } from './workspaceApi';
 import { INSTANT_HIDE_DELAY, INSTANT_SHOW_DELAY, keyboardTarget, TARGET_SELECTOR, targetKey, targetOf as instantTargetOf, type InstantTarget } from './instantTargets';
 import { cardLabel, InstantCardBody } from './InstantCard';
+import { OwnLinksCard } from './crosslinks/OwnLinks';
 import './refHover.css';
 
 addTexts({
@@ -265,6 +266,7 @@ function PassageBody({ target, onClose }: { target: Extract<InstantTarget, { kin
           </p>
         ))}
         {text && text.verses.length > CARD_VERSES && <p className="rh-muted">{t('hover.more')}</p>}
+        <OwnLinksCard from={target.from} to={target.to} group={target.group} />
       </div>
       <div className="rh-actions">
         <button type="button" onClick={act(() => setPassage(target.group, passage))}>

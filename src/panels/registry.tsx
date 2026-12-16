@@ -17,6 +17,7 @@ import './echoes/texts';
 import './collections/texts';
 import './topics/texts';
 import './topics/ctxItems'; // own topic paths (A7): texts + "Add to Topic Path…" context-menu items
+import '../app/crosslinks/ctxItems'; // own cross references and chains (A1): texts + "Link to…" / "Add to chain" items
 import './context/texts';
 import './timeline/texts';
 import './entity/texts';

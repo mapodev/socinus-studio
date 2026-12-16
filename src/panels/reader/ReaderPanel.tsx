@@ -85,6 +85,9 @@ import { SECTION_ATTR, useContinuous } from './useContinuous';
 import { ContinuousChapter, type NeighbourCallbacks } from './ContinuousChapter';
 import { refKey } from './continuous';
 import type { ChapterRef } from './navigate';
+import { ChainBar } from '../../app/crosslinks/ChainBar';
+import { useOwnAt } from '../../app/crosslinks/OwnLinks';
+import { marksByVerse } from '../../app/crosslinks/model';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -328,6 +331,9 @@ export function ReaderPanel(props: PanelProps) {
     () => marksBy((data?.verses ?? []).map((v) => ({ key: v.verse, canonIds: v.canonIds })), highlights),
     [data, highlights],
   );
+  // Own cross references and chain places of the chapter (A1): a small marker at the verse.
+  const ownAt = useOwnAt(chapterBase, chapterBase + 999, mode === 'read' && visible);
+  const ownMarks = useMemo(() => marksByVerse(data?.verses ?? [], ownAt.links.links, ownAt.hits), [data, ownAt.links, ownAt.hits]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1056,6 +1062,7 @@ export function ReaderPanel(props: PanelProps) {
       margin={gf.data.version === 'RNT1630'}
       heat={heatMap}
       marks={verseMarks}
+      own={ownMarks}
       versePerLine={versePerLine}
       handlers={handlers}
       linkOf={linkOfWord}
@@ -1204,6 +1211,8 @@ export function ReaderPanel(props: PanelProps) {
       {mode === 'parallel' && <ParallelChips versions={versions} parallelVersions={parallelVersions} setParams={setParams} />}
 
       {witnessOn && <WitnessBar witnessKind={witnessKind} group={group} book={passage.book} setParams={setParams} />}
+
+      <ChainBar passage={passage} go={go} />
 
       <VisualFilterLegend vf={vf} />
       <GrammarFilterLegend gf={gf} current={[...focusedCanon][0] ?? null} onStep={stepGrammarHit} />

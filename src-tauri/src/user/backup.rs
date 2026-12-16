@@ -121,6 +121,14 @@ pub struct BackupData {
     /// untouched). JSON values, so one entry this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quizzes: Option<Vec<serde_json::Value>>,
+    /// Own cross references (`user::crosslinks::CrossLink`, A1); absent in older backups (then
+    /// `Replace` leaves them untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_links: Option<Vec<serde_json::Value>>,
+    /// Chains of passages (`user::crosslinks::Chain`, A1); absent in older backups (then `Replace`
+    /// leaves them untouched). JSON values, so one chain this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chains: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -167,6 +175,10 @@ pub struct Counts {
     pub smart_lists: usize,
     /// Bible quizzes.
     pub quizzes: usize,
+    /// Own cross references (A1).
+    pub cross_links: usize,
+    /// Chains (A1).
+    pub chains: usize,
 }
 
 impl BackupData {
@@ -203,6 +215,8 @@ impl BackupData {
             collection_headings: self.collection_headings.as_ref().map_or(0, Vec::len),
             smart_lists: self.smart_lists.as_ref().map_or(0, Vec::len),
             quizzes: self.quizzes.as_ref().map_or(0, Vec::len),
+            cross_links: self.cross_links.as_ref().map_or(0, Vec::len),
+            chains: self.chains.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -302,6 +316,20 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         smart_lists: Some(super::lists::export_smart(c)?),
         quizzes: Some(
             super::quiz::export(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        cross_links: Some(
+            super::crosslinks::all_links(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        chains: Some(
+            super::crosslinks::all_chains(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -464,6 +492,12 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.quizzes.is_some() {
             tx.execute_batch("DELETE FROM quiz;")?;
+        }
+        if data.cross_links.is_some() {
+            tx.execute_batch("DELETE FROM cross_link;")?;
+        }
+        if data.chains.is_some() {
+            tx.execute_batch("DELETE FROM chain; DELETE FROM chain_member;")?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -677,6 +711,20 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         if let Ok(it) = serde_json::from_value::<super::quiz::Quiz>(value.clone()) {
             if super::quiz::merge(&tx, &it)? {
                 n.quizzes += 1;
+            }
+        }
+    }
+    for value in data.cross_links.iter().flatten() {
+        if let Ok(l) = serde_json::from_value::<super::crosslinks::CrossLink>(value.clone()) {
+            if super::crosslinks::merge_link(&tx, &l)? == super::crosslinks::Merged::Added {
+                n.cross_links += 1;
+            }
+        }
+    }
+    for value in data.chains.iter().flatten() {
+        if let Ok(chain) = serde_json::from_value::<super::crosslinks::Chain>(value.clone()) {
+            if super::crosslinks::merge_chain(&tx, &chain)? == super::crosslinks::Merged::Added {
+                n.chains += 1;
             }
         }
     }

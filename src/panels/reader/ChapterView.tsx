@@ -20,6 +20,7 @@ import { buildBlocks, buildInlines, type Inline, type Range } from './layout';
 import { noteParts } from './noteText';
 import { markClass, type VerseMark } from './marks';
 import type { LinkKind } from './words';
+import type { VerseMarks } from '../../app/crosslinks/model';
 
 export interface VerseHandlers {
   onVerseNumber: (row: ReaderVerse, e: ReactMouseEvent) => void;
@@ -51,6 +52,8 @@ interface Props {
   heat?: ReadonlyMap<number, HeatVerse>;
   /** User highlights per local verse. */
   marks?: ReadonlyMap<number, VerseMark>;
+  /** Own cross references and chain places per local verse (A1). */
+  own?: ReadonlyMap<number, VerseMarks>;
   /** One verse per line even where the edition has paragraphs. */
   versePerLine?: boolean;
   /** Language of the edition (`hbo` reads right to left). */
@@ -93,7 +96,7 @@ export function isMarkClick(e: ReactMouseEvent): boolean {
   return !sel || sel.isCollapsed;
 }
 
-export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, versePerLine = false, lang, handlers, linkOf, lemma, wordClass, wordVf, wordGf }: Props) {
+export const ChapterView = memo(function ChapterView({ panelId, data, title, selected, focused, margin, heat, marks, own, versePerLine = false, lang, handlers, linkOf, lemma, wordClass, wordVf, wordGf }: Props) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const extras = useMemo(() => {
@@ -177,6 +180,7 @@ export const ChapterView = memo(function ChapterView({ panelId, data, title, sel
                     foc={focused.has(row.verse)}
                     heat={showNumber ? heat?.get(row.verse) : undefined}
                     mark={marks?.get(row.verse)}
+                    own={showNumber ? own?.get(row.verse) : undefined}
                     lemma={lemma?.get(row.verse)}
                     handlers={handlers}
                     linkOf={linkOf}
@@ -227,6 +231,7 @@ interface PieceProps {
   foc: boolean;
   heat: HeatVerse | undefined;
   mark: VerseMark | undefined;
+  own: VerseMarks | undefined;
   lemma: ReadonlySet<number> | undefined;
   handlers: VerseHandlers;
   linkOf: WordFn<LinkKind> | undefined;
@@ -238,7 +243,7 @@ interface PieceProps {
 }
 
 /** One verse (or the piece of a verse in one paragraph/line), re-rendered only when its own props change. */
-const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, showNumber, sel, foc, heat: h, mark, lemma, handlers, linkOf, wordClass, wordVf, wordGf, t, uiLang }: PieceProps) {
+const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, showNumber, sel, foc, heat: h, mark, own, lemma, handlers, linkOf, wordClass, wordVf, wordGf, t, uiLang }: PieceProps) {
   const dossier = showNumber ? dossiersStartingAt(row.canonIds)[0] : undefined;
   const dossierTitle = dossier ? (dossierById(dossier, uiLang)?.title ?? dossier) : '';
   return (
@@ -290,6 +295,17 @@ const VersePiece = memo(function VersePiece({ panelId, row, inl, xrefs, first, s
           className="rd-xref"
           title={t('reader.xrefs', { n: xrefs })}
           aria-label={t('reader.xrefs', { n: xrefs })}
+          onClick={() => handlers.onXref(row)}
+        />
+      )}
+      {own && (
+        <button
+          type="button"
+          className={`rd-ownlink${own.links === 0 ? ' chain' : ''}`}
+          data-own={own.links}
+          data-chains={own.chains}
+          title={[own.links > 0 ? t('xlink.marker', { n: own.links }) : '', own.chains > 0 ? t('xlink.chainMarker', { n: own.chains }) : ''].filter(Boolean).join(' · ')}
+          aria-label={[own.links > 0 ? t('xlink.marker', { n: own.links }) : '', own.chains > 0 ? t('xlink.chainMarker', { n: own.chains }) : ''].filter(Boolean).join(' · ')}
           onClick={() => handlers.onXref(row)}
         />
       )}

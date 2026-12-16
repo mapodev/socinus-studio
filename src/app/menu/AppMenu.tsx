@@ -10,6 +10,7 @@ import { useBackupAgent } from '../../panels/notes/backupAgent';
 import '../../panels/notes/notes.css';
 import { usePack } from '../studypack/store';
 import { useCopyVerses } from '../copyverses/store';
+import { useLinkDialog } from '../crosslinks/store';
 import { useT } from '../i18n';
 import { PLATFORM } from '../platform';
 import { useSettings } from '../store';
@@ -26,6 +27,7 @@ import { useDialogFocus } from '../focusTrap';
 const BackupDialog = lazy(() => import('../../panels/notes/BackupDialog').then((m) => ({ default: m.BackupDialog })));
 const PackDialog = lazy(() => import('../studypack/PackDialog').then((m) => ({ default: m.PackDialog })));
 const CopyVersesDialog = lazy(() => import('../copyverses/CopyVersesDialog').then((m) => ({ default: m.CopyVersesDialog })));
+const LinkDialog = lazy(() => import('../crosslinks/LinkDialog').then((m) => ({ default: m.LinkDialog })));
 
 /** In-app menu bar (Windows/Linux only; macOS has the native bar and renders nothing here). */
 export function AppMenuBar() {
@@ -131,6 +133,7 @@ export function MenuDialogs() {
   const openBackup = useUi((s) => s.openBackup);
   const packOpen = usePack((s) => s.mode !== null);
   const copyOpen = useCopyVerses((s) => s.request !== null);
+  const linkOpen = useLinkDialog((s) => s.request !== null);
   // Automatic backups and reload after a restore (F19).
   useBackupAgent();
   return (
@@ -150,6 +153,11 @@ export function MenuDialogs() {
       {copyOpen && (
         <Suspense fallback={null}>
           <CopyVersesDialog />
+        </Suspense>
+      )}
+      {linkOpen && (
+        <Suspense fallback={null}>
+          <LinkDialog />
         </Suspense>
       )}
     </>
