@@ -701,6 +701,10 @@ fn reads_own_data(store: &ContentStore) {
 #[test]
 fn a_rejected_package_leaves_the_bible_readable() {
     let s = stores("rejected");
+    // The fixture's stores are not used here, and the split one holds the package attached: on
+    // Windows a file open in another connection cannot be removed (os error 32) below.
+    drop(s.whole);
+    drop(s.split);
     let split = s.dir.join("bible-split.db");
     let pkg = s.dir.join(open::FILE);
     seal(&split, &sha256_hex(&pkg));
