@@ -129,13 +129,16 @@ struct InStream {
 #[derive(Debug)]
 pub struct ChunkReader {
     chunk_size: usize,
+    /// Received bytes; those before `start` are consumed (compacted on the next `feed`, so a
+    /// server with a tiny chunk size does not shift the buffer once per chunk).
     buf: Vec<u8>,
+    start: usize,
     streams: std::collections::HashMap<u32, InStream>,
 }
 
 impl Default for ChunkReader {
     fn default() -> Self {
-        ChunkReader { chunk_size: 128, buf: Vec::new(), streams: Default::default() }
+        ChunkReader { chunk_size: 128, buf: Vec::new(), start: 0, streams: Default::default() }
     }
 }
 
@@ -153,13 +156,17 @@ impl ChunkReader {
         if self.buffered() + data.len() > MAX_IN_BUFFERED {
             return Err(protocol("server sent more data than it lets the client process"));
         }
+        if self.start > 0 {
+            self.buf.drain(..self.start);
+            self.start = 0;
+        }
         self.buf.extend_from_slice(data);
         Ok(())
     }
 
     /// Unparsed bytes plus the payloads of messages still being reassembled.
     pub fn buffered(&self) -> usize {
-        self.buf.len() + self.streams.values().map(|s| s.payload.len()).sum::<usize>()
+        self.pending() + self.streams.values().map(|s| s.payload.len()).sum::<usize>()
     }
 
     pub fn set_chunk_size(&mut self, size: usize) {
@@ -168,7 +175,7 @@ impl ChunkReader {
 
     /// Bytes received but not yet part of a complete chunk.
     pub fn pending(&self) -> usize {
-        self.buf.len()
+        self.buf.len() - self.start
     }
 
     /// The next complete message, `None` when more bytes are needed.
@@ -183,7 +190,7 @@ impl ChunkReader {
     }
 
     fn next_chunk(&mut self) -> Result<ChunkStep, LiveError> {
-        let b = &self.buf;
+        let b = &self.buf[self.start..];
         let Some(&b0) = b.first() else { return Ok(ChunkStep::NeedMore) };
         let fmt = b0 >> 6;
         let (csid, mut pos) = match b0 & 0x3F {
@@ -245,7 +252,7 @@ impl ChunkReader {
         }
         // The whole chunk is there: update the stream state and consume it.
         let data = b[pos..pos + n].to_vec();
-        self.buf.drain(..pos + n);
+        self.start += pos + n;
         let s = self.streams.entry(csid).or_default();
         if fmt <= 2 || !s.has_header {
             s.delta = ts_field;
@@ -848,6 +855,28 @@ pub(crate) mod tests {
         r.feed(&out).unwrap();
         let m = r.next_message().unwrap().unwrap();
         assert_eq!((m.timestamp, m.payload), (0x0100_0000, vec![1, 2, 3, 4, 5, 6]));
+    }
+
+    /// A server with chunk size 1 sends one chunk per payload byte: the reader consumes them by
+    /// moving a cursor and still reassembles every message across arbitrary feed boundaries.
+    #[test]
+    fn tiny_chunks_across_feeds_reassemble() {
+        let w = ChunkWriter { chunk_size: 1 };
+        let mut out = Vec::new();
+        let payload: Vec<u8> = (0..=255u8).cycle().take(3000).collect();
+        w.write(&mut out, 5, 10, MSG_VIDEO, 1, &payload);
+        w.write(&mut out, 5, 20, MSG_VIDEO, 1, &[7, 8, 9]);
+        let mut r = ChunkReader::default();
+        r.set_chunk_size(1);
+        let mut got = Vec::new();
+        for piece in out.chunks(777) {
+            r.feed(piece).unwrap();
+            while let Some(m) = r.next_message().unwrap() {
+                got.push(m.payload);
+            }
+        }
+        assert_eq!(got, vec![payload, vec![7, 8, 9]]);
+        assert_eq!((r.pending(), r.buffered()), (0, 0));
     }
 
     #[test]

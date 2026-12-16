@@ -83,6 +83,13 @@ body.live {
   min-height: 18px;
 }
 
+/* State and warnings: the only live region of the health line (fps/kbps change every second). */
+.live-health-alerts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
 .live-state-live {
   color: var(--c-success);
 }

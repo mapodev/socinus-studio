@@ -108,7 +108,7 @@ pub(crate) fn build_keyed<V: Clone>(slots: &KeyedSlots<V>, key: &str, make: impl
 /// through the guard (`share_protected`); the presentation window only exchanges events.
 /// Everything else is rejected in [`handler`] before it runs (PLAN §9).
 pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
-    (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected"]),
+    (crate::quick::POPUP_LABEL, &["quick_lookup", "quick_model", "quick_hide", "quick_open", "share_protected", "log_write"]),
     (slides::PRESENT_LABEL, &[]),
     // The Live Studio (livestream PLAN §3 no. 7): its own commands, bounded Bible reads (one
     // chapter per call, every edition is free) and the guarded work quote; nothing else.
@@ -125,8 +125,12 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             "live_stop",
             "live_status",
             "live_quote",
+            "live_close",
             "list_versions",
             "get_chapter",
+            // Native close confirmation while on air; write-only, rate-limited app log.
+            "confirm_dialog",
+            "log_write",
         ],
     ),
 ];
@@ -313,6 +317,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live::live_start,
         live::live_push,
         live::live_stop,
+        live::live_close,
         live::live_status,
         live::live_quote,
         slides::slides_export_target,
@@ -518,7 +523,7 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "list_versions", "get_chapter"] {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write"] {
             assert!(command_allowed("live", c), "{c}");
         }
         for c in ["get_work_section", "share_protected", "slides_quotes", "user_export_backup", "clipboard_write", "quick_lookup", "live_open", "dossier_get", "speech_charge"] {

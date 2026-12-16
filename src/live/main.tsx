@@ -10,6 +10,8 @@ import '../styles.css';
 import './live.css';
 import './texts';
 import { useSettings } from '../app/store';
+import { AppErrorBoundary } from '../app/crash/AppErrorBoundary';
+import { logUiError } from '../app/log/forward';
 import { applyTheme } from '../theme/theme';
 import { LiveStudio } from './LiveStudio';
 
@@ -26,8 +28,16 @@ window.addEventListener('storage', (e) => {
 // No browser context menu (the picture and texts are painted on canvas).
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, {
+  // Render errors outside the boundary's reach go to the app log, like in the workspace windows.
+  onUncaughtError: (error, info) => {
+    console.error(error);
+    logUiError('react', error, info.componentStack);
+  },
+}).render(
   <StrictMode>
-    <LiveStudio />
+    <AppErrorBoundary canReport={false}>
+      <LiveStudio />
+    </AppErrorBoundary>
   </StrictMode>,
 );

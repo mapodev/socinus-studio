@@ -1576,7 +1576,7 @@ export { windowsApi, sessionsApi, listenHere, listenAll, emitAll, emitToWindow, 
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, SessionSeed, SessionPatch, SessionSummary } from './windows';
 export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
 export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
-export { liveApi, LIVE_CUE, LIVE_KEYFRAME } from './live';
+export { liveApi, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED } from './live';
 export type {
   LiveConfig,
   LiveCue,

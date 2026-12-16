@@ -755,6 +755,11 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 
 /// Quit requested (⌘Q, last window on Windows/Linux …): keep every open window in the session.
 /// Returns false when the app should keep running (macOS without windows, like a browser).
+/// The app is quitting (windows close without asking).
+pub fn is_quitting<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Windows>().is_some_and(|s| s.quitting.load(Ordering::SeqCst))
+}
+
 pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
     let state = app.state::<Windows>();
     if code.is_none() && (cfg!(target_os = "macos") || crate::quick::keeps_running(app)) && !state.quitting.load(Ordering::SeqCst) {

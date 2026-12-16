@@ -6,13 +6,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../app/i18n';
 import { errorText } from '../app/userData';
-import { liveErrorText } from './errors';
+import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
+import { confirmStep } from '../app/confirm';
 import { useSettings } from '../app/store';
 import {
   api,
   inTauri,
   listenHere,
   liveApi,
+  LIVE_CLOSE_REQUESTED,
   LIVE_CUE,
   LIVE_KEYFRAME,
   type LiveConfig,
@@ -26,7 +28,7 @@ import {
 } from '../ipc/api';
 import { parsePassages } from '../panels/slides/deck';
 import { refLang } from '../panels/slides/build';
-import { AUDIO, videoSettings } from './encode';
+import { AUDIO, videoSettings, type VideoSettings } from './encode';
 import { LiveEngine, PUSH_BACKLOG_WARN } from './engine';
 import type { EngineStats } from './engine/protocol';
 import type { LowerThird } from './overlay';
@@ -40,6 +42,13 @@ type Probe = { kind: 'ok'; label: string; w: number; h: number } | { kind: 'fail
 type DeviceChoice = string | null;
 
 const PROBE_TIMEOUT_MS = 20_000;
+const QUALITY_PRESETS: LiveVideoPreset[] = ['720p30', '1080p30'];
+
+/** "720p · 30 fps · 4,5 Mbit/s" with the bitrate in the UI language's number format. */
+function qualityLabel(v: VideoSettings, lang: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const mbps = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(v.kbps / 1000);
+  return t('live.qualityOption', { size: `${v.height}p`, fps: v.fps, mbps });
+}
 
 function clock(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -103,6 +112,8 @@ function Studio({ initial }: { initial: LiveSettings }) {
   /** Bumped when an engine is ready. The engine effects wait for it (0 = none announced yet), so a
    * new engine gets its camera, microphone and lower third once, not again on the announcing render. */
   const [engineGen, setEngineGen] = useState(0);
+  /** Bumped to replace an engine that was closed (worker died, or disposed after a stop timeout). */
+  const [engineKey, setEngineKey] = useState(0);
   const [stats, setStats] = useState<EngineStats | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -128,32 +139,64 @@ function Studio({ initial }: { initial: LiveSettings }) {
   const [probe, setProbe] = useState<Probe | null>(null);
 
   const fail = useCallback((e: unknown) => setMessage(liveErrorText(e, t)), [t]);
-  // Device, edition and lower-third effects report through this ref: a new `fail` (language
+  const deviceFail = useCallback((e: unknown, device: MediaDevice) => setMessage(mediaErrorText(e, device, t)), [t]);
+  // Device, edition and lower-third effects report through these refs: a new `fail` (language
   // change) must never restart the camera, the microphone or the edition fetch.
   const failRef = useRef(fail);
   failRef.current = fail;
+  const deviceFailRef = useRef(deviceFail);
+  deviceFailRef.current = deviceFail;
   const phaseRef = useRef<Phase>('off');
   phaseRef.current = phase;
+  /** Bumped by every cue and passage load: a slower, older one never overwrites a newer one. */
+  const versesSeq = useRef(0);
 
-  // The encoders gave up while live: stop the stream (Rust side too) and say why.
-  const encoderFailed = useCallback(
-    async (m: string) => {
-      setMessage(t('live.encoderFailed', { message: m }));
-      if (phaseRef.current !== 'live' && phaseRef.current !== 'starting') return;
+  /**
+   * Ends the broadcast: the encoder stops (bounded, `WORKER_REPLY_MS`) and Rust stops publishing
+   * whatever the encoder did. `why` (already translated) wins over errors of the stop itself. A
+   * closed engine is replaced afterwards, so the preview comes back.
+   */
+  const endBroadcast = useCallback(
+    async (why: string | null) => {
       phaseRef.current = 'stopping';
       setPhase('stopping');
+      const engine = engineRef.current;
+      let problem: unknown = null;
       try {
-        await liveApi.stop();
+        await engine?.stopEncoding();
       } catch (e) {
-        fail(e);
+        problem = e;
+      } finally {
+        try {
+          await liveApi.stop();
+        } catch (e) {
+          problem ??= e;
+        }
       }
       setStatus(null);
+      phaseRef.current = 'off';
       setPhase('off');
+      if (why) setMessage(why);
+      else if (problem) fail(problem);
+      if (engine?.closed) setEngineKey((k) => k + 1);
     },
-    [t, fail],
+    [fail],
   );
-  const encoderFailedRef = useRef(encoderFailed);
-  encoderFailedRef.current = encoderFailed;
+  const endBroadcastRef = useRef(endBroadcast);
+  endBroadcastRef.current = endBroadcast;
+
+  // The engine cannot go on (encoders gave up, worker died, pushes refused): stop the stream
+  // (Rust side too) and say why.
+  const engineFailed = useCallback(
+    (m: string) => {
+      const why = t('live.broadcastEnded', { message: liveErrorText(m, t) });
+      if (phaseRef.current !== 'live' && phaseRef.current !== 'starting') return setMessage(why);
+      void endBroadcast(why);
+    },
+    [t, endBroadcast],
+  );
+  const engineFailedRef = useRef(engineFailed);
+  engineFailedRef.current = engineFailed;
 
   // Engine: one per canvas. The canvas is made here, not in JSX: control of a canvas moves to the
   // worker once (`transferControlToOffscreen`), so a re-run of this effect (StrictMode, a new
@@ -167,9 +210,9 @@ function Studio({ initial }: { initial: LiveSettings }) {
     wrap.appendChild(canvas);
     const engine = new LiveEngine(canvas, video, t('live.testPicture'), {
       stats: setStats,
-      error: (m) => setMessage(t('live.error', { message: m })),
-      recovered: (m) => setMessage(t('live.encoderRecovered', { message: m })),
-      failed: (m) => void encoderFailedRef.current(m),
+      error: (m) => setMessage(t('live.error', { message: liveErrorText(m, t) })),
+      recovered: (m) => setMessage(t('live.encoderRecovered', { message: liveErrorText(m, t) })),
+      failed: (m) => engineFailedRef.current(m),
     });
     engineRef.current = engine;
     setEngineGen((g) => g + 1);
@@ -180,7 +223,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
     };
     // Label texts are fixed per engine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video]);
+  }, [video, engineKey]);
 
   const refreshDevices = useCallback(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -189,9 +232,10 @@ function Studio({ initial }: { initial: LiveSettings }) {
   }, []);
 
   useEffect(() => {
-    void refreshDevices();
-    navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-    return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices);
+    const refresh = () => void refreshDevices().catch((e: unknown) => failRef.current(e));
+    refresh();
+    navigator.mediaDevices.addEventListener('devicechange', refresh);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
   }, [refreshDevices]);
 
   useEffect(() => {
@@ -200,7 +244,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
     engine
       .setCamera(camera)
       .then(refreshDevices)
-      .catch((e: unknown) => failRef.current(e));
+      .catch((e: unknown) => deviceFailRef.current(e, 'camera'));
   }, [camera, engineGen, refreshDevices]);
 
   useEffect(() => {
@@ -212,7 +256,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
     engineRef.current
       ?.setMicrophone(mic)
       .then(refreshDevices)
-      .catch((e: unknown) => failRef.current(e));
+      .catch((e: unknown) => deviceFailRef.current(e, 'microphone'));
     // The microphone (and with it the sample rate) changes only off air.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mic, engineGen, refreshDevices]);
@@ -242,7 +286,9 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
   const showCue = useCallback(
     async (cue: LiveCue) => {
+      const seq = ++versesSeq.current;
       const result = await cuePages(cue, editions.length > 0 ? editions : await api.listVersions());
+      if (seq !== versesSeq.current) return;
       if (!result) return setMessage(t('live.editionMissing', { code: cue.version }));
       if (result.pages.length === 0) return setMessage(t('live.noVerses'));
       setMessage(null);
@@ -264,6 +310,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
     const keep = (off: () => void) => (disposed ? off() : offs.push(off));
     void listenHere<LiveCue>(LIVE_CUE, (e) => void showCueRef.current(e.payload).catch(failRef.current)).then(keep, failRef.current);
     void listenHere(LIVE_KEYFRAME, () => engineRef.current?.requestKeyFrame()).then(keep, failRef.current);
+    void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequestedRef.current()).then(keep, failRef.current);
     void liveApi
       .takeCue()
       .then((cue) => (cue && !disposed ? showCueRef.current(cue) : undefined))
@@ -271,30 +318,61 @@ function Studio({ initial }: { initial: LiveSettings }) {
     return () => {
       disposed = true;
       offs.forEach((off) => off());
+      // Unmounted while on air (a render error replaced the studio): nothing feeds or confirms the
+      // stream any more, so it ends here and the window can close again.
+      if (phaseRef.current !== 'off') void liveApi.stop().catch(() => undefined);
     };
   }, []);
 
-  // Health while live.
+  // Health while live. When every destination has given up (refused key, no connection for
+  // 10 min), the broadcast ends and their error stays visible.
+  const onStatus = (s: LiveSessionStatus | null) => {
+    setStatus(s);
+    const dests = s?.destinations ?? [];
+    if (phaseRef.current !== 'live' || dests.length === 0 || !dests.every((d) => d.state === 'stopped')) return;
+    const error = dests.find((d) => d.error)?.error;
+    void endBroadcast(t('live.broadcastEnded', { message: error ? liveErrorText(error, t) : t('live.state.stopped') }));
+  };
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
   useEffect(() => {
     if (phase !== 'live') return;
     const timer = window.setInterval(
       () =>
         void liveApi
           .status()
-          .then(setStatus)
+          .then((s) => onStatusRef.current(s))
           .catch((e: unknown) => failRef.current(e)),
       1000,
     );
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Closing the window while on air: Rust held the close and asks through this event.
+  const asking = useRef(false);
+  const closeRequested = async () => {
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      if (await confirmStep(t('live.closeConfirm'), t('live.closeConfirmOk'))) await liveApi.close();
+    } catch (e) {
+      fail(e);
+    } finally {
+      asking.current = false;
+    }
+  };
+  const closeRequestedRef = useRef(closeRequested);
+  closeRequestedRef.current = closeRequested;
+
   const loadPassage = async () => {
     const ed = editions.find((v) => v.code === edition);
     if (!ed) return setMessage(t('live.editionMissing', { code: edition }));
     const ranges = parsePassages(passage, refLang(ed), uiLang);
     if (ranges.length === 0) return setMessage(t('live.badPassage'));
+    const seq = ++versesSeq.current;
     try {
       const loaded = await loadPages(ranges, ed);
+      if (seq !== versesSeq.current) return;
       if (loaded.length === 0) return setMessage(t('live.noVerses'));
       setMessage(null);
       setPages(loaded);
@@ -375,25 +453,14 @@ function Studio({ initial }: { initial: LiveSettings }) {
     } catch (e) {
       // The session runs but nothing would feed it: end it before saying why.
       await liveApi.stop().catch(() => undefined);
-      setMessage(t('live.encoderFailed', { message: e instanceof Error ? e.message : String(e) }));
+      setMessage(t('live.encoderFailed', { message: liveErrorText(e, t) }));
+      phaseRef.current = 'off';
       setPhase('off');
+      if (engine.closed) setEngineKey((k) => k + 1);
       return;
     }
     // A failure reported while starting has already turned the phase back.
     if (phaseRef.current === 'starting') setPhase('live');
-  };
-
-  const stop = async () => {
-    phaseRef.current = 'stopping';
-    setPhase('stopping');
-    try {
-      await engineRef.current?.stopEncoding();
-      await liveApi.stop();
-    } catch (e) {
-      fail(e);
-    }
-    setStatus(null);
-    setPhase('off');
   };
 
   // getDisplayMedia probe (W0): must run inside the click handler (user gesture).
@@ -417,8 +484,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
       .catch((e: unknown) => {
         settled = true;
         clearTimeout(timer);
-        const err = e instanceof Error ? `${e.name}: ${e.message}` : errorText(e, t);
-        setProbe({ kind: 'failed', error: err });
+        setProbe({ kind: 'failed', error: mediaErrorText(e, 'screen', t) });
       });
   };
 
@@ -433,10 +499,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
     <div className="live-studio">
       <main className="live-main">
         <div className="live-onair" data-live={phase === 'live'}>
-          {phase === 'live' ? t('live.onAir', { time: clock(status?.uptimeS ?? 0) }) : t('live.offAir')}
+          <span role="status">{phase === 'live' ? t('live.onAir') : t('live.offAir')}</span>
+          {phase === 'live' && <span> {clock(status?.uptimeS ?? 0)}</span>}
         </div>
         <div className="live-canvas-wrap" ref={canvasWrapRef} />
-        <div className="live-health" role="status">
+        <div className="live-health">
           {stats && (
             <span>
               {t('live.health', {
@@ -447,16 +514,19 @@ function Studio({ initial }: { initial: LiveSettings }) {
               })}
             </span>
           )}
-          {destStatus && (
-            <span className={`live-state live-state-${destStatus.state}`}>
-              {dest?.name}: {t(`live.state.${destStatus.state}`)}
-              {destStatus.error ? ` · ${liveErrorText(destStatus.error, t)}` : ''}
-            </span>
-          )}
-          {backlog > PUSH_BACKLOG_WARN && <span className="live-warn">{t('live.backlog', { n: backlog })}</span>}
-          {engine && engine.droppedBatches > 0 && phase === 'live' && (
-            <span className="live-warn">{t(engine.droppingBacklog ? 'live.backlogDropping' : 'live.backlogDropped', { n: engine.droppedBatches })}</span>
-          )}
+          <span className="live-health-alerts" role="status">
+            {destStatus && (
+              <span className={`live-state live-state-${destStatus.state}`}>
+                {dest?.name}: {t(`live.state.${destStatus.state}`)}
+                {destStatus.error ? ` · ${liveErrorText(destStatus.error, t)}` : ''}
+              </span>
+            )}
+            {backlog > PUSH_BACKLOG_WARN && <span className="live-warn">{t('live.backlog', { n: backlog })}</span>}
+            {engine && engine.droppedBatches > 0 && phase === 'live' && (
+              <span className="live-warn">{t(engine.droppingBacklog ? 'live.backlogDropping' : 'live.backlogDropped', { n: engine.droppedBatches })}</span>
+            )}
+            {engine && engine.pushErrors > 0 && phase === 'live' && <span className="live-warn">{t('live.pushErrors', { n: engine.pushErrors })}</span>}
+          </span>
         </div>
         {message && (
           <p className="live-message" role="alert">
@@ -581,8 +651,11 @@ function Studio({ initial }: { initial: LiveSettings }) {
             <label className="live-field">
               <span>{t('live.quality')}</span>
               <select value={preset} disabled={!offAir} onChange={(e) => void saveConfig({ ...config, video: e.target.value as LiveVideoPreset })}>
-                <option value="720p30">720p · 30 · 4.5 Mbit/s</option>
-                <option value="1080p30">1080p · 30 · 8 Mbit/s</option>
+                {QUALITY_PRESETS.map((p) => (
+                  <option key={p} value={p}>
+                    {qualityLabel(videoSettings(p), uiLang, t)}
+                  </option>
+                ))}
               </select>
             </label>
           </section>
@@ -590,7 +663,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
 
         <section className="live-section live-go">
           {phase === 'live' || phase === 'stopping' ? (
-            <button type="button" className="live-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
+            <button type="button" className="live-stop" disabled={phase === 'stopping'} onClick={() => void endBroadcast(null)}>
               {phase === 'stopping' ? t('live.stopping') : t('live.stop')}
             </button>
           ) : (

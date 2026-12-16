@@ -99,6 +99,8 @@ export interface LiveQuote {
 export const LIVE_CUE = 'live:cue';
 /** Event to the Live Studio: a destination (re)connected and waits for a key frame. */
 export const LIVE_KEYFRAME = 'live:keyframe';
+/** Event to the Live Studio: the user wants to close it while on air (confirm, then `close`). */
+export const LIVE_CLOSE_REQUESTED = 'live:close-requested';
 
 export const liveApi = {
   /** Opens or focuses the Live Studio; with `cue` the verses go on its lower third. */
@@ -113,6 +115,8 @@ export const liveApi = {
   /** One batch of encoded chunks (format of `src/live/batch.ts`) as a raw body. */
   push: (batch: Uint8Array) => invoke<void>('live_push', batch),
   stop: () => invoke<void>('live_stop'),
+  /** Stops the stream (bounded) and closes the Live Studio without asking again. */
+  close: () => invoke<void>('live_close'),
   status: () => invoke<LiveSessionStatus | null>('live_status'),
   /** A work quote through the export rule (`ExportKind::Stream`). */
   quote: (workId: number, blockId: number, start: number | null, end: number | null) =>

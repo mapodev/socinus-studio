@@ -45,8 +45,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Such a thread that still reaches `Publish.Start` unpublishes at once (the pump checks the flag
 /// first); a new session started in that moment may get "stream key in use" once and connects
 /// on its next attempt (backoff 1 s).
-const STOP_WAIT: Duration = Duration::from_secs(2);
+pub const STOP_WAIT: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
+/// A destination that has not been live for this long stops retrying (PLAN W9: up to 10 min).
+const RETRY_TOTAL: Duration = Duration::from_secs(10 * 60);
+/// A server that refuses the stream this many times in a row (wrong or expired stream key) is not
+/// asked again: the destination stops and keeps the error for the UI.
+const MAX_REJECTIONS: u32 = 3;
+/// Overflowing destination queues ask the encoder for a key frame at most this often.
+const KEY_REQUEST_EVERY: Duration = Duration::from_secs(1);
 
 /// One entry of a batch: `[track u8, flags u8, ts_us i64 LE, len u32 LE, bytes…]`.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +133,13 @@ pub struct Packet {
     pub body: Vec<u8>,
 }
 
+/// What a converted batch entry is: a frame, or a sequence header to keep for reconnects.
+enum Kind {
+    Frame,
+    Avc(OutputFormat),
+    Aac,
+}
+
 /// Metadata and sequence headers, resent on every (re)connect.
 #[derive(Debug, Default, Clone)]
 struct HeaderSet {
@@ -151,22 +165,25 @@ pub struct Queue {
 }
 
 impl Queue {
-    pub fn push(&self, p: Arc<Packet>) {
+    /// Queues a packet; true when the queue overflowed and now waits for a key frame (the caller
+    /// asks the encoder for one).
+    pub fn push(&self, p: Arc<Packet>) -> bool {
         let mut s = self.state.lock();
         if s.closed {
-            return;
+            return false;
         }
         if s.waiting_key && !p.header {
             if p.type_id == MSG_VIDEO && p.key {
                 s.waiting_key = false;
             } else {
                 s.dropped += 1;
-                return;
+                return false;
             }
         }
         s.bytes += p.body.len();
         s.items.push_back(p);
-        if span(&s.items) > MAX_QUEUE_MS || s.bytes > MAX_QUEUE_BYTES {
+        let overflowed = span(&s.items) > MAX_QUEUE_MS || s.bytes > MAX_QUEUE_BYTES;
+        if overflowed {
             let before = s.items.len();
             s.items.retain(|p| p.header);
             s.dropped += (before - s.items.len()) as u64;
@@ -175,6 +192,7 @@ impl Queue {
         }
         drop(s);
         self.ready.notify_one();
+        overflowed
     }
 
     pub fn pop(&self, timeout: Duration) -> Option<Arc<Packet>> {
@@ -341,6 +359,9 @@ pub struct Session {
     headers: Arc<Mutex<HeaderSet>>,
     dests: Vec<Arc<Dest>>,
     workers: Vec<JoinHandle<()>>,
+    hooks: Arc<Hooks>,
+    /// Last key-frame request after a queue overflow (rate limit, [`KEY_REQUEST_EVERY`]).
+    last_key_request: Option<Instant>,
     start_us: Option<i64>,
     last_ts: [u32; 3],
     started: Instant,
@@ -395,6 +416,8 @@ impl Session {
             headers: headers.clone(),
             dests: Vec::new(),
             workers: Vec::new(),
+            hooks: hooks.clone(),
+            last_key_request: None,
             start_us: None,
             last_ts: [0; 3],
             started: Instant::now(),
@@ -421,27 +444,42 @@ impl Session {
         Ok(session)
     }
 
-    fn dispatch(&self, output: Option<OutputFormat>, p: Packet) {
-        let p = Arc::new(p);
+    /// Queues `p` for every destination of `output` (`None`: all); true when a queue overflowed.
+    fn dispatch(&self, output: Option<OutputFormat>, p: &Arc<Packet>) -> bool {
+        let mut overflowed = false;
         for d in &self.dests {
             if output.is_none_or(|o| d.spec.output == o) {
-                d.queue.push(p.clone());
+                overflowed |= d.queue.push(p.clone());
             }
         }
+        overflowed
     }
 
-    /// Takes one batch from the worker.
+    /// Asks the encoder for a key frame after a queue overflow, at most every [`KEY_REQUEST_EVERY`].
+    fn request_key(&mut self) {
+        if self.last_key_request.is_some_and(|t| t.elapsed() < KEY_REQUEST_EVERY) {
+            return;
+        }
+        self.last_key_request = Some(Instant::now());
+        (self.hooks.request_key)();
+    }
+
+    /// Takes one batch from the worker. Every entry is converted before any is queued: a bad entry
+    /// rejects the whole batch, so no destination gets half of it (frames without their headers).
     pub fn push_batch(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
         let mut entries = parse_batch(bytes)?;
         // Interleave audio and video by time; configs keep their place before their frame.
         entries.sort_by_key(|e| e.ts_us);
-        self.rate.add(bytes.len());
+        let mut start_us = self.start_us;
+        let mut last_ts = self.last_ts;
+        let mut reordered = false;
+        let mut planned: Vec<(Option<OutputFormat>, Kind, Packet)> = Vec::with_capacity(entries.len());
         for e in entries {
-            let start = *self.start_us.get_or_insert(e.ts_us);
+            let start = *start_us.get_or_insert(e.ts_us);
             let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
             let track = usize::from(e.track);
-            let ts_ms = ms.max(self.last_ts[track]);
-            self.last_ts[track] = ts_ms;
+            let ts_ms = ms.max(last_ts[track]);
+            last_ts[track] = ts_ms;
             let config = e.flags & FLAG_CONFIG != 0;
             match OutputFormat::of_track(e.track) {
                 Some(format) => {
@@ -449,11 +487,7 @@ impl Session {
                         return Err(LiveError::Protocol("video for an output that is not running".into()));
                     }
                     if config {
-                        let p = Arc::new(Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? });
-                        self.headers.lock().avc[format.index()] = Some(p.clone());
-                        for d in self.dests.iter().filter(|d| d.spec.output == format) {
-                            d.queue.push(p.clone());
-                        }
+                        planned.push((Some(format), Kind::Avc(format), Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? }));
                     } else {
                         // WebCodecs hands out frames in decode order with presentation times and
                         // never a decode time. The H.264 encoders of WebKit and Chromium do not
@@ -461,29 +495,41 @@ impl Session {
                         // Media Foundation's output is matched to input order), so decode time ==
                         // presentation time and the composition time is 0. A time going backwards
                         // would mean reordering: the frame keeps the clamped time and it is logged.
-                        if ms < self.last_ts[track] && !self.reorder_warned {
-                            self.reorder_warned = true;
-                            log::warn!("live: video timestamps go backwards (encoder reorders frames); composition time 0 is wrong for this encoder");
-                        }
+                        reordered |= ms < ts_ms;
                         let key = e.flags & FLAG_KEY != 0;
-                        self.video_frames += 1;
-                        self.dispatch(Some(format), Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) });
+                        planned.push((Some(format), Kind::Frame, Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) }));
                     }
                 }
                 None => {
                     if config {
                         let asc = flv::audio_specific_config(e.data)?;
-                        let p = Arc::new(Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) });
-                        self.headers.lock().aac = Some(p.clone());
-                        for d in &self.dests {
-                            d.queue.push(p.clone());
-                        }
+                        planned.push((None, Kind::Aac, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) }));
                     } else {
-                        self.audio_frames += 1;
-                        self.dispatch(None, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) });
+                        planned.push((None, Kind::Frame, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) }));
                     }
                 }
             }
+        }
+        self.start_us = start_us;
+        self.last_ts = last_ts;
+        self.rate.add(bytes.len());
+        if reordered && !self.reorder_warned {
+            self.reorder_warned = true;
+            log::warn!("live: video timestamps go backwards (encoder reorders frames); composition time 0 is wrong for this encoder");
+        }
+        let mut overflowed = false;
+        for (output, kind, p) in planned {
+            let p = Arc::new(p);
+            match kind {
+                Kind::Frame if p.type_id == MSG_VIDEO => self.video_frames += 1,
+                Kind::Frame => self.audio_frames += 1,
+                Kind::Avc(format) => self.headers.lock().avc[format.index()] = Some(p.clone()),
+                Kind::Aac => self.headers.lock().aac = Some(p.clone()),
+            }
+            overflowed |= self.dispatch(output, &p);
+        }
+        if overflowed {
+            self.request_key();
         }
         Ok(())
     }
@@ -544,9 +590,33 @@ fn sleep_unless_stopped(dest: &Dest, total: Duration) {
     }
 }
 
+/// Whether a destination stops retrying: the server refused the stream [`MAX_REJECTIONS`] times
+/// in a row, or it has not been live for [`RETRY_TOTAL`].
+fn gives_up(rejections: u32, failing_for: Duration) -> bool {
+    rejections >= MAX_REJECTIONS || failing_for >= RETRY_TOTAL
+}
+
+/// Records a failed attempt and waits out the backoff; false when the destination gives up (it
+/// stays stopped with its error, its queue closed).
+fn after_failure(dest: &Dest, e: &LiveError, rejections: &mut u32, failing_since: Instant, backoff: &mut Duration) -> bool {
+    *rejections = if matches!(e, LiveError::Rejected(_)) { *rejections + 1 } else { 0 };
+    dest.fail(e);
+    if gives_up(*rejections, failing_since.elapsed()) {
+        log::warn!("live: destination {} gives up after {} s without a connection", dest.spec.id, failing_since.elapsed().as_secs());
+        dest.queue.close();
+        return false;
+    }
+    sleep_unless_stopped(dest, *backoff);
+    *backoff = (*backoff * 2).min(BACKOFF_MAX);
+    true
+}
+
 fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
     let mut backoff = Duration::from_secs(1);
     let mut first = true;
+    // Since when the destination has not been live, and how often in a row it was refused.
+    let mut failing_since = Instant::now();
+    let mut rejections = 0u32;
     while !dest.stop.load(Ordering::SeqCst) {
         dest.set_state(if first { DestState::Connecting } else { DestState::Reconnecting });
         if !first {
@@ -556,9 +626,9 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
         let mut publisher = match (hooks.connect)(&dest.spec.target) {
             Ok(p) => p,
             Err(e) => {
-                dest.fail(&e);
-                sleep_unless_stopped(dest, backoff);
-                backoff = (backoff * 2).min(BACKOFF_MAX);
+                if !after_failure(dest, &e, &mut rejections, failing_since, &mut backoff) {
+                    break;
+                }
                 continue;
             }
         };
@@ -568,9 +638,11 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
         let output = dest.spec.output.index();
         let initial: Vec<Arc<Packet>> = [set.meta[output].clone(), set.avc[output].clone(), set.aac.clone()].into_iter().flatten().collect();
         let mut conn = Connection::new();
+        let mut went_live = false;
         let result = initial.iter().try_for_each(|p| conn.send(dest, &mut publisher, p)).and_then(|()| {
             dest.set_state(DestState::Live);
             backoff = Duration::from_secs(1);
+            went_live = true;
             pump(dest, &mut publisher, &mut conn)
         });
         match result {
@@ -579,9 +651,13 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
                 break;
             }
             Err(e) => {
-                dest.fail(&e);
-                sleep_unless_stopped(dest, backoff);
-                backoff = (backoff * 2).min(BACKOFF_MAX);
+                if went_live {
+                    failing_since = Instant::now();
+                    rejections = 0;
+                }
+                if !after_failure(dest, &e, &mut rejections, failing_since, &mut backoff) {
+                    break;
+                }
             }
         }
     }
@@ -845,6 +921,101 @@ mod tests {
         // Without the stop flag the 1 s backoff would end in a second attempt.
         std::thread::sleep(Duration::from_millis(1500));
         assert_eq!(attempts.load(Ordering::SeqCst), after_drop);
+    }
+
+    fn counting_rejecting_hooks(attempts: Arc<std::sync::atomic::AtomicU32>) -> Hooks {
+        Hooks {
+            connect: Box::new(move |_| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                Err(LiveError::Rejected("NetStream.Publish.BadName: secret-key-9".into()))
+            }),
+            request_key: Box::new(|| {}),
+        }
+    }
+
+    #[test]
+    fn a_refused_stream_key_stops_the_destination_and_keeps_the_error() {
+        let attempts = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let target = Target::new("rtmp://127.0.0.1:1/live", "secret-key-9").unwrap();
+        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "r".into(), output: OutputFormat::Landscape, target }], counting_rejecting_hooks(attempts.clone())).unwrap();
+        // Backoff 1 s + 2 s between the three attempts.
+        let until = Instant::now() + Duration::from_secs(8);
+        while session.status().destinations[0].state != DestState::Stopped {
+            assert!(Instant::now() < until, "destination kept retrying: {:?}", session.status().destinations[0]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let d = &session.status().destinations[0];
+        assert_eq!(attempts.load(Ordering::SeqCst), MAX_REJECTIONS);
+        let err = d.error.clone().expect("the error stays for the UI");
+        assert!(err.contains("BadName") && !err.contains("secret-key-9"), "{err}");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(attempts.load(Ordering::SeqCst), MAX_REJECTIONS, "no attempt after giving up");
+        session.stop();
+    }
+
+    #[test]
+    fn retrying_is_capped() {
+        assert!(!gives_up(0, Duration::from_secs(60)));
+        assert!(!gives_up(MAX_REJECTIONS - 1, Duration::ZERO));
+        assert!(gives_up(MAX_REJECTIONS, Duration::ZERO), "repeated refusals are final");
+        assert!(!gives_up(0, RETRY_TOTAL - Duration::from_secs(1)));
+        assert!(gives_up(0, RETRY_TOTAL), "PLAN W9: reconnecting ends after 10 min");
+    }
+
+    fn offline_session(request_key: Box<dyn Fn() + Send + Sync>) -> Session {
+        // The destination never connects, so nothing leaves its queue.
+        let hooks = Hooks {
+            connect: Box::new(|_| {
+                std::thread::sleep(Duration::from_millis(200));
+                Err(LiveError::Closed)
+            }),
+            request_key,
+        };
+        let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "q".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
+    }
+
+    #[test]
+    fn a_bad_entry_rejects_the_whole_batch() {
+        let mut session = offline_session(Box::new(|| {}));
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 2000, &[0x03]);
+        assert!(session.push_batch(&b).is_err());
+        assert_eq!(session.dests[0].queue.state.lock().items.len(), 0, "nothing of the batch was queued");
+        assert!(session.headers.lock().avc[0].is_none(), "its header was not kept either");
+        assert_eq!((session.status().video_frames, session.start_us), (0, None));
+        // A good batch afterwards goes through whole.
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+        session.push_batch(&b).unwrap();
+        assert_eq!(session.dests[0].queue.state.lock().items.len(), 2);
+        session.stop();
+    }
+
+    #[test]
+    fn an_overflowing_queue_asks_for_a_key_frame_at_most_once_a_second() {
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let k = keys.clone();
+        let mut session = offline_session(Box::new(move || {
+            k.fetch_add(1, Ordering::SeqCst);
+        }));
+        let overflow = |session: &mut Session, from_ms: i64| {
+            let mut b = Vec::new();
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, from_ms * 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+            for i in 1..=110i64 {
+                entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, (from_ms + i * 33) * 1000, &[0, 0, 0, 2, 0x41, 0x9A]);
+            }
+            session.push_batch(&b).unwrap();
+        };
+        overflow(&mut session, 0);
+        assert_eq!(keys.load(Ordering::SeqCst), 1, "the overflow asked for a key frame");
+        overflow(&mut session, 4000);
+        assert_eq!(keys.load(Ordering::SeqCst), 1, "rate-limited");
+        assert!(session.dests[0].queue.dropped() > 100);
+        session.stop();
     }
 
     #[test]

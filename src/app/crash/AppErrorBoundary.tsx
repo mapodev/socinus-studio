@@ -16,7 +16,7 @@ interface Caught {
   componentStack: string;
 }
 
-function Fallback({ caught }: { caught: Caught }) {
+function Fallback({ caught, canReport }: { caught: Caught; canReport: boolean }) {
   const t = useT();
   const [report, setReport] = useState(false);
   return (
@@ -24,9 +24,11 @@ function Fallback({ caught }: { caught: Caught }) {
       <p className="app-crashed-title">{t('crash.app.title')}</p>
       <p className="app-crashed-hint">{t('crash.app.hint')}</p>
       <div className="app-crashed-actions">
-        <button type="button" onClick={() => setReport(true)}>
-          {t('crash.send')}
-        </button>
+        {canReport && (
+          <button type="button" onClick={() => setReport(true)}>
+            {t('crash.send')}
+          </button>
+        )}
         <button type="button" className="primary" onClick={() => window.location.reload()}>
           {t('crash.app.reload')}
         </button>
@@ -38,7 +40,11 @@ function Fallback({ caught }: { caught: Caught }) {
   );
 }
 
-export class AppErrorBoundary extends Component<{ children: ReactNode }, { caught: Caught | null }> {
+/**
+ * `canReport={false}` in windows whose command allowlist has no crash-report commands (Live
+ * Studio, quick-lookup popup): they offer only "Reload window".
+ */
+export class AppErrorBoundary extends Component<{ children: ReactNode; canReport?: boolean }, { caught: Caught | null }> {
   state: { caught: Caught | null } = { caught: null };
 
   static getDerivedStateFromError(error: unknown): { caught: Caught } {
@@ -53,6 +59,6 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { caugh
   }
 
   render(): ReactNode {
-    return this.state.caught ? <Fallback caught={this.state.caught} /> : this.props.children;
+    return this.state.caught ? <Fallback caught={this.state.caught} canReport={this.props.canReport ?? true} /> : this.props.children;
   }
 }

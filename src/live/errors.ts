@@ -22,6 +22,26 @@ addTexts({
     'live.err.protocol': 'Der Streaming-Server antwortet unerwartet.',
     'live.err.window': 'Diese Aktion ist nur im Live-Studio möglich.',
     'live.err.other': 'Beim Live-Streaming ist ein Fehler aufgetreten.',
+    'live.err.videoEncoder': 'Der Video-Encoder ist ausgefallen.',
+    'live.err.audioEncoder': 'Der Audio-Encoder ist ausgefallen.',
+    'live.err.videoUnsupported': 'Dieses System kann das Video in dieser Qualität nicht kodieren.',
+    'live.err.audioUnsupported': 'Dieses System kann den Ton nicht kodieren.',
+    'live.err.micRate': 'Das Mikrofon läuft mit einer anderen Abtastrate als die Sendung; gesendet wird Stille.',
+    'live.err.compositor': 'Die Bildverarbeitung des Live-Studios ist ausgefallen.',
+    'live.err.engineTimeout': 'Die Bildverarbeitung des Live-Studios antwortet nicht.',
+    'live.err.push': 'Die Sendedaten erreichen das Programm nicht mehr.',
+    'live.err.camera.denied': 'Kein Zugriff auf die Kamera. Bitte erlauben (macOS: Systemeinstellungen › Datenschutz & Sicherheit › Kamera).',
+    'live.err.camera.notFound': 'Die Kamera wurde nicht gefunden.',
+    'live.err.camera.busy': 'Die Kamera wird gerade von einem anderen Programm verwendet.',
+    'live.err.camera.aborted': 'Die Kamera konnte nicht gestartet werden.',
+    'live.err.microphone.denied': 'Kein Zugriff auf das Mikrofon. Bitte erlauben (macOS: Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon).',
+    'live.err.microphone.notFound': 'Das Mikrofon wurde nicht gefunden.',
+    'live.err.microphone.busy': 'Das Mikrofon wird gerade von einem anderen Programm verwendet.',
+    'live.err.microphone.aborted': 'Das Mikrofon konnte nicht gestartet werden.',
+    'live.err.screen.denied': 'Keine Erlaubnis für die Bildschirmaufnahme (macOS: Systemeinstellungen › Datenschutz & Sicherheit › Bildschirm- und Systemaudioaufnahme).',
+    'live.err.screen.notFound': 'Kein Bildschirm zum Aufnehmen gefunden.',
+    'live.err.screen.busy': 'Der Bildschirm kann gerade nicht aufgenommen werden.',
+    'live.err.screen.aborted': 'Die Bildschirmaufnahme wurde abgebrochen.',
   },
   en: {
     'live.err.connection': 'No connection to the streaming server.',
@@ -37,6 +57,26 @@ addTexts({
     'live.err.protocol': 'The streaming server answered unexpectedly.',
     'live.err.window': 'This action is only available in the Live Studio.',
     'live.err.other': 'Live streaming ran into an error.',
+    'live.err.videoEncoder': 'The video encoder failed.',
+    'live.err.audioEncoder': 'The audio encoder failed.',
+    'live.err.videoUnsupported': 'This system cannot encode video at this quality.',
+    'live.err.audioUnsupported': 'This system cannot encode the audio.',
+    'live.err.micRate': 'The microphone runs at a different sample rate than the stream; silence is sent instead.',
+    'live.err.compositor': 'The picture engine of the Live Studio failed.',
+    'live.err.engineTimeout': 'The picture engine of the Live Studio does not respond.',
+    'live.err.push': 'The stream data no longer reaches the app.',
+    'live.err.camera.denied': 'No access to the camera. Please allow it (macOS: System Settings › Privacy & Security › Camera).',
+    'live.err.camera.notFound': 'The camera was not found.',
+    'live.err.camera.busy': 'The camera is in use by another app.',
+    'live.err.camera.aborted': 'The camera could not be started.',
+    'live.err.microphone.denied': 'No access to the microphone. Please allow it (macOS: System Settings › Privacy & Security › Microphone).',
+    'live.err.microphone.notFound': 'The microphone was not found.',
+    'live.err.microphone.busy': 'The microphone is in use by another app.',
+    'live.err.microphone.aborted': 'The microphone could not be started.',
+    'live.err.screen.denied': 'No permission to record the screen (macOS: System Settings › Privacy & Security › Screen & System Audio Recording).',
+    'live.err.screen.notFound': 'No screen to record was found.',
+    'live.err.screen.busy': 'The screen cannot be recorded right now.',
+    'live.err.screen.aborted': 'Screen recording was cancelled.',
   },
   pl: {
     'live.err.connection': 'Brak połączenia z serwerem transmisji.',
@@ -52,6 +92,26 @@ addTexts({
     'live.err.protocol': 'Serwer transmisji odpowiada w nieoczekiwany sposób.',
     'live.err.window': 'Ta czynność jest dostępna tylko w Studiu na żywo.',
     'live.err.other': 'Podczas transmisji na żywo wystąpił błąd.',
+    'live.err.videoEncoder': 'Koder wideo przestał działać.',
+    'live.err.audioEncoder': 'Koder dźwięku przestał działać.',
+    'live.err.videoUnsupported': 'Ten system nie potrafi kodować wideo w tej jakości.',
+    'live.err.audioUnsupported': 'Ten system nie potrafi kodować dźwięku.',
+    'live.err.micRate': 'Mikrofon działa z inną częstotliwością próbkowania niż transmisja; wysyłana jest cisza.',
+    'live.err.compositor': 'Przetwarzanie obrazu w Studiu na żywo przestało działać.',
+    'live.err.engineTimeout': 'Przetwarzanie obrazu w Studiu na żywo nie odpowiada.',
+    'live.err.push': 'Dane transmisji nie docierają już do aplikacji.',
+    'live.err.camera.denied': 'Brak dostępu do kamery. Zezwól na dostęp (macOS: Ustawienia systemowe › Prywatność i ochrona › Kamera).',
+    'live.err.camera.notFound': 'Nie znaleziono kamery.',
+    'live.err.camera.busy': 'Kamera jest używana przez inny program.',
+    'live.err.camera.aborted': 'Nie udało się uruchomić kamery.',
+    'live.err.microphone.denied': 'Brak dostępu do mikrofonu. Zezwól na dostęp (macOS: Ustawienia systemowe › Prywatność i ochrona › Mikrofon).',
+    'live.err.microphone.notFound': 'Nie znaleziono mikrofonu.',
+    'live.err.microphone.busy': 'Mikrofon jest używany przez inny program.',
+    'live.err.microphone.aborted': 'Nie udało się uruchomić mikrofonu.',
+    'live.err.screen.denied': 'Brak zgody na nagrywanie ekranu (macOS: Ustawienia systemowe › Prywatność i ochrona › Nagrywanie ekranu i dźwięku systemowego).',
+    'live.err.screen.notFound': 'Nie znaleziono ekranu do nagrania.',
+    'live.err.screen.busy': 'Nie można teraz nagrać ekranu.',
+    'live.err.screen.aborted': 'Nagrywanie ekranu zostało przerwane.',
   },
 });
 
@@ -70,6 +130,15 @@ const CATEGORIES: [prefix: string, key: string][] = [
   ['keychain:', 'live.err.keychain'],
   ['protocol:', 'live.err.protocol'],
   ['command only in the Live Studio window', 'live.err.window'],
+  // Codes of the window's own engine (`engine.ts`, `engine/worker.ts`).
+  ['video encoder:', 'live.err.videoEncoder'],
+  ['audio encoder:', 'live.err.audioEncoder'],
+  ['video unsupported:', 'live.err.videoUnsupported'],
+  ['audio unsupported:', 'live.err.audioUnsupported'],
+  ['microphone rate:', 'live.err.micRate'],
+  ['compositor:', 'live.err.compositor'],
+  ['engine timeout:', 'live.err.engineTimeout'],
+  ['push:', 'live.err.push'],
 ];
 
 /** UI text for a `[live] …` error, or `null` when the message is not one. */
@@ -89,4 +158,29 @@ export function liveErrorText(error: unknown, t: T): string {
   const live = liveErrorKey(message);
   if (!live) return errorText(error, t);
   return live.detail ? `${t(live.key)} (${live.detail})` : t(live.key);
+}
+
+export type MediaDevice = 'camera' | 'microphone' | 'screen';
+
+/** `getUserMedia`/`getDisplayMedia` failures (DOMException names) → reason part of the text key. */
+const MEDIA_REASONS: Record<string, string> = {
+  NotAllowedError: 'denied',
+  SecurityError: 'denied',
+  NotFoundError: 'notFound',
+  OverconstrainedError: 'notFound',
+  NotReadableError: 'busy',
+  AbortError: 'aborted',
+};
+
+/**
+ * Error text for a failed camera, microphone or screen request: the browser's English message
+ * only as detail in brackets; anything that is not a media error goes through `liveErrorText`.
+ */
+export function mediaErrorText(error: unknown, device: MediaDevice, t: T): string {
+  const e = typeof error === 'object' && error !== null ? (error as { name?: unknown; message?: unknown }) : null;
+  const reason = typeof e?.name === 'string' ? MEDIA_REASONS[e.name] : undefined;
+  if (!reason) return liveErrorText(error, t);
+  const text = t(`live.err.${device}.${reason}`);
+  const detail = typeof e?.message === 'string' ? e.message.trim() : '';
+  return detail ? `${text} (${detail})` : text;
 }

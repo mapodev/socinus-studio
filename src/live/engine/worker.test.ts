@@ -87,7 +87,7 @@ describe('compositor worker encoders', () => {
     await settle();
     const [reply] = ofType('started');
     expect(reply?.ok).toBe(false);
-    expect(reply?.error).toContain('not supported');
+    expect(reply?.error).toContain('[live] video unsupported:');
     expect(videoEncoders).toHaveLength(0);
   });
 
@@ -95,14 +95,14 @@ describe('compositor worker encoders', () => {
     start();
     await settle();
     videoEncoders[0]!.crash('GPU process lost');
-    expect(ofType('recovered')).toEqual([{ type: 'recovered', message: 'video encoder: GPU process lost' }]);
+    expect(ofType('recovered')).toEqual([{ type: 'recovered', message: '[live] video encoder: GPU process lost' }]);
     expect(videoEncoders).toHaveLength(2);
     expect(videoEncoders[1]!.state).toBe('configured');
     // A late error of the replaced encoder changes nothing.
     videoEncoders[0]!.init.error(new Error('stale'));
     expect(ofType('failed')).toHaveLength(0);
     audioEncoders[0]!.crash('audio gone');
-    expect(ofType('failed')).toEqual([{ type: 'failed', message: 'audio encoder: audio gone' }]);
+    expect(ofType('failed')).toEqual([{ type: 'failed', message: '[live] audio encoder: audio gone' }]);
     expect(videoEncoders[1]!.state).toBe('closed');
     expect(audioEncoders[0]!.state).toBe('closed');
     // Encoding is over: a new start works again.
@@ -116,7 +116,7 @@ describe('compositor worker encoders', () => {
     start();
     send({ type: 'stop' });
     await settle();
-    expect(ofType('started')[0]).toEqual({ type: 'started', ok: false, error: 'start cancelled' });
+    expect(ofType('started')[0]).toEqual({ type: 'started', ok: false, error: '[live] settings: start cancelled' });
     expect(videoEncoders).toHaveLength(0);
   });
 });

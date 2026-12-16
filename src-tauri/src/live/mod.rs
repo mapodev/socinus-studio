@@ -159,6 +159,10 @@ pub enum Slot {
 pub struct LiveState {
     session: Mutex<Slot>,
     pub cue: Mutex<Option<LiveCue>>,
+    /// Stops started in the background (window closed); [`LiveState::shutdown`] waits for them.
+    stopping: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    /// The user confirmed closing the Live Studio while on air: the next close goes through.
+    pub close_confirmed: std::sync::atomic::AtomicBool,
 }
 
 /// A reserved start ([`LiveState::begin_start`]). Dropped without [`StartGuard::finish`] (an
@@ -219,6 +223,40 @@ impl LiveState {
                 None
             }
             Slot::Idle => None,
+        }
+    }
+
+    /// A session runs or a start is under way.
+    pub fn is_active(&self) -> bool {
+        !matches!(*self.session.lock(), Slot::Idle)
+    }
+
+    /// Stops the running session on a background thread (the window closed); a start under way
+    /// is cancelled. [`LiveState::shutdown`] waits for such stops when the app exits.
+    pub fn stop_in_background(&self) {
+        if let Some(session) = self.take() {
+            match std::thread::Builder::new().name("live-stop".into()).spawn(move || session.stop()) {
+                Ok(handle) => self.stopping.lock().push(handle),
+                Err(e) => log::warn!("live: no thread to stop the session: {e}"),
+            }
+        }
+    }
+
+    /// App exit: stops a running session (clean unpublish, bounded by `session::STOP_WAIT`) and
+    /// waits up to `wait` in all for stops still under way, so the process does not end mid-unpublish.
+    pub fn shutdown(&self, wait: std::time::Duration) {
+        let until = std::time::Instant::now() + wait;
+        if let Some(session) = self.take() {
+            session.stop();
+        }
+        let handles = std::mem::take(&mut *self.stopping.lock());
+        for handle in handles {
+            while !handle.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
         }
     }
 
@@ -303,6 +341,21 @@ mod tests {
         assert!(guard.finish(idle_session()).is_err());
         assert!(state.with_session(|_| ()).is_none(), "the cancelled session is not installed");
         assert!(state.begin_start().is_ok());
+    }
+
+    #[test]
+    fn shutdown_stops_the_session_and_waits_for_background_stops() {
+        let state = LiveState::default();
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        assert!(state.is_active());
+        state.stop_in_background();
+        assert!(!state.is_active(), "the session left the slot at once");
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        let t = std::time::Instant::now();
+        state.shutdown(session::STOP_WAIT + std::time::Duration::from_millis(500));
+        assert!(t.elapsed() < session::STOP_WAIT + std::time::Duration::from_secs(1), "bounded: {:?}", t.elapsed());
+        assert!(!state.is_active());
+        assert!(state.stopping.lock().is_empty());
     }
 
     #[test]

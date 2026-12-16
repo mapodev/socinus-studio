@@ -29,6 +29,25 @@ export { PUSH_BACKLOG_WARN } from './backlog';
 
 type StartReply = { ok: boolean; error: string | null };
 
+/** The worker answers `start` and `stop` within this time, or the engine stops waiting. */
+export const WORKER_REPLY_MS = 5000;
+/** This many failed `live_push` calls in a row end the broadcast (about two seconds of batches). */
+export const PUSH_FAIL_LIMIT = 60;
+
+/** True when `p` settles within `ms`, false when the time ran out first. */
+function settlesWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    p.then(done, done);
+  });
+}
+
+const detailOf = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : String((e as { message?: unknown } | null)?.message ?? e)).replace(/^\[live\]\s*/, '');
+
 export class LiveEngine {
   private readonly worker: Worker;
   private readonly ready: Promise<boolean>;
@@ -53,6 +72,7 @@ export class LiveEngine {
   backlog = 0;
   /** `live_push` calls that failed while live. */
   pushErrors = 0;
+  private pushFailuresInRow = 0;
 
   /**
    * Takes over `canvas` for good (`transferControlToOffscreen` works once per canvas): create one
@@ -70,9 +90,9 @@ export class LiveEngine {
     // them, so its death answers them all (and ends the stream like an encoder failure).
     this.worker.onerror = (e: ErrorEvent) => {
       e.preventDefault();
-      this.workerDied(e.message || 'compositor worker stopped');
+      this.workerDied(`[live] compositor: ${e.message || 'worker stopped'}`);
     };
-    this.worker.onmessageerror = () => this.workerDied('compositor worker message could not be read');
+    this.worker.onmessageerror = () => this.workerDied('[live] compositor: worker message could not be read');
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       switch (m.type) {
@@ -115,7 +135,11 @@ export class LiveEngine {
   }
 
   private send(m: ToWorker, transfer: Transferable[] = []): void {
-    if (this.dead) return;
+    if (this.dead || this.disposed) {
+      // Frames and bitmaps nobody receives hold GPU/camera memory until closed.
+      for (const t of transfer) (t as { close?: () => void }).close?.();
+      return;
+    }
     this.worker.postMessage(m, transfer);
   }
 
@@ -124,6 +148,7 @@ export class LiveEngine {
     if (this.dead || this.disposed) return;
     this.dead = message;
     this.pushing = false;
+    this.stopFallback();
     this.resolveReady(false);
     this.trackReply?.(false);
     this.trackReply = null;
@@ -155,7 +180,7 @@ export class LiveEngine {
     try {
       admitted = this.gate.admit(batch, this.backlog);
     } catch (e) {
-      this.events.error(e instanceof Error ? e.message : String(e));
+      this.events.error(`[live] push: ${detailOf(e)}`);
       return;
     }
     if (admitted.requestKey) this.requestKeyFrame();
@@ -164,9 +189,21 @@ export class LiveEngine {
     this.backlog += 1;
     this.pushChain = this.pushChain
       .then(() => liveApi.push(bytes))
-      .catch(() => {
-        if (this.pushing) this.pushErrors += 1;
-      })
+      .then(
+        () => {
+          this.pushFailuresInRow = 0;
+        },
+        (e: unknown) => {
+          if (!this.pushing) return;
+          this.pushErrors += 1;
+          this.pushFailuresInRow += 1;
+          // Rust takes nothing any more (session gone, every batch refused): end the broadcast.
+          if (this.pushFailuresInRow >= PUSH_FAIL_LIMIT) {
+            this.pushing = false;
+            this.events.failed(`[live] push: ${detailOf(e)}`);
+          }
+        },
+      )
       .finally(() => {
         this.backlog -= 1;
       });
@@ -193,11 +230,14 @@ export class LiveEngine {
     this.fallbackVideo = video;
     this.fallbackTimer = window.setInterval(() => {
       if (video.readyState < 2 || video.videoWidth === 0) return;
+      let frame: VideoFrame | null = null;
       try {
-        const frame = new VideoFrame(video, { timestamp: Math.round(nowMs() * 1000) });
+        frame = new VideoFrame(video, { timestamp: Math.round(nowMs() * 1000) });
         this.send({ type: 'frame', frame }, [frame]);
       } catch (e) {
-        this.events.error(e instanceof Error ? e.message : String(e));
+        // Not transferred: release it here (a no-op for a frame that did move).
+        frame?.close();
+        this.events.error(`[live] compositor: ${detailOf(e)}`);
       }
     }, 1000 / this.size.fps);
   }
@@ -229,7 +269,7 @@ export class LiveEngine {
     }
     this.camera = stream;
     const track = stream.getVideoTracks()[0];
-    if (!track) throw new Error('no video track');
+    if (!track) throw new DOMException('no video track', 'NotFoundError');
     const clone = track.clone();
     const ok = await new Promise<boolean>((resolve) => {
       if (this.dead) {
@@ -308,7 +348,13 @@ export class LiveEngine {
       const channels = e.data;
       this.send({ type: 'audio', channels, sampleRate: ctx.sampleRate, arrivalMs: nowMs() }, channels.map((c) => c.buffer as ArrayBuffer));
     };
-    if (ctx.state === 'suspended') await ctx.resume();
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+    } catch (e) {
+      node.port.onmessage = null;
+      abandon();
+      throw e;
+    }
     if (stale()) {
       node.port.onmessage = null;
       return abandon();
@@ -345,24 +391,51 @@ export class LiveEngine {
     if (this.dead) throw new Error(this.dead);
     this.pushing = true;
     this.pushErrors = 0;
+    this.pushFailuresInRow = 0;
     this.gate.reset();
     const reply = await new Promise<StartReply>((resolve) => {
-      this.startReply = resolve;
+      const timer = setTimeout(() => {
+        if (this.startReply !== settle) return;
+        this.startReply = null;
+        // Cancels a start still checking the encoder configuration (or ends a late one).
+        this.send({ type: 'stop' });
+        resolve({ ok: false, error: '[live] engine timeout: start' });
+      }, WORKER_REPLY_MS);
+      const settle = (r: StartReply) => {
+        clearTimeout(timer);
+        resolve(r);
+      };
+      this.startReply = settle;
       this.send({ type: 'start', video, sampleRate: this.sampleRate });
     });
     if (!reply.ok) {
       this.pushing = false;
-      throw new Error(reply.error ?? 'encoder did not start');
+      throw new Error(reply.error ?? '[live] video encoder: did not start');
     }
   }
 
-  /** Stops encoding and waits until the last batch reached Rust. */
+  /**
+   * Stops encoding and waits until the last batch reached Rust. A worker that does not confirm
+   * within `WORKER_REPLY_MS` (an encoder flush that never settles) is ended for good: the engine
+   * is disposed and the call rejects; the window then needs a new engine (`closed`).
+   */
   async stopEncoding(): Promise<void> {
     const done = this.dead ? Promise.resolve() : new Promise<void>((resolve) => (this.stopped = resolve));
     this.send({ type: 'stop' });
-    await done;
-    await this.pushChain;
+    const finished = await settlesWithin(
+      done.then(() => this.pushChain),
+      WORKER_REPLY_MS,
+    );
     this.pushing = false;
+    if (!finished) {
+      this.dispose();
+      throw new Error('[live] engine timeout: stop');
+    }
+  }
+
+  /** Disposed, or its worker died: it shows and encodes nothing any more. */
+  get closed(): boolean {
+    return this.disposed || this.dead !== null;
   }
 
   requestKeyFrame(): void {
@@ -381,8 +454,10 @@ export class LiveEngine {
     void this.mic?.ctx.close();
     this.mic = null;
     this.worker.terminate();
-    this.startReply?.({ ok: false, error: 'engine closed' });
+    this.startReply?.({ ok: false, error: '[live] compositor: engine closed' });
     this.startReply = null;
+    this.trackReply?.(false);
+    this.trackReply = null;
     this.stopped?.();
     this.stopped = null;
   }

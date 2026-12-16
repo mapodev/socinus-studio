@@ -43,6 +43,8 @@ let overlayStart = 0;
 
 let origin = nowMs();
 let next = 0;
+/** Bumped whenever `origin` and `next` restart; a tick that spans a restart discards its frame. */
+let clockEpoch = 0;
 let encoding: Encoding | null = null;
 let microphone = false;
 
@@ -59,6 +61,11 @@ const MIC_GAP_MS = 300;
 const MAX_RECOVERIES = 1;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Error text in the `[live] <code>: <detail>` form the window translates (`src/live/errors.ts`). */
+const coded = (e: unknown) => {
+  const m = messageOf(e);
+  return m.startsWith('[live]') ? m : `[live] ${m}`;
+};
 
 function closeQuietly(encoder: VideoEncoder | AudioEncoder): void {
   try {
@@ -112,7 +119,7 @@ class Encoding {
         chunk.copyTo(data);
         this.batch.add({ track: TRACK_VIDEO_LANDSCAPE, flags: chunk.type === 'key' ? FLAG_KEY : 0, tsUs: chunk.timestamp, data });
       },
-      error: (e) => this.failed(encoder, `video encoder: ${e.message}`),
+      error: (e) => this.failed(encoder, `[live] video encoder: ${e.message}`),
     });
     encoder.configure(videoEncoderConfig(this.settings));
     return encoder;
@@ -131,7 +138,7 @@ class Encoding {
         chunk.copyTo(data);
         this.batch.add({ track: TRACK_AUDIO, flags: 0, tsUs: chunk.timestamp, data });
       },
-      error: (e) => this.failed(encoder, `audio encoder: ${e.message}`),
+      error: (e) => this.failed(encoder, `[live] audio encoder: ${e.message}`),
     });
     encoder.configure({ ...audioEncoderConfig(), sampleRate: this.sampleRate });
     return encoder;
@@ -173,7 +180,7 @@ class Encoding {
 
   encodeFrame(source: OffscreenCanvas, index: number): void {
     if (this.video.state === 'closed') {
-      this.failed(this.video, 'video encoder closed');
+      this.failed(this.video, '[live] video encoder: closed');
       return;
     }
     if (this.video.state !== 'configured') return;
@@ -198,7 +205,7 @@ class Encoding {
 
   private encodeSamples(channels: Float32Array[], arrivalMs: number): void {
     if (this.audio.state === 'closed') {
-      this.failed(this.audio, 'audio encoder closed');
+      this.failed(this.audio, '[live] audio encoder: closed');
       return;
     }
     if (this.audio.state !== 'configured') return;
@@ -220,7 +227,7 @@ class Encoding {
   /** Microphone samples; another sample rate than configured is refused (silence instead). */
   encodeAudio(channels: Float32Array[], sampleRate: number, arrivalMs: number): boolean {
     if (sampleRate !== this.sampleRate) {
-      if (!this.rateWarned) post({ type: 'error', message: `microphone runs at ${sampleRate} Hz, the stream at ${this.sampleRate} Hz` });
+      if (!this.rateWarned) post({ type: 'error', message: `[live] microphone rate: ${sampleRate} Hz, stream ${this.sampleRate} Hz` });
       this.rateWarned = true;
       return false;
     }
@@ -299,12 +306,15 @@ function drawTestPicture(index: number): void {
 async function render(index: number, now: number): Promise<void> {
   if (!comp) return;
   comp.clear(0, 0, 0);
-  if (camera) {
-    if (cameraDirty) {
-      cameraDirty = false;
-      await comp.upload('camera', camera);
-    }
-    comp.draw('camera', 1, coverUv(camera.displayWidth, camera.displayHeight, width, height, mirror));
+  let cam = camera;
+  if (cam && cameraDirty) {
+    cameraDirty = false;
+    await comp.upload('camera', cam);
+    // Switched off (closed) or replaced while uploading: draw what is current now.
+    cam = camera;
+  }
+  if (cam) {
+    comp.draw('camera', 1, coverUv(cam.displayWidth, cam.displayHeight, width, height, mirror));
   } else {
     drawTestPicture(index);
     comp.draw('test');
@@ -313,11 +323,14 @@ async function render(index: number, now: number): Promise<void> {
 }
 
 async function tick(): Promise<void> {
+  const epoch = clockEpoch;
   const due = dueFrame(nowMs(), origin, fps, next);
   const now = nowMs();
   try {
     await render(due.index, now);
-    if (encoding && canvas) {
+    // The clock restarted (Go live) during the render: this frame belongs to the old clock and
+    // is neither encoded nor allowed to move `next` (that would stall the new clock).
+    if (epoch === clockEpoch && encoding && canvas) {
       encoding.dropped += due.skipped;
       encoding.encodeFrame(canvas, due.index);
       if (microphone) encoding?.fillMicrophoneGap(now);
@@ -325,11 +338,11 @@ async function tick(): Promise<void> {
       encoding?.takeBatch();
     }
   } catch (e) {
-    post({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+    post({ type: 'error', message: `[live] compositor: ${messageOf(e)}` });
   }
   renderedInSecond += 1;
   if (now - statsStart >= 1000) sendStats(now);
-  next = due.index + 1;
+  if (epoch === clockEpoch) next = due.index + 1;
   setTimeout(() => void tick(), frameDelay(nowMs(), origin, fps, next));
 }
 
@@ -412,23 +425,24 @@ function encodingFailed(message: string): void {
 
 async function startEncoding(video: VideoSettings, sampleRate: number): Promise<void> {
   if (encoding) {
-    post({ type: 'started', ok: false, error: 'already encoding' });
+    post({ type: 'started', ok: false, error: '[live] settings: already live' });
     return;
   }
   const token = ++startToken;
   try {
     const audioConfig = { ...audioEncoderConfig(), sampleRate };
     const [v, a] = await Promise.all([VideoEncoder.isConfigSupported(videoEncoderConfig(video)), AudioEncoder.isConfigSupported(audioConfig)]);
-    if (!v.supported) throw new Error(`video encoder: ${video.codec} ${video.width}×${video.height} not supported`);
-    if (!a.supported) throw new Error(`audio encoder: ${audioConfig.codec} ${sampleRate} Hz not supported`);
-    if (token !== startToken || encoding) throw new Error('start cancelled');
+    if (!v.supported) throw new Error(`[live] video unsupported: ${video.codec} ${video.width}×${video.height}`);
+    if (!a.supported) throw new Error(`[live] audio unsupported: ${audioConfig.codec} ${sampleRate} Hz`);
+    if (token !== startToken || encoding) throw new Error('[live] settings: start cancelled');
     origin = nowMs();
     next = 0;
+    clockEpoch += 1;
     encoding = new Encoding(video, sampleRate, origin, encodingFailed);
     post({ type: 'started', ok: true, error: null });
   } catch (err) {
     encoding = null;
-    post({ type: 'started', ok: false, error: messageOf(err) });
+    post({ type: 'started', ok: false, error: coded(err) });
   }
 }
 
@@ -440,7 +454,7 @@ async function stopEncoding(): Promise<void> {
     try {
       await e.finish();
     } catch (err) {
-      post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+      post({ type: 'error', message: coded(err) });
     }
   }
   post({ type: 'stopped' });
@@ -462,11 +476,12 @@ scope.onmessage = (e) => {
         comp = new Compositor(canvas);
       } catch (err) {
         webgl2 = false;
-        post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+        post({ type: 'error', message: `[live] compositor: ${messageOf(err)}` });
       }
       post({ type: 'ready', webgl2 });
       origin = nowMs();
       next = 0;
+      clockEpoch += 1;
       void tick();
       break;
     }
@@ -493,6 +508,8 @@ scope.onmessage = (e) => {
       const current = fadeAlpha(overlayFrom, overlayTo, overlayStart, FADE_MS, now);
       if (m.bitmap && comp) {
         void comp.upload('overlay', m.bitmap).finally(() => m.bitmap?.close());
+      } else {
+        m.bitmap?.close();
       }
       overlayFrom = current;
       overlayTo = m.bitmap ? 1 : 0;

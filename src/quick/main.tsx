@@ -10,6 +10,8 @@ import '../styles.css';
 import './quick.css';
 import './texts';
 import { useSettings } from '../app/store';
+import { AppErrorBoundary } from '../app/crash/AppErrorBoundary';
+import { logUiError } from '../app/log/forward';
 import { applyTheme, effectiveScheme } from '../theme/theme';
 import { inTauri, listenHere, QUICK_SHOWN } from '../ipc/api';
 import { QuickPopup } from './QuickPopup';
@@ -41,8 +43,16 @@ if (inTauri()) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, {
+  // Render errors outside the boundary's reach go to the app log, like in the workspace windows.
+  onUncaughtError: (error, info) => {
+    console.error(error);
+    logUiError('react', error, info.componentStack);
+  },
+}).render(
   <StrictMode>
-    <QuickPopup />
+    <AppErrorBoundary canReport={false}>
+      <QuickPopup />
+    </AppErrorBoundary>
   </StrictMode>,
 );

@@ -6,6 +6,7 @@
 //! `live_start` reads them in Rust when connecting.
 
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -25,6 +26,8 @@ use crate::AppState;
 pub const EV_CUE: &str = "live:cue";
 /// Event to the Live Studio: a destination (re)connected and needs a key frame.
 pub const EV_KEYFRAME: &str = "live:keyframe";
+/// Event to the Live Studio: the user wants to close it while on air (it asks, then `live_close`).
+pub const EV_CLOSE_REQUESTED: &str = "live:close-requested";
 
 const WINDOW_TITLE: &str = "Socinus Studio – Live";
 
@@ -73,13 +76,23 @@ pub async fn live_open(app: AppHandle, state: State<'_, LiveState>, cue: Option<
         .build()
         .map_err(|e| other(e.to_string()))?;
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Destroyed) {
-            // Closing the window ends the stream (and cancels a start under way).
-            if let Some(session) = handle.state::<LiveState>().take() {
-                std::thread::spawn(move || session.stop());
+    window.on_window_event(move |event| match event {
+        // On air the window asks first (translated, in the page); quitting the app does not ask
+        // (the exit stops the session, bounded, `LiveState::shutdown`).
+        WindowEvent::CloseRequested { api, .. } => {
+            let state = handle.state::<LiveState>();
+            if state.is_active() && !state.close_confirmed.load(Ordering::SeqCst) && !crate::windows::is_quitting(&handle) {
+                api.prevent_close();
+                let _ = handle.emit_to(WINDOW_LABEL, EV_CLOSE_REQUESTED, ());
             }
         }
+        WindowEvent::Destroyed => {
+            // Closing the window ends the stream (and cancels a start under way).
+            let state = handle.state::<LiveState>();
+            state.close_confirmed.store(false, Ordering::SeqCst);
+            state.stop_in_background();
+        }
+        _ => {}
     });
     Ok(())
 }
@@ -264,6 +277,22 @@ pub async fn live_stop(webview: Webview, state: State<'_, LiveState>) -> Result<
         .await?;
     }
     Ok(())
+}
+
+/// Closes the Live Studio after the user confirmed it while on air: the stream is stopped first
+/// (clean unpublish, bounded), then the window closes without asking again.
+#[tauri::command]
+pub async fn live_close(webview: Webview, state: State<'_, LiveState>) -> Result<()> {
+    require_live(&webview)?;
+    if let Some(session) = state.take() {
+        crate::commands::blocking(move || {
+            session.stop();
+            Ok(())
+        })
+        .await?;
+    }
+    state.close_confirmed.store(true, Ordering::SeqCst);
+    webview.window().close().map_err(|e| other(e.to_string()))
 }
 
 /// Health of the running session (`None` when not live).
