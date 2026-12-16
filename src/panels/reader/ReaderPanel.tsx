@@ -14,7 +14,7 @@ import './markTexts';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useFindBar } from '../../app/find/FindBar';
-import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText, X } from 'lucide-react';
+import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText } from 'lucide-react';
 import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
 import { undoEntry } from '../../app/undo';
 import { VersionOptions } from '../../app/VersionOptions';
@@ -31,11 +31,10 @@ import type { PanelProps } from '../registry';
 import { ChapterView, type VerseHandlers } from './ChapterView';
 import { contextApi, type HeatVerse } from '../../ipc/context';
 import { ContextRail } from '../context/ContextRail';
-import { RAIL_MIN_PANEL_WIDTH, canonOfPassage, heatByVerse, railMode } from '../context/rail';
-import { useRail } from '../context/railStore';
+import { canonOfPassage, heatByVerse } from '../context/rail';
 import { InterlinearView } from './InterlinearView';
 import { ParallelView, type ParallelWord } from './ParallelView';
-import { clickWord, hoverKeys, hoverWord, leaveWord, parallelLemmas, parallelMatches, reliableLemmas, sharesVerse, useWordHover, type HoverWord } from './hover';
+import { clickWord, hoverWord, leaveWord, parallelLemmas, reliableLemmas, type HoverWord } from './hover';
 import { PassagePicker, bookLong, type PickTarget } from './PassagePicker';
 import { EditionSwitch } from './EditionSwitch';
 import { NotePopover, TooltipHost, anchorOf, type Anchor, type TooltipControl } from './Popovers';
@@ -46,8 +45,8 @@ import { samePassage, type Place } from './history';
 import { formatKeys, IS_MAC } from '../../app/actions';
 import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
-import { alignKey, alignmentIndex, buildLookups, entriesForToken, isLikely, linkOf as tokenLink, mergeLookups, type AlignIndex, type WordEntry, type WordLookups } from './words';
-import { versionLabel, versionOption } from '../../ipc/modules';
+import { alignKey, alignmentIndex, buildLookups, isLikely, linkOf as tokenLink, mergeLookups, type WordEntry } from './words';
+import { versionOption } from '../../ipc/modules';
 import { marksBy, topMark, type VerseMark } from './marks';
 import { MarkToolbar, clearSelectionMarks, copySelectedVerses, lastMarkColor, markSelection, type SelectedVerse } from './MarkToolbar';
 import { markActionOf, type MarkAction } from '../../app/menu/markKeys';
@@ -60,7 +59,7 @@ import { anchorPoint, detectTarget, type DomHit } from '../../app/contextmenu/de
 import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import { useLemmaHighlight } from '../../app/contextmenu/common';
 import { runContextMenuDemo } from '../../app/contextmenu/demo';
-import type { ReaderHost, Target, TargetVerse, VerseTarget, WordInfo as CtxWord } from '../../app/contextmenu/types';
+import type { ReaderHost, Target } from '../../app/contextmenu/types';
 import { safeTokens } from './ChapterView';
 import './ctxItems';
 // Text-witness marks (FEATURES N11).
@@ -68,44 +67,14 @@ import '../textcrit/texts';
 import '../textcrit/marks.css';
 import { textcritApi, type WordMark } from '../../ipc/textcrit';
 import { markedClasses, witnessClassName, type WitnessKind } from '../textcrit/model';
-import { WitnessLegend } from '../textcrit/shared';
 import { useReadAloud } from './ReadAloud';
 // Visual filters: morphology colouring (FEATURES N18).
 import { VisualFilterLegend, VisualFilterMenu, useVfReader } from './visualFilters';
-
-type Mode = 'read' | 'parallel' | 'interlinear';
-
-const DEFAULT_FONT = 18;
-/** Same limit as `MAX_PARALLEL` in src-tauri/src/commands/reader.rs. */
-const MAX_PARALLEL = 6;
-
-function defaultParallel(version: string): string[] {
-  const second = version === 'LUT1912' ? 'RNT1630' : 'LUT1912';
-  return [...new Set([version, second, 'KJV'])];
-}
-
-/** Canon verses of a passage (`verse`..`verseTo`) in the reader's chapter. */
-function passageCanon(p: Passage): Set<number> {
-  const out = new Set<number>();
-  if (p.verse == null) return out;
-  const base = p.book * 1_000_000 + p.chapter * 1000;
-  for (let v = p.verse; v <= Math.max(p.verse, p.verseTo ?? p.verse); v += 1) out.add(base + v);
-  return out;
-}
-
-const NO_COLUMNS: VersionColumn[] = [];
-const NO_HEAT: HeatVerse[] = [];
-const NO_LEMMA: ReadonlyMap<number, ReadonlySet<number>> = new Map();
-
-/** Original-language words of a token: own link, own tagging, else its alignment (`aligned`). */
-function tokenEntries(lk: WordLookups, aligned: AlignIndex | null, row: ReaderVerse, token: VerseToken): WordEntry[] {
-  return entriesForToken(lk, token, row.canonId, row.verse, aligned ?? lk.aligned);
-}
-
-/** Local verse numbers of the chapter whose canon IDs meet `canon`. */
-function localVerses(data: ChapterData | null, canon: ReadonlySet<number>): Set<number> {
-  return new Set((data?.verses ?? []).filter((v) => v.canonIds.some((id) => canon.has(id))).map((v) => v.verse));
-}
+import { DEFAULT_FONT, MAX_PARALLEL, NO_COLUMNS, NO_HEAT, defaultParallel, lemmaTokensOf, localVerses, passageCanon, tokenEntries, type Mode } from './readerModel';
+import { useReaderRail } from './useReaderRail';
+import { useSympathetic } from './useSympathetic';
+import { keyboardHitOf, readerTarget } from './readerTarget';
+import { ParallelChips, ReaderToast, WitnessBar, type Toast } from './ReaderBars';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -148,7 +117,7 @@ export function ReaderPanel(props: PanelProps) {
   const tooltip = useRef<TooltipControl | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
   const [picker, setPicker] = useState(false);
-  const [toast, setToast] = useState<{ text: string; error?: boolean; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const versePerLine = useSettings((s) => s.versePerLine);
   const showHighlights = useSettings((s) => s.showHighlights);
   const setReaderOption = useSettings((s) => s.setReaderOption);
@@ -161,24 +130,7 @@ export function ReaderPanel(props: PanelProps) {
 
   // Context rail: remembered open state, panel width (auto-collapse), overlay in narrow panels,
   // verse peeked with ⌥ while hovering.
-  const railOpen = useRail((s) => s.open);
-  const setRailOpen = useRail((s) => s.setOpen);
-  // Only the rail breakpoint matters: a sash drag re-renders the reader when it is crossed, not per pixel.
-  const [wide, setWide] = useState(true);
-  const [narrowOpen, setNarrowOpen] = useState(false);
-  const [peek, setPeek] = useState<number | null>(null);
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => setWide((entries[0]?.contentRect.width ?? el.clientWidth) >= RAIL_MIN_PANEL_WIDTH));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const rail = railMode(railOpen, wide ? RAIL_MIN_PANEL_WIDTH : 0, narrowOpen);
-  const toggleRail = () => {
-    if (rail === 'overlay' || (rail === 'hidden' && !wide)) setNarrowOpen((o) => !o);
-    else setRailOpen(!railOpen);
-  };
+  const { rail, setNarrowOpen, peek, setPeek, toggleRail, showRail, closeRail } = useReaderRail(rootRef);
 
   // Original-language display: language of the edition (Hebrew right-to-left) and the Hebrew
   // vowel/cantillation options. Hebrew editions carry no word tokens, so the text can be rewritten.
@@ -461,8 +413,8 @@ export function ReaderPanel(props: PanelProps) {
     setNote(null);
     tooltip.current?.hide();
     setPeek(null);
-  }, [passage.book, passage.chapter, version, mode]);
-  useEffect(() => setPeek(null), [passage.verse]);
+  }, [passage.book, passage.chapter, version, mode, setPeek]);
+  useEffect(() => setPeek(null), [passage.verse, setPeek]);
 
   const vf = useVfReader({ data: shownData, mode, version, lang: versionLang, book: passage.book, lookups });
 
@@ -541,10 +493,6 @@ export function ReaderPanel(props: PanelProps) {
   );
 
   // Handlers read the latest state through a ref so the memoized views do not re-render on hover.
-  const showRail = () => {
-    if (!wide) setNarrowOpen(true);
-    else setRailOpen(true);
-  };
   const latest = useRef({ lookups, ilIndex, uiLang, group, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark });
   latest.current = { lookups, ilIndex, uiLang, group, toggleVerse, select, goCanon, setWord, version, showRail, verseMarks, removeMark };
 
@@ -733,8 +681,6 @@ export function ReaderPanel(props: PanelProps) {
 
   // The rail as a dock panel of its own (`context`): it follows this reader's link group (or, for
   // an unlinked reader, stays at the verse shown now); the rail closes here.
-  // Stable while nothing they depend on changes: the rail is memoised.
-  const closeRail = useCallback(() => (rail === 'overlay' ? setNarrowOpen(false) : setRailOpen(false)), [rail, setRailOpen]);
   const ownCanon = group ? null : canonOfPassage(passage);
   const contextTitle = t('panel.context');
   const railDetach = useMemo(() => {
@@ -815,47 +761,8 @@ export function ReaderPanel(props: PanelProps) {
     const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
     return text || undefined;
   };
-  const ctxTarget = (hit: DomHit | null): Target | null => {
-    const col = mode === 'parallel' ? (columns.find((c) => c.version === hit?.version) ?? columns[0] ?? null) : null;
-    if (!col && !data) return null;
-    const edition = col?.version ?? data?.version ?? version;
-    const prot = col ? col.protected : (data?.protected ?? false);
-    const all: (TargetVerse & { chapter: number })[] = (col ? col.verses : (data?.verses ?? [])).map((v) => ({ verse: v.verse, chapter: v.chapter, canonIds: v.canonIds, text: v.text }));
-    const base = { version: edition, protected: prot, book: passage.book, chapter: passage.chapter, host: ctxHost(), textSelection: prot ? undefined : textSelection() };
-    const verseOf = (canon: number, withSelection: boolean): VerseTarget | null => {
-      if (withSelection && selection.has(canon)) {
-        const vs = all.filter((v) => v.canonIds.some((id) => selection.has(id)));
-        return { ...base, kind: vs.length > 1 ? 'verses' : 'verse', canonIds: [...selection].sort((a, b) => a - b), verses: vs };
-      }
-      const row = all.find((v) => v.canonIds.includes(canon));
-      return row ? { ...base, kind: 'verse', canonIds: [...row.canonIds].sort((a, b) => a - b), verses: [row] } : null;
-    };
-    if (hit?.kind === 'word' && data && !col) {
-      const row = data.verses.find((v) => v.verse === hit.verse);
-      const token = row ? safeTokens(row.tokensJson).find((tk) => tk.index === hit.token) : undefined;
-      const verse = row ? verseOf(row.canonIds[0]!, false) : null;
-      if (row && token && verse) {
-        const words = entriesOf(row, token).map<CtxWord>((e) => ({
-          testament: e.testament,
-          strong: e.strong,
-          lemma: e.lemma,
-          surface: e.surface,
-          translit: e.translit,
-          gloss: e.gloss?.text ?? null,
-          morph: e.morph,
-          morphText: e.morphLabel?.text ?? null,
-          srcWordId: e.srcWordId,
-        }));
-        return { ...base, kind: 'word', text: row.text.slice(token.start, token.end), canonId: row.canonId, token: token.index, words, verse };
-      }
-    }
-    if ((hit?.kind === 'word' || hit?.kind === 'verse') && hit.canon != null) {
-      const v = verseOf(hit.canon, true);
-      if (v) return v;
-    }
-    const rows = all.filter((v) => v.chapter === passage.chapter);
-    return { ...base, kind: 'chapter', bookName: book ? bookLong(book, uiLang) : title, verseCount: rows.length, chapterCount: book?.chapterCount ?? 0, verses: rows };
-  };
+  const ctxTarget = (hit: DomHit | null): Target | null =>
+    readerTarget(hit, { mode, columns, data, version, passage, selection, book, uiLang, title, host: ctxHost, textSelection, entriesOf });
   const onContextMenu = (e: ReactMouseEvent) => {
     // Always replaces the web view's menu (which would offer "Copy" for protected text).
     e.preventDefault();
@@ -864,22 +771,7 @@ export function ReaderPanel(props: PanelProps) {
     if (target) void openContextMenu(target, { x: e.clientX, y: e.clientY });
   };
   /** Keyboard: the focused element, else the selected or focused verse, else the chapter. */
-  const keyboardHit = (): DomHit | null => {
-    const root = scrollRef.current;
-    if (!root) return null;
-    const active = document.activeElement;
-    const fromFocus = active && active !== root && root.contains(active) ? detectTarget(active, root) : null;
-    if (fromFocus && fromFocus.kind !== 'chapter') return fromFocus;
-    const canon = selection.size > 0 ? Math.min(...selection) : [...focusedCanon][0];
-    const verseEl =
-      canon != null
-        ? [...root.querySelectorAll<HTMLElement>('[data-ctx="verse"]')].find((el) => {
-            const row = (mode === 'parallel' ? columns[0]?.verses : data?.verses)?.find((v) => v.canonIds[0] === Number(el.dataset.canon));
-            return row?.canonIds.includes(canon) ?? false;
-          })
-        : undefined;
-    return detectTarget(verseEl ?? root.querySelector('[data-ctx="chapter"]'), root);
-  };
+  const keyboardHit = (): DomHit | null => keyboardHitOf(scrollRef.current, { mode, columns, data, selection, focusedCanon });
   const openByKeyboard = (hit: DomHit | null) => {
     const target = ctxTarget(hit);
     const el = hit?.el ?? scrollRef.current;
@@ -904,79 +796,13 @@ export function ReaderPanel(props: PanelProps) {
   // "Highlight this lemma everywhere": the words of the lemma in this reader, rendered by the views
   // (a class set from outside would be lost whenever React rewrites a word's class).
   const lemma = useLemmaHighlight((s) => s.lemma);
-  const lemmaTokens = useMemo(() => {
-    if (!lemma || mode === 'parallel' || !data) return NO_LEMMA;
-    const out = new Map<number, Set<number>>();
-    for (const row of data.verses) {
-      for (const token of safeTokens(row.tokensJson)) {
-        if (!tokenEntries(lookups, ilIndex, row, token).some((e) => e.testament === lemma.testament && e.strong === lemma.strong)) continue;
-        const set = out.get(row.verse);
-        if (set) set.add(token.index);
-        else out.set(row.verse, new Set([token.index]));
-      }
-    }
-    return out;
-  }, [lemma, mode, data, lookups, ilIndex]);
+  const lemmaTokens = useMemo(() => lemmaTokensOf(lemma, mode, data, lookups, ilIndex), [lemma, mode, data, lookups, ilIndex]);
 
   // Corresponding-word highlighting (V040, Accordance "sympathetic highlighting"): a word hovered
   // in another reader, or in another column of this one, marks the words with the same Strong number
   // in the same verse here. Applied straight to the DOM from the store subscription, so hovering
   // never re-renders the reader; the work is bounded to the verse(s) of the hovered word.
-  const sympathetic = useSettings((s) => s.sympathetic);
-  const symState = useRef({ mode, data, columns, entriesOf });
-  symState.current = { mode, data, columns, entriesOf };
-  useEffect(() => {
-    if (!sympathetic) return;
-    let marked: Element[] = [];
-    const clear = () => {
-      for (const el of marked) el.classList.remove('sym-hl');
-      marked = [];
-    };
-    const mark = (el: Element | null | undefined) => {
-      if (!el) return;
-      el.classList.add('sym-hl');
-      marked.push(el);
-    };
-    const apply = (w: HoverWord | null) => {
-      clear();
-      const root = scrollRef.current;
-      if (!w || !root || w.words.length === 0) return;
-      const keys = hoverKeys(w);
-      const { mode: m, data: d, columns: cols, entriesOf: entries } = symState.current;
-      if (m === 'parallel') {
-        for (const col of cols) {
-          if (w.source === `${panelId}|${col.version}`) continue;
-          for (const v of col.verses) {
-            if (!v.strongs?.length || !sharesVerse(v.canonIds, w.canonIds)) continue;
-            const toks = parallelMatches(v.strongs, keys);
-            if (toks.length === 0) continue;
-            const verseEl = root.querySelector(`.rd-par-cell[data-version="${CSS.escape(col.version)}"] [data-ctx="verse"][data-canon="${v.canonIds[0]}"]`);
-            for (const tok of toks) mark(verseEl?.querySelector(`[data-tok="${tok}"]`));
-          }
-        }
-        return;
-      }
-      if (w.source === panelId || !d) return;
-      for (const row of d.verses) {
-        if (!sharesVerse(row.canonIds, w.canonIds)) continue;
-        const byIndex = new Map(safeTokens(row.tokensJson).map((tk) => [tk.index, tk]));
-        for (const verseEl of root.querySelectorAll(`[data-ctx="verse"][data-verse="${row.verse}"]`)) {
-          for (const el of verseEl.querySelectorAll<HTMLElement>('[data-ctx="word"].linked')) {
-            const token = byIndex.get(Number(el.dataset.tok));
-            if (token && reliableLemmas(entries(row, token)).some((x) => keys.has(`${x.testament}:${x.strong}`))) mark(el);
-          }
-        }
-      }
-    };
-    apply(useWordHover.getState().current);
-    const unsub = useWordHover.subscribe((s, prev) => {
-      if (s.current !== prev.current) apply(s.current);
-    });
-    return () => {
-      unsub();
-      clear();
-    };
-  }, [sympathetic, panelId, mode, data, columns, versePerLine]);
+  useSympathetic({ scrollRef, panelId, mode, data, columns, entriesOf, versePerLine });
 
   const stepBook = (delta: 1 | -1) => {
     const idx = book ? books.indexOf(book) : -1;
@@ -1230,58 +1056,9 @@ export function ReaderPanel(props: PanelProps) {
         </button>
       </PanelHeader>
 
-      {mode === 'parallel' && (
-        <div className="rd-chips">
-          {parallelVersions.map((code) => (
-            <span key={code} className="rd-chip" title={versions.find((v) => v.code === code)?.title}>
-              {code}
-              {parallelVersions.length > 1 && (
-                <button type="button" aria-label={t('reader.removeVersion')} onClick={() => setParams({ parallel: parallelVersions.filter((c) => c !== code) })}>
-                  <X size={12} />
-                </button>
-              )}
-            </span>
-          ))}
-          {parallelVersions.length < MAX_PARALLEL && (
-            // The native select sits invisibly over the label: its own width (longest option) and
-            // arrow would stretch the row.
-            <span className="rd-add">
-              {t('reader.addVersion')}
-              <select
-                value=""
-                aria-label={t('reader.addVersion')}
-                onChange={(e) => e.target.value && setParams({ parallel: [...parallelVersions, e.target.value] })}
-              >
-                <option value="">{t('reader.addVersion')}</option>
-                <VersionOptions
-                  versions={versions.filter((v) => !parallelVersions.includes(v.code))}
-                  label={(v) => `${versionLabel(v)} · ${v.title}${v.module ? ` · ${t('modules.badge')}` : ''}`}
-                />
-              </select>
-            </span>
-          )}
-        </div>
-      )}
+      {mode === 'parallel' && <ParallelChips versions={versions} parallelVersions={parallelVersions} setParams={setParams} />}
 
-      {witnessOn && (
-        <div className="rd-wit-legend">
-          <label>
-            {t('tc.readerShow')}{' '}
-            <select value={witnessKind ?? 'all'} onChange={(e) => setParams({ witness: e.target.value })}>
-              {(['all', 'tr', 'na', 'diff'] as const).map((k) => (
-                <option key={k} value={k}>
-                  {t(`tc.kind.${k}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <WitnessLegend minor={false} />
-          <button type="button" onClick={() => openPanel('witnesses', { group, book: passage.book }, { reuse: true })}>
-            {t('tc.openPanel')}
-          </button>
-          <span title={t('tc.readerHint')}>ⓘ</span>
-        </div>
-      )}
+      {witnessOn && <WitnessBar witnessKind={witnessKind} group={group} book={passage.book} setParams={setParams} />}
 
       <VisualFilterLegend vf={vf} />
 
@@ -1368,16 +1145,7 @@ export function ReaderPanel(props: PanelProps) {
           request={toolRequest}
         />
       )}
-      {toast && (
-        <div className={`rd-toast${toast.error ? ' error' : ''}`} role="status">
-          <span>{toast.text}</span>
-          {toast.undo && (
-            <button type="button" onClick={toast.undo}>
-              {t('mark.undo')}
-            </button>
-          )}
-        </div>
-      )}
+      {toast && <ReaderToast toast={toast} />}
       </div>
       {rail !== 'hidden' && (
         <aside className={`rd-rail ${rail}`}>
