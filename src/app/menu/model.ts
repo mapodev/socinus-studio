@@ -330,6 +330,7 @@ export const MENUS: readonly TopMenu[] = [
     items: [
       item('word-study', ['Wortstudie', 'Word Study', 'Studium słowa'], { keys: 'mod+shift+u' }),
       item('word-list', ['Wortliste', 'Word List', 'Lista słów'], { action: 'panel-wordlist', requires: ['wordlist'] }),
+      item('trainer', ['Vokabel- und Formentrainer', 'Vocabulary & Parsing Trainer', 'Trening słówek i form'], { action: 'panel-trainer', requires: ['trainer'] }),
       item('instant-details', ['Sofortdetails', 'Instant Details', 'Szczegóły od razu'], { action: 'panel-instant', requires: ['instant'] }),
       item('lexicon', ['Lexikon', 'Lexicon', 'Leksykon']),
       item('word-page', ['Nachschlageseite des Wortes', 'Word Entry Page', 'Strona hasła słowa'], { enabled: 'word' }),

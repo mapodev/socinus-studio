@@ -104,6 +104,10 @@ pub struct BackupData {
     /// cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub illustrations: Option<Vec<serde_json::Value>>,
+    /// Vocabulary and parsing trainer (`user::trainer::TrainerBackup`, N13); absent in older backups
+    /// (then `Replace` leaves it untouched). A JSON value, so a trainer this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trainer: Option<serde_json::Value>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -142,6 +146,8 @@ pub struct Counts {
     pub topic_paths: usize,
     /// Illustrations of the sermon editor's library.
     pub illustrations: usize,
+    /// Trainer decks and word cards.
+    pub trainer: usize,
 }
 
 impl BackupData {
@@ -170,6 +176,11 @@ impl BackupData {
             preaching: self.preaching.as_ref().map_or(0, Vec::len),
             topic_paths: self.topic_paths.as_ref().map_or(0, Vec::len),
             illustrations: self.illustrations.as_ref().map_or(0, Vec::len),
+            trainer: self
+                .trainer
+                .as_ref()
+                .and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok())
+                .map_or(0, |t| t.decks.len() + t.cards.len()),
         }
     }
 }
@@ -264,6 +275,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
+        trainer: Some(serde_json::to_value(super::trainer::export(c)?).map_err(|e| UserError::Format(e.to_string()))?),
     })
 }
 
@@ -410,6 +422,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.illustrations.is_some() {
             tx.execute_batch("DELETE FROM illustration; DELETE FROM illustration_tag; DELETE FROM illustration_passage;")?;
+        }
+        if data.trainer.is_some() {
+            super::trainer::clear(&tx)?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -593,6 +608,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 n.illustrations += 1;
             }
         }
+    }
+    if let Some(t) = data.trainer.as_ref().and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok()) {
+        n.trainer += super::trainer::merge(&tx, &t)?;
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);
@@ -892,6 +910,36 @@ mod tests {
         let n = restore(&mut fresh, &data, ImportMode::Merge).unwrap();
         assert_eq!((n.books, n.books_skipped, n.notes), (1, 2, data.notes.len()));
         assert_eq!(bookbuilder::projects(&fresh).unwrap().len(), 1);
+    }
+
+    /// Vocabulary trainer (N13): decks, card states, the tally and the goal travel in `.szbackup`;
+    /// a replacing restore takes the backup's trainer, a merge keeps newer states.
+    #[test]
+    fn the_trainer_travels_with_the_backup() {
+        use crate::user::trainer::{self, DeckSpec, VocabCard};
+        let mut c = open_memory().unwrap();
+        trainer::save_deck(&c, "NT ≥ 50×", &DeckSpec::Frequency { testament: "NT".into(), min_total: 50, max_total: None }, None).unwrap();
+        let card = VocabCard { testament: "NT".into(), strong: 3056, ease: 2.6, interval: 6, reps: 2, lapses: 1, due_day: 20_100, last_day: 20_094, last_grade: 2, updated_at: 0 };
+        trainer::review_card(&c, &card).unwrap();
+        trainer::record_parse(&c, "OT", "verb", true, 20_094).unwrap();
+        trainer::set_goal(&c, 30).unwrap();
+        let data = open(&seal(&collect(&c).unwrap(), None, FAST).unwrap(), None).unwrap();
+        assert_eq!(data.counts().trainer, 2);
+        let mut fresh = open_memory().unwrap();
+        assert_eq!(restore(&mut fresh, &data, ImportMode::Merge).unwrap().trainer, 2);
+        let s = trainer::state(&fresh, 20_094).unwrap();
+        assert_eq!((s.decks.len(), s.cards[0].due_day, s.cards[0].lapses, s.goal, s.parse.len(), s.days.len()), (1, 20_100, 1, 30, 1, 2));
+        // Replace: the trainer of the backup, nothing of the current one.
+        trainer::save_deck(&c, "Extra", &DeckSpec::Lookups, None).unwrap();
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        assert_eq!(trainer::decks(&c).unwrap().len(), 1);
+        // A trainer this version cannot read is skipped; the rest is restored.
+        let mut odd = data.clone();
+        odd.trainer = Some(json!({ "decks": 7 }));
+        let mut other = open_memory().unwrap();
+        let n = restore(&mut other, &odd, ImportMode::Merge).unwrap();
+        assert_eq!(n.trainer, 0);
+        assert!(trainer::cards(&other).unwrap().is_empty());
     }
 
     #[test]

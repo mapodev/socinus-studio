@@ -28,6 +28,8 @@ export { topicPathsApi, TOPIC_PATH_LIMITS } from './topicpaths';
 export type { OwnPathInput, OwnPathSummary, OwnTopicPath, Station, StationInput, StationKind, StationText, StationWorkRef } from './topicpaths';
 export { illustrationApi, sermonApi, ILLUSTRATION_PAGE, ILLUSTRATION_MAX_PASSAGES, ILLUSTRATION_MAX_TAGS, SERMON_MAX_WORD_RANGES } from './sermon';
 export type { Illustration, IllustrationInput, IllustrationKind, IllustrationPage, IllustrationQuery, IllustrationTag, IllustrationUse } from './sermon';
+export { trainerApi, TRAINER_MAX_DECK_WORDS, TRAINER_MAX_PARSE_ITEMS, TRAINER_MAX_RANGES } from './trainer';
+export type { DayTally, DeckSpec, DeckWords, ParseCategory, ParseItem, ParseRequest, ParseSet, ParseStat, ResetScope, TrainerDeck, TrainerState, VocabCard } from './trainer';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';
 export { instantApi } from './instant';

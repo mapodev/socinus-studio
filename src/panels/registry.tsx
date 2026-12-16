@@ -41,6 +41,7 @@ import './prayer/ctxItems'; // texts + verse menu "Add to Prayer List…"
 import './preachinglog/texts'; // preaching log + session log (N20, A4): panel title, undo labels
 import './highlights/texts';
 import './wordlist/texts';
+import './trainer/texts'; // vocabulary and parsing trainer (N13): panel title, undo labels
 import './instant/texts'; // Instant Details panel + corresponding-word highlighting (V040)
 import './history/texts';
 import './memory/ctxItems'; // memory verses: texts + verse context menu item
@@ -80,6 +81,7 @@ const RefAuditPanel = lazyPanel(() => import('./refaudit/RefAuditPanel').then((m
 const BookmarksPanel = lazyPanel(() => import('./bookmarks/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
 const PrayerPanel = lazyPanel(() => import('./prayer/PrayerPanel').then((m) => ({ default: m.PrayerPanel })));
 const PreachingLogPanel = lazyPanel(() => import('./preachinglog/PreachingLogPanel').then((m) => ({ default: m.PreachingLogPanel })));
+const TrainerPanel = lazyPanel(() => import('./trainer/TrainerPanel').then((m) => ({ default: m.TrainerPanel })));
 const WordListPanel = lazyPanel(() => import('./wordlist/WordListPanel').then((m) => ({ default: m.WordListPanel })));
 const InstantPanel = lazyPanel(() => import('./instant/InstantPanel').then((m) => ({ default: m.InstantPanel })));
 const HighlightsPanel = lazyPanel(() => import('./highlights/HighlightsPanel').then((m) => ({ default: m.HighlightsPanel })));
@@ -127,6 +129,7 @@ export const PANELS: PanelDef[] = [
   { id: 'slides', titleKey: 'panel.slides', component: SlidesPanel, icon: 'Presentation', linkable: true },
   { id: 'wordstudy', titleKey: 'panel.wordstudy', component: WordStudyPanel, icon: 'ChartColumn', linkable: true },
   { id: 'wordlist', titleKey: 'panel.wordlist', component: WordListPanel, icon: 'BookA', linkable: true },
+  { id: 'trainer', titleKey: 'panel.trainer', component: TrainerPanel, icon: 'Layers', linkable: false },
   { id: 'instant', titleKey: 'panel.instant', component: InstantPanel, icon: 'ScanSearch', linkable: true },
   { id: 'pdf', titleKey: 'panel.pdf', component: PdfPanel, icon: 'FileText', linkable: true },
   ...MODULE_PANELS,

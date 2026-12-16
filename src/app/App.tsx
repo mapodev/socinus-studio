@@ -30,6 +30,7 @@ import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
 import { startHistoryRecorder } from './recent';
+import { startLookupRecorder } from '../panels/trainer/lookups';
 import { startPlaceRecorder } from './sync/place';
 import { startPrefsSync } from './sync/prefs';
 import { startQuitSave } from './quitSave';
@@ -180,6 +181,8 @@ export function App() {
     // Undo state of this window, ⌘Z routing between text fields and the app timeline.
     const stopUndo = startUndo();
     const stopHistory = startHistoryRecorder();
+    // Looked-up words for the trainer's deck source (N13).
+    const stopLookups = startLookupRecorder();
     // Reading place and shared preferences for the other devices of the sync file (spec §7.4, §7.6).
     const stopPlace = startPlaceRecorder();
     const stopPrefs = startPrefsSync();
@@ -199,6 +202,7 @@ export function App() {
       disconnect();
       stopUndo();
       stopHistory();
+      stopLookups();
       stopPlace();
       stopPrefs();
       stopQuitSave();

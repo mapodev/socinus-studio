@@ -31,6 +31,7 @@ pub mod searches;
 pub mod ranges;
 pub mod structured;
 pub mod topicpaths;
+pub mod trainer;
 pub mod undo;
 
 use std::path::{Path, PathBuf};

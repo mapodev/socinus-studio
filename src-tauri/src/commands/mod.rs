@@ -48,6 +48,7 @@ pub mod prayer;
 pub mod preaching;
 pub mod topicpaths;
 pub mod sermon;
+pub mod trainer;
 pub mod updates;
 pub mod visual_filters;
 pub mod highlights;
@@ -463,6 +464,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sermon::illustration_search, sermon::illustration_get, sermon::illustration_by_uids, sermon::illustration_create,
         sermon::illustration_update, sermon::illustration_delete, sermon::illustration_tags, sermon::illustration_uses,
         sermon::sermon_passage_words,
+        // Vocabulary and parsing trainer (N13; free lexicon and tagged-text data, bounded; progress local)
+        trainer::trainer_deck_words, trainer::trainer_parse_items, trainer::trainer_state, trainer::trainer_deck_save,
+        trainer::trainer_deck_delete, trainer::trainer_card_save, trainer::trainer_parse_record, trainer::trainer_goal_set,
+        trainer::trainer_reset, trainer::trainer_lookup_add,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

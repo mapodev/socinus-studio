@@ -53,7 +53,7 @@ fn query_err(e: engine::QueryError) -> ContentError {
     ContentError::Other(format!("[grammar:{}]", e.0))
 }
 
-fn segs_of(ix: &index::Index, verse: usize, marks: &[u32], basis: u8) -> Vec<Seg> {
+pub(crate) fn segs_of(ix: &index::Index, verse: usize, marks: &[u32], basis: u8) -> Vec<Seg> {
     let (_, start, end) = ix.verses[verse];
     let mut out: Vec<Seg> = Vec::new();
     for i in start..end {

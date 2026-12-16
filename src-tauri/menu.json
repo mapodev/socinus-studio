@@ -1509,6 +1509,16 @@
     },
     {
      "kind": "item",
+     "id": "trainer",
+     "label": [
+      "Vokabel- und Formentrainer",
+      "Vocabulary & Parsing Trainer",
+      "Trening słówek i form"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "instant-details",
      "label": [
       "Sofortdetails",
