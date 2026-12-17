@@ -239,6 +239,8 @@ export interface UserDataChange {
   area: UserDataArea;
   ids?: number[];
   edit?: boolean;
+  /** Documents a delete removed (also in `ids`): asking for them again could only fail. */
+  deleted?: number[];
 }
 
 /** Areas announced by the `user-data-changed` event. */

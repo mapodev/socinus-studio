@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
-import { changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
+import { changeDeletes, changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
 import { useT } from './i18n';
 import { createAutosave, createOwnEcho, flushOnHide } from './autosave';
 import { sealUndo } from './undo';
@@ -192,6 +192,8 @@ export function useTypedDocument<T extends object>(
     // a save in another editor names its document: no refetch of this one
     const at = current.current.id;
     if (!changeTouches(change, at, at == null ? null : targetOf(at))) return;
+    // deleted (by this panel, which leaves it, or elsewhere): there is nothing to fetch any more
+    if (at != null && changeDeletes(change, targetOf(at))) return;
     refresh(false);
   });
 

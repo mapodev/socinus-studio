@@ -11,7 +11,7 @@ import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, changeTouches, errorText, isBusyError, passageAnchor, useUserDataChanged } from '../../app/userData';
+import { anchorLabel, anchorPassage, changeDeletes, changeTouches, errorText, isBusyError, passageAnchor, useUserDataChanged } from '../../app/userData';
 import { registerLocalUndo, sealUndo } from '../../app/undo';
 import { isUntitled } from '../../app/docTitle';
 import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
@@ -298,6 +298,11 @@ export function NoteEditor({
     if (area === 'documents' && echo.isEcho()) return;
     // a save in another editor names its document: no refetch of this one
     if (!changeTouches(change, id, targetOf(id))) return;
+    // deleted elsewhere (another window, the AI): close it without asking for it again
+    if (targetOf(id) === id && changeDeletes(change, id)) {
+      onDeleted();
+      return;
+    }
     refresh(false);
   });
 

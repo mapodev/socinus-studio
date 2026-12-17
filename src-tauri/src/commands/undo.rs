@@ -17,8 +17,9 @@ pub const UNDO_CHANGED_EVENT: &str = "undo-changed";
 pub const UNDO_TOO_LARGE_EVENT: &str = "undo-too-large";
 
 /// Payload of `user-data-changed`: the area; for document commands also the documents touched
-/// (`ids`) and whether it was only an edit of their title, body or tags (`edit`: no document came
-/// or went, none moved). Windows use them to skip reloads that cannot be affected (an autosave
+/// (`ids`), whether it was only an edit of their title, body or tags (`edit`: no document came
+/// or went, none moved) and which of them a delete removed (`deleted`: an editor showing one
+/// must not ask for it again, the request could only fail). Windows use them to skip reloads that cannot be affected (an autosave
 /// in one editor no longer refetches every other open document, the folder list or the backlinks
 /// of the document being typed).
 #[derive(Clone, Debug, serde::Serialize)]
@@ -28,16 +29,23 @@ pub struct Change {
     pub ids: Vec<i64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub edit: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deleted: Vec<i64>,
 }
 
 impl Change {
     pub fn area(area: &'static str) -> Change {
-        Change { area, ids: Vec::new(), edit: false }
+        Change { area, ids: Vec::new(), edit: false, deleted: Vec::new() }
     }
 
     /// Documents created, moved or deleted (`edit` false), or only edited (`edit` true).
     pub fn documents(ids: Vec<i64>, edit: bool) -> Change {
-        Change { area: "documents", ids, edit }
+        Change { area: "documents", ids, edit, deleted: Vec::new() }
+    }
+
+    /// Documents deleted: named in `ids` and in `deleted`.
+    pub fn deleted_documents(ids: Vec<i64>) -> Change {
+        Change { area: "documents", ids: ids.clone(), edit: false, deleted: ids }
     }
 }
 
@@ -231,4 +239,18 @@ pub fn undo_clear(app: AppHandle, store: State<'_, UserStore>) -> Result<()> {
     // U2: trashed module files that only the history still needed go now.
     super::undo_custom::purge_module_trash(&app);
     Ok(())
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::Change;
+    use serde_json::json;
+
+    #[test]
+    fn a_delete_names_the_deleted_documents_an_edit_does_not() {
+        assert_eq!(serde_json::to_value(Change::deleted_documents(vec![7])).unwrap(), json!({ "area": "documents", "ids": [7], "deleted": [7] }));
+        assert_eq!(serde_json::to_value(Change::documents(vec![7], true)).unwrap(), json!({ "area": "documents", "ids": [7], "edit": true }));
+        assert_eq!(serde_json::to_value(Change::documents(vec![7], false)).unwrap(), json!({ "area": "documents", "ids": [7] }));
+        assert_eq!(serde_json::to_value(Change::area("notes")).unwrap(), json!({ "area": "notes" }));
+    }
 }

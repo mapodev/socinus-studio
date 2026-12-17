@@ -36,5 +36,8 @@ describe('which changes reload the backlinks', () => {
     expect(affectsBacklinks({ area: 'documents', ids: [1] }, 1)).toBe(true);
     expect(affectsBacklinks({ area: 'documents' }, 1)).toBe(true);
     expect(affectsBacklinks({ area: 'all' }, 1)).toBe(true);
+    // deleted: nothing to ask for (the request could only fail); another one deleted may have linked here
+    expect(affectsBacklinks({ area: 'documents', ids: [1], deleted: [1] }, 1)).toBe(false);
+    expect(affectsBacklinks({ area: 'documents', ids: [2], deleted: [2] }, 1)).toBe(true);
   });
 });
