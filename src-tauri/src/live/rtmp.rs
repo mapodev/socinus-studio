@@ -1157,7 +1157,7 @@ pub(crate) mod tests {
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "k").unwrap();
         let t = Instant::now();
         let err = connect(&target, Duration::from_millis(400)).err().expect("no answer, no publisher");
-        assert!(t.elapsed() < Duration::from_millis(1500), "took {:?}", t.elapsed());
+        assert!(t.elapsed().as_secs_f64() < 1.5 * crate::budget::timing_scale(), "took {:?}", t.elapsed());
         assert!(matches!(err, LiveError::Timeout(_)), "{err}");
         drop(listener);
     }

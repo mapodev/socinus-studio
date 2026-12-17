@@ -1079,7 +1079,7 @@ mod content_tests {
             assert_eq!(s.whole_len(&Whole::Work(*w)), Some(*n), "work {w}: SQL length equals the Rust character count");
         }
         let per_work = t0.elapsed() / sums.len() as u32;
-        assert!(per_work < Duration::from_millis(20), "{per_work:?} per work total");
+        assert!(per_work.as_secs_f64() * 1000.0 < 20.0 * crate::budget::timing_scale(), "{per_work:?} per work total");
         let mut sizes: Vec<usize> = sums.values().copied().collect();
         sizes.sort_unstable();
         eprintln!(
