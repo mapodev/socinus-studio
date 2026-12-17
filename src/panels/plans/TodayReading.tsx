@@ -8,6 +8,7 @@ import { useUserData } from '../../app/userData';
 import { dayNumber, readingLabel, todayReadings } from './plans';
 import { openReading } from './openReading';
 import { useReadingPlans } from './builder/useCustomPlans';
+import { chaptersOfDay } from '../progress/planChapters';
 import './texts';
 import './plans.css';
 
@@ -43,7 +44,7 @@ export function TodayReading() {
             className={`plan-check${done ? ' done' : ''}`}
             aria-pressed={done}
             title={done ? t('plans.markUndone') : t('plans.markDone')}
-            onClick={() => void userApi.planMark(plan.id, day.day, !done)}
+            onClick={() => void userApi.planMark(plan.id, day.day, !done, chaptersOfDay(day))}
           >
             <Check size={13} /> {done ? t('home.plan.done') : t('plans.markDone')}
           </button>

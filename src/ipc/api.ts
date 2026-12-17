@@ -35,6 +35,8 @@ export type { DayTally, DeckSpec, DeckWords, ParseCategory, ParseItem, ParseRequ
 export { listsApi, SMART_MAX_ITEMS, NOTE_MAX, HEADING_MAX } from './lists';
 export type { EntryRef, ListHeading, RuleSearch, SmartItems, SmartList, SmartRule } from './lists';
 export { quizApi, QUIZ_KINDS, QUIZ_GEN_KINDS, QUIZ_LIMITS } from './quiz';
+export { readingApi, READING_LIMITS } from './reading';
+export type { ChapterRef, ChapterStat, Coverage, CoverageQuery, PlanDayChapters, ReadingImport, WorkStat } from './reading';
 export type { Quiz, QuizBody, QuizGenKind, QuizGenRequest, QuizInput, QuizKind, QuizQuestion, QuizSummary } from './quiz';
 export { entityApi } from './entity';
 export type { AuthorPage, WorkPage } from './entity';

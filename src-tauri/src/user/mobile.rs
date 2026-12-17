@@ -18,6 +18,10 @@
 //! - Own cross references (`userXrefs`: `from`/`to` canon ranges, `note`, `createdAt`) become own
 //!   cross references without a type or label (`crosslinks::merge_link`: the same link in either
 //!   direction is not added twice; an empty note takes the file's).
+//! - Reading progress (`readChapters`, `readSections`, format 3) becomes readings of source
+//!   `mobile` (`user::reading`): a chapter key `BBCCC000` (or the first verse of a chapter without
+//!   KJV counterpart) counts for that KJV chapter, a section keeps work slug, language and section
+//!   slug. Entries outside the KJV canon or with a broken time are counted as `invalidEntry`.
 //! - Times: seconds in the file, milliseconds in Studio.
 //!
 //! The snippets and fingerprints of the file are not stored (Studio anchors never hold text).
@@ -40,8 +44,6 @@ pub const MAX_FORMAT_VERSION: i64 = 3;
 /// Lists Studio has no counterpart for (reported, not imported).
 const IGNORED_KEYS: &[&str] = &[
     "positions",
-    "readChapters",
-    "readSections",
     "audiobooks",
     "listening",
     "strongFavorites",
@@ -49,7 +51,7 @@ const IGNORED_KEYS: &[&str] = &[
     "customPlans",
     "moduleFavorites",
 ];
-const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize", "userXrefs"];
+const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize", "userXrefs", "readChapters", "readSections"];
 
 /// Places anchors of the file in this content package.
 pub trait Resolver {
@@ -336,6 +338,21 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
         data.cross_links = Some(links);
     }
+    // Reading progress (format 3): one entry per read chapter (KJV chapter key) or work section.
+    let has = |k: &str| root.get(k).is_some_and(Value::is_array);
+    if has("readChapters") || has("readSections") {
+        let mut reading = Vec::new();
+        let chapters = list(&root, "readChapters").iter().map(|e| super::reading::from_mobile_chapter(e).ok_or("invalidEntry"));
+        let sections = list(&root, "readSections").iter().map(|e| super::reading::from_mobile_section(e).ok_or("invalidEntry"));
+        for entry in chapters.chain(sections) {
+            match entry {
+                Ok(_) if reading.len() >= super::reading::MAX_IMPORT => cv.report.skip("tooMany"),
+                Ok(e) => reading.push(serde_json::to_value(e).map_err(|e| UserError::Format(e.to_string()))?),
+                Err(reason) => cv.report.skip(reason),
+            }
+        }
+        data.reading = Some(reading);
+    }
     for key in IGNORED_KEYS {
         let n = root.get(*key).and_then(Value::as_array).map_or(0, Vec::len);
         if n > 0 {
@@ -443,7 +460,8 @@ mod tests {
         assert_eq!(report.skipped.get("dictionaryVisit"), Some(&1));
         assert_eq!(report.skipped.len(), 1, "{report:?}");
         assert_eq!(report.ignored.get("positions"), Some(&2));
-        assert_eq!(report.ignored.get("readChapters"), Some(&2));
+        assert_eq!(report.ignored.get("readChapters"), None, "reading progress is imported now");
+        assert_eq!(data.reading.as_ref().map(Vec::len), Some(2));
 
         let mut c = open_memory().unwrap();
         let n = restore(&mut c, &data, ImportMode::Merge).unwrap();
@@ -504,10 +522,15 @@ mod tests {
         assert_eq!((p.start_day, p.active, p.completed.len()), (20_348, true, 3));
         assert_eq!(plans::get(&c, "socinian-core-30").unwrap().start_day, 20_400, "local midnight rounds to its day");
         assert_eq!(model::list_history(&c, 100).unwrap().len(), 2);
+        // Reading progress: Joel 2 (key of Luther's Joel 3:1) and John 3, from the phone.
+        let read: Vec<(Option<i64>, Option<i64>, i64)> =
+            crate::user::reading::export(&c).unwrap().into_iter().map(|e| (e.book, e.chapter, e.read_at)).collect();
+        assert_eq!(read, vec![(Some(29), Some(2), 1_758_099_300_000), (Some(43), Some(3), 1_758_099_300_000)]);
+        assert_eq!(n.reading, 2);
 
         // A second import of the same file changes nothing.
         let again = restore(&mut c, &data, ImportMode::Merge).unwrap();
-        assert_eq!((again.bookmarks, again.highlights, again.notes, again.collection_items, again.plans), (0, 0, 0, 0, 0));
+        assert_eq!((again.bookmarks, again.highlights, again.notes, again.collection_items, again.plans, again.reading), (0, 0, 0, 0, 0, 0));
         // Replace yields the same counts.
         let replaced = restore(&mut c, &data, ImportMode::Replace).unwrap();
         assert_eq!((replaced.bookmarks, replaced.highlights, replaced.notes), (data.bookmarks.len(), data.highlights.len(), data.notes.len()));

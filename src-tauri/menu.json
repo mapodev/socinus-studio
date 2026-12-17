@@ -1470,6 +1470,16 @@
     },
     {
      "kind": "item",
+     "id": "reading-progress",
+     "label": [
+      "Lesefortschritt",
+      "Reading Progress",
+      "Postęp czytania"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "share",
      "label": [
       "Stelle teilen …",

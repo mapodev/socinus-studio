@@ -262,6 +262,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sozzini.hintsDone",
     "sozzini.forumCard",
     "sozzini.bookmarks.sort",
+    "sozzini.readingProgress",
 ];
 
 /// Local storage keys that may be saved and restored (the allow-list above).

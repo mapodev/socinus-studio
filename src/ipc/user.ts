@@ -197,6 +197,8 @@ export interface BackupCounts {
   crossLinks?: number;
   /** Chains of passages (A1). */
   chains?: number;
+  /** Readings of the reading progress (A2). */
+  reading?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
@@ -235,7 +237,7 @@ export interface UserDataChange {
 }
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'reading' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {
@@ -326,7 +328,9 @@ export const userApi = {
   plans: () => invoke<PlanProgress[]>('user_plans'),
   planStart: (planId: string, startDay: number) => invoke<PlanProgress>('user_plan_start', { planId, startDay }),
   planSetActive: (planId: string, active: boolean) => invoke<PlanProgress>('user_plan_set_active', { planId, active }),
-  planMark: (planId: string, day: number, done: boolean) => invoke<PlanProgress>('user_plan_mark', { planId, day, done }),
+  /** `chapters`: the day's whole chapters, counted in the reading progress (A2) in the same undo step. */
+  planMark: (planId: string, day: number, done: boolean, chapters?: { book: number; chapter: number }[]) =>
+    invoke<PlanProgress>('user_plan_mark', { planId, day, done, chapters: chapters ?? null }),
   planRemove: (planId: string) => invoke<void>('user_plan_remove', { planId }),
 };
 

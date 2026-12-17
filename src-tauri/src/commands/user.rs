@@ -802,9 +802,22 @@ pub fn user_plan_set_active(app: AppHandle, store: State<'_, UserStore>, plan_id
     undoable(&app, &store, "plans", Act::new(if active { "undo.plan.resume" } else { "undo.plan.pause" }).arg("plan", plan_id.as_str()), |c| plans::set_active(c, &plan_id, active))
 }
 
+/// Ticks or unticks a plan day; `chapters` (the day's whole chapters, computed by the UI from the
+/// plan) count as read in the reading progress, in the same undo step (`user::reading::plan_day`).
 #[tauri::command]
-pub fn user_plan_mark(app: AppHandle, store: State<'_, UserStore>, plan_id: String, day: i64, done: bool) -> Result<PlanProgress> {
-    undoable(&app, &store, "plans", Act::new(if done { "undo.plan.mark" } else { "undo.plan.unmark" }).arg("plan", plan_id.as_str()).arg("day", day), |c| plans::set_day(c, &plan_id, day, done))
+pub fn user_plan_mark(
+    app: AppHandle,
+    store: State<'_, UserStore>,
+    plan_id: String,
+    day: i64,
+    done: bool,
+    chapters: Option<Vec<crate::user::reading::ChapterRef>>,
+) -> Result<PlanProgress> {
+    undoable(&app, &store, "plans", Act::new(if done { "undo.plan.mark" } else { "undo.plan.unmark" }).arg("plan", plan_id.as_str()).arg("day", day), |c| {
+        let p = plans::set_day(c, &plan_id, day, done)?;
+        crate::user::reading::plan_day(c, &plan_id, day, done, chapters.as_deref().unwrap_or_default())?;
+        Ok(p)
+    })
 }
 
 #[tauri::command]

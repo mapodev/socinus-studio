@@ -15,7 +15,9 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type
 import { createPortal } from 'react-dom';
 import { useFindBar } from '../../app/find/FindBar';
 import { AArrowDown, AArrowUp, ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Columns3, Highlighter, List, PanelRight, Rows3, ScrollText } from 'lucide-react';
-import { api, inTauri, markStartup, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
+import { api, inTauri, markStartup, readingApi, userApi, type BookInfo, type Highlight, type VersionInfo } from '../../ipc/api';
+import { endInView, lastVerseRow, useReadTracker } from '../progress/useReadTracker';
+import { useReadSettings } from '../progress/settings';
 import { undoEntry } from '../../app/undo';
 import { VersionOptions } from '../../app/VersionOptions';
 import { ownPassageOf } from './ownPassage';
@@ -931,6 +933,16 @@ export function ReaderPanel(props: PanelProps) {
   // in the same verse here. Applied straight to the DOM from the store subscription, so hovering
   // never re-renders the reader; the work is bounded to the verse(s) of the hovered word.
   useSympathetic({ scrollRef, panelId, mode, data, columns, entriesOf, versePerLine });
+  // Reading progress (A2): the chapter counts as read once it was open long enough and its end in view.
+  const autoRead = useReadSettings((s) => s.auto);
+  const autoSeconds = useReadSettings((s) => s.seconds);
+  useReadTracker({
+    visitKey: visible && data && inTauri() ? `${version}|${passage.book}|${passage.chapter}` : null,
+    enabled: autoRead,
+    seconds: autoSeconds,
+    atEnd: () => endInView(scrollRef.current, lastVerseRow(scrollRef.current, passage.book, passage.chapter)),
+    onRead: () => void readingApi.auto(passage.book, passage.chapter, version).catch(() => undefined),
+  });
 
   const stepBook = (delta: 1 | -1) => {
     const idx = book ? books.indexOf(book) : -1;

@@ -129,6 +129,10 @@ pub struct BackupData {
     /// leaves them untouched). JSON values, so one chain this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chains: Option<Vec<serde_json::Value>>,
+    /// Reading progress (`user::reading::Entry`); absent in older backups (then `Replace` leaves it
+    /// untouched). JSON values, so one entry this version cannot read is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<Vec<serde_json::Value>>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -179,6 +183,8 @@ pub struct Counts {
     pub cross_links: usize,
     /// Chains (A1).
     pub chains: usize,
+    /// Readings of the reading progress (A2).
+    pub reading: usize,
 }
 
 impl BackupData {
@@ -217,6 +223,7 @@ impl BackupData {
             quizzes: self.quizzes.as_ref().map_or(0, Vec::len),
             cross_links: self.cross_links.as_ref().map_or(0, Vec::len),
             chains: self.chains.as_ref().map_or(0, Vec::len),
+            reading: self.reading.as_ref().map_or(0, Vec::len),
         }
     }
 }
@@ -330,6 +337,13 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
         ),
         chains: Some(
             super::crosslinks::all_chains(c)?
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| UserError::Format(e.to_string()))?,
+        ),
+        reading: Some(
+            super::reading::export(c)?
                 .iter()
                 .map(serde_json::to_value)
                 .collect::<std::result::Result<_, _>>()
@@ -498,6 +512,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
         if data.chains.is_some() {
             tx.execute_batch("DELETE FROM chain; DELETE FROM chain_member;")?;
+        }
+        if data.reading.is_some() {
+            super::reading::reset(&tx)?;
         }
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
@@ -727,6 +744,12 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 n.chains += 1;
             }
         }
+    }
+    if let Some(values) = &data.reading {
+        // Unreadable or invalid entries are skipped; the same reading is stored once.
+        let entries: Vec<super::reading::Entry> =
+            values.iter().take(super::reading::MAX_ROWS as usize).filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+        n.reading += super::reading::import_at_most(&tx, &entries, super::reading::MAX_ROWS as usize)?.added;
     }
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);

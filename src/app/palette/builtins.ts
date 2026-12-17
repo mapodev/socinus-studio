@@ -40,6 +40,7 @@ const PANEL_KEYWORDS: Record<string, string> = {
   entity: 'look up nachschlagen hasło factbook author autor book page buchseite work page werkseite',
   explore: 'explore überblick przegląd books explorer bücher intertext arcs bögen visual chart diagramm',
   plans: 'reading plans lesepläne leseplan plany czytania bible in a year bibel in einem jahr',
+  progress: 'reading progress lesefortschritt postęp czytania coverage abdeckung pokrycie read chapters gelesene kapitel przeczytane rozdziały streak serie heatmap',
   topics: 'topic paths themenpfade ścieżki tematyczne themen topics trinity trinität',
   persons: 'persons personen osoby history geschichte historia timeline zeitleiste map karte mapa socinians sozinianer',
   dossier: 'dispute dossiers streitstellen streitfragen miejsca sporne spory trinity trinität trójca apologetics apologetik',

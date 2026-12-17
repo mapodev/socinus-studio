@@ -32,6 +32,7 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.hintsDone',
   'sozzini.forumCard',
   'sozzini.bookmarks.sort',
+  'sozzini.readingProgress',
 ];
 /**
  * App keys that never travel (update check state, the one-time report and forum hints, the first

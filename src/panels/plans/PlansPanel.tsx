@@ -16,6 +16,7 @@ import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDa
 import { plansApi } from '../../ipc/plans';
 import { PlanBuilder } from './builder/PlanBuilder';
 import { useReadingPlans } from './builder/useCustomPlans';
+import { chaptersOfDay } from '../progress/planChapters';
 import './texts';
 import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
@@ -146,7 +147,7 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
             className={`plan-check${done ? ' done' : ''}`}
             aria-pressed={done}
             title={done ? t('plans.markUndone') : t('plans.markDone')}
-            onClick={() => void userApi.planMark(plan.id, dayNo, !done)}
+            onClick={() => void userApi.planMark(plan.id, dayNo, !done, chaptersOfDay(day))}
           >
             <Check size={14} /> {t('plans.markDone')}
           </button>
@@ -269,7 +270,7 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
                     type="checkbox"
                     checked={done}
                     aria-label={t(done ? 'plans.markUndone' : 'plans.markDone')}
-                    onChange={() => void userApi.planMark(plan.id, day.day, !done)}
+                    onChange={() => void userApi.planMark(plan.id, day.day, !done, chaptersOfDay(day))}
                   />
                 ) : (
                   <span className="plan-day-gap" />

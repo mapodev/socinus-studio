@@ -14,7 +14,10 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Flag, Library, MessageCircleQuestion, PanelLeft, Underline } from 'lucide-react';
-import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { api, inTauri, MARK_COLORS, readingApi, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { usePanelVisible } from '../usePanelVisible';
+import { endInView, useReadTracker } from '../progress/useReadTracker';
+import { useReadSettings } from '../progress/settings';
 import { undoEntry } from '../../app/undo';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -93,6 +96,21 @@ export function WorkPanel(props: PanelProps) {
   const byId = useMemo(() => new Map((toc?.sections ?? []).map((s) => [s.id, s])), [toc]);
 
   const sectionEl = (id: number) => scrollRef.current?.querySelector<HTMLElement>(`[data-section="${id}"]`) ?? null;
+
+  // Reading progress (A2): the current section counts as read once it was open long enough and its
+  // end in view (only identifiers reach Rust, which resolves the section's slug in the library).
+  const visible = usePanelVisible(props.api);
+  const autoRead = useReadSettings((s) => s.auto);
+  const autoSeconds = useReadSettings((s) => s.seconds);
+  useReadTracker({
+    visitKey: visible && workId != null && current != null && tab === 'text' && inTauri() ? `${workId}|${current}` : null,
+    enabled: autoRead,
+    seconds: autoSeconds,
+    atEnd: () => current != null && endInView(scrollRef.current, sectionEl(current)),
+    onRead: () => {
+      if (workId != null && current != null) void readingApi.sectionAuto(workId, current).catch(() => undefined);
+    },
+  });
 
   const captureAnchor = () => {
     const el = scrollRef.current;

@@ -321,6 +321,7 @@ export const MENUS: readonly TopMenu[] = [
       item('book-page', ['Buchseite', 'Book Page', 'Strona księgi']),
       SEP,
       item('reading-plan', ['Bibelleseplan', 'Reading Plan', 'Plan czytania'], { action: 'panel-plans', requires: ['plans'] }),
+      item('reading-progress', ['Lesefortschritt', 'Reading Progress', 'Postęp czytania'], { action: 'panel-progress', requires: ['progress'] }),
       item('share', ['Stelle teilen …', 'Share Passage…', 'Udostępnij fragment…']),
     ],
   },
