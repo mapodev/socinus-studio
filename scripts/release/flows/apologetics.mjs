@@ -25,7 +25,7 @@ const PRE = `
   const q = await qa();
   const panelOf = (kind) => q.panels().find((x) => x.kind === kind);
   const el = (kind) => { const p = panelOf(kind); return p ? q.element(p.id) : null; };
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const fails = async (cmd, args) => { try { await invoke(cmd, args); return false; } catch { return true; } };
   const byText = (root, sel, re) => [...root.querySelectorAll(sel)].find((b) => re.test(b.textContent.trim())) ?? null;
 `;
@@ -79,7 +79,7 @@ export default {
               const done = await waitFor(() => root.querySelector('.ds-notice')?.textContent.trim(), 5000, 'round finished').catch(() => null);
               const stored = await waitFor(async () => (await card())?.reps === 1 && (await card()), 5000, 'stored card').catch(() => null);
               const learned = await waitFor(() => [...root.querySelectorAll('.dr-stats span')].some((s) => s.textContent.trim() === 'Learned: 1'), 5000, 'learned').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await card()) === null, 10000, 'undone').then(() => true).catch(() => false);
               click(byText(root, '.dr-dir .ds-btn', /^Both$/));
               const both = await waitFor(() => [...root.querySelectorAll('.dr-stats span')].some((s) => s.textContent.trim() === 'New this round: 2'), 5000, 'both directions').then(() => true).catch(() => false);

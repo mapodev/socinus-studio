@@ -136,7 +136,7 @@ export default {
               const el = q.element(panel.id);
               const shown = await waitFor(() => [...el.querySelectorAll('.bm-row .bm-label, .bm-row')].some((e) => e.textContent.includes('release probe')), 10000, 'the AI bookmark in the panel').then(() => true).catch(() => false);
               document.body.focus();
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => !(await invoke('user_list_bookmarks')).some((b) => b.id === ${Number(id) || -1}), 10000, 'undo').then(() => true).catch(() => false);
               const rowGone = await waitFor(() => ![...el.querySelectorAll('.bm-row')].some((e) => e.textContent.includes('release probe')), 8000, 'row gone').then(() => true).catch(() => false);
               await resetLayout();
@@ -175,7 +175,7 @@ export default {
               const cov = async () => invoke('reading_coverage', { query: { from: null, to: null, version: null, tzOffsetMin: 0 } });
               const shown = await waitFor(() => cell(1)?.getAttribute('data-count') === '1' && cell(2)?.getAttribute('data-count') === '1', 10000, 'Ruth 1-2 in the grid').then(() => true).catch(() => false);
               document.activeElement?.blur?.();
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => !(await cov()).chapters.some((c) => c.book === 8), 10000, 'undo').then(() => true).catch(() => false);
               const cleared = await waitFor(() => (cell(1)?.getAttribute('data-count') ?? '0') === '0', 8000, 'grid cleared').then(() => true).catch(() => false);
               await resetLayout();

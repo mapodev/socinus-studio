@@ -132,7 +132,7 @@ export default {
               row.focus();
               key(row, 'ArrowUp', { alt: true, code: 'ArrowUp' });
               const moved = await waitFor(async () => (await kinds()) === 'heading,item', 8000, 'moved').then(() => true).catch(() => false);
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => (await kinds()) === before, 8000, 'undone').then(() => true).catch(() => false);
               return { before, moved, undone };
             `);

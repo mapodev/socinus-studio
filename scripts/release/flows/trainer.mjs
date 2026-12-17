@@ -95,7 +95,7 @@ export default {
               const c = saved.cards[0];
               const counted = saved.days.filter((d) => d.day === today).reduce((n, d) => n + d.reviews, 0);
               document.activeElement?.blur?.();
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => (await state()).cards.length === 0, 10000, 'undone practice').catch(() => false);
               return { deck: deck.name, spec: deck.spec, lemma, greek: /[\\u0370-\\u03ff\\u1f00-\\u1fff]/.test(lemma), gloss, card: c, today, counted, undone };
             `, 90000);

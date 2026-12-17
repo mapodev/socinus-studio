@@ -22,7 +22,7 @@ const PRE = `
   const q = await qa();
   const panelOf = (kind) => q.panels().find((x) => x.kind === kind);
   const el = (kind) => { const p = panelOf(kind); return p ? q.element(p.id) : null; };
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const fails = async (cmd, args) => { try { await invoke(cmd, args); return false; } catch { return true; } };
 `;
 

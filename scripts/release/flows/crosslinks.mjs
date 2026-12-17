@@ -29,7 +29,7 @@ const PRE = `
   const el = () => { const p = panel(); return p ? q.element(p.id) : null; };
   const dialog = () => document.querySelector('.xl-dialog');
   const at = async (c) => (await invoke('crosslink_at', { from: c, to: c })).links;
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const S = window.__qaXl ?? (window.__qaXl = {});
 `;
 
@@ -116,7 +116,7 @@ export default {
               const row = await waitFor(() => el()?.querySelector('.xl-item[data-xlink="' + S.link + '"]'), 10000, 'link row');
               click(row.querySelector('.xl-delete'));
               const gone = await waitFor(async () => !(await at(${GEN_1_1})).some((l) => l.id === S.link), 10000, 'deleted').catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await at(${GEN_1_1})).some((l) => l.label === ${JSON.stringify(LABEL)}), 10000, 'restored').catch(() => false);
               return { gone, back };
             `);
@@ -159,7 +159,7 @@ export default {
               q.activate(panel().id);
               click(await waitFor(() => el().querySelector('.ch-member .ch-down'), 10000, 'move down'));
               const after = await waitFor(async () => { const x = await full(); return x[0] !== before[0] && x; }, 10000, 'reordered');
-              undo();
+              await undo();
               const undone = await waitFor(async () => { const x = await full(); return x[0] === before[0] && x; }, 10000, 'order undone').catch(() => null);
               const hits = await invoke('chain_at', { from: ${PHIL_2_6}, to: ${PHIL_2_6} });
               return { before, after, undone, place: hits.map((h) => [h.index, h.total]) };

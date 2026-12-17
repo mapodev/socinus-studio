@@ -72,6 +72,21 @@ export const PAGE_HELPERS = `
       }
       el.click();
     };
+    /**
+     * Runs an app action as the menu does. The app drops a repeat of the same action within 250 ms
+     * (src/app/actions.ts runAction: a native menu accelerator and the keydown both fire), so a
+     * second Undo right after the first waits that out instead of being swallowed.
+     */
+    const runAction = async (id) => {
+      const q = await qa();
+      const last = (window.__qaLastAction ??= {})[id] ?? -1e9;
+      const wait = 300 - (performance.now() - last);
+      if (wait > 0) await sleep(wait);
+      window.__qaLastAction[id] = performance.now();
+      q.run(id);
+    };
+    /** Edit › Undo of the app timeline (no text field keeps the focus). */
+    const appUndo = async () => { document.activeElement?.blur?.(); await runAction('edit-undo'); };
     const mac = navigator.platform.startsWith('Mac');
     /** keydown (+ keyup) on el; mod = the platform's command key (⌘ on macOS, Ctrl elsewhere). */
     const key = (el, k, opts = {}) => {

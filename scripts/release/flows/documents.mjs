@@ -24,7 +24,7 @@ const PRE = `
   const panelOf = (kind) => q.panels().find((x) => x.kind === kind);
   const el = (kind) => { const p = panelOf(kind); return p ? q.element(p.id) : null; };
   const params = (kind) => panelOf(kind)?.params ?? {};
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const fails = async (cmd, args) => { try { await invoke(cmd, args); return false; } catch { return true; } };
   const byText = (root, sel, re) => [...root.querySelectorAll(sel)].find((b) => re.test(b.textContent.trim())) ?? null;
   const num = (s) => { const m = String(s ?? '').match(/\\d+/); return m ? Number(m[0]) : null; };
@@ -187,14 +187,14 @@ export default {
               const heading = [...root.querySelectorAll('.bb-list .bb-block')].find((b) => b.classList.contains('kind-heading'));
               click(heading.querySelector('.bb-block-head [aria-label="Remove block"]'));
               const removed = await waitFor(async () => (await blocks())?.length === 1, 5000, 'removed').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await blocks())?.length === 2, 10000, 'block back').then(() => true).catch(() => false);
               click(root.querySelector('.bb-head [aria-label="Delete book"]'));
               const confirm = await waitFor(() => root.querySelector('.bb-head .bb-danger'), 5000, 'confirm').catch(() => null);
               const still = (await invoke('book_projects')).some((p) => p.id === id);
               if (confirm) click(confirm);
               const gone = await waitFor(async () => !(await invoke('book_projects')).some((p) => p.id === id), 5000, 'deleted').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const restored = await waitFor(async () => (await invoke('book_projects')).some((p) => p.id === id) && (await blocks())?.length === 2, 10000, 'book back').then(() => true).catch(() => false);
               return { removed, back, asked: !!confirm, still, gone, restored };
             `);
@@ -307,7 +307,7 @@ export default {
               if (confirm) click(confirm);
               const gone = await waitFor(async () => !(await exists()), 5000, 'deleted').then(() => true).catch(() => false);
               const form = await waitFor(() => root.querySelector('form.study-new'), 5000, 'new form again').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => exists(), 10000, 'undone').then(() => true).catch(() => false);
               const errors = await logErrors(window.__qaStudySeq ?? 0);
               const res = {
