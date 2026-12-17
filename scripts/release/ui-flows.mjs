@@ -23,7 +23,7 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { App, QUIET } from './flows/lib.mjs';
+import { App, QUIET, errorSignature } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
 
 const argv = process.argv.slice(2);
@@ -53,6 +53,8 @@ const app = new App({ bin, content, home, qa });
 const results = [];
 let current = null;
 const failures = [];
+/** Signatures of the app-log errors that failed checks (errorSignature), with their count. */
+const errorKinds = new Map();
 
 function check(name, ok, detail) {
   const full = current ? `${current.area} › ${current.flow} › ${name}` : name;
@@ -65,6 +67,7 @@ function check(name, ok, detail) {
   if (!ok) {
     failures.push(full);
     if (current) current.failed.push(name);
+    if (Array.isArray(detail)) for (const e of detail) if (typeof e === 'string' && errorSignature(e)) errorKinds.set(errorSignature(e), (errorKinds.get(errorSignature(e)) ?? 0) + 1);
   }
   return ok;
 }
@@ -109,6 +112,12 @@ async function finish() {
     const tag = r.status === 'pass' ? 'PASS' : r.status === 'fail' ? 'FAIL' : 'SKIP';
     const what = r.status === 'skip' ? r.why : `${r.checks} checks${r.failed.length ? `, failed: ${r.failed.join('; ')}` : ''}`;
     console.log(`ui-flows:   ${tag}  ${`${r.area} › ${r.flow}`.padEnd(52)} ${what}`);
+  }
+  // The public CI log keeps only the last lines and no details: name what the error checks saw
+  // (target and command or error type, never a message) where it is kept.
+  if (errorKinds.size) {
+    const kinds = [...errorKinds.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`);
+    console.log(`ui-flows: logged errors: ${kinds.join(', ')}`.slice(0, 190));
   }
   console.log(`ui-flows: ${count('pass')} passed, ${count('fail')} failed, ${count('skip')} skipped`);
   if (process.env.GITHUB_STEP_SUMMARY) {

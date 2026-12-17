@@ -123,6 +123,20 @@ export const PAGE_HELPERS = `
     };
 `;
 
+/**
+ * What an app-log error of `logErrors` ("<level> <target>: <message>") is, without its message
+ * (which may quote user or protected text): level and target, for a failed IPC call the command
+ * (`warn ui:ipc user_get_document`), for a window error the error type (`error ui:onerror
+ * TypeError`). `null` for anything else.
+ */
+export function errorSignature(line) {
+  const m = /^(error|warn|info) ((?:ui[:\w-]*)|panic): ?(.*)$/.exec(line);
+  if (!m) return null;
+  const [, level, target, message] = m;
+  const word = (target === 'ui:ipc' ? /^([a-z][\w:|-]*)/ : /^([A-Z]\w*(?:Error|Exception))\b/).exec(message)?.[1];
+  return word ? `${level} ${target} ${word}` : `${level} ${target}`;
+}
+
 /** Where a debug build keeps its data and logs under the given home folder. */
 export function appDirs(home) {
   if (process.platform === 'darwin') {
