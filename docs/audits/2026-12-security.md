@@ -16,22 +16,23 @@ Each fix is its own commit with a regression test.
 ## Summary
 
 No critical or high findings. Three issues are fixed: one medium-low and two low. The remaining
-items are low or informational. The ones that need an owner decision are listed in the last section.
+items are low or informational. The owner decided F4, F5, F7 and F12 on 2026-12-17 (last section):
+F4 and F12 are fixed, F7 is mitigated, F5 is accepted.
 
 | # | Severity | Where | Status |
 |---|----------|-------|--------|
 | F1 | Medium-low | `src-tauri/src/user/unread.rs:157-176` (`apply`), fed by `user/backup.rs:801,812` | **fixed** |
 | F2 | Low | `commands/user.rs:621,675`, `commands/audit.rs:133`, `commands/pack.rs:190`, `commands/fullbackup.rs:436` | **fixed** |
 | F3 | Low | `src-tauri/tauri.conf.json:30` (CSP) | **fixed** |
-| F4 | Low | `commands/sync.rs:42-60` (`allowed`) | open: hardening, needs a compromised webview |
-| F5 | Low | `sync/crypto.rs:22` (`KDF_MAX_ITER` = 10M) | open: owner decision (format compatibility with the phone app) |
+| F4 | Low | `commands/sync.rs:42-60` (`allowed`) | **fixed** (owner decision 2026-12-17) |
+| F5 | Low | `sync/crypto.rs:22` (`KDF_MAX_ITER` = 10M) | **accepted** (owner decision 2026-12-17) |
 | F6 | Low | `modules/readers/epub.rs:17-18` | open: no total budget for decompression |
-| F7 | Info | `sync/engine.rs:27-30` | open: owner decision (plaintext sync sets have no MAC) |
+| F7 | Info | `sync/engine.rs:27-30` | **mitigated** (owner decision 2026-12-17): new sets encrypted by default, plaintext warning |
 | F8 | Info | `capabilities/present.json`, `capabilities/prompter.json` (`core:event:allow-emit-to`) | open |
 | F9 | Info | `mcp/write.rs:1380` (`export_target`) | accepted by design |
 | F10 | Info | `user/unread.rs` (writing the `.tmp` file) | open: local attacker only |
 | F11 | Info | PDF import child process (`--pdf-text`) | open: no OS sandbox or memory limit |
-| F12 | Info | dependencies | `npm audit --omit=dev`: 0 vulnerabilities. `cargo audit` is not installed on the audit machine and was not run |
+| F12 | Info | dependencies | **fixed** (owner decision 2026-12-17): `cargo audit` and `npm audit` gate the release build |
 
 ## Fixed
 
@@ -92,28 +93,40 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
 
 ## Open
 
-- **F4.** Besides dialog-picked paths, `sync_inspect`, `sync_create` and `sync_join` accept any
-  absolute path under a detected cloud folder. Symlinks are resolved and `..` is refused. A
-  compromised workspace webview could use this as a parse-error oracle on files in the cloud folder,
-  or plant `Socinus Sync.sscloud` in any of its subfolders.
-  - Suggested hardening: allow only `.sscloud` files, or folders `sync_targets` listed.
-  - Not changed: it needs script execution in the webview first, and the CSP plus the absence of
-    HTML sinks make that hard.
-- **F5.** A `.sscloud` file in the shared folder may declare up to 10,000,000 PBKDF2 iterations,
-  roughly 5-10 times the default. Each unlock attempt then burns several seconds of CPU. Scans are
-  bounded to 32 files, which limits the damage. Lowering the cap could refuse sets the phone app
-  has written, so this needs an owner decision.
+- **F4** (fixed, owner decision 2026-12-17). Besides dialog-picked paths, `sync_inspect`,
+  `sync_create` and `sync_join` accepted any absolute path under a detected cloud folder. Symlinks
+  are resolved and `..` is refused. A compromised workspace webview could use this as a
+  parse-error oracle on files in the cloud folder, or plant `Socinus Sync.sscloud` in any of its
+  subfolders.
+  - Fix: without a dialog pick, a folder (create) must be one of the cloud folders `sync_targets`
+    lists, and a file (inspect, join) must be a `.sscloud` file in one, checked on the resolved
+    path. Network paths stay unresolved (d7a192a).
+  - Test: `commands::sync::tests::a_cloud_folder_admits_only_itself_and_sync_files`; release flow
+    `sync.mjs` checks that a subfolder is refused.
+- **F5** (accepted, owner decision 2026-12-17). A `.sscloud` file in the shared folder may declare
+  up to 10,000,000 PBKDF2 iterations, roughly 5-10 times the default. Each unlock attempt then
+  burns several seconds of CPU. Scans are bounded to 32 files, which limits the damage.
+  - Decision: keep the 10M cap. The iteration count of a file is trusted only when the user joins
+    it, and the user starts that join deliberately; afterwards the expected encryption is fixed
+    and a file or sibling with another count is refused on the header before any key is derived
+    (SPEC §9.2, §10.4). Lowering the cap could refuse sets the phone app has written.
 - **F6.** Each EPUB member is bounded while it is read (`take(64 MiB)`). There is no total budget:
   up to 20,000 members × 64 MiB is possible. The user picks the file, so the worst case is a long
   import that hurts only that user.
   - Suggested fix: a running total of bytes read (1-2 GiB), as `import::unpack` has.
-- **F7.** Plaintext sync sets carry no MAC. Anyone who can write the shared folder can inject
-  records and up to the mass-delete guard's threshold of deletions.
+- **F7** (mitigated, owner decision 2026-12-17). Plaintext sync sets carry no MAC. Anyone who can
+  write the shared folder can inject records and up to the mass-delete guard's threshold of
+  deletions.
   - Existing protection: the mass-delete guard holds back more than 100 deletes, or more than a
     tenth of the live records (at least 20), until the user answers. `check_enc_expected` stops a
-    downgrade from encrypted to plaintext.
-  - Owner decision: make encryption the default for new sets, and/or warn about plaintext sets in
-    the UI.
+    downgrade from encrypted to plaintext, also at join, re-join and Start over (8d89e3b).
+  - Decision: new sets created in Studio are encrypted by default. `sync_create` refuses a set
+    without a passphrase unless the user switched encryption off (`plaintext: true`), and the setup
+    explains what that means. Settings › Sync and the details of the top-bar indicator warn about
+    a plaintext set. Existing sets are unchanged; plaintext stays possible by explicit choice, so
+    the residual risk of such a set is accepted.
+  - Tests: `commands::sync::tests::a_new_set_is_plaintext_only_when_chosen`, vitest
+    `SyncSettings.test.tsx` and `SyncIndicator.test.tsx`, release flow `sync.mjs`.
 - **F8.** The present and prompter windows may `emit-to` any window, including `main`. Both
   windows render only text and run no commands (`WINDOW_COMMANDS`), so this is only a lateral
   channel if one of them were compromised.
@@ -126,8 +139,11 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
   there. That needs write access to the app data folder, so the attacker would already be local.
 - **F11.** PDF parsing (hayro) runs in a child process with a stall timeout and bounded output,
   but has no OS-level memory limit or sandbox. That would be a nice-to-have.
-- **F12.** Install `cargo-audit` (or `cargo deny`) where the release build runs, and record the
-  result in the next audit.
+- **F12** (fixed, owner decision 2026-12-17). Job `audit` of `.github/workflows/release.yml` runs
+  `cargo audit` over `src-tauri/Cargo.lock` (ignore list with reasons in
+  `src-tauri/.cargo/audit.toml`) and `npm audit --omit=dev --audit-level=high`; the draft release
+  needs it (docs/RELEASE.md "Dependency audit", wiring test `scripts/release/audit.test.mjs`).
+  Record the result of the first release run in the next audit.
 
 ## Checked and found sound
 
@@ -211,11 +227,9 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
 Every `format!` into SQL interpolates only constants, validated identifiers or numeric ids. FTS
 queries are built from folded word tokens with term caps. LIKE patterns escape `\`, `%` and `_`.
 
-## Owner decisions needed
+## Owner decisions (2026-12-17)
 
-1. **F5:** lower `KDF_MAX_ITER` for sync files, for example to 2M, if the phone app never writes
-   more.
-2. **F7:** encryption on by default for new sync sets, and/or a visible plaintext warning.
-3. **F4:** restrict cloud-folder sync paths to `.sscloud` files and listed sync targets. This
-   changes which folders the UI may offer.
-4. **F12:** add `cargo audit` to the release workflow. Per CLAUDE.md, CI exists only for releases.
+1. **F5:** keep `KDF_MAX_ITER` at 10M (accepted, reasoning under F5).
+2. **F7:** encryption on by default for new sync sets, and a visible plaintext warning (done).
+3. **F4:** restrict cloud-folder sync paths to `.sscloud` files and listed sync targets (done).
+4. **F12:** add `cargo audit` and `npm audit` to the release workflow (done).
