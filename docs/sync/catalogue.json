@@ -308,6 +308,7 @@
     "app.strongDisplay": { "type": "json<=256", "app": "strongDisplaySetting" },
     "app.mechanicalStrongs": { "type": "bool", "app": "mechanicalStrongsSetting" },
     "app.dictionaryPrefs": { "type": "json<=2048", "app": "dictionaryPrefs" },
-    "app.contentLanguage": { "type": "enum:de,en,pl", "since": 1, "app": "contentLanguage" }
+    "app.contentLanguage": { "type": "enum:de,en,pl", "since": 1, "app": "contentLanguage" },
+    "app.quickCopy": { "type": "json<=256", "since": 2, "app": "quickCopy (plain, onRelease)" }
   }
 }
