@@ -18,7 +18,9 @@ const OPEN_FIND = `
     return waitFor(() => el.querySelector('.find-bar .find-input'), 5000, 'find bar');
   };
   const count = (el) => el.querySelector('.find-bar .find-count')?.textContent || '';
-  const altEnter = (target) => { target.focus(); return key(target, 'Enter', { code: 'Enter', alt: true }); };
+  // Focusing an element further down scrolls its panel, and a scroll closes the card (RefHoverCard):
+  // the key comes once that scroll is over, as it would after Tab.
+  const altEnter = async (target) => { target.focus(); await sleep(300); return key(target, 'Enter', { code: 'Enter', alt: true }); };
   const card = () => document.querySelector('.rh-card');
 `;
 
@@ -80,7 +82,7 @@ export default {
               ${CROSSREFS}
               const item = el.querySelector('.xr-item[data-passage-from]');
               if (!item) return { item: false };
-              altEnter(item);
+              await altEnter(item);
               const shown = await waitFor(() => card()?.querySelector('.rh-text p'), 8000, 'card text').then(() => true).catch(() => false);
               const focusIn = await waitFor(() => card()?.contains(document.activeElement), 2000, 'focus in card').then(() => true).catch(() => false);
               key(document.activeElement, 'Escape', { code: 'Escape' });
@@ -130,7 +132,7 @@ export default {
               ${DOSSIER}
               const term = el.querySelector('.ds-term-head[data-instant^="word:"]');
               if (!term) return { term: false };
-              altEnter(term);
+              await altEnter(term);
               const lemma = await waitFor(() => card()?.classList.contains('rh-word') && !card().querySelector('.rh-loading') && card().querySelector('.rh-ref')?.textContent, 8000, 'word card').catch(() => '');
               const strong = card()?.querySelector('.rh-sub')?.textContent || '';
               key(document.activeElement, 'Escape', { code: 'Escape' });
@@ -138,7 +140,7 @@ export default {
               const related = el.querySelector('[data-instant^="dossier:"]');
               let dossier = null;
               if (related) {
-                altEnter(related);
+                await altEnter(related);
                 dossier = await waitFor(() => card()?.classList.contains('rh-dossier') && card().querySelector('.rh-text p')?.textContent, 5000, 'dossier card').catch(() => '');
                 key(document.activeElement, 'Escape', { code: 'Escape' });
                 await sleep(300);
