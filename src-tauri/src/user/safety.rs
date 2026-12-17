@@ -198,15 +198,13 @@ fn recover(db: &Path) -> Result<Recovery> {
     // The WAL and shared-memory files belong to the damaged file: left in place, SQLite would
     // replay the old log into the restored snapshot. They go aside with it (or, if that fails, are
     // deleted); one that cannot be removed at all stops the recovery before the snapshot is put
-    // in place.
-    for (i, side) in sidecars(db).iter().enumerate() {
-        if side.exists() {
-            let aside = damaged.with_file_name(format!("{damaged_name}-{}", ["wal", "shm"][i]));
-            if let Err(e) = std::fs::rename(side, &aside) {
-                log::warn!("{side:?} not moved aside ({e}); deleting it");
-                std::fs::remove_file(side)?;
-            }
+    // in place, and the damaged file goes back to its name: otherwise the next start would find
+    // no user.db, create an empty one and never offer the recovery again.
+    if let Err(e) = sidecars_aside(db, &damaged, &damaged_name) {
+        if let Err(back) = std::fs::rename(&damaged, db) {
+            log::warn!("damaged user.db not put back after a failed recovery ({back})");
         }
+        return Err(e.into());
     }
     for (time, snap) in snapshots(db) {
         if file_is_sound(&snap) {
@@ -218,6 +216,19 @@ fn recover(db: &Path) -> Result<Recovery> {
     }
     log::warn!("user.db was damaged and no sound snapshot exists; starting empty (damaged copy {damaged_name})");
     Ok(Recovery { damaged_copy: damaged_name, restored_from: None, restored_at: None })
+}
+
+fn sidecars_aside(db: &Path, damaged: &Path, damaged_name: &str) -> std::io::Result<()> {
+    for (i, side) in sidecars(db).iter().enumerate() {
+        if side.exists() {
+            let aside = damaged.with_file_name(format!("{damaged_name}-{}", ["wal", "shm"][i]));
+            if let Err(e) = std::fs::rename(side, &aside) {
+                log::warn!("{side:?} not moved aside ({e}); deleting it");
+                std::fs::remove_file(side)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Copies `from` over `to` through a synced temporary file renamed into place, then syncs the
@@ -618,6 +629,33 @@ mod tests {
         assert_eq!(std::fs::read(dir.join(format!("{}-shm", rec.damaged_copy))).unwrap(), b"stale index");
         let c = Connection::open(&db).unwrap();
         assert_eq!(note_count(&c), 1, "state of the snapshot");
+    }
+
+    /// QA 0.5: a sidecar that can be neither moved nor deleted stops the recovery and leaves the
+    /// damaged user.db under its own name (not a missing one the next start would replace by an
+    /// empty database without a recovery notice).
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_sidecar_stops_the_recovery_without_losing_user_db() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_dir("recover-locked");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "kept in the snapshot");
+            snapshot(&c, &db, "daily").unwrap();
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        }
+        std::fs::write(&db, b"not a database any more").unwrap();
+        let [wal, _] = sidecars(&db);
+        std::fs::write(&wal, b"stale log").unwrap();
+        // held without sharing: neither renamed nor deleted
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&wal).unwrap();
+        assert!(recover(&db).is_err());
+        assert_eq!(std::fs::read(&db).unwrap(), b"not a database any more", "the damaged file keeps its name");
+        drop(lock);
+        let rec = recover(&db).unwrap();
+        assert!(rec.restored_from.is_some(), "the next attempt recovers");
     }
 
     /// Audit 0.4.2: only one daily snapshot of a database runs at a time.
