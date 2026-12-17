@@ -184,7 +184,11 @@ fn pdf_outline_becomes_the_table_of_contents() {
 }
 
 /// A named-destination tree whose kids point back to itself (a broken or hostile PDF) must not
-/// keep the import busy: the walk is bounded by the nodes it visits.
+/// keep the import busy: the walk is bounded by the nodes it visits (in-process, node by node:
+/// `readers::pdf::tests::a_name_tree_is_walked_once_per_node`). Almost all of the time here is the
+/// start of the two reader child processes (metadata, pages): the debug test binary takes about
+/// 3 s per start on a Windows PC with the build on an external drive, over 15 s for both while
+/// the whole suite runs. So the bound takes the timing scale, as the other timing assertions do.
 #[test]
 fn pdf_name_tree_pointing_to_itself_stays_bounded() {
     let env = env("f18-pdf-names");
@@ -215,7 +219,8 @@ fn pdf_name_tree_pointing_to_itself_stays_bounded() {
     std::fs::write(&p, out).unwrap();
     let started = std::time::Instant::now();
     let m = env.one(&p);
-    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    let limit = std::time::Duration::from_secs_f64(10.0 * crate::budget::timing_scale());
+    assert!(started.elapsed() < limit, "took {:?}", started.elapsed());
     assert_eq!(m.stats.pages, 1);
 }
 
