@@ -1,9 +1,9 @@
 // The release check of the open data package (scripts/open-data/check-schema.mjs, ADR 0006): a
 // package with own tables or columns fails, however their names are quoted.
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { readSchema, schemaFindings } from '../../scripts/open-data/check-schema.mjs';
 
@@ -16,9 +16,16 @@ const GOOD = `CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE INDEX src_word_canon_idx ON src_word (canon_id);
   CREATE VIRTUAL TABLE lex_fts USING fts5(headword, text, content = '');`;
 
+// Built with Node's own SQLite (always with FTS5), not the sqlite3 tool: macOS runners have one
+// without FTS5, Windows runners none at all.
 function db(name: string, sql: string): string {
   const file = join(dir, `${name}.sqlite`);
-  execFileSync('sqlite3', [file, sql]);
+  const conn = new DatabaseSync(file);
+  try {
+    conn.exec(`BEGIN;\n${sql}\nCOMMIT;`); // one commit: no fsync per statement
+  } finally {
+    conn.close();
+  }
   return file;
 }
 
