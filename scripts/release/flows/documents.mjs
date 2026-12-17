@@ -92,7 +92,8 @@ export default {
               const cmp = await waitFor(() => tpl('Comparison table').getAttribute('aria-checked') === 'true' && ready() && img() !== first && img(), 60000, 'comparison preview').then(() => true).catch(() => false);
               const editions = [...root.querySelectorAll('.pdf-versions input')].filter((x) => x.checked).length;
               click(tpl('Word study'));
-              const field = [...root.querySelectorAll('label.pdf-field')].find((l) => l.querySelector(':scope > span')?.textContent.trim() === 'Strong number')?.querySelector('input');
+              // The field renders after the click's update (a microtask later), not within click().
+              const field = await waitFor(() => [...root.querySelectorAll('label.pdf-field')].find((l) => l.querySelector(':scope > span')?.textContent.trim() === 'Strong number')?.querySelector('input'), 5000, 'Strong number field');
               setValue(field, 'X1');
               await sleep(200);
               const strongHint = root.querySelector('.pdf-preview > .pdf-hint:not(.error)')?.textContent.trim();
