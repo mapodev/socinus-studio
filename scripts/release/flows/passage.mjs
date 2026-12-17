@@ -205,8 +205,10 @@ export default {
               const readerId = await resetLayout({ book: 43, chapter: 3, verse: 16 });
               ${PRE}
               window.__qaInstantSeq = await logSeq();
-              // Earlier flows leave a word in group A (resetLayout keeps it): the panel would show it.
+              // Earlier flows click reader words: the panel shows the last one (kept on purpose) and
+              // the group word, so both are forgotten for the empty state.
               q.setWord('A', null);
+              q.resetWordHover();
               q.open('instant', {}, { reuse: true, position: 'right' });
               const root = await waitFor(() => el('instant')?.querySelector('.id-scroll') && el('instant'), 10000, 'instant panel');
               const empty = /Hover over a word/.test(root.textContent);
