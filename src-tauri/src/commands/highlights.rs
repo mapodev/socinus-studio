@@ -6,14 +6,14 @@ use std::collections::HashMap;
 
 use rusqlite::OptionalExtension;
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::commands::undo::undoable;
 use crate::content::{ContentStore, Db};
 use crate::user::highlights::{self, Filter, Label, WorkCount};
 use crate::user::model::Highlight;
 use crate::user::undo::Act;
-use crate::user::{Anchor, Result, UserStore};
+use crate::user::{Anchor, Result, UserError, UserStore};
 use crate::AppState;
 
 const AREA: &str = "highlights";
@@ -89,9 +89,22 @@ fn work_title(store: &ContentStore, slug: &str, lang: &str) -> Option<(i64, Stri
 }
 
 #[tauri::command]
-pub fn highlights_list(state: State<'_, AppState>, store: State<'_, UserStore>, filter: Filter, offset: u32, limit: u32) -> Result<HighlightPage> {
-    let page = store.with(|c| highlights::list(c, &filter, offset, limit))?;
+pub async fn highlights_list(app: AppHandle, state: State<'_, AppState>, filter: Filter, offset: u32, limit: u32) -> Result<HighlightPage> {
     let content = state.store().ok();
+    crate::commands::user::blocking(move || {
+        let store = user_store(&app)?;
+        highlights_list_in(&store, content, &filter, offset, limit)
+    })
+    .await
+}
+
+/// The user store, from a blocking task (commands there hold an `AppHandle`, not a `State`).
+fn user_store(app: &AppHandle) -> Result<tauri::State<'_, UserStore>> {
+    app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))
+}
+
+fn highlights_list_in(store: &UserStore, content: Option<std::sync::Arc<ContentStore>>, filter: &Filter, offset: u32, limit: u32) -> Result<HighlightPage> {
+    let page = store.with(|c| highlights::list(c, filter, offset, limit))?;
     let mut places: HashMap<(String, String, i64), Option<WorkPlace>> = HashMap::new();
     let items = page
         .items
@@ -111,9 +124,17 @@ pub fn highlights_list(state: State<'_, AppState>, store: State<'_, UserStore>, 
 }
 
 #[tauri::command]
-pub fn highlights_counts(state: State<'_, AppState>, store: State<'_, UserStore>, filter: Filter) -> Result<HighlightCounts> {
-    let n = store.with(|c| highlights::counts(c, &filter))?;
+pub async fn highlights_counts(app: AppHandle, state: State<'_, AppState>, filter: Filter) -> Result<HighlightCounts> {
     let content = state.store().ok();
+    crate::commands::user::blocking(move || {
+        let store = user_store(&app)?;
+        highlights_counts_in(&store, content, &filter)
+    })
+    .await
+}
+
+fn highlights_counts_in(store: &UserStore, content: Option<std::sync::Arc<ContentStore>>, filter: &Filter) -> Result<HighlightCounts> {
+    let n = store.with(|c| highlights::counts(c, filter))?;
     let works = n
         .works
         .into_iter()

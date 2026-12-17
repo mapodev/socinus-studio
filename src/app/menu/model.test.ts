@@ -110,6 +110,17 @@ describe('menu model', () => {
     }
   });
 
+  it('offers the Socinus forum in the Help menu, next to the websites, in every language', () => {
+    const help = MENUS.find((m) => m.id === 'help')!;
+    const ids = [...walk(help.items)].flatMap((n) => (n.kind === 'sep' ? [] : [n.id]));
+    expect(ids.indexOf('forum')).toBe(ids.indexOf('website-pl') + 1);
+    const forum = [...walk(help.items)].find((n) => n.kind !== 'sep' && n.id === 'forum');
+    expect(forum?.kind === 'item' ? forum.label : null).toEqual(['Socinus-Forum …', 'Forum…', 'Forum…']);
+    expect(actionDef(actionOf(forum as never))).toBeDefined();
+    const native = JSON.stringify(nativeMenuJson());
+    expect(native).toContain('"forum"');
+  });
+
   it('is exported to src-tauri/menu.json (npm run menu:json)', () => {
     const json = `${JSON.stringify(nativeMenuJson(), null, 1)}\n`;
     if (process.env.UPDATE_MENU_JSON) writeFileSync(JSON_PATH, json);

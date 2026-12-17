@@ -2,7 +2,7 @@
  * Suche: Reiter Bibel | Werke | Grundtext | Bedeutung. Eingabe mit Syntaxhilfe und Verlauf, Treffer virtualisiert und
  * seitenweise nachgeladen; Klick auf einen Bibeltreffer setzt die Stelle der Verknüpfungsgruppe.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { CircleHelp, Search, X } from 'lucide-react';
 import {
   api,
@@ -49,6 +49,7 @@ import { errorText } from '../../app/userData';
 import { backendNote } from './backendNote';
 import { RangeSelect, spansOfKey, useSavedRanges } from './RangeSelect';
 import { extractInlineRange } from './inlineRange';
+import { appendAt, PageGate } from './paging';
 import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from './analysis/ViewSwitch';
 import { useTabResults } from './analysis/results';
 import type { HitSource } from '../../ipc/hits';
@@ -192,8 +193,9 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   const [error, setError] = useState<string | null>(null);
   const [entries, setEntries] = useState<StrongHit[]>([]);
   const [picked, setPicked] = useState<{ testament: Testament; number: number } | null>(null);
-  const seq = useRef(0);
-  const loadingMore = useRef(false);
+  const [gate] = useState(() => new PageGate());
+  // Errors are worded in the current UI language without searching again on a language switch.
+  const searchError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   const savedNote = useSavedRun(props, [mode], (r) => {
     setInput(r.query);
     if (r.filters.version) setVersion(r.filters.version);
@@ -250,31 +252,32 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   useEffect(() => {
     if (loading || error) return;
     publish(mode, hitSource && page.total > 0 ? { label: hitLabel, source: hitSource, total: page.total } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hitSource, page.total, loading, error, mode]);
+  }, [publish, hitLabel, hitSource, page.total, loading, error, mode]);
 
   // Neue Suche bei Änderung von Eingabe, Ausgabe oder Bereich.
   useEffect(() => {
-    const id = ++seq.current;
-    loadingMore.current = false;
     const runnable = inline.unknown.length === 0 && (strongTarget != null || (textMode && parsed.error == null));
     if (!runnable) {
+      gate.clear();
       setPage(EMPTY_PAGE);
       setLoading(false);
       setError(null);
       return;
     }
+    // Until the first page is in, no further page is fetched (it would continue the old list); after
+    // a failed first page none is, the list on screen is not this search's.
+    const id = gate.start();
     setLoading(true);
     fetchPage(0, true)
       .then((p) => {
-        if (id !== seq.current) return;
+        if (!gate.isCurrent(id)) return;
         setPage(p);
         setError(null);
+        gate.settle(id);
       })
-      .catch((e) => id === seq.current && setError(errorText(e, t)))
-      .finally(() => id === seq.current && setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchPage, inline.unknown.length]);
+      .catch((e) => gate.isCurrent(id) && searchError(e))
+      .finally(() => gate.isCurrent(id) && setLoading(false));
+  }, [fetchPage, inline.unknown.length, strongTarget, textMode, parsed.error, gate]);
 
   // Lexikon-Kandidaten im Reiter Grundtext.
   useEffect(() => {
@@ -293,19 +296,21 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
   }, [mode, typedStrong, parsed, uiLang]);
 
   const loadMore = useCallback(() => {
-    if (!page.more || loadingMore.current) return;
-    loadingMore.current = true;
-    const id = seq.current;
-    fetchPage(page.hits.length, false)
+    if (!page.more) return;
+    const id = gate.claim();
+    if (id === null) return;
+    const offset = page.hits.length;
+    fetchPage(offset, false)
       .then((p) => {
-        if (id !== seq.current) return;
-        setPage((old) => ({ ...old, hits: [...old.hits, ...p.hits], more: p.more, ms: p.ms }));
+        if (!gate.isCurrent(id)) return;
+        setPage((old) => {
+          const hits = appendAt(old.hits, offset, p.hits);
+          return hits === old.hits ? old : { ...old, hits, more: p.more, ms: p.ms };
+        });
       })
-      .catch((e) => id === seq.current && setError(errorText(e, t)))
-      .finally(() => {
-        loadingMore.current = false;
-      });
-  }, [page.more, page.hits.length, fetchPage]);
+      .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
+      .finally(() => gate.settle(id));
+  }, [page.more, page.hits.length, fetchPage, gate, t]);
 
   const commit = () => setHistory(pushHistory(input));
   const go = (h: BibleSearchPage['hits'][number]) => {
@@ -336,7 +341,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       }
       return n;
     });
-  const rnt = versions.find((v) => v.code === version)?.protected ?? false;
+  const protectedEdition = versions.find((v) => v.code === version)?.protected ?? false;
   /** A free edition for verse text where the searched one is protected (analysis list). */
   const freeVersion = versions.some((v) => v.code === defaultVersion && !v.protected) ? defaultVersion : 'LUT1912';
   const chapterCount = single ? (books.find((b) => b.book === scope.bookFrom)?.chapterCount ?? 0) : 0;
@@ -442,7 +447,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             <strong>{page.total === 1 ? t('search.total1') : t('search.total', { n: page.total.toLocaleString(uiLang) })}</strong>
             {strongTarget && <span className="strong-no">{`${strongTarget.testament === 'OT' ? 'H' : 'G'}${strongTarget.number}`}</span>}
             <span className="muted">{t('search.ms', { ms: page.ms })}</span>
-            {rnt && <span className="muted">{t('search.protected')}</span>}
+            {protectedEdition && <span className="muted">{t('search.protected')}</span>}
             <span className="search-present">
               <PresentButton
                 disabled={page.hits.length === 0}
@@ -465,8 +470,8 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
             tab={mode}
             label={hitLabel}
             bookName={bookName}
-            textVersion={rnt ? freeVersion : version}
-            textLang={rnt ? versions.find((v) => v.code === freeVersion)?.lang : versionLang}
+            textVersion={protectedEdition ? freeVersion : version}
+            textLang={protectedEdition ? versions.find((v) => v.code === freeVersion)?.lang : versionLang}
             edition={(() => { const v = versions.find((x) => x.code === version); return v ? versionLabel(v) : version; })()}
             onOpen={(id) => {
               commit();
@@ -476,7 +481,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
         </Suspense>
       ) : view === 'kwic' && textMode && page.total > 0 ? (
         <Suspense fallback={<p className="muted search-empty">{t('search.loading')}</p>}>
-          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={rnt} textLang={versionLang} />
+          <KwicView hits={page.hits} total={page.total} more={page.more} onLoadMore={loadMore} onOpen={(i) => go(page.hits[i]!)} protectedText={protectedEdition} textLang={versionLang} />
         </Suspense>
       ) : (
       <>
@@ -497,7 +502,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
       {page.hits.length === 0 && !loading && !error && (strongTarget || (textMode && parsed.error == null && debounced.trim())) && <p className="muted search-empty">{t('search.none')}</p>}
       <DidYouMean
         text={queryText}
-        target={rnt ? null : { kind: 'bible', version }}
+        target={protectedEdition ? null : { kind: 'bible', version }}
         active={textMode && !loading && !error && parsed.error == null && inline.unknown.length === 0 && page.total === 0 && queryText.trim() !== ''}
         onPick={(s) => setInput([s, ...inline.raw].join(' '))}
       />
@@ -572,8 +577,9 @@ function WorksTab({ props }: { props: PanelProps }) {
   const [ms, setMs] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const seq = useRef(0);
-  const loadingMore = useRef(false);
+  const [gate] = useState(() => new PageGate());
+  // Errors are worded in the current UI language without searching again on a language switch.
+  const searchError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   const savedNote = useSavedRun(props, ['works'], (r) => {
     setInput(r.query);
     setLang(r.filters.lang ?? '');
@@ -600,9 +606,8 @@ function WorksTab({ props }: { props: PanelProps }) {
   const run = useCallback((offset: number) => api.searchWorks(parsed.query, filter, offset, PAGE), [parsed, filter]);
 
   useEffect(() => {
-    const id = ++seq.current;
-    loadingMore.current = false;
     if (parsed.error != null) {
+      gate.clear();
       setHits([]);
       setWorks([]);
       setTotal(0);
@@ -611,36 +616,37 @@ function WorksTab({ props }: { props: PanelProps }) {
       setError(null);
       return;
     }
+    const id = gate.start();
     setLoading(true);
     run(0)
       .then((p) => {
-        if (id !== seq.current) return;
+        if (!gate.isCurrent(id)) return;
         setHits(p.hits);
         setWorks(p.works);
         setTotal(p.total);
         setMore(p.more);
         setMs(p.ms);
         setError(null);
+        gate.settle(id);
       })
-      .catch((e) => id === seq.current && setError(errorText(e, t)))
-      .finally(() => id === seq.current && setLoading(false));
-  }, [run, parsed.error]);
+      .catch((e) => gate.isCurrent(id) && searchError(e))
+      .finally(() => gate.isCurrent(id) && setLoading(false));
+  }, [run, parsed.error, gate]);
 
   const loadMore = useCallback(() => {
-    if (!more || loadingMore.current) return;
-    loadingMore.current = true;
-    const id = seq.current;
-    run(hits.length)
+    if (!more) return;
+    const id = gate.claim();
+    if (id === null) return;
+    const offset = hits.length;
+    run(offset)
       .then((p) => {
-        if (id !== seq.current) return;
-        setHits((old) => [...old, ...p.hits]);
+        if (!gate.isCurrent(id)) return;
+        setHits((old) => appendAt(old, offset, p.hits));
         setMore(p.more);
       })
-      .catch((e) => id === seq.current && setError(errorText(e, t)))
-      .finally(() => {
-        loadingMore.current = false;
-      });
-  }, [more, hits.length, run]);
+      .catch((e) => gate.isCurrent(id) && setError(errorText(e, t)))
+      .finally(() => gate.settle(id));
+  }, [more, hits.length, run, gate, t]);
 
   const counts = useMemo(() => new Map(works.map((w) => [w.workId, w.count])), [works]);
   const rows = useMemo(() => {

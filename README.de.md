@@ -82,17 +82,17 @@ Ausführlicher und mit Bildschirmfotos: [README.md](README.md).
 
 Die Installationsdateien stehen auf der **[GitHub-Release-Seite](https://github.com/mapodev/socinus-studio/releases)**, zusammen mit `SHA256SUMS` zum Prüfen. Platzbedarf mit allen Inhalten: etwa 1 GB.
 
-Aktuelle Fassung **0.4.1** (Vorabfassung), direkte Downloads:
+Aktuelle Fassung **0.5.0** (Vorabfassung), direkte Downloads:
 
 | System | Download |
 |---|---|
-| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.4.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-macOS-aarch64.dmg) |
-| macOS mit Intel-Prozessor | [`Socinus-Studio-0.4.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-macOS-x86_64.dmg) |
-| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.4.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Windows-x64-setup.exe) |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-amd64.deb) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-arm64.deb) |
-| Linux x86-64 (AppImage) | [`Socinus-Studio-0.4.1-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-x86_64.AppImage) |
-| Linux ARM64 (AppImage) | [`Socinus-Studio-0.4.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-aarch64.AppImage) |
+| macOS mit Apple-Chip (M1 oder neuer) | [`Socinus-Studio-0.5.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-aarch64.dmg) |
+| macOS mit Intel-Prozessor | [`Socinus-Studio-0.5.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-x86_64.dmg) |
+| Windows 10/11 (64 Bit) | [`Socinus-Studio-0.5.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Windows-x64-setup.exe) |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-amd64.deb) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-arm64.deb) |
+| Linux x86-64 (AppImage) | [`Socinus-Studio-0.5.0-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-x86_64.AppImage) |
+| Linux ARM64 (AppImage) | [`Socinus-Studio-0.5.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-aarch64.AppImage) |
 
 Welchen Mac Sie haben, zeigt Apfel-Menü › Über diesen Mac („Chip: Apple M…“ oder „Prozessor: … Intel …“).
 
@@ -106,7 +106,7 @@ Keine Telemetrie, kein Konto. Ins Netz geht das Programm nur in zwei Fällen. Di
 
 ## Schutz der Inhalte
 
-Die Übersetzungen der Werke, die Ausgabe des Rakower NT 1630 und die darauf aufbauenden Verzeichnisse sind die Arbeit vieler Jahre; Bücher und Hörbücher finanzieren sie. Sie werden mit dem Programm ausgeliefert, damit jeder sie lesen kann, aber **nur verschlüsselt**. Lesen geht ohne spürbare Grenze; Zitieren großzügig (je Export bis zu 40 Kapitel oder Abschnitte, 30.000 Zeichen und ein Viertel eines Werks, jeweils mit Quellenangabe, dazu eine Grenze je Stunde und Tag). Gemeinfreie Bibeltexte sind frei. Keine Funktion gibt ganze Werke heraus. Absolut schützen lässt sich angezeigter Text nicht (Bildschirmfoto); Ziel ist, dass das Herausziehen ganzer Werke mühsamer ist als es lohnt. Einzelheiten: [`docs/adr/0001-export-rule-v2.md`](docs/adr/0001-export-rule-v2.md).
+Die Übersetzungen der Werke und die darauf aufbauenden Verzeichnisse sind die Arbeit vieler Jahre; Bücher und Hörbücher finanzieren sie. Sie werden mit dem Programm ausgeliefert, damit jeder sie lesen kann, aber **nur verschlüsselt**. Lesen geht ohne spürbare Grenze; Zitieren großzügig (je Export bis zu 40 Kapitel oder Abschnitte, 30.000 Zeichen und ein Viertel eines Werks, jeweils mit Quellenangabe, dazu eine Grenze je Stunde und Tag). Bibeltexte sind frei, auch das Rakower Neue Testament 1630 (seit 14.12.2026; es liegt weiter im verschlüsselten `library.szdb`, aber außerhalb der Schranke, [ADR 0010](docs/adr/0010-rnt1630-free.md)). Keine Funktion gibt ganze Werke heraus. Absolut schützen lässt sich angezeigter Text nicht (Bildschirmfoto); Ziel ist, dass das Herausziehen ganzer Werke mühsamer ist als es lohnt. Einzelheiten: [`docs/adr/0001-export-rule-v2.md`](docs/adr/0001-export-rule-v2.md).
 
 ## Lizenzen
 

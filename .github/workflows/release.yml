@@ -1,9 +1,10 @@
 # Release build on GitHub's runners (docs/BUILD-INSTALLERS.md "GitHub Actions", docs/RELEASE.md).
 #
 # Builds every installer of a release, Developer ID signs and notarises the macOS builds, runs the
-# package check and the release tests (stage bundle) on every runner, signs the updater packages
-# and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It never publishes:
-# a person reviews and publishes the draft.
+# package check and the release tests (stage bundle) on every runner, runs the release tests of
+# stages source and ui (job tests) on every OS, audits the dependencies (job audit), signs the
+# updater packages and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It
+# never publishes: a person reviews and publishes the draft.
 #
 # Starts only by hand (scripts/release/ci-prepare.mjs) or by a pushed tag v*; never on pull
 # requests, whose code must not reach the release secrets. The secrets live in the environment
@@ -84,6 +85,35 @@ jobs:
             echo "::error::release $TAG is already published"
             exit 1
           fi
+
+  audit:
+    # Known vulnerabilities in the dependencies that ship (docs/RELEASE.md "Dependency audit"):
+    # cargo audit over src-tauri/Cargo.lock with the ignore list src-tauri/.cargo/audit.toml, and
+    # npm audit of the production dependencies at level high. A finding fails this job and so the
+    # release job: no draft.
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install cargo-audit
+        # prebuilt binary, checked against the checksum in the action's manifest
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit@0.23.0
+      - name: cargo audit
+        # run in src-tauri/: cargo-audit reads ./.cargo/audit.toml (the ignore list) from there
+        working-directory: src-tauri
+        run: cargo audit --file Cargo.lock
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
 
   build:
     name: ${{ matrix.name }}
@@ -665,9 +695,191 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  tests:
+    # Release tests, stages source and ui (docs/RELEASE.md "Release tests"), on every OS the
+    # installers are built for: repository checks, TypeScript, vitest (with the coverage gate of the
+    # feature flows), tab drag and drop in headless WebKit/Chromium, every Rust test with the content
+    # package; then the perf gate: the timing budgets alone, single-threaded, with the scale factor of
+    # the runner's OS (scripts/release/perf.mjs, PERF_SCALES), whose JSON report is uploaded as the
+    # artifact perf-<runner> (numbers and case names only); then the feature flows in a debug build
+    # of the app (QA hook) with the content package.
+    # The private import-matrix documents are not on GitHub (SOZZINI_RELEASE_NO_PRIVATE_DOCS). A
+    # failure here stops the release job: no draft is created. Logs stay on the runner
+    # (dist-release-tests/); the public log shows only check names (scripts/release-tests.mjs).
+    name: Tests ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows-x64, runner: windows-2025, os: windows }
+          - { name: Linux-amd64, runner: ubuntu-24.04, os: linux }
+          - { name: Linux-arm64, runner: ubuntu-24.04-arm, os: linux }
+          - { name: macOS-aarch64, runner: macos-15, os: macos }
+          - { name: macOS-x86_64, runner: macos-15-intel, os: macos }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OS: ${{ matrix.os }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.plan.outputs.lto }}
+      SOZZINI_RELEASE_NO_PRIVATE_DOCS: '1'
+    steps:
+      - name: Paths
+        run: |
+          # Windows runners check out with CRLF by default: the scripts and the repository check
+          # need the files as they are in the repository.
+          if [ "$OS" = windows ]; then git config --global core.autocrlf false; git config --global core.eol lf; fi
+          tmp=$RUNNER_TEMP
+          if command -v cygpath >/dev/null 2>&1; then tmp=$(cygpath -m "$RUNNER_TEMP"); fi
+          {
+            echo "SOZZINI_CHECK_NEEDLES=$tmp/check-needles.bin"
+            case "$OS" in
+              windows)
+                echo "CARGO_TARGET_DIR=C:/cargo-test-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' C:/cargo-test-target '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+              *)
+                echo "CARGO_TARGET_DIR=$tmp/cargo-test-target"
+                printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$tmp/cargo-test-target" '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db' ;;
+            esac
+          } >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        if: matrix.os == 'linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+          df -h / | tail -1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Rust cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: cargo-tests-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-tests-${{ matrix.name }}-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: System libraries (Linux; WebKitGTK and a virtual display for the app)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev xvfb xauth >/dev/null
+
+      - name: Perl for the vendored OpenSSL (Windows)
+        if: matrix.os == 'windows'
+        run: |
+          perl=C:/Strawberry/perl/bin/perl.exe
+          [ -f "$perl" ] || perl=$(where.exe perl 2>/dev/null | tr -d '\r' | grep -iv '\\git\\' | head -1)
+          [ -n "$perl" ] || { echo "::error::no Windows Perl for the vendored OpenSSL"; exit 1; }
+          echo "OPENSSL_SRC_PERL=$perl" >> "$GITHUB_ENV"
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Browsers for the drag-and-drop tests
+        run: |
+          # Without the browsers the step is reported as skipped, not passed (release-tests.mjs).
+          if ! npx playwright install --with-deps webkit chromium; then
+            echo "::warning::Playwright browsers could not be installed: tab drag and drop is skipped on $RUNNER_OS"
+            echo "SOZZINI_RELEASE_NO_E2E=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Key material
+        id: material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        id: content
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Release tests, stage source
+        id: source
+        # The content package is ./content (the default of release-tests.mjs). The budgets are not
+        # part of it (--no-perf): they run in the next step, on an otherwise idle runner.
+        run: node scripts/release-tests.mjs source --no-perf
+
+      - name: Performance budgets (perf gate)
+        id: perf
+        # Also after a red stage source: one run shows every failure. Reuses the release-profile
+        # test binary of stage source; the scale factor per OS is PERF_SCALES in perf.mjs.
+        if: ${{ !cancelled() && steps.material.outcome == 'success' && steps.content.outcome == 'success' }}
+        env:
+          SOZZINI_RELEASE_REQUIRE_CONTENT: '1'
+        run: node scripts/release/perf.mjs --label "${{ matrix.name }}" --out "$RUNNER_TEMP/perf/perf-report-${{ matrix.name }}.json"
+
+      - name: Upload the performance report
+        if: ${{ !cancelled() && steps.perf.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ matrix.name }}
+          path: ${{ runner.temp }}/perf/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Release tests, stage ui (feature flows)
+        id: ui
+        # Also after a red stage source: one run shows every failure.
+        if: ${{ !cancelled() && steps.material.outcome == 'success' && steps.content.outcome == 'success' }}
+        run: node scripts/release-tests.mjs ui
+
+      - name: Prune Rust cache
+        id: prune
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        # Runs while the key material still exists: it scans the cache for its bytes (the debug app
+        # and the test binaries carry it). A target dir that cannot be cleaned is not cached.
+        continue-on-error: true
+        run: node scripts/release/ci.mjs prune-cache --build-id "$BUILD_ID" --material src-tauri/src/keys/material.generated.rs "$CARGO_TARGET_DIR"
+
+      - name: Remove secrets, content and test logs
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES"
+          rm -rf content dist-release-tests
+
+      - name: Save Rust cache
+        if: always() && steps.prune.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
   release:
     name: Draft release
-    needs: [plan, build, verify-macos]
+    # Every installer built and smoke-tested, the release tests green on every OS (job tests) and
+    # no known vulnerability in the dependencies (job audit).
+    needs: [plan, audit, build, verify-macos, tests]
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 90
@@ -764,9 +976,10 @@ jobs:
 
   cleanup:
     # Also after a failed build or release job: the installers of this run must not stay
-    # downloadable from the public run page.
+    # downloadable from the public run page. The performance reports (perf-*: case names and
+    # timings only) stay for comparing runs.
     name: Delete build artifacts
-    needs: [build, build-macos, sign-macos, verify-macos, release]
+    needs: [build, build-macos, sign-macos, verify-macos, tests, release]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -779,6 +992,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].id')
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[] | select(.name | startswith("perf-") | not) | .id')
           for id in $ids; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
           echo "deleted $(echo "$ids" | grep -c . || true) artifacts"

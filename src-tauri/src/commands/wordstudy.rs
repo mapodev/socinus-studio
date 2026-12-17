@@ -2,8 +2,8 @@
 //! concordance (KWIC) pages and the "among the Socinians" work index.
 //!
 //! All aggregates come from the pre-computed tables in `studio.szdb` (`wordstudy/index.rs`).
-//! Limits: concordance pages hold at most `MAX_PAGE` rows and only free Bible versions (never the
-//! protected Racovian NT); the work index returns titles, passages and counts, never work text.
+//! Limits: concordance pages hold at most `MAX_PAGE` rows and only the editions of `bible.szdb`
+//! (the Racovian NT has no alignment index); the work index returns titles, passages and counts, never work text.
 
 pub mod chart;
 pub mod index;
@@ -13,15 +13,18 @@ pub mod text;
 pub mod variants;
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 use text::{LText, Lang};
+use variants::{cached, store_id, Recent};
 
 /// Rows per concordance page.
 pub const MAX_PAGE: i64 = 200;
@@ -110,9 +113,9 @@ pub fn lexicon_entry_in(store: &ContentStore, testament: &str, number: i64, lang
 }
 
 #[tauri::command]
-pub fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<LexiconEntry>> {
+pub async fn lexicon_entry(state: State<'_, AppState>, testament: String, number: i64, lang: Option<Lang>) -> Result<Option<LexiconEntry>> {
     let store = state.store()?;
-    lexicon_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))
+    blocking(move || lexicon_entry_in(&store, &testament, number, lang.unwrap_or(Lang::En))).await
 }
 
 // --- Word-study report -------------------------------------------------------------------------
@@ -143,7 +146,9 @@ pub struct AlignCounts {
 #[serde(rename_all = "camelCase")]
 pub struct VersionRenderings {
     pub version: String,
-    pub protected: bool,
+    /// Only the pre-computed word list, no alignment or passages (the Racovian NT is not aligned
+    /// word by word).
+    pub word_list_only: bool,
     /// Occurrences counted for this version.
     pub total: i64,
     /// Distinct renderings (the list may be shorter).
@@ -193,7 +198,7 @@ fn renderings_from_stats(stats: &serde_json::Value, version: &str) -> Option<Ver
     items.truncate(MAX_RENDERINGS);
     Some(VersionRenderings {
         version: version.to_string(),
-        protected: is_protected(version),
+        word_list_only: false,
         total,
         forms,
         untranslated: num("untranslated").unwrap_or(0),
@@ -270,7 +275,7 @@ pub fn word_study_in(store: &ContentStore, testament: &str, number: i64) -> Resu
             }
         }
         if let Some(r) = rnt.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| renderings_from_stats(&v, "RNT1630")) {
-            renderings.insert(0, r);
+            renderings.insert(0, VersionRenderings { word_list_only: true, ..r });
         }
 
         // Morphology: counts per code, split by the pre-computed `morph_parse` fields.
@@ -322,9 +327,9 @@ pub fn word_study_in(store: &ContentStore, testament: &str, number: i64) -> Resu
 }
 
 #[tauri::command]
-pub fn word_study(state: State<'_, AppState>, testament: String, number: i64) -> Result<WordStudy> {
+pub async fn word_study(state: State<'_, AppState>, testament: String, number: i64) -> Result<WordStudy> {
     let store = state.store()?;
-    word_study_in(&store, &testament, number)
+    blocking(move || word_study_in(&store, &testament, number)).await
 }
 
 // --- Concordance (KWIC) ------------------------------------------------------------------------
@@ -341,9 +346,8 @@ pub struct KwicRow {
     pub verse: i64,
     /// Verse text; empty when the version lacks the verse.
     pub text: String,
-    /// Token encoding of the verse (translations); the UI highlights tokens linked to `src_word_id`.
-    pub tokens_json: Option<String>,
-    /// Highlight in UTF-16 units (source text only).
+    /// Keyword in UTF-16 units: the source word itself (source text) or the first group of tokens
+    /// linked to it (translations; `None` where the version does not align it).
     pub highlight: Option<(usize, usize)>,
     /// Alignment level in the chosen version (`sicher`, `kandidat`, `praefix`; `ohne` = not aligned).
     pub kind: Option<String>,
@@ -357,11 +361,79 @@ pub struct ConcordancePage {
     pub rows: Vec<KwicRow>,
 }
 
+#[derive(Clone)]
 struct Occ {
     canon_id: i64,
     src_word_id: i64,
     morph: Option<String>,
     kind: Option<String>,
+}
+
+/// Everything that selects one concordance list (a reopened package is a new `store` generation).
+#[derive(PartialEq)]
+struct OccListKey {
+    store: u64,
+    testament: String,
+    number: i64,
+    vid: i64,
+    from: i64,
+    to: i64,
+    kind: Option<String>,
+    filter: Option<chart::OccFilter>,
+}
+
+/// The ordered occurrence lists behind the last concordances. The list scrolls in pages of 100;
+/// each page used to recount the whole list and, under a chart slice, recompute the slice (sense
+/// clustering, every verse's rendering) and rescan every occurrence. Now a list is read once and
+/// pages are slices of it (G3588, the largest, is about 20,000 short rows).
+static OCC_LISTS: Mutex<Recent<OccListKey, Arc<Vec<Occ>>>> = Mutex::new(Recent::new(8));
+
+/// The occurrences of one concordance in order (canon, source word), filtered to a chart slice.
+#[allow(clippy::too_many_arguments)]
+fn occurrence_list(
+    store: &ContentStore,
+    testament: &str,
+    number: i64,
+    vid: i64,
+    from: i64,
+    to: i64,
+    kind: Option<&str>,
+    filter: Option<&chart::OccFilter>,
+) -> Result<Arc<Vec<Occ>>> {
+    let key = OccListKey {
+        store: store_id(store),
+        testament: testament.to_string(),
+        number,
+        vid,
+        from,
+        to,
+        kind: kind.map(str::to_string),
+        filter: filter.cloned(),
+    };
+    cached(&OCC_LISTS, key, || {
+        let only = filter.map(|f| chart::filter_ids(store, testament, number, f)).transpose()?;
+        let all = store.with(Db::Studio, |s| {
+            let mut stmt = s.prepare_cached(
+                "SELECT o.canon_id, o.src_word_id, o.morph, a.kind FROM ws_occurrence o
+                   LEFT JOIN ws_align a ON a.version_id = ?3 AND a.src_word_id = o.src_word_id
+                  WHERE o.testament = ?1 AND o.strong = ?2 AND o.canon_id BETWEEN ?4 AND ?5
+                    AND (?6 IS NULL OR coalesce(a.kind, 'ohne') = ?6)
+                  ORDER BY o.canon_id, o.src_word_id",
+            )?;
+            let rows = stmt.query_map(params![testament, number, vid, from, to, kind], |r| {
+                Ok(Occ { canon_id: r.get(0)?, src_word_id: r.get(1)?, morph: r.get(2)?, kind: r.get(3)? })
+            })?;
+            let mut all = Vec::new();
+            for row in rows {
+                let o = row?;
+                if only.as_ref().is_none_or(|ids| ids.contains(&o.src_word_id)) {
+                    all.push(o);
+                }
+            }
+            Ok(all)
+        })?;
+        Ok(Arc::new(all))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -377,8 +449,8 @@ pub fn word_concordance_in(
     limit: i64,
 ) -> Result<ConcordancePage> {
     check_testament(testament)?;
-    if is_protected(version) {
-        return Err(ContentError::Other("no concordance for protected text".into()));
+    if version != SOURCE_TEXT && crate::commands::bible::locate_version(version) != Db::Bible {
+        return Err(ContentError::Other("no concordance for this edition (not aligned)".into()));
     }
     if let Some(k) = kind {
         if !matches!(k, "sicher" | "kandidat" | "praefix" | "ohne") {
@@ -394,39 +466,9 @@ pub fn word_concordance_in(
         None => (0, i64::MAX),
     };
     let kind = if source { None } else { kind };
-    let only = filter.map(|f| chart::filter_ids(store, testament, number, f)).transpose()?;
-
-    let (total, occ) = store.with(Db::Studio, |s| {
-        let filter = "FROM ws_occurrence o
-              LEFT JOIN ws_align a ON a.version_id = ?3 AND a.src_word_id = o.src_word_id
-             WHERE o.testament = ?1 AND o.strong = ?2 AND o.canon_id BETWEEN ?4 AND ?5
-               AND (?6 IS NULL OR coalesce(a.kind, 'ohne') = ?6)";
-        if let Some(only) = &only {
-            // Slice filter: the matching ids are known; page through them in order.
-            let mut stmt = s.prepare_cached(&format!("SELECT o.canon_id, o.src_word_id, o.morph, a.kind {filter} ORDER BY o.canon_id, o.src_word_id"))?;
-            let rows = stmt.query_map(params![testament, number, vid, from, to, kind], |r| {
-                Ok(Occ { canon_id: r.get(0)?, src_word_id: r.get(1)?, morph: r.get(2)?, kind: r.get(3)? })
-            })?;
-            let mut all = Vec::new();
-            for row in rows {
-                let o = row?;
-                if only.contains(&o.src_word_id) {
-                    all.push(o);
-                }
-            }
-            let total = all.len() as i64;
-            let page: Vec<Occ> = all.into_iter().skip(offset as usize).take(limit as usize).collect();
-            return Ok((total, page));
-        }
-        let total: i64 = s.query_row(&format!("SELECT count(*) {filter}"), params![testament, number, vid, from, to, kind], |r| r.get(0))?;
-        let mut stmt = s.prepare_cached(&format!(
-            "SELECT o.canon_id, o.src_word_id, o.morph, a.kind {filter} ORDER BY o.canon_id, o.src_word_id LIMIT ?7 OFFSET ?8"
-        ))?;
-        let rows = stmt.query_map(params![testament, number, vid, from, to, kind, limit, offset], |r| {
-            Ok(Occ { canon_id: r.get(0)?, src_word_id: r.get(1)?, morph: r.get(2)?, kind: r.get(3)? })
-        })?;
-        Ok((total, rows.collect::<std::result::Result<Vec<_>, _>>()?))
-    })?;
+    let list = occurrence_list(store, testament, number, vid, from, to, kind, filter)?;
+    let total = list.len() as i64;
+    let occ: Vec<Occ> = list.iter().skip(offset as usize).take(limit as usize).cloned().collect();
 
     let rows = store.with(Db::Bible, |c| {
         let mut out = Vec::with_capacity(occ.len());
@@ -458,7 +500,6 @@ pub fn word_concordance_in(
                     chapter: o.canon_id / 1_000 % 1_000,
                     verse: o.canon_id % 1_000,
                     text,
-                    tokens_json: None,
                     highlight,
                     kind: None,
                 });
@@ -481,6 +522,7 @@ pub fn word_concordance_in(
                     String::new(),
                     String::new(),
                 ));
+                let highlight = chart::keyword_range(&text, &tokens, o.src_word_id);
                 out.push(KwicRow {
                     canon_id: o.canon_id,
                     src_word_id: o.src_word_id,
@@ -489,8 +531,7 @@ pub fn word_concordance_in(
                     chapter,
                     verse,
                     text,
-                    tokens_json: (!tokens.is_empty()).then_some(tokens),
-                    highlight: None,
+                    highlight,
                     kind: o.kind.or_else(|| Some("ohne".into())),
                 });
             }
@@ -502,7 +543,7 @@ pub fn word_concordance_in(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn word_concordance(
+pub async fn word_concordance(
     state: State<'_, AppState>,
     testament: String,
     number: i64,
@@ -514,7 +555,36 @@ pub fn word_concordance(
     limit: i64,
 ) -> Result<ConcordancePage> {
     let store = state.store()?;
-    word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), filter.as_ref(), offset, limit)
+    blocking(move || word_concordance_in(&store, &testament, number, &version, book, kind.as_deref(), filter.as_ref(), offset, limit)).await
+}
+
+/// Most numbered senses of one lexicon entry counted per call.
+const MAX_SENSES: usize = 100;
+/// Most canon ranges per sense (as for a `verses` chart filter).
+const MAX_SENSE_RANGES: usize = 400;
+
+/// Occurrences of the word in the passages each numbered lexicon sense cites (`senses[i]` = the
+/// canon ranges of sense i), from one pass over the cached source-text list. The senses list used
+/// to send one filtered concordance request per sense just to read its total.
+pub fn word_sense_counts_in(store: &ContentStore, testament: &str, number: i64, senses: &[Vec<(i64, i64)>]) -> Result<Vec<i64>> {
+    check_testament(testament)?;
+    if senses.len() > MAX_SENSES || senses.iter().any(|r| r.len() > MAX_SENSE_RANGES) {
+        return Err(ContentError::Other("too many senses".into()));
+    }
+    if senses.iter().all(Vec::is_empty) {
+        return Ok(vec![0; senses.len()]);
+    }
+    let list = occurrence_list(store, testament, number, -1, 0, i64::MAX, None, None)?;
+    Ok(senses
+        .iter()
+        .map(|ranges| list.iter().filter(|o| ranges.iter().any(|(a, b)| (*a..=*b).contains(&o.canon_id))).count() as i64)
+        .collect())
+}
+
+#[tauri::command]
+pub async fn word_sense_counts(state: State<'_, AppState>, testament: String, number: i64, senses: Vec<Vec<(i64, i64)>>) -> Result<Vec<i64>> {
+    let store = state.store()?;
+    blocking(move || word_sense_counts_in(&store, &testament, number, &senses)).await
 }
 
 // --- Among the Socinians: work passages on verses with this word -------------------------------
@@ -617,9 +687,9 @@ pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &
 }
 
 #[tauri::command]
-pub fn word_works(state: State<'_, AppState>, testament: String, number: i64, lang: String) -> Result<WorksResult> {
+pub async fn word_works(state: State<'_, AppState>, testament: String, number: i64, lang: String) -> Result<WorksResult> {
     let store = state.store()?;
-    word_works_in(&store, &testament, number, &lang)
+    blocking(move || word_works_in(&store, &testament, number, &lang)).await
 }
 
 #[cfg(all(test, has_material))]
@@ -650,7 +720,7 @@ mod tests {
         let lut = ws.renderings.iter().find(|r| r.version == "LUT1912").expect("Luther");
         assert!(lut.items.iter().any(|i| i.key.to_lowercase() == "liebe"), "{:?}", lut.items);
         assert!(lut.align.as_ref().map(|a| a.sicher).unwrap_or(0) > 50);
-        assert!(ws.renderings.iter().any(|r| r.version == "RNT1630" && r.protected));
+        assert!(ws.renderings.iter().any(|r| r.version == "RNT1630" && r.word_list_only));
         let case = ws.morph.iter().find(|d| d.dim == "case").expect("case distribution");
         assert!(case.values.iter().any(|v| v.key == "genitive"));
         assert_eq!(ws.morph.iter().find(|d| d.dim == "pos").unwrap().values[0].key, "noun");
@@ -690,6 +760,35 @@ mod tests {
         assert_eq!(word_concordance_in(&store, "NT", 2316, "LUT1912", None, None, None, 0, 10_000).unwrap().rows.len() as i64, MAX_PAGE); // theos: > 1000
         assert!(word_concordance_in(&store, "NT", 26, "RNT1630", None, None, None, 0, 10).is_err());
         assert!(word_concordance_in(&store, "NT", 26, "LUT1912", None, Some("x"), None, 0, 10).is_err());
+    }
+
+    /// A filtered concordance reads its list once: later pages are slices of the cached list, and
+    /// the per-sense counts match the totals of the filtered concordance they stand for.
+    #[test]
+    fn concordance_pages_share_one_list() {
+        let Some(store) = store() else { return };
+        let filter = chart::OccFilter { dim: "corpus".into(), keys: vec!["43".into(), "62".into()], version: None, sub: None, ranges: vec![] };
+        let first = word_concordance_in(&store, "NT", 26, "LUT1912", None, None, Some(&filter), 0, 10).unwrap();
+        assert!(first.total > 10 && first.rows.iter().all(|r| matches!(r.canon_id / 1_000_000, 43 | 62)));
+        let a = occurrence_list(&store, "NT", 26, store.with(Db::Bible, |c| version_id(c, "LUT1912")).unwrap(), 0, i64::MAX, None, Some(&filter)).unwrap();
+        let second = word_concordance_in(&store, "NT", 26, "LUT1912", None, None, Some(&filter), 10, 10).unwrap();
+        let b = occurrence_list(&store, "NT", 26, store.with(Db::Bible, |c| version_id(c, "LUT1912")).unwrap(), 0, i64::MAX, None, Some(&filter)).unwrap();
+        assert!(Arc::ptr_eq(&a, &b), "the second page rebuilt the list");
+        assert_eq!(second.total, first.total);
+        assert_eq!(second.rows[0].src_word_id, a[10].src_word_id);
+        // Translations carry the keyword range, not the token array.
+        let k = first.rows.iter().find_map(|r| r.highlight.map(|(x, y)| String::from_utf16(&r.text.encode_utf16().collect::<Vec<_>>()[x..y]).unwrap()));
+        assert!(k.is_some_and(|w| w.to_lowercase().contains("lieb")), "no keyword in the first rows");
+
+        let senses = vec![vec![(43_000_000, 43_999_999)], vec![], vec![(62_000_000, 62_999_999), (45_000_000, 45_999_999)]];
+        let counts = word_sense_counts_in(&store, "NT", 26, &senses).unwrap();
+        for (ranges, n) in senses.iter().zip(&counts) {
+            let f = chart::OccFilter { dim: "verses".into(), keys: vec![], version: None, sub: None, ranges: ranges.clone() };
+            let total = if ranges.is_empty() { 0 } else { word_concordance_in(&store, "NT", 26, SOURCE_TEXT, None, None, Some(&f), 0, 1).unwrap().total };
+            assert_eq!(*n, total, "{ranges:?}");
+        }
+        assert!(counts[0] > 0 && counts[1] == 0);
+        assert!(word_sense_counts_in(&store, "NT", 26, &vec![vec![(1, 2)]; MAX_SENSES + 1]).is_err());
     }
 
     /// The sources write the acute as oxia (U+1F71); the literals here use tonos (U+03AC).

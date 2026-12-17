@@ -13,6 +13,69 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::siblings::Listed;
 
+/// An I/O error that carries a sync status code (`E_PLACEHOLDER`, `E_CHANGED`, `E_VERIFY`), so
+/// the caller reports the code instead of a plain `E_IO`.
+#[derive(Debug)]
+pub struct Coded(pub &'static str);
+
+impl std::fmt::Display for Coded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Coded {}
+
+/// An I/O error with a sync status code ([`Coded`]).
+pub fn coded(code: &'static str) -> io::Error {
+    io::Error::other(Coded(code))
+}
+
+/// The sync status code an I/O error carries ([`coded`]).
+pub fn code_of(e: &io::Error) -> Option<&'static str> {
+    e.get_ref().and_then(|x| x.downcast_ref::<Coded>()).map(|c| c.0)
+}
+
+/// The status code of a failed access to the main file.
+pub fn io_status(e: &io::Error) -> &'static str {
+    match code_of(e) {
+        Some(c) => c,
+        None if e.kind() == io::ErrorKind::TimedOut => "E_TIMEOUT",
+        None => "E_IO",
+    }
+}
+
+/// `p` with a symbolic link in its last component resolved (the file or folder the user chose
+/// through a link): writes then replace the link's target, never the link. Other paths stay as
+/// they are (no `\\?\` form on Windows for a plain path).
+pub fn resolved(p: &Path) -> PathBuf {
+    if !fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+        return p.to_path_buf();
+    }
+    match fs::canonicalize(p) {
+        Ok(c) => strip_verbatim(c),
+        Err(_) => p.to_path_buf(),
+    }
+}
+
+#[cfg(windows)]
+fn strip_verbatim(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim(p: PathBuf) -> PathBuf {
+    p
+}
+
+/// Tries of the main file's rename when the platform refuses it for a moment (Windows: a virus
+/// scanner or the provider holds the file).
+const RENAME_TRIES: usize = 3;
+
 /// What a stat of the sync file shows (§9.1 step 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStat {
@@ -202,6 +265,33 @@ impl FsFile {
         self.path.parent().unwrap_or_else(|| Path::new("."))
     }
 
+    /// iCloud's stub of the main file while it is kept online only (`.<name>.icloud`).
+    pub fn placeholder_path(&self) -> PathBuf {
+        self.dir().join(format!(".{}.icloud", self.name()))
+    }
+
+    /// Whether the folder holds the main file's iCloud stub, a conflicted copy or a stub of one: a
+    /// new file must not be created there (it would meet the old one once the provider syncs).
+    pub fn occupied(&self) -> bool {
+        self.placeholder_path().exists() || self.siblings().is_ok_and(|s| !s.is_empty()) || self.placeholders().is_ok_and(|s| !s.is_empty())
+    }
+
+    /// The file a write replaces: the target of a link in place of the main file (a rename over
+    /// the link would turn it into a plain file beside the user's real one).
+    fn write_target(&self) -> io::Result<PathBuf> {
+        match fs::symlink_metadata(&self.path) {
+            Ok(m) if m.file_type().is_symlink() => match fs::canonicalize(&self.path) {
+                Ok(p) => Ok(p),
+                // a dangling link: its target, relative to the link's folder
+                Err(_) => {
+                    let t = fs::read_link(&self.path)?;
+                    Ok(if t.is_relative() { self.dir().join(t) } else { t })
+                }
+            },
+            _ => Ok(self.path.clone()),
+        }
+    }
+
     /// A sibling path; names with separators are refused so no path leaves the folder.
     fn sibling_path(&self, name: &str) -> io::Result<PathBuf> {
         if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
@@ -236,9 +326,9 @@ fn not_found_none<T>(r: io::Result<T>) -> io::Result<Option<T>> {
 impl FsFile {
     /// Removes `.<name>.tmp-<12 hex>` files of this file older than [`TMP_MAX_AGE`]; younger ones
     /// may be a write in progress (also another device's, synced by the provider).
-    fn remove_stale_tmp(&self) {
-        let prefix = format!(".{}.tmp-", self.name());
-        let Ok(entries) = fs::read_dir(self.dir()) else { return };
+    fn remove_stale_tmp(dir: &Path, name: &str) {
+        let prefix = format!(".{name}.tmp-");
+        let Ok(entries) = fs::read_dir(dir) else { return };
         for e in entries.flatten().take(10_000) {
             let name = e.file_name().to_string_lossy().into_owned();
             let ours = name.strip_prefix(&prefix).is_some_and(|r| super::hlc::is_hex(r, 12));
@@ -264,21 +354,54 @@ impl SyncFile for FsFile {
 
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
         // the main file may be a link the user chose; it must still be a regular file
-        not_found_none(read_bounded(&self.path, super::file::MAX_FILE, true))
+        match read_bounded(&self.path, super::file::MAX_FILE, true) {
+            Ok(b) => Ok(Some(b)),
+            // iCloud keeps the file online only: ask for it and wait, it is not missing (§9.6)
+            Err(e) if e.kind() == io::ErrorKind::NotFound && self.placeholder_path().exists() => {
+                match start_download(&self.path) {
+                    Ok(()) => log::info!(target: "sync", "download of the sync file requested"),
+                    Err(e) => log::info!(target: "sync", "download of the sync file not requested: {e}"),
+                }
+                Err(coded("E_PLACEHOLDER"))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
-    /// Writes `.<name>.tmp-<rand>` in the same folder, syncs it and renames it over the file.
-    /// Leftovers of interrupted writes (older than an hour) are removed first.
+    /// Writes `.<name>.tmp-<rand>` in the same folder, syncs it and renames it over the file (over
+    /// a link's target, not the link). Leftovers of interrupted writes (older than an hour) are
+    /// removed first. A refused rename is tried again a moment later; the folder is synced after
+    /// the rename where the platform allows (Unix), so the new name survives a power loss.
     fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        self.remove_stale_tmp();
+        let target = self.write_target()?;
+        let dir = target.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+        let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.name());
+        Self::remove_stale_tmp(&dir, &name);
         let mut r = [0u8; 6];
         rand::rngs::OsRng.fill_bytes(&mut r);
-        let tmp = self.dir().join(format!(".{}.tmp-{}", self.name(), hex::encode(r)));
+        let tmp = dir.join(format!(".{name}.tmp-{}", hex::encode(r)));
         let result = (|| {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
-            fs::rename(&tmp, &self.path)
+            drop(f);
+            let mut tries = 1;
+            loop {
+                match fs::rename(&tmp, &target) {
+                    Ok(()) => break,
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < RENAME_TRIES => {
+                        tries += 1;
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            #[cfg(unix)]
+            if let Ok(d) = fs::File::open(&dir) {
+                let _ = d.sync_all();
+            }
+            Ok(())
         })();
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
@@ -592,5 +715,45 @@ mod tests {
         let mut p = retired_to_prune(&l, wall);
         p.sort();
         assert_eq!(p, vec!["bad", "old", "r16", "r17", "r18", "r19"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_through_a_symlinked_main_file_replaces_the_target_and_keeps_the_link() {
+        let dir = temp("symlink");
+        let real_dir = dir.join("real");
+        fs::create_dir_all(&real_dir).unwrap();
+        let real = real_dir.join("Socinus Sync.sscloud");
+        fs::write(&real, b"old").unwrap();
+        let link = dir.join("Socinus Sync.sscloud");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let f = FsFile::new(&link);
+        f.write(b"new bytes").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
+        assert_eq!(fs::read(&real).unwrap(), b"new bytes", "the target holds the new bytes");
+        assert_eq!(f.read().unwrap().as_deref(), Some(&b"new bytes"[..]));
+        let left: Vec<_> = fs::read_dir(&real_dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".tmp-")).collect();
+        assert!(left.is_empty(), "the temporary file was made beside the target and renamed");
+        assert_eq!(resolved(&link), fs::canonicalize(&real).unwrap());
+        assert_eq!(resolved(&real_dir), real_dir, "a plain path stays as it is");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_evicted_icloud_main_file_is_a_placeholder_not_a_missing_file() {
+        let dir = temp("evicted");
+        let f = FsFile::new(dir.join("Socinus Sync.sscloud"));
+        assert_eq!(f.read().unwrap(), None, "no file, no stub: missing");
+        assert!(!f.occupied());
+        fs::write(dir.join(".Socinus Sync.sscloud.icloud"), b"bplist00").unwrap();
+        let e = f.read().unwrap_err();
+        assert_eq!(code_of(&e), Some("E_PLACEHOLDER"));
+        assert_eq!(io_status(&e), "E_PLACEHOLDER");
+        assert!(f.occupied(), "a new file is not created beside the stub");
+        fs::remove_file(dir.join(".Socinus Sync.sscloud.icloud")).unwrap();
+        fs::write(dir.join("Socinus Sync (1).sscloud"), b"x").unwrap();
+        assert!(f.occupied(), "nor beside a conflicted copy");
+        assert_eq!(io_status(&io::Error::new(io::ErrorKind::TimedOut, "t")), "E_TIMEOUT");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

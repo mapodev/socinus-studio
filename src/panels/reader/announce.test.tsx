@@ -43,7 +43,6 @@ const HANDLERS: VerseHandlers = {
   onRef: noop,
   onHeat: noop,
   onMark: noop,
-  isLinked: () => false,
 };
 
 /** Text as a screen reader walks it: aria-label replaces the content of an element. */

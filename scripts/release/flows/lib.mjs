@@ -1,0 +1,380 @@
+/**
+ * Shared machinery of the feature flows (release tests, stage `ui`; runner:
+ * scripts/release/ui-flows.mjs, contract: docs/RELEASE.md "Release tests").
+ *
+ * One `App` per run: it starts the debug binary with a throw-away home folder and the QA hook
+ * (`SOZZINI_QA_DIR`, src-tauri/src/qahook.rs), evaluates scripts in the window `main` and reads
+ * their answers. Flow steps receive a `ctx` (see `Ctx`) with these helpers; inside page scripts
+ * (`ctx.page(body)`) the helpers of `PAGE_HELPERS` are in scope.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** Identifier of debug builds (`run_identifier` in src-tauri/src/lib.rs): its own data folders. */
+export const DEBUG_IDENTIFIER = 'de.mapodev.socinusstudio.dev';
+/** Public CI logs (GitHub Actions) get check names only: a detail may quote a protected work. */
+export const QUIET = process.env.GITHUB_ACTIONS === 'true';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Functions every page script can use (`ctx.page`). `qa()` loads the test bridge
+ * (src/app/qa/bridge.ts) on first use.
+ */
+export const PAGE_HELPERS = `
+    const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args ?? {});
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const qa = async () => {
+      if (!window.__sozziniQa) window.dispatchEvent(new Event('sozzini-qa'));
+      for (let i = 0; i < 200 && !window.__sozziniQa; i++) await sleep(50);
+      if (!window.__sozziniQa) throw new Error('the test bridge did not load (src/app/qa/bridge.ts: only in debug builds made with SOZZINI_QA_BUILD=1)');
+      return window.__sozziniQa;
+    };
+    /** Polls fn (or a selector) until it returns something truthy. */
+    const waitFor = async (what, timeout = 10000, label) => {
+      const fn = typeof what === 'string' ? () => document.querySelector(what) : what;
+      const t0 = performance.now();
+      for (;;) {
+        let v;
+        try { v = await fn(); } catch { v = null; }
+        if (v) return v;
+        if (performance.now() - t0 > timeout) throw new Error('timed out waiting for ' + (label || (typeof what === 'string' ? what : 'a condition')));
+        await sleep(100);
+      }
+    };
+    /** Waits until nothing is busy and the DOM has been quiet for quietMs. */
+    const settle = async (maxMs = 10000, quietMs = 500) => {
+      let last = performance.now();
+      const obs = new MutationObserver(() => { last = performance.now(); });
+      obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      const t0 = performance.now();
+      try {
+        while (performance.now() - t0 < maxMs) {
+          await sleep(100);
+          if (document.querySelector('[aria-busy="true"], .panel-loading')) { last = performance.now(); continue; }
+          if (performance.now() - last >= quietMs) return true;
+        }
+        return false;
+      } finally { obs.disconnect(); }
+    };
+    const setValue = (el, value) => {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const click = (el) => {
+      if (!el) throw new Error('nothing to click');
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        const Ev = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+        el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, button: 0, view: window }));
+      }
+      el.click();
+    };
+    const mac = navigator.platform.startsWith('Mac');
+    /** keydown (+ keyup) on el; mod = the platform's command key (⌘ on macOS, Ctrl elsewhere). */
+    const key = (el, k, opts = {}) => {
+      const init = { key: k, code: opts.code ?? (k.length === 1 ? 'Key' + k.toUpperCase() : k), bubbles: true, cancelable: true,
+        metaKey: !!opts.meta || (!!opts.mod && mac), ctrlKey: !!opts.ctrl || (!!opts.mod && !mac), shiftKey: !!opts.shift, altKey: !!opts.alt };
+      const target = el || document.activeElement || document.body;
+      const ev = new KeyboardEvent('keydown', init);
+      target.dispatchEvent(ev);
+      target.dispatchEvent(new KeyboardEvent('keyup', init));
+      return ev.defaultPrevented;
+    };
+    /** Closes every panel and opens one reader at John 3 (the layout each area starts from). */
+    const resetLayout = async (passage = { book: 43, chapter: 3 }) => {
+      const q = await qa();
+      // Texts of buttons and labels are matched in English: the flows start from the English UI.
+      if (q.settings().uiLang !== 'en') { q.run('lang-en'); await waitFor(() => document.documentElement.lang === 'en', 5000, 'English UI'); }
+      q.closeAll();
+      await sleep(150);
+      q.setPassage('A', passage);
+      const id = q.open('reader', {});
+      await settle();
+      return id;
+    };
+    /** Text of the reader's verse spans (verse numbers and note markers left out). */
+    const verseText = (el) => { const c = el.cloneNode(true); c.querySelectorAll('.rd-vnum, sup, .rd-note, button').forEach((n) => n.remove()); return (c.textContent || '').replace(/\\s+/g, ' ').trim(); };
+    const byText = (selector, text, root = document) => [...root.querySelectorAll(selector)].find((e) => (e.textContent || '').trim().includes(text)) || null;
+    const visible = (el) => !!el && el.getClientRects().length > 0;
+    /** Highest sequence number of the app log so far. */
+    const logSeq = async () => { const p = await invoke('log_entries', { after: 0, limit: 5000 }); return p.entries.reduce((m, e) => Math.max(m, e.seq), 0); };
+    /** Errors of the app log after seq: window errors (ui:*), failed IPC calls, panics. */
+    const logErrors = async (after) => {
+      const p = await invoke('log_entries', { after, limit: 5000 });
+      return p.entries.filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
+    };
+`;
+
+/** Where a debug build keeps its data and logs under the given home folder. */
+export function appDirs(home) {
+  if (process.platform === 'darwin') {
+    return { data: join(home, 'Library', 'Application Support', DEBUG_IDENTIFIER), logs: join(home, 'Library', 'Logs', DEBUG_IDENTIFIER), extra: [] };
+  }
+  if (process.platform === 'win32') {
+    // Windows resolves known folders, not HOME: the debug build's own folders of this user.
+    const roaming = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming');
+    const local = process.env.LOCALAPPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local');
+    return { data: join(roaming, DEBUG_IDENTIFIER), logs: join(local, DEBUG_IDENTIFIER, 'logs'), extra: [join(local, DEBUG_IDENTIFIER)] };
+  }
+  return { data: join(home, '.local', 'share', DEBUG_IDENTIFIER), logs: join(home, '.local', 'share', DEBUG_IDENTIFIER, 'logs'), extra: [] };
+}
+
+export class App {
+  constructor({ bin, content, home, qa }) {
+    Object.assign(this, { bin, content, home, qa });
+    this.proc = null;
+    this.out = '';
+    /** Output of every start (stdout/stderr: Rust panics print `panicked` there). */
+    this.allOut = '';
+    this.seq = 0;
+    this.dirs = appDirs(home);
+    this.aside = [];
+  }
+
+  /**
+   * Windows has no throw-away home for the app: folders of an earlier debug run are moved aside
+   * for this run and put back by `restore()` (on CI runners there are none).
+   */
+  isolate() {
+    if (process.platform !== 'win32') return;
+    const stamp = Date.now();
+    for (const d of [this.dirs.data, ...this.dirs.extra]) {
+      if (!existsSync(d)) continue;
+      const to = `${d}.ui-flows-aside-${stamp}`;
+      renameSync(d, to);
+      this.aside.push([d, to]);
+      console.log(`ui-flows: moved ${d} aside for this run`);
+    }
+  }
+
+  /** Puts the folders of the earlier run back (WebView2 may hold files for a few seconds). */
+  async restore() {
+    if (process.platform !== 'win32') return;
+    for (const d of [this.dirs.data, ...this.dirs.extra]) {
+      for (let i = 0; existsSync(d) && i < 20; i++) {
+        try {
+          rmSync(d, { recursive: true, force: true });
+        } catch {
+          await sleep(1000);
+        }
+      }
+      if (existsSync(d)) console.log(`ui-flows: could not remove ${d} of this run`);
+    }
+    for (const [d, to] of this.aside) {
+      try {
+        if (!existsSync(d)) renameSync(to, d);
+        else console.log(`ui-flows: ${d} is in use; the earlier one stays at ${to}`);
+      } catch (e) {
+        console.log(`ui-flows: could not restore ${d} from ${to}: ${e.message}`);
+      }
+    }
+    this.aside = [];
+  }
+
+  env() {
+    const env = { ...process.env, HOME: this.home, SOZZINI_QA_DIR: this.qa, SOZZINI_BUDGET: '1', SOZZINI_CONTENT_DIR: this.content };
+    // Linux resolves the data folders through XDG_* first (GitHub's runners set some of them).
+    for (const k of ['XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'SOZZINI_DATA_DIR', 'SOZZINI_SHOTS']) delete env[k];
+    if (process.platform === 'linux') env.WEBKIT_DISABLE_COMPOSITING_MODE = '1';
+    return env;
+  }
+
+  /** Starts the app; true once the reader shows a chapter (startup mark `chapter-ready`). */
+  async start() {
+    this.out = '';
+    this.proc = spawn(this.bin, [], { env: this.env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const take = (b) => {
+      this.out += b;
+      this.allOut += b;
+    };
+    this.proc.stdout.on('data', take);
+    this.proc.stderr.on('data', take);
+    for (let t = 0; t < 240 && !this.out.includes('STARTUP|chapter-ready|'); t++) {
+      if (this.proc.exitCode !== null) break;
+      await sleep(500);
+    }
+    return this.out.includes('STARTUP|chapter-ready|');
+  }
+
+  running() {
+    return this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
+  }
+
+  /**
+   * Quits the app. macOS: SIGTERM (as the flows of 0.4.0 did). Windows and Linux: the app's own
+   * Quit command (`app_quit`, saves the workspace), SIGTERM / kill when it does not exit.
+   */
+  async quit() {
+    if (!this.running()) return;
+    const done = new Promise((r) => this.proc.once('exit', r));
+    if (process.platform !== 'darwin') {
+      try {
+        await this.evaluate(`setTimeout(() => invoke('app_quit'), 50); return true;`, 5000);
+      } catch {
+        /* window gone already */
+      }
+      await Promise.race([done, sleep(15000)]);
+    }
+    if (this.running()) {
+      this.proc.kill('SIGTERM');
+      await Promise.race([done, sleep(15000)]);
+    }
+    if (this.running()) this.proc.kill('SIGKILL');
+  }
+
+  /** Evaluates an async function body in the window `main` and returns its JSON result. */
+  async evaluate(body, timeoutMs = 30000) {
+    const id = ++this.seq;
+    const js = `(async () => {
+    const emit = (p) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'qa-result', payload: p });
+    ${PAGE_HELPERS}
+    try { emit({ id: ${id}, ok: true, value: await (async () => { ${body} })() }); }
+    catch (e) { emit({ id: ${id}, ok: false, error: String(e && e.message || e) }); }
+  })();`;
+    writeFileSync(join(this.qa, 'eval.js'), js);
+    const results = join(this.qa, 'result.txt');
+    for (let t = 0; t < timeoutMs / 250; t++) {
+      await sleep(250);
+      if (!existsSync(results)) continue;
+      for (const line of readFileSync(results, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        let r;
+        try {
+          r = JSON.parse(line);
+          if (typeof r === 'string') r = JSON.parse(r);
+        } catch {
+          continue;
+        }
+        if (r.id === id) {
+          if (!r.ok) throw new Error(r.error);
+          return r.value;
+        }
+      }
+      if (!this.running()) throw new Error('the app is not running');
+    }
+    throw new Error(`no answer from the window within ${timeoutMs} ms (is this a debug build with the QA hook?)`);
+  }
+
+  /** Folders that may hold the app's data: under the throw-away home every app folder (as 0.4.0). */
+  dataRoots() {
+    if (process.platform === 'win32') return [this.dirs.data];
+    const roots = [];
+    for (const base of [join(this.home, 'Library', 'Application Support'), join(this.home, '.local', 'share')]) {
+      if (!existsSync(base)) continue;
+      for (const d of readdirSync(base)) roots.push(join(base, d));
+    }
+    return roots;
+  }
+
+  /** Text of the session files the app wrote. */
+  sessionFiles() {
+    const texts = [];
+    for (const d of this.dataRoots()) {
+      for (const f of ['sessions.json', 'windows.json']) {
+        const p = join(d, f);
+        if (existsSync(p)) texts.push(readFileSync(p, 'utf8'));
+      }
+    }
+    return texts;
+  }
+
+  /** Text of every log file the app wrote. */
+  appLog() {
+    const files = [];
+    const walk = (d) => {
+      if (!existsSync(d)) return;
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (e.name.endsWith('.log')) files.push(join(d, e.name));
+      }
+    };
+    if (process.platform === 'win32') walk(this.dirs.logs);
+    else {
+      walk(join(this.home, 'Library', 'Logs'));
+      walk(join(this.home, '.local', 'share'));
+    }
+    return files.map((f) => readFileSync(f, 'utf8')).join('\n');
+  }
+}
+
+/** Makes a folder (and parents). */
+export function ensureDir(d) {
+  mkdirSync(d, { recursive: true });
+  return d;
+}
+
+/**
+ * A minimal MCP client over stdio (JSON-RPC, one line per message) for flows that drive the app's
+ * MCP server (`<binary> --mcp`, src-tauri/src/mcp/) next to the running window.
+ */
+export class McpClient {
+  constructor(bin, env) {
+    this.proc = spawn(bin, ['--mcp'], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    this.buf = '';
+    this.waiting = new Map();
+    this.next = 1;
+    this.proc.stdout.on('data', (b) => {
+      this.buf += b.toString('utf8');
+      let i;
+      while ((i = this.buf.indexOf('\n')) >= 0) {
+        const line = this.buf.slice(0, i).trim();
+        this.buf = this.buf.slice(i + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          this.waiting.get(msg.id)?.(msg);
+          this.waiting.delete(msg.id);
+        } catch {
+          /* not JSON-RPC */
+        }
+      }
+    });
+  }
+
+  request(method, params, timeoutMs = 60000) {
+    const id = ++this.next;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        resolve({ error: { message: `no answer within ${timeoutMs} ms` } });
+      }, timeoutMs);
+      this.waiting.set(id, (m) => {
+        clearTimeout(timer);
+        resolve(m);
+      });
+      this.proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })}\n`);
+    });
+  }
+
+  async init() {
+    const r = await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ui-flows', version: '1' } });
+    this.proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    return r;
+  }
+
+  /** { isError, text, json } of a tool call; isError null for a protocol failure. */
+  async tool(name, args) {
+    const r = await this.request('tools/call', { name, arguments: args });
+    if (r.error) return { isError: null, text: JSON.stringify(r.error), json: null };
+    const text = r.result?.content?.[0]?.text ?? '';
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* plain text */
+    }
+    return { isError: r.result?.isError === true, text, json };
+  }
+
+  close() {
+    try {
+      this.proc.stdin.end();
+    } catch {
+      /* gone */
+    }
+    setTimeout(() => this.proc.kill(), 3000).unref();
+  }
+}

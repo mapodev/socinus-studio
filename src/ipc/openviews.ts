@@ -33,11 +33,37 @@ export interface SocinianPlace {
   source: string;
 }
 
+/** The language-independent atlas (outlines ~1.3 MB, ~1,340 places); see `openViewsApi.atlasMap`. */
 export interface AtlasMap {
   available: boolean;
   basemap: BasemapPath[];
   places: AtlasPlace[];
-  socinian: SocinianPlace[];
+}
+
+let atlasMapCache: Promise<AtlasMap> | null = null;
+let atlasMapWatched = false;
+
+/**
+ * The atlas map, asked for once per window and shared by every atlas panel (it does not depend on
+ * the UI language). An answer without the open data package or a failure is not kept; a change
+ * of the open data package drops the kept map.
+ */
+function cachedAtlasMap(): Promise<AtlasMap> {
+  if (!atlasMapWatched) {
+    atlasMapWatched = true;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) => listen('open-data-changed', () => (atlasMapCache = null)))
+      .catch(() => (atlasMapWatched = false));
+  }
+  if (!atlasMapCache) {
+    const p = invoke<AtlasMap>('atlas_map');
+    atlasMapCache = p;
+    const drop = () => {
+      if (atlasMapCache === p) atlasMapCache = null;
+    };
+    p.then((m) => !m.available && drop(), drop);
+  }
+  return atlasMapCache;
 }
 
 export interface PlaceDetail {
@@ -133,7 +159,9 @@ export interface StudyLinks {
 
 export const openViewsApi = {
   links: (canonId: number) => invoke<StudyLinks>('study_links', { canonId }),
-  atlasMap: (lang: string) => invoke<AtlasMap>('atlas_map', { lang }),
+  atlasMap: () => cachedAtlasMap(),
+  /** The Socinian places with names and notes in `lang` (the language-dependent part of the atlas). */
+  atlasSocinian: (lang: string) => invoke<SocinianPlace[]>('atlas_socinian', { lang }),
   atlasPlace: (id: string) => invoke<PlaceDetail | null>('atlas_place', { id }),
   placesAt: (canonFrom: number, canonTo: number) => invoke<PlaceHit[]>('atlas_places_at', { canonFrom, canonTo }),
   harmonySections: (harmony: HarmonyId) => invoke<HarmonySection[]>('harmony_sections', { harmony }),

@@ -4,7 +4,7 @@
  * with the embedded fonts. Optional handouts with 2, 4 or 6 slides per A4 page and note lines.
  */
 import type { Slide, SlideFormat } from './deck';
-import { layoutSlide, type DrawOp, type LayoutLabels, type Measure } from './layout';
+import type { DrawOp, LayoutLabels, SlideLayout } from './layout';
 import type { SlideTheme } from './themes';
 
 export type HandoutLayout = 0 | 2 | 4 | 6;
@@ -47,17 +47,21 @@ export function pdfOps(ops: readonly DrawOp[], theme: SlideTheme): PdfOp[] {
   });
 }
 
-/** The PDF document of a deck's slides (already filtered by the export guard). */
+/**
+ * The PDF document of a deck's slides (already filtered by the export guard). `layout` lays a
+ * slide out in `opts.format` with `opts.theme` and `opts.labels`; the app passes the cached
+ * layouts of the canvas (`render.cachedLayout`), so slides already shown are not fitted again.
+ */
 export function deckPdfDocument(
   slides: readonly Slide[],
   opts: { title: string; lang: string; format: SlideFormat; handout: HandoutLayout; theme: SlideTheme; labels: LayoutLabels },
-  measure: Measure,
+  layout: (slide: Slide) => SlideLayout,
 ): SlidesPdfDoc {
   return {
     title: opts.title,
     lang: opts.lang,
     format: opts.format,
     handout: opts.handout,
-    slides: slides.map((s) => ({ ops: pdfOps(layoutSlide(s, opts.format, opts.labels, measure, opts.theme).ops, opts.theme) })),
+    slides: slides.map((s) => ({ ops: pdfOps(layout(s).ops, opts.theme) })),
   };
 }

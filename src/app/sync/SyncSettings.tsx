@@ -20,6 +20,7 @@ import { useSettings } from '../store';
 import { useUserDataChanged } from '../userData';
 import { copyReason, defaultDeviceName, errorKey, fileName, folderOf, needsAttention, passphraseProblem, previewTotals, providerOf, PROVIDERS, type Provider } from './logic';
 import './texts';
+import './indicatorTexts'; // `sync.state.*`
 import './sync.css';
 import { confirmPart, confirmStep } from '../confirm';
 import { PhoneConnect } from './PhoneConnect';
@@ -90,7 +91,8 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
   const [folder, setFolder] = useState<string | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [name, setName] = useState(() => defaultDeviceName(typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent));
-  const [encrypt, setEncrypt] = useState(false);
+  // audit F7: a new set is encrypted unless the user turns encryption off on purpose
+  const [encrypt, setEncrypt] = useState(true);
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
   const [inspect, setInspect] = useState<SyncInspect | null>(null);
@@ -153,7 +155,7 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const s = mode === 'create' ? await syncApi.create(folder!, name.trim(), encrypt ? pass : null) : await syncApi.join(file!, name.trim(), needPass ? pass : null);
+      const s = mode === 'create' ? await syncApi.create(folder!, name.trim(), encrypt ? pass : null, !encrypt) : await syncApi.join(file!, name.trim(), needPass ? pass : null);
       setPass('');
       setAgain('');
       onLinked(s);
@@ -224,6 +226,11 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
         </Row>
       )}
       {mode === 'create' && encrypt && <Passphrase value={pass} again={again} onChange={setPass} onAgain={setAgain} twice />}
+      {mode === 'create' && !encrypt && (
+        <p className="set-hint sync-plain-warn" data-testid="sync-plain-choice">
+          <AlertTriangle size={14} aria-hidden /> {t('sync.plainChoice')}
+        </p>
+      )}
       {needPass && (
         <div className="sync-pass-row">
           <Passphrase value={pass} again="" onChange={setPass} onAgain={() => {}} twice={false} />
@@ -262,8 +269,9 @@ function StatusLine({ s }: { s: SyncStatus }) {
     <div className={`sync-status${warn ? ' warn' : ''}`} role="status">
       <div className="sync-state">
         {warn ? <AlertTriangle size={15} aria-hidden /> : <Cloud size={15} aria-hidden />}
-        <strong>{t(`sync.state.${s.state}`)}</strong>
+        <strong>{s.userPaused ? t('syncInd.short.paused') : t(`sync.state.${s.state}`)}</strong>
       </div>
+      {s.userPaused && <div className="set-hint">{t('syncInd.long.paused')}</div>}
       {s.rejoin && <div className="set-hint">{t('sync.rejoinPending')}</div>}
       {s.error === 'E_WRITE' && <div className="set-hint">{t('sync.writeFailed')}</div>}
       <div className="set-hint">{s.lastSyncAt ? t('sync.lastSync', { date: date(s.lastSyncAt) }) : t('sync.never')}</div>
@@ -300,8 +308,18 @@ function Devices({ own }: { own: string }) {
   useEffect(load, [load, own]);
   useEffect(() => {
     let off: (() => void) | undefined;
-    void listenSyncStatus(load).then((u) => (off = u));
-    return () => off?.();
+    let gone = false;
+    // the registry changes with a finished cycle; the event at the start of one (`syncing`) would
+    // only ask while the cycle holds the engine
+    void listenSyncStatus((s) => {
+      if (s.state !== 'syncing') load();
+    })
+      .then((u) => (gone ? u() : (off = u)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, [load]);
   return (
     <>
@@ -438,14 +456,21 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
         </Row>
       )}
       <Row label={t('sync.file')} hint={<span className="sync-path">{s.file}</span>}>
-        <span className="sync-tag">{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
+        <span className={`sync-tag${s.encrypted ? '' : ' warn'}`}>{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
       </Row>
-      {!s.encrypted && <p className="set-hint sync-plain-warn">{t('sync.plainWarn')}</p>}
+      {!s.encrypted && (
+        <p className="set-hint sync-plain-warn" role="note">
+          <AlertTriangle size={14} aria-hidden /> {t('sync.plainWarn')}
+        </p>
+      )}
       <PhoneConnect key={s.file ?? ''} encrypted={s.encrypted} />
       {error && <p className="sync-problem" role="alert">{error}</p>}
       <div className="sync-actions">
-        <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing'} onClick={() => run(syncApi.now())}>
+        <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing' || !!s.userPaused} onClick={() => run(syncApi.now())}>
           <RefreshCw size={14} aria-hidden /> {t('sync.now')}
+        </button>
+        <button type="button" className="set-button" aria-pressed={!!s.userPaused} onClick={() => run(syncApi.pause(!s.userPaused))}>
+          {s.userPaused ? t('syncInd.resume') : t('syncInd.pause')}
         </button>
         <button type="button" className="set-button" onClick={() => void confirmStep(t('sync.unlinkConfirm')).then((yes) => {
             if (yes) run(syncApi.unlink());
@@ -472,9 +497,15 @@ export default function SyncSettings() {
   useEffect(() => {
     if (!inTauri()) return;
     let off: (() => void) | undefined;
+    let gone = false;
     syncApi.status().then(setStatus).catch((e) => setFailed(e ?? 'E_STATUS'));
-    void listenSyncStatus(setStatus).then((u) => (off = u));
-    return () => off?.();
+    void listenSyncStatus(setStatus)
+      .then((u) => (gone ? u() : (off = u)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, []);
   if (!inTauri()) return <p className="set-hint">{t('sync.desktopOnly')}</p>;
   if (!status) return failed ? <p className="sync-problem" role="alert">{errText(t, failed)}</p> : null;

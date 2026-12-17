@@ -516,18 +516,19 @@ mod tests {
         assert!(list(&c, &f, 0, MAX_PAGE).unwrap().total > 0);
         // Timing under load (like the budget suite): best of up to 6 attempts with a pause, so a
         // busy machine does not fail it; a real regression stays over the limit every time.
+        let limit = std::time::Duration::from_secs_f64(0.1 * crate::budget::timing_scale());
         let mut best = std::time::Duration::MAX;
         for _ in 0..6 {
             let t = std::time::Instant::now();
             list(&c, &f, 0, MAX_PAGE).unwrap();
             counts(&c, &f).unwrap();
             best = best.min(t.elapsed());
-            if best.as_millis() < 100 {
+            if best < limit {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
-        assert!(best.as_millis() < 100, "best of 6 took {best:?}");
+        assert!(best < limit, "best of 6 took {best:?} (limit {limit:?})");
     }
 
     /// Undo → redo of bulk delete, recolour and naming restores the same rows (same ids).

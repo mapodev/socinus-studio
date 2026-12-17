@@ -766,10 +766,24 @@ pub fn cached(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<b
 /// remembered in `cache`, so the 150 MB file is hashed in full once per installation (and the
 /// app does that in the background, `ContentStore::verify_open_data`).
 pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<()> {
-    if cached(bible, path, cache)? {
-        return Ok(());
+    match hash_to_check(bible, path, cache)? {
+        Some(expected) => check_file_hash(path, &expected, cache),
+        None => Ok(()),
     }
-    let expected = sealed_hash(bible)?;
+}
+
+/// The part of [`verify_hash`] that needs the Bible connection: `None` when the package was
+/// verified before (`cache`), else the SHA-256 sealed in `bible.szdb` that the file must match.
+pub fn hash_to_check(bible: &Connection, path: &Path, cache: Option<&Path>) -> Result<Option<String>> {
+    if cached(bible, path, cache)? {
+        return Ok(None);
+    }
+    sealed_hash(bible).map(Some)
+}
+
+/// The part of [`verify_hash`] without a connection: hashes the whole file (slow on a large
+/// package, so callers do not hold a pool connection meanwhile) and remembers a match in `cache`.
+pub fn check_file_hash(path: &Path, expected: &str, cache: Option<&Path>) -> Result<()> {
     let found = {
         use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
@@ -783,7 +797,7 @@ pub fn verify_hash(bible: &Connection, path: &Path, cache: Option<&Path>) -> Res
     if let Some(c) = cache {
         // Best effort: without the cache the next start hashes again. The fingerprint is taken
         // after the hash; a file changed meanwhile simply does not match next time.
-        let stamp = fingerprint(path, &expected)?;
+        let stamp = fingerprint(path, expected)?;
         let _ = c.parent().map(fs::create_dir_all);
         let _ = fs::write(c, stamp.to_string());
     }
@@ -878,6 +892,10 @@ pub fn attach(conn: &Connection, path: &Path, build_id: &str) -> Result<()> {
             Some(b) => return Err(ContentError::WrongBuild { file: file.clone(), found: b, expected: build_id.into() }),
             None => return Err(ContentError::Other(format!("Inhaltsdatei {file} ohne build_id"))),
         }
+        // An attached database starts with SQLite's default page cache (2 MB), not the one set on
+        // the connection: the package gets the same as the Bible beside it.
+        let cache: i64 = conn.query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
+        conn.execute_batch(&format!("PRAGMA {SCHEMA}.cache_size = {cache};"))?;
         for s in &SPLIT {
             let own = format!("{}_own", s.name);
             if !has_table(conn, "main", &own)? || !has_table(conn, SCHEMA, s.name)? {

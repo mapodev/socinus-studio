@@ -24,6 +24,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 use super::{now_ms, Result, UserError};
+
+mod generate;
+pub use generate::{generate_days, PlanDay};
 use crate::modules::books::KJV_VERSE_COUNTS;
 
 /// Migration step of this package (V7, after the undo journal V6 in `schema::MIGRATIONS`).

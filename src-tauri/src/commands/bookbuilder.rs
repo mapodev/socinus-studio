@@ -6,21 +6,15 @@
 //! The UI sends only references; Rust reads the book from user.db, fetches the texts and passes
 //! them through the export guard while typesetting (same path as the PDF panel).
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::commands::pdf::{render_preview, PdfPreview, PdfSaved};
+use crate::commands::pdf::{preview_key, render_pdf, render_preview, write_pdf, PdfPreview, PdfSaved, PreviewQueue, RenderedPdf};
 use crate::commands::undo::{undoable, UNDO_CHANGED_EVENT};
 use crate::content::ContentStore;
-use crate::guard::{self, ReadKind};
 use crate::pdf::data::book::{self, BookData};
 use crate::pdf::data::PdfData;
 use crate::pdf::{self, Lang, Mode, Paper, PdfOptions, Template};
@@ -32,16 +26,10 @@ use crate::AppState;
 const AREA: &str = "books";
 /// Pages of the on-screen preview at most.
 const PREVIEW_PAGES: usize = 12;
-/// Book states whose preview is kept, and for how long.
-const PREVIEW_CACHED: usize = 6;
-const PREVIEW_KEEP: Duration = Duration::from_secs(600);
 
-/// The newest preview request; an older one still waiting gives up (`book_render` → `None`).
-static PREVIEW_GENERATION: AtomicU64 = AtomicU64::new(0);
-/// One preview is typeset at a time.
-static PREVIEW_RUN: Mutex<()> = Mutex::new(());
-/// Recent previews by book state (hash of the typesetting request).
-static PREVIEW_CACHE: Mutex<Vec<(u64, Instant, PdfPreview)>> = Mutex::new(Vec::new());
+/// Previews of the book builder: per panel only the newest request is typeset, one at a time,
+/// unchanged book states from the cache.
+static BOOK_PREVIEWS: PreviewQueue = PreviewQueue::new();
 
 /// Label arg: the book's title (the user's own text), shortened.
 fn short(s: &str) -> String {
@@ -182,11 +170,10 @@ fn load(store: &UserStore, id: i64, free_only: bool) -> Result<(BookProject, Pdf
     Ok((p, data, options))
 }
 
-/// PDF bytes and page count of a book (texts as granted by the export guard).
-pub fn book_pdf(content: &ContentStore, data: &PdfData, options: &PdfOptions) -> Result<(Vec<u8>, usize)> {
-    let doc = pdf::data::build(content, Template::Book, data, options, Mode::Export)?;
-    let document = pdf::typeset(Template::Book, &doc)?;
-    Ok((pdf::to_pdf(&document)?, document.pages().len()))
+/// The typeset PDF of a book (texts as granted by the export guard, counted when it is written,
+/// `commands::pdf::write_pdf`).
+pub fn book_pdf(content: &ContentStore, data: &PdfData, options: &PdfOptions) -> Result<RenderedPdf> {
+    Ok(render_pdf(content, Template::Book, data, options)?)
 }
 
 /// Markdown of a book (texts as granted by the export guard; the commands ask for `free_only`).
@@ -201,25 +188,24 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 
 /// The file of a save ticket for `ext` ([`crate::commands::approved::save_target`]); a path from the
 /// UI is never written to.
-fn ticket_target(ticket: &str, ext: &str) -> Result<PathBuf> {
+fn ticket_target(ticket: &str, ext: &str) -> Result<(PathBuf, bool)> {
     let path = crate::commands::approved::SAVE_TICKETS.redeem(ticket, ext).ok_or_else(|| UserError::Invalid("[save-ticket] choose the file again".into()))?;
     target(&path.to_string_lossy(), ext)
 }
 
 /// Absolute target path with the given extension. The save dialog confirmed overwriting the chosen
-/// file only; when the extension has to change, an existing file of the new name is not replaced.
-fn target(path: &str, ext: &str) -> Result<PathBuf> {
-    let mut p = PathBuf::from(path);
+/// file only; when the extension has to change, an existing file of the new name is not replaced
+/// (`true`: the file must be new, written with `approved::write_target`).
+fn target(path: &str, ext: &str) -> Result<(PathBuf, bool)> {
+    let p = PathBuf::from(path);
     if !p.is_absolute() {
         return Err(UserError::Invalid("the target must be an absolute path".into()));
     }
-    if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(ext)) != Some(true) {
-        p.set_extension(ext);
-        if p.exists() {
-            return Err(UserError::Invalid(format!("[book-exists] {}", p.display())));
-        }
+    let (p, fresh) = crate::commands::approved::with_extension(p, ext);
+    if fresh && p.exists() {
+        return Err(UserError::Invalid(format!("[book-exists] {}", p.display())));
     }
-    Ok(p)
+    Ok((p, fresh))
 }
 
 /// File name from the book title (letters, digits, spaces, dashes).
@@ -242,116 +228,101 @@ fn written(app: &AppHandle, store: &UserStore, title: &str, format: &str) {
     let _ = app.emit(UNDO_CHANGED_EVENT, ());
 }
 
-/// Key of a book state: everything the preview is typeset from, and the generation of the content
-/// store, so a reopened (updated) content set never serves an old preview.
-fn preview_key(generation: u64, data: &PdfData, options: &PdfOptions, max: usize) -> u64 {
-    let mut h = DefaultHasher::new();
-    format!("{generation}|{data:?}|{options:?}|{max}").hash(&mut h);
-    h.finish()
-}
-
-/// A cached preview of this book state. The guard is asked first: once protected content is
-/// locked (debug environment), no cached page is served and the cache is emptied.
-fn cached_preview(key: u64) -> Result<Option<PdfPreview>> {
-    let mut cache = PREVIEW_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = guard::check_read_seen(ReadKind::RntChapter, &[]) {
-        cache.clear();
-        return Err(e.into());
-    }
-    cache.retain(|(_, at, _)| at.elapsed() < PREVIEW_KEEP);
-    Ok(cache.iter().find(|(k, _, _)| *k == key).map(|(_, _, p)| p.clone()))
-}
-
-/// Preview pages of a book. Only the newest request is typeset (`None` for one overtaken while it
-/// waited), one at a time, and an unchanged book comes from the cache. The book part of the
-/// typesetting fetches only what the first pages need (`pdf::data::book`).
+/// Preview pages of a book. `slot` names the asking panel: only its newest request is typeset
+/// (`None` for one overtaken while it waited), so a book builder in another panel or window never
+/// cancels this one; one preview runs at a time, and an unchanged book comes from the cache. The
+/// book part of the typesetting fetches only what the first pages need (`pdf::data::book`).
+///
+/// The book is read from user.db on the blocking pool, like everything else here: background work
+/// (sync merges, snapshots, imports) holds that connection for long stretches, and waiting for it
+/// on an async worker stalled unrelated commands after every edit.
 #[tauri::command]
-pub async fn book_render(state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, max_pages: Option<usize>) -> Result<Option<PdfPreview>> {
-    let generation = PREVIEW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+pub async fn book_render(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    webview: Webview,
+    project_id: i64,
+    max_pages: Option<usize>,
+    slot: Option<String>,
+) -> Result<Option<PdfPreview>> {
+    let ticket = BOOK_PREVIEWS.enter(webview.label(), slot.as_deref().unwrap_or(""));
     let content = state.store()?;
-    let (_, data, options) = load(&store, project_id, false)?;
     let max = max_pages.unwrap_or(PREVIEW_PAGES).clamp(1, PREVIEW_PAGES);
-    let key = preview_key(content.generation, &data, &options, max);
     blocking(move || {
-        let _run = PREVIEW_RUN.lock().unwrap_or_else(|e| e.into_inner());
-        if PREVIEW_GENERATION.load(Ordering::SeqCst) != generation {
-            return Ok(None);
-        }
-        if let Some(p) = cached_preview(key)? {
-            return Ok(Some(p));
-        }
-        let preview = render_preview(&content, Template::Book, &data, &options, max)?;
-        let mut cache = PREVIEW_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.len() >= PREVIEW_CACHED {
-            cache.remove(0);
-        }
-        cache.push((key, Instant::now(), preview.clone()));
-        Ok(Some(preview))
+        let (_, data, options) = load(&app.state::<UserStore>(), project_id, false)?;
+        let key = preview_key(content.generation, (&data, &options, max));
+        Ok(BOOK_PREVIEWS.render(&ticket, key, || render_preview(&content, Template::Book, &data, &options, max))?)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<PdfSaved> {
+pub async fn book_save_pdf(app: AppHandle, state: State<'_, AppState>, project_id: i64, ticket: String) -> Result<PdfSaved> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, false)?;
-    let file = ticket_target(&ticket, "pdf")?;
-    let saved = blocking(move || {
-        let (bytes, page_count) = book_pdf(&content, &data, &options)?;
-        std::fs::write(&file, bytes)?;
-        Ok(PdfSaved { path: file.to_string_lossy().into_owned(), page_count })
+    blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, false)?;
+        // Typeset first, then use the ticket: a failed typesetting costs neither budget nor the file.
+        let rendered = book_pdf(&content, &data, &options)?;
+        let (file, fresh) = ticket_target(&ticket, "pdf")?;
+        let saved = write_pdf(rendered, &file, fresh)?;
+        written(&app, &store, &p.settings.title, "pdf");
+        Ok(saved)
     })
-    .await?;
-    written(&app, &store, &p.settings.title, "pdf");
-    Ok(saved)
+    .await
 }
 
 /// Writes the PDF to the cache folder and opens it in the system viewer (print from there).
 #[tauri::command]
-pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64) -> Result<PdfSaved> {
+pub async fn book_open_pdf(app: AppHandle, state: State<'_, AppState>, project_id: i64) -> Result<PdfSaved> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, false)?;
     let dir = app.path().app_cache_dir().map_err(|e| UserError::Unavailable(e.to_string()))?.join("pdf");
-    let file = dir.join(format!("{}.pdf", file_stem(&p.settings.title)));
+    let viewer = app.clone();
     let saved = blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, false)?;
         std::fs::create_dir_all(&dir)?;
-        let (bytes, page_count) = book_pdf(&content, &data, &options)?;
-        std::fs::write(&file, bytes)?;
-        Ok(PdfSaved { path: file.to_string_lossy().into_owned(), page_count })
+        crate::commands::pdf::prune_cache_dir(&dir, crate::commands::pdf::PRINT_CACHE_KEEP);
+        let rendered = book_pdf(&content, &data, &options)?;
+        let saved = write_pdf(rendered, &dir.join(format!("{}.pdf", file_stem(&p.settings.title))), false)?;
+        written(&app, &store, &p.settings.title, "pdf");
+        Ok(saved)
     })
     .await?;
-    written(&app, &store, &p.settings.title, "pdf");
-    app.opener().open_path(saved.path.clone(), None::<&str>).map_err(|e| UserError::Unavailable(e.to_string()))?;
+    viewer.opener().open_path(saved.path.clone(), None::<&str>).map_err(|e| UserError::Unavailable(e.to_string()))?;
     Ok(saved)
 }
 
 /// Markdown file of a book: an editable text file, so only public-domain texts are written out;
-/// protected texts (Racovian NT, work quotes) stay references with work and section.
+/// protected texts (work quotes) stay references with work and section. Built first, then the
+/// ticket is used: a failed build does not cost the chosen file.
 #[tauri::command]
-pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64, ticket: String) -> Result<String> {
+pub async fn book_save_markdown(app: AppHandle, state: State<'_, AppState>, project_id: i64, ticket: String) -> Result<String> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, true)?;
-    let file = ticket_target(&ticket, "md")?;
-    let written_to = blocking(move || {
-        std::fs::write(&file, book_markdown(&content, &data, &options)?)?;
+    blocking(move || {
+        let store = app.state::<UserStore>();
+        let (p, data, options) = load(&store, project_id, true)?;
+        let markdown = book_markdown(&content, &data, &options)?;
+        let (file, fresh) = ticket_target(&ticket, "md")?;
+        crate::commands::approved::write_target(&file, fresh, markdown.as_bytes(), || Ok(())).map_err(UserError::Invalid)?;
+        written(&app, &store, &p.settings.title, "md");
         Ok(file.to_string_lossy().into_owned())
     })
-    .await?;
-    written(&app, &store, &p.settings.title, "md");
-    Ok(written_to)
+    .await
 }
 
-/// Markdown copy of a book for the personal library (F13 "My books"): protected texts (Racovian
-/// NT, work quotes) are left out as references, because a personal book is read without the guard.
+/// Markdown copy of a book for the personal library (F13 "My books"): protected texts (work quotes)
+/// are left out as references, because a personal book is read without the guard.
 /// Returns the path of the file in the cache folder; the UI hands it to the personal-books import.
 #[tauri::command]
-pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store: State<'_, UserStore>, project_id: i64) -> Result<String> {
+pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, project_id: i64) -> Result<String> {
     let content = state.store()?;
-    let (p, data, options) = load(&store, project_id, true)?;
     let dir = app.path().app_cache_dir().map_err(|e| UserError::Unavailable(e.to_string()))?.join("bookbuilder");
-    let file = dir.join(format!("{}.md", file_stem(&p.settings.title)));
     blocking(move || {
+        let (p, data, options) = load(&app.state::<UserStore>(), project_id, true)?;
+        let file = dir.join(format!("{}.md", file_stem(&p.settings.title)));
         std::fs::create_dir_all(&dir)?;
+        crate::commands::pdf::prune_cache_dir(&dir, crate::commands::pdf::PRINT_CACHE_KEEP);
         let doc = pdf::data::build(&content, Template::Book, &data, &options, Mode::Export)?;
         std::fs::write(&file, book::markdown_sequential(&doc))?;
         // The UI hands this file to `books_create`, which reads approved paths only.
@@ -364,33 +335,15 @@ pub async fn book_library_file(app: AppHandle, state: State<'_, AppState>, store
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn a_locked_guard_serves_no_cached_preview() {
-        let page = PdfPreview { svg_pages: vec!["<svg/>".into()], page_count: 1 };
-        PREVIEW_CACHE.lock().unwrap().push((7, Instant::now(), page));
-        assert_eq!(cached_preview(7).unwrap().map(|p| p.page_count), Some(1));
-        guard::block_for_test(vec!["DYLD_INSERT_LIBRARIES".into()]);
-        let Err(err) = cached_preview(7) else { panic!("cached preview served while locked") };
-        let err = err.to_string();
-        assert!(err.contains("[guard-blocked]"), "{err}");
-        assert!(PREVIEW_CACHE.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn preview_key_follows_the_content_generation() {
-        let data = PdfData::default();
-        let options = PdfOptions { paper: Paper::A4, margin_mm: 20.0, font_size: 11.0, columns: 1, toc: false, lang: Lang::De };
-        assert_eq!(preview_key(4, &data, &options, 3), preview_key(4, &data, &options, 3));
-        assert_ne!(preview_key(4, &data, &options, 3), preview_key(5, &data, &options, 3));
-    }
 
     #[test]
     fn targets_and_stems() {
         assert!(target("relativ.md", "md").is_err());
-        assert_eq!(target("/tmp/Buch", "pdf").unwrap(), Path::new("/tmp/Buch.pdf"));
-        assert_eq!(target("/tmp/a.MD", "md").unwrap(), Path::new("/tmp/a.MD"));
+        // An absolute path on this platform (`/tmp` is not absolute on Windows: it has no drive).
+        let dir = std::env::temp_dir();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        assert_eq!(target(&path("Buch-nicht-da"), "pdf").unwrap(), (dir.join("Buch-nicht-da.pdf"), true));
+        assert_eq!(target(&path("a.MD"), "md").unwrap(), (dir.join("a.MD"), false));
         assert_eq!(file_stem("Psalm 23: Der Hirte"), "Psalm 23_ Der Hirte");
         assert_eq!(file_stem("///"), "___");
         assert_eq!(file_stem("  "), "book");

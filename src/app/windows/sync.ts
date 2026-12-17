@@ -49,11 +49,30 @@ export function newer(a: Stamp, b: Stamp | undefined): boolean {
   return a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
 }
 
+/**
+ * Whether two store values hold the same data: identical, or plain objects/arrays with the same
+ * data inside. A copy with equal content (a rehydrate from storage, a merge that rebuilds its
+ * objects) is no change, so it is not broadcast again to every window.
+ */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((v, i) => sameData(v, bb[i]));
+  }
+  if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false;
+  const ka = Object.keys(a);
+  const ob = b as Record<string, unknown>;
+  return ka.length === Object.keys(ob).length && ka.every((k) => Object.hasOwn(ob, k) && sameData((a as Record<string, unknown>)[k], ob[k]));
+}
+
 /** Data keys whose values changed between two store states (functions are actions, not data). */
 export function changedKeys(prev: object, next: object): string[] {
   const p = prev as Record<string, unknown>;
   const n = next as Record<string, unknown>;
-  return Object.keys(n).filter((k) => typeof n[k] !== 'function' && !Object.is(n[k], p[k]));
+  return Object.keys(n).filter((k) => typeof n[k] !== 'function' && !sameData(n[k], p[k]));
 }
 
 /** All data keys of a store state. */

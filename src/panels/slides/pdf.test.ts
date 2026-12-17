@@ -37,7 +37,9 @@ describe('PDF drawing operations', () => {
     const add = (id: (typeof THEME_IDS)[number], format: '16:9' | '4:3', handout: 0 | 2 | 4 | 6) => {
       const theme = slideTheme(id);
       const slides = deckFromRange(JOHN3_LUT, [{ sourceCanon: 43003016, targetFrom: 45005008, targetTo: 45005008 }], ctx(theme.maxVerseChars));
-      const doc = deckPdfDocument(slides, { title: 'Johannes 3,16–21', lang: 'de', format, handout, theme, labels: LABELS }, ttfMeasure);
+      const doc = deckPdfDocument(slides, { title: 'Johannes 3,16–21', lang: 'de', format, handout, theme, labels: LABELS }, (s) =>
+        layoutSlide(s, format, LABELS, ttfMeasure, theme),
+      );
       expect(doc.slides).toHaveLength(slides.length);
       const { width, height } = FORMAT_SIZE[format];
       for (const s of doc.slides)

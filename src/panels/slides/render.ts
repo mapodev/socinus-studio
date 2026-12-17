@@ -4,7 +4,7 @@
  * slide text out of the DOM of the presentation window.
  */
 import type { Slide, SlideFormat, SlideStyle } from './deck';
-import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, type FontSpec, type LayoutLabels, type Measure } from './layout';
+import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, type FontSpec, type LayoutLabels, type Measure, type SlideLayout } from './layout';
 import { slideTheme, type ThemeId } from './themes';
 
 const FAMILY: Record<FontSpec['family'], string> = {
@@ -52,13 +52,46 @@ const FONTS_TO_LOAD = [
 ];
 
 let fontsReady: Promise<void> | null = null;
+/** Bumped when the fonts have loaded: layouts measured with fallback fonts are laid out again. */
+let fontEpoch = 0;
 
 /** Resolves once the bundled fonts are loaded (canvas does not wait for them by itself). */
 export function slideFontsReady(): Promise<void> {
   if (!fontsReady) {
-    fontsReady = Promise.all(FONTS_TO_LOAD.map((f) => document.fonts.load(f, 'Aaא'))).then(() => undefined, () => undefined);
+    fontsReady = Promise.all(FONTS_TO_LOAD.map((f) => document.fonts.load(f, 'Aaא'))).then(
+      () => void fontEpoch++,
+      () => void fontEpoch++,
+    );
   }
   return fontsReady;
+}
+
+/**
+ * Layouts by slide object: laying out fits the text by trying every size step and measuring every
+ * word, but the result (in base pixels) does not depend on the canvas size. A resize, a repaint or
+ * the same slide in the list, preview and presenter view reuses it; an edited slide is a new object
+ * and is laid out again.
+ */
+const layouts = new WeakMap<Slide, { key: string; layout: SlideLayout }>();
+const BLANK: Slide = { id: '', kind: 'blank', notes: '' };
+
+function layoutKey(opts: DrawOptions): string {
+  const l = opts.labels;
+  return `${fontEpoch}|${opts.format}|${opts.theme ?? ''}|${opts.style}|${l.wordmark}|${l.wordStudy}|${l.quotePending}`;
+}
+
+/** The layout of `slide` (`null`: the empty ground at the end of a deck), cached per slide. */
+export function cachedLayout(slide: Slide | null, opts: DrawOptions): SlideLayout {
+  const key = layoutKey(opts);
+  const target = slide ?? BLANK;
+  const hit = layouts.get(target);
+  if (hit && hit.key === key) return hit.layout;
+  const theme = slideTheme(opts.theme, opts.style);
+  const layout = slide
+    ? layoutSlide(slide, opts.format, opts.labels, canvasMeasure, theme)
+    : layoutSlide(BLANK, opts.format, { ...opts.labels, wordmark: '' }, canvasMeasure, theme);
+  layouts.set(target, { key, layout });
+  return layout;
 }
 
 export interface DrawOptions {
@@ -89,11 +122,8 @@ export function drawSlide(ctx: Ctx, slide: Slide | null, opts: DrawOptions, widt
   const ox = (width - base.width * scale) / 2;
   const oy = (height - base.height * scale) / 2;
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
-  const theme = slideTheme(opts.theme, opts.style);
-  const colors = theme.colors;
-  const layout = slide
-    ? layoutSlide(slide, opts.format, opts.labels, canvasMeasure, theme)
-    : layoutSlide({ id: '', kind: 'blank', notes: '' }, opts.format, { ...opts.labels, wordmark: '' }, canvasMeasure, theme);
+  const colors = slideTheme(opts.theme, opts.style).colors;
+  const layout = cachedLayout(slide, opts);
   for (const op of layout.ops) {
     if (op.t === 'rect') {
       ctx.fillStyle = colors[op.color];

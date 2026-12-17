@@ -5,13 +5,19 @@
  * section and its neighbours; scrolling adds sections and drops those far out of view.
  * No free selection, no copying, no context menu in the work text. A paragraph's menu (marker
  * button) offers highlights, copy with citation through the guard (`citeApi.workQuote`) and an
- * errata report (`ErrataDialog`).
+ * errata report (`ErrataDialog`). "Echoes in the library" (margin button, context menu) opens the
+ * echoes panel for a paragraph (`../echoes`).
+ *
+ * Reading ruler (FEATURES C6): `ReadingRuler` over the text, as in the Bible reader.
  *
  * Params: `{ workId, sectionId?, blockId?, nav? }` (`openWork` in `app/workspaceApi.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronUp, Flag, Library, PanelLeft, Underline } from 'lucide-react';
-import { api, inTauri, MARK_COLORS, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { ChevronDown, ChevronUp, Flag, Library, MessageCircleQuestion, PanelLeft, Underline } from 'lucide-react';
+import { api, inTauri, MARK_COLORS, readingApi, userApi, type GlossaryEntry, type Highlight, type MarkColor, type MarkStyle, type WorkBlock, type WorkFootnote, type WorkSection, type WorkToc } from '../../ipc/api';
+import { usePanelVisible } from '../usePanelVisible';
+import { endInView, useReadTracker } from '../progress/useReadTracker';
+import { useReadSettings } from '../progress/settings';
 import { undoEntry } from '../../app/undo';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -28,13 +34,18 @@ import { SectionView, InlineText, type InlineHandlers } from './WorkText';
 import { TocTree, ancestorsOf } from './TocTree';
 import { RefIndex } from './RefIndex';
 import { Popover, type PopoverAnchor } from './Popover';
+import { ReadingRuler } from '../../app/appearance/ReadingRuler';
 import { CopyMenu } from '../../app/cite/CopyMenu';
 import { ErrataDialog, type ErrataTarget } from '../../app/cite/ErrataDialog';
 import { workQuotable } from '../../app/cite/copy';
 import { passageOf } from './refs';
+import { SectionCache } from './sectionCache';
+import { LoadBackoff } from './loadBackoff';
 import { useColorNames } from '../highlights/labels';
 import { markTitle, underlineTitle } from '../highlights/model';
 import '../library/texts';
+import { askAbout } from '../answer/askScope';
+import { openBlockEchoes } from '../echoes/open';
 import './work.css';
 import { openContextMenu } from '../../app/contextmenu/open';
 import './ctxItems';
@@ -78,10 +89,28 @@ export function WorkPanel(props: PanelProps) {
   const scrollToRef = useRef<{ sectionId: number; blockId: number | null } | null>(null);
   const paramsRef = useRef(props.params);
   paramsRef.current = props.params;
+  /** Sections loaded before (also those dropped from view): shown again without a new request. */
+  const cacheRef = useRef(new SectionCache());
+  const backoffRef = useRef(new LoadBackoff());
 
   const byId = useMemo(() => new Map((toc?.sections ?? []).map((s) => [s.id, s])), [toc]);
 
   const sectionEl = (id: number) => scrollRef.current?.querySelector<HTMLElement>(`[data-section="${id}"]`) ?? null;
+
+  // Reading progress (A2): the current section counts as read once it was open long enough and its
+  // end in view (only identifiers reach Rust, which resolves the section's slug in the library).
+  const visible = usePanelVisible(props.api);
+  const autoRead = useReadSettings((s) => s.auto);
+  const autoSeconds = useReadSettings((s) => s.seconds);
+  useReadTracker({
+    visitKey: visible && workId != null && current != null && tab === 'text' && inTauri() ? `${workId}|${current}` : null,
+    enabled: autoRead,
+    seconds: autoSeconds,
+    atEnd: () => current != null && endInView(scrollRef.current, sectionEl(current)),
+    onRead: () => {
+      if (workId != null && current != null) void readingApi.sectionAuto(workId, current).catch(() => undefined);
+    },
+  });
 
   const captureAnchor = () => {
     const el = scrollRef.current;
@@ -106,24 +135,43 @@ export function WorkPanel(props: PanelProps) {
         return;
       }
       const gen = ++genRef.current;
-      loadingRef.current = true;
       setError(null);
+      backoffRef.current.clear();
+      const show = (sec: WorkSection) => {
+        scrollToRef.current = { sectionId: sec.section.id, blockId };
+        setTarget(blockId);
+        setCurrent(sec.section.id);
+        setSections([sec]);
+      };
+      const cache = cacheRef.current;
+      const cached = blockId != null ? cache.withBlock(blockId) : sectionId != null ? cache.get(sectionId) : undefined;
+      if (cached) {
+        loadingRef.current = false;
+        show(cached);
+        return;
+      }
+      loadingRef.current = true;
       api
         .getWorkSection(workId, sectionId, blockId)
         .then((sec) => {
           if (gen !== genRef.current) return;
-          scrollToRef.current = { sectionId: sec.section.id, blockId };
-          setTarget(blockId);
-          setCurrent(sec.section.id);
-          setSections([sec]);
+          cache.put(sec);
+          show(sec);
         })
         .catch((e) => gen === genRef.current && setError(errorText(e, t)))
         .finally(() => {
           if (gen === genRef.current) loadingRef.current = false;
         });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` only formats the error; a new `openAt` would re-run the params effect and jump back to the params target
     [workId],
   );
+
+  // Another work: its own cache.
+  useEffect(() => {
+    cacheRef.current.clear();
+    backoffRef.current.clear();
+  }, [workId]);
 
   // Work and jump target from the params.
   useEffect(() => {
@@ -154,7 +202,7 @@ export function WorkPanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [workId, props.api]);
+  }, [workId, props.api, t]);
 
   // After each change: keep the position or scroll to the target.
   useLayoutEffect(() => {
@@ -179,21 +227,33 @@ export function WorkPanel(props: PanelProps) {
   const load = useCallback(
     (id: number, mode: 'append' | 'prepend') => {
       if (workId == null || loadingRef.current) return;
+      const add = (sec: WorkSection) => {
+        if (mode === 'prepend') captureAnchor();
+        setSections((list) => (mode === 'append' ? [...list, sec] : [sec, ...list]));
+      };
+      const cached = cacheRef.current.get(id);
+      if (cached) return add(cached);
+      // A failed section (reading pause, …) waits before it is asked again: `check` runs per frame.
+      if (backoffRef.current.blocked(id)) return;
       loadingRef.current = true;
       const gen = genRef.current;
       api
         .getWorkSection(workId, id)
         .then((sec) => {
           if (gen !== genRef.current) return;
-          if (mode === 'prepend') captureAnchor();
-          setSections((list) => (mode === 'append' ? [...list, sec] : [sec, ...list]));
+          cacheRef.current.put(sec);
+          add(sec);
         })
-        .catch((e) => gen === genRef.current && setError(errorText(e, t)))
+        .catch((e) => {
+          if (gen !== genRef.current) return;
+          backoffRef.current.fail(id, e);
+          setError(errorText(e, t));
+        })
         .finally(() => {
           if (gen === genRef.current) loadingRef.current = false;
         });
     },
-    [workId],
+    [workId, t],
   );
 
   /** Load more, drop what is far out of view, track the current section. */
@@ -279,6 +339,12 @@ export function WorkPanel(props: PanelProps) {
     [group, setPassage],
   );
   const closePop = useCallback(() => setPop(null), []);
+  const onEchoes = useCallback(
+    (block: WorkBlock) => {
+      if (workId != null) openBlockEchoes(workId, block.id);
+    },
+    [workId],
+  );
 
   // Block highlights: stored as anchors (slug, language, block, character range), never as text.
   const slug = toc?.work.slug ?? null;
@@ -389,6 +455,9 @@ export function WorkPanel(props: PanelProps) {
             </button>
           </span>
         )}
+        <button type="button" className="icon-btn work-ask" onClick={() => askAbout({ kind: 'work', workId }, toc?.work.title ?? null)} aria-label={t('answer.askWork')} title={t('answer.askWork')}>
+          <MessageCircleQuestion size={16} />
+        </button>
         {slug && <CopyLinkButton link={() => ({ kind: 'work', slug, lang: workLang, section: current ?? undefined })} />}
       </PanelHeader>
       <div className={`work-body${tocOpen ? ' with-toc' : ''}`}>
@@ -451,6 +520,8 @@ export function WorkPanel(props: PanelProps) {
                   onMarkMenu={slug ? onMarkMenu : undefined}
                   onMarkRemove={onMarkRemove}
                   markLabel={t('mark.toolbar')}
+                  onEchoes={onEchoes}
+                  echoesLabel={t('echoes.action')}
                 />
               ))}
               {lastSection && lastSection.nextId == null && <p className="work-end">{t('work.end')}</p>}
@@ -468,6 +539,7 @@ export function WorkPanel(props: PanelProps) {
             />
           </div>
         )}
+        {tab === 'text' && <ReadingRuler scrollRef={scrollRef} />}
       </div>
       {pop && (
         <Popover anchor={pop.anchor} onClose={closePop} label={pop.kind}>

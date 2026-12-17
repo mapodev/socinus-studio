@@ -14,11 +14,13 @@ import { translate, UI_LANGS, type UiLang } from './i18n';
 import { useSettings } from './store';
 import { errorText } from './userData';
 import { mirrorError } from './mirror/MirrorSettings';
-import { useModuleError } from '../panels/modules/ModulesPanel';
+import { useModuleError } from '../panels/modules/moduleError';
 import { autoStatusLine, backupErrorKey } from '../panels/notes/fullBackupModel';
 import { backendNote } from '../panels/search/backendNote';
 import { grammarErrorKey } from '../ipc/grammar';
+import { liveErrorText } from '../live/errors';
 import { shelfErrorKey } from '../panels/mybooks/model';
+import { rntEditionErrorText } from './rntedition/errors';
 import type { AutoView } from '../ipc/backup';
 // Registers the texts of every explainer below (they import them as well; explicit on purpose).
 import '../panels/modules/texts';
@@ -142,9 +144,9 @@ function moduleExplain(code: string, lang: UiLang): string {
  * (the raw message is shown); `null` = deliberately silent.
  */
 const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
-  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`.
+  // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`, `[task]`, `[internal]`, `[file-exists]`.
   {
-    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket'].includes(c),
+    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task', 'internal', 'file-exists', 'edition-matter-protected', 'backup-unread-too-large'].includes(c),
     explain: (c, lang) => errorText(new Error(sample(c)), tr(lang)),
   },
   // ModulesPanel `useModuleError`: `modules.err.<code>`.
@@ -156,7 +158,7 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
   },
   // Full backup: `backupErrorKey` (+ `autoStatusLine` for the quit timeout of the automatic backup).
   {
-    match: (c) => c === 'backup:quit-timeout',
+    match: (c) => c === 'backup:quit-timeout' || c === 'backup:config-damaged',
     explain: (c, lang) => translate(lang, autoStatusLine(autoFailed(sample(c))).key),
   },
   {
@@ -178,6 +180,10 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
       return key ? translate(lang, `grammar.err.${key}`) : undefined;
     },
   },
+  // Live Studio `liveErrorText`: `[live] <category>: <detail>` → `live.err.<category>` (+ detail).
+  { match: (c) => c === 'live', explain: (c, lang) => liveErrorText(new Error(sample(c)), tr(lang)) },
+  // RNT reading edition dialog `rntEditionErrorText`: `[rnt-edition-…]` → `rntedition.*`.
+  { match: (c) => c.startsWith('rnt-edition-'), explain: (c, lang) => rntEditionErrorText(new Error(sample(c)), tr(lang)) },
   // BookBuilderPanel (inline): `[book-exists] <path>` → `book.exists`.
   { match: (c) => c === 'book-exists', explain: (_c, lang) => translate(lang, 'book.exists', { path: '/x/book.pdf' }) },
 ];
@@ -202,12 +208,9 @@ const QUIET: Record<string, string> = {
  * Each entry says where the raw text reaches the user.
  */
 const KNOWN_MISSING: Record<string, string> = {
-  'module:cancelled': 'search-index build of a module cancelled (modules/refindex.rs); useModuleError has no modules.err.cancelled and falls back to the raw text',
-  'module:changed': 'module replaced or deleted while it was indexed (modules/indexer.rs); no modules.err.changed text, raw text shown',
   'audit:io': 'RefAuditPanel shows the raw error text when a manuscript cannot be read or the report cannot be written',
   'audit:corrupt': 'RefAuditPanel shows the raw error text for a damaged DOCX/ODT/PDF',
   'audit:too-large': 'RefAuditPanel shows the raw error text for a too large manuscript',
-  'file-exists': 'text export (`write_text_file`, approved.rs) rejects a name that already exists; callers show errorText() = the raw message',
   'export-too-large': 'text export (approved.rs) refuses oversized content; callers show errorText() = the raw message',
   'range:empty': 'saving a named range (user/ranges.rs) that names no passage; the raw message reaches the range editor',
   'open:invalid': 'open-data package refused (content/open.rs) on a broken package; the raw message is kept in open_data_error',

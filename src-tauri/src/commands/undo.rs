@@ -16,10 +16,39 @@ pub const UNDO_CHANGED_EVENT: &str = "undo-changed";
 /// An action was too large to undo (kept as an info entry); the UI names the safety snapshot.
 pub const UNDO_TOO_LARGE_EVENT: &str = "undo-too-large";
 
-fn data_changed(app: &AppHandle, area: &str) {
-    if let Err(e) = app.emit(CHANGED_EVENT, serde_json::json!({ "area": area })) {
+/// Payload of `user-data-changed`: the area; for document commands also the documents touched
+/// (`ids`) and whether it was only an edit of their title, body or tags (`edit`: no document came
+/// or went, none moved). Windows use them to skip reloads that cannot be affected (an autosave
+/// in one editor no longer refetches every other open document, the folder list or the backlinks
+/// of the document being typed).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Change {
+    pub area: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+}
+
+impl Change {
+    pub fn area(area: &'static str) -> Change {
+        Change { area, ids: Vec::new(), edit: false }
+    }
+
+    /// Documents created, moved or deleted (`edit` false), or only edited (`edit` true).
+    pub fn documents(ids: Vec<i64>, edit: bool) -> Change {
+        Change { area: "documents", ids, edit }
+    }
+}
+
+pub fn emit_change(app: &AppHandle, change: &Change) {
+    if let Err(e) = app.emit(CHANGED_EVENT, change) {
         log::warn!("user-data-changed not sent: {e}");
     }
+}
+
+fn data_changed(app: &AppHandle, area: &'static str) {
+    emit_change(app, &Change::area(area));
 }
 
 fn undo_changed(app: &AppHandle) {
@@ -28,8 +57,8 @@ fn undo_changed(app: &AppHandle) {
     }
 }
 
-fn recorded(app: &AppHandle, area: &str, rec: Option<Recorded>) {
-    data_changed(app, area);
+fn recorded(app: &AppHandle, change: &Change, rec: Option<Recorded>) {
+    emit_change(app, change);
     undo_changed(app);
     if rec.is_some_and(|r| r.too_large) {
         too_large(app);
@@ -51,16 +80,32 @@ pub fn undoable<T>(
     act: Act,
     f: impl FnOnce(&Transaction<'_>) -> Result<T>,
 ) -> Result<T> {
+    undoable_as(app, store, act, f, |_| Change::area(area))
+}
+
+/// [`undoable`] announcing the [`Change`] made from the result.
+pub fn undoable_as<T>(
+    app: &AppHandle,
+    store: &UserStore,
+    act: Act,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    change: impl FnOnce(&T) -> Change,
+) -> Result<T> {
     let (v, rec) = store.with(|c| undo::action(c, act, f).map(|v| (v, undo::take_recorded())))?;
-    recorded(app, area, rec);
+    recorded(app, &change(&v), rec);
     Ok(v)
 }
 
 /// As [`undoable`] for a command without a result: returns the id of the undo entry, so a toast
 /// can undo exactly this action (`undo_entry`); `None` if nothing changed.
 pub fn undoable_entry(app: &AppHandle, store: &UserStore, area: &'static str, act: Act, f: impl FnOnce(&Transaction<'_>) -> Result<()>) -> Result<Option<i64>> {
+    undoable_entry_as(app, store, Change::area(area), act, f)
+}
+
+/// [`undoable_entry`] announcing `change`.
+pub fn undoable_entry_as(app: &AppHandle, store: &UserStore, change: Change, act: Act, f: impl FnOnce(&Transaction<'_>) -> Result<()>) -> Result<Option<i64>> {
     let rec = store.with(|c| undo::action(c, act, f).map(|()| undo::take_recorded()))?;
-    recorded(app, area, rec);
+    recorded(app, &change, rec);
     Ok(rec.filter(|r| !r.too_large).map(|r| r.id))
 }
 
@@ -72,8 +117,19 @@ pub fn undoable_mut<T>(
     act: Act,
     f: impl FnOnce(&mut Connection) -> Result<T>,
 ) -> Result<T> {
+    undoable_mut_as(app, store, act, f, |_| Change::area(area))
+}
+
+/// [`undoable_mut`] announcing the [`Change`] made from the result.
+pub fn undoable_mut_as<T>(
+    app: &AppHandle,
+    store: &UserStore,
+    act: Act,
+    f: impl FnOnce(&mut Connection) -> Result<T>,
+    change: impl FnOnce(&T) -> Change,
+) -> Result<T> {
     let (v, rec) = store.with(|c| undo::action_mut(c, act, f).map(|v| (v, undo::take_recorded())))?;
-    recorded(app, area, rec);
+    recorded(app, &change(&v), rec);
     Ok(v)
 }
 

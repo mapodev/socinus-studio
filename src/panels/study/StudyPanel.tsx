@@ -10,11 +10,12 @@ import { fromCanonId, parseQuery } from '../../core/bibleref';
 import { inTauri, studyApi, userApi, type Anchor, type ResolvedQuote, type StudySources } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { UI_LANGS, useT, type UiLang } from '../../app/i18n';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
 import { autoTitle, rangeLabel, refLangOf } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
 import { openPanel } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
 import { useVersions, VersionSelect } from '../slides/SourcePane';
 import { ExportButtons, FolderSelect } from '../notes/DocTools';
@@ -34,7 +35,11 @@ import {
 import './texts';
 import './study.css';
 import { DocumentList } from './DocumentList';
+import { anchorKey, resolveCached } from './quoteCache';
 import { Backlinks } from '../notes/WikiParts';
+import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
+import { studyRanges } from '../dossier/docCheck';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */
 function groupPassageText(p: { book: number; chapter: number; verse?: number; verseTo?: number } | undefined, lang: UiLang): string {
@@ -50,7 +55,8 @@ export function StudyPanel(props: PanelProps) {
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
   const nav = props.params.nav as number | undefined;
   const [selected, setSelected] = useState<number | null>(paramDoc);
-  const studies = useUserData(() => userApi.listDocuments({ kind: 'study' }), ['documents'], []);
+  const visible = usePanelVisible(props.api);
+  const studies = useUserData(() => userApi.listDocuments({ kind: 'study' }), ['documents'], [], { delayMs: LIST_DELAY_MS, visible });
 
   useEffect(() => {
     setSelected(paramDoc);
@@ -58,7 +64,7 @@ export function StudyPanel(props: PanelProps) {
 
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- push only a changed selection into the params; params/api are read fresh then
   }, [selected]);
 
   // After a conflict copy the panel shows the copy (list, backlinks, layout) while the editor keeps
@@ -83,7 +89,7 @@ export function StudyPanel(props: PanelProps) {
           <h3 className="study-side-h">{t('study.list')}</h3>
           <DocumentList docs={studies.data ?? []} selected={selected} onSelect={setSelected} />
           {studies.data && studies.data.length === 0 && <p className="muted small">{t('study.none')}</p>}
-          {selected != null && <Backlinks documentId={selected} className="study-backlinks" />}
+          {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
         <section className="study-main">
           {selected == null ? (
@@ -173,10 +179,6 @@ function displayAnchors(doc: StudyDoc): Anchor[] {
   return [passage, ...questions, ...doc.quotes.map((q) => q.anchor)].slice(0, 50);
 }
 
-function anchorKey(a: Anchor): string {
-  return a.type === 'bible' ? `b${a.version ?? ''}:${a.canonFrom}-${a.canonTo}` : `w${a.workSlug}:${a.lang}:${a.blockId}:${a.charStart}-${a.charEnd}`;
-}
-
 function useResolved(doc: StudyDoc | null): Map<string, ResolvedQuote> | null {
   const anchors = useMemo(() => (doc ? displayAnchors(doc) : []), [doc]);
   const key = anchors.map(anchorKey).join('|');
@@ -184,14 +186,12 @@ function useResolved(doc: StudyDoc | null): Map<string, ResolvedQuote> | null {
   useEffect(() => {
     if (!key || !inTauri()) return;
     let alive = true;
-    userApi
-      .resolveQuotes(anchors)
-      .then((r) => alive && setResolved(new Map(anchors.map((a, i) => [anchorKey(a), r[i]!]))))
-      .catch(() => alive && setResolved(new Map()));
+    // only anchors not shown before are resolved (and charged against the read brake)
+    void resolveCached(anchors, (missing) => userApi.resolveQuotes(missing)).then((r) => alive && setResolved(r));
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `anchors` is derived from `key`; resolve again only when the anchor set changes
   }, [key]);
   return resolved;
 }
@@ -242,6 +242,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
         <div className="study-toolbar" role="toolbar">
           <ExportButtons documentId={shown} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <ExportButtons documentId={shown} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
+          <DocCheckButton ranges={() => studyRanges(doc)} />
           <CopyDocLinkButton documentId={shown} />
           <span className="study-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
           <FolderSelect key={shown} documentId={shown} folderId={folderId} />
@@ -257,11 +258,12 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
         </div>
         {(message || error) && <p className={message?.error || error ? 'error small' : 'muted small'}>{message?.text ?? error}</p>}
       </div>
-      <div className="study-body">
+      <div className="study-body" {...FIND_ROOT}>
         <section className="study-passage">
           <header>
             <h2>
-              {ref} <span className="study-version">{doc.version}</span>
+              {ref}
+              <DossierBadges range={doc.passage} /> <span className="study-version">{doc.version}</span>
             </h2>
             <button
               type="button"

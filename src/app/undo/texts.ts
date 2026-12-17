@@ -4,6 +4,8 @@
  * (`undo.<area>.<verb>`). Other packages keep their labels in their own `texts.ts`.
  */
 import { addTexts } from '../i18n';
+// Labels of changes by AI clients (MCP server).
+import './mcpTexts';
 
 addTexts({
   de: {
@@ -44,6 +46,14 @@ addTexts({
     'undo.list.edit-item': 'Eintrag der Versliste bearbeiten',
     'undo.list.remove-item': 'Stelle aus der Versliste entfernen',
     'undo.list.reorder-items': 'Versliste umordnen',
+    'undo.list.note': 'Notiz in der Versliste bearbeiten',
+    'undo.list.heading-add': 'Überschrift „{title}“ hinzufügen',
+    'undo.list.heading-edit': 'Überschrift „{title}“ bearbeiten',
+    'undo.list.heading-delete': 'Überschrift „{title}“ entfernen',
+    'undo.smart.create': 'Intelligente Liste „{name}“ anlegen',
+    'undo.smart.edit': 'Intelligente Liste „{name}“ bearbeiten',
+    'undo.smart.delete': 'Intelligente Liste „{name}“ löschen',
+    'undo.smart.freeze': 'Intelligente Liste „{name}“ umwandeln',
     'undo.bookmark.add': 'Lesezeichen setzen',
     'undo.bookmark.delete': 'Lesezeichen löschen',
     'undo.history.clear': 'Besuchte Stellen löschen',
@@ -97,6 +107,14 @@ addTexts({
     'undo.list.edit-item': 'Edit verse list entry',
     'undo.list.remove-item': 'Remove passage from verse list',
     'undo.list.reorder-items': 'Reorder verse list',
+    'undo.list.note': 'Edit note in verse list',
+    'undo.list.heading-add': 'Add heading “{title}”',
+    'undo.list.heading-edit': 'Edit heading “{title}”',
+    'undo.list.heading-delete': 'Remove heading “{title}”',
+    'undo.smart.create': 'Create smart list “{name}”',
+    'undo.smart.edit': 'Edit smart list “{name}”',
+    'undo.smart.delete': 'Delete smart list “{name}”',
+    'undo.smart.freeze': 'Convert smart list “{name}”',
     'undo.bookmark.add': 'Add bookmark',
     'undo.bookmark.delete': 'Delete bookmark',
     'undo.history.clear': 'Clear visited passages',
@@ -150,6 +168,14 @@ addTexts({
     'undo.list.edit-item': 'Edytuj wpis listy wersetów',
     'undo.list.remove-item': 'Usuń fragment z listy wersetów',
     'undo.list.reorder-items': 'Zmień kolejność listy wersetów',
+    'undo.list.note': 'Edytuj notatkę na liście wersetów',
+    'undo.list.heading-add': 'Dodaj nagłówek „{title}”',
+    'undo.list.heading-edit': 'Edytuj nagłówek „{title}”',
+    'undo.list.heading-delete': 'Usuń nagłówek „{title}”',
+    'undo.smart.create': 'Utwórz inteligentną listę „{name}”',
+    'undo.smart.edit': 'Edytuj inteligentną listę „{name}”',
+    'undo.smart.delete': 'Usuń inteligentną listę „{name}”',
+    'undo.smart.freeze': 'Zamień inteligentną listę „{name}”',
     'undo.bookmark.add': 'Dodaj zakładkę',
     'undo.bookmark.delete': 'Usuń zakładkę',
     'undo.history.clear': 'Wyczyść odwiedzone fragmenty',

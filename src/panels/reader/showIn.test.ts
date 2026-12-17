@@ -10,7 +10,7 @@ vi.mock('../../ipc/undo', () => ({
 const V = [
   { code: 'LUT1912', lang: 'de', protected: false },
   { code: 'ELB1905', lang: 'de', protected: false },
-  { code: 'RNT1630', lang: 'de', protected: true },
+  { code: 'PROTECTED_TEST', lang: 'de', protected: true },
   { code: 'KJV', lang: 'en', protected: false },
   { code: 'PLBG', lang: 'pl', protected: false },
   { code: 'U_BW', lang: 'pl', protected: false },

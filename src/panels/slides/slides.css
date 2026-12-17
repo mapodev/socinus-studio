@@ -57,6 +57,7 @@
 .slides-item-actions { position: absolute; top: 3px; right: 3px; display: none; gap: 2px; }
 .slides-item:hover .slides-item-actions { display: flex; }
 .slides-item-actions .icon-btn { width: 22px; height: 22px; background: var(--c-sheet); color: var(--c-text); box-shadow: 0 1px 3px color-mix(in srgb, var(--c-shadow) 25%, transparent); }
+.slides-count { padding: 6px 10px 0; }
 .slides-list-add { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; padding: 8px 10px 10px; border-top: 1px solid var(--c-separator); color: var(--c-text-secondary); }
 
 /* Stage and editor */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChapterData, ReaderVerse } from '../../../ipc/reader';
 import { decodeTokens } from '../../../core/tokens';
-import { basisOf, editionWords, filterChapter, pairWords, plainTokensJson, sourceSlots, wordKey, type SourceWord } from './align';
+import { basisOf, editionWords, filterChapter, pairChapter, pairWords, plainTokensJson, sourceSlots, wordKey, type SourceWord } from './align';
 import { slotOf } from './presets';
 import { vfTestament } from './useVfReader';
 
@@ -172,5 +172,25 @@ describe('vfTestament', () => {
     expect(vfTestament('parallel', 'grc', 43)).toBeNull();
     expect(vfTestament('interlinear', 'de', 67)).toBeNull(); // no canon book (apocrypha numbering)
     expect(vfTestament('read', 'grc', 0)).toBeNull();
+  });
+});
+
+describe('pairChapter (grammar filters)', () => {
+  it('gives each word of a verse without tokens its tagged partner, with the same tokens as filterChapter', () => {
+    const canon = 43001001;
+    const source = [src(canon, 'NT', 'Ἐν', 'PREP'), src(canon, 'NT', 'ἀρχῇ', 'N-DSF'), src(canon, 'NT', 'ἦν', 'V-IAI-3S'), src(canon, 'NT', 'ὁ', 'T-NSM'), src(canon, 'NT', 'λόγος', 'N-NSM')];
+    const data = chapter([
+      { verse: 1, canonId: canon, text: 'Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ' },
+      // A verse with tokens of its own is left alone.
+      { verse: 2, canonId: 43001002, text: 'οὗτος ἦν', tokensJson: '[[0,5],[1,3]]' },
+    ]);
+    const p = pairChapter(data, source, 'NT', 'K');
+    const tokens = decodeTokens(p.data.verses[0]!.tokensJson);
+    expect(tokens).toHaveLength(6);
+    expect([0, 1, 2, 3, 4].map((i) => p.ids.get(`1:${i}`))).toEqual(source.map((w) => w.id));
+    // καὶ has no partner.
+    expect(p.ids.has('1:5')).toBe(false);
+    expect(p.data.verses[1]).toBe(data.verses[1]);
+    expect(p.data.verses[0]!.tokensJson).toBe(filterChapter(data, source, 'NT', 'tense', 'K').data.verses[0]!.tokensJson);
   });
 });

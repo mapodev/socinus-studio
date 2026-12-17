@@ -1,0 +1,66 @@
+/*
+ * Grammar filters (FEATURES B10 "grammar search hits as a visual filter"): matched words carry
+ * `data-gf="<slots>"` (space-separated, ascending). The first slot paints the word: a light tint and
+ * a bottom line in the slot's mark line colour, each slot with its own line style, so filters differ
+ * without colour. A word matched by several filters gets a ring. Borders, not text decoration: the
+ * morphology colouring (`data-vf`, visualFilters/filters.css) keeps its underline next to it.
+ * model.test.ts checks that these rules follow `GF_SLOTS`.
+ */
+
+:is(.rd-page, .gf-legend, .gf-dialog) [data-gf] { border-radius: 2px; }
+:is(.rd-page, .gf-legend, .gf-dialog) [data-gf^="1"] { background: color-mix(in srgb, var(--c-mark-line-blue) 14%, transparent); border-bottom: 3px solid var(--c-mark-line-blue); }
+:is(.rd-page, .gf-legend, .gf-dialog) [data-gf^="2"] { background: color-mix(in srgb, var(--c-mark-line-violet) 14%, transparent); border-bottom: 3px dashed var(--c-mark-line-violet); }
+:is(.rd-page, .gf-legend, .gf-dialog) [data-gf^="3"] { background: color-mix(in srgb, var(--c-mark-line-green) 14%, transparent); border-bottom: 3px dotted var(--c-mark-line-green); }
+:is(.rd-page, .gf-legend, .gf-dialog) [data-gf^="4"] { background: color-mix(in srgb, var(--c-mark-line-yellow) 14%, transparent); border-bottom: 3px double var(--c-mark-line-yellow); }
+.rd-page [data-gf*=" "] { box-shadow: 0 0 0 1px var(--c-text-secondary); }
+
+/* Legend under the reader header. */
+.gf-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 14px;
+  border-bottom: 1px solid var(--c-separator); font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+}
+.gf-legend-name { color: var(--c-text); font-weight: 600; }
+.gf-item {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: transparent; color: var(--c-text); font: inherit; cursor: pointer;
+}
+.gf-item[aria-pressed="false"] { color: var(--c-text-secondary); }
+.gf-item[aria-pressed="false"] .gf-sample { opacity: 0.45; }
+.gf-item:focus-visible, .gf-nav button:focus-visible, .gf-dialog :is(button, input, select):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.gf-sample { display: inline-block; min-width: 1.6em; text-align: center; font-family: var(--font-text); font-size: 13px; color: var(--c-text); }
+.gf-count { font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.gf-nav { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.gf-nav button {
+  display: inline-flex; align-items: center; border: none; background: transparent; padding: 2px; border-radius: 4px;
+  color: var(--c-text); cursor: pointer;
+}
+.gf-nav button:disabled { color: var(--c-text-secondary); cursor: default; }
+.gf-pos { min-width: 4em; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Dialog of the header button (fixed to the window, so no header or panel clips it). */
+.gf-dialog {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 16px)); padding: 10px 12px;
+  background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
+  font-family: var(--font-small); font-size: 13px; color: var(--c-text);
+}
+.gf-dialog h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.gf-dialog h3 { margin: 4px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--c-text-secondary); }
+.gf-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.gf-row { display: flex; align-items: center; gap: 8px; }
+.gf-row label { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.gf-row label span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-row button { border: none; background: transparent; padding: 2px; border-radius: 4px; color: var(--c-text-secondary); cursor: pointer; display: inline-flex; }
+.gf-row button:hover { color: var(--c-text); }
+.gf-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.gf-presets button, .gf-own button {
+  border: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text); border-radius: 6px; padding: 3px 8px;
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.gf-presets button:disabled, .gf-own button:disabled { color: var(--c-text-secondary); cursor: default; }
+.gf-own { display: flex; gap: 6px; }
+.gf-own input { flex: 1; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid var(--c-separator); border-radius: 6px; background: var(--c-background); color: var(--c-text); }
+.gf-dialog select { font: inherit; width: 100%; }
+.gf-msg { margin: 0; font-size: 12px; color: var(--c-text-secondary); }
+.gf-msg.error { color: var(--c-danger); }
+.gf-hint { margin: 0; font-size: 11px; color: var(--c-text-secondary); }

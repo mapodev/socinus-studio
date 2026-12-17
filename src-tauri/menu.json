@@ -339,6 +339,18 @@
         "Handout as PDF…",
         "Materiały jako PDF…"
        ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "export-rnt-edition",
+       "label": [
+        "Rakówer NT 1630 als Leseausgabe …",
+        "RNT 1630 Reading Edition…",
+        "NT Rakowski 1630 – wydanie do czytania…"
+       ]
       }
      ]
     },
@@ -1470,6 +1482,16 @@
     },
     {
      "kind": "item",
+     "id": "reading-progress",
+     "label": [
+      "Lesefortschritt",
+      "Reading Progress",
+      "Postęp czytania"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
      "id": "share",
      "label": [
       "Stelle teilen …",
@@ -1504,6 +1526,16 @@
       "Wortliste",
       "Word List",
       "Lista słów"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "trainer",
+     "label": [
+      "Vokabel- und Formentrainer",
+      "Vocabulary & Parsing Trainer",
+      "Trening słówek i form"
      ],
      "requires": true
     },
@@ -1837,6 +1869,15 @@
      "accel": "CmdOrCtrl+Alt+P"
     },
     {
+     "kind": "item",
+     "id": "live-studio",
+     "label": [
+      "Live-Studio …",
+      "Live Studio…",
+      "Studio na żywo…"
+     ]
+    },
+    {
      "kind": "sep"
     },
     {
@@ -1856,6 +1897,36 @@
       "Sermon Editor",
       "Edytor kazań"
      ]
+    },
+    {
+     "kind": "item",
+     "id": "teleprompter",
+     "label": [
+      "Teleprompter",
+      "Teleprompter",
+      "Prompter"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "preaching-log",
+     "label": [
+      "Predigtbuch",
+      "Preaching Log",
+      "Dziennik kazań"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "bible-quiz",
+     "label": [
+      "Bibelquiz",
+      "Bible Quiz",
+      "Quiz biblijny"
+     ],
+     "requires": true
     },
     {
      "kind": "item",
@@ -2316,6 +2387,15 @@
       "Polnische Website socynianizm.pl",
       "Polish Website socynianizm.pl",
       "Strona socynianizm.pl"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "forum",
+     "label": [
+      "Socinus-Forum …",
+      "Forum…",
+      "Forum…"
      ]
     },
     {

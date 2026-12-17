@@ -6,12 +6,11 @@
  * the verses through the Copy Bible Verses dialog (its limits and the export guard apply).
  * Loaded lazily with the "Analysis" view of the search panel.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardCopy, Copy, ListPlus, X } from 'lucide-react';
 import { userApi, type Collection } from '../../../ipc/api';
 import { hitsApi, MAX_LIST_ITEMS, type HitAnalysis, type HitSource } from '../../../ipc/hits';
 import { searchesApi, type SavedSearch } from '../../../ipc/searches';
-import { cachedVerses } from '../../../ipc/lookup';
 import { useT } from '../../../app/i18n';
 import { useSettings } from '../../../app/store';
 import { useUi } from '../../../app/ui';
@@ -22,6 +21,7 @@ import { passageTextOf } from '../../../app/copyverses/ctxItems';
 import { openCopyVerses } from '../../../app/copyverses/store';
 import { VirtualList } from '../../../app/virtual/VirtualList';
 import { useSavedRanges } from '../RangeSelect';
+import { LOOKUP_CHUNK, useVersesIn } from '../HitsIn';
 import {
   bookBars,
   chapterBars,
@@ -145,23 +145,22 @@ function FormTable({ title, forms, picked, onPick, lang, textLang }: {
   );
 }
 
-/** Verse text of one row, loaded when the row is rendered (free editions only). */
-function VerseText({ version, id, lang }: { version: string; id: number; lang?: string }) {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    cachedVerses(version, [[id, id]])
-      .then((v) => alive && setText(v.find((x) => x.canonIds.includes(id))?.text ?? ''))
-      .catch(() => alive && setText(''));
-    return () => {
-      alive = false;
-    };
-  }, [version, id]);
+/** Verse text of one row (free editions only); `undefined` while its batch loads. */
+function VerseText({ text, lang }: { text: string | null | undefined; lang?: string }) {
   return (
     <span className="txt" lang={lang}>
-      {text ?? '…'}
+      {text === undefined ? '…' : (text ?? '')}
     </span>
   );
+}
+
+/**
+ * The ids whose verse texts the list loads for rows `first`..`last`: whole aligned blocks of
+ * `LOOKUP_CHUNK` rows, so scrolling asks once per block (one `lookup_verses` call) instead of once
+ * per row, and the result stays the same array while the rows move inside the blocks.
+ */
+export function rowBlock(first: number, last: number): [number, number] {
+  return [Math.floor(first / LOOKUP_CHUNK) * LOOKUP_CHUNK, Math.ceil(Math.max(first + 1, last) / LOOKUP_CHUNK) * LOOKUP_CHUNK];
 }
 
 interface Combined {
@@ -214,6 +213,14 @@ export function HitAnalysisView({ source, tab, label, bookName, textVersion, tex
   const selIds = useMemo(() => (a ? indices.map((i) => a.refs[i]![0]) : []), [a, indices]);
   const ids = combined?.ids ?? selIds;
   const filtered = sel.book != null || sel.form != null;
+  // Verse texts of the rendered rows, a block of rows per lookup.
+  const [block, setBlock] = useState<[number, number]>([0, LOOKUP_CHUNK]);
+  const onRange = useCallback((first: number, last: number) => {
+    const [a0, b0] = rowBlock(first, last);
+    setBlock((old) => (old[0] === a0 && old[1] === b0 ? old : [a0, b0]));
+  }, []);
+  const blockIds = useMemo(() => ids.slice(block[0], block[1]), [ids, block]);
+  const verseTexts = useVersesIn(textVersion, blockIds);
 
   const selName = useMemo(() => {
     if (!a) return label;
@@ -464,12 +471,13 @@ export function HitAnalysisView({ source, tab, label, bookName, textVersion, tex
         count={ids.length}
         rowHeight={textVersion ? 66 : 32}
         resetKey={combined ?? sel}
+        onRange={onRange}
         render={(i) => {
           const id = ids[i]!;
           return (
             <button type="button" className="search-hit" onClick={() => onOpen(id)}>
               <span className="ref">{refText(id)}</span>
-              {textVersion && <VerseText version={textVersion} id={id} lang={textLang} />}
+              {textVersion && <VerseText text={verseTexts.get(id)} lang={textLang} />}
             </button>
           );
         }}

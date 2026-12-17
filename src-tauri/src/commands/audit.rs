@@ -9,32 +9,24 @@
 //! asks for the file again: the dialog opens at it (`hint`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::audit::export::{self, ExportFormat};
 use crate::audit::{self, Options, Report};
-use crate::content::{ContentError, Result};
-use crate::modules::canon::{load_ref_editions, RefEdition};
+use crate::content::{ContentError, ContentStore, Result};
+use crate::modules::canon::RefEdition;
 use crate::AppState;
 
 /// Largest pasted text (characters' bytes).
 const MAX_PASTE: usize = 2 * 1024 * 1024;
 
-/// Reference editions of the content package, loaded once.
-static REFS: Mutex<Option<Arc<Vec<RefEdition>>>> = Mutex::new(None);
-
-fn ref_editions(state: &AppState) -> Arc<Vec<RefEdition>> {
-    let mut guard = REFS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(r) = guard.as_ref() {
-        return r.clone();
-    }
-    let Ok(store) = state.store() else { return Arc::new(Vec::new()) };
-    let r = Arc::new(load_ref_editions(&store));
-    *guard = Some(r.clone());
-    r
+/// Reference editions of the content package (shared cache; blocking on first use, so call it
+/// inside the blocking task).
+fn ref_editions(content: Option<&ContentStore>) -> Arc<Vec<RefEdition>> {
+    crate::modules::canon::ref_editions_opt(content)
 }
 
 fn err(e: String) -> ContentError {
@@ -58,6 +50,11 @@ fn approved(path: &str) -> Result<PathBuf> {
 /// cancelled.
 #[tauri::command]
 pub async fn audit_pick(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::blocking(move || audit_pick_blocking(app, name, hint)).await
+}
+
+fn audit_pick_blocking(app: AppHandle, name: String, hint: Option<String>) -> Result<Option<String>> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
     let dialog = crate::commands::approved::start_at(app.dialog().file().add_filter(name, &PICK_EXTENSIONS), hint.as_deref(), is_manuscript);
     let Some(file) = dialog.blocking_pick_file() else {
@@ -72,8 +69,8 @@ pub async fn audit_pick(app: AppHandle, name: String, hint: Option<String>) -> R
 }
 
 async fn run(state: &AppState, path: PathBuf, options: Options, ui: String) -> Result<Report> {
-    let refs = ref_editions(state);
-    tauri::async_runtime::spawn_blocking(move || audit::audit_file(&path, options, &refs, audit::ui_lang(&ui)))
+    let content = state.store().ok();
+    tauri::async_runtime::spawn_blocking(move || audit::audit_file(&path, options, &ref_editions(content.as_deref()), audit::ui_lang(&ui)))
         .await
         .map_err(|e| err(format!("[audit:io] {e}")))?
         .map_err(err)
@@ -87,13 +84,17 @@ pub async fn audit_scan(state: State<'_, AppState>, path: String, options: Optio
 
 /// Scans pasted text (one line per line).
 #[tauri::command]
-pub fn audit_scan_text(state: State<'_, AppState>, text: String, options: Options, ui: String) -> Result<Report> {
+pub async fn audit_scan_text(state: State<'_, AppState>, text: String, options: Options, ui: String) -> Result<Report> {
     if text.len() > MAX_PASTE {
         return Err(err("[audit:too-large] text too large".into()));
     }
-    let refs = ref_editions(&state);
-    let doc = audit::extract::plain(&text, audit::Format::Text);
-    Ok(audit::audit(&doc, "", options, &refs, audit::ui_lang(&ui)))
+    let content = state.store().ok();
+    crate::commands::blocking(move || {
+        let refs = ref_editions(content.as_deref());
+        let doc = audit::extract::plain(&text, audit::Format::Text);
+        Ok(audit::audit(&doc, "", options, &refs, audit::ui_lang(&ui)))
+    })
+    .await
 }
 
 /// Re-scans the file (or the pasted text) and saves the corrected list or the scripture index
@@ -114,7 +115,7 @@ pub async fn audit_export(
             let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "manuscript".into());
             (run(&state, source, options, ui.clone()).await?, stem)
         }
-        (None, Some(text)) => (audit_scan_text(state, text, options, ui.clone())?, "text".to_string()),
+        (None, Some(text)) => (audit_scan_text(state, text, options, ui.clone()).await?, "text".to_string()),
         (None, None) => return Err(err("[audit:io] nothing to export".into())),
     };
     let content = export::export(&report, format, audit::ui_lang(&ui));
@@ -124,15 +125,17 @@ pub async fn audit_export(
     };
     let ext = format.extension();
     let name = format!("{stem}-{suffix}.{ext}");
-    let Some(target) = app.dialog().file().add_filter(ext, &[ext]).set_file_name(name).blocking_save_file() else {
-        return Ok(None);
-    };
-    let mut target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
-    if target.extension().is_none() {
-        target.set_extension(ext);
-    }
-    std::fs::write(&target, content).map_err(|e| err(format!("[audit:io] {e}")))?;
-    Ok(Some(target.to_string_lossy().into_owned()))
+    // the save dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::blocking(move || {
+        let Some(target) = app.dialog().file().add_filter(ext, &[ext]).set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        let target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
+        // Never over a file the dialog did not confirm (`approved::write_dialog_file`).
+        let target = crate::commands::approved::write_dialog_file(target, ext, content.as_bytes()).map_err(|e| err(if e.starts_with('[') { e } else { format!("[audit:io] {e}") }))?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
 }
 
 #[cfg(test)]

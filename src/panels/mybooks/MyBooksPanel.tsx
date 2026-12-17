@@ -10,7 +10,7 @@ import './mybooks.css';
 import './texts';
 import './palette';
 import '../modules/modules.css';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { BookMarked, ClipboardPaste, FilePlus2, FileText, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { formatKeys, matchesKeys } from '../../app/actions';
 import { useT } from '../../app/i18n';
@@ -22,7 +22,7 @@ import { BOOK_FORMATS_LABEL, BOOK_TYPES, booksApi, type BookMeta, type PersonalB
 import { moduleErrorCode, modulesApi, type EntryHit, type ImportProgress } from '../../ipc/modules';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { useModuleError } from '../modules/ModulesPanel';
+import { useModuleError } from '../modules/moduleError';
 import { baseName, emptyMeta, filterShelf, langOptions, metaChanged, metaOf, SHELF_SORTS, shelfErrorKey, sortShelf, type ShelfSort } from './model';
 import { useShelf } from './useShelf';
 import { useShelfRequests, withChosenFile } from './requests';
@@ -136,14 +136,15 @@ export function MyBooksPanel(props: PanelProps) {
   // ran again at every start; remove them from sessions saved by those versions.
   useEffect(() => {
     if (['drop', 'add', 'paste', 'nav'].some((k) => k in props.params)) props.api.updateParameters({ drop: undefined, add: undefined, paste: undefined, nav: undefined });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one-time cleanup of legacy parameters at mount
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  useEffect(() => {
+  const takeRequests = useEffectEvent(() => {
     for (const r of useShelfRequests.getState().take()) {
       const run = r.kind === 'files' ? () => addFiles(r.paths) : r.kind === 'pick' ? pickAndAdd : pasteBook;
       chain.current = chain.current.then(run, run);
     }
-  }, [seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => takeRequests(), [seq]);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (matchesKeys(PASTE_KEYS, e) && !job) {
       e.preventDefault();
@@ -163,8 +164,8 @@ export function MyBooksPanel(props: PanelProps) {
     if (mode.kind === 'book' && !books.some((b) => b.id === mode.id)) setMode({ kind: 'none' });
   }, [loaded, books, mode]);
 
-  const typeLabel = (k: string) => t(`books.type.${k}`);
-  const shown = useMemo(() => sortShelf(filterShelf(books, query, typeLabel), sort, typeFilter, typeLabel), [books, query, sort, typeFilter, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typeLabel = useCallback((k: string) => t(`books.type.${k}`), [t]);
+  const shown = useMemo(() => sortShelf(filterShelf(books, query, typeLabel), sort, typeFilter, typeLabel), [books, query, sort, typeFilter, typeLabel]);
   const typesInUse = useMemo(() => BOOK_TYPES.filter((k) => books.some((b) => b.bookType === k)), [books]);
 
   useEffect(() => {
@@ -556,7 +557,7 @@ function BookDetail({ book, onDeleted }: { book: PersonalBook; onDeleted: (title
   // Undo/redo or another window changed the data: show it unless the user is editing.
   useEffect(() => {
     setMeta((m) => (metaChanged(m, saved) ? m : saved));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the field values; `saved` is a new object every render
   }, [book.title, book.author, book.license, book.lang, book.description, book.bookType]);
 
   const run = async (f: () => Promise<unknown>, done?: string) => {

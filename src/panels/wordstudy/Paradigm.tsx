@@ -61,8 +61,7 @@ export default function Paradigm({ testament, strong, lemma }: ParadigmProps) {
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testament, strong, basis]);
+  }, [testament, strong, basis, t]);
 
   const tables = useMemo(() => (data ? buildTables(data) : []), [data]);
 

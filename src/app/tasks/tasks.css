@@ -1,0 +1,20 @@
+/* Task checklist (FEATURES L05): a small card at the bottom left, below dialogs, never modal. */
+.task-checklist {
+  position: fixed; left: 18px; bottom: 18px; z-index: 880;
+  width: min(300px, calc(100vw - 36px)); padding: 10px 8px 10px 0; border-radius: 10px;
+  background: var(--c-sheet); color: var(--c-text);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 20%, transparent), 0 0 0 1px var(--c-separator);
+  font-family: var(--font-small);
+}
+.task-checklist-head { display: flex; align-items: center; gap: 6px; }
+.task-checklist-band { flex: none; align-self: stretch; width: 4px; margin-left: 10px; margin-right: 4px; border-radius: 1px; background: var(--c-accent); }
+.task-checklist-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.task-checklist-kicker { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-text-secondary); }
+.task-checklist-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-checklist-input { font-weight: 400; color: var(--c-text-secondary); }
+.task-checklist-progress { flex: none; font-size: 11.5px; color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.task-steps { list-style: none; margin: 8px 0 0; padding: 0 4px 0 24px; }
+.task-step label { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12.5px; line-height: 1.4; cursor: pointer; }
+.task-step input { margin: 2px 0 0; accent-color: var(--c-accent); flex: none; }
+.task-step.done span { color: var(--c-text-secondary); text-decoration: line-through; text-decoration-color: var(--c-separator); }
+.task-all-done { margin: 6px 4px 0 24px; font-size: 12px; color: var(--c-success); }

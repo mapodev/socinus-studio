@@ -3,7 +3,7 @@
  * Strong entries for word slides, and the text of stored protected slides.
  */
 import { formatReference, type Lang } from '../../core/bibleref';
-import { api, type VersionInfo, type VerseRow } from '../../ipc/api';
+import { api, type QuoteText, type VersionInfo, type VerseRow } from '../../ipc/api';
 import type { WordFocus } from '../../app/store';
 import type { UiLang } from '../../app/i18n';
 import {
@@ -14,6 +14,7 @@ import {
   wordSlide,
   type PassageInput,
   type PassageRange,
+  type QuoteSlide,
   type Slide,
   type WordSlide,
 } from './deck';
@@ -65,10 +66,18 @@ export async function loadWordSlide(word: WordFocus, uiLang: UiLang): Promise<Wo
 
 /**
  * Fetches the text of slides that were stored without it: work quotes through the export guard
- * (`slides_quote`), protected verses through the chapter query. Slides that cannot be resolved
- * keep an empty text (the layout shows a placeholder for quotes).
+ * (all of them in one `slides_quotes` call), protected verses through the chapter query. Slides
+ * that cannot be resolved keep an empty text (the layout shows a placeholder for quotes).
  */
 export async function resolveTexts(slides: readonly Slide[]): Promise<Slide[]> {
+  const asked = slides.filter((s): s is QuoteSlide => s.kind === 'quote' && needsText(s));
+  const quotes = new Map<QuoteSlide, QuoteText | null>();
+  if (asked.length > 0) {
+    const texts = await api
+      .slidesQuotes(asked.map((s) => ({ workId: s.quote.workId, blockId: s.quote.blockId, start: s.quote.start, end: s.quote.end })))
+      .catch(() => []);
+    asked.forEach((s, i) => quotes.set(s, texts[i] ?? null));
+  }
   const chapters = new Map<string, Promise<VerseRow[]>>();
   const chapter = (version: string, book: number, ch: number) => {
     const key = `${version}:${book}:${ch}`;
@@ -83,12 +92,8 @@ export async function resolveTexts(slides: readonly Slide[]): Promise<Slide[]> {
     slides.map(async (s): Promise<Slide> => {
       if (!needsText(s)) return s;
       if (s.kind === 'quote') {
-        try {
-          const q = await api.slidesQuote(s.quote.workId, s.quote.blockId, s.quote.start, s.quote.end);
-          return { ...s, text: q.text, author: s.author || q.author || '', work: s.work || q.workTitle };
-        } catch {
-          return s;
-        }
+        const q = quotes.get(s);
+        return q ? { ...s, text: q.text, author: s.author || q.author || '', work: s.work || q.workTitle } : s;
       }
       if (s.kind === 'verse') {
         const rows = await chapter(s.source.version, s.source.book, s.source.chapter);

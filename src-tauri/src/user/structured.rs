@@ -115,7 +115,106 @@ pub struct SermonItem {
     pub level: u8,
     pub text: String,
     pub refs: Vec<Range>,
+    /// "Main point" marker (the run sheet takes these later).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main: bool,
+    /// Sub-items hidden in the editor.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// Uid of the library illustration the item was taken from (`user::illustrations`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub illustration: String,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CueKind {
+    Song,
+    Prayer,
+    Reading,
+    #[default]
+    Point,
+    Illustration,
+    Announcement,
+}
+
+/// One cue of a run sheet (FEATURES A5): built from the outline (`src` = item id, or `#passage`
+/// for the sermon text) or the user's own (song, prayer, announcement …).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cue {
+    pub id: String,
+    pub kind: CueKind,
+    pub title: String,
+    /// Planned duration in seconds (0 … [`MAX_CUE_S`]).
+    pub planned_s: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub src: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<Range>,
+    /// Own text of the cue for the prompter.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main: bool,
+    /// Duration set by hand (rebuilding keeps it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+}
+
+/// Run sheet of a sermon: ordered cues and the start time of the service ("HH:MM").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunSheet {
+    pub cues: Vec<Cue>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub start: String,
+}
+
+/// Run sheet limits (as in `src/panels/sermon/runsheet.ts`).
+pub const MAX_CUES: usize = 200;
+pub const MAX_CUE_S: u32 = 4 * 3600;
+const MAX_CUE_NOTES: usize = 4_000;
+
+/// "HH:MM" with 00:00 … 23:59.
+fn valid_start(s: &str) -> bool {
+    let Some((h, m)) = s.split_once(':') else { return false };
+    let num = |x: &str, max: u32| (1..=2).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit()) && x.parse::<u32>().is_ok_and(|n| n <= max);
+    num(h, 23) && m.len() == 2 && num(m, 59)
+}
+
+impl RunSheet {
+    /// Checks and clamps the sheet; its titles and notes go into the search text.
+    fn sanitize(&mut self, text: &mut String) -> Result<()> {
+        if self.cues.len() > MAX_CUES {
+            return Err(UserError::Invalid("run sheet too long".into()));
+        }
+        for c in &mut self.cues {
+            c.id = short(&c.id, 64);
+            c.title = short(&c.title, MAX_LABEL);
+            c.planned_s = c.planned_s.min(MAX_CUE_S);
+            c.src = short(&c.src, 64);
+            c.notes = clip(&c.notes, MAX_CUE_NOTES);
+            c.refs.truncate(MAX_REFS);
+            for r in &c.refs {
+                r.validate()?;
+            }
+            push_line(text, &c.title);
+            push_line(text, &c.notes);
+        }
+        self.start = self.start.trim().to_string();
+        if !valid_start(&self.start) {
+            self.start.clear();
+        }
+        Ok(())
+    }
+}
+
+/// Numbering styles of the outline (editor, Markdown export).
+pub const NUMBERING: [&str; 4] = ["classic", "outline", "decimal", "none"];
+/// Speaking rate bounds (words per minute) and longest target (minutes).
+pub const WPM: std::ops::RangeInclusive<u32> = 60..=250;
+pub const MAX_TARGET_MIN: u32 = 240;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +229,18 @@ pub struct SermonDoc {
     pub lang: String,
     #[serde(default)]
     pub items: Vec<SermonItem>,
+    /// Numbering style ([`NUMBERING`]); empty = "classic".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub numbering: String,
+    /// Own speaking rate (words per minute); none = the default of the UI language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wpm: Option<u32>,
+    /// Target length in minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_min: Option<u32>,
+    /// Run sheet of the service (FEATURES A5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_sheet: Option<RunSheet>,
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -244,8 +355,19 @@ pub fn sanitize_sermon(raw: &Value) -> Result<(Value, String)> {
         for r in &item.refs {
             r.validate()?;
         }
+        if !item.illustration.is_empty() && !super::pack::valid_uid(&item.illustration) {
+            item.illustration.clear();
+        }
         push_line(&mut text, &item.text);
     }
+    if !NUMBERING.contains(&d.numbering.as_str()) || d.numbering == "classic" {
+        d.numbering.clear();
+    }
+    if let Some(sheet) = &mut d.run_sheet {
+        sheet.sanitize(&mut text)?;
+    }
+    d.wpm = d.wpm.filter(|w| WPM.contains(w));
+    d.target_min = d.target_min.filter(|m| (1..=MAX_TARGET_MIN).contains(m));
     let value = serde_json::to_value(&d).map_err(|e| UserError::Invalid(e.to_string()))?;
     finish(value, text)
 }
@@ -335,5 +457,74 @@ mod tests {
         let mut bad = raw.clone();
         bad["items"][0]["refs"][0]["canonFrom"] = json!(3);
         assert!(sanitize("sermon", &bad).is_err());
+        // an older outline keeps its exact shape (no new fields written)
+        assert!(clean.get("numbering").is_none() && clean.get("wpm").is_none() && clean["items"][0].get("main").is_none());
+    }
+
+    #[test]
+    fn sermon_structure_and_timing_fields_are_kept_and_checked() {
+        let raw = json!({
+            "type": "sermon", "version": "LUT1912", "lang": "pl",
+            "numbering": "decimal", "wpm": 115, "targetMin": 25,
+            "items": [
+                {"id": "a", "kind": "point", "text": "I", "main": true, "collapsed": true},
+                {"id": "b", "kind": "illustration", "level": 1, "text": "Weber", "illustration": "0123456789abcdef0123456789abcdef"},
+                {"id": "c", "kind": "illustration", "level": 1, "text": "x", "illustration": "NOT A UID <b>"}
+            ]
+        });
+        let (clean, _) = sanitize("sermon", &raw).unwrap();
+        assert_eq!((clean["numbering"].as_str(), clean["wpm"].as_u64(), clean["targetMin"].as_u64()), (Some("decimal"), Some(115), Some(25)));
+        assert_eq!((clean["items"][0]["main"].as_bool(), clean["items"][0]["collapsed"].as_bool()), (Some(true), Some(true)));
+        assert_eq!(clean["items"][1]["illustration"], "0123456789abcdef0123456789abcdef");
+        assert!(clean["items"][2].get("illustration").is_none(), "an invalid uid is dropped");
+        let odd = json!({"type": "sermon", "numbering": "fancy", "wpm": 5000, "targetMin": 0, "items": []});
+        let (clean, _) = sanitize("sermon", &odd).unwrap();
+        assert!(clean.get("numbering").is_none() && clean.get("wpm").is_none() && clean.get("targetMin").is_none());
+    }
+
+    #[test]
+    fn run_sheet_is_kept_clamped_and_searchable() {
+        let raw = json!({
+            "type": "sermon", "version": "KJV", "items": [{"id": "a", "kind": "point", "text": "Grace"}],
+            "runSheet": {
+                "start": "9:30",
+                "cues": [
+                    {"id": "c1", "kind": "song", "title": "Amazing Grace", "plannedS": 240, "notes": "Hymn 12, verses 1-3", "secret": "dropped"},
+                    {"id": "c2", "kind": "reading", "title": "Rom 8", "plannedS": 99999, "src": "#passage", "refs": [{"canonFrom": 45008028, "canonTo": 45008039}]},
+                    {"id": "c3", "kind": "point", "title": "Grace", "plannedS": 300, "src": "a", "main": true, "fixed": true}
+                ]
+            }
+        });
+        let (clean, text) = sanitize("sermon", &raw).unwrap();
+        let sheet = &clean["runSheet"];
+        assert_eq!(sheet["start"], "9:30");
+        assert_eq!(sheet["cues"].as_array().unwrap().len(), 3);
+        assert_eq!(sheet["cues"][0]["kind"], "song");
+        assert!(sheet["cues"][0].get("secret").is_none(), "unknown fields are dropped");
+        assert_eq!(sheet["cues"][1]["plannedS"], MAX_CUE_S, "durations are clamped to 4 hours");
+        assert_eq!((sheet["cues"][2]["main"].as_bool(), sheet["cues"][2]["fixed"].as_bool()), (Some(true), Some(true)));
+        assert!(sheet["cues"][0].get("src").is_none() && sheet["cues"][0].get("main").is_none(), "empty fields stay out");
+        assert!(text.contains("Amazing Grace") && text.contains("Hymn 12"), "titles and notes are searchable");
+        // a sermon without a run sheet keeps its shape
+        let (plain, _) = sanitize("sermon", &json!({"type": "sermon", "items": []})).unwrap();
+        assert!(plain.get("runSheet").is_none());
+    }
+
+    #[test]
+    fn run_sheet_rejects_bad_input() {
+        let with = |sheet: serde_json::Value| json!({"type": "sermon", "items": [], "runSheet": sheet});
+        assert!(sanitize("sermon", &with(json!({"cues": [{"id": "x", "kind": "dance"}]}))).is_err());
+        assert!(sanitize("sermon", &with(json!({"cues": [{"id": "x", "kind": "reading", "refs": [{"canonFrom": 3, "canonTo": 4}]}]}))).is_err());
+        let many: Vec<_> = (0..=MAX_CUES).map(|i| json!({"id": format!("c{i}"), "kind": "song"})).collect();
+        assert!(sanitize("sermon", &with(json!({ "cues": many }))).is_err());
+        let (clean, _) = sanitize("sermon", &with(json!({"start": "25:00", "cues": [{"id": "x", "kind": "prayer", "title": "p".repeat(MAX_LABEL + 50)}]}))).unwrap();
+        assert!(clean["runSheet"].get("start").is_none());
+        assert_eq!(clean["runSheet"]["cues"][0]["title"].as_str().unwrap().chars().count(), MAX_LABEL);
+        for ok in ["0:00", "09:30", "23:59"] {
+            assert!(valid_start(ok), "{ok}");
+        }
+        for bad in ["24:00", "9:5", "12:60", "x", "1:2:3", "", "123:00"] {
+            assert!(!valid_start(bad), "{bad}");
+        }
     }
 }

@@ -910,3 +910,180 @@ mod matrix;
 // Release tests: the shelf import as users run it (approval spellings, formats, duplicates).
 #[path = "tests_release.rs"]
 mod release;
+
+// ---------------------------------------------------------------------------------------------
+// Read pools and the full-text rebuild
+
+fn markdown_book(env: &Env, name: &str) -> ModuleInfo {
+    env.one(&env.file(&format!("{name}.md"), format!("# Kapitel {name}\nText über {name}.\n").as_bytes()))
+}
+
+fn sections(store: &ModuleStore, m: &ModuleInfo) -> super::super::content::Result<i64> {
+    store.with(m.id, |c| Ok(c.query_row("SELECT count(*) FROM section", [], |r| r.get::<_, i64>(0))?))
+}
+
+/// A module that could not be opened once (a file locked or replaced for a moment) is opened
+/// again after a short pause; it used to stay unreadable until the app restarted.
+#[test]
+fn a_module_that_failed_to_open_is_tried_again() {
+    let env = env("reopen");
+    let m = markdown_book(&env, "eins");
+    let path = env.store.path_of(m.id).unwrap();
+    let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    rw.execute("UPDATE meta SET value = 'x' WHERE key = 'format_version'", []).unwrap();
+    assert!(sections(&store, &m).unwrap_err().to_string().contains("[module:corrupt]"));
+    rw.execute("UPDATE meta SET value = ?1 WHERE key = 'format_version'", [super::schema::FORMAT_VERSION]).unwrap();
+    assert!(sections(&store, &m).is_err(), "the failure is answered from memory for a moment");
+    std::thread::sleep(super::REOPEN_AFTER + std::time::Duration::from_millis(30));
+    assert_eq!(sections(&store, &m).unwrap(), 1, "opened again after the pause");
+}
+
+/// Lookups across all modules open every module; only the most recently used pools stay open,
+/// the others close and reopen on their next use.
+#[test]
+fn only_the_recently_used_module_pools_stay_open() {
+    let env = env("lru");
+    let mods: Vec<ModuleInfo> = (0..super::OPEN_MODULE_POOLS + 3).map(|i| markdown_book(&env, &format!("buch{i}"))).collect();
+    let store = ModuleStore::open(&env.dir.join("modules")).unwrap();
+    for m in &mods {
+        assert_eq!(sections(&store, m).unwrap(), 1);
+    }
+    assert_eq!(store.open_pools(), super::OPEN_MODULE_POOLS);
+    assert_eq!(sections(&store, &mods[0]).unwrap(), 1, "a closed pool reopens");
+    assert_eq!(store.open_pools(), super::OPEN_MODULE_POOLS);
+}
+
+/// The full-text rebuild commits in batches (readers are never locked out for all of it), indexes
+/// every row, and an interrupted rebuild (marker left) is redone by the next indexer run.
+#[test]
+fn full_text_rebuild_runs_in_batches_and_resumes() {
+    let env = env("fts-batches");
+    let m = markdown_book(&env, "kern");
+    let path = env.store.path_of(m.id).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    let extra = super::writer::FTS_BATCH * 2 + 17;
+    rw.execute_batch("BEGIN").unwrap();
+    for i in 0..extra {
+        rw.execute(
+            "INSERT INTO section (parent, ordinal, level, title, body, plain) VALUES (NULL, ?1, 1, ?2, '[]', 'zusatzwort')",
+            params![i as i64 + 10, format!("Abschnitt {i}")],
+        )
+        .unwrap();
+    }
+    rw.execute_batch("COMMIT").unwrap();
+    let hits = |c: &Connection| c.query_row("SELECT count(*) FROM fts_entry WHERE fts_entry MATCH 'zusatzwort'", [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(hits(&rw), 0);
+    super::writer::rebuild_fts(&rw).unwrap();
+    assert_eq!(hits(&rw), extra as i64);
+    assert!(!super::writer::fts_incomplete(&rw));
+
+    // Interrupted: the marker stays and the module counts as pending until a run rebuilds it.
+    rw.execute("INSERT INTO meta (key, value) VALUES (?1, '1')", [super::writer::FTS_REBUILDING]).unwrap();
+    rw.execute("INSERT INTO fts_entry(fts_entry) VALUES ('delete-all')", []).unwrap();
+    drop(rw);
+    assert!(super::indexer::pending(&env.store).contains(&m.id));
+    let refs: &[canon::RefEdition] = &[];
+    super::indexer::index_one(&env.store, m.id, Some(refs), false, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    let rw = Connection::open(&path).unwrap();
+    assert!(!super::writer::fts_incomplete(&rw));
+    assert_eq!(hits(&rw), extra as i64);
+}
+
+/// Books carry indexes on their sections' order and anchors (page turns, EPUB links); a book
+/// imported before index version 3 gets them from the indexer and still passes the backup check.
+#[test]
+fn books_get_section_indexes_at_import_and_from_the_indexer() {
+    let env = env("section-idx");
+    let m = markdown_book(&env, "seiten");
+    let path = env.store.path_of(m.id).unwrap();
+    let indexes = |c: &Connection| -> Vec<String> {
+        let mut s = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'section_%' ORDER BY name").unwrap();
+        let v = s.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
+        v
+    };
+    let plan = |c: &Connection, sql: &str| -> String {
+        let mut s = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let v = s.query_map([1], |r| r.get::<_, String>(3)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        v.join(" | ")
+    };
+    let rw = Connection::open(&path).unwrap();
+    assert_eq!(indexes(&rw), ["section_anchor", "section_ordinal"]);
+    assert!(plan(&rw, "SELECT id FROM section WHERE ordinal > ?1 ORDER BY ordinal LIMIT 1").contains("section_ordinal"));
+    assert!(plan(&rw, "SELECT id FROM section WHERE anchor = ?1 ORDER BY ordinal LIMIT 1").contains("section_"));
+    super::check_backup_module(&path, &m).expect("a book with section indexes passes the backup check");
+
+    // As imported before: without the indexes, on index version 2.
+    rw.execute_batch("DROP INDEX section_ordinal; DROP INDEX section_anchor; UPDATE meta SET value = '2' WHERE key = 'index_version';").unwrap();
+    super::check_backup_module(&path, &m).expect("an older book passes the backup check too");
+    assert!(super::indexer::pending(&env.store).contains(&m.id));
+    let refs: &[canon::RefEdition] = &[];
+    super::indexer::index_one(&env.store, m.id, Some(refs), false, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    assert_eq!(indexes(&rw), ["section_anchor", "section_ordinal"]);
+    assert!(!super::indexer::pending(&env.store).contains(&m.id));
+    let s = query::book_section(&env.store, m.id, None, None).unwrap().unwrap();
+    assert_eq!((s.count, s.prev, s.next), (1, None, None));
+}
+
+#[test]
+fn a_label_of_only_hidden_characters_still_installs_with_the_module_title() {
+    // Zero-width and format characters are no white space: the label passed a trim check, then
+    // `rename` refused it after the module was registered, so the import failed half-done.
+    let env = env("hiddenlabel");
+    let b = mybible_bible(&env);
+    let r = env.stage(&b).unwrap();
+    let staged = r.items[0].clone();
+    let m = import::commit(&env.store, &env.pending, &r.token, staged.index, Some("\u{200B}\u{2060}"), Some(" \u{FEFF} ")).unwrap();
+    assert_eq!(m.title, staged.title);
+    assert_eq!(m.short, staged.short);
+    assert_eq!(env.store.list().len(), 1);
+}
+
+#[test]
+fn list_order_follows_reorder_and_lookups_filter_before_cloning() {
+    let env = env("order");
+    let bible = env.one(&mybible_bible(&env));
+    let d = env.dir.join("Y.dictionary.SQLite3");
+    let c = sqlite(&d, "CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE dictionary (topic TEXT, definition TEXT);");
+    c.execute("INSERT INTO dictionary VALUES ('Abba', 'Vater')", []).unwrap();
+    drop(c);
+    let dict = env.one(&d);
+    let ids = |v: Vec<ModuleInfo>| v.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    assert_eq!(ids(env.store.list()), vec![bible.id, dict.id]);
+    env.store.reorder(&[dict.id, bible.id]).unwrap();
+    // The new order shows at once (kept in memory) and survives a reload from the index.
+    assert_eq!(ids(env.store.list()), vec![dict.id, bible.id]);
+    env.store.reload().unwrap();
+    assert_eq!(ids(env.store.list()), vec![dict.id, bible.id]);
+    assert_eq!(ids(env.store.enabled(ModuleKind::Bible)), vec![bible.id]);
+    assert_eq!(ids(env.store.enabled(ModuleKind::Dictionary)), vec![dict.id]);
+    assert_eq!(env.store.by_code(&dict.code).map(|m| m.id), Some(dict.id));
+    assert!(env.store.by_code("NO-SUCH-CODE").is_none());
+    env.store.set_enabled(dict.id, false).unwrap();
+    assert!(env.store.enabled(ModuleKind::Dictionary).is_empty());
+}
+
+#[test]
+fn entry_search_reads_only_a_window_around_the_word() {
+    // Book sections and long entries are read as a window around the query word; the snippet
+    // still shows the word with its context, also for a capitalised non-ASCII word.
+    let env = env("window");
+    let d = env.dir.join("W.dictionary.SQLite3");
+    let c = sqlite(&d, "CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE dictionary (topic TEXT, definition TEXT);");
+    let long = format!("{} Auszug aus Ägypten und weiter {}", "Füllwort ".repeat(5_000), "Nachsatz ".repeat(5_000));
+    c.execute("INSERT INTO dictionary VALUES ('Exodus', ?1)", [&long]).unwrap();
+    c.execute("INSERT INTO dictionary VALUES ('Kurz', 'nur hier steht pharao')", []).unwrap();
+    drop(c);
+    let m = env.one(&d);
+    let hits = query::search_entries(&env.store, "ägypten", Some(m.id), &[], 10);
+    assert_eq!(hits.len(), 1);
+    let s = &hits[0].snippet;
+    assert!(s.contains("Auszug aus Ägypten und weiter"), "{s}");
+    assert!(s.starts_with('…') && s.ends_with('…'), "{s}");
+    assert!(s.chars().count() <= 182, "{s}");
+    let short = query::search_entries(&env.store, "Pharao", Some(m.id), &[], 10);
+    assert_eq!(short[0].snippet, "nur hier steht pharao");
+    let dict = query::dict_search(&env.store, "ägypten", Some(m.id), 10);
+    assert_eq!(dict.len(), 1);
+    assert!(dict[0].snippet.contains("Ägypten"), "{}", dict[0].snippet);
+}

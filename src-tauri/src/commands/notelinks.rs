@@ -25,7 +25,7 @@ use crate::user::{Result, UserError, UserStore};
 
 /// Runs a query of the link index off the main thread (these run on every verse change and
 /// keystroke; Tauri runs plain commands on the main thread).
-async fn with_store<T: Send + 'static, R: Runtime>(app: AppHandle<R>, f: impl FnOnce(&mut rusqlite::Connection) -> Result<T> + Send + 'static) -> Result<T> {
+pub(crate) async fn with_store<T: Send + 'static, R: Runtime>(app: AppHandle<R>, f: impl FnOnce(&mut rusqlite::Connection) -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(move || app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))?.with(f))
         .await
         .map_err(|e| UserError::Unavailable(e.to_string()))?
@@ -198,15 +198,20 @@ pub fn mirror_set(app: AppHandle, input: MirrorInput) -> Result<MirrorView> {
 /// the mirror on.
 #[tauri::command]
 pub async fn mirror_pick_folder(app: AppHandle, lang: String) -> Result<Option<MirrorView>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    crate::commands::user::blocking(move || pick_mirror_folder(&app, &lang)).await
+}
+
+fn pick_mirror_folder(app: &AppHandle, lang: &str) -> Result<Option<MirrorView>> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
     let folder = folder.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
-    let dir = data_dir(&app)?;
+    let dir = data_dir(app)?;
     let mut st = mirror::load(&dir);
     mirror::set_folder(&mut st, &folder);
     st.config.enabled = true;
-    st.config.lang = lang_code(&lang);
+    st.config.lang = lang_code(lang);
     mirror::save(&dir, &st)?;
-    poke(&app);
+    poke(app);
     Ok(Some(view(&st)))
 }
 

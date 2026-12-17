@@ -8,18 +8,22 @@ import { inTauri, userApi, type HistoryEntry } from '../../ipc/api';
 import { bookmarksApi } from '../../ipc/bookmarks';
 import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
 import { groupByDay, type DayGroup } from './model';
 import { anchorTitle, openAnchor, type Catalog } from './nav';
 
 /** Every visit kept (`model::HISTORY_KEEP`): one call shows them all. */
 const LIMIT = 500;
 
-export function RecentList({ group, catalog }: { group: LinkGroup | null; catalog: Catalog }) {
+/** `visible`: false while the panel sits in a hidden dock tab (reading adds a visit every chapter). */
+export function RecentList({ group, catalog, visible = true }: { group: LinkGroup | null; catalog: Catalog; visible?: boolean }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [error, setError] = useState<string | null>(null);
-  const history = useUserData(() => (inTauri() ? bookmarksApi.history(LIMIT) : Promise.resolve([] as HistoryEntry[])), ['history'], []);
+  const history = useUserData(() => (inTauri() ? bookmarksApi.history(LIMIT) : Promise.resolve([] as HistoryEntry[])), ['history'], [], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+  });
   const groups = groupByDay(history.data ?? []);
 
   const act = async (fn: () => Promise<unknown>) => {

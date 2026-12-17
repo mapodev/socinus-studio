@@ -29,7 +29,7 @@
 .log-row {
   display: grid; grid-template-columns: max-content 4.4em minmax(5em, 11em) 1fr; column-gap: 10px; align-items: baseline;
   padding: 3px 14px 3px 11px; border-left: 3px solid transparent; cursor: default;
-  font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font: 12px/1.5 var(--font-mono);
 }
 .log-row:hover { background: var(--c-surface); }
 .log-row.selected { background: var(--c-accent-surface); }

@@ -87,6 +87,25 @@ describe('first-run defaults', () => {
     expect(useSettings.getState()).toMatchObject({ uiLang: before, paragraphs: true });
   });
 
+  it('leaves settings to the cross-window sync while it runs (no second, rebuilding channel)', async () => {
+    const { useSettings, handleSettingsStorage, setSettingsStateSync } = await import('./store');
+    useSettings.setState({ paragraphs: false });
+    localStorage.setItem('sozzini.settings', JSON.stringify({ state: { paragraphs: true }, version: 0 }));
+    setSettingsStateSync(true);
+    try {
+      const before = useSettings.getState().evening;
+      handleSettingsStorage('sozzini.settings');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(useSettings.getState().paragraphs).toBe(false);
+      expect(useSettings.getState().evening).toBe(before);
+    } finally {
+      setSettingsStateSync(false);
+    }
+    handleSettingsStorage('sozzini.settings');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useSettings.getState().paragraphs).toBe(true);
+  });
+
   it('keeps the first-steps strip dismissed against stale settings and syncs windows', async () => {
     const { useSettings, handleSettingsStorage, HINTS_DONE_KEY } = await import('./store');
     useSettings.getState().setHintsDismissed(true);

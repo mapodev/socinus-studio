@@ -16,6 +16,7 @@ use tauri::State;
 
 use crate::commands::context::{cites_range, indexed_langs, question_before, rank_passages, resolve_lang, CATECHISM_SLUG, EXCERPT_CHARS, QUESTION_CHARS};
 use crate::commands::guide::{make_excerpt, ref_detail, Excerpt};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::user::Anchor;
@@ -189,8 +190,9 @@ pub fn sources_in(store: &ContentStore, canon_from: i64, canon_to: i64, ui_lang:
 }
 
 #[tauri::command]
-pub fn study_sources(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String) -> Result<StudySources> {
-    sources_in(&*state.store()?, canon_from, canon_to, &ui_lang)
+pub async fn study_sources(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String) -> Result<StudySources> {
+    let store = state.store()?;
+    blocking(move || sources_in(&store, canon_from, canon_to, &ui_lang)).await
 }
 
 #[cfg(test)]

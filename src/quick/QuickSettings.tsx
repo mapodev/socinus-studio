@@ -3,7 +3,7 @@
  * combination (recorded from a key press, checked by Rust: reserved by the system, needs a
  * modifier, already used by another program), the menu-bar/tray icon and "keep running".
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { inTauri, listenAll, quickApi, QUICK_SETTINGS, type QuickSettings as Settings, type QuickStatus } from '../ipc/api';
 import { useT } from '../app/i18n';
 import { PLATFORM } from '../app/platform';
@@ -48,15 +48,20 @@ export function QuickSettingsSection() {
     if (status) recordQuick(status.settings, next);
     return quickApi.set(next).then(setStatus).catch(() => undefined);
   };
+  const saveRecorded = useEffectEvent((next: Settings) => save(next));
 
   useEffect(() => {
     if (!inTauri()) return;
     const load = () => void quickApi.status().then(setStatus).catch(() => undefined);
     load();
     let stop: (() => void) | undefined;
-    void listenAll(QUICK_SETTINGS, load).then((u) => (stop = u));
+    let gone = false;
+    void listenAll(QUICK_SETTINGS, load)
+      .then((u) => (gone ? u() : (stop = u)))
+      .catch(() => undefined);
     window.addEventListener(RUST_SETTINGS_CHANGED, load);
     return () => {
+      gone = true;
       stop?.();
       window.removeEventListener(RUST_SETTINGS_CHANGED, load);
     };
@@ -74,7 +79,7 @@ export function QuickSettingsSection() {
       const accel = shortcutFromEvent(e);
       if (!accel || !status) return;
       setRecording(false);
-      void save({ ...status.settings, hotkey: accel, hotkeyEnabled: true });
+      void saveRecorded({ ...status.settings, hotkey: accel, hotkeyEnabled: true });
     };
     // Capture phase: before the settings dialog closes on Escape or the app runs a shortcut.
     window.addEventListener('keydown', onKey, true);

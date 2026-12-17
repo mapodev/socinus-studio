@@ -1,5 +1,14 @@
 /* Word-study panel. Colors only via --c-*. */
-.ws-body { flex: 1; overflow: auto; padding: 18px 24px 48px; }
+/* `position: relative` keeps absolutely positioned descendants (the screen-reader captions of the
+   chart legend and the related-words tables) inside the scrolling body; without it they hung off
+   dockview's view box at their unscrolled place and made it scroll: the panel slid up with a gap. */
+/* Only vertical scrolling: the donut's leader labels draw outside their SVG box (overflow: visible)
+   and gave the narrow panel a sideways scrollbar. */
+.ws-body { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 18px 24px 24px; position: relative; }
+/* The previous report stays while the next word loads (its sections stay mounted). */
+.ws-body.ws-stale > * { opacity: 0.55; transition: opacity 120ms ease 80ms; }
+/* A section whose next result is loading keeps the last one, dimmed the same way. */
+.ws-busy { opacity: 0.55; transition: opacity 120ms ease 80ms; }
 .ws-head-strong { margin-left: 10px; font: 600 12px var(--font-small); color: var(--c-strong); }
 
 .ws-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; }
@@ -78,7 +87,7 @@
 .ws-morph-n { font-family: var(--font-small); font-variant-numeric: tabular-nums; }
 .ws-forms { border-collapse: collapse; font-size: 13px; margin-top: 4px; }
 .ws-forms td { padding: 2px 12px 2px 0; border-bottom: 1px solid var(--c-separator); }
-.ws-forms-code code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--c-text-secondary); }
+.ws-forms-code code { font-family: var(--font-mono); font-size: 11px; color: var(--c-text-secondary); }
 
 /* Concordance */
 .ws-kwic-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
@@ -94,6 +103,8 @@
 .ws-kwic-list {
   position: relative; overflow-y: auto; border: 1px solid var(--c-separator); border-radius: 6px;
   outline: none; font-size: 13.5px;
+  /* Scrolling past the last row must not carry on into the report around it (it jumped away). */
+  overscroll-behavior: contain;
 }
 .ws-kwic-list:focus-visible { box-shadow: 0 0 0 2px var(--c-accent); }
 .ws-kwic-space { position: relative; }
@@ -106,10 +117,18 @@
 .ws-kwic-row.active { background: var(--c-accent-surface); }
 .ws-kwic-row.placeholder { cursor: default; }
 .ws-kwic-ref { padding-inline-end: 6px; font: 600 11px var(--font-small); color: var(--c-reference); overflow: hidden; text-overflow: ellipsis; }
-/* Text before the keyword is clipped at its start: right-to-left box, isolated content. The
-   spaces next to the keyword live in the keyword cell (white-space: pre), see Concordance.tsx. */
-.ws-kwic-before { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: start; color: var(--c-text-secondary); }
-.ws-kwic-row[dir='rtl'] .ws-kwic-before { direction: ltr; }
+/* Text before the keyword hugs the keyword and is clipped at its far end, which fades out. (The
+   former right-to-left box with text-overflow drew a cut-off ellipsis — "..ein", ".daß" — in
+   WebKit.) The spaces next to the keyword live in the keyword cell (white-space: pre), see
+   Concordance.tsx. */
+.ws-kwic-before {
+  display: flex; justify-content: flex-end; overflow: hidden; color: var(--c-text-secondary);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 1.6em); mask-image: linear-gradient(to right, transparent, #000 1.6em);
+}
+.ws-kwic-before > bdi { flex: none; white-space: nowrap; }
+.ws-kwic-row[dir='rtl'] .ws-kwic-before {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 1.6em); mask-image: linear-gradient(to left, transparent, #000 1.6em);
+}
 .ws-kwic-kw { font-weight: 700; white-space: pre; color: var(--c-text); }
 /* Without a linked keyword the text spans the context columns. */
 .ws-kwic-row.nokw .ws-kwic-before, .ws-kwic-row.nokw .ws-kwic-kw { display: none; }
@@ -257,7 +276,7 @@ span.ws-sense-n { cursor: default; color: var(--c-text-secondary); }
 .ws-var-also .greek { font-family: var(--font-text); color: var(--c-text); }
 .ws-var-also .hebrew { font-family: var(--font-hebrew); color: var(--c-text); }
 .ws-var-also ul { display: flex; flex-wrap: wrap; gap: 2px 14px; list-style: none; margin: 3px 0 0; padding: 0; }
-.ws-var-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.ws-var-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
 .ws-var-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--c-separator) 60%, transparent); font-size: 13.5px; line-height: 1.45; }
 .ws-var-list .ws-ref { text-align: left; align-self: start; padding-top: 1px; }
 .ws-var-mark { background: var(--c-accent-surface); color: var(--c-text); font-weight: 700; border-radius: 3px; padding: 0 2px; }

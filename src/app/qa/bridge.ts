@@ -1,0 +1,131 @@
+/**
+ * Test bridge of the release tests, stage `ui` (`scripts/release/ui-flows.mjs`, docs/RELEASE.md
+ * "Release tests"). The flows run as scripts in this window through the QA hook of debug builds
+ * (`src-tauri/src/qahook.rs`); with this bridge they reach the workspace the way the app's own
+ * menus and palette do (open a panel, run an action, set the passage of a link group) and read
+ * back what the window shows.
+ *
+ * Only in QA builds: `main.tsx` imports this module behind the compile-time constant `__SOZZINI_QA__`,
+ * true only for SOZZINI_QA_BUILD=1 in a debug build (vite.config.ts; `npm run test:release ui` sets
+ * it), so release bundles contain neither this module nor its `sozzini-qa` listener
+ * (scripts/release/flows/qaBuild.test.mjs checks both builds). In a QA build it is loaded when a
+ * page script dispatches the DOM event `sozzini-qa`; it calls the same functions the menus call, and
+ * every IPC command keeps its own checks in Rust, the export guard included.
+ */
+import { listActions, runAction } from '../actions';
+import { useLinks, useSettings, type LinkGroup, type Passage, type WordFocus } from '../store';
+import { useUi } from '../ui';
+import { getDockApi, openPanel } from '../workspaceApi';
+import { PANELS, type PanelParams } from '../../panels/registry';
+
+export interface QaPanel {
+  id: string;
+  kind: string;
+  title: string;
+  active: boolean;
+  params: Record<string, unknown>;
+}
+
+/** Plain (JSON) copy of panel parameters: no functions, no cycles. */
+function plain(params: unknown): Record<string, unknown> {
+  try {
+    return JSON.parse(JSON.stringify(params ?? {})) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function dock() {
+  const d = getDockApi();
+  if (!d) throw new Error('qa bridge: no workspace');
+  return d;
+}
+
+export interface QaBridge {
+  /** Ids of every registered panel kind (`src/panels/registry.tsx`). */
+  panelKinds(): string[];
+  /** Panels open in this window, in dock order. */
+  panels(): QaPanel[];
+  /** Opens a panel like the palette and menus do; returns the id of the panel that shows it. */
+  open(kind: string, params?: PanelParams, opts?: { reuse?: boolean; position?: 'right' | 'below' | 'within' }): string | null;
+  /** The root element of a panel's content. */
+  element(id: string): HTMLElement | null;
+  activate(id: string): void;
+  close(id: string): void;
+  /** Closes every panel of this window. */
+  closeAll(): void;
+  updateParams(id: string, params: PanelParams): void;
+  passage(group?: LinkGroup): Passage;
+  setPassage(group: LinkGroup, p: Passage): void;
+  /** The word (Strong number) of a link group, as a click on a word in the reader sets it. */
+  word(group?: LinkGroup): WordFocus | null;
+  setWord(group: LinkGroup, w: WordFocus | null): void;
+  settings(): Record<string, unknown>;
+  /** Ids of the registered actions (menus, palette, shortcuts). */
+  actions(): string[];
+  run(action: string): void;
+  /** The notice line at the bottom of the window (text, error), or null. */
+  notice(): { text: string; error: boolean } | null;
+  clearNotice(): void;
+  /** Presses the button of the notice line (e.g. "Open link"); false when it has none. */
+  noticeAction(): boolean;
+  palette(): { open: boolean; query: string };
+  settingsTab(): string | null;
+}
+
+export function installQaBridge(): QaBridge {
+  const bridge: QaBridge = {
+    panelKinds: () => PANELS.map((p) => p.id),
+    panels: () => {
+      const d = dock();
+      const active = d.activePanel?.id;
+      return d.panels.map((p) => ({ id: p.id, kind: p.api.component, title: p.title ?? '', active: p.id === active, params: plain(p.params) }));
+    },
+    open: (kind, params = {}, opts = {}) => {
+      const d = dock();
+      const before = new Set(d.panels.map((p) => p.id));
+      openPanel(kind, params, opts);
+      const added = d.panels.find((p) => !before.has(p.id) && p.api.component === kind);
+      if (added) return added.id;
+      return d.activePanel?.api.component === kind ? d.activePanel.id : (d.panels.find((p) => p.api.component === kind)?.id ?? null);
+    },
+    element: (id) => {
+      const p = dock().getPanel(id) as unknown as { view?: { content?: { element?: HTMLElement } } } | undefined;
+      return p?.view?.content?.element ?? null;
+    },
+    activate: (id) => dock().getPanel(id)?.api.setActive(),
+    close: (id) => dock().getPanel(id)?.api.close(),
+    closeAll: () => {
+      for (const p of [...dock().panels]) p.api.close();
+    },
+    updateParams: (id, params) => {
+      const p = dock().getPanel(id);
+      p?.api.updateParameters({ ...(p.params ?? {}), ...params });
+    },
+    passage: (group = 'A') => ({ ...useLinks.getState().passage[group] }),
+    setPassage: (group, p) => useLinks.getState().setPassage(group, p),
+    word: (group = 'A') => {
+      const w = useLinks.getState().word[group];
+      return w ? { ...w } : null;
+    },
+    setWord: (group, w) => useLinks.getState().setWord(group, w),
+    settings: () => plain(useSettings.getState()),
+    actions: () => listActions().map(([id]) => id),
+    run: (action) => runAction(action),
+    notice: () => {
+      const n = useUi.getState().notice;
+      return n ? { text: n.text, error: n.error === true } : null;
+    },
+    clearNotice: () => useUi.getState().showNotice(null),
+    noticeAction: () => {
+      const n = useUi.getState().notice;
+      if (!n?.action) return false;
+      n.action.run();
+      return true;
+    },
+    palette: () => ({ ...useUi.getState().palette }),
+    settingsTab: () => useUi.getState().settings,
+  };
+  (window as unknown as { __sozziniQa?: QaBridge }).__sozziniQa = bridge;
+  return bridge;
+}

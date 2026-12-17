@@ -3,6 +3,7 @@ import { canonId } from './canon';
 import { findPericopes, interpretQuery, parseReferenceHits, parseTail, normalizeTail, type QueryLang } from './query';
 import { PERICOPES } from './pericopes';
 import { parsePolishReferences, parseQuery } from './parser';
+import { withinBudget } from '../../testing/budget';
 
 const c = (book: number, chapter: number, verse: number) => canonId({ book, chapter, verse });
 
@@ -219,13 +220,18 @@ describe('long input (review 0.4.0 round 4)', () => {
     ['digit + spaces', '1' + ' '.repeat(40_000) + '!'],
     ['numeral + spaces', 'ii' + ' '.repeat(40_000) + '!'],
     ['words', 'Jana '.repeat(8_000) + '!'],
-  ])('stays fast: %s', (_, input) => {
-    const t0 = performance.now();
+  ])('stays fast: %s', (name, input) => {
     expect(parseReferenceHits(input, 'pl')).toEqual([]);
     expect(parsePolishReferences(input)).toEqual([]);
     expect(parsePolishReferences(`${input};${input}`)).toEqual([]);
     expect(parseQuery(input, 'pl')).toBeNull();
-    expect(performance.now() - t0).toBeLessThan(50);
+    const r = withinBudget(`reference parser, long input: ${name}`, 50, () => {
+      parseReferenceHits(input, 'pl');
+      parsePolishReferences(input);
+      parsePolishReferences(`${input};${input}`);
+      parseQuery(input, 'pl');
+    });
+    expect(r.median, r.line).toBeLessThanOrEqual(r.limit);
   });
   it('still reads numbered books with a dot', () => {
     expect(parseReferenceHits('1. Kor 13,4', 'de')[0]?.ref.book).toBe(46);

@@ -287,3 +287,36 @@ fn a_large_dictionary_does_not_hide_the_headwords_of_others() {
     assert_eq!(hits.len(), 10);
     assert!(hits.iter().any(|h| h.module.id == pl_ru.id && h.topic == "życie"), "{:?}", hits.iter().map(|h| &h.topic).collect::<Vec<_>>());
 }
+
+/// Headword search ranges over the `dict_topic` index (LIKE could not use the BINARY index and
+/// scanned the whole table), ranks shortest first, and finds the same words with and without
+/// capitals or diacritics.
+#[test]
+fn headword_search_uses_the_topic_index_and_ranks_shortest_first() {
+    let env = env("dict-range");
+    let db = env.dir.join("plain.db");
+    mybible_plain_dictionary(&db);
+    let c = Connection::open(&db).unwrap();
+    for t in ["łaskawość", "łaskawy", "łask"] {
+        c.execute("INSERT INTO dictionary VALUES (?1, 'x')", [t]).unwrap();
+    }
+    drop(c);
+    let m = env.one(&db);
+    assert_eq!(hit_topics(&env, "łask")[..4], ["łask", "łaska", "łaskawy", "łaskawość"]);
+    assert_eq!(hit_topics(&env, "ŁASK")[..4], hit_topics(&env, "lask")[..4]);
+    assert!(hit_topics(&env, "x%_").iter().all(|t| !t.is_empty()));
+    let plan: Vec<String> = env
+        .store
+        .with(m.id, |c| {
+            let mut s = c.prepare(
+                "EXPLAIN QUERY PLAN SELECT id FROM dict_entry WHERE topic_fold >= ?1 AND topic_fold < ?1 || char(1114111) ORDER BY length(topic_fold), topic_fold, id LIMIT ?2",
+            )?;
+            let rows = s.query_map(params!["lask", 10], |r| r.get::<_, String>(3))?;
+            Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    assert!(plan.iter().any(|p| p.contains("dict_topic")), "{plan:?}");
+    assert!(!plan.iter().any(|p| p.starts_with("SCAN dict_entry")), "{plan:?}");
+    let ids = env.store.with(m.id, |c| Ok(query::headword_ids(c, "lask", 2)?)).unwrap();
+    assert_eq!(ids.len(), 2, "at most the limit");
+}

@@ -2,8 +2,8 @@
  * Text differences report of the compare panel (lazy-loaded): two editions of the chapter (or of the
  * linked passage) verse by verse, with the differing words marked inline, options to ignore case,
  * punctuation and accents or to compare by lemma, and an export as Markdown or CSV. The chapters
- * load through `readerApi.chapter` (read guard as in the reader); protected text (RNT 1630) goes
- * into the export file only as far as the export guard grants it (`userApi.exportQuotes`), the
+ * load through `readerApi.chapter` (read guard as in the reader); text of an edition flagged `protected`
+ * goes into the export file only as far as the export guard grants it (`userApi.exportQuotes`), the
  * rest stays a reference.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -91,8 +91,7 @@ export default function DiffReport({ editions, book, chapter, from, to }: Props)
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, lang]);
+  }, [a, b, book, chapter, key, lang, t]);
 
   const sides = useMemo(() => {
     if (!data || data.key !== key) return null;
@@ -101,8 +100,8 @@ export default function DiffReport({ editions, book, chapter, from, to }: Props)
     const rb = reportVerses(data.b);
     return { a: ra.verses.filter(inScope), b: rb.verses.filter(inScope), lemmas: ra.lemmas && rb.lemmas };
   }, [data, key, scope, from, to]);
-  const effective: DiffOptions = { ...opts, byLemma: opts.byLemma && !!sides?.lemmas };
-  const rows = useMemo(() => (sides ? compareVerses(sides.a, sides.b, effective) : []), [sides, effective.ignoreCase, effective.ignorePunct, effective.ignoreAccents, effective.byLemma]); // eslint-disable-line react-hooks/exhaustive-deps
+  const effective = useMemo<DiffOptions>(() => ({ ...opts, byLemma: opts.byLemma && !!sides?.lemmas }), [opts, sides?.lemmas]);
+  const rows = useMemo(() => (sides ? compareVerses(sides.a, sides.b, effective) : []), [sides, effective]);
   const total = sides ? new Set([...sides.a, ...sides.b].map((v) => v.canonId)).size : 0;
 
   const edA = editions.find((e) => e.version === a);

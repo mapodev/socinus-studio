@@ -40,16 +40,16 @@ export function requestShelf(r: ShelfRequest): void {
 }
 
 /**
- * Runs `use(path)`. If Rust does not know `path` as chosen or dropped in this run (`[module:pick]`,
- * ADR 0009: after a restart, say), the open dialog opens at that file and `use` runs once more
+ * Runs `run(path)`. If Rust does not know `path` as chosen or dropped in this run (`[module:pick]`,
+ * ADR 0009: after a restart, say), the open dialog opens at that file and `run` runs once more
  * with the user's choice. Resolves to null when the dialog is cancelled; other errors pass through.
  */
-export async function withChosenFile<T>(path: string, use: (path: string) => Promise<T>): Promise<T | null> {
+export async function withChosenFile<T>(path: string, run: (path: string) => Promise<T>): Promise<T | null> {
   try {
-    return await use(path);
+    return await run(path);
   } catch (e) {
     if (moduleErrorCode(e) !== 'pick') throw e;
     const again = await booksApi.pickFile(path);
-    return again ? use(again) : null;
+    return again ? run(again) : null;
   }
 }

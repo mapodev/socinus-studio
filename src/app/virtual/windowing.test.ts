@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixedWindow, rowAt, rowOffsets, scrollToReveal, variableWindow } from './windowing';
+import { HeightCache, fixedWindow, rowAt, rowOffsets, sameKeys, scrollToReveal, variableWindow } from './windowing';
 
 describe('fixedWindow', () => {
   it('renders the visible rows plus overscan', () => {
@@ -84,5 +84,44 @@ describe('scrollToReveal', () => {
   it('aligns to the top on request', () => {
     expect(scrollToReveal(400, 20, 100, 200, 'start')).toBe(400);
     expect(scrollToReveal(-3, 20, 100, 200, 'start')).toBe(0);
+  });
+});
+
+describe('HeightCache', () => {
+  it('assumes the measured average for rows not measured yet', () => {
+    const c = new HeightCache();
+    expect(c.estimate(160)).toBe(160);
+    expect(c.set('a', 60)).toBe(true);
+    expect(c.set('b', 40)).toBe(true);
+    expect(c.estimate(160)).toBe(50);
+    // A re-measured row replaces its old height in the average.
+    expect(c.set('a', 60)).toBe(false);
+    expect(c.set('a', 80)).toBe(true);
+    expect(c.estimate(160)).toBe(60);
+    // Hidden rows (height 0) are not measurements.
+    expect(c.set('c', 0)).toBe(false);
+    expect(c.size).toBe(2);
+    c.clear();
+    expect(c.estimate(160)).toBe(160);
+    expect(c.get('a')).toBeUndefined();
+  });
+
+  it('keeps the scroll height near the real one after the first screen (2,000 rows of 60 px, estimate 160)', () => {
+    const c = new HeightCache();
+    for (let i = 0; i < 20; i += 1) c.set(i, 60);
+    const heights = Array.from({ length: 2000 }, (_, i) => c.get(i));
+    expect(rowOffsets(heights, c.estimate(160))[2000]).toBe(120_000);
+    expect(rowOffsets(heights, 160)[2000]).toBe(20 * 60 + 1980 * 160);
+  });
+});
+
+describe('sameKeys', () => {
+  it('keeps the previous array for the same keys', () => {
+    const prev = ['a', 'b'];
+    expect(sameKeys(prev, ['a', 'b'])).toBe(prev);
+    const next = ['a', 'c'];
+    expect(sameKeys(prev, next)).toBe(next);
+    expect(sameKeys(null, next)).toBe(next);
+    expect(sameKeys(prev, ['a'])).not.toBe(prev);
   });
 });

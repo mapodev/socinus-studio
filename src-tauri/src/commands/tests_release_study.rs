@@ -53,15 +53,14 @@ fn release_search_in_a_named_range_agrees_with_the_book_distribution() {
 }
 
 #[test]
-fn release_the_protected_rnt_is_searched_in_excerpts_within_the_range() {
+fn release_the_free_rnt_is_searched_whole_within_the_range() {
     let Some(s) = content() else { return };
     let p = bible_search(&s, "RNT1630", &term(AltKind::Term, "Glauben"), &range(), 0, 50, true).unwrap();
-    assert!(p.protected, "RNT hits are excerpts");
+    assert!(!p.protected, "the Racovian NT is free since 2026-12-14");
     assert!(!p.hits.is_empty());
     for h in &p.hits {
         assert!(inside(h.canon_id), "RNT hit {} outside the range", h.canon_id);
-        let chars: usize = h.segs.iter().map(|g| g.t.chars().count()).sum();
-        // `search::EXCERPT_RNT` (160 characters) plus the ellipses at both ends.
-        assert!(chars <= 162, "RNT excerpt of {chars} characters");
     }
+    // Whole verses, not 160-character excerpts.
+    assert!(p.hits.iter().any(|h| h.segs.iter().map(|g| g.t.chars().count()).sum::<usize>() > 162));
 }

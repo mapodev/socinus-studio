@@ -6,7 +6,7 @@
  */
 import '../modules/texts';
 import '../modules/indexTexts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
@@ -81,6 +81,8 @@ export function ImportedTab({ props }: { props: PanelProps }) {
   const picked = mods?.find((m) => m.id === moduleId) ?? null;
   const word = picked?.kind === 'bible' ? concordanceWord(query) : null;
 
+  // Errors are worded in the current UI language without searching again on a language switch.
+  const searchError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     setError(null);
     if (!query || !inTauri()) {
@@ -94,13 +96,13 @@ export function ImportedTab({ props }: { props: PanelProps }) {
       modIndexApi
         .concordance(picked.id, word, 200)
         .then((c) => live && setConc(c))
-        .catch((e) => live && setError(errorText(e, t)));
+        .catch((e) => live && searchError(e));
     } else {
       setConc(null);
       modIndexApi
         .searchAll(query, moduleId, 80)
         .then((h) => live && setHits(h))
-        .catch((e) => live && setError(errorText(e, t)));
+        .catch((e) => live && searchError(e));
     }
     return () => {
       live = false;

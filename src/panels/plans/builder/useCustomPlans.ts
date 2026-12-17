@@ -38,8 +38,7 @@ export function useReadingPlans(): { plans: readonly ReadingPlan[]; loaded: bool
   const { data } = useUserData(() => (inTauri() ? plansApi.customList() : Promise.resolve([])), ['plans'], []);
   const plans = useMemo(
     () => [...(data ?? []).map((p) => customReadingPlan(p, describeSpec(p.spec, t, lang))), ...PLANS],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` changes identity on every render
-    [data, lang],
+    [data, lang, t],
   );
   return { plans, loaded: data !== undefined };
 }

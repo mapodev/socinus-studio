@@ -8,6 +8,7 @@ import { userApi, type Anchor, type ResolvedQuote } from '../../ipc/api';
 import { useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { anchorLabel, errorText } from '../../app/userData';
+import { DossierBadges } from '../dossier/DocCheck';
 
 export function VerseEmbedView({ node, selected }: ReactNodeViewProps) {
   const t = useT();
@@ -33,11 +34,11 @@ export function VerseEmbedView({ node, selected }: ReactNodeViewProps) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorKey, storedText, defaultVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `anchorKey` stands for `anchor` (a new object each render)
+  }, [anchorKey, storedText, defaultVersion, t]);
 
   if (!anchor) return <NodeViewWrapper className="verse-embed broken" />;
-  const isProtected = quote?.protected ?? (anchor.type === 'work' || anchor.version === 'RNT1630');
+  const isProtected = quote?.protected ?? anchor.type === 'work';
   const parts = quote?.parts ?? [];
   const multi = parts.length > 1;
 
@@ -45,6 +46,7 @@ export function VerseEmbedView({ node, selected }: ReactNodeViewProps) {
     <NodeViewWrapper className={`verse-embed${selected ? ' selected' : ''}${isProtected ? ' protected' : ''}`} data-drag-handle>
       <div className="verse-embed-ref">
         <span>{anchorLabel(anchor, uiLang)}</span>
+        {anchor.type === 'bible' && <DossierBadges range={anchor} />}
         {quote && <span className="verse-embed-source">{quote.source}</span>}
       </div>
       <div className="verse-embed-text" contentEditable={false}>

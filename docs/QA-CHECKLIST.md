@@ -1,0 +1,99 @@
+# Manual QA checklist
+
+What a person checks by hand before publishing a release draft, per area: what to click, what to
+expect. The automated release tests (`docs/RELEASE.md`, "Release tests") already cover the flows
+marked *(auto)*; check those only when the automated run was skipped or looked odd. Everything else
+needs eyes: layout, readability, OS integration, real files.
+
+Use the installed app from the draft (not a dev build), on a fresh user account if possible. Start
+with the system language, then switch to the other two at least once.
+
+## Install and start
+
+- [ ] Installs and starts on macOS (Gatekeeper opens without "damaged"), Windows (SmartScreen "Run anyway"), Linux (`.deb` and AppImage).
+- [ ] First start opens at John 1 in the system language, within about 2 seconds.
+- [ ] Settings › About shows the new version and the content build id.
+- [ ] Help › What's New shows this release's changelog section.
+
+## Reader
+
+- [ ] Next/previous chapter buttons and ←/→ change the chapter; the title follows. *(auto)*
+- [ ] The passage picker (title button) jumps to another book and chapter.
+- [ ] The edition select switches LUT1912 / BSB / KJV / PLBG / RNT 1630; the text changes. *(auto: KJV, LUT1912)*
+- [ ] Parallel mode: columns line up verse by verse; "+ Edition" adds one, × removes one. *(auto: add)*
+- [ ] Interlinear mode shows Greek/Hebrew words with Strong numbers; clicking a word opens the lexicon.
+- [ ] ⌘F / Ctrl+F: matches are marked, Enter steps through them, Esc closes. *(auto)*
+- [ ] Text selection + right click: copy with citation, bookmark, highlight, add to list.
+- [ ] Font size (⌘+ / ⌘−) and dark theme look right.
+
+## Search
+
+- [ ] A word in the Bible: hit count, highlighted words, clicking a hit moves the reader. *(auto)*
+- [ ] A phrase in quotes and a Strong number (G26) find what they should.
+- [ ] Works tab: a word in the works shows excerpts; clicking opens the work at the block. *(auto: hits)*
+- [ ] Meaning search returns sensible verses for a sentence.
+
+## Notes
+
+- [ ] ⌘N creates a note; typing is saved without a button ("Saved"). *(auto)*
+- [ ] Headings, lists, bold/italic in the toolbar; a Bible reference typed in a note becomes a link.
+- [ ] ⌘Z / ⇧⌘Z inside the editor undo typing; Edit › Undo outside undoes the whole edit. *(auto: outside)*
+- [ ] Rename, tag, move to a folder, delete (with confirmation); export as PDF.
+
+## Verse lists, bookmarks, highlights
+
+- [ ] Create a verse list, add the current passage and a typed passage, rename, delete. *(auto)*
+- [ ] Reorder items by drag and drop and with the arrow buttons.
+- [ ] ⌘D bookmarks the current verse; the toast offers a category; the bookmarks panel lists it. *(auto)*
+- [ ] Highlight in each colour and underline; the highlights panel filters by colour; undo works. *(auto: yellow, undo)*
+
+## Slides and presenter
+
+- [ ] "Present passage" builds a deck; edit a slide's text and layout; save and reopen it. *(auto: build, save)*
+- [ ] "Present" on a second screen (or window): the audience window shows the slide, the presenter view shows notes, clock and next slide. *(auto: opens and ends)*
+- [ ] Arrow keys step slides on both windows; Esc ends.
+- [ ] Export the deck as PDF and look at it.
+
+## Preaching log and session log
+
+- [ ] Add, edit, search and delete entries; the duplicate hint shows in the entry form and the sermon editor. *(auto)*
+- [ ] Present a deck for 30 s or more and end it: the session dialog opens; paste the YouTube chapters into a real video description and check that YouTube shows them. *(auto: dialog, chapters, copy)*
+- [ ] Live Studio: go on air, show verses, stop: the same dialog opens in the Live Studio window.
+
+## Settings
+
+- [ ] Language Deutsch / English / Polski: menus, panel titles, buttons follow at once. *(auto)*
+- [ ] Theme light/dark/system, reader options (verse numbers, red letters), default edition.
+- [ ] AI access (MCP): the three switches; the copy-paste snippet for Claude Desktop works.
+
+## Content protection
+
+- [ ] Copying a short quote of a work (right click › copy with citation) works and carries the citation. *(auto)*
+- [ ] Selecting a whole long section and copying gives a shortened quote with a note, never the whole work. *(auto: limits)*
+- [ ] After many large copies the "export pause" message appears with the minutes to wait.
+- [ ] PDF export of a study with quotes of works marks shortened quotes.
+
+## Panels (each opens and is usable)
+
+Every panel opens without an error *(auto)*. By hand, one real action per panel:
+
+- [ ] Lexicon: G26 shows the entry; Word study: G26 shows charts and occurrences; Word list.
+- [ ] Cross references, Compare, Passage guide (John 1:1), Context rail, Instant details.
+- [ ] Library and a work; Witnesses and Constructions (text criticism); Reference audit.
+- [ ] Dossier (a dispute), Rebuttal, Drill, Answer, Explore, Timeline, Persons, Topics, Topical, Atlas, Synopsis, OT quotes.
+- [ ] Study builder and Sermon editor: create, print as PDF (leader and participant copy).
+- [ ] Reading plans: start one, mark a day; Memory verses: practise one; Prayer list: add an entry.
+- [ ] My books: import a `.docx` and a `.pdf` (drag onto the window and via the button); references are linked.
+- [ ] Book builder, Modules (commentary, dictionary, book), PDF panel, Share, History, Log, Shortcuts.
+
+## MCP (AI access)
+
+- [ ] With "Allow AI access" on, Claude Desktop (or another MCP client) lists the tools and reads John 3:16. *(auto: every tool)*
+- [ ] With "Allow controlling the app", "open Romans 8 in Socinus Studio" shows it in the window. *(auto)*
+- [ ] With "Allow changes to my data", a highlight made by the AI appears and Edit › Undo removes it. *(auto: bookmark)*
+
+## Quit, restart, update
+
+- [ ] Quit with unsaved note edits: they are there after the restart. Windows and passages come back. *(auto: layout)*
+- [ ] Quick lookup (⌥Space / Ctrl+Alt+Space) copies a verse with citation.
+- [ ] Updater: an installed previous version offers the new one after publishing (`docs/UPDATER.md`).

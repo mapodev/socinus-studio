@@ -14,7 +14,11 @@ from pathlib import Path
 
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
-BBOX = (-11.0, 20.0, 63.0, 60.0)  # lon_min, lat_min, lon_max, lat_max
+BBOX = (-20.0, -36.0, 100.0, 66.0)  # lon_min, lat_min, lon_max, lat_max: Europe, all of Africa, Asia to Bengal
+# Bible lands and Socinian Europe: every river and lake. Outside only the large ones (Natural Earth
+# scalerank <= MAJOR_RANK), so the wider map stays light to draw.
+CORE = (-11.0, 20.0, 63.0, 60.0)
+MAJOR_RANK = 4
 ROUND = 2
 
 
@@ -121,6 +125,26 @@ def clip_ring(ring):
     return pts + [pts[0]] if len(pts) >= 3 else []
 
 
+def touches_core(parts):
+    """Some point of the clipped geometry (lists of [lon, lat]) lies in the core region."""
+    stack = [parts]
+    while stack:
+        x = stack.pop()
+        if x and isinstance(x[0], (int, float)):
+            if CORE[0] <= x[0] <= CORE[2] and CORE[1] <= x[1] <= CORE[3]:
+                return True
+        else:
+            stack.extend(x)
+    return False
+
+
+def wanted(layer, props, parts):
+    if layer in ("land", "coast"):
+        return True
+    rank = props.get("scalerank")
+    return touches_core(parts) or (isinstance(rank, (int, float)) and rank <= MAJOR_RANK)
+
+
 def basemap():
     ne = RAW / "natural-earth"
     feats = []
@@ -133,7 +157,7 @@ def basemap():
             if g.get("type") in ("LineString", "MultiLineString"):
                 lines = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"]
                 parts = [r for ln in lines for r in clip_line(ln)]
-                if parts:
+                if parts and wanted(layer, props, parts):
                     feats.append({"type": "Feature", "properties": {"layer": layer, "name": name},
                                   "geometry": {"type": "MultiLineString", "coordinates": parts}})
             elif g.get("type") in ("Polygon", "MultiPolygon"):
@@ -143,7 +167,7 @@ def basemap():
                     rings = [clip_ring(r) for r in poly]
                     if rings and rings[0]:
                         outp.append([r for r in rings if r])
-                if outp:
+                if outp and wanted(layer, props, outp):
                     feats.append({"type": "Feature", "properties": {"layer": layer, "name": name},
                                   "geometry": {"type": "MultiPolygon", "coordinates": outp}})
     fc = {"type": "FeatureCollection", "bbox": list(BBOX),

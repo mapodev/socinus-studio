@@ -92,12 +92,18 @@ export function themeVariables(scheme: ColorScheme): Record<string, string> {
 
 /**
  * The theme for a choice; `system` follows the OS (light or dark; cream and black are deliberate
- * choices only), `evening` the local clock.
+ * choices only), `evening` the local clock within the user's `evening` window. The window is
+ * required: a default here once let windows ignore the user's evening hours and scheme.
  */
-export function resolveScheme(mode: ThemeMode, prefersDark: boolean, evening: EveningWindow = EVENING_DEFAULT, now: Date = new Date()): ColorScheme {
+export function resolveScheme(mode: ThemeMode, prefersDark: boolean, evening: EveningWindow, now: Date = new Date()): ColorScheme {
   if (mode === 'system') return prefersDark ? 'dark' : 'light';
   if (mode === 'evening') return inEvening(now, evening) ? evening.scheme : 'light';
   return mode;
+}
+
+/** The theme the saved settings ask for right now: the one entry point for every window. */
+export function effectiveScheme(settings: { themeMode: ThemeMode; evening: EveningWindow }, prefersDark: boolean, now: Date = new Date()): ColorScheme {
+  return resolveScheme(settings.themeMode, prefersDark, settings.evening, now);
 }
 
 export const THEME_FADE_MS = 220;

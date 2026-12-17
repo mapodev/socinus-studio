@@ -4,7 +4,7 @@
  * the panel keeps a small back history of the pages opened in it.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, ChartColumn, Library } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChartColumn, Library, MessageCircleQuestion } from 'lucide-react';
 import { api, entityApi, type LexiconEntry, type WordStudy, type WorksResult } from '../../ipc/api';
 import type { AuthorPage, BookPage, CitedVerse, WordPage, WorkPage } from '../../ipc/entity';
 import { useT, type UiLang } from '../../app/i18n';
@@ -19,16 +19,21 @@ import { LangBadge } from '../lexicon/LangBadge';
 import { BREAK, definitionRuns } from '../lexicon/lexiconMarkup';
 import { bibleVersionForLang, passageOf, refLabel } from '../work/refs';
 import { BookStrip } from './BookStrip';
+import { AuthorFingerprint } from './AuthorFingerprint';
+import { askAbout } from '../answer/askScope';
 import { parseEntity, type EntityRef } from './entityRef';
 import './texts';
 import './entity.css';
 import { errorText } from '../../app/userData';
+import { FIND_ROOT } from '../../app/find/registry';
+import { instantAttrs } from '../../app/instantTargets';
 
 const HISTORY_MAX = 30;
 
 export function EntityPanel(props: PanelProps) {
   const t = useT();
   const current = parseEntity(props.params.kind, props.params.id);
+  const currentKey = current ? `${current.kind}:${current.id}` : null;
   const nav = props.params.nav;
   const history = useRef<EntityRef[]>([]);
   const last = useRef<string | null>(null);
@@ -36,7 +41,7 @@ export function EntityPanel(props: PanelProps) {
 
   // Remember where we came from whenever a new page is opened in this panel.
   useEffect(() => {
-    const key = current ? `${current.kind}:${current.id}` : null;
+    const key = currentKey;
     if (last.current && key && last.current !== key) {
       const [kind, ...rest] = last.current.split(':');
       const prev = parseEntity(kind, rest.join(':'));
@@ -44,8 +49,7 @@ export function EntityPanel(props: PanelProps) {
       force((n) => n + 1);
     }
     last.current = key;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.kind, current?.id, nav]);
+  }, [currentKey, nav]);
 
   const back = () => {
     const prev = history.current.at(-1);
@@ -63,10 +67,10 @@ export function EntityPanel(props: PanelProps) {
         </button>
         {current && <span className="en-kind">{t(`entity.kind.${current.kind}`)}</span>}
       </PanelHeader>
-      <div className="en-body">
+      <div className="en-body" {...FIND_ROOT}>
         {!current && <p className="muted en-pad">{t('entity.empty')}</p>}
         {current?.kind === 'word' && <WordView testament={current.testament} number={current.number} props={props} />}
-        {current?.kind === 'author' && <AuthorView name={current.id} />}
+        {current?.kind === 'author' && <AuthorView name={current.id} props={props} />}
         {current?.kind === 'work' && <WorkView workId={current.number} props={props} />}
         {current?.kind === 'book' && <BookView book={current.number} props={props} />}
       </div>
@@ -91,7 +95,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller passes the deps of `load` (useEffect-like contract)
   }, deps);
   return { data, error };
 }
@@ -211,7 +215,7 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
       <Block title={t('entity.word.books')}>
         <div className="en-chips">
           {topBooks.map((b) => (
-            <button key={b.book} type="button" className="en-chip" onClick={() => openEntity('book', b.book)}>
+            <button key={b.book} type="button" className="en-chip" onClick={() => openEntity('book', b.book)} {...instantAttrs('book', b.book)}>
               {bookName(b.book, uiLang)} <span className="en-chip-n">{b.n}</span>
             </button>
           ))}
@@ -224,7 +228,7 @@ function WordView({ testament, number, props }: { testament: 'OT' | 'NT'; number
         <ul className="en-works">
           {works.works.slice(0, 10).map((w) => (
             <li key={w.workId}>
-              <button type="button" className="en-work" onClick={() => openEntity('work', w.workId)}>
+              <button type="button" className="en-work" onClick={() => openEntity('work', w.workId)} {...instantAttrs('work', w.workId)}>
                 <span className="en-work-title">{w.title}</span>
                 <span className="en-work-meta">
                   {[w.author, w.year].filter(Boolean).join(' · ')} · {t('entity.cited', { n: w.refs })}
@@ -253,7 +257,7 @@ function Definition({ html, testament, group }: { html: string; testament: 'OT' 
           if (r.link?.kind === 'strong') {
             const id = `${r.link.testament === 'OT' ? 'H' : 'G'}${r.link.number}`;
             return (
-              <button key={i} type="button" className="en-inline" onClick={() => openEntity('word', id)}>
+              <button key={i} type="button" className="en-inline" onClick={() => openEntity('word', id)} {...instantAttrs('word', id)}>
                 {r.text}
               </button>
             );
@@ -282,9 +286,9 @@ function Definition({ html, testament, group }: { html: string; testament: 'OT' 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Author page: works, dates, citations per Bible book
+// Author page: works, dates, citations per Bible book, citation fingerprint (B11)
 
-function AuthorView({ name }: { name: string }) {
+function AuthorView({ name, props }: { name: string; props: PanelProps }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const page = useLoad<AuthorPage>(() => entityApi.author(name), [name]);
@@ -302,14 +306,22 @@ function AuthorView({ name }: { name: string }) {
         <Stat label={t('entity.refs')} value={fmt(a.totalRefs, uiLang)} />
         <Stat label={t('entity.books')} value={a.books.length} />
       </div>
+      <div className="en-actions">
+        <button type="button" className="en-btn quiet en-ask" onClick={() => askAbout({ kind: 'author', author: a.name }, a.name)}>
+          <MessageCircleQuestion size={15} aria-hidden="true" /> {t('answer.askAuthor')}
+        </button>
+      </div>
       <Block title={t('entity.chart.books')} hint={t('entity.chart.hint')}>
         <BookStrip books={a.books} uiLang={uiLang} onBook={(b) => openEntity('book', b)} />
+      </Block>
+      <Block title={t('entity.fp.title')} hint={t('entity.fp.hint')}>
+        <AuthorFingerprint name={a.name} props={props} />
       </Block>
       <Block title={t('entity.author.works')}>
         <ul className="en-works">
           {a.works.map((w) => (
             <li key={w.id}>
-              <button type="button" className="en-work" onClick={() => openEntity('work', w.id)}>
+              <button type="button" className="en-work" onClick={() => openEntity('work', w.id)} {...instantAttrs('work', w.id)}>
                 <span className="en-work-title">{w.title}</span>
                 <span className="en-work-meta">{[w.yearOrig, w.lang.toUpperCase(), w.edition].filter(Boolean).join(' · ')}</span>
               </button>
@@ -336,7 +348,7 @@ function WorkView({ workId, props }: { workId: number; props: PanelProps }) {
         <h2>{w.work.title}</h2>
         {w.work.author && (
           <p className="en-sub">
-            <button type="button" className="en-inline" onClick={() => openEntity('author', w.work.author!)}>
+            <button type="button" className="en-inline" onClick={() => openEntity('author', w.work.author!)} {...instantAttrs('author', w.work.author!)}>
               {w.work.author}
             </button>
             {w.work.yearOrig != null && <> · {w.work.yearOrig}</>}
@@ -352,6 +364,9 @@ function WorkView({ workId, props }: { workId: number; props: PanelProps }) {
       <div className="en-actions">
         <button type="button" className="en-btn" onClick={() => openWork(w.work.id)}>
           <BookOpen size={15} aria-hidden="true" /> {t('entity.openWork')}
+        </button>
+        <button type="button" className="en-btn quiet en-ask" onClick={() => askAbout({ kind: 'work', workId: w.work.id }, w.work.title)}>
+          <MessageCircleQuestion size={15} aria-hidden="true" /> {t('answer.askWork')}
         </button>
         {w.editions.length > 0 && (
           <span className="en-editions">
@@ -445,7 +460,7 @@ function BookView({ book, props }: { book: number; props: PanelProps }) {
       <Block title={t('entity.book.keywords')} hint={t('entity.book.keywords.hint')}>
         <div className="en-kws">
           {b.keywords.map((k) => (
-            <button key={`${k.testament}${k.strong}`} type="button" className="en-kw" onClick={() => openEntity('word', `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`)}>
+            <button key={`${k.testament}${k.strong}`} type="button" className="en-kw" onClick={() => openEntity('word', `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`)} {...instantAttrs('word', `${k.testament === 'OT' ? 'H' : 'G'}${k.strong}`)}>
               <span className={`en-kw-lemma${k.testament === 'OT' ? ' hebrew' : ''}`}>{k.lemma ?? k.strong}</span>
               <span className="en-kw-gloss">
                 {k.gloss?.text ?? ''}
@@ -463,7 +478,7 @@ function BookView({ book, props }: { book: number; props: PanelProps }) {
         <ul className="en-works">
           {b.topWorks.map((w) => (
             <li key={w.workId}>
-              <button type="button" className="en-work" onClick={() => openEntity('work', w.workId)}>
+              <button type="button" className="en-work" onClick={() => openEntity('work', w.workId)} {...instantAttrs('work', w.workId)}>
                 <span className="en-work-title">{w.title}</span>
                 <span className="en-work-meta">
                   {w.author ? `${w.author} · ` : ''}

@@ -10,7 +10,7 @@ Socinus Studio is a free desktop app for studying the Bible together with the wr
 
 The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues).
+> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues). Questions, feedback and discussion are welcome in the [Socinus Studio forum](https://forum.socinianism.com/viewforum.php?f=18) (also in [German](https://forum.socinianism.com/viewforum.php?f=20) and [Polish](https://forum.socinianism.com/viewforum.php?f=22); Help › Forum… in the app).
 
 ![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
 
@@ -179,17 +179,17 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-Current version: **0.4.1** (preview). Direct downloads:
+Current version: **0.5.0** (preview). Direct downloads:
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.4.1-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-macOS-aarch64.dmg) | macOS 12 or newer |
-| macOS, Intel processor | [`Socinus-Studio-0.4.1-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-macOS-x86_64.dmg) | macOS 12 or newer |
-| Windows 10/11 (64-bit) | [`Socinus-Studio-0.4.1-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Windows-x64-setup.exe) | Installer, needs WebView2 |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.1-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.4.1-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-arm64.deb) | glibc 2.35 or newer |
-| Linux x86-64 (any distribution) | [`Socinus-Studio-0.4.1-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-x86_64.AppImage) | glibc 2.35 or newer, FUSE 2 |
-| Linux ARM64 (any distribution) | [`Socinus-Studio-0.4.1-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.4.1/Socinus-Studio-0.4.1-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.5.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-0.5.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-0.5.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux x86-64 (any distribution) | [`Socinus-Studio-0.5.0-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-x86_64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-0.5.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
 
 Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
@@ -249,13 +249,13 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 
 ## Content protection
 
-The translations of the Socinian works, the edition of the Racovian New Testament 1630 and the indexes built on them are the result of many years of work by the publisher, and the printed books and audiobooks fund that work. They are shipped with the app so that anyone can read them, but **only in encrypted form**.
+The translations of the Socinian works and the indexes built on them are the result of many years of work by the publisher, and the printed books and audiobooks fund that work. They are shipped with the app so that anyone can read them, but **only in encrypted form**.
 
 What this means in practice:
 
 - You can **read everything** in the app, without limits that a human reader would notice.
 - You can **quote generously:** copy, share cards, PDFs, slides and note exports may contain many verbatim quotes, each with its citation. Per export, at most 40 chapters or sections, 30,000 characters in total and a quarter of any one work; there is also an hourly and daily limit. The rules are documented in [`docs/adr/0001-export-rule-v2.md`](docs/adr/0001-export-rule-v2.md).
-- Public-domain Bible texts (Luther 1912, KJV, BSB, Elberfelder, Gdańska, Septuagint, the further editions and the Greek and Hebrew texts) have **no limits**.
+- Bible texts (Luther 1912, KJV, BSB, Elberfelder, Gdańska, Septuagint, the further editions, the Greek and Hebrew texts and, since 2026-12-14, the **Racovian New Testament 1630**) have **no limits**: read, quote and export them freely. The Racovian NT still ships inside the encrypted `library.szdb`, but it is outside the guard ([`docs/adr/0010-rnt1630-free.md`](docs/adr/0010-rnt1630-free.md)).
 - **No function hands out whole works.** The interface never receives raw database access.
 
 To be honest about the limits: a program that shows text can never be protected completely (screenshots or a debugger are always possible). The aim is that extracting whole works is far more effort than it is worth, and that no feature of the program does it for you. The protection method is public, like the rest of the code; it does not rely on secrecy of the code, only of the key material inside the official builds.

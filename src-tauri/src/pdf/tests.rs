@@ -217,14 +217,27 @@ mod with_content {
         }
     }
 
-    /// Exit criterion of 0.4: an export of more protected characters than the per-action limit is
-    /// not carried out in full — the guard cuts it to the limit and the PDF says so.
+    /// The Racovian NT is free since 2026-12-14: a PDF export of far more than the per-action
+    /// character limit of protected text is carried out in full, without a cut notice.
     #[test]
-    fn pdf_export_beyond_the_protected_character_limit_is_refused_by_the_guard() {
+    fn pdf_export_of_the_racovian_nt_is_not_cut_by_the_guard() {
         let Some(store) = store() else { return };
-        // Verses 1–12 of 40 Racovian NT chapters (40 frames, within the per-chapter verse limit):
-        // far beyond 30,000 characters in one action.
-        let rnt = |id: i64| crate::guard::Lookup::verse_len(store.as_ref(), "RNT1630", id);
+        let rnt = |id: i64| -> Option<usize> {
+            store
+                .with(crate::content::Db::Library, |c| {
+                    use rusqlite::OptionalExtension;
+                    Ok(c.query_row(
+                        "SELECT length(v.text) FROM verse v JOIN version x ON x.id = v.version_id WHERE x.code = 'RNT1630' AND v.canon_id = ?1",
+                        [id],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .optional()?)
+                })
+                .ok()
+                .flatten()
+                .map(|n| n as usize)
+        };
+        // Verses 1–12 of 40 Racovian NT chapters: far beyond 30,000 characters in one action.
         let chapters: Vec<(i64, i64)> = (40..=66)
             .flat_map(|book| (1..=3).map(move |ch| (book, ch)))
             .filter(|&(book, ch)| rnt(book * 1_000_000 + ch * 1000 + 12).is_some())
@@ -240,7 +253,7 @@ mod with_content {
             serde_json::from_value(json!({ "passages": passages, "versions": ["RNT1630"], "crossRefs": false, "workQuotes": false })).unwrap();
         let doc = data::build(&store, Template::StudyFolder, &data, &PdfOptions::default(), Mode::Export).unwrap();
         assert_eq!(doc["limited"], json!(false), "the row limit does not interfere");
-        assert_eq!(doc["truncated"], json!(true), "the cut is announced in the document");
+        assert_eq!(doc["truncated"], json!(false), "no cut: the edition is free");
         let printed: usize = doc["body"]["sections"]
             .as_array()
             .unwrap()
@@ -249,10 +262,7 @@ mod with_content {
             .flat_map(|v| v["verses"].as_array().unwrap().iter())
             .map(|v| v["text"].as_str().unwrap().chars().count())
             .sum();
-        assert!(printed > 0, "some protected text is granted");
-        assert!(printed <= crate::guard::TOTAL_CHAR_LIMIT, "{printed} protected characters printed");
-        let document = typeset(Template::StudyFolder, &doc).unwrap();
-        assert!(squeeze(&document_text(&document)).contains(&squeeze(doc["labels"]["truncated"].as_str().unwrap())));
+        assert_eq!(printed, requested, "every requested character is printed");
     }
 
     /// N12: rare words are glossed in the document language, frequent ones are not; Polish

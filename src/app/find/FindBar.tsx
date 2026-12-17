@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronUp, Highlighter, X } from 'lucide-react';
 import { useT } from '../i18n';
-import { collectText, DEFAULT_SKIP, paint, revealRange, toRange, unpaint } from './domFind';
-import { findMatches, firstFrom, stepIndex, type FindMatch, type FindOptions } from './findModel';
+import { collectText, DEFAULT_SKIP, fieldOf, markField, matchRanges, paint, revealField, revealRange, revealSlot, slotOf, unpaint, type Collected } from './domFind';
+import { findMatches, stepIndex, type FindMatch, type FindOptions } from './findModel';
 import { registerFind } from './registry';
 import './texts';
 import './find.css';
@@ -34,7 +34,7 @@ export function FindBar({ owner, root, skip = DEFAULT_SKIP, focusTick, onClose }
   const [all, setAll] = useState(remembered.all);
   const [matches, setMatches] = useState<FindMatch[]>([]);
   const [current, setCurrent] = useState(-1);
-  const nodes = useRef<Text[]>([]);
+  const collected = useRef<Collected>({ nodes: [], segments: [] });
   /** Scroll to the current match after the next paint (navigation, new query), not after a content refresh. */
   const reveal = useRef(false);
 
@@ -47,17 +47,17 @@ export function FindBar({ owner, root, skip = DEFAULT_SKIP, focusTick, onClose }
     (keepPosition: boolean) => {
       const el = root.current;
       if (!el || !query.trim()) {
-        nodes.current = [];
+        collected.current = { nodes: [], segments: [] };
         setMatches([]);
         setCurrent(-1);
         return;
       }
       const c = collectText(el, skip);
-      nodes.current = c.nodes;
+      collected.current = c;
       const found = findMatches(c.segments, query, opts);
       setMatches(found);
       if (!keepPosition) reveal.current = found.length > 0;
-      const visible = keepPosition ? 0 : firstVisible(found, c.nodes, el);
+      const visible = keepPosition ? 0 : firstVisible(matchRanges(c, found.slice(0, 2000), query, opts, skip), el);
       setCurrent((prev) => {
         if (found.length === 0) return -1;
         if (keepPosition && prev >= 0) return Math.min(prev, found.length - 1);
@@ -90,14 +90,50 @@ export function FindBar({ owner, root, skip = DEFAULT_SKIP, focusTick, onClose }
   }, [root, run]);
 
   useEffect(() => {
-    const cur = current >= 0 && matches[current] ? toRange(nodes.current, matches[current]) : null;
-    const ranges = all ? matches.map((m) => toRange(nodes.current, m)).filter((r): r is Range => r !== null) : [];
-    paint(owner, ranges, cur);
-    if (cur && reveal.current) revealRange(cur, root.current);
+    const ranges = matchRanges(collected.current, matches, query, opts, skip);
+    const cur = current >= 0 ? (ranges[current] ?? null) : null;
+    paint(owner, all ? ranges.filter((r): r is Range => r !== null) : [], cur);
+    const field = current >= 0 && matches[current] ? fieldOf(collected.current, matches[current]) : null;
+    markField(root.current, field?.field ?? null);
+    if (reveal.current && current >= 0 && matches[current]) {
+      if (cur) revealRange(cur, root.current);
+      else if (field) revealField(field);
+      else {
+        // A row of a virtualized list outside the window: scroll it in; the list re-renders and
+        // the content observer paints the match then.
+        const slot = slotOf(collected.current, matches[current]);
+        if (slot) revealSlot(slot);
+      }
+    }
     reveal.current = false;
+    // `query`/`opts`/`skip` belong to `matches` (set together in `run`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, root, matches, current, all]);
 
-  useEffect(() => () => unpaint(owner), [owner]);
+  useEffect(
+    () => () => {
+      unpaint(owner);
+      markField(root.current, null);
+    },
+    [owner, root],
+  );
+
+  // Typing in a text area of the panel changes no DOM node: search again on input too.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let timer = 0;
+    const onInput = (e: Event) => {
+      if ((e.target as Element | null)?.closest?.('.find-bar')) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => run(true), 200);
+    };
+    el.addEventListener('input', onInput);
+    return () => {
+      el.removeEventListener('input', onInput);
+      window.clearTimeout(timer);
+    };
+  }, [root, run]);
 
   const step = (dir: 1 | -1) => {
     if (matches.length === 0) return;
@@ -179,15 +215,17 @@ function Toggle({ on, title, onClick, children }: { on: boolean; title: string; 
 }
 
 /** First match at or below the top of the visible area (0 without layout, e.g. in tests). */
-function firstVisible(found: readonly FindMatch[], nodes: readonly Text[], root: HTMLElement): number {
+function firstVisible(ranges: readonly (Range | null)[], root: HTMLElement): number {
   const top = root.getBoundingClientRect?.().top ?? 0;
-  for (let i = 0; i < found.length && i < 2000; i += 1) {
-    const r = toRange(nodes, found[i]!);
-    const rect = r && typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : null;
+  for (let i = 0; i < ranges.length; i += 1) {
+    const r = ranges[i];
+    // Not rendered (a row of a virtualized list outside the window): not visible either.
+    if (!r) continue;
+    const rect = typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : null;
     if (!rect || (rect.width === 0 && rect.height === 0)) return 0;
     if (rect.bottom >= top) return i;
   }
-  return firstFrom(found, Number.MAX_SAFE_INTEGER, 0);
+  return 0;
 }
 
 /**

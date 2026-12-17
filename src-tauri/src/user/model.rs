@@ -366,6 +366,9 @@ pub struct DocumentFilter {
     /// `Some(0)`: documents outside every folder.
     pub folder_id: Option<i64>,
     pub kind: Option<String>,
+    /// At most this many documents, the most recently changed (the menu's recent documents);
+    /// excerpts and tags are read for those only.
+    pub limit: Option<u32>,
 }
 
 fn check_folder(c: &Connection, folder_id: Option<i64>) -> Result<()> {
@@ -378,19 +381,28 @@ fn check_folder(c: &Connection, folder_id: Option<i64>) -> Result<()> {
     Ok(())
 }
 
+/// `len` characters of `text` from about `len / 3` before `around` (or from the start), with
+/// whitespace folded and `…` where text was cut. Walks only the characters it needs.
 fn snippet(text: &str, around: Option<usize>, len: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let start = around.map(|a| a.saturating_sub(len / 3)).unwrap_or(0).min(chars.len());
-    let end = (start + len).min(chars.len());
-    let mut s: String = chars[start..end].iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
-    if start > 0 {
+    let start = around.map(|a| a.saturating_sub(len / 3)).unwrap_or(0);
+    let mut chars = text.chars();
+    let skipped = chars.by_ref().take(start).count();
+    let part: String = chars.by_ref().take(len).collect();
+    let mut s = part.split_whitespace().collect::<Vec<_>>().join(" ");
+    if skipped > 0 {
         s.insert_str(0, "… ");
     }
-    if end < chars.len() {
+    if chars.next().is_some() {
         s.push_str(" …");
     }
     s
 }
+
+/// Characters of `plain_text` a list reads for its snippet (more than [`LIST_SNIPPET`], so the
+/// snippet knows whether it was cut).
+const LIST_TEXT: i64 = 200;
+/// Characters of a document's snippet in lists.
+const LIST_SNIPPET: usize = 140;
 
 /// Creates a document; `kind` decides how the body is checked (`structured::sanitize`).
 pub fn create_document(
@@ -445,20 +457,58 @@ pub fn update_document(c: &mut Connection, id: i64, title: &str, doc_value: &Val
     get_document(c, id)
 }
 
+/// What [`save_document`] did.
+#[derive(Debug, Clone)]
+pub struct Saved {
+    /// The document as it is now (after a restore: the new document).
+    pub document: NoteDocument,
+    /// The document the edit went into instead of `id`: a conflict copy, or (`restored`) a new
+    /// document because `id` was deleted meanwhile.
+    pub conflict_copy: Option<NoteDocument>,
+    pub restored: bool,
+}
+
+/// The kind of a document body: studies and sermons name it, everything else is a note.
+fn kind_of_body(doc_value: &Value) -> &'static str {
+    match doc_value.get("kind").and_then(Value::as_str) {
+        Some("study") => "study",
+        Some("sermon") => "sermon",
+        _ => "note",
+    }
+}
+
+/// Whether an edit differs from the current document in body, title or tags.
+fn edit_differs(cur: &NoteDocument, title: &str, doc_value: &Value, tags: &[String]) -> Result<bool> {
+    let fold = |v: &[String]| {
+        let mut v: Vec<String> = v.iter().map(|t| t.to_lowercase()).collect();
+        v.sort();
+        v
+    };
+    Ok(structured::sanitize(&cur.kind, doc_value)?.0 != cur.doc || title.trim() != cur.title || fold(&normalize_tags(tags)?) != fold(&cur.tags))
+}
+
 /// Saves an editor's state written on top of the version it loaded (`base` = that version's
 /// `updated_at`). When the document changed meanwhile (sync, another window, undo) and the edit
-/// differs from it, the edit does not overwrite it: it becomes a conflict copy beside it (sync
-/// §5.5). Returns the current document and the copy.
-pub fn save_document(c: &mut Connection, id: i64, title: &str, doc_value: &Value, tags: &[String], base: Option<i64>) -> Result<(NoteDocument, Option<NoteDocument>)> {
+/// differs from it in body, title or tags, the edit does not overwrite it: it becomes a conflict
+/// copy beside it (sync §5.5). When the document was deleted meanwhile, the edit becomes a new
+/// document (`restored`), so typing that was not saved yet is never lost.
+pub fn save_document(c: &mut Connection, id: i64, title: &str, doc_value: &Value, tags: &[String], base: Option<i64>) -> Result<Saved> {
     if let Some(base) = base {
-        let cur = get_document(c, id)?;
-        if cur.updated_at != base && structured::sanitize(&cur.kind, doc_value)?.0 != cur.doc {
+        let cur = match get_document(c, id) {
+            Ok(cur) => cur,
+            Err(UserError::NotFound) => {
+                let copy = create_document(c, kind_of_body(doc_value), None, title, doc_value, tags)?;
+                return Ok(Saved { document: copy.clone(), conflict_copy: Some(copy), restored: true });
+            }
+            Err(e) => return Err(e),
+        };
+        if cur.updated_at != base && edit_differs(&cur, title, doc_value, tags)? {
             let copy = create_document(c, &cur.kind, cur.folder_id, title, doc_value, tags)?;
             crate::sync::db::mark_conflict_copy(c, "document", id, copy.id, "doc")?;
-            return Ok((cur, Some(copy)));
+            return Ok(Saved { document: cur, conflict_copy: Some(copy), restored: false });
         }
     }
-    Ok((update_document(c, id, title, doc_value, tags)?, None))
+    Ok(Saved { document: update_document(c, id, title, doc_value, tags)?, conflict_copy: None, restored: false })
 }
 
 /// Moves a document into a folder (`None`: out of every folder).
@@ -473,34 +523,39 @@ pub fn delete_document(c: &Connection, id: i64) -> Result<()> {
 }
 
 /// Documents, newest first, filtered by tag, folder and kind.
+/// Reads only the start of each text and the tags in the same query (lists reload after edits in
+/// every window; whole texts and one tag query per document made that slow for large notebooks).
 pub fn list_documents(c: &Connection, filter: &DocumentFilter) -> Result<Vec<NoteDocumentSummary>> {
-    let mut stmt = c.prepare(
-        "SELECT d.id, d.title, d.kind, d.folder_id, d.plain_text, d.created_at, d.updated_at FROM note_document d
-          WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
-                                        WHERE l.owner = 'document' AND l.owner_id = d.id AND t.name = ?1))
-            AND (?2 IS NULL OR (?2 = 0 AND d.folder_id IS NULL) OR d.folder_id = ?2)
-            AND (?3 IS NULL OR d.kind = ?3)
+    let mut stmt = c.prepare_cached(
+        "SELECT d.id, d.title, d.kind, d.folder_id, substr(d.plain_text, 1, ?4), d.created_at, d.updated_at,
+                (SELECT json_group_array(name) FROM (SELECT t.name FROM tag t JOIN tag_link l ON l.tag_id = t.id
+                   WHERE l.owner = 'document' AND l.owner_id = d.id ORDER BY t.name COLLATE NOCASE))
+           FROM (SELECT p.id FROM note_document p
+                  WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM tag_link l JOIN tag t ON t.id = l.tag_id
+                                                WHERE l.owner = 'document' AND l.owner_id = p.id AND t.name = ?1))
+                    AND (?2 IS NULL OR (?2 = 0 AND p.folder_id IS NULL) OR p.folder_id = ?2)
+                    AND (?3 IS NULL OR p.kind = ?3)
+                  ORDER BY p.updated_at DESC, p.id DESC
+                  LIMIT coalesce(?5, -1)) pick
+           JOIN note_document d ON d.id = pick.id
           ORDER BY d.updated_at DESC, d.id DESC",
     )?;
     let rows = stmt
-        .query_map(params![filter.tag, filter.folder_id, filter.kind], |r| {
+        .query_map(params![filter.tag, filter.folder_id, filter.kind, LIST_TEXT, filter.limit], |r| {
+            let tags: String = r.get(7)?;
             Ok(NoteDocumentSummary {
                 id: r.get(0)?,
                 title: r.get(1)?,
                 kind: r.get(2)?,
                 folder_id: r.get(3)?,
-                snippet: snippet(&r.get::<_, String>(4)?, None, 140),
+                snippet: snippet(&r.get::<_, String>(4)?, None, LIST_SNIPPET),
                 created_at: r.get(5)?,
                 updated_at: r.get(6)?,
-                tags: vec![],
+                tags: serde_json::from_str(&tags).unwrap_or_default(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut out = rows;
-    for d in &mut out {
-        d.tags = tags_of(c, "document", d.id)?;
-    }
-    Ok(out)
+    Ok(rows)
 }
 
 pub fn all_documents(c: &Connection) -> Result<Vec<NoteDocument>> {
@@ -675,6 +730,10 @@ pub struct CollectionItem {
     pub collection_id: i64,
     pub anchor: Anchor,
     pub label: String,
+    /// Longer note of the entry (multi-line plain text, `user::lists`; local, not synced). Absent
+    /// in backups from before schema 21 (migration V21, `user::lists`).
+    #[serde(default)]
+    pub note: String,
     pub position: i64,
     pub added_at: i64,
 }
@@ -771,7 +830,7 @@ fn check_permutation(ids: &[i64], total: i64) -> Result<()> {
     Ok(())
 }
 
-const ITEM_SELECT: &str = "SELECT id, collection_id, label, position, added_at, ";
+const ITEM_SELECT: &str = "SELECT id, collection_id, label, position, added_at, note, ";
 
 fn item_row(r: &Row<'_>) -> rusqlite::Result<CollectionItem> {
     Ok(CollectionItem {
@@ -780,7 +839,8 @@ fn item_row(r: &Row<'_>) -> rusqlite::Result<CollectionItem> {
         label: r.get(2)?,
         position: r.get(3)?,
         added_at: r.get(4)?,
-        anchor: Anchor::from_row(r, 5)?,
+        note: r.get(5)?,
+        anchor: Anchor::from_row(r, 6)?,
     })
 }
 
@@ -809,12 +869,13 @@ pub fn add_item(c: &Connection, collection_id: i64, anchor: &Anchor, label: &str
     let now = now_ms();
     let mut values: Vec<rusqlite::types::Value> = vec![collection_id.into()];
     values.extend(anchor.values());
-    values.extend([label.to_string().into(), collection_id.into(), now.into()]);
+    values.extend([label.to_string().into(), collection_id.into(), collection_id.into(), now.into()]);
     c.execute(
         &format!(
             "INSERT INTO collection_item (collection_id, {ANCHOR_COLUMNS}, label, position, added_at)
-             VALUES (?, {}, ?, (SELECT coalesce(max(position), -1) + 1 FROM collection_item WHERE collection_id = ?), ?)",
-            anchor_placeholders()
+             VALUES (?, {}, ?, {}, ?)",
+            anchor_placeholders(),
+            super::lists::NEXT_POSITION
         ),
         params_from_iter(values),
     )?;
@@ -837,12 +898,8 @@ pub fn reorder_items(c: &mut Connection, collection_id: i64, ids: &[i64]) -> Res
     let tx = c.transaction()?;
     let total: i64 = tx.query_row("SELECT count(*) FROM collection_item WHERE collection_id = ?1", [collection_id], |r| r.get(0))?;
     check_permutation(ids, total)?;
-    for (pos, id) in ids.iter().enumerate() {
-        ensure_changed(tx.execute(
-            "UPDATE collection_item SET position = ?3 WHERE id = ?1 AND collection_id = ?2",
-            params![id, collection_id, pos as i64],
-        )?)?;
-    }
+    // headings (`user::lists`) keep their places among the entries
+    super::lists::reorder_items_keep_headings(&tx, collection_id, ids)?;
     tx.commit()?;
     Ok(())
 }
@@ -942,25 +999,37 @@ pub fn list_history(c: &Connection, limit: i64) -> Result<Vec<HistoryEntry>> {
     Ok(rows)
 }
 
-/// Records a visit; the same anchor as the latest entry only refreshes its time.
+/// Records a visit; the same anchor as the latest entry only refreshes its time. One transaction
+/// (one sync to disk per visit), trimmed to [`HISTORY_KEEP`] entries only when it is over.
 pub fn add_history(c: &Connection, anchor: &Anchor) -> Result<HistoryEntry> {
     anchor.validate()?;
     let now = now_ms();
-    if let Some(last) = list_history(c, 1)?.into_iter().next() {
-        if &last.anchor == anchor {
+    // inside a caller's transaction the visit simply joins it
+    let tx = if c.is_autocommit() { Some(c.unchecked_transaction()?) } else { None };
+    let entry = match list_history(c, 1)?.into_iter().next() {
+        Some(last) if &last.anchor == anchor => {
             c.execute("UPDATE history SET visited_at = ?2 WHERE id = ?1", params![last.id, now])?;
-            return Ok(HistoryEntry { visited_at: now, ..last });
+            HistoryEntry { visited_at: now, ..last }
         }
+        _ => {
+            let mut values: Vec<rusqlite::types::Value> = anchor.values().to_vec();
+            values.push(now.into());
+            c.execute(&format!("INSERT INTO history ({ANCHOR_COLUMNS}, visited_at) VALUES ({}, ?)", anchor_placeholders()), params_from_iter(values))?;
+            let id = c.last_insert_rowid();
+            let over: bool = c.query_row("SELECT count(*) > ?1 FROM history", [HISTORY_KEEP], |r| r.get(0))?;
+            if over {
+                c.execute(
+                    "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC, id DESC LIMIT ?1)",
+                    [HISTORY_KEEP],
+                )?;
+            }
+            HistoryEntry { id, anchor: anchor.clone(), visited_at: now }
+        }
+    };
+    if let Some(tx) = tx {
+        tx.commit()?;
     }
-    let mut values: Vec<rusqlite::types::Value> = anchor.values().to_vec();
-    values.push(now.into());
-    c.execute(&format!("INSERT INTO history ({ANCHOR_COLUMNS}, visited_at) VALUES ({}, ?)", anchor_placeholders()), params_from_iter(values))?;
-    let id = c.last_insert_rowid();
-    c.execute(
-        "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC, id DESC LIMIT ?1)",
-        [HISTORY_KEEP],
-    )?;
-    Ok(HistoryEntry { id, anchor: anchor.clone(), visited_at: now })
+    Ok(entry)
 }
 
 pub fn clear_history(c: &Connection) -> Result<()> {
@@ -1017,6 +1086,83 @@ mod tests {
         assert!(list_tags(&c).unwrap().is_empty(), "orphaned tags removed");
         assert_eq!(notes_bible(&c, 43_001_001, 43_001_001, &Some("RNT1630".into())).unwrap().len(), 1);
         assert_eq!(notes_work(&c, "katechismus", "de").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn snippets_walk_only_what_they_need() {
+        let text = format!("Anfang {}", "wort ".repeat(100));
+        let s = snippet(&text, None, 20);
+        assert!(s.starts_with("Anfang wort") && s.ends_with(" …"), "{s}");
+        assert_eq!(snippet("kurz  und\n gut", None, 140), "kurz und gut");
+        let around = snippet(&text, Some(60), 30);
+        assert!(around.starts_with("… ") && around.ends_with(" …"), "{around}");
+        assert_eq!(snippet("abc", Some(50), 30), "… ", "an offset past the end");
+        assert_eq!(snippet("äöü", None, 2), "äö …", "characters, not bytes");
+    }
+
+    /// Lists read the start of the text and the tags in one query (sorted like `tags_of`).
+    #[test]
+    fn document_lists_carry_snippet_and_sorted_tags() {
+        let mut c = open_memory().unwrap();
+        let long = "x".repeat(5000);
+        let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text": long}]}]});
+        let d = create_document(&mut c, "note", None, "Lang", &doc, &["beta".into(), "Alpha".into(), "gamma".into()]).unwrap();
+        create_document(&mut c, "note", None, "Leer", &json!({"type":"doc","content":[]}), &[]).unwrap();
+        let list = list_documents(&c, &DocumentFilter::default()).unwrap();
+        let row = list.iter().find(|r| r.id == d.id).unwrap();
+        assert_eq!(row.tags, vec!["Alpha", "beta", "gamma"]);
+        assert_eq!(row.tags, get_document(&c, d.id).unwrap().tags);
+        assert_eq!(row.snippet, format!("{} …", "x".repeat(LIST_SNIPPET)));
+        let empty = list.iter().find(|r| r.title == "Leer").unwrap();
+        assert!(empty.tags.is_empty() && empty.snippet.is_empty());
+    }
+
+    fn para(text: &str) -> Value {
+        json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text": text}]}]})
+    }
+
+    /// A rename or a tag change elsewhere is not overwritten by an editor's stale title or tags:
+    /// the edit becomes a conflict copy, as for a changed body.
+    #[test]
+    fn stale_title_or_tags_make_a_conflict_copy() {
+        let mut c = open_memory().unwrap();
+        let d = create_document(&mut c, "note", None, "Alt", &para("Text"), &["a".into()]).unwrap();
+        // renamed elsewhere (same body)
+        c.execute("UPDATE note_document SET title = 'Neu', updated_at = updated_at + 5 WHERE id = ?1", [d.id]).unwrap();
+        let saved = save_document(&mut c, d.id, "Alt", &para("Text"), &["a".into()], Some(d.updated_at)).unwrap();
+        assert!(saved.conflict_copy.is_some() && !saved.restored);
+        assert_eq!(get_document(&c, d.id).unwrap().title, "Neu", "the rename stays");
+        // tags changed elsewhere
+        let cur = get_document(&c, d.id).unwrap();
+        update_document(&mut c, d.id, "Neu", &para("Text"), &["b".into()]).unwrap();
+        c.execute("UPDATE note_document SET updated_at = ?2 WHERE id = ?1", [d.id, cur.updated_at + 7]).unwrap();
+        let saved = save_document(&mut c, d.id, "Neu", &para("Text"), &["a".into()], Some(cur.updated_at)).unwrap();
+        assert!(saved.conflict_copy.is_some());
+        assert_eq!(get_document(&c, d.id).unwrap().tags, vec!["b"]);
+        // nothing differs (same state written twice): no copy, just a save
+        let cur = get_document(&c, d.id).unwrap();
+        let saved = save_document(&mut c, d.id, "Neu", &para("Text"), &[" B ".into()], Some(cur.updated_at - 1)).unwrap();
+        assert!(saved.conflict_copy.is_none());
+    }
+
+    /// Edits to a document deleted elsewhere become a new document of the same kind.
+    #[test]
+    fn edits_of_a_deleted_document_are_kept() {
+        let mut c = open_memory().unwrap();
+        let d = create_document(&mut c, "note", None, "Weg", &para("vorher"), &["t".into()]).unwrap();
+        delete_document(&c, d.id).unwrap();
+        let saved = save_document(&mut c, d.id, "Weg", &para("ungespeichert"), &["t".into()], Some(d.updated_at)).unwrap();
+        assert!(saved.restored);
+        let copy = saved.conflict_copy.unwrap();
+        assert_eq!(saved.document.id, copy.id);
+        assert_eq!(copy.kind, "note");
+        assert_eq!(copy.tags, vec!["t"]);
+        assert!(get_document(&c, copy.id).unwrap().doc.to_string().contains("ungespeichert"));
+        // without a base (no version known) a missing document stays an error
+        assert!(matches!(save_document(&mut c, 9999, "x", &para("y"), &[], None), Err(UserError::NotFound)));
+        assert_eq!(kind_of_body(&json!({"kind": "study"})), "study");
+        assert_eq!(kind_of_body(&json!({"kind": "sermon"})), "sermon");
+        assert_eq!(kind_of_body(&json!({"type": "doc"})), "note");
     }
 
     #[test]
@@ -1086,6 +1232,11 @@ mod tests {
         assert_eq!(list_documents(&c, &unfiled).unwrap().len(), 2);
         let sermons = DocumentFilter { kind: Some("sermon".into()), ..Default::default() };
         assert_eq!(list_documents(&c, &sermons).unwrap()[0].id, s.id);
+        // the menu's recent documents: only the newest, in the same order as the full list
+        let all = list_documents(&c, &DocumentFilter::default()).unwrap();
+        let recent = list_documents(&c, &DocumentFilter { limit: Some(2), ..Default::default() }).unwrap();
+        assert_eq!(recent.iter().map(|d| d.id).collect::<Vec<_>>(), all.iter().take(2).map(|d| d.id).collect::<Vec<_>>());
+        assert_eq!(list_documents(&c, &DocumentFilter { limit: Some(1), kind: Some("note".into()), ..Default::default() }).unwrap().len(), 1);
         assert_eq!(list_folders(&c).unwrap()[0].document_count, 1);
 
         move_document(&c, s.id, Some(folder.id)).unwrap();
@@ -1132,6 +1283,23 @@ mod tests {
         let left: i64 = c.query_row("SELECT count(*) FROM collection_item", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0, "trigger removes items");
         assert!(add_item(&c, a.id, &verse(1_001_001, 1_001_001), "").is_err());
+    }
+
+    /// A visit is one transaction of its own, or joins the caller's.
+    #[test]
+    fn history_visits_are_atomic() {
+        let mut c = open_memory().unwrap();
+        add_history(&c, &verse(1_001_001, 1_001_001)).unwrap();
+        assert!(c.is_autocommit(), "committed");
+        {
+            let tx = c.transaction().unwrap();
+            add_history(&tx, &verse(2_001_001, 2_001_001)).unwrap();
+        } // rolled back
+        assert_eq!(list_history(&c, 10).unwrap().len(), 1);
+        for i in 0..(HISTORY_KEEP + 3) {
+            add_history(&c, &verse(1_001_001 + i % 7, 1_001_001 + i % 7)).unwrap();
+        }
+        assert_eq!(list_history(&c, 10_000).unwrap().len() as i64, HISTORY_KEEP);
     }
 
     #[test]

@@ -14,6 +14,7 @@ import { pointRect, useFloatingPosition } from '../../app/floating';
 import type { Testament } from '../../ipc/api';
 import { dossiersAt } from './dossiers';
 import { canonRuns, presentFrom, type PresentSource } from './gather';
+import { extrasFor, type ExtraEntry } from './presentExtras';
 import './texts';
 import './texts.themes';
 import './slides.css';
@@ -30,29 +31,6 @@ export interface MenuEntry {
   label: string;
   source: PresentSource;
   append?: boolean;
-}
-
-/** An entry other modules add to the menu (e.g. "Open in new session"), shown below a line. */
-export interface ExtraEntry {
-  label: string;
-  run: () => void;
-}
-
-const extraSources: ((ctx: PresentContext) => ExtraEntry[])[] = [];
-
-/** Adds entries to the menu for every context (the function returns none where it has nothing). */
-export function registerPresentExtras(fn: (ctx: PresentContext) => ExtraEntry[]): void {
-  extraSources.push(fn);
-}
-
-function extrasFor(ctx: PresentContext): ExtraEntry[] {
-  return extraSources.flatMap((fn) => {
-    try {
-      return fn(ctx);
-    } catch {
-      return [];
-    }
-  });
 }
 
 function refLang(): DisplayLang {

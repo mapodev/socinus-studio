@@ -74,9 +74,9 @@ pub fn labels(lang: Lang) -> Value {
             "Skrócono: osiągnięto maksymalną liczbę wersetów tej książki.",
         ])),
         ("bookFreeOnly", l([
-            "Diese Fassung enthält nur gemeinfreie Texte; geschützte Texte (Rakower NT, Werke) stehen als Verweis mit Werk und Abschnitt.",
-            "This copy holds only public-domain texts; protected texts (Racovian NT, works) appear as references with work and section.",
-            "Ta wersja zawiera tylko teksty z domeny publicznej; teksty chronione (NT rakowski, dzieła) pojawiają się jako odnośniki z dziełem i rozdziałem.",
+            "Diese Fassung enthält nur gemeinfreie Texte; geschützte Texte (Werke) stehen als Verweis mit Werk und Abschnitt.",
+            "This copy holds only public-domain texts; protected texts (works) appear as references with work and section.",
+            "Ta wersja zawiera tylko teksty z domeny publicznej; teksty chronione (dzieła) pojawiają się jako odnośniki z dziełem i rozdziałem.",
         ])),
         ("bookPreviewCut", l([
             "Vorschau: nur der Anfang des Buchs; das PDF enthält alles.",

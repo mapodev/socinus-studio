@@ -87,7 +87,9 @@ async function copyThenUndo(label: string) {
   await typeTitle(label, 'Mine');
   await waitFor(() => expect(user.updateDocument).toHaveBeenCalledWith(ORIGINAL, 'Mine', expect.anything(), [], expect.anything()));
   copyExists = false;
-  await act(async () => changed.emit('documents'));
+  // app undo announces `all` (`commands/undo.rs::stepped`); a `documents` event right after an own
+  // save is taken for that save's echo
+  await act(async () => changed.emit('all'));
 }
 
 /** The editor shows the original again and the next edit is saved on top of it. */

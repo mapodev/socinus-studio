@@ -1,0 +1,60 @@
+/* Crash report dialog, the notice after an abnormal end, and the window's error fallback. */
+.crash-dialog {
+  width: min(760px, 92vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.crash-dialog h2 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+.crash-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-text-secondary);
+}
+.crash-text {
+  flex: 1;
+  min-height: 260px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+  background: var(--c-surface);
+  color: var(--c-text);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  padding: 8px;
+}
+.crash-status {
+  margin: 0;
+  font-size: 13px;
+}
+.crash-status.error {
+  color: var(--c-danger);
+}
+.app-crashed {
+  max-width: 560px;
+  margin: 18vh auto 0;
+  padding: 24px;
+  text-align: center;
+  font-family: var(--font-text);
+  color: var(--c-text);
+}
+.app-crashed-title {
+  font-family: var(--font-display);
+  font-size: 1.3em;
+  margin: 0 0 8px;
+}
+.app-crashed-hint {
+  margin: 0 0 18px;
+}
+.app-crashed-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}

@@ -72,15 +72,19 @@ export interface NamePart {
 
 export interface SessionMeta {
   parts: NamePart[];
+  /** The started task and its checklist (`src/app/tasks/`, read there with `parseTask`). */
+  task?: unknown;
 }
 
 export function parseMeta(raw: unknown): SessionMeta {
   const parts = isObject(raw) && Array.isArray(raw.parts) ? raw.parts : [];
-  return {
+  const meta: SessionMeta = {
     parts: parts
       .filter((p): p is NamePart => isObject(p) && (p.kind === 'passage' || p.kind === 'search' || p.kind === 'word') && typeof p.text === 'string' && p.text.trim() !== '')
       .slice(0, 2),
   };
+  if (isObject(raw) && isObject(raw.task)) meta.task = raw.task;
+  return meta;
 }
 
 const MAX_PART = 40;

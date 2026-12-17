@@ -51,14 +51,19 @@ struct Source {
     src: &'static str,
     /// Zieldatei im Paket.
     dst: &'static str,
+    /// Indexes the app's queries need that the pipeline file does not bring (created in the
+    /// encrypted copy, schema `enc`).
+    indexes: &'static str,
 }
 
 const SOURCES: &[Source] = &[
-    Source { src: "bible.db", dst: "bible.szdb" },
-    Source { src: "library.db", dst: "library.szdb" },
-    Source { src: "lxx_grc.db", dst: "lxx_grc.szdb" },
-    Source { src: "lxx_en.db", dst: "lxx_en.szdb" },
-    Source { src: "semantic.db", dst: "semantic.szdb" },
+    Source { src: "bible.db", dst: "bible.szdb", indexes: "" },
+    // The work reader asks for the previous and next section on every section load and lists the
+    // table of contents by ordinal: without this index each was a sort of the work's sections.
+    Source { src: "library.db", dst: "library.szdb", indexes: "CREATE INDEX IF NOT EXISTS enc.section_work_ordinal ON section(work_id, ordinal);" },
+    Source { src: "lxx_grc.db", dst: "lxx_grc.szdb", indexes: "" },
+    Source { src: "lxx_en.db", dst: "lxx_en.szdb", indexes: "" },
+    Source { src: "semantic.db", dst: "semantic.szdb", indexes: "" },
 ];
 
 fn material_path() -> PathBuf {
@@ -143,7 +148,7 @@ fn sha256_file(path: &Path) -> String {
 }
 
 /// Verschlüsselt eine Klartextdatei per `sqlcipher_export` und setzt `meta.studio_build_id`.
-fn encrypt(src: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> rusqlite::Result<()> {
+fn encrypt(src: &Path, dst: &Path, key: &[u8; 32], build_id: &str, indexes: &str) -> rusqlite::Result<()> {
     let _ = fs::remove_file(dst);
     // Speicherverbindung als Hauptdatei; Quelle nur lesend (URI mode=ro, leerer KEY = Klartext).
     let conn = Connection::open_with_flags(
@@ -162,6 +167,10 @@ fn encrypt(src: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -> rusqlite::
     )
     .map_err(|e| { eprintln!("ATTACH enc: {e}"); e })?;
     conn.query_row("SELECT sqlcipher_export('enc', 'src')", [], |_| Ok(())).map_err(|e| { eprintln!("export: {e}"); e })?;
+    conn.execute_batch(indexes).map_err(|e| { eprintln!("indexes: {e}"); e })?;
+    // Ship the planner statistics: without `sqlite_stat1` SQLite guesses join orders from the
+    // index shapes alone and picks scans over tens of thousands of rows (e.g. work quotes per verse).
+    conn.execute_batch("ANALYZE enc;").map_err(|e| { eprintln!("analyze: {e}"); e })?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS enc.meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
     conn.execute("INSERT OR REPLACE INTO enc.meta (key, value) VALUES ('studio_build_id', ?1)", [build_id])?;
     conn.execute_batch("DETACH DATABASE enc; DETACH DATABASE src;")?;
@@ -753,7 +762,7 @@ fn main() {
         let t = Instant::now();
         let dst = out.join(s.dst);
         let key = derive_file_key(&m, s.dst).unwrap();
-        encrypt(&src, &dst, &key, &m.build_id).unwrap_or_else(|e| panic!("{}: {e}", s.src));
+        encrypt(&src, &dst, &key, &m.build_id, s.indexes).unwrap_or_else(|e| panic!("{}: {e}", s.src));
         let lexicon = lexicon_counts(&dst, &key).expect("Lexikontabellen zählen");
         if lexicon.iter().any(|(t, _)| *t == "strong") {
             if let Some(dir) = overlay.as_deref().filter(|d| d.is_dir()) {
@@ -829,6 +838,42 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_library_package_gets_the_section_order_index() {
+        let dir = std::env::temp_dir().join(format!("studio-libidx-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("library.db");
+        Connection::open(&src)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE section (id INTEGER PRIMARY KEY, work_id INTEGER, parent_id INTEGER, ordinal INTEGER, level INTEGER, title TEXT);
+                 CREATE INDEX section_tree_idx ON section(work_id, parent_id, ordinal);
+                 INSERT INTO section VALUES (1, 7, NULL, 1, 1, 'a'), (2, 7, 1, 2, 2, 'b'), (3, 7, NULL, 3, 1, 'c');",
+            )
+            .unwrap();
+        let lib = SOURCES.iter().find(|s| s.src == "library.db").unwrap();
+        let dst = dir.join(lib.dst);
+        let key = [5u8; 32];
+        encrypt(&src, &dst, &key, "test", lib.indexes).unwrap();
+        let c = Connection::open(&dst).unwrap();
+        c.execute_batch(&format!("PRAGMA key = \"{}\";", sqlcipher_key_literal(&key))).unwrap();
+        let plan: Vec<String> = c
+            .prepare("EXPLAIN QUERY PLAN SELECT id FROM section WHERE work_id = 7 AND ordinal < 3 ORDER BY ordinal DESC LIMIT 1")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(plan.iter().any(|p| p.contains("section_work_ordinal")), "{plan:?}");
+        assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
+        let prev: i64 = c.query_row("SELECT id FROM section WHERE work_id = 7 AND ordinal < 3 ORDER BY ordinal DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(prev, 2);
+        let stats: i64 = c.query_row("SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'section'", [], |r| r.get(0)).unwrap();
+        assert!(stats > 0, "the package carries planner statistics");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn overlay_updates_inserts_and_relaxes_source() {

@@ -48,7 +48,7 @@
 .errata-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
 .errata-meta dt { color: var(--c-text-secondary); }
 .errata-meta dd { margin: 0; }
-.errata-rev { font-family: ui-monospace, monospace; color: var(--c-text-secondary); }
+.errata-rev { font-family: var(--font-mono); color: var(--c-text-secondary); }
 .errata-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--c-text-secondary); }
 .errata-field small { font-size: 11px; }
 .errata-field input, .errata-field textarea {

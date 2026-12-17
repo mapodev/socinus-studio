@@ -13,7 +13,8 @@ import { api, inTauri, MARK_COLORS, parseGuardError, userApi, type Anchor, type 
 import { HIGHLIGHT_LABEL_MAX, HIGHLIGHTS_MAX_IDS, HIGHLIGHTS_PAGE, highlightsApi, type HighlightFilter, type HighlightRow } from '../../ipc/highlights';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { anchorPassage, errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, anchorPassage, errorText, useUserData } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { recordInfo } from '../../app/undo';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
@@ -63,12 +64,21 @@ export function HighlightsPanel(props: PanelProps) {
   const filterKey = JSON.stringify(filter);
   // Chips and scope menu count all colours; the list headings count the chosen colours.
   const baseKey = JSON.stringify(base);
+  // in a hidden dock tab, marking verses in the reader only marks the lists stale
+  const visible = usePanelVisible(props.api);
+  const listOpts = { delayMs: LIST_DELAY_MS, visible };
   const counts = useUserData(
     () => (inTauri() ? highlightsApi.counts(base).then((data) => ({ ...data, key: baseKey })) : Promise.reject(new Error('no user data'))),
     ['highlights'],
     [baseKey],
+    listOpts,
   );
-  const colorCounts = useUserData(() => (inTauri() && colors.length > 0 ? highlightsApi.counts(filter) : Promise.resolve(null)), ['highlights'], [filterKey]);
+  const colorCounts = useUserData(
+    () => (inTauri() && colors.length > 0 ? highlightsApi.counts(filter) : Promise.resolve(null)),
+    ['highlights'],
+    [filterKey],
+    listOpts,
+  );
   const headCounts = colors.length > 0 ? (colorCounts.data ?? undefined) : counts.data;
 
   // A book or work scope whose last highlight is gone falls back to "all" (with a style filter
@@ -79,7 +89,7 @@ export function HighlightsPanel(props: PanelProps) {
     if (!style && freshCounts && staleScope(scope, freshCounts)) setScope('all');
   }, [freshCounts, scope, style]);
 
-  const { rows, total, error: loadError, loadMore } = useHighlightPages(filter, inTauri());
+  const { rows, total, error: loadError, loadMore } = useHighlightPages(filter, inTauri(), visible);
   const list = useMemo(() => groupRows(rows, uiLang), [rows, uiLang]);
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
 
@@ -148,7 +158,7 @@ export function HighlightsPanel(props: PanelProps) {
       const key = anchorKey(a);
       if (requested.current.has(key) || seen.has(key)) continue;
       seen.add(key);
-      const into = isProtectedAnchor(a, defaultVersion) ? guarded : free;
+      const into = isProtectedAnchor(a) ? guarded : free;
       if (into === guarded && paused) continue;
       if (into.length < RESOLVE_BATCH) into.push(a);
     }
@@ -187,8 +197,7 @@ export function HighlightsPanel(props: PanelProps) {
       }
     }, 60);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, range, defaultVersion, paused]);
+  }, [list, range, defaultVersion, paused, t]);
 
   const run = async (job: () => Promise<string | null>) => {
     try {
@@ -417,6 +426,7 @@ export function HighlightsPanel(props: PanelProps) {
 
       <MeasuredList
         className="hl-list"
+        findRoot
         scroll="self"
         count={list.length}
         estimate={58}
@@ -425,6 +435,12 @@ export function HighlightsPanel(props: PanelProps) {
         itemKey={itemKey}
         onRange={onRange}
         onNearEnd={loadMore}
+        findText={(i) => {
+          const r = list[i]!;
+          if (r.kind === 'head') return r.label;
+          const q = previews[anchorKey(r.row.anchor)];
+          return `${rowRef(r.row, uiLang)} ${q && !q.error ? q.parts.map((p) => p.text).join(' ').slice(0, 200) : ''}`;
+        }}
         render={(i) => {
           const r = list[i]!;
           if (r.kind === 'head') {

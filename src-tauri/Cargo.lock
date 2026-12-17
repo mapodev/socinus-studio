@@ -5545,7 +5545,7 @@ dependencies = [
 
 [[package]]
 name = "sozzini-studio"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -5562,6 +5562,7 @@ dependencies = [
  "kurbo",
  "libc",
  "log",
+ "memmap2",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -5576,6 +5577,7 @@ dependencies = [
  "rmcp",
  "rusqlite",
  "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2 0.10.9",

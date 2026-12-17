@@ -1,5 +1,6 @@
 //! Files the app and the MCP server share in the app data directory:
-//! - `mcp.json`: the two switches from Settings → AI access (off by default);
+//! - `mcp.json`: the switches from Settings → AI access (all off by default): `enabled`,
+//!   `userData` ([`McpSettings`]) and `allowWrite`, `allowControl` ([`McpAccess`]);
 //! - `mcp-log.jsonl`: the last tool calls (local only, no returned text);
 //! and the Claude Desktop entry written by "Add to Claude Desktop".
 
@@ -24,8 +25,37 @@ pub struct McpSettings {
     pub user_data: bool,
 }
 
+/// The two switches for acting tools, stored next to [`McpSettings`] in `mcp.json` (both off by
+/// default; both need [`McpSettings::enabled`] as well).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAccess {
+    /// "Allow changes to my data": the write tools (highlights, notes, documents, lists …).
+    #[serde(default, rename = "allowWrite")]
+    pub write: bool,
+    /// "Allow controlling the app": `open_in_app` and the exports (`export_pdf`).
+    #[serde(default, rename = "allowControl")]
+    pub control: bool,
+}
+
 pub fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join("mcp.json")
+}
+
+fn read_object(data_dir: &Path) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read_to_string(settings_path(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Writes `values` over the keys already in `mcp.json` (other switches stay as they are).
+fn merge(data_dir: &Path, values: serde_json::Value) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let mut obj = read_object(data_dir);
+    if let serde_json::Value::Object(m) = values {
+        obj.extend(m);
+    }
+    let tmp = data_dir.join("mcp.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&obj).map_err(std::io::Error::other)?)?;
+    std::fs::rename(tmp, settings_path(data_dir))
 }
 
 /// Reads the switches; a missing or unreadable file means "off".
@@ -34,10 +64,16 @@ pub fn load(data_dir: &Path) -> McpSettings {
 }
 
 pub fn save(data_dir: &Path, settings: &McpSettings) -> std::io::Result<()> {
-    std::fs::create_dir_all(data_dir)?;
-    let tmp = data_dir.join("mcp.json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?)?;
-    std::fs::rename(tmp, settings_path(data_dir))
+    merge(data_dir, serde_json::to_value(settings).map_err(std::io::Error::other)?)
+}
+
+/// Reads the acting switches; a missing or unreadable file means "off".
+pub fn load_access(data_dir: &Path) -> McpAccess {
+    std::fs::read_to_string(settings_path(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_access(data_dir: &Path, access: &McpAccess) -> std::io::Result<()> {
+    merge(data_dir, serde_json::to_value(access).map_err(std::io::Error::other)?)
 }
 
 /// The app data directory as Tauri computes it (`<data dir>/<identifier>`, debug builds with
@@ -185,6 +221,20 @@ mod tests {
         assert!(load(&dir).enabled);
         std::fs::write(settings_path(&dir), "garbage").unwrap();
         assert!(!load(&dir).enabled, "unreadable file means off");
+    }
+
+    #[test]
+    fn access_switches_are_off_by_default_and_survive_the_other_switches() {
+        let dir = tmpdir("access");
+        assert_eq!(load_access(&dir), McpAccess::default());
+        save_access(&dir, &McpAccess { write: true, control: false }).unwrap();
+        // Saving the first two switches (Settings, undo) keeps the acting ones and vice versa.
+        save(&dir, &McpSettings { enabled: true, user_data: true }).unwrap();
+        assert_eq!(load_access(&dir), McpAccess { write: true, control: false });
+        save_access(&dir, &McpAccess { write: false, control: true }).unwrap();
+        assert_eq!(load(&dir), McpSettings { enabled: true, user_data: true });
+        let raw = std::fs::read_to_string(settings_path(&dir)).unwrap();
+        assert!(raw.contains("\"allowControl\": true") && raw.contains("\"allowWrite\": false"), "{raw}");
     }
 
     #[test]

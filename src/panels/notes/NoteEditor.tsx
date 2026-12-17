@@ -2,16 +2,16 @@
  * Editor of one note document (TipTap): headings, lists, bold/italic, quote, automatic passage
  * links and embedded passages. Saves automatically (debounced) through `userApi`.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2 } from 'lucide-react';
+import { Bold, BookOpenText, Heading1, Heading2, Italic, List, ListOrdered, PanelRight, Quote, Trash2, Waves } from 'lucide-react';
 import { api, userApi, type Anchor, type DocJson, type VersionInfo } from '../../ipc/api';
 import { VersionOptions } from '../../app/VersionOptions';
 import { formatReference, parseQuery } from '../../core/bibleref';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, errorText, passageAnchor, useUserDataChanged } from '../../app/userData';
+import { anchorLabel, anchorPassage, changeTouches, errorText, isBusyError, passageAnchor, useUserDataChanged } from '../../app/userData';
 import { registerLocalUndo, sealUndo } from '../../app/undo';
 import { isUntitled } from '../../app/docTitle';
 import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
@@ -20,12 +20,25 @@ import { noteAutoTitle } from './noteExport';
 import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
-import { createAutosave, flushOnHide } from '../../app/autosave';
+import { createAutosave, createOwnEcho, flushOnHide } from '../../app/autosave';
 import { Floating } from '../../app/floating';
 import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
 import { openWikiLink, wikiAttrsOf } from './wikiOpen';
 import { Backlinks, WikiSuggestPopup } from './WikiParts';
+import { DossierBadges, dossierBadgesKey } from './dossierBadges';
+import { DocCheckButton } from '../dossier/DocCheck';
+import { noteRanges } from '../dossier/docCheck';
+import { openDossier } from '../../app/workspaceApi';
+import { FIND_ROOT } from '../../app/find/registry';
+import { openTextEchoes } from '../echoes/open';
 
+
+/** Echoes in the library (FEATURES B21b) of the selection, or of the paragraph at the cursor. */
+function echoNote(editor: Editor): void {
+  const { from, to, empty, $from } = editor.state.selection;
+  const text = empty ? $from.parent.textContent : editor.state.doc.textBetween(from, to, '\n');
+  openTextEchoes(text, useSettings.getState().uiLang);
+}
 
 function splitTags(s: string): string[] {
   return s
@@ -70,6 +83,8 @@ export function NoteEditor({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const knownDoc = useRef('');
+  /** Own saves: their change events skip the refetch. */
+  const echo = useMemo(() => createOwnEcho(), []);
   /** The open `[[` query (autocomplete) and the key handler of its popup. */
   const [suggest, setSuggest] = useState<WikiQueryState | null>(null);
   const suggestKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
@@ -84,6 +99,11 @@ export function NoteEditor({
       DossierEmbed,
       WikiLink.configure({ lang: () => useSettings.getState().uiLang }),
       WikiSuggest.configure({ onChange: (s) => setSuggest(s), onKey: (e) => suggestKeys.current(e) }),
+      DossierBadges.configure({
+        lang: () => useSettings.getState().uiLang,
+        label: (title) => translate(useSettings.getState().uiLang, 'dossier.badge', { t: title }),
+        open: openDossier,
+      }),
     ],
     editorProps: {
       attributes: { class: 'note-prose', spellcheck: 'true' },
@@ -107,7 +127,13 @@ export function NoteEditor({
     onUpdate: () => scheduleRef.current(),
   });
 
-  const flush = () => autosave.flush();
+  const flush = useCallback(() => autosave.flush(), [autosave]);
+
+  // Dossier badges carry titles in the interface language: redraw them when it changes.
+  const uiLang = useSettings((s) => s.uiLang);
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(dossierBadgesKey, true));
+  }, [editor, uiLang]);
 
   function schedule() {
     if (!editorReady.current) return;
@@ -126,7 +152,14 @@ export function NoteEditor({
         }
         const target = targetOf(id);
         const base = baseRef.current.id === target ? baseRef.current.at : null;
-        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base);
+        echo.start();
+        const saved = await userApi.updateDocument(target, titleRef.current.trim() || t('notes.untitled'), doc, splitTags(tagsRef.current), base).then(
+          (r) => (echo.done(true), r),
+          (e: unknown) => {
+            echo.done(false);
+            throw e;
+          },
+        );
         const copy = saved.conflictCopy;
         if (copy) {
           // the document changed while this edit waited (e.g. on another device): the edit is a
@@ -135,7 +168,7 @@ export function NoteEditor({
           baseRef.current = { id: copy.id, at: copy.updatedAt };
           knownDoc.current = JSON.stringify(copy.doc);
           setStatus('saved');
-          setError(t('notes.savedAsCopy'));
+          setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
           setShown(copy.id);
           setFolderId(copy.folderId);
           onRedirectRef.current?.(copy.id);
@@ -146,6 +179,12 @@ export function NoteEditor({
         setStatus('saved');
         setError(null);
       } catch (e) {
+        // held by another process for a moment: written with the next try, nothing is lost
+        if (isBusyError(e)) {
+          setStatus('saving');
+          autosave.touch();
+          return;
+        }
         setStatus('error');
         setError(errorText(e, t));
       }
@@ -173,6 +212,7 @@ export function NoteEditor({
   const [folderId, setFolderId] = useState<number | null>(null);
 
   // Load the document when the selection changes; save the previous one first.
+  const loadFailed = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     if (!editor) return;
     if (redirect.current?.to === id) {
@@ -202,13 +242,12 @@ export function NoteEditor({
         setStatus('idle');
         setError(null);
       })
-      .catch((e: unknown) => alive && setError(errorText(e, t)));
+      .catch((e: unknown) => alive && loadFailed(e));
     return () => {
       alive = false;
       void flush();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, editor]);
+  }, [id, editor, flush]);
 
   // While the editor has focus, ⌘Z / ⇧⌘Z undo its typing only (TipTap history); app undo is the
   // toolbar button or ⌘Z elsewhere.
@@ -254,7 +293,13 @@ export function NoteEditor({
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], () => refresh(false));
+  useUserDataChanged(['documents'], (area, change) => {
+    // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
+    if (area === 'documents' && echo.isEcho()) return;
+    // a save in another editor names its document: no refetch of this one
+    if (!changeTouches(change, id, targetOf(id))) return;
+    refresh(false);
+  });
 
   /** Leaving the editor ends its undo entry: the next typing becomes a new one. */
   const onBlurEditor = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -329,6 +374,8 @@ export function NoteEditor({
             {tool(t('notes.ordered'), active?.ordered, () => editor.chain().focus().toggleOrderedList().run(), ListOrdered)}
             {tool(t('notes.quote'), active?.quote, () => editor.chain().focus().toggleBlockquote().run(), Quote)}
             <EmbedButton editor={editor} group={group} icon={BookOpenText} />
+            <DocCheckButton ranges={() => noteRanges(editor.getJSON() as DocJson)} />
+            {tool(t('echoes.noteAction'), undefined, () => echoNote(editor), Waves)}
           </>
         )}
         <span className="note-status muted">{status === 'saving' ? t('notes.saving') : status === 'saved' ? t('notes.saved') : ''}</span>
@@ -358,7 +405,7 @@ export function NoteEditor({
       {error && <p className="error note-error">{error}</p>}
       {exportStatus && <p className="muted small note-error">{exportStatus}</p>}
       <div className="note-body-row">
-        <div className="note-body" ref={bodyRef}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
+        <div className="note-body" ref={bodyRef} {...FIND_ROOT}>{loaded ? <EditorContent editor={editor} /> : <p className="muted">{t('notes.loading')}</p>}</div>
         {showBacklinks && <Backlinks documentId={shown} className="note-backlinks" />}
       </div>
       {editor && suggest && (
@@ -392,13 +439,16 @@ function EmbedButton({ editor, group, icon: Icon }: { editor: Editor; group: Lin
   const box = useRef<HTMLSpanElement>(null);
   const popId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    api.listVersions().then(setVersions).catch(() => setVersions([]));
+  // Prefill from the passage shown when the popover opens; later navigation leaves the field alone.
+  const prefill = useEffectEvent(() => {
     const a = passageAnchor(passage);
     if (a.type === 'bible') setRef(formatReference(a.canonFrom, a.canonTo, lang, 'short'));
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (!open) return;
+    api.listVersions().then(setVersions).catch(() => setVersions([]));
+    prefill();
   }, [open]);
 
   const insert = async () => {

@@ -209,5 +209,8 @@ describe('automatic backup status', () => {
     expect(autoStatusLine(ok)).toEqual({ key: 'fullBackup.auto.last', vars: { when: 5 } });
     const failed = auto({ status: { lastAt: 5, lastPath: '/x', lastBytes: 1, lastError: 'e', failedAt: 9 } });
     expect(autoStatusLine(failed).key).toBe('fullBackup.auto.failed');
+    const damaged = { lastAt: null, lastPath: null, lastBytes: null, lastError: '[backup:config-damaged] autobackup.json', failedAt: 9 };
+    expect(autoStatusLine(auto({ enabled: false, folder: null, status: damaged })).key).toBe('fullBackup.auto.damaged');
+    expect(autoStatusLine(auto({ status: { ...damaged, lastAt: 10 } })).key).toBe('fullBackup.auto.last');
   });
 });

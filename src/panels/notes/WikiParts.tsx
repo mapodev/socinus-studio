@@ -12,10 +12,12 @@ import { linkIndexApi } from '../../ipc/notelinks';
 import { plural, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { Floating } from '../../app/floating';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, isDocumentEdit, useUserData } from '../../app/userData';
+import type { UserDataChange } from '../../ipc/api';
 import { openDocument } from '../../app/workspaceApi';
 import { formatReference } from '../../core/bibleref';
-import { parsePassageQuery, WIKI_LINK, type WikiAttrs, type WikiQueryState } from './wikiLink';
+import type { WikiQueryState } from './wikiLink';
+import { parsePassageQuery, RETRY_MS, WIKI_LINK, type WikiAttrs } from './wikiShared';
 import { LinkedDocItem } from './LinkedDocItem';
 import './linkTexts';
 
@@ -29,8 +31,6 @@ export interface WikiOption {
 }
 
 const DOC_LIMIT = 8;
-/** Pause before asking an incomplete link index again. */
-export const RETRY_MS = 1500;
 const BOOK_LIMIT = 4;
 
 /** Options for a query: the passage it names, matching documents and books, then "new note". */
@@ -134,8 +134,7 @@ export function WikiSuggestPopup({
       alive = false;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.query, documentId, uiLang]);
+  }, [state.query, documentId, uiLang, t]);
 
   const choose = async (o: WikiOption | undefined) => {
     if (!o) return;
@@ -207,10 +206,25 @@ export function WikiSuggestPopup({
   );
 }
 
-/** "Linked from": the documents that link to this one (by uid or by title). */
-export function Backlinks({ documentId, className }: { documentId: number; className?: string }) {
+/**
+ * Whether a change can alter the backlinks of `documentId`: typing in that document itself cannot
+ * (who links to it is decided by the other documents), every other document change can.
+ */
+export function affectsBacklinks(change: UserDataChange, documentId: number): boolean {
+  return !(isDocumentEdit(change) && change.ids?.length === 1 && change.ids[0] === documentId);
+}
+
+/**
+ * "Linked from": the documents that link to this one (by uid or by title). Reloads coalesced like
+ * the document lists, not while its tab is hidden, and not for edits of the document itself.
+ */
+export function Backlinks({ documentId, className, visible = true }: { documentId: number; className?: string; visible?: boolean }) {
   const t = useT();
-  const back = useUserData(() => linkIndexApi.backlinks(documentId), ['documents'], [documentId]);
+  const back = useUserData(() => linkIndexApi.backlinks(documentId), ['documents'], [documentId], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+    ignore: (change) => !affectsBacklinks(change, documentId),
+  });
   const list = back.data?.docs ?? [];
   const incomplete = back.data?.complete === false;
   // The index catches up a bounded number of documents per query: ask again until it is complete.

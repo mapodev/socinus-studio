@@ -14,11 +14,13 @@ pub mod fileio;
 pub mod navlock;
 pub mod guard;
 pub mod keys;
+pub mod live;
 pub mod mcp;
 pub mod menu;
 pub mod modules;
 pub mod user;
 pub mod pdf;
+pub mod rntedition;
 pub mod sessions;
 pub mod shots;
 #[cfg(debug_assertions)]
@@ -82,7 +84,7 @@ pub fn run() {
     // One instance (registered first): a second launch opens a window here and exits. `--mcp`
     // never gets this far (see `main.rs`), so the headless MCP server is never forwarded.
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| windows::on_second_launch(app, &args)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| windows::on_second_launch(app, &args, &cwd)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(navlock::plugin())
@@ -110,10 +112,15 @@ pub fn run() {
         .manage(AppState { content: RwLock::new(None), content_error: RwLock::new(None) })
         .manage(commands::modules::ModulesState::default())
         .manage(commands::updates::UpdateState::default())
+        .manage(live::LiveState::default())
+        // Camera and microphone only for the Live Studio window; every other window is refused
+        // (without a handler wry grants them to any page, livestream PLAN §5/§6.3).
+        .on_permission_request(|webview, kind| live::permission(webview.label(), kind))
         .setup(|app| {
             commands::perf::mark("setup-start");
             if let Ok(dir) = app.path().app_log_dir() {
                 applog::attach_file(&dir);
+                applog::crash::start(&dir);
             }
             let handle = app.handle().clone();
             applog::on_error(move || {
@@ -139,6 +146,9 @@ pub fn run() {
                     commands::notelinks::install(app.handle());
                     let handle = app.handle().clone();
                     std::thread::spawn(move || commands::undo_custom::purge_module_trash(&handle));
+                    // Print copies and library files of earlier runs (exported text, fonts).
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || commands::pdf::prune_print_caches(&handle));
                 }
                 Err(e) => {
                     app.manage(user::UserStore::unavailable(e.to_string()));
@@ -221,20 +231,40 @@ pub fn run() {
         // macOS: closing the last window keeps the app running, like a browser.
         // The automatic backup "on quit" (F19) holds the exit for a bounded time, then quits.
         tauri::RunEvent::ExitRequested { code, api, .. } => {
-            if !windows::on_exit_requested(app, code) || commands::fullbackup::on_quit_requested(app) {
+            // The windows write their pending edits and the user-db lane runs what is queued
+            // before the app ends (`quitsave`); it then exits itself. The backup on quit comes
+            // after that round, so it holds the last edits too. A restart cannot be held (Tauri
+            // ignores `prevent_exit` then; `update_restart` runs the round first).
+            let restart = code == Some(tauri::RESTART_EXIT_CODE);
+            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app))) {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => {
-            if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
-                s.flush();
-            }
-            windows::save_all(app)
-        }
+        tauri::RunEvent::Exit => finish_session(app),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => windows::focus_any(app),
         _ => {}
     });
+}
+
+/// The last steps of every orderly end of the process: pending sync changes are written, the
+/// windows saved and the session marked as ended cleanly (no crash notice on the next start).
+/// Runs on `RunEvent::Exit` and, on Windows, right before the updater's installer ends the process
+/// without one (`updates::update_check` hooks it in).
+pub(crate) fn finish_session(app: &tauri::AppHandle) {
+    // A broadcast still on air unpublishes cleanly before the process ends (bounded).
+    if let Some(live) = app.try_state::<live::LiveState>() {
+        live.shutdown(live::session::STOP_WAIT + std::time::Duration::from_millis(500));
+    }
+    // saves queued on the user-db lane are written before the process ends (bounded)
+    if !commands::userlane::drain(commands::quitsave::LANE_WAIT) {
+        log::warn!("exit: the user-db lane did not finish in time");
+    }
+    if let Some(s) = app.try_state::<sync::runtime::SyncState>() {
+        s.flush();
+    }
+    windows::save_all(app);
+    applog::crash::clean_exit();
 }
 
 #[cfg(test)]

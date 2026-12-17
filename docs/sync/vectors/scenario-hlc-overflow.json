@@ -1,0 +1,226 @@
+{
+  "vector": "scenario-hlc-overflow",
+  "kind": "scenario",
+  "spec": "§4.3",
+  "description": "A forged file gives a note and B's own device record the last valid stamp 4102444800000.ffff (§4.1), which has no successor. Edits of that note stay local (not synced) and no cycle fails; B still writes its new note although its own device record cannot be updated. Steps after a failed stamp write nothing, so the expected state does not depend on what a failed stamp does to the clock.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774400000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003016,
+          "to": 43003016
+        },
+        "body": "first",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003017,
+          "to": 43003017
+        },
+        "body": "second",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774401000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "55555555555555555555555555555555",
+      "at": 1796774402000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774403000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774404000
+    },
+    {
+      "op": "provider",
+      "action": "forge",
+      "state": {
+        "note": [
+          {
+            "id": "00000000000000000000000000000001",
+            "del": {
+              "h": "4102444800000.ffff.eeeeeeeeeeeeeeee",
+              "v": false
+            },
+            "f": {
+              "updatedAt": {
+                "h": "4102444800000.ffff.eeeeeeeeeeeeeeee",
+                "v": 1796774405000
+              }
+            }
+          }
+        ],
+        "device": [
+          {
+            "id": "device:bbbbbbbbbbbbbbbb",
+            "del": {
+              "h": "4102444800000.ffff.eeeeeeeeeeeeeeee",
+              "v": false
+            },
+            "f": {
+              "instance": {
+                "h": "4102444800000.ffff.eeeeeeeeeeeeeeee",
+                "v": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "lastSyncAt": {
+                "h": "4102444800000.ffff.eeeeeeeeeeeeeeee",
+                "v": 1796774403000
+              }
+            }
+          }
+        ]
+      },
+      "opts": {
+        "syncId": "55555555555555555555555555555555",
+        "aliases": [],
+        "rev": 50,
+        "writtenBy": "eeeeeeeeeeeeeeee",
+        "writtenAt": 1796774405000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774406000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000002",
+      "fields": {
+        "body": "second, edited"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774407000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "body": "edited on A"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774408000,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000003",
+      "fields": {
+        "anchor": {
+          "k": "v",
+          "ed": "LUT1912",
+          "from": 43003018,
+          "to": 43003018
+        },
+        "body": "third",
+        "createdAt": 1796774400000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774409000,
+      "expectWrite": true
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "note",
+      "id": "00000000000000000000000000000001",
+      "fields": {
+        "body": "edited on B"
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774410000,
+      "expectWrite": false
+    },
+    {
+      "op": "quiesce",
+      "at": 1796774411000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "bd2e54fc8a7872b1275079a2d9257ab8d8c104a460cafd5841bade984013390a",
+    "count": {
+      "note": 3
+    },
+    "live": {
+      "note": {
+        "00000000000000000000000000000002": {
+          "body": "second, edited"
+        },
+        "00000000000000000000000000000003": {
+          "body": "third"
+        }
+      }
+    },
+    "mirrorFields": [
+      "note 00000000000000000000000000000001 body",
+      "device device:bbbbbbbbbbbbbbbb name"
+    ]
+  }
+}

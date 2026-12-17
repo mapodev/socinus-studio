@@ -5,8 +5,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
@@ -86,39 +88,220 @@ impl Serialize for ContentError {
 pub type Result<T> = std::result::Result<T, ContentError>;
 
 /// Kleiner Vorrat lesender Verbindungen einer Datei.
+///
+/// Re-entrant per thread: a [`Pool::with`] inside another one on the same pool (the guard's
+/// lookups during an export check, for instance) runs on the connection the thread already holds.
+/// Taking a second connection there could wait forever: every holder of the pool might be waiting
+/// for one too, or for the connection its own thread holds.
+///
+/// A content pool starts with one open connection and opens the others only when every open one is
+/// busy ([`Pool::lazy`]); the slots never move, so the addresses in `HELD` stay valid.
 pub struct Pool {
-    conns: Vec<Mutex<Connection>>,
+    conns: Vec<OnceLock<Mutex<Connection>>>,
+    /// Opens a further connection into a free slot (lazy pools only).
+    more: Option<Opener>,
+    /// Held while a connection is added (opened, readied, put in its slot) and while
+    /// [`Pool::each_after`] takes its snapshot, so each connection is either in the snapshot or
+    /// readied after the change made before it (attaching the open data package).
+    grow: Mutex<()>,
+    /// Count of connection releases; a caller that found every connection busy sleeps on `freed`
+    /// until it moves, then takes whichever connection came free (not always the first).
+    releases: Mutex<u64>,
+    freed: Condvar,
+    /// When opening a further connection last failed: no new try before [`RETRY_AFTER`] (a
+    /// caller waits for a busy connection instead of deriving the key again on every call).
+    grow_failed: Mutex<Option<std::time::Instant>>,
 }
+
+/// How long a failed open of a content connection is not tried again.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn recent(at: Option<std::time::Instant>) -> bool {
+    at.is_some_and(|t| t.elapsed() < RETRY_AFTER)
+}
+
+thread_local! {
+    /// Connections this thread holds right now: (pool address, connection index, connection).
+    /// An entry lives exactly as long as the [`Lease`] that pushed it (see [`Held`]).
+    static HELD: std::cell::RefCell<Vec<(usize, usize, *const Connection)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Registers a leased connection as held by this thread; dropping it (before the lease, also on a
+/// panic) removes the entry again.
+struct Held;
+
+impl Held {
+    fn push(pool: &Pool, index: usize, conn: &Connection) -> Held {
+        HELD.with(|h| h.borrow_mut().push((pool.key(), index, conn as *const Connection)));
+        Held
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        HELD.with(|h| {
+            h.borrow_mut().pop();
+        });
+    }
+}
+
+/// A connection taken from the pool; dropping it (also on a panic in the query) wakes one waiter.
+struct Lease<'a> {
+    pool: &'a Pool,
+    index: usize,
+    conn: Option<MutexGuard<'a, Connection>>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.conn.take();
+        *self.pool.releases.lock() += 1;
+        self.pool.freed.notify_one();
+    }
+}
+
+impl Lease<'_> {
+    fn conn(&self) -> &Connection {
+        self.conn.as_ref().expect("leased connection")
+    }
+
+    /// Runs `f` on the leased connection, registered as held by this thread meanwhile.
+    fn run<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
+        let conn = self.conn();
+        let _held = Held::push(self.pool, self.index, conn);
+        f(conn)
+    }
+}
+
+/// Opens one further connection of a lazy pool, ready for use.
+pub type Opener = Box<dyn Fn() -> Result<Connection> + Send + Sync>;
 
 impl Pool {
     pub fn new(conns: Vec<Connection>) -> Pool {
         assert!(!conns.is_empty(), "pool without connections");
-        Pool { conns: conns.into_iter().map(Mutex::new).collect() }
+        Pool { conns: conns.into_iter().map(|c| OnceLock::from(Mutex::new(c))).collect(), more: None, grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new(), grow_failed: Mutex::new(None) }
     }
 
-    /// Runs `f` on every connection in turn (each locked while `f` runs on it).
-    pub fn each(&self, mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
-        for c in &self.conns {
-            f(&c.lock())?;
+    /// A pool of up to `size` connections, `first` open; `more` opens the others when needed.
+    pub fn lazy(first: Connection, size: usize, more: Opener) -> Pool {
+        let conns = std::iter::once(OnceLock::from(Mutex::new(first))).chain((1..size).map(|_| OnceLock::new())).collect();
+        Pool { conns, more: Some(more), grow: Mutex::new(()), releases: Mutex::new(0), freed: Condvar::new(), grow_failed: Mutex::new(None) }
+    }
+
+    /// The open connections with their slot index.
+    fn open_conns(&self) -> impl Iterator<Item = (usize, &Mutex<Connection>)> {
+        self.conns.iter().enumerate().filter_map(|(i, c)| c.get().map(|c| (i, c)))
+    }
+
+    fn key(&self) -> usize {
+        self as *const Pool as usize
+    }
+
+    /// The connection of this pool the current thread already holds (innermost first), with its index.
+    fn held(&self) -> Option<(usize, *const Connection)> {
+        let key = self.key();
+        HELD.with(|h| h.borrow().iter().rev().find(|(k, _, _)| *k == key).map(|(_, i, c)| (*i, *c)))
+    }
+
+    /// Runs `f` on every open connection in turn (each locked while `f` runs on it; one this
+    /// thread already holds is used as it is).
+    pub fn each(&self, f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+        self.each_after(|| {}, f)
+    }
+
+    /// [`Pool::each`] over the connections open once `before` ran; `before` runs while no
+    /// connection is being added, so one added later is readied after it (and not visited twice).
+    fn each_after(&self, before: impl FnOnce(), mut f: impl FnMut(&Connection) -> Result<()>) -> Result<()> {
+        let open: Vec<(usize, &Mutex<Connection>)> = {
+            let _grow = self.grow.lock();
+            before();
+            self.open_conns().collect()
+        };
+        let held = self.held();
+        for (i, c) in open {
+            match held {
+                // SAFETY: see `with`; the outer lease of connection `i` outlives this call.
+                Some((h, ptr)) if h == i => f(unsafe { &*ptr })?,
+                _ => Lease { pool: self, index: i, conn: Some(c.lock()) }.run(&mut f)?,
+            }
         }
         Ok(())
     }
 
-    /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, wartet es auf die erste.
-    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        for c in &self.conns {
-            if let Some(guard) = c.try_lock() {
-                return f(&guard);
+    /// Takes a free connection; when all are busy, opens a further one (lazy pool with a free slot)
+    /// or waits for the first one released, whichever it is.
+    fn lease(&self) -> Lease<'_> {
+        loop {
+            // Read before scanning: a release between the scan and the wait moves the count, so the
+            // wait below returns at once instead of missing it.
+            let seen = *self.releases.lock();
+            for (index, c) in self.open_conns() {
+                if let Some(conn) = c.try_lock() {
+                    return Lease { pool: self, index, conn: Some(conn) };
+                }
+            }
+            if let Some(lease) = self.grow() {
+                return lease;
+            }
+            let mut count = self.releases.lock();
+            while *count == seen {
+                self.freed.wait(&mut count);
             }
         }
-        let guard = self.conns[0].lock();
-        f(&guard)
+    }
+
+    /// Opens a further connection into a free slot and leases it. `None` (the caller then waits
+    /// for a release) when the pool is fixed or full, another thread is adding one, or opening
+    /// failed (logged; the open connections keep serving).
+    fn grow(&self) -> Option<Lease<'_>> {
+        let more = self.more.as_ref()?;
+        let _grow = self.grow.try_lock()?;
+        let (index, slot) = self.conns.iter().enumerate().find(|(_, c)| c.get().is_none())?;
+        if recent(*self.grow_failed.lock()) {
+            return None;
+        }
+        match more() {
+            Ok(conn) => {
+                *self.grow_failed.lock() = None;
+                let conn = slot.get_or_init(|| Mutex::new(conn)).try_lock()?;
+                Some(Lease { pool: self, index, conn: Some(conn) })
+            }
+            Err(e) => {
+                log::warn!("further content connection not opened: {e}");
+                *self.grow_failed.lock() = Some(std::time::Instant::now());
+                None
+            }
+        }
+    }
+
+    /// Führt `f` mit einer freien Verbindung aus; sind alle belegt, mit der zuerst frei werdenden.
+    /// Inside another `with` on this pool (same thread), `f` runs on the connection already held.
+    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if let Some((_, ptr)) = self.held() {
+            // SAFETY: the entry was pushed by a `Lease::run` further up this thread's stack: its
+            // `MutexGuard` keeps the connection locked for this thread and alive (the pool cannot
+            // drop or move while borrowed) until that frame returns, which is after this call; the
+            // entry is popped before the guard is released. The reference stays on this thread
+            // and is only shared, which SQLite allows for nested statements on one connection.
+            return f(unsafe { &*ptr });
+        }
+        self.lease().run(f)
     }
 }
 
 pub struct ContentStore {
     pub dir: PathBuf,
-    pools: HashMap<Db, Pool>,
+    /// One entry per content file present. The required files are open from the start (one
+    /// connection each, checked like every connection); the optional ones open on first use.
+    pools: HashMap<Db, OnceLock<Pool>>,
+    /// Serializes opening an optional file on first use.
+    opening: Mutex<()>,
+    /// Optional files whose first open failed: when, and why. Such a file is not available
+    /// ([`ContentStore::has`]) and not opened again before [`RETRY_AFTER`].
+    failed: Mutex<HashMap<Db, (std::time::Instant, String)>>,
+    /// How a further Bible connection is readied ([`OPEN_PLAIN`], [`OPEN_ATTACH`],
+    /// [`OPEN_FALLBACK`]): like the open ones, so every connection reads the same data.
+    open_mode: Arc<AtomicU8>,
     /// Distinct for every opened store (caches of derived data key on it).
     pub generation: u64,
     /// The open data package (`open.sqlite`, ADR 0006) is attached to the Bible pool.
@@ -146,6 +329,27 @@ pub enum OpenData {
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 const POOL_SIZE: usize = 3;
+/// Page cache of the 2nd and 3rd connection of a content pool (KiB; the first one has 32 MB).
+const OVERFLOW_CACHE_KIB: u32 = 8_000;
+/// A further Bible connection needs nothing (no open data package, an old Bible package).
+const OPEN_PLAIN: u8 = 0;
+/// A further Bible connection gets the verified package attached ([`open::attach`]).
+const OPEN_ATTACH: u8 = 1;
+/// A further Bible connection gets the stand-ins ([`open::fallback`]): package pending or refused.
+const OPEN_FALLBACK: u8 = 2;
+/// Soft limit of SQLite's heap for the whole process: past it the page caches recycle their least
+/// recently used pages instead of growing (decrypted pages of every package and module otherwise
+/// pile up over a long session).
+pub const SQLITE_SOFT_HEAP_LIMIT: i64 = 256 * 1024 * 1024;
+
+/// Sets [`SQLITE_SOFT_HEAP_LIMIT`] (idempotent; done when a content store opens, in the app and
+/// in the `--mcp` process alike).
+pub fn limit_sqlite_memory() {
+    // SAFETY: a plain setter of SQLite's global configuration, safe to call at any time.
+    unsafe {
+        rusqlite::ffi::sqlite3_soft_heap_limit64(SQLITE_SOFT_HEAP_LIMIT);
+    }
+}
 
 /// Öffnet eine verschlüsselte Datei lesend mit ihrem abgeleiteten Schlüssel und prüft die build_id.
 pub fn open_encrypted(path: &Path, key: &[u8; 32], expected_build: &str, readonly: bool) -> Result<Connection> {
@@ -185,32 +389,49 @@ impl ContentStore {
         Self::open_with(dir, true)
     }
 
+    /// Opens the first connection of every required file (a missing, foreign or damaged one fails
+    /// here, as before); the other connections and the optional files open when needed.
     fn open_with(dir: &Path, defer: bool) -> Result<ContentStore> {
+        limit_sqlite_memory();
         let material = keys::material().ok_or(ContentError::NoMaterial)?;
         let mut pools = HashMap::new();
         let mut open_data = OpenData::Absent;
+        let open_mode = Arc::new(AtomicU8::new(OPEN_PLAIN));
         for db in Db::ALL {
-            let path = dir.join(db.file_name());
-            if !path.exists() {
+            if !dir.join(db.file_name()).exists() {
                 if db.required() {
                     return Err(ContentError::Missing(db.file_name().into()));
                 }
                 continue;
             }
-            let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
-            let mut conns = Vec::with_capacity(POOL_SIZE);
-            for _ in 0..POOL_SIZE {
-                conns.push(open_encrypted(&path, &key, &material.build_id, true)?);
+            let cell = OnceLock::new();
+            if db.required() {
+                let first = open_content(dir, db)?;
+                let ready: Box<dyn Fn(&Connection) -> Result<()> + Send + Sync> = if db == Db::Bible {
+                    open_data = attach_open_data(std::slice::from_ref(&first), dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
+                    open_mode.store(
+                        match open_data {
+                            OpenData::Absent => OPEN_PLAIN,
+                            OpenData::Attached => OPEN_ATTACH,
+                            OpenData::Pending | OpenData::Refused(_) => OPEN_FALLBACK,
+                        },
+                        Ordering::SeqCst,
+                    );
+                    bible_ready(dir, &material.build_id, open_mode.clone())
+                } else {
+                    Box::new(|_| Ok(()))
+                };
+                let _ = cell.set(content_pool(dir, db, first, ready));
             }
-            if db == Db::Bible {
-                open_data = attach_open_data(&conns, dir, &material.build_id, open_hash_cache().as_deref(), defer)?;
-            }
-            pools.insert(db, Pool::new(conns));
+            pools.insert(db, cell);
         }
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(ContentStore {
             dir: dir.to_path_buf(),
             pools,
+            opening: Mutex::new(()),
+            failed: Mutex::new(HashMap::new()),
+            open_mode,
             generation,
             open_data: (open_data == OpenData::Attached).into(),
             open_pending: (open_data == OpenData::Pending).into(),
@@ -246,8 +467,8 @@ impl ContentStore {
         if !self.open_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Ok(self.open_data());
         }
-        let Some(pool) = self.pools.get(&Db::Bible) else { return Ok(false) };
-        match finish_open_data(pool, &self.dir, &self.build_id, open_hash_cache().as_deref()) {
+        let Some(pool) = self.pools.get(&Db::Bible).and_then(OnceLock::get) else { return Ok(false) };
+        match finish_open_data(pool, &self.dir, &self.build_id, open_hash_cache().as_deref(), &self.open_mode) {
             Ok(()) => {
                 self.open_data.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(true)
@@ -266,10 +487,13 @@ impl ContentStore {
     /// A store over ready connections (tests with fixture databases).
     #[cfg(test)]
     pub fn from_connections(dir: &Path, dbs: Vec<(Db, Vec<Connection>)>, open_data: bool) -> ContentStore {
-        let pools = dbs.into_iter().map(|(db, conns)| (db, Pool::new(conns))).collect();
+        let pools = dbs.into_iter().map(|(db, conns)| (db, OnceLock::from(Pool::new(conns)))).collect();
         ContentStore {
             dir: dir.to_path_buf(),
             pools,
+            opening: Mutex::new(()),
+            failed: Mutex::new(HashMap::new()),
+            open_mode: Arc::new(AtomicU8::new(OPEN_PLAIN)),
             generation: GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             open_data: open_data.into(),
             open_pending: false.into(),
@@ -281,20 +505,114 @@ impl ContentStore {
     pub fn has(&self, db: Db) -> bool {
         match db {
             Db::Module(id) => crate::modules::module_exists(id),
-            _ => self.pools.contains_key(&db),
+            _ => self.pools.contains_key(&db) && !self.open_failed(db),
         }
+    }
+
+    /// Whether the last open of optional file `db` failed less than [`RETRY_AFTER`] ago.
+    fn open_failed(&self, db: Db) -> bool {
+        recent(self.failed.lock().get(&db).map(|f| f.0))
     }
 
     pub fn with<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         if let Db::Module(id) = db {
             return crate::modules::with_module(id, f);
         }
-        self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?.with(f)
+        self.pool(db)?.with(f)
+    }
+
+    /// [`ContentStore::with`] in one read transaction: the statements of `f` (and of every nested
+    /// `with` on this file) share one lock and one check of the file and of the attached open data
+    /// package, instead of taking them once per statement (about 50 µs a statement on Windows; a
+    /// chapter with its words and lexicon summaries runs several hundred). A transaction already
+    /// open on the connection is kept; imported modules run as with [`ContentStore::with`].
+    pub fn read<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if matches!(db, Db::Module(_)) {
+            return self.with(db, f);
+        }
+        self.with(db, |c| {
+            if !c.is_autocommit() {
+                return f(c);
+            }
+            c.execute_batch("BEGIN")?;
+            /// Ends the transaction however `f` ends (an error or a panic included), so the
+            /// connection goes back to the pool without a lock held.
+            struct End<'a>(&'a Connection);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    if !self.0.is_autocommit() {
+                        let _ = self.0.execute_batch("COMMIT");
+                    }
+                }
+            }
+            let _end = End(c);
+            f(c)
+        })
+    }
+
+    /// The pool of `db`; an optional file is opened on its first use (each connection checked as
+    /// at the start; a failure is reported to this caller and tried again on the next use).
+    fn pool(&self, db: Db) -> Result<&Pool> {
+        let cell = self.pools.get(&db).ok_or(ContentError::NotLoaded(db.file_name()))?;
+        if let Some(pool) = cell.get() {
+            return Ok(pool);
+        }
+        let _opening = self.opening.lock();
+        if let Some(pool) = cell.get() {
+            return Ok(pool);
+        }
+        if let Some((at, why)) = self.failed.lock().get(&db) {
+            if recent(Some(*at)) {
+                return Err(ContentError::Other(why.clone()));
+            }
+        }
+        let first = open_content(&self.dir, db).inspect_err(|e| {
+            log::warn!("{} not opened: {e}", db.file_name());
+            self.failed.lock().insert(db, (std::time::Instant::now(), e.to_string()));
+        })?;
+        self.failed.lock().remove(&db);
+        let pool = content_pool(&self.dir, db, first, Box::new(|_| Ok(())));
+        Ok(cell.get_or_init(|| pool))
     }
 
     pub fn loaded(&self) -> Vec<Db> {
-        Db::ALL.into_iter().filter(|d| self.pools.contains_key(d)).collect()
+        Db::ALL.into_iter().filter(|d| self.pools.contains_key(d) && !self.open_failed(*d)).collect()
     }
+}
+
+/// Opens one read connection of content file `db` (the key derived anew, never kept).
+fn open_content(dir: &Path, db: Db) -> Result<Connection> {
+    let material = keys::material().ok_or(ContentError::NoMaterial)?;
+    let key = keys::derive_file_key(&material, db.file_name()).map_err(|e| ContentError::Other(e.to_string()))?;
+    open_encrypted(&dir.join(db.file_name()), &key, &material.build_id, true)
+}
+
+/// A pool over content file `db` with `first` open. The further connections open when every open
+/// one is busy, readied by `ready`; the first one carries the warm cache, the others serve overflow
+/// and get a smaller one (caches are per connection under SQLCipher).
+fn content_pool(dir: &Path, db: Db, first: Connection, ready: Box<dyn Fn(&Connection) -> Result<()> + Send + Sync>) -> Pool {
+    let dir = dir.to_path_buf();
+    Pool::lazy(
+        first,
+        POOL_SIZE,
+        Box::new(move || {
+            let conn = open_content(&dir, db)?;
+            conn.execute_batch(&format!("PRAGMA cache_size = -{OVERFLOW_CACHE_KIB};"))?;
+            ready(&conn)?;
+            Ok(conn)
+        }),
+    )
+}
+
+/// Readies a further Bible connection like the open ones ([`ContentStore::open_mode`]): the
+/// package attached only once it was verified, else the stand-ins.
+fn bible_ready(dir: &Path, build_id: &str, mode: Arc<AtomicU8>) -> Box<dyn Fn(&Connection) -> Result<()> + Send + Sync> {
+    let (path, build_id) = (dir.join(open::FILE), build_id.to_string());
+    Box::new(move |conn| match mode.load(Ordering::SeqCst) {
+        OPEN_ATTACH => open::attach(conn, &path, &build_id),
+        OPEN_FALLBACK => open::fallback(conn),
+        _ => Ok(()),
+    })
 }
 
 /// Attaches the open data package (`open::FILE`) to every Bible connection. Required once the Bible
@@ -346,11 +664,19 @@ fn attach_open_data(conns: &[Connection], dir: &Path, build_id: &str, cache: Opt
 
 /// The deferred part of [`attach_open_data`]: hashes the package in full, then attaches it to
 /// every connection of the Bible pool; a refused package is detached from all of them again.
-fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>) -> Result<()> {
+/// `mode` tells how a connection opened later is readied; it changes together with the snapshot of
+/// the open ones each pass works on, so every connection is readied exactly once.
+fn finish_open_data(pool: &Pool, dir: &Path, build_id: &str, cache: Option<&Path>, mode: &AtomicU8) -> Result<()> {
     let path = dir.join(open::FILE);
-    let result = pool.with(|c| open::verify_hash(c, &path, cache)).and_then(|()| pool.each(|c| open::attach(c, &path, build_id)));
+    // Only the sealed hash needs a connection; the file is hashed without holding one, so Bible
+    // readers keep the whole pool meanwhile.
+    let result = pool
+        .with(|c| open::hash_to_check(c, &path, cache))
+        .and_then(|expected| expected.map_or(Ok(()), |e| open::check_file_hash(&path, &e, cache)))
+        // Verified: from here on a further connection gets the package, too.
+        .and_then(|()| pool.each_after(|| mode.store(OPEN_ATTACH, Ordering::SeqCst), |c| open::attach(c, &path, build_id)));
     if result.is_err() {
-        let _ = pool.each(|c| {
+        let _ = pool.each_after(|| mode.store(OPEN_FALLBACK, Ordering::SeqCst), |c| {
             open::detach(c);
             Ok(())
         });
@@ -468,5 +794,270 @@ mod command_tests {
                 .unwrap();
             assert!(n >= 27, "{code}: {n}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn pool(n: usize) -> Pool {
+        Pool::new((0..n).map(|_| Connection::open_in_memory().unwrap()).collect())
+    }
+
+    /// Holds a connection of `pool` on a scoped thread until `release` is sent; returns once held.
+    fn hold<'s>(s: &'s std::thread::Scope<'s, '_>, pool: &'s Pool) -> mpsc::Sender<()> {
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        s.spawn(move || {
+            pool.with(|_| {
+                held_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+            .unwrap();
+        });
+        held_rx.recv_timeout(Duration::from_secs(5)).expect("connection held");
+        release_tx
+    }
+
+    /// `read` runs its statements and those of nested calls in one transaction, and the connection
+    /// leaves it however the closure ends: a value, an error or a panic.
+    #[test]
+    fn read_shares_one_transaction_and_always_ends_it() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);").unwrap();
+        let store = ContentStore::from_connections(Path::new("."), vec![(Db::Bible, vec![c])], false);
+        let autocommit = || store.with(Db::Bible, |c| Ok(c.is_autocommit())).unwrap();
+        let n: i64 = store
+            .read(Db::Bible, |c| {
+                assert!(!c.is_autocommit(), "a transaction is open");
+                let inner = store.read(Db::Bible, |c| Ok((c.is_autocommit(), c.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))?)))?;
+                let nested = store.with(Db::Bible, |c| Ok(c.is_autocommit()))?;
+                assert_eq!((inner.0, nested), (false, false), "nested calls run in the same transaction");
+                Ok(inner.1)
+            })
+            .unwrap();
+        assert_eq!(n, 1);
+        assert!(autocommit(), "ended after a value");
+        assert!(store.read(Db::Bible, |c| Ok(c.query_row("SELECT x FROM missing", [], |r| r.get::<_, i64>(0))?)).is_err());
+        assert!(autocommit(), "ended after an error");
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.read(Db::Bible, |_| -> Result<()> { panic!("boom") })));
+        assert!(panicked.is_err());
+        assert!(autocommit(), "ended after a panic");
+    }
+
+    /// A long query on the first connection does not stall callers once another connection frees
+    /// (they used to wait on `conns[0]` only).
+    #[test]
+    fn waiting_callers_take_whichever_connection_frees_first() {
+        let pool = pool(2);
+        std::thread::scope(|s| {
+            let slow = hold(s, &pool);
+            let fast = hold(s, &pool);
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || {
+                let n: i64 = pool.with(|c| Ok(c.query_row("SELECT 7", [], |r| r.get(0))?)).unwrap();
+                done_tx.send(n).unwrap();
+            });
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "all connections are busy");
+            fast.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(7), "the freed second connection serves the waiter");
+            slow.send(()).unwrap();
+        });
+    }
+
+    /// Runs `f` on a scoped thread and fails the test instead of hanging when it does not finish.
+    fn finishes_within<T: Send>(secs: u64, f: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|s| {
+            let (tx, rx) = mpsc::channel();
+            s.spawn(move || tx.send(f()).unwrap());
+            rx.recv_timeout(Duration::from_secs(secs)).expect("nested pool use deadlocked")
+        })
+    }
+
+    /// A lookup inside a held connection (the guard's checks during an export) reuses that
+    /// connection: with one connection it used to wait on itself forever.
+    #[test]
+    fn nested_use_on_the_same_thread_reuses_the_held_connection() {
+        let pool = pool(1);
+        let n = finishes_within(5, || {
+            pool.with(|outer| {
+                outer.execute_batch("CREATE TEMP TABLE t(x); INSERT INTO t VALUES (41);")?;
+                // A temp table is per connection: the nested call sees it only on the same one.
+                pool.with(|inner| Ok(inner.query_row("SELECT x + 1 FROM t", [], |r| r.get::<_, i64>(0))?))
+            })
+        });
+        assert_eq!(n.unwrap(), 42);
+        // Released again afterwards: another thread gets the connection.
+        let m = finishes_within(5, || std::thread::scope(|s| s.spawn(|| pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?))).join().unwrap()));
+        assert_eq!(m.unwrap(), 1);
+    }
+
+    /// Every connection held, each holder asking for one more inside: they used to wait for each
+    /// other forever (the self-deadlock of an export check while all connections were busy).
+    #[test]
+    fn all_holders_nesting_at_once_do_not_deadlock() {
+        let pool = pool(3);
+        let barrier = std::sync::Barrier::new(3);
+        finishes_within(10, || {
+            std::thread::scope(|s| {
+                for _ in 0..3 {
+                    let (pool, barrier) = (&pool, &barrier);
+                    s.spawn(move || {
+                        pool.with(|_| {
+                            barrier.wait();
+                            pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?))
+                        })
+                        .unwrap()
+                    });
+                }
+            })
+        });
+    }
+
+    /// `each` inside a held connection runs on that one as it is and locks only the others; a
+    /// panic inside a nested call leaves the pool usable.
+    #[test]
+    fn each_inside_with_and_panics_keep_the_pool_usable() {
+        let pool = pool(2);
+        let visited = finishes_within(5, || {
+            pool.with(|_| {
+                let mut n = 0;
+                pool.each(|_| {
+                    n += 1;
+                    Ok(())
+                })?;
+                Ok(n)
+            })
+        });
+        assert_eq!(visited.unwrap(), 2);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = pool.with(|_| pool.with(|_| -> Result<()> { panic!("query panicked") }));
+        }));
+        assert!(caught.is_err());
+        let after = finishes_within(5, || std::thread::scope(|s| {
+            let a = s.spawn(|| pool.with(|_| Ok(1)));
+            let b = s.spawn(|| pool.with(|_| Ok(2)));
+            a.join().unwrap().unwrap() + b.join().unwrap().unwrap()
+        }));
+        assert_eq!(after, 3);
+        assert!(pool.held().is_none(), "no stale entry after the panic");
+    }
+
+    /// The soft heap limit is set process-wide (page caches recycle instead of growing past it).
+    #[test]
+    fn sqlite_memory_is_capped() {
+        limit_sqlite_memory();
+        // A negative argument only reads the current limit.
+        assert_eq!(unsafe { rusqlite::ffi::sqlite3_soft_heap_limit64(-1) }, SQLITE_SOFT_HEAP_LIMIT);
+    }
+
+    /// A lazy pool opens a further connection only while every open one is busy, never more than
+    /// its size, and `each` reaches the connections opened later.
+    #[test]
+    fn a_lazy_pool_opens_further_connections_only_when_busy() {
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = opened.clone();
+        let pool = Pool::lazy(
+            Connection::open_in_memory().unwrap(),
+            2,
+            Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok(Connection::open_in_memory()?)
+            }),
+        );
+        for _ in 0..3 {
+            pool.with(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?)).unwrap();
+        }
+        assert_eq!(opened.load(Ordering::SeqCst), 0, "one caller at a time needs no second connection");
+        std::thread::scope(|s| {
+            let first = hold(s, &pool);
+            let second = hold(s, &pool);
+            assert_eq!(opened.load(Ordering::SeqCst), 1, "the busy pool opened its second connection");
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || done_tx.send(pool.with(|_| Ok(3)).unwrap()).unwrap());
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "a full pool makes the third caller wait");
+            first.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(3));
+            second.send(()).unwrap();
+        });
+        assert_eq!(opened.load(Ordering::SeqCst), 1, "never more than the pool size");
+        let mut visited = 0;
+        pool.each(|_| {
+            visited += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(visited, 2);
+    }
+
+    /// A failing further connection leaves the pool serving on the open ones.
+    #[test]
+    fn a_failing_further_connection_waits_for_an_open_one() {
+        let pool = Pool::lazy(Connection::open_in_memory().unwrap(), 3, Box::new(|| Err(ContentError::Other("gone".into()))));
+        std::thread::scope(|s| {
+            let held = hold(s, &pool);
+            let (done_tx, done_rx) = mpsc::channel();
+            let pool = &pool;
+            s.spawn(move || done_tx.send(pool.with(|_| Ok(1)).unwrap()).unwrap());
+            assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err());
+            held.send(()).unwrap();
+            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+        });
+    }
+
+    /// Many callers on few connections all finish (no lost wake-up), also after a failing query.
+    #[test]
+    fn every_waiter_is_served() {
+        let pool = pool(2);
+        let served = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for i in 0..16 {
+                let (pool, served) = (&pool, &served);
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        let r = pool.with(|c| {
+                            if i % 4 == 0 {
+                                return Err(ContentError::Other("fails".into()));
+                            }
+                            Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?)
+                        });
+                        assert_eq!(r.is_err(), i % 4 == 0);
+                        served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 16 * 50);
+    }
+}
+
+#[cfg(test)]
+mod failed_open_tests {
+    use super::*;
+
+    /// An optional file whose first open fails is not reported as available, and is not opened
+    /// again on every call (the failure is remembered for [`RETRY_AFTER`]).
+    #[test]
+    fn a_failed_optional_open_is_not_available() {
+        let dir = std::env::temp_dir().join(format!("sozzini-content-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(Db::Dossiers.file_name()), b"not a database").unwrap();
+        let mut store = ContentStore::from_connections(&dir, vec![], false);
+        store.pools.insert(Db::Dossiers, OnceLock::new());
+        assert!(store.has(Db::Dossiers), "before the first use the file counts");
+        assert!(store.with(Db::Dossiers, |_| Ok(())).is_err());
+        assert!(!store.has(Db::Dossiers), "a failed open is remembered");
+        assert!(!store.loaded().contains(&Db::Dossiers));
+        let at = store.failed.lock()[&Db::Dossiers].0;
+        assert!(store.with(Db::Dossiers, |_| Ok(())).is_err());
+        assert_eq!(store.failed.lock()[&Db::Dossiers].0, at, "not opened again within the back-off");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

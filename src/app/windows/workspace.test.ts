@@ -5,7 +5,7 @@ import type { DockviewApi, IDockviewPanel } from 'dockview-react';
 import type { PanelTransfer, WindowInfo } from '../../ipc/windows';
 import { presentOwner } from '../../panels/slides/sync';
 import { addTransfers, allTransfers, panelTransfer, uniqueId, validTransfer } from './transfer';
-import { otherWindows, restoreWorkspace, tabContextMenu, windowLabel, windowTitle } from './workspace';
+import { otherWindows, panelsToClose, restoreWorkspace, tabContextMenu, windowLabel, windowTitle } from './workspace';
 
 const known = new Set(['home', 'reader', 'lexicon', 'notes']);
 
@@ -174,16 +174,33 @@ describe('restoreWorkspace', () => {
 });
 
 describe('tab context menu', () => {
-  it('offers moving to a new window and to the other windows', async () => {
+  const dock = (groups = 2, maximized = false) => ({ groups: Array.from({ length: groups }), hasMaximizedGroup: () => maximized }) as never;
+
+  it('offers closing, duplicating, maximizing, windows and moving to the other windows', async () => {
     mockWindows('main');
     mockIPC(() => null);
     const { useWindows } = await import('./workspace');
     useWindows.setState({ list: [{ label: 'main', title: 'x', focused: true }, { label: 'win-2', title: 'Socinus Studio — Lexikon', focused: false }] });
-    const p = panel('reader-1', 'reader');
-    const items = tabContextMenu({ panel: p, group: {}, api: {}, event: new MouseEvent('contextmenu') } as never);
+    const a = panel('reader-1', 'reader');
+    const b = panel('lexicon-1', 'lexicon');
+    const items = tabContextMenu({ panel: a, group: { panels: [a, b] }, api: dock(), event: new MouseEvent('contextmenu') } as never);
+    const actions = items.filter((i) => typeof i !== 'string');
     const labels = items.map((i) => (typeof i === 'string' ? i : i.label));
-    expect(labels).toHaveLength(4);
-    expect(labels[2]).toBe('separator');
-    expect(String(labels[1])).toContain('Lexikon');
+    expect(labels.filter((l) => l === 'separator')).toHaveLength(2);
+    expect(labels.some((l) => String(l).includes('Lexikon'))).toBe(true);
+    // First tab: nothing to its left, one to its right.
+    const byLabel = (key: string) => actions.find((i) => i.label === key);
+    expect(byLabel('Close Panels to the Left')?.disabled).toBe(true);
+    expect(byLabel('Close Panels to the Right')?.disabled).toBe(false);
+    expect(byLabel('Merge All Windows')).toBeDefined();
+  });
+
+  it('picks the tabs each close entry closes', () => {
+    const tabs = ['a', 'b', 'c', 'd'];
+    expect(panelsToClose(tabs, 'b', 'others')).toEqual(['a', 'c', 'd']);
+    expect(panelsToClose(tabs, 'b', 'left')).toEqual(['a']);
+    expect(panelsToClose(tabs, 'b', 'right')).toEqual(['c', 'd']);
+    expect(panelsToClose(tabs, 'b', 'group')).toEqual(tabs);
+    expect(panelsToClose(tabs, 'x', 'group')).toEqual([]);
   });
 });

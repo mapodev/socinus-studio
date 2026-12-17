@@ -7,7 +7,7 @@
 import './texts';
 import './textcrit.css';
 import './marks.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { FileDown, FileText, Printer, RotateCcw, Waypoints, X } from 'lucide-react';
 import { api, inTauri, userApi } from '../../ipc/api';
 import { textcritApi, type ConstructionHit, type ConstructionPreset, type ConstructionResult, type TextBasis } from '../../ipc/textcrit';
@@ -21,6 +21,7 @@ import { readingLabel } from '../plans/plans';
 import { PRESETS, presetInfo } from './presets';
 import { exportBlocks, exportMarkdown, exportTitle, groupText, hitKey, labelText, witnessClassName, type ExportInput } from './model';
 import { Attribution, NT_BOOKS, ntBookName, openVerse } from './shared';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Hits rendered at once; the rest follow with "more". */
 const PAGE = 300;
@@ -98,6 +99,8 @@ export function ConstructionPanel(props: PanelProps) {
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE);
 
+  // Formats an error in the current UI language; a language switch must not re-run the load.
+  const errorOf = useEffectEvent((e: unknown) => errorText(e, t));
   useEffect(() => {
     if (!inTauri()) return;
     let live = true;
@@ -110,7 +113,7 @@ export function ConstructionPanel(props: PanelProps) {
     textcritApi
       .constructionRun(presetId, basis, { broad }, book)
       .then((r) => live && setResult(r))
-      .catch((e) => live && setError(errorText(e, t)))
+      .catch((e) => live && setError(errorOf(e)))
       .finally(() => live && setBusy(false));
     return () => {
       live = false;
@@ -174,7 +177,7 @@ export function ConstructionPanel(props: PanelProps) {
         <Waypoints size={15} aria-hidden />
         <span className="panel-title">{t('panel.constructions')}</span>
       </PanelHeader>
-      <div className="tc-scroll">
+      <div className="tc-scroll" {...FIND_ROOT}>
         <div className="tc-page">
           <div className="tc-controls">
             <label className="tc-field">

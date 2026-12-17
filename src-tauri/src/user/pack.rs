@@ -1017,7 +1017,7 @@ mod tests {
                 {"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"katechismus","lang":"de","blockId":3,"charStart":0,"charEnd":50},"text":"GEHEIMER WERKTEXT"},
                  "content":[{"type":"text","text":"GEHEIMER WERKTEXT"}]},
                 {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016}},
-                 "content":[{"type":"text","text":"RNT-GEHEIM"}]}]})
+                 "content":[{"type":"text","text":"Sic Deus dilexit"}]}]})
             .to_string()],
         )
         .unwrap();
@@ -1027,6 +1027,7 @@ mod tests {
         let text = String::from_utf8(to_bytes(&pack).unwrap()).unwrap();
         assert!(!text.contains("GEHEIM"), "{text}");
         assert!(text.contains("katechismus"), "the reference travels");
+        assert!(text.contains("Sic Deus dilexit"), "the Racovian NT is free since 2026-12-14");
 
         // A forged pack with protected text: the import strips it again.
         let mut forged = pack.clone();

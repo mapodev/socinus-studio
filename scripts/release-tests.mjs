@@ -6,20 +6,25 @@
  *
  *   npm run test:release [source]              repository checks, TypeScript, vitest, tab drag and
  *                                              drop in headless WebKit/Chromium (e2e:dnd), Rust (all
- *                                              tests with the content package, budgets serially,
+ *                                              tests with the content package, the perf gate,
  *                                              the import matrix as golden test)
  *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
  *                                              .deb [+ .AppImage] (smoke-linux.sh, Docker), Windows
  *                                              setup .exe (smoke-windows.sh on Windows, else
  *                                              smoke-windows-wine.sh, Docker + Wine)
- *   npm run test:release ui [<debug binary>]   user flows in the running app through the QA hook of
- *                                              debug builds (scripts/release/ui-flows.mjs); without a
- *                                              binary it builds one (tauri build --debug --no-bundle)
+ *   npm run test:release ui [<debug binary>] [--only <area>,…]
+ *                                              feature flows in the running app through the QA hook of
+ *                                              debug builds (scripts/release/ui-flows.mjs, flows in
+ *                                              scripts/release/flows/); without a binary it builds one
+ *                                              (tauri build --debug --no-bundle, SOZZINI_QA_BUILD=1:
+ *                                              with the flows' test bridge); Linux without a
+ *                                              display runs them under xvfb-run
  *   npm run test:release updater [args]        latest.json, signatures and checksums of a release
  *                                              (scripts/release/verify-updater.mjs, same arguments)
  *
  * Options of `source`: `--debug` tests the debug profile (faster when no release build is cached);
- * default is the release profile the bundles are built with.
+ * default is the release profile the bundles are built with. `--no-perf` leaves out the perf gate
+ * (scripts/release/perf.mjs; the GitHub workflow runs it as its own step).
  * Environment: SOZZINI_CONTENT_DIR (default: ./content), SOZZINI_TESTFILES (private test documents
  * of the import matrix, default ../sozzini-studio-targets/testdateien next to the checkout's parent),
  * SOZZINI_RELEASE_NO_PRIVATE_DOCS=1 (no private documents on this machine: the matrix step is
@@ -29,10 +34,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RUST_FILTER, tolerantScale } from './release/perf.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -72,7 +78,11 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
   return new Promise((done) => {
     const base = { ...process.env };
     for (const k of scrub) delete base[k];
-    const child = spawn(cmd, cmdArgs, { cwd, env: { ...base, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Windows: npx is a .cmd script (needs a shell; its arguments here have no spaces) and Python
+    // is `python`.
+    const win = process.platform === 'win32';
+    const exe = win && cmd === 'python3' ? 'python' : cmd;
+    const child = spawn(exe, cmdArgs, { cwd, env: { ...base, ...env }, stdio: ['ignore', 'pipe', 'pipe'], shell: win && cmd === 'npx' });
     let text = '';
     const take = (b) => {
       out.write(b);
@@ -98,7 +108,7 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
         if (process.env.GITHUB_ACTIONS === 'true') {
           // Python tracebacks: only where it failed and the exception type, never its message.
           lines = lines
-            .filter((l) => /^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|STARTUP\||==>|ci:|Traceback|  File "|[A-Za-z_.]*(Error|Exception)\b)/.test(l))
+            .filter((l) => /^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|STARTUP\||==>|ci:|Traceback|  File "|[A-Za-z_.]*(Error|Exception)\b)/.test(l))
             .map((l) => (/^[A-Za-z_.]*(Error|Exception)\b/.test(l) ? l.replace(/:.*$/, ': (message withheld in CI logs)') : l).slice(0, 200));
         }
         const tail = lines.slice(-40).join('\n');
@@ -129,6 +139,11 @@ function e2eCount(text) {
   const m = /e2e:dnd: (\d+) passed, (\d+) failed, (\d+) skipped/.exec(text);
   return m ? `${m[1]} passed${m[2] !== '0' ? `, ${m[2]} failed` : ''}` : '';
 }
+/** "N passed" of scripts/release/perf.mjs (cases within budget). */
+function perfCount(text) {
+  const m = /perf: (\d+) of (\d+) cases within budget/.exec(text);
+  return m ? `${m[1]} passed${m[1] !== m[2] ? `, ${Number(m[2]) - Number(m[1])} over` : ''}` : '';
+}
 function vitestCount(text) {
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   const m = plain.match(/Tests\s+(.*?)\s*\(\d+\)/);
@@ -141,6 +156,11 @@ function summary() {
   console.log(`\nrelease-tests ${stage}: ${failed.length ? 'FAILED' : 'PASSED'} in ${fmt(total)}`);
   for (const r of results) console.log(`  ${r.skipped ? 'SKIP' : r.ok ? 'ok  ' : 'FAIL'}  ${r.name.padEnd(46)} ${r.skipped ? '' : fmt(r.ms).padStart(6)}  ${r.detail}`);
   console.log(`  logs: ${LOGS}`);
+  // GitHub Actions: the step names and counts on the run page (no output of the app or the tests).
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const rows = results.map((r) => `| ${r.name} | ${r.skipped ? 'SKIP' : r.ok ? 'ok' : '**FAIL**'} | ${r.skipped ? '' : fmt(r.ms)} | ${String(r.detail).replace(/\|/g, '/')} |`);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Release tests, stage ${stage} (${process.platform}): ${failed.length ? 'FAILED' : 'PASSED'}\n\n| Step | Result | Time | Detail |\n|---|---|---:|---|\n${rows.join('\n')}\n`);
+  }
   process.exit(failed.length ? 1 : 0);
 }
 
@@ -183,15 +203,18 @@ async function source() {
   const cwd = join(ROOT, 'src-tauri');
   await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
   await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
-  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { count: vitestCount, min: 2000 });
+  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { env: { SOZZINI_TIMING_SCALE: tolerantScale() }, count: vitestCount, min: 2000 });
   // Tab drag and drop in the real frontend, headless WebKit + Chromium (scripts/e2e/dnd.mjs).
   if (process.env.SOZZINI_RELEASE_NO_E2E === '1') skipped('tab drag and drop (e2e:dnd)', 'SOZZINI_RELEASE_NO_E2E=1');
   else await step('tab drag and drop (e2e:dnd, WebKit + Chromium)', 'node', ['scripts/e2e/dnd.mjs'], { count: e2eCount, min: 20 });
   // Syntax of the bundle probes (parsed only: no __pycache__ in the tree).
   await step('python probes parse', 'python3', ['-I', '-c', 'import ast, sys\nfor f in sys.argv[1:]: ast.parse(open(f, encoding="utf-8").read(), f)', 'scripts/release/mcp_probe.py', 'scripts/release/old_data_probe.py']);
-  // The timing budgets fail under parallel load: everything else in parallel, the budgets alone.
-  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', 'budget_'], { cwd, env: rustEnv, count: cargoCount, min: 900 });
-  await step('Rust timing budgets (serial)', 'cargo', ['test', '--lib', ...profile, 'budget_', '--', '--test-threads=1'], { cwd, env: rustEnv, count: cargoCount, min: 8 });
+  // The timing budgets fail under parallel load: everything else in parallel with the load-tolerant
+  // scale for the remaining timing assertions, the budgets alone in the perf gate (scripts/release/perf.mjs;
+  // on GitHub its own workflow step, so `--no-perf` here).
+  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', RUST_FILTER], { cwd, env: { ...rustEnv, SOZZINI_TIMING_SCALE: tolerantScale() }, count: cargoCount, min: 900 });
+  if (args.includes('--no-perf')) skipped('performance budgets (perf gate)', '--no-perf');
+  else await step('performance budgets (perf gate)', 'node', ['scripts/release/perf.mjs', ...(release ? [] : ['--debug'])], { env: rustEnv, count: perfCount });
   const dirs = matrixDirs();
   if (dirs) {
     await step('import matrix golden test', 'cargo', ['test', '--lib', ...profile, 'modules::tests::matrix::release_import_matrix_golden', '--', '--ignored', '--exact'], {
@@ -287,15 +310,29 @@ export function sha256(file) {
   });
 }
 
+/** "N passed" of scripts/release/ui-flows.mjs (flows, not checks). */
+function uiCount(text) {
+  const m = /ui-flows: (\d+) passed, (\d+) failed, (\d+) skipped/.exec(text);
+  return m ? `${m[1]} passed${m[2] !== '0' ? `, ${m[2]} failed` : ''}${m[3] !== '0' ? `, ${m[3]} skipped` : ''}` : '';
+}
+
 async function ui() {
   const content = contentDir();
-  let bin = args.find((a) => !a.startsWith('--'));
+  const onlyAt = args.indexOf('--only');
+  const only = onlyAt >= 0 ? ['--only', args[onlyAt + 1] ?? ''] : [];
+  let bin = args.find((a, i) => !a.startsWith('--') && (onlyAt < 0 || i !== onlyAt + 1));
   if (!bin) {
     const target = process.env.CARGO_TARGET_DIR ?? join(ROOT, 'src-tauri', 'target');
     bin = join(target, 'debug', process.platform === 'win32' ? 'sozzini-studio.exe' : 'sozzini-studio');
-    if (!(await step('debug app with embedded frontend (tauri build --debug --no-bundle)', 'npx', ['tauri', 'build', '--debug', '--no-bundle']))) summary();
+    // SOZZINI_QA_BUILD=1: the frontend gets the test bridge of the flows (debug builds only, vite.config.ts).
+    if (!(await step('debug app with embedded frontend (tauri build --debug --no-bundle)', 'npx', ['tauri', 'build', '--debug', '--no-bundle'], { env: { SOZZINI_QA_BUILD: '1' } }))) summary();
   }
-  await withAppLock(() => step('user flows (drop, duplicate, find, restart)', 'node', [join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin)], { env: { SOZZINI_CONTENT_DIR: content } }));
+  // Linux without a display (CI runner, SSH): a virtual X server for the window.
+  const headless = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+  const [cmd, cmdArgs] = headless
+    ? ['xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', 'node', join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin), ...only]]
+    : ['node', [join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin), ...only]];
+  await withAppLock(() => step('feature flows in the app (scripts/release/flows)', cmd, cmdArgs, { env: { SOZZINI_CONTENT_DIR: content }, count: uiCount }));
   summary();
 }
 

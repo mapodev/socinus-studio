@@ -2,7 +2,7 @@
  * Complete backup / move to a new computer (FEATURES F19): the export with target choice, the
  * restore with preview, and the automatic backup to a folder. Mounted by `BackupDialog`.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import type { ImportMode } from '../../ipc/api';
 import {
   backupApi,
@@ -115,6 +115,7 @@ export function FullExport() {
   const [error, setError] = useState<string | null>(null);
   const progress = useProgress();
 
+  const fail = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     backupApi
       .plan()
@@ -123,8 +124,7 @@ export function FullExport() {
         setInc(defaultInclude(p));
         setTarget(p.targets.find((x) => x.kind === 'removable') ?? null);
       })
-      .catch((e) => setError(errorText(e, t)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(fail);
   }, []);
 
   if (!plan || !inc) return error ? <p className="error small">{error}</p> : <p className="muted small">…</p>;
@@ -552,10 +552,12 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
             <p>{t('fullBackup.restoredMore', { books: done.books, modules: done.modules, slides: done.slides, sessions: done.sessions })}</p>
           )}
           {done.skippedModules > 0 && <p className="muted">{t('fullBackup.skipped', { n: done.skippedModules })}</p>}
+          {(done.warnings?.length ?? 0) > 0 && <p className="error small">{t('fullBackup.restoreWarnings', { n: done.warnings.length })}</p>}
           {(done.counts.customPlansSkipped ?? 0) > 0 && <p className="muted">{t('backup.plansSkipped', { n: done.counts.customPlansSkipped ?? 0 })}</p>}
           {(done.counts.categoriesSkipped ?? 0) > 0 && <p className="muted">{t('bookmarks.categoriesSkipped', { n: done.counts.categoriesSkipped ?? 0 })}</p>}
           {(done.counts.searchesSkipped ?? 0) > 0 && <p className="muted">{t('backup.searchesSkipped', { n: done.counts.searchesSkipped ?? 0 })}</p>}
           {(done.counts.booksSkipped ?? 0) > 0 && <p className="muted">{t('book.backupSkipped', { n: done.counts.booksSkipped ?? 0 })}</p>}
+          {(done.counts.kept ?? 0) > 0 && <p className="muted backup-kept">{t('backup.kept', { n: done.counts.kept ?? 0 })}</p>}
           {(done.counts.memory ?? 0) > 0 && <p className="muted">{t('memory.backupCount', { n: done.counts.memory ?? 0 })}</p>}
         </div>
       )}

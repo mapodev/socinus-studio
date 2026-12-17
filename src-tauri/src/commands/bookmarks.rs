@@ -18,6 +18,12 @@ pub fn bookmarks_list(store: State<'_, UserStore>, filter: Option<BookmarkFilter
     store.with(|c| bookmarks::list(c, &filter.unwrap_or_default(), sort.unwrap_or_default()))
 }
 
+/// The bookmarks of the Go › Bookmarks menu (`bookmarks::menu`): bounded, unlike a full list.
+#[tauri::command]
+pub fn bookmarks_menu(store: State<'_, UserStore>, per_group: usize, groups: usize) -> Result<bookmarks::MenuBookmarks> {
+    store.with(|c| bookmarks::menu(c, per_group, groups))
+}
+
 /// `category_id` = into that category; `uncategorized` = explicitly without category; neither = a
 /// new bookmark without category, an existing one keeps its own.
 #[tauri::command]

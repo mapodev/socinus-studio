@@ -1,6 +1,6 @@
 [package]
 name = "sozzini-studio"
-version = "0.4.1"
+version = "0.5.0"
 description = "Socinus Studio – Bible and works study"
 authors = ["mapodev"]
 license = "AGPL-3.0-or-later"
@@ -84,9 +84,14 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 time = { version = "0.3", features = ["formatting"] }
 # The updater's HTTP client, named for its timeouts (`configure_client`); the plugin's version.
 reqwest = { version = "0.13", default-features = false }
+# The update package (~1 GB) is downloaded to a file and mapped for verify + install, never held in RAM.
+memmap2 = "0.9"
 # Module catalogue (V040 F6, ADR 0007): the second, click-only network exception. rustls with ring is
 # the provider the updater plugin installs too; tar reads CrossWire's `mods.d.tar.gz` index.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Certificate check of RTMPS stream destinations (live streaming) with the OS trust store; already
+# in the tree through the updater.
+rustls-platform-verifier = "0.7"
 tar = { version = "0.4", default-features = false }
 # Sync file (src/sync, docs/sync/SPEC.md): key derivation of encrypted .sscloud files, catalogue patterns.
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
@@ -129,7 +134,9 @@ codegen-units = 1
 lto = true
 opt-level = 3
 strip = true
-panic = "abort"
+# Panics unwind, so the sync worker catches one (`sync::runtime`), logs it and pauses instead of
+# taking the whole app down.
+panic = "unwind"
 
 [profile.dev.package."*"]
 opt-level = 2

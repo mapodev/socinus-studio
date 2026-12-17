@@ -10,7 +10,7 @@ import { inTauri } from '../../ipc/api';
 import { updatesApi } from '../../ipc/updates';
 import { useDialogFocus } from '../focusTrap';
 import { useT } from '../i18n';
-import { Markdown } from '../SettingsDialog';
+import { Markdown } from '../Markdown';
 import { useSettings } from '../store';
 import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, skipVersion, startupCheck, useUpdateDialog } from './updates';
 import './texts';

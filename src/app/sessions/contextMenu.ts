@@ -4,7 +4,8 @@
  */
 import { fromCanonId } from '../../core/bibleref';
 import { inTauri } from '../../ipc/api';
-import { registerPresentExtras, type ExtraEntry, type PresentContext } from '../../panels/slides/PresentMenu';
+import type { PresentContext } from '../../panels/slides/PresentMenu';
+import { registerPresentExtras, type ExtraEntry } from '../../panels/slides/presentExtras';
 import { translate } from '../i18n';
 import { useSettings, type Passage } from '../store';
 import { openInNewSession } from './sessions';

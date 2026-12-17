@@ -116,6 +116,7 @@ pub fn type_error(t: &str, v: &Value) -> Option<String> {
         ),
         "formatVersion" => check(only_keys(v, &["major", "minor"]) && is_int(&v["major"], 1, 255) && is_int(&v["minor"], 0, 65535), "formatVersion"),
         "prefValue" => check(bytes_of(v).is_some_and(|b| b <= 4096), "too large"),
+        "readTimes" => read_times_error(v),
         "readings" => check(v.as_array().is_some_and(|a| (1..=3660).contains(&a.len()) && bytes_of(v).is_some_and(|b| b <= 262_144)), "readings"),
         "sm2" => {
             const KEYS: [(&str, &str); 7] = [
@@ -141,6 +142,25 @@ pub fn type_error(t: &str, v: &Value) -> Option<String> {
         ),
         _ => Some(format!("unknown type {t}")),
     }
+}
+
+/// §7.8 `readTimes`: at most 200 entries `[t]` or `[t, ed]`, sorted by `t`, then `ed` (an entry
+/// without `ed` first), no entry twice.
+fn read_times_error(v: &Value) -> Option<String> {
+    let Some(a) = v.as_array().filter(|a| a.len() <= 200) else { return Some("readTimes".into()) };
+    let mut prev: Option<(i64, &str)> = None;
+    for x in a {
+        let Some(e) = x.as_array().filter(|e| (1..=2).contains(&e.len())) else { return Some("readTimes".into()) };
+        if type_error("ms", &e[0]).is_some() || e.get(1).is_some_and(|ed| type_error("edition", ed).is_some()) {
+            return Some("readTimes".into());
+        }
+        let cur = (e[0].as_i64().unwrap_or(0), e.get(1).and_then(Value::as_str).unwrap_or(""));
+        if prev.is_some_and(|p| cur <= p) {
+            return Some("readTimes order".into());
+        }
+        prev = Some(cur);
+    }
+    None
 }
 
 fn str_ok_at(v: &Value, key: &str, re: &regex::Regex) -> bool {
@@ -183,6 +203,14 @@ pub fn project(entity: &str, rec: &Record, cat: &Catalogue) -> Option<Projection
     }
     if entity == "collectionItem" && out["ref"].is_null() == out["anchor"].is_null() {
         return Some(Projection::Quarantine("ref xor anchor".into()));
+    }
+    // §7.8: valid per-device fields travel along; an invalid one is left out, never quarantined
+    if let Some(d) = &spec.device_fields {
+        for (name, cur) in &rec.f {
+            if spec.is_device_field(name) && type_error(&d.ty, &cur.v).is_none() {
+                out.insert(name.clone(), cur.v.clone());
+            }
+        }
     }
     Some(Projection::Fields(out))
 }

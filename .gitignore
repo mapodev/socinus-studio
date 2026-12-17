@@ -10,4 +10,5 @@ graphify-out/
 .claude/
 dist-release/
 dist-release-tests/
+dist-perf/
 __pycache__/

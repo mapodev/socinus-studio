@@ -35,8 +35,7 @@ export function DossierEmbedView({ node, selected }: ReactNodeViewProps) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, lang]);
+  }, [id, lang, t]);
 
   if (!id) return <NodeViewWrapper className="verse-embed broken" />;
   const reading = embed?.socinian;

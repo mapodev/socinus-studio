@@ -133,7 +133,8 @@ impl Index {
     fn load(store: &ContentStore, testament: &'static str) -> Result<Index> {
         store.with(Db::Bible, |c| {
             let mut stmt = c.prepare(
-                "SELECT canon_id, surface, strong, morph, text_witness FROM src_word WHERE testament = ?1 ORDER BY canon_id, ordinal",
+                // `id` breaks ties, so `chapter.rs` pairs positions with ids in the same order.
+                "SELECT canon_id, surface, strong, morph, text_witness FROM src_word WHERE testament = ?1 ORDER BY canon_id, ordinal, id",
             )?;
             let mut raw: Vec<(u32, String, Option<i64>, Option<String>, Option<String>)> = Vec::new();
             let mut rows = stmt.query([testament])?;

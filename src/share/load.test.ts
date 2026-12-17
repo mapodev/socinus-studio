@@ -10,7 +10,7 @@ vi.mock('../ipc/api', () => ({ api: { listVersions, listBooks, shareProtected, g
 
 import { translate } from '../app/i18n';
 import '../panels/share/texts';
-import { loadShare, ShareMissingError } from './load';
+import { loadShare, shareLoadLang, ShareMissingError } from './load';
 
 describe('loadShare: missing sources', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -34,5 +34,16 @@ describe('loadShare: missing sources', () => {
         expect(translate(lang, key)).not.toBe(key);
       }
     }
+  });
+});
+
+describe('shareLoadLang', () => {
+  it('ties only word shares to the UI language, so a work share is not guarded again on a switch', () => {
+    const work = { kind: 'work', workId: 7, blocks: [] } as never;
+    const word = { kind: 'word', testament: 'NT', strong: 26 } as never;
+    expect(shareLoadLang(work, 'de')).toBeNull();
+    expect(shareLoadLang(work, 'en')).toBeNull();
+    expect(shareLoadLang(word, 'de')).toBe('de');
+    expect(shareLoadLang(word, 'pl')).toBe('pl');
   });
 });

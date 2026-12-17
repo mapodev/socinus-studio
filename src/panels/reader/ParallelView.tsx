@@ -10,6 +10,8 @@ import { markClass, markOf, type VerseMark } from './marks';
 import type { Highlight } from '../../ipc/api';
 import { alignParallel } from './parallel';
 import { useT } from '../../app/i18n';
+import { LIKELY_CONFIDENCE } from './words';
+import { parallelConfidence } from './hover';
 
 interface Props {
   panelId: string;
@@ -37,12 +39,15 @@ function TaggedText({ v }: { v: MappedVerse }) {
     const tokens = safeTokens(v.tokensJson);
     // Rewritten text (Hebrew without points) no longer fits the offsets: plain text then.
     if (tokens.length === 0 || (tokens.at(-1)?.end ?? 0) > v.text.length) return null;
-    const tagged = new Set((v.strongs ?? []).map((s) => s[0]));
-    const out: (string | { tok: number; text: string; it: boolean; linked: boolean })[] = [];
+    // Token → best confidence of its links: below `LIKELY_CONFIDENCE` the word is an uncertain link.
+    const tagged = new Map<number, number>();
+    for (const s of v.strongs ?? []) tagged.set(s[0], Math.max(tagged.get(s[0]) ?? 0, parallelConfidence(s)));
+    const out: (string | { tok: number; text: string; it: boolean; linked: boolean; cand: boolean })[] = [];
     let pos = 0;
     for (const t of tokens) {
       if (t.start > pos) out.push(v.text.slice(pos, t.start));
-      out.push({ tok: t.index, text: v.text.slice(t.start, t.end), it: t.italic, linked: tagged.has(t.index) });
+      const conf = tagged.get(t.index);
+      out.push({ tok: t.index, text: v.text.slice(t.start, t.end), it: t.italic, linked: conf != null, cand: conf != null && conf < LIKELY_CONFIDENCE });
       pos = t.end;
     }
     out.push(v.text.slice(pos));
@@ -55,7 +60,7 @@ function TaggedText({ v }: { v: MappedVerse }) {
         if (typeof p === 'string') return p;
         const Tag = p.it ? 'i' : 'span';
         return (
-          <Tag key={i} data-tok={p.tok} className={p.linked ? 'w linked' : 'w'}>
+          <Tag key={i} data-tok={p.tok} className={p.linked ? (p.cand ? 'w linked cand' : 'w linked') : 'w'}>
             {p.text}
           </Tag>
         );

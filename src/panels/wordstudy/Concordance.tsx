@@ -10,6 +10,7 @@ import { parseMorph } from '../lexicon/morph';
 import { describeMorph } from '../lexicon/morphLabels';
 import { kwicParts } from './kwic';
 import { errorText } from '../../app/userData';
+import { ITEM_ATTR, useFindItems } from '../../app/find/models';
 
 const ROW_H = 30;
 const PAGE = 100;
@@ -47,15 +48,32 @@ export function Concordance({
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const listRef = useRef<HTMLDivElement>(null);
-  const [total, setTotal] = useState<number | null>(null);
+  // The count with the query it belongs to. While the next query loads, the list keeps the last
+  // count's height (blank rows) instead of collapsing to one row: the report around it no longer
+  // jumps up and back down on every version, level, book or slice change.
+  const [count, setCount] = useState<{ key: string; n: number } | null>(null);
   const [pages, setPages] = useState<Map<number, KwicRow[]>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [active, setActive] = useState(0);
   const loading = useRef(new Set<number>());
+  // Scroll events arrive faster than frames: the visible window follows once per frame.
+  const scrollFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+  const onScroll = useCallback(() => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      if (listRef.current) setScrollTop(listRef.current.scrollTop);
+    });
+  }, []);
   const generation = useRef(0);
   const filterKey = query.filter ? JSON.stringify(query.filter) : '';
   const key = `${query.testament}|${query.strong}|${query.version}|${query.book}|${query.kind}|${filterKey}`;
+  /** Rows of the current query, null until its first page arrives. */
+  const total = count && count.key === key ? count.n : null;
+  /** Rows the list is laid out for: the current count, or the last one while the next loads. */
+  const shown = total ?? count?.n ?? 0;
 
   const load = useCallback(
     (page: number) => {
@@ -66,21 +84,26 @@ export function Concordance({
         .wordConcordance(query.testament, query.strong, query.version, { book: query.book, kind: query.kind, filter: query.filter, offset: page * PAGE, limit: PAGE })
         .then((res) => {
           if (gen !== generation.current) return;
-          setTotal(res.total);
+          setCount({ key, n: res.total });
           setPages((prev) => new Map(prev).set(page, res.rows));
           setError(null);
         })
-        .catch((e) => gen === generation.current && setError(errorText(e, t)))
+        .catch((e) => {
+          if (gen !== generation.current) return;
+          setError(errorText(e, t));
+          // A failed query does not keep the previous query's rows on screen.
+          setCount((c) => (c && c.key === key ? c : null));
+        })
         .finally(() => gen === generation.current && loading.current.delete(page));
     },
-    [query.testament, query.strong, query.version, query.book, query.kind, filterKey],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `filterKey` covers query.filter; a new `t` must not reset the list
+    [query.testament, query.strong, query.version, query.book, query.kind, filterKey, key],
   );
 
   useEffect(() => {
     generation.current += 1;
     loading.current = new Set();
     setPages(new Map());
-    setTotal(null);
     setActive(0);
     setScrollTop(0);
     if (listRef.current) listRef.current.scrollTop = 0;
@@ -90,7 +113,7 @@ export function Concordance({
   useEffect(() => onTotal(total), [total, onTotal]);
 
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-  const last = Math.min((total ?? 0) - 1, Math.floor(scrollTop / ROW_H) + VIEW_ROWS + OVERSCAN);
+  const last = Math.min(shown - 1, Math.floor(scrollTop / ROW_H) + VIEW_ROWS + OVERSCAN);
   useEffect(() => {
     if (total === null) return;
     for (let p = Math.floor(first / PAGE); p <= Math.floor(Math.max(first, last) / PAGE); p += 1) {
@@ -98,7 +121,21 @@ export function Concordance({
     }
   }, [first, last, total, pages, load]);
 
-  const rowAt = (i: number): KwicRow | undefined => pages.get(Math.floor(i / PAGE))?.[i % PAGE];
+  // Until the first page of the current query arrives, the rows are blanks (never the last query's).
+  const rowAt = (i: number): KwicRow | undefined => (total === null ? undefined : pages.get(Math.floor(i / PAGE))?.[i % PAGE]);
+
+  // Find on page searches every loaded row, not only the rendered window (`find/models.ts`).
+  const findAttrs = useFindItems({
+    count: total ?? 0,
+    text: (i) => {
+      const row = rowAt(i);
+      return row ? `${refLabel(row)} ${row.text}` : '';
+    },
+    reveal: (i) => {
+      const el = listRef.current;
+      if (el) el.scrollTop = Math.max(0, i * ROW_H - (el.clientHeight - ROW_H) / 2);
+    },
+  });
 
   const moveTo = (i: number) => {
     if (total === null || total === 0) return;
@@ -126,6 +163,7 @@ export function Concordance({
     }
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a fresh cache per UI language
   const morphCache = useMemo(() => new Map<string, string>(), [uiLang]);
   const morphTitle = (code: string | null) => {
     if (!code) return '';
@@ -151,6 +189,7 @@ export function Concordance({
       <div
         key={i}
         id={id}
+        {...{ [ITEM_ATTR]: String(i) }}
         role="option"
         aria-selected={i === active}
         className={`ws-kwic-row${i === active ? ' active' : ''}${parts.found ? '' : ' nokw'}`}
@@ -184,16 +223,18 @@ export function Concordance({
       {error && <p className="error">{error}</p>}
       <div
         ref={listRef}
+        {...findAttrs}
         className="ws-kwic-list"
         role="listbox"
         tabIndex={0}
         aria-label={t('wordstudy.section.concordance')}
         aria-activedescendant={total ? `kwic-${query.strong}-${active}` : undefined}
         onKeyDown={onKey}
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-        style={{ height: Math.min(VIEW_ROWS, Math.max(total ?? 1, 1)) * ROW_H + 2 }}
+        onScroll={onScroll}
+        aria-busy={total === null || undefined}
+        style={{ height: Math.min(VIEW_ROWS, Math.max(shown, 1)) * ROW_H + 2 }}
       >
-        <div className="ws-kwic-space" style={{ height: (total ?? 0) * ROW_H }}>
+        <div className="ws-kwic-space" style={{ height: shown * ROW_H }}>
           {rows}
         </div>
       </div>

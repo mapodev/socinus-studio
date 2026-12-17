@@ -1,6 +1,6 @@
 /**
- * Loads what a share card needs: Bible verses (free editions through `get_chapter`, the Racovian NT
- * only through the guarded `share_protected`), work passages (guarded) and Strong words.
+ * Loads what a share card needs: Bible verses (every edition, RNT 1630 included, through
+ * `get_chapter`), work passages (guarded) and Strong words.
  * The UI sends references only; protected text never comes from anywhere else.
  */
 import { api, type BookInfo, type VersionInfo } from '../ipc/api';
@@ -58,22 +58,13 @@ async function loadBible(params: Extract<ShareParams, { kind: 'bible' }>): Promi
   if (book === undefined) throw new ShareMissingError('book');
   const lang = refLangOf(version.lang);
   const chapter = await api.getChapter(params.version, params.book, params.chapter);
-  let verses: PassageVerse[];
-  let truncated = false;
-  if (version.protected) {
-    const got = await api.shareProtected({ kind: 'rnt', book: params.book, chapter: params.chapter, verses: params.verses });
-    verses = got.verses.map((v) => ({ book: params.book, chapter: v.chapter, verse: v.verse, text: v.text }));
-    truncated = got.truncated;
-  } else {
-    const wanted = new Set(params.verses);
-    verses = chapter.filter((r) => wanted.has(r.verse)).map((r) => ({ book: r.book, chapter: r.chapter, verse: r.verse, text: r.text }));
-  }
+  const wanted = new Set(params.verses);
+  const verses: PassageVerse[] = chapter.filter((r) => wanted.has(r.verse)).map((r) => ({ book: r.book, chapter: r.chapter, verse: r.verse, text: r.text }));
   const chapterEnds = new Map<number, number>();
   const last = chapter.at(-1);
   if (last !== undefined) chapterEnds.set(params.chapter, last.verse);
   const quote = bibleQuote({ names: namesOf(book), verses, edition: editionInfo(version.code, version.title, lang), lang, chapterEnds });
-  quote.truncated = truncated;
-  const denied = imageDenial(verses, version.protected);
+  const denied = imageDenial(verses, false);
   const image: LoadedShare['image'] = denied
     ? { denied }
     : { content: { segments: verseSegments(verses, chapterEnds), reference: quote.reference, edition: quote.details[0] ?? null } };
@@ -117,6 +108,15 @@ async function loadWord(params: Extract<ShareParams, { kind: 'word' }>, uiLang: 
     sources: ["Strong's Dictionary", ...(entry.def ? (TRANSLATED_DEF[entry.def.lang] ?? []) : [])],
   });
   return { quote, image: { denied: 'notVerses' }, fileStem: quote.reference };
+}
+
+/**
+ * The UI language a share's content depends on: only a word entry (gloss, definition) changes with
+ * it. A panel reloads on this value, not on every language switch: reloading a work share asks the
+ * export guard again.
+ */
+export function shareLoadLang(params: ShareParams, uiLang: ShareLang): ShareLang | null {
+  return params.kind === 'word' ? uiLang : null;
 }
 
 export function loadShare(params: ShareParams, uiLang: ShareLang): Promise<LoadedShare> {

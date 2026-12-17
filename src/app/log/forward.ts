@@ -49,11 +49,51 @@ export function isNoise(message: string): boolean {
   return /^ResizeObserver loop/.test(message) || message === 'Script error.';
 }
 
+/**
+ * Client-side limit of the log forwarding: at most `limit` messages per `windowMs`, and the same
+ * message once per `repeatMs`. Rust caps the log too, but only after each message crossed the IPC
+ * bridge to the main thread: a handler that throws every frame or a command failing in a refetch
+ * loop would otherwise turn one fault into a stream of IPC calls that freezes the UI. What is
+ * dropped is counted and reported with the next message that passes.
+ */
+export function logThrottle(limit = 20, windowMs = 10_000, repeatMs = 5_000, now: () => number = Date.now) {
+  const sent: number[] = [];
+  const recent = new Map<string, number>();
+  let dropped = 0;
+  return {
+    /** Whether `text` may be sent now, and how many messages were dropped before it. */
+    admit(text: string): { send: boolean; dropped: number } {
+      const t = now();
+      while (sent.length > 0 && sent[0]! <= t - windowMs) sent.shift();
+      for (const [m, at] of recent) if (at <= t - repeatMs) recent.delete(m);
+      if (recent.has(text) || sent.length >= limit) {
+        dropped++;
+        return { send: false, dropped: 0 };
+      }
+      sent.push(t);
+      recent.set(text, t);
+      const before = dropped;
+      dropped = 0;
+      return { send: true, dropped: before };
+    },
+  };
+}
+
+const throttle = logThrottle();
+
+/** Sends one message through the throttle; the count of dropped ones rides along. */
+function send(level: 'error' | 'warn', kind: UiLogKind, text: string): void {
+  const { send, dropped } = throttle.admit(text);
+  if (!send) return;
+  const note = dropped > 0 ? `\n  (${dropped} earlier message(s) of this window dropped by the rate limit)` : '';
+  void logApi.write(level, kind, text + note).catch(() => undefined);
+}
+
 export function logUiError(kind: UiLogKind, err: unknown, stack?: string | null): void {
   if (!inTauri()) return;
   const text = formatError(err, stack);
   if (isNoise(text.replace(/^Error: /, ''))) return;
-  void logApi.write('error', kind, text).catch(() => undefined);
+  send('error', kind, text);
 }
 
 let installed = false;
@@ -69,6 +109,6 @@ export function installLogForwarding(): void {
   });
   window.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => logUiError('rejection', e.reason));
   setInvokeFailureHook((command, error) => {
-    void logApi.write('warn', 'ipc', clip(`${command} failed: ${errorText(error)}`, MAX_TEXT)).catch(() => undefined);
+    send('warn', 'ipc', clip(`${command} failed: ${errorText(error)}`, MAX_TEXT));
   });
 }

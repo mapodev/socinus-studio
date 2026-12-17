@@ -1,0 +1,55 @@
+/* Reading progress and coverage map (A2). Colors via --c-* only; the heat levels mix the accent
+   into the surface, and every cell also carries its count as text and an aria label. */
+.progress-panel { display: flex; flex-direction: column; height: 100%; }
+.progress-body { flex: 1; overflow: auto; padding: 10px 14px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.progress-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.progress-spacer { flex: 1; }
+.progress-grow { flex: 1 1 220px; min-width: 0; }
+.progress-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.progress-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.progress-muted { margin: 0; font-size: 12px; color: var(--c-text-secondary); }
+.progress-status { margin: 0; min-height: 1em; font-size: 12.5px; color: var(--c-success); }
+.progress-error { margin: 0; min-height: 1em; color: var(--c-danger); }
+.progress-panel input:not([type='checkbox']), .progress-panel select {
+  box-sizing: border-box; border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 7px;
+  background: var(--c-background); color: var(--c-text); font: inherit;
+}
+.progress-seconds { width: 5em; }
+.progress-panel button {
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); cursor: pointer; font: inherit;
+}
+.progress-panel button:disabled { opacity: 0.5; cursor: default; }
+.progress-panel .progress-primary, .progress-panel .progress-markmode[aria-pressed='true'] { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.progress-panel .progress-danger { border-color: var(--c-danger); color: var(--c-danger); }
+.progress-panel .progress-link { border: none; background: none; padding: 0; color: var(--c-accent); text-align: left; }
+.progress-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.progress-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--c-accent-surface); }
+.progress-meter { display: grid; grid-template-columns: minmax(120px, auto) 1fr auto; align-items: center; gap: 10px; font-size: 12.5px; }
+.progress-bar { position: relative; height: 8px; border-radius: 4px; background: var(--c-surface); border: 1px solid var(--c-separator); overflow: hidden; }
+.progress-bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--c-accent); }
+.progress-stats { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; }
+.progress-total { margin: 0; font-weight: 600; }
+.progress-grid { display: flex; flex-direction: column; gap: 6px; }
+.progress-book { display: grid; grid-template-columns: 170px 1fr; gap: 8px; align-items: start; padding: 3px 0; border-bottom: 1px solid var(--c-separator); }
+.progress-book-head { display: flex; align-items: center; gap: 4px; font-size: 12px; min-width: 0; }
+.progress-book-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.progress-book-count { color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
+.progress-panel .progress-icon { padding: 1px 4px; line-height: 0; }
+.progress-cells { display: flex; flex-wrap: wrap; gap: 3px; }
+.progress-panel .progress-cell {
+  position: relative; min-width: 26px; height: 22px; padding: 0 3px; border-radius: 4px; font-size: 10.5px; line-height: 20px;
+  font-variant-numeric: tabular-nums; text-align: center; border: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text-secondary);
+}
+.progress-cell.progress-sample { display: inline-block; min-width: 14px; height: 12px; vertical-align: middle; border: 1px solid var(--c-separator); border-radius: 3px; background: var(--c-surface); }
+/* Read chapters: an accent border and text in addition to the fill (not colour alone). */
+.progress-panel .progress-cell[data-level='1'], .progress-cell.progress-sample[data-level='1'] { background: color-mix(in srgb, var(--c-accent) 22%, var(--c-surface)); border-color: var(--c-accent); color: var(--c-text); font-weight: 600; }
+.progress-panel .progress-cell[data-level='2'] { background: color-mix(in srgb, var(--c-accent) 42%, var(--c-surface)); border-color: var(--c-accent); color: var(--c-text); font-weight: 600; }
+.progress-panel .progress-cell[data-level='3'] { background: color-mix(in srgb, var(--c-accent) 66%, var(--c-surface)); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+.progress-panel .progress-cell[data-level='4'], .progress-cell.progress-sample[data-level='4'] { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+.progress-count { position: absolute; top: -5px; right: -4px; min-width: 12px; padding: 0 2px; border-radius: 6px; font-size: 8.5px; line-height: 11px; background: var(--c-text); color: var(--c-background); }
+.progress-panel .progress-cell:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.progress-works h3, .progress-settings h3, .progress-actions h3 { margin: 6px 0 4px; font-size: 13px; }
+.progress-works ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.progress-works li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.progress-settings { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 520px) { .progress-book { grid-template-columns: 1fr; } }

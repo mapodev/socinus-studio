@@ -51,10 +51,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
 }
 
-/// The current catalogue (last refresh or the bundled snapshot). Offline.
+/// The current catalogue (last refresh or the bundled snapshot). Offline; read and parsed on the
+/// blocking pool (a refreshed cache holds every source's index).
 #[tauri::command]
-pub fn catalog_list() -> Result<CatalogView> {
-    Ok(catalog::view(&modules::store()?.dir))
+pub async fn catalog_list() -> Result<CatalogView> {
+    let dir = modules::store()?.dir.clone();
+    blocking(move || Ok(catalog::view(&dir))).await
 }
 
 /// Fetches the source indexes again (user click).
@@ -79,7 +81,7 @@ pub async fn catalog_download(app: tauri::AppHandle, state: State<'_, AppState>,
     }
     let busy = Busy::take()?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let pending = modules_state.pending.clone();
     blocking(move || {
         let _busy = busy;
@@ -96,6 +98,7 @@ pub async fn catalog_download(app: tauri::AppHandle, state: State<'_, AppState>,
                 let _ = app.emit(DOWNLOAD_EVENT, DownloadProgress { id: id.clone(), received, total });
             }
         };
+        let refs = modules::canon::ref_editions_opt(content.as_deref());
         Ok(catalog::download(&store, &pending, &http, &id, &refs, &mut progress, emit)?)
     })
     .await

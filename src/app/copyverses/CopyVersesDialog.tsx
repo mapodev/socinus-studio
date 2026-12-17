@@ -4,7 +4,7 @@
  * Edit › Copy Bible Verses…, the verse context menu ("Copy as…") and the one box (`copy Joh 3,16`).
  * Mounted once in `MenuDialogs`.
  */
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ClipboardCopy, X } from 'lucide-react';
 import { api, citeApi, inTauri, type VersionInfo } from '../../ipc/api';
 import { CITE_STYLE_NAMES } from '../../core/cite/styles';
@@ -14,7 +14,7 @@ import { useT } from '../i18n';
 import { useSettings } from '../store';
 import { errorText } from '../userData';
 import { CLIPBOARD_MAX_CHARS, LAYOUTS, REF_FORMS, REF_POSITIONS, renderCopyVerses, type CopyOptions } from './format';
-import { clearGrantedCache, copyableEditions, defaultEdition, LimitError, loadPassages, PROTECTED_EDITION, TooLongError, type Loaded } from './load';
+import { copyableEditions, defaultEdition, LimitError, loadPassages, TooLongError, type Loaded } from './load';
 import { MAX_CHAPTERS, MAX_VERSES, overLimit, parsePassages, sizeOf } from './passages';
 import { useCopyVerses } from './store';
 import { MAX_EDITIONS, useCopyVersesPrefs } from './templates';
@@ -37,10 +37,6 @@ function useEditions(): VersionInfo[] {
   return list;
 }
 
-function blockCopy(e: SyntheticEvent): void {
-  e.preventDefault();
-}
-
 function Dialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -57,8 +53,6 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const [naming, setNaming] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog, true, { onClose, modal: true });
-  // Granted protected text lives only as long as the dialog is open.
-  useEffect(() => clearGrantedCache, []);
 
   // A new request (menu, context menu, one box) fills the passage and the edition.
   useEffect(() => {
@@ -82,10 +76,11 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const tooMany = editions.some((e) => !e.protected) && overLimit(parsed.ranges);
   const size = sizeOf(parsed.ranges);
   const rangesKey = parsed.ranges.map((r) => `${r.from}-${r.to}`).join(';');
-  const placeholder = t('copyverses.protectedPending');
 
-  // Live preview (free editions; the protected one only shows text granted by the last copy).
-  useEffect(() => {
+  // Live preview. Re-runs only when the passage, the editions or the options really change
+  // (`rangesKey` and `codesKey` stand for the arrays, which are rebuilt more often).
+  const codesKey = codes.join(',');
+  const preview = useEffectEvent(() => {
     setError(null);
     if (parsed.ranges.length === 0 || editions.length === 0 || tooMany || !inTauri()) {
       setLoaded(null);
@@ -93,7 +88,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
     }
     let live = true;
     const id = window.setTimeout(() => {
-      loadPassages(parsed.ranges, editions, { headings: options.headings, forCopy: false, placeholder })
+      loadPassages(parsed.ranges, editions, { headings: options.headings })
         .then((l) => live && setLoaded(l))
         .catch((e: unknown) => live && setError(errorText(e, t)));
     }, 200);
@@ -101,27 +96,23 @@ function Dialog({ onClose }: { onClose: () => void }) {
       live = false;
       window.clearTimeout(id);
     };
-    // `rangesKey` and the joined codes stand for the arrays.
-  },[rangesKey, codes.join(','), options.headings, placeholder, tooMany]);
+  });
+  useEffect(() => preview(), [rangesKey, codesKey, options.headings, tooMany]);
 
   const rendered = useMemo(
     () => (loaded ? renderCopyVerses({ passages: loaded.passages, options, style, citeLang }) : null),
     [loaded, options, style, citeLang],
   );
   const tooLong = !!rendered && rendered.chars > CLIPBOARD_MAX_CHARS;
-  // Protected text in the preview is neither selectable nor copyable: it leaves only through the guarded copy.
-  const guarded = editions.some((e) => e.protected && e.code === PROTECTED_EDITION);
 
   const copy = async () => {
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      // Loaded afresh: the preview may lag behind the field, and only a copy asks the guard.
+      // Loaded afresh: the preview may lag behind the field.
       const fresh = await loadPassages(parsed.ranges, editions, {
         headings: options.headings,
-        forCopy: true,
-        placeholder,
         maxChars: CLIPBOARD_MAX_CHARS,
       });
       setLoaded(fresh);
@@ -132,7 +123,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
       }
       const flavours = await citeApi.clipboardWrite(out);
       const done = t('copyverses.copied', { flavours: flavours.join(', ') });
-      setStatus(fresh.truncated ? `${done} ${t('copyverses.truncated')}` : done);
+      setStatus(done);
     } catch (e) {
       setError(
         e instanceof LimitError
@@ -312,15 +303,12 @@ function Dialog({ onClose }: { onClose: () => void }) {
         <section className="cv-preview-wrap" aria-label={t('copyverses.preview')}>
           <div className="cv-preview-head">
             <span className="cv-label">{t('copyverses.preview')}</span>
-            {rendered && !loaded?.pending && <span className="cv-muted">{t('copyverses.size', { verses: size.verses, chars: rendered.chars })}</span>}
+            {rendered && <span className="cv-muted">{t('copyverses.size', { verses: size.verses, chars: rendered.chars })}</span>}
           </div>
           {/* The HTML flavour is built from escaped text only (format.ts). */}
           {rendered ? (
             <div
-              className={`cv-preview${guarded ? ' protected' : ''}`}
-              onCopy={guarded ? blockCopy : undefined}
-              onCut={guarded ? blockCopy : undefined}
-              onContextMenu={guarded ? blockCopy : undefined}
+              className="cv-preview"
               dangerouslySetInnerHTML={{ __html: rendered.html ?? '' }}
             />
           ) : (
@@ -331,8 +319,6 @@ function Dialog({ onClose }: { onClose: () => void }) {
         <p className="cv-muted cv-limit">{t('copyverses.limit', { chapters: MAX_CHAPTERS, verses: MAX_VERSES })}</p>
         {tooMany && <p className="cv-error">{t('copyverses.overLimit', { chapters: MAX_CHAPTERS, verses: MAX_VERSES })}</p>}
         {tooLong && rendered && <p className="cv-error">{t('copyverses.tooLong', { n: rendered.chars, max: CLIPBOARD_MAX_CHARS })}</p>}
-        {loaded?.truncated && !status && <p className="cv-warn">{t('copyverses.truncated')}</p>}
-        {loaded?.missing && <p className="cv-muted">{t('copyverses.missing')}</p>}
         {error && (
           <p className="cv-error" role="alert">
             {error}

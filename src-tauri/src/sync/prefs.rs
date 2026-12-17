@@ -85,6 +85,7 @@ mod tests {
         assert!(!ok(cat, "shared.fontStep", &json!(1.5)), "no fractions");
         assert!(!ok(cat, "studio.speech", &json!({"rate": 1.25})), "no fractions inside json prefs");
         assert!(!ok(cat, "app.contentLanguage", &json!("pl")), "app keys are not Studio's");
+        assert!(!ok(cat, "app.quickCopy", &json!({"plain": true, "onRelease": false})), "app keys are not Studio's");
         assert!(!ok(cat, "studio.theme", &json!("dark")), "unknown keys are never applied");
         assert!(!ok(cat, "shared.bibleByLang.de", &json!("lut")));
     }

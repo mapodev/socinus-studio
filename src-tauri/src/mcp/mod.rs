@@ -1,6 +1,8 @@
 //! MCP server (Model Context Protocol): `sozzini-studio --mcp` serves the tools in [`tools`] over
 //! stdio, without a window or the Tauri event loop, so AI clients (Claude Desktop, Claude Code,
-//! Cursor, VS Code …) can read Bibles, lexicon and — bounded by the guard — the works.
+//! Cursor, VS Code …) can read Bibles, lexicon and — bounded by the guard — the works, and, with
+//! the user's extra switches, change the user's own data, export PDFs and open things in the
+//! running app ([`write`], [`bridge`]).
 //!
 //! Protocol handling (JSON-RPC 2.0, `initialize` with version negotiation, `tools/*`,
 //! `resources/*`, error codes) comes from `rmcp`, the official Rust SDK. Content is opened like the
@@ -8,9 +10,13 @@
 //! shared with the app through `guard.state` in the app data directory, and nothing works until
 //! the user enables AI access in Settings (`mcp.json`).
 
+pub mod app;
+pub mod bridge;
 pub mod refs;
 pub mod settings;
+pub mod study;
 pub mod tools;
+pub mod write;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -32,13 +38,24 @@ pub struct Context {
     pub store: Option<Arc<ContentStore>>,
     pub content_error: String,
     pub data_dir: Option<PathBuf>,
+    /// The user's home folder: `export_pdf` writes only inside it.
+    pub home: Option<PathBuf>,
+    /// Folder of the default export folder (`<documents>/Socinus Studio`).
+    pub documents: Option<PathBuf>,
     works: OnceLock<Vec<library::WorkInfo>>,
     versions: OnceLock<Vec<bible::VersionInfo>>,
 }
 
 impl Context {
     pub fn new(store: Option<Arc<ContentStore>>, content_error: String, data_dir: Option<PathBuf>) -> Context {
-        Context { store, content_error, data_dir, works: OnceLock::new(), versions: OnceLock::new() }
+        Context { store, content_error, data_dir, home: dirs::home_dir(), documents: dirs::document_dir(), works: OnceLock::new(), versions: OnceLock::new() }
+    }
+
+    /// Another home folder (tests): exports go to `<home>/Documents/Socinus Studio`.
+    pub fn with_home(mut self, home: PathBuf) -> Context {
+        self.documents = Some(home.join("Documents"));
+        self.home = Some(home);
+        self
     }
 
     /// Opens content and guard like the app's `setup` does.
@@ -64,6 +81,11 @@ impl Context {
     /// Switches from Settings, read on every call so changes apply without restarting the client.
     pub fn settings(&self) -> settings::McpSettings {
         self.data_dir.as_deref().map(settings::load).unwrap_or_default()
+    }
+
+    /// The acting switches ("Allow changes to my data", "Allow controlling the app"), read on every call.
+    pub fn access(&self) -> settings::McpAccess {
+        self.data_dir.as_deref().map(settings::load_access).unwrap_or_default()
     }
 
     pub fn works(&self, store: &ContentStore) -> Result<&[library::WorkInfo], tools::ToolError> {
@@ -115,7 +137,11 @@ pub(crate) fn installed_resource_dir() -> Option<PathBuf> {
 const INSTRUCTIONS: &str = "Socinus Studio: Bible editions, Hebrew/Greek lexicon and the Socinian works (Sozzini, Crell, Schlichting, Racovian Catechism …). \
 Bible references may be written in German, English or Polish (\"Joh 3,16\", \"John 3:16\", \"J 3,16\"). \
 Work text is protected: tools return short excerpts with exact citations, get_quote returns at most 1,200 characters per call, and all of it is rate-limited. \
-Always quote with the citation given (author, work, section, block; edition for Bible text) and never present excerpts as complete works.";
+Always quote with the citation given (author, work, section, block; edition for Bible text) and never present excerpts as complete works. \
+If the user allowed it in Settings, tools can also change the user's own data (highlight_verses, add_note, create_note_document, add_bookmark, create_verse_list, create_study, create_sermon, create_slide_deck, add_memory_verse, review_memory_verse, add_prayer_item, set_reading_plan_day, create_topic_path, create_quiz_draft, create_cross_reference, create_chain, mark_chapters_read …) \
+and read the user's study data (verse_list, topic_paths, sermon_outline, preaching_log, quizzes, own_cross_references, reading_progress, saved_searches …), \
+export PDFs (export_pdf) and show things in the running app (open_in_app). Every change is undoable in the app; call my_lists or list_highlight_colors for ids and colours first. \
+A tool that answers that a switch is off names the switch: tell the user, do not retry.";
 
 pub struct Server {
     ctx: Arc<Context>,
@@ -134,7 +160,9 @@ impl Server {
                     Value::Object(m) => m,
                     _ => serde_json::Map::new(),
                 };
-                Tool::new(d.name, d.description, Arc::new(schema)).with_annotations(ToolAnnotations::new().read_only(true).destructive(false).idempotent(true).open_world(false))
+                let (read_only, destructive, idempotent) = write::annotations(d.name);
+                Tool::new(d.name, d.description, Arc::new(schema))
+                    .with_annotations(ToolAnnotations::new().read_only(read_only).destructive(destructive).idempotent(idempotent).open_world(false))
             })
             .collect()
     }

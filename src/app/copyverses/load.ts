@@ -4,22 +4,16 @@
  * - Free editions: `passage_text` (free editions only, at most 200 verses per call), one call per
  *   chapter piece; optional section headings from `slides_headings`. A copy holds at most
  *   `MAX_CHAPTERS` chapters / `MAX_VERSES` verses (`passages.ts`).
- * - The Racovian NT (protected): only through `user_export_quotes` (guard, export rule v2), one
- *   anchor per verse, at most `MAX_PROTECTED_VERSES` per copy. The guard is asked only when the
- *   user copies (`forCopy`), never for the live preview, so previews do not use up the export
- *   limits; the preview shows the text of the last copy of the same passage, else a placeholder.
+ * - The Racovian NT 1630 is a free edition like the others (owner decision 2026-12-14, ADR 0010).
  */
-import { api, userApi, type Anchor, type ExportedQuote, type HeadingRow, type PassageText as ApiPassageText, type VersionInfo } from '../../ipc/api';
+import { api, type HeadingRow, type PassageText as ApiPassageText, type VersionInfo } from '../../ipc/api';
 import { fromCanonId, kjvVerseCount } from '../../core/bibleref';
 import type { EditionText, FVerse, PassageText } from './format';
-import { chapterPieces, MAX_PROTECTED_VERSES, overLimit, verseIds, type Range } from './passages';
+import { chapterPieces, overLimit, type Range } from './passages';
 
-/** The one protected edition the guard path serves (`export_quotes_in` locates RNT verses). */
-export const PROTECTED_EDITION = 'RNT1630';
-
-/** Editions offered: free full Bibles (not modules, not the LXX files) and the Racovian NT. */
+/** Editions offered: free full Bibles (not modules, not the LXX files), RNT 1630 included. */
 export function copyableEditions(versions: readonly VersionInfo[]): VersionInfo[] {
-  return versions.filter((v) => (v.protected ? v.code === PROTECTED_EDITION : !v.module && !v.code.startsWith('M_LXX')));
+  return versions.filter((v) => !v.protected && !v.module && !v.code.startsWith('M_LXX'));
 }
 
 /** Edition to start with when none is chosen: a free one in the interface language, else the first free one. */
@@ -31,23 +25,15 @@ export function defaultEdition(editions: readonly VersionInfo[], uiLang: string)
 export interface LoadIo {
   passageText: (versions: string[], canonFrom: number, canonTo: number) => Promise<ApiPassageText[]>;
   headings: (version: string, book: number, chapterFrom: number, chapterTo: number) => Promise<HeadingRow[]>;
-  exportQuotes: (anchors: Anchor[]) => Promise<ExportedQuote[]>;
 }
 
 const defaultIo: LoadIo = {
   passageText: (v, f, t) => api.passageText(v, f, t),
   headings: (v, b, f, t) => api.slidesHeadings(v, b, f, t),
-  exportQuotes: (a) => userApi.exportQuotes(a),
 };
 
 export interface Loaded {
   passages: PassageText[];
-  /** The guard (or the per-copy cap) shortened the protected text. */
-  truncated: boolean;
-  /** A protected edition is shown as a placeholder (its text comes on copy). */
-  pending: boolean;
-  /** Some asked verses do not exist in the protected edition (not withheld, simply absent). */
-  missing: boolean;
 }
 
 export class LimitError extends Error {
@@ -61,21 +47,6 @@ export class TooLongError extends Error {
   constructor(readonly chars: number) {
     super('too long');
   }
-}
-
-interface Granted {
-  verses: Map<number, FVerse>;
-  truncated: boolean;
-  missing: boolean;
-}
-/**
- * Protected text of the last copy, by passage key, so the open dialog's preview may show what was
- * granted. Cleared when the dialog closes (`clearGrantedCache`).
- */
-const grantedCache = new Map<string, Granted>();
-
-function rangesKey(ranges: readonly Range[]): string {
-  return ranges.map((r) => `${r.from}-${r.to}`).join(';');
 }
 
 /** Section headings by local "chapter:verse" (several joined). */
@@ -122,78 +93,24 @@ async function loadFree(io: LoadIo, codes: string[], r: Range, headings: boolean
   return out;
 }
 
-/** One guarded export for all protected verses of the copy. */
-async function loadProtected(io: LoadIo, ranges: readonly Range[]): Promise<Granted> {
-  const { ids, cut } = verseIds(ranges, MAX_PROTECTED_VERSES);
-  const anchors: Anchor[] = ids.map((id) => ({ type: 'bible', version: PROTECTED_EDITION, canonFrom: id, canonTo: id }));
-  const quotes = await io.exportQuotes(anchors);
-  const verses = new Map<number, FVerse>();
-  let withheld = false;
-  let missing = false;
-  quotes.forEach((q, i) => {
-    const id = ids[i]!;
-    if (q.text == null) {
-      // `export_quotes_in` names the bare edition code when the verse is not in the edition at all;
-      // a located verse the guard did not grant carries the edition title as citation.
-      if (q.citation === PROTECTED_EDITION) missing = true;
-      else withheld = true;
-      return;
-    }
-    const { chapter, verse } = fromCanonId(id);
-    verses.set(id, { canonId: id, chapter, verse, text: q.text.replace(/\s*…$/, '') });
-    if (q.truncated) withheld = true;
-  });
-  return { verses, truncated: cut || withheld, missing };
-}
-
-/**
- * Verses of `ranges` in `editions` (in this order). `forCopy`: the protected edition is fetched
- * through the guard; otherwise it is a placeholder (or the text of the last copy).
- */
+/** Verses of `ranges` in `editions` (in this order). */
 export async function loadPassages(
   ranges: readonly Range[],
   editions: readonly VersionInfo[],
-  opts: { headings: boolean; forCopy: boolean; placeholder: string; maxChars?: number },
+  opts: { headings: boolean; maxChars?: number },
   io: LoadIo = defaultIo,
 ): Promise<Loaded> {
-  const free = editions.filter((e) => !e.protected).map((e) => e.code);
-  const guarded = editions.some((e) => e.protected && e.code === PROTECTED_EDITION);
-  if (free.length > 0 && overLimit(ranges)) throw new LimitError();
-  // Free text first: a copy that is too long anyway must not spend the guard's export budget.
-  const freeTexts: Map<string, FVerse[]>[] = [];
-  for (const r of ranges) freeTexts.push(await loadFree(io, free, r, opts.headings));
-  let granted: Granted | null = null;
-  const key = rangesKey(ranges);
-  if (guarded) {
-    if (opts.forCopy) {
-      if (opts.maxChars !== undefined) {
-        const chars = freeTexts.reduce((n, m) => n + [...m.values()].flat().reduce((k, v) => k + v.text.length + 4, 0), 0);
-        if (chars > opts.maxChars) throw new TooLongError(chars);
-      }
-      granted = await loadProtected(io, ranges);
-      grantedCache.clear();
-      grantedCache.set(key, granted);
-    } else {
-      granted = grantedCache.get(key) ?? null;
-    }
+  const codes = editions.map((e) => e.code);
+  if (codes.length > 0 && overLimit(ranges)) throw new LimitError();
+  const texts: Map<string, FVerse[]>[] = [];
+  for (const r of ranges) texts.push(await loadFree(io, codes, r, opts.headings));
+  if (opts.maxChars !== undefined) {
+    const chars = texts.reduce((n, m) => n + [...m.values()].flat().reduce((k, v) => k + v.text.length + 4, 0), 0);
+    if (chars > opts.maxChars) throw new TooLongError(chars);
   }
-  const passages: PassageText[] = [];
-  ranges.forEach((r, i) => {
-    const freeText = freeTexts[i]!;
-    const eds: EditionText[] = editions
-      .filter((e) => !e.protected || e.code === PROTECTED_EDITION)
-      .map((e) => {
-        if (!e.protected) return { code: e.code, title: e.title, lang: e.lang, verses: freeText.get(e.code) ?? [] };
-        if (!granted) return { code: e.code, title: e.title, lang: e.lang, verses: [], placeholder: opts.placeholder };
-        const verses = [...granted.verses.values()].filter((v) => v.canonId >= r.from && v.canonId <= r.to);
-        return { code: e.code, title: e.title, lang: e.lang, verses };
-      });
-    passages.push({ range: r, editions: eds });
-  });
-  return { passages, truncated: granted?.truncated ?? false, pending: guarded && !granted, missing: granted?.missing ?? false };
-}
-
-/** Forgets granted protected text (the dialog closes; tests). */
-export function clearGrantedCache(): void {
-  grantedCache.clear();
+  const passages: PassageText[] = ranges.map((r, i) => ({
+    range: r,
+    editions: editions.map((e): EditionText => ({ code: e.code, title: e.title, lang: e.lang, verses: texts[i]!.get(e.code) ?? [] })),
+  }));
+  return { passages };
 }

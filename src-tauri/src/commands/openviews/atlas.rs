@@ -49,7 +49,6 @@ pub struct AtlasMap {
     pub available: bool,
     pub basemap: Vec<BasemapPath>,
     pub places: Vec<Place>,
-    pub socinian: Vec<SocinianPlace>,
 }
 
 #[derive(Serialize, Debug)]
@@ -85,8 +84,10 @@ fn lang_col(lang: &str) -> &'static str {
     }
 }
 
-/// Everything the map draws (fixed size: ~640 outlines, ~1,340 places, 21 Socinian places).
-pub fn map_in(c: &Connection, lang: &str) -> Result<AtlasMap> {
+/// The language-independent map (fixed size: ~1,000 outlines with ~1.3 MB of path data, ~1,340
+/// places): the app loads it once per session, the Socinian places per language
+/// ([`socinian_in`]).
+pub fn map_in(c: &Connection) -> Result<AtlasMap> {
     let basemap = {
         let mut stmt = c.prepare_cached(&format!(
             "SELECT layer, path FROM {SCHEMA}.geo_basemap ORDER BY CASE layer WHEN 'land' THEN 0 WHEN 'lake' THEN 1 WHEN 'coast' THEN 2 ELSE 3 END, id"
@@ -102,6 +103,11 @@ pub fn map_in(c: &Connection, lang: &str) -> Result<AtlasMap> {
         let rows = stmt.query_map([], |r| Ok(Place { id: r.get(0)?, name: r.get(1)?, types: r.get(2)?, lon: r.get(3)?, lat: r.get(4)?, verses: r.get(5)? }))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
     };
+    Ok(AtlasMap { available: true, basemap, places })
+}
+
+/// The Socinian places with name and note in `lang` (21 rows; empty without the table).
+pub fn socinian_in(c: &Connection, lang: &str) -> Result<Vec<SocinianPlace>> {
     let socinian = if super::has_table(c, "geo_socinian")? {
         let l = lang_col(lang);
         let mut stmt = c.prepare_cached(&format!("SELECT id, name_{l}, name_hist, lon, lat, note_{l}, source FROM {SCHEMA}.geo_socinian ORDER BY rowid"))?;
@@ -112,7 +118,7 @@ pub fn map_in(c: &Connection, lang: &str) -> Result<AtlasMap> {
     } else {
         Vec::new()
     };
-    Ok(AtlasMap { available: true, basemap, places, socinian })
+    Ok(socinian)
 }
 
 /// One place with its verses (at most [`MAX_PLACE_VERSES`]).
