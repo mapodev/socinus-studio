@@ -148,6 +148,18 @@
 .sync-ind-run p {
   margin: 0;
 }
+.sync-ind-plain {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--c-danger);
+}
+.sync-ind-plain svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
 .sync-ind-run-err {
   color: var(--c-danger);
 }

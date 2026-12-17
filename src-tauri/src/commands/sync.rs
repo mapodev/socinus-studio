@@ -199,14 +199,26 @@ pub async fn sync_inspect(app: AppHandle, file: String, passphrase: Option<Strin
     .await
 }
 
-/// Creates `Socinus Sync.sscloud` in `folder` and links this installation.
+/// Creates `Socinus Sync.sscloud` in `folder` and links this installation. Encrypted unless the
+/// user chose plaintext explicitly (`plaintext: true`, audit F7).
 #[tauri::command]
-pub async fn sync_create(app: AppHandle, folder: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
+pub async fn sync_create(app: AppHandle, folder: String, device_name: String, passphrase: Option<String>, plaintext: Option<bool>) -> Result<Status> {
     crate::commands::user::blocking(move || {
+        let passphrase = new_set_passphrase(passphrase.as_deref(), plaintext.unwrap_or(false))?;
         let folder = allowed(&folder, Kind::Folder)?;
-        runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+        runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase, false)
     })
     .await
+}
+
+/// The passphrase of a new sync set: one is required unless the user chose plaintext explicitly,
+/// so a caller that forgets it never makes an unencrypted file (audit F7).
+fn new_set_passphrase(passphrase: Option<&str>, plaintext: bool) -> Result<Option<&str>> {
+    match passphrase {
+        Some(p) => Ok(Some(bounded(p, 1024)?)),
+        None if plaintext => Ok(None),
+        None => Err(invalid("sync.err.plainNotChosen")),
+    }
 }
 
 /// Joins an existing file (merge: nothing here is lost, §8.2).
@@ -378,6 +390,18 @@ mod tests {
         assert_eq!(PathBuf::from(got), real.canonicalize().unwrap());
         assert!(allowed("relative/path", Kind::Folder).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Audit F7: a new set without a passphrase only by the user's explicit choice.
+    #[test]
+    fn a_new_set_is_plaintext_only_when_chosen() {
+        let err = |r: Result<Option<&str>>| r.unwrap_err().to_string();
+        assert!(err(new_set_passphrase(None, false)).contains("sync.err.plainNotChosen"));
+        assert_eq!(new_set_passphrase(None, true).unwrap(), None);
+        assert_eq!(new_set_passphrase(Some("eine lange Passphrase"), false).unwrap(), Some("eine lange Passphrase"));
+        // a passphrase always wins: never a plaintext file when one was given
+        assert_eq!(new_set_passphrase(Some("eine lange Passphrase"), true).unwrap(), Some("eine lange Passphrase"));
+        assert!(err(new_set_passphrase(Some(&"x".repeat(1025)), false)).contains("sync.err.tooLong"));
     }
 
     /// Audit F4: without a pick, a cloud folder admits only itself (to create the sync file in)

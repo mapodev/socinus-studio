@@ -217,6 +217,11 @@ export function Indicator({ initial = null }: IndicatorProps) {
           {(retry || failures) && <p className="sync-ind-sub">{[failures, retry].filter(Boolean).join(' · ')}</p>}
           {stuck && <p className="sync-ind-sub">{stuck}</p>}
           {s.pendingChanges > 0 && <p className="sync-ind-sub">{t('syncInd.pending', { n: s.pendingChanges })}</p>}
+          {!s.encrypted && (
+            <p className="sync-ind-plain" data-testid="sync-plain">
+              <AlertTriangle size={13} aria-hidden="true" /> {t('syncInd.plain')}
+            </p>
+          )}
           <section className="sync-ind-run" data-testid="sync-last-run">
             <h3>{t('syncInd.lastRun')}</h3>
             {run ? (

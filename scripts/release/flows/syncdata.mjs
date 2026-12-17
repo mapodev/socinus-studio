@@ -56,7 +56,7 @@ export default {
             const r = await ctx.page(`
               ${PRE}
               await resetLayout();
-              await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA data', passphrase: null });
+              await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA data', passphrase: null, plaintext: true });
               await waitFor(() => state() === 'upToDate' || state() === 'idle', 20000, 'indicator');
               const s = await status();
               return { linked: s.linked, state: state() };

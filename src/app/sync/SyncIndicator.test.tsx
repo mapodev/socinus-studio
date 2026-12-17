@@ -114,6 +114,17 @@ describe('sync status indicator', () => {
     expect(document.activeElement).toBe(btn);
   });
 
+  it('warns in the details about a set without encryption (audit F7)', async () => {
+    await show(base({ encrypted: false }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sync: / }));
+    expect(screen.getByTestId('sync-plain').textContent?.trim()).toBe('Not encrypted: anyone who can write to the sync folder can change entries.');
+    cleanup();
+    await show(base({ encrypted: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sync: / }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByTestId('sync-plain')).toBeNull();
+  });
+
   it('runs "Sync now", pauses and resumes, and links to the settings', async () => {
     const paused = base({ userPaused: true, state: 'paused' });
     await show(base());

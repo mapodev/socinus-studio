@@ -5,9 +5,10 @@
  *
  *  - unlinked: no indicator in the top bar; pausing is refused while sync is not set up.
  *  - link: a subfolder of a detected cloud folder is refused without a dialog pick (audit F4); a
- *    sync file in a "Dropbox" folder of the run's home (a detected cloud folder) makes the
- *    indicator appear "up to date" with an icon, a text and a polite live region; a new bookmark
- *    is sent: the details (a dialog) list it under "Sent" with the last run's time.
+ *    sync file in a "Dropbox" folder of the run's home (a detected cloud folder), plaintext only
+ *    by explicit choice (audit F7), makes the indicator appear "up to date" with an icon, a text
+ *    and a polite live region; a new bookmark is sent: the details (a dialog) list it under "Sent"
+ *    with the last run's time and warn that the set is not encrypted.
  *  - pause and resume: "Pause" in the details stops every cycle (a new bookmark stays waiting,
  *    the last run does not move), "Resume" syncs it at once.
  *  - moved file and offline: the sync file renamed in its folder is found and followed (§9.6); the
@@ -73,8 +74,11 @@ export default {
             const r = await ctx.page(`
               ${PRE}
               let subRefused = false;
-              try { await invoke('sync_create', { folder: ${JSON.stringify(sub)}, deviceName: 'QA', passphrase: null }); } catch (e) { subRefused = String(e).includes('sync.err.path'); }
-              await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA', passphrase: null });
+              try { await invoke('sync_create', { folder: ${JSON.stringify(sub)}, deviceName: 'QA', passphrase: null, plaintext: true }); } catch (e) { subRefused = String(e).includes('sync.err.path'); }
+              let plainRefused = false;
+              try { await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA', passphrase: null }); } catch (e) { plainRefused = String(e).includes('sync.err.plainNotChosen'); }
+              const linkedAfterRefusal = (await status()).linked;
+              await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA', passphrase: null, plaintext: true });
               await waitFor(() => state() === 'upToDate' || state() === 'idle', 20000, 'indicator');
               const first = state();
               const live = ind().querySelector('[role="status"][aria-live="polite"]');
@@ -87,6 +91,9 @@ export default {
               const run = d.querySelector('[data-testid="sync-last-run"]')?.textContent ?? '';
               const out = {
                 subRefused,
+                plainRefused,
+                linkedAfterRefusal,
+                plainWarned: /Not encrypted/.test(d.querySelector('[data-testid="sync-plain"]')?.textContent ?? ''),
                 first,
                 icon: !!ind().querySelector('svg'),
                 text: ind().querySelector('.sync-ind-text')?.textContent ?? '',
@@ -102,6 +109,8 @@ export default {
             `);
             rmSync(sub, { recursive: true, force: true });
             ctx.check('a subfolder of a cloud folder is refused without a dialog pick (audit F4)', r.subRefused === true, r);
+            ctx.check('a new set without passphrase needs the explicit plaintext choice (audit F7)', r.plainRefused === true && r.linkedAfterRefusal === false, r);
+            ctx.check('the details warn that the set is not encrypted (audit F7)', r.plainWarned === true, r);
             ctx.check('the indicator appears once linked', r.first === 'upToDate' || r.first === 'idle', r);
             ctx.check('up to date shows an icon and a text with the time', r.icon && /^Synced \d/.test(r.text), r);
             ctx.check('state changes go to a polite live region', r.live.startsWith('Sync: '), r);

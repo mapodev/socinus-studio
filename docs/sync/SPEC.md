@@ -1195,7 +1195,7 @@ Phones cannot see siblings (§9.2). When a phone finds conflicted copies of its 
 
 ## 10. Encryption
 
-Encryption is optional and off by default (M5). It protects the content from the cloud provider and anyone with the file; it does not hide the number, sizes and entity names of chunks.
+Encryption is optional (M5). It protects the content from the cloud provider and anyone with the file; it does not hide the number, sizes and entity names of chunks. Without it, anyone who can write the folder can change records undetected (a plaintext file carries no MAC), so Studio creates new sets encrypted unless the user switches encryption off explicitly (audit 2026-12 F7).
 
 ### 10.1 Key derivation
 

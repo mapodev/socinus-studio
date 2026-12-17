@@ -91,7 +91,8 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
   const [folder, setFolder] = useState<string | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [name, setName] = useState(() => defaultDeviceName(typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent));
-  const [encrypt, setEncrypt] = useState(false);
+  // audit F7: a new set is encrypted unless the user turns encryption off on purpose
+  const [encrypt, setEncrypt] = useState(true);
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
   const [inspect, setInspect] = useState<SyncInspect | null>(null);
@@ -154,7 +155,7 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const s = mode === 'create' ? await syncApi.create(folder!, name.trim(), encrypt ? pass : null) : await syncApi.join(file!, name.trim(), needPass ? pass : null);
+      const s = mode === 'create' ? await syncApi.create(folder!, name.trim(), encrypt ? pass : null, !encrypt) : await syncApi.join(file!, name.trim(), needPass ? pass : null);
       setPass('');
       setAgain('');
       onLinked(s);
@@ -225,6 +226,11 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
         </Row>
       )}
       {mode === 'create' && encrypt && <Passphrase value={pass} again={again} onChange={setPass} onAgain={setAgain} twice />}
+      {mode === 'create' && !encrypt && (
+        <p className="set-hint sync-plain-warn" data-testid="sync-plain-choice">
+          <AlertTriangle size={14} aria-hidden /> {t('sync.plainChoice')}
+        </p>
+      )}
       {needPass && (
         <div className="sync-pass-row">
           <Passphrase value={pass} again="" onChange={setPass} onAgain={() => {}} twice={false} />
@@ -450,9 +456,13 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
         </Row>
       )}
       <Row label={t('sync.file')} hint={<span className="sync-path">{s.file}</span>}>
-        <span className="sync-tag">{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
+        <span className={`sync-tag${s.encrypted ? '' : ' warn'}`}>{t(s.encrypted ? 'sync.encrypted' : 'sync.notEncrypted')}</span>
       </Row>
-      {!s.encrypted && <p className="set-hint sync-plain-warn">{t('sync.plainWarn')}</p>}
+      {!s.encrypted && (
+        <p className="set-hint sync-plain-warn" role="note">
+          <AlertTriangle size={14} aria-hidden /> {t('sync.plainWarn')}
+        </p>
+      )}
       <PhoneConnect key={s.file ?? ''} encrypted={s.encrypted} />
       {error && <p className="sync-problem" role="alert">{error}</p>}
       <div className="sync-actions">

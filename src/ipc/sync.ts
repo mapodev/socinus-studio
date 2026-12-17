@@ -136,7 +136,9 @@ export const syncApi = {
   pickFolder: () => invoke<string | null>('sync_pick_folder'),
   pickFile: () => invoke<string | null>('sync_pick_file'),
   inspect: (file: string, passphrase?: string | null) => invoke<SyncInspect>('sync_inspect', { file, passphrase: passphrase || null }),
-  create: (folder: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_create', { folder, deviceName, passphrase: passphrase || null }),
+  /** Without a passphrase only with `plaintext: true`, the user's explicit choice (audit F7). */
+  create: (folder: string, deviceName: string, passphrase: string | null, plaintext = false) =>
+    invoke<SyncStatus>('sync_create', { folder, deviceName, passphrase: passphrase || null, plaintext }),
   join: (file: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_join', { file, deviceName, passphrase: passphrase || null }),
   unlink: () => invoke<SyncStatus>('sync_unlink'),
   now: () => invoke<void>('sync_now'),
