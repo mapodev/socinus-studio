@@ -93,7 +93,7 @@ jobs:
     # release job: no draft.
     name: Dependency audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -104,10 +104,8 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install cargo-audit
-        # prebuilt binary, checked against the checksum in the action's manifest
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: cargo-audit@0.23.0
+        # from crates.io with its own lock file: the repository allows only GitHub-owned actions
+        run: cargo install cargo-audit --version 0.23.0 --locked
       - name: cargo audit
         # run in src-tauri/: cargo-audit reads ./.cargo/audit.toml (the ignore list) from there
         working-directory: src-tauri
