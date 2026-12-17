@@ -407,3 +407,26 @@ fn backup_round_trip_merge_and_replace() {
     let mut fresh = open_memory().unwrap();
     assert_eq!(restore(&mut fresh, &damaged, ImportMode::Merge).unwrap().reading, 1);
 }
+
+/// A restore or Socinus Bible import of 20,000 readings stays quick: the insert statement is
+/// prepared once per connection, not once per reading (3.5 s before on a Windows debug build,
+/// 0.3 s since). Perf gate case (`budget::check`).
+#[test]
+fn budget_reading_import() {
+    let entries: Vec<Entry> = (0..MAX_IMPORT as i64).map(|i| Entry::chapter(ch(1 + i % 66, 1), None, Source::Manual, NOW - i)).collect();
+    crate::budget::check("reading progress import (20,000 readings)", 600.0, || {
+        crate::budget::stats(
+            (0..3)
+                .map(|_| {
+                    let c = open_memory().unwrap();
+                    let tx = c.unchecked_transaction().unwrap();
+                    let t = Instant::now();
+                    assert_eq!(import(&tx, &entries).unwrap().added, MAX_IMPORT);
+                    let elapsed = t.elapsed();
+                    tx.commit().unwrap();
+                    elapsed
+                })
+                .collect(),
+        )
+    });
+}

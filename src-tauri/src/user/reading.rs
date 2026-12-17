@@ -315,11 +315,13 @@ pub fn insert(c: &Connection, e: &Entry) -> Result<bool> {
 fn put(c: &Connection, e: &Entry) -> Result<bool> {
     e.validate()?;
     let kind = if e.book.is_some() { "chapter" } else { "section" };
-    Ok(c.execute(
+    // Cached: an import or a restore puts up to MAX_ROWS readings, each would prepare it anew.
+    Ok(c.prepare_cached(
         "INSERT OR IGNORE INTO reading_log (kind, book, chapter, work_slug, lang, section, version, source, ref, read_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![kind, e.book, e.chapter, e.work, e.lang, e.section, e.version, e.source.as_str(), e.reference, e.read_at],
-    )? > 0)
+    )?
+    .execute(params![kind, e.book, e.chapter, e.work, e.lang, e.section, e.version, e.source.as_str(), e.reference, e.read_at])?
+        > 0)
 }
 
 /// Checks and dedupes a list of chapters (at most [`MAX_MARK`]).
