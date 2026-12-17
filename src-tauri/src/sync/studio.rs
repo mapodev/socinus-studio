@@ -178,13 +178,16 @@ pub fn key_sql(s: &Spec, p: &str) -> String {
     }
 }
 
-/// The WHERE clause selecting a row by its local key.
-fn where_key(s: &Spec, lkey: &str) -> (String, Vec<SqlValue>) {
+/// The WHERE clause selecting a row by its local key. Each key column is compared as itself, too:
+/// the text parameter takes the column's affinity there, so the table's index on the key columns
+/// is used (a `CAST` alone scans the whole table per key: every reading of `reading_log` for each
+/// chapter when a sync set is joined); the `CAST` keeps the exact text match of the key.
+pub(crate) fn where_key(s: &Spec, lkey: &str) -> (String, Vec<SqlValue>) {
     match s.key {
         LocalKey::RowId => ("rowid = ?1".into(), vec![SqlValue::Integer(lkey.parse().unwrap_or(-1))]),
         LocalKey::Cols(cols) => {
             let parts: Vec<&str> = lkey.splitn(cols.len(), '|').collect();
-            let w = cols.iter().enumerate().map(|(i, c)| format!("CAST({c} AS TEXT) = ?{}", i + 1)).collect::<Vec<_>>().join(" AND ");
+            let w = cols.iter().enumerate().map(|(i, c)| format!("{c} = ?{n} AND CAST({c} AS TEXT) = ?{n}", n = i + 1)).collect::<Vec<_>>().join(" AND ");
             (w, parts.into_iter().map(|x| SqlValue::Text(x.into())).collect())
         }
     }
@@ -738,7 +741,13 @@ pub fn all_keys(c: &Connection, s: &Spec) -> rusqlite::Result<Vec<String>> {
 /// The time of a row for its initial stamps (§8.2): `updated_at`, else `created_at`, else 0.
 pub fn row_time(c: &Connection, s: &Spec, lkey: &str) -> rusqlite::Result<i64> {
     let (w, p) = where_key(s, lkey);
-    let cols: Vec<String> = c.prepare(&format!("SELECT name FROM pragma_table_info('{}')", s.table))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    // reading progress: the kind selects the partial index of its rows (and only its rows)
+    let w = match aggregate(s.entity) {
+        Some(kind) => format!("kind = '{kind}' AND {w}"),
+        None => w,
+    };
+    let cols: Vec<String> =
+        c.prepare_cached(&format!("SELECT name FROM pragma_table_info('{}')", s.table))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let expr = ["updated_at", "completed_at", "created_at", "added_at", "read_at"].iter().find(|x| cols.iter().any(|c| c == *x)).copied();
     let Some(expr) = expr else { return Ok(0) };
     Ok(c.query_row(&format!("SELECT {expr} FROM {} WHERE {w}", s.table), params_from_iter(p.iter()), |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))

@@ -212,3 +212,39 @@ fn the_first_cycle_after_the_update_takes_up_reading_progress_once() {
     assert!(!sync(&mut a, &f, T0 + 6000).wrote, "once only");
     assert_eq!(reads(&a, ChapterRef { book: 45, chapter: 8 }), 2);
 }
+
+/// Joining a sync set reads every chapter's record and time by its key: each such query seeks the
+/// reading log's index instead of scanning every reading (once per key, so a long reading history
+/// made the join quadratic), and the key still selects exactly its own rows.
+#[test]
+fn reading_records_are_read_through_the_index() {
+    use super::studio::{all_keys, row_time, spec, where_key};
+    let c = crate::user::open_memory().unwrap();
+    let mut entries = vec![Entry::section("rakower-katechismus", "de", "k01", Source::Manual, T0 + 7)];
+    for i in 0..19_999i64 {
+        let ch = ChapterRef { book: 1 + i % 66, chapter: 1 + (i / 66) % reading::chapters_of(1 + i % 66) };
+        entries.push(Entry::chapter(ch, None, Source::Manual, T0 + i));
+    }
+    assert!(reading::import(&c, &entries).unwrap().added > 19_000);
+    for (entity, kind) in [("readChapter", "chapter"), ("readSection", "section")] {
+        let s = spec(entity).unwrap();
+        let (w, p) = where_key(s, &all_keys(&c, s).unwrap()[0]);
+        let plan: Vec<String> = c
+            .prepare(&format!("EXPLAIN QUERY PLAN SELECT read_at FROM reading_log WHERE kind = '{kind}' AND {w}"))
+            .unwrap()
+            .query_map(rusqlite::params_from_iter(p.iter()), |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(plan.iter().all(|d| !d.starts_with("SCAN")) && plan.iter().any(|d| d.contains("INDEX reading_log_")), "{entity}: {plan:?}");
+    }
+    let s = spec("readChapter").unwrap();
+    let keys = all_keys(&c, s).unwrap();
+    let t = std::time::Instant::now();
+    for k in &keys {
+        row_time(&c, s, k).unwrap();
+    }
+    println!("row_time of {} chapter keys over {} readings: {:?}", keys.len(), entries.len(), t.elapsed());
+    assert_eq!(row_time(&c, s, "43|3").unwrap() % 66, (T0 + 42) % 66, "John 3 is its own reading, no other chapter's");
+    assert_eq!(row_time(&c, spec("readSection").unwrap(), "rakower-katechismus|de|k01").unwrap(), T0 + 7);
+}
