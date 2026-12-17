@@ -1,5 +1,5 @@
 // Reading edition of the Racovian New Testament 1630 (FEATURES B31b): title page with source and
-// licence, table of contents, then the chosen books with running heads and page numbers. The
+// licence, table of contents, the edition's front matter, then the chosen books with running heads and page numbers. The
 // edition's marginal notes as footnotes or as endnotes after each book. Everything comes from
 // data.json and is set as plain text, never evaluated as markup (`rntedition::pdf`).
 #import "common.typ": *
@@ -97,6 +97,22 @@
 #block(below: 1em, rubric(L.contents))
 #outline(title: none, depth: 1)
 #pagebreak(weak: true)
+
+// ---- the edition's front matter (preface, title page of 1630, …), plain text
+
+#for part in E.front {
+  pagebreak(weak: true)
+  heading(level: 1, outlined: true, part.title)
+  for blk in part.blocks {
+    if blk.k == "h" {
+      block(above: 1em, below: 0.5em, sticky: true, text(weight: 700, blk.t))
+    } else if blk.center {
+      align(center, par(justify: false, blk.t))
+    } else {
+      par(blk.t)
+    }
+  }
+}
 
 // ---- the books
 

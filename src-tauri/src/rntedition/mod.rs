@@ -2,9 +2,11 @@
 //!
 //! The RNT is a free edition since 2026-12-14 (ADR 0010), but its transcription and notes stay
 //! "all rights reserved" (`CONTENT-LICENSE.md`): the program may hand out what its export features
-//! permit. A reading edition is therefore built **per book** within the bound of the other
-//! whole-book exports (the reader's edition, [`MAX_VERSES`]); a whole-NT file is not offered until
-//! the owner decides it (docs/FEATURES.md, B31b).
+//! permit. Owner decision 2026-12-17 (FEATURES B31b): the reading edition may hold the **whole NT
+//! in one file** ([`MAX_VERSES`], an explicit bound just above the edition's 7,986 verses) and
+//! carries the edition's **own front matter** (`version_intro`: preface, title page of 1630, address
+//! to the reader, notes on the signs and abbreviations; [`Layout::preface`]), released by the
+//! guard ([`crate::guard::check_edition_matter`]) like the verses.
 //!
 //! Flow: the UI sends only book numbers and layout options ([`EditionRequest`]). [`load`] checks
 //! them, asks the export guard for the verses ([`crate::guard::evaluate_export`]: free, so nothing
@@ -30,9 +32,14 @@ use crate::pdf::{Lang, Paper};
 
 /// Edition code (`version.code`).
 pub const VERSION: &str = "RNT1630";
-/// Verses per export: the bound of the reader's edition (`pdf::data::reader`), one whole book
-/// (Luke, the longest NT book, has 1,151) or a few together, never the whole NT (7,957).
-pub const MAX_VERSES: usize = 2600;
+/// Verses per export: the whole NT of the edition (7,986 verses in the package of 2026-12) with a
+/// little room, and no more (owner decision 2026-12-17; before it 2,600, a few books).
+pub const MAX_VERSES: usize = 8000;
+/// Front matter: parts at most, characters per part (the longest, the address to the reader, has
+/// about 26,000 in its JSON) and blocks per part. Longer parts are cut.
+const MAX_FRONT_PARTS: usize = 12;
+const MAX_FRONT_CHARS: usize = 60_000;
+const MAX_FRONT_BLOCKS: usize = 600;
 /// First and last NT book number.
 pub const NT_FIRST: i64 = 40;
 pub const NT_LAST: i64 = 66;
@@ -100,6 +107,8 @@ pub struct Layout {
     pub notes: NotePlacement,
     /// The edition's section headings and chapter summaries.
     pub headings: bool,
+    /// The edition's front matter (`version_intro`) before the books.
+    pub preface: bool,
 }
 
 impl Default for Layout {
@@ -112,6 +121,7 @@ impl Default for Layout {
             paragraphs: true,
             notes: NotePlacement::Footnotes,
             headings: true,
+            preface: true,
         }
     }
 }
@@ -231,10 +241,30 @@ pub struct EditionMeta {
     pub attribution: String,
 }
 
+/// One block of the front matter: a heading or a paragraph (plain text, set as text).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FrontBlock {
+    /// `"h"` (heading) or `"p"`.
+    pub k: &'static str,
+    pub t: String,
+    /// Centred in the source (title page).
+    pub center: bool,
+}
+
+/// One part of the front matter (`version_intro` row).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FrontPart {
+    pub kind: String,
+    pub title: String,
+    pub blocks: Vec<FrontBlock>,
+}
+
 /// A loaded edition: only granted verses.
 #[derive(Debug)]
 pub struct Edition {
     pub meta: EditionMeta,
+    /// The edition's front matter (empty when not asked for or not in the data).
+    pub front: Vec<FrontPart>,
     pub lang: Lang,
     pub layout: Layout,
     pub books: Vec<Book>,
@@ -275,11 +305,12 @@ pub struct EditionInfo {
     pub has_notes: bool,
     pub has_headings: bool,
     pub has_paragraphs: bool,
-    /// Book introductions or prefaces: the data has none per book (checked 2026-12-17, FEATURES
-    /// L61). The edition's own preface (`version_intro`) is not exported: ADR 0010 frees the text
-    /// and its marginal notes, not the editor's preface (owner decision pending).
+    /// Book introductions: the data has none per book (checked 2026-12-17, FEATURES L61).
     pub has_intros: bool,
-    /// The whole NT as one file (owner decision pending, see the module docs).
+    /// The edition's front matter (`version_intro`), exported before the books (owner decision
+    /// 2026-12-17).
+    pub has_preface: bool,
+    /// The whole NT fits one file ([`MAX_VERSES`], owner decision 2026-12-17).
     pub whole_nt: bool,
 }
 
@@ -353,6 +384,7 @@ pub fn info(store: &ContentStore, lang: Lang) -> Result<EditionInfo> {
         } else {
             BTreeMap::new()
         };
+        let total: usize = verses.values().sum();
         let books = verses
             .iter()
             .map(|(&id, &n)| BookInfo { id, name: names.get(&id).cloned().unwrap_or_else(|| id.to_string()), verses: n, notes: notes.get(&id).copied().unwrap_or(0) })
@@ -365,7 +397,8 @@ pub fn info(store: &ContentStore, lang: Lang) -> Result<EditionInfo> {
             has_headings: table_has_rows(c, "verse_heading", vid)?,
             has_paragraphs: table_has_rows(c, "verse_layout", vid)?,
             has_intros: false,
-            whole_nt: false,
+            has_preface: table_has_rows(c, "version_intro", vid)?,
+            whole_nt: total <= MAX_VERSES,
         })
     })
 }
@@ -556,6 +589,49 @@ fn load_chapter(c: &Connection, vid: i64, book: i64, chapter: i64, layout: &Layo
     Ok(Chapter { n: chapter, verses })
 }
 
+/// Blocks of one front-matter part (`{"blocks":[{"type","text","align"}]}`): headings
+/// (`type` "h…"/"heading") and paragraphs, as plain text; bounded and cut ([`MAX_FRONT_CHARS`]).
+fn front_blocks(json: &str) -> Vec<FrontBlock> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    let mut left = MAX_FRONT_CHARS;
+    let mut out = Vec::new();
+    for b in v.get("blocks").and_then(|b| b.as_array()).into_iter().flatten().take(MAX_FRONT_BLOCKS) {
+        let text = b.get("text").and_then(|t| t.as_str()).unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        if left == 0 {
+            break;
+        }
+        let t = clip(text, left);
+        left = left.saturating_sub(t.chars().count());
+        let ty = b.get("type").and_then(|t| t.as_str()).unwrap_or("p");
+        let k = if ty.starts_with('h') { "h" } else { "p" };
+        let center = b.get("align").and_then(|a| a.as_str()) == Some("center");
+        out.push(FrontBlock { k, t, center });
+    }
+    out
+}
+
+/// The edition's front matter, released by the guard ([`guard::check_edition_matter`]).
+fn load_front(c: &Connection, vid: i64) -> Result<Vec<FrontPart>> {
+    if !has_table(c, "version_intro") {
+        return Ok(Vec::new());
+    }
+    guard::check_edition_matter(VERSION)?;
+    let mut stmt = c.prepare("SELECT kind, title, json FROM version_intro WHERE version_id = ?1 ORDER BY ordinal LIMIT ?2")?;
+    let rows = stmt.query_map(params![vid, MAX_FRONT_PARTS as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let mut out = Vec::new();
+    for r in rows {
+        let (kind, title, json) = r?;
+        let blocks = front_blocks(&json);
+        if !blocks.is_empty() {
+            out.push(FrontPart { kind, title: clip(&title, 200), blocks });
+        }
+    }
+    Ok(out)
+}
+
 /// Checks the request, asks the guard and loads the granted verses of the chosen books.
 /// `progress` is called once per chapter (`load`); returning `false` cancels ([`CANCELLED`]).
 pub fn load(store: &ContentStore, request: &EditionRequest, progress: &mut Progress<'_>) -> Result<Edition> {
@@ -577,6 +653,7 @@ pub fn load(store: &ContentStore, request: &EditionRequest, progress: &mut Progr
             return Err(err(&format!("[rnt-edition-too-large] {total} verses; at most {MAX_VERSES} per export")));
         }
         let (granted, charge) = grant(canon_ids(c, vid, &books)?)?;
+        let front = if layout.preface { load_front(c, vid)? } else { Vec::new() };
 
         let mut chapters_of = Vec::new();
         let mut stmt = c.prepare_cached("SELECT DISTINCT local_chapter FROM verse WHERE version_id = ?1 AND local_book = ?2 ORDER BY local_chapter")?;
@@ -606,7 +683,7 @@ pub fn load(store: &ContentStore, request: &EditionRequest, progress: &mut Progr
             }
             out.push(book);
         }
-        Ok(Edition { meta, lang, layout, books: out, verse_count, charge })
+        Ok(Edition { meta, front, lang, layout, books: out, verse_count, charge })
     })
 }
 

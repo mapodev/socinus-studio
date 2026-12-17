@@ -45,6 +45,7 @@ const info = (lang: string): RntEditionInfo => ({
   hasHeadings: true,
   hasParagraphs: true,
   hasIntros: false,
+  hasPreface: false,
   wholeNt: false,
 });
 
@@ -71,9 +72,9 @@ afterEach(() => {
 });
 
 const TEXTS = {
-  de: { title: 'Rakówer NT 1630 als Leseausgabe', save: 'Speichern …', tooLarge: 'höchstens 2600 Verse', saved: 'Gespeichert (42 Seiten)', cancelled: 'Abgebrochen', twoColumns: 'Zwei Spalten', endnotes: 'Als Anmerkungen nach jedem Buch' },
-  en: { title: 'RNT 1630 Reading Edition', save: 'Save…', tooLarge: 'at most 2600 verses', saved: 'Saved (42 pages)', cancelled: 'Cancelled', twoColumns: 'Two columns', endnotes: 'As notes after each book' },
-  pl: { title: 'NT Rakowski 1630 jako wydanie do czytania', save: 'Zapisz…', tooLarge: 'najwyżej 2600 wersetów', saved: 'Zapisano (42 stron)', cancelled: 'Anulowano', twoColumns: 'Dwie kolumny', endnotes: 'Jako przypisy po każdej księdze' },
+  de: { title: 'Rakówer NT 1630 als Leseausgabe', save: 'Speichern …', tooLarge: 'höchstens 2600 Verse', saved: 'Gespeichert (42 Seiten)', cancelled: 'Abgebrochen', twoColumns: 'Zwei Spalten', endnotes: 'Als Anmerkungen nach jedem Buch' , all: 'Ganzes Neues Testament' },
+  en: { title: 'RNT 1630 Reading Edition', save: 'Save…', tooLarge: 'at most 2600 verses', saved: 'Saved (42 pages)', cancelled: 'Cancelled', twoColumns: 'Two columns', endnotes: 'As notes after each book' , all: 'Whole New Testament' },
+  pl: { title: 'NT Rakowski 1630 jako wydanie do czytania', save: 'Zapisz…', tooLarge: 'najwyżej 2600 wersetów', saved: 'Zapisano (42 stron)', cancelled: 'Anulowano', twoColumns: 'Dwie kolumny', endnotes: 'Jako przypisy po każdej księdze' , all: 'Cały Nowy Testament' },
 } as const;
 
 async function openDialog(lang: 'de' | 'en' | 'pl', chosen: number[] = []) {
@@ -142,6 +143,29 @@ describe.each(['de', 'en', 'pl'] as const)('RNT reading edition dialog (%s)', (l
     expect(ipc.cancel).toHaveBeenCalled();
     await act(async () => fail(new Error('[rnt-edition-cancelled]')));
     expect(await screen.findByText(new RegExp(TEXTS[lang].cancelled))).toBeTruthy();
+  });
+
+  it('offers the whole NT in one file and the edition preface (owner decision 2026-12-17)', async () => {
+    ipc.info.mockImplementation(async (l: string) => ({ ...info(l), maxVerses: 8000, wholeNt: true, hasPreface: true }));
+    ipc.exportEdition.mockResolvedValue({ path: '/tmp/RNT.pdf', format: 'pdf', pages: 900, books: 4, verses: 3142, bytes: 1000 });
+    await openDialog(lang);
+    fireEvent.click(screen.getByRole('button', { name: TEXTS[lang].all }));
+    expect(books.every((b) => box(b.id).checked)).toBe(true);
+    expect(document.querySelector('.rne-too-large')).toBeNull();
+    const preface = document.querySelector<HTMLInputElement>('input.rne-preface')!;
+    expect(preface.checked).toBe(true);
+    fireEvent.click(preface);
+    fireEvent.click(saveButton(lang));
+    await waitFor(() => expect(ipc.exportEdition).toHaveBeenCalledTimes(1));
+    const [request] = ipc.exportEdition.mock.calls[0]!;
+    expect(request.books).toEqual([42, 43, 44, 62]);
+    expect(request.layout.preface).toBe(false);
+  });
+
+  it('without a whole-NT bound or preface data neither choice is shown', async () => {
+    await openDialog(lang);
+    expect(screen.queryByRole('button', { name: TEXTS[lang].all })).toBeNull();
+    expect(document.querySelector('input.rne-preface')).toBeNull();
   });
 
   it('a cancelled save dialog exports nothing', async () => {

@@ -1,5 +1,6 @@
 //! PDF of the RNT reading edition: the data document for the Typst template `rnt-edition.typ`
-//! (title page with source and licence, contents, books with running heads and page numbers).
+//! (title page with source and licence, contents, the edition's front matter, books with running
+//! heads and page numbers).
 
 use serde_json::{json, Value};
 use typst_layout::PagedDocument;
@@ -100,6 +101,7 @@ pub fn document(e: &Edition) -> Value {
             "numbers": numbers(e.layout.verse_numbers),
             "notes": notes(e.layout.notes),
             "paragraphs": e.layout.paragraphs,
+            "front": e.front,
             "books": e.books.iter().map(|b| book_json(e, b)).collect::<Vec<_>>(),
         },
     })

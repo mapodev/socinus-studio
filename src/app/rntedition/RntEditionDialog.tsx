@@ -122,6 +122,11 @@ export function RntEditionDialog() {
               <legend>{t('rntedition.books')}</legend>
               <div className="rne-books-head">
                 <span className={`small ${problem === 'tooLarge' ? 'error' : 'muted'}`}>{t('rntedition.scope', { books: chosen.length, n: verses, max })}</span>
+                {info.wholeNt && (
+                  <button type="button" className="rne-link rne-all" onClick={() => setBooks(info.books.map((b) => b.id))}>
+                    {t('rntedition.all')}
+                  </button>
+                )}
                 <button type="button" className="rne-link" onClick={() => setBooks([])}>
                   {t('rntedition.none')}
                 </button>
@@ -209,6 +214,12 @@ export function RntEditionDialog() {
                     radio<RntNotePlacement>('rne-notes', v, layout.notes, t(`rntedition.notes.${v}`), (notes) => setLayout({ notes })),
                   )}
                 </div>
+              )}
+              {info.hasPreface && (
+                <label className="rne-check">
+                  <input type="checkbox" className="rne-preface" checked={layout.preface} onChange={(e) => setLayout({ preface: e.target.checked })} />
+                  {t('rntedition.preface')}
+                </label>
               )}
               {!info.hasIntros && <p className="small muted">{t('rntedition.noIntros')}</p>}
             </fieldset>

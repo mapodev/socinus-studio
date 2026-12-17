@@ -146,7 +146,7 @@ function moduleExplain(code: string, lang: UiLang): string {
 const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
   // `errorText` (userData.ts): guard pauses and locks via `parseGuardError`, `[save-ticket]`, `[task]`, `[internal]`, `[file-exists]`.
   {
-    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task', 'internal', 'file-exists'].includes(c),
+    match: (c) => ['read-pause', 'export-pause', 'guard-blocked', 'guard-unsaved', 'save-ticket', 'task', 'internal', 'file-exists', 'edition-matter-protected'].includes(c),
     explain: (c, lang) => errorText(new Error(sample(c)), tr(lang)),
   },
   // ModulesPanel `useModuleError`: `modules.err.<code>`.

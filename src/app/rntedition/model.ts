@@ -9,6 +9,7 @@ export const DEFAULT_LAYOUT: RntEditionLayout = {
   paragraphs: true,
   notes: 'footnotes',
   headings: true,
+  preface: true,
 };
 
 /** Font sizes offered (points). */

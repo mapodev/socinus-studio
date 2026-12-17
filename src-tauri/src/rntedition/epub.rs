@@ -2,7 +2,8 @@
 //!
 //! Layout of the container: `mimetype` first and stored (uncompressed), `META-INF/container.xml`,
 //! the package document `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml`, a title
-//! page, one XHTML file per book and a style sheet. Notes are EPUB 3 footnotes (`epub:type`
+//! page, the edition's front matter (`front.xhtml`, when present), one XHTML file per book and a
+//! style sheet. Notes are EPUB 3 footnotes (`epub:type`
 //! `noteref`/`footnote`, after each chapter) or endnotes (after the book).
 //!
 //! Deterministic: every ZIP entry carries the fixed DOS time 1980-01-01 00:00, entries are written
@@ -54,7 +55,29 @@ aside p, section.notes p { margin: 0 0 0.3em; }
 .title { text-align: center; margin-top: 3em; }
 .title h1 { font-size: 2em; }
 .meta { font-size: 0.85em; margin-top: 2em; }
+p.center { text-align: center; }
 ";
+
+/// File of the front matter.
+pub const FRONT_FILE: &str = "front.xhtml";
+
+fn front_body(e: &Edition) -> String {
+    let mut out = String::new();
+    for (i, part) in e.front.iter().enumerate() {
+        let _ = writeln!(out, "<section epub:type=\"preface\" id=\"f{}\">\n<h1>{}</h1>", i + 1, esc(&part.title));
+        for b in &part.blocks {
+            if b.k == "h" {
+                let _ = writeln!(out, "<h2>{}</h2>", esc(&b.t));
+            } else if b.center {
+                let _ = writeln!(out, "<p class=\"center\">{}</p>", esc(&b.t));
+            } else {
+                let _ = writeln!(out, "<p>{}</p>", esc(&b.t));
+            }
+        }
+        out.push_str("</section>\n");
+    }
+    out
+}
 
 fn xhtml(lang: &str, title: &str, body: &str) -> String {
     format!(
@@ -175,6 +198,9 @@ fn title_body(e: &Edition) -> String {
 fn nav_body(e: &Edition) -> String {
     let l = labels(e.lang);
     let mut out = format!("<nav epub:type=\"toc\" id=\"toc\">\n<h1>{}</h1>\n<ol>\n", esc(l["contents"]));
+    for (i, part) in e.front.iter().enumerate() {
+        let _ = writeln!(out, "<li><a href=\"{FRONT_FILE}#f{}\">{}</a></li>", i + 1, esc(&part.title));
+    }
     for b in &e.books {
         let file = book_file(b);
         let _ = writeln!(out, "<li><a href=\"{file}#b{}\">{}</a>\n<ol>", b.id, esc(&b.name));
@@ -202,6 +228,10 @@ fn opf(e: &Edition, identifier: &str) -> String {
         "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n<item id=\"title\" href=\"title.xhtml\" media-type=\"application/xhtml+xml\"/>\n",
     );
     let mut spine = String::from("<itemref idref=\"title\"/>\n<itemref idref=\"nav\"/>\n");
+    if !e.front.is_empty() {
+        let _ = writeln!(manifest, "<item id=\"front\" href=\"{FRONT_FILE}\" media-type=\"application/xhtml+xml\"/>");
+        spine.push_str("<itemref idref=\"front\"/>\n");
+    }
     for b in &e.books {
         let _ = writeln!(manifest, "<item id=\"book-{0:02}\" href=\"{1}\" media-type=\"application/xhtml+xml\"/>", b.id, book_file(b));
         let _ = writeln!(spine, "<itemref idref=\"book-{:02}\"/>", b.id);
@@ -228,6 +258,9 @@ pub fn files(e: &Edition) -> Vec<(String, String)> {
         ("OEBPS/title.xhtml".into(), xhtml(e.lang.code(), &e.meta.title, &title_body(e))),
         ("OEBPS/nav.xhtml".into(), xhtml(e.lang.code(), l["contents"], &nav_body(e))),
     ];
+    if !e.front.is_empty() {
+        docs.push((format!("OEBPS/{FRONT_FILE}"), xhtml(text_lang, &e.meta.title, &front_body(e))));
+    }
     for b in &e.books {
         docs.push((format!("OEBPS/{}", book_file(b)), xhtml(text_lang, &b.name, &book_body(e, b))));
     }

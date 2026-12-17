@@ -395,6 +395,23 @@ pub fn block_for_test(found: Vec<String>) {
     state().lock().blocked = found;
 }
 
+/// Front matter of an edition (`version_intro`: preface, title page, notes on the signs) in an
+/// export of that edition: allowed for a free edition (`policy::version_protection`), refused
+/// for a protected one and while the guard is locked (owner decision 2026-12-17: the RNT 1630
+/// reading edition carries its preface). Free, so nothing is counted.
+pub fn check_edition_matter(version: &str) -> Result<()> {
+    {
+        let st = state().lock();
+        if !st.blocked.is_empty() {
+            return Err(blocked_error(&st.blocked));
+        }
+    }
+    if policy::version_protection(version)? {
+        return Err(ContentError::Other(format!("[edition-matter-protected] the front matter of {version} is not exported")));
+    }
+    Ok(())
+}
+
 /// Export rate limit for dispute-dossier text (`throttle::DOSSIER_EXPORT_WINDOWS`): `chars`
 /// characters in units of [`EXPORT_UNIT_CHARS`]. Nothing is charged for no text.
 pub fn check_dossier_export(chars: usize) -> Result<()> {
@@ -719,6 +736,17 @@ mod tests {
         assert_eq!(v["citations"][0], serde_json::json!({ "type": "work", "workId": 1, "sectionId": 9, "blockIds": [2], "citation": "A, W – S" }));
         assert_eq!(g.citation_for_block(1, 2), Some("A, W – S"));
         assert_eq!(g.citation_for_block(1, 3), None);
+    }
+
+    #[test]
+    fn edition_matter_follows_the_edition_and_the_lock() {
+        assert!(check_edition_matter("RNT1630").is_ok());
+        assert!(check_edition_matter("NO-SUCH-EDITION").is_err(), "an unknown edition is refused");
+        block_for_test(vec!["x".into()]);
+        let e = check_edition_matter("RNT1630").unwrap_err().to_string();
+        block_for_test(Vec::new());
+        assert!(!e.is_empty());
+        assert!(check_edition_matter("RNT1630").is_ok());
     }
 
     #[test]

@@ -26,6 +26,11 @@ CREATE TABLE verse_style (version_id INTEGER NOT NULL, local_book INTEGER NOT NU
   ordinal INTEGER NOT NULL, kind TEXT NOT NULL, char_start INTEGER NOT NULL, char_end INTEGER NOT NULL, label TEXT);
 CREATE TABLE verse_note (version_id INTEGER NOT NULL, local_book INTEGER NOT NULL, local_chapter INTEGER NOT NULL, local_verse INTEGER NOT NULL,
   ordinal INTEGER NOT NULL, char_offset INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, refs_json TEXT, kinds INTEGER NOT NULL DEFAULT 0, spans_json TEXT);
+CREATE TABLE version_intro (version_id INTEGER NOT NULL, ordinal INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, json TEXT NOT NULL);
+INSERT INTO version_intro VALUES
+  (3, 2, 'titelblatt', 'Titelblatt der Ausgabe von 1630', '{\"blocks\":[{\"type\":\"p\",\"text\":\"Das Neue Testament <1630>\",\"marks\":[],\"align\":\"center\"}]}'),
+  (3, 1, 'vorwort', 'Vorwort', '{\"blocks\":[{\"type\":\"h2\",\"text\":\"Zur Ausgabe\"},{\"type\":\"p\",\"text\":\"Auf dem Titelblatt steht kein Übersetzer.\",\"marks\":[]},{\"type\":\"p\",\"text\":\"  \"}]}'),
+  (1, 1, 'vorwort', 'Lutherbibel', '{\"blocks\":[{\"type\":\"p\",\"text\":\"Nicht dieses Vorwort.\"}]}');
 INSERT INTO version VALUES (1, 'LUT1912', 'de', 'Luther 1912', 'PD', 'Luther'),
   (3, 'RNT1630', 'de', 'Das Neue Testament (Raków 1630)', 'Alle Rechte vorbehalten', 'Transkription: mapodev');
 INSERT INTO book VALUES (40, 'Matt', 'Matthäus', 'Matthew', 'Mt', 'Matt', 'NT', 28), (42, 'Luke', 'Lukas', 'Luke', 'Lk', 'Luke', 'NT', 24),
@@ -115,17 +120,39 @@ fn the_scope_is_checked() {
     assert!(serde_json::from_value::<EditionRequest>(serde_json::json!({ "books": [43], "format": "docx" })).is_err());
 }
 
+/// The fixture with Mark as well (5,392 verses): Matthew + Mark + Luke = 7,992, all books 8,000
+/// (exactly the bound), so one more verse is too many.
+fn large_store(extra: usize) -> ContentStore {
+    let c = library();
+    c.execute("INSERT INTO book VALUES (41, 'Mark', 'Markus', 'Mark', 'Mk', 'Mark', 'NT', 16)", []).unwrap();
+    let mut n = 0;
+    'outer: for ch in 1..=100 {
+        for v in 1..=60 {
+            if n == 5392 + extra {
+                break 'outer;
+            }
+            c.execute("INSERT INTO verse VALUES (3, 41, ?1, ?2, ?3, 'Ein Vers aus Markus.', '[]')", rusqlite::params![ch, v, 41_000_000 + ch * 1000 + v]).unwrap();
+            n += 1;
+        }
+    }
+    ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Library, vec![c])], false)
+}
+
+/// Owner decision 2026-12-17: the whole NT in one file, within an explicit bound.
 #[test]
-fn the_verse_limit_holds_and_missing_books_are_refused() {
-    let s = store();
-    // Matthew + Luke: 1,400 + 1,200 = 2,600 verses, exactly the limit.
-    assert_eq!(load_ok(&s, &request(&[40, 42], Format::Epub)).verse_count, 2600);
-    let e = load(&s, &request(&[40, 42, 43], Format::Epub), &mut go).unwrap_err().to_string();
-    assert!(e.contains("[rnt-edition-too-large]"), "{e}");
-    let e = load(&s, &request(&[41], Format::Epub), &mut go).unwrap_err().to_string();
-    assert!(e.contains("[rnt-edition-scope]"), "Mark is not in the fixture: {e}");
-    let all: Vec<i64> = (40..=66).collect();
-    assert!(load(&s, &request(&all, Format::Pdf), &mut go).is_err(), "never the whole NT");
+fn the_whole_nt_fits_and_the_bound_holds() {
+    assert_eq!(MAX_VERSES, 8000, "the edition's 7,986 verses with a little room, not unbounded");
+    let s = large_store(0);
+    let all: Vec<i64> = (40..=66).filter(|b| [40, 41, 42, 43, 62].contains(b)).collect();
+    let e = load_ok(&s, &request(&all, Format::Epub));
+    assert_eq!(e.verse_count, MAX_VERSES, "every book of the edition, exactly the bound");
+    assert!(info(&s, Lang::De).unwrap().whole_nt);
+    let s = large_store(1);
+    let e = load(&s, &request(&all, Format::Epub), &mut go).unwrap_err().to_string();
+    assert!(e.contains("[rnt-edition-too-large]") && e.contains("8001"), "{e}");
+    assert!(!info(&s, Lang::De).unwrap().whole_nt, "the dialog is told the whole does not fit");
+    let e = load(&store(), &request(&[41], Format::Epub), &mut go).unwrap_err().to_string();
+    assert!(e.contains("[rnt-edition-scope]"), "Mark is not in the small fixture: {e}");
 }
 
 #[test]
@@ -136,7 +163,8 @@ fn info_lists_books_and_parts() {
     assert_eq!((john.name.as_str(), john.verses, john.notes), ("Ewangelia Jana", 6, 3));
     assert_eq!(i.books[0].name, "Matthew", "no Polish name in the fixture: English");
     assert!(i.has_notes && i.has_headings && i.has_paragraphs);
-    assert!(!i.has_intros && !i.whole_nt);
+    assert!(!i.has_intros, "no book introductions");
+    assert!(i.has_preface && i.whole_nt);
     assert_eq!(i.max_verses, MAX_VERSES);
 }
 
@@ -221,6 +249,49 @@ fn the_guard_grants_the_verses_and_counts_nothing() {
     let e = crate::commands::rntedition::write(rendered, dir.join("Johannes.epub"), true, Format::Epub).unwrap_err().to_string();
     assert!(e.contains("[file-exists]"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Owner decision 2026-12-17: the edition's own front matter comes first, in its order, from the
+/// RNT only, as plain text; it can be left out, and a locked guard refuses it.
+#[test]
+fn the_preface_is_exported_through_the_guard() {
+    let s = store();
+    let e = load_ok(&s, &request(&[43], Format::Epub));
+    assert_eq!(e.front.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Vorwort", "Titelblatt der Ausgabe von 1630"]);
+    assert_eq!(e.front[0].blocks, vec![
+        FrontBlock { k: "h", t: "Zur Ausgabe".into(), center: false },
+        FrontBlock { k: "p", t: "Auf dem Titelblatt steht kein Übersetzer.".into(), center: false },
+    ], "empty blocks are dropped");
+    assert!(e.front[1].blocks[0].center);
+    let files = check_epub(&epub::write(&e, &mut go).unwrap());
+    let front = &files.iter().find(|f| f.0 == "OEBPS/front.xhtml").expect("front matter file").2;
+    assert!(front.contains("Das Neue Testament &lt;1630&gt;") && front.contains("class=\"center\""));
+    assert!(!front.contains("Nicht dieses Vorwort"), "another edition's preface stays out");
+    let opf = &files.iter().find(|f| f.0 == "OEBPS/content.opf").unwrap().2;
+    assert!(opf.find("idref=\"front\"").unwrap() < opf.find("idref=\"book-43\"").unwrap(), "before the books");
+    // PDF: in the document data and on the pages, in the contents.
+    let r = request(&[43], Format::Pdf);
+    let e = load_ok(&s, &r);
+    assert_eq!(pdf::document(&e)["body"]["front"][0]["title"], "Vorwort");
+    let text = crate::pdf::tests::document_text(&pdf::typeset(&e).unwrap());
+    assert!(text.contains("Auf dem Titelblatt steht kein Übersetzer.") && text.matches("Vorwort").count() >= 2, "{text}");
+    // Left out on request.
+    let mut r = request(&[43], Format::Epub);
+    r.layout.preface = false;
+    let e = load_ok(&s, &r);
+    assert!(e.front.is_empty());
+    assert!(!epub::files(&e).iter().any(|f| f.0.ends_with("front.xhtml")));
+    // A locked guard releases nothing.
+    crate::guard::block_for_test(vec!["test".into()]);
+    let locked = load(&s, &request(&[43], Format::Epub), &mut go);
+    crate::guard::block_for_test(Vec::new());
+    assert!(locked.is_err());
+    // Bounded: a very long part is cut.
+    let long = format!("{{\"blocks\":[{{\"type\":\"p\",\"text\":\"{}\"}},{{\"type\":\"p\",\"text\":\"danach\"}}]}}", "x".repeat(MAX_FRONT_CHARS + 10));
+    let b = front_blocks(&long);
+    assert_eq!(b.len(), 1);
+    assert_eq!(b[0].t.chars().count(), MAX_FRONT_CHARS + 1, "cut with an ellipsis");
+    assert!(front_blocks("not json").is_empty());
 }
 
 #[test]
@@ -388,8 +459,8 @@ fn the_pdf_has_title_page_contents_and_books() {
         r.layout.notes = notes;
         let e = load_ok(&s, &r);
         let doc = pdf::typeset(&e).unwrap();
-        // Title page, contents, John, 1 John (each book starts on a new page).
-        assert!((4..=8).contains(&doc.pages().len()), "{} pages", doc.pages().len());
+        // Title page, contents, front matter, John, 1 John (each book starts on a new page).
+        assert!((5..=10).contains(&doc.pages().len()), "{} pages", doc.pages().len());
         let text = crate::pdf::tests::document_text(&doc);
         assert!(text.matches("Johannes").count() >= 3, "contents entry, heading and running head: {text}");
         assert!(text.contains("Transkription: mapodev") && text.contains("ADR 0010"));
@@ -455,18 +526,22 @@ mod with_content {
     }
 
     #[test]
-    fn the_real_edition_lists_the_nt_and_refuses_the_whole() {
+    fn the_real_edition_exports_the_whole_nt_with_its_preface() {
         let Some(s) = real() else { return };
         let i = info(&s, Lang::De).unwrap();
         assert_eq!(i.books.len(), 27, "{:?}", i.books.iter().map(|b| b.id).collect::<Vec<_>>());
         assert!(i.books.iter().all(|b| b.verses > 0 && b.verses <= MAX_VERSES));
         assert!(i.has_notes, "the RNT has its marginal notes");
+        assert!(i.whole_nt && i.has_preface);
+        let total: usize = i.books.iter().map(|b| b.verses).sum();
+        assert!(total <= MAX_VERSES && MAX_VERSES - total < 100, "{total} verses: the bound is just above the whole NT");
         let all: Vec<i64> = (40..=66).collect();
-        let e = load(&s, &request(&all, Format::Epub), &mut go).unwrap_err().to_string();
-        assert!(e.contains("[rnt-edition-too-large]"), "{e}");
-        // The longest book alone fits.
-        let longest = i.books.iter().max_by_key(|b| b.verses).unwrap();
-        assert!(load(&s, &request(&[longest.id], Format::Epub), &mut go).is_ok());
+        let e = load(&s, &request(&all, Format::Epub), &mut go).unwrap();
+        assert_eq!(e.verse_count, total);
+        let kinds: Vec<&str> = e.front.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(kinds.first(), Some(&"vorwort"), "{kinds:?}");
+        assert!(kinds.contains(&"vorrede") && kinds.contains(&"titelblatt"), "{kinds:?}");
+        check_epub(&epub::write(&e, &mut go).unwrap());
     }
 
     #[test]

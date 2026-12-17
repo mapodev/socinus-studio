@@ -6,8 +6,8 @@
  */
 import { invoke } from './invoke';
 
-/** Verses per export at most (Rust `rntedition::MAX_VERSES`): one or a few books, never the whole NT. */
-export const RNT_EDITION_MAX_VERSES = 2600;
+/** Verses per export at most (Rust `rntedition::MAX_VERSES`): the whole NT of the edition fits (owner decision 2026-12-17). */
+export const RNT_EDITION_MAX_VERSES = 8000;
 /** Progress event of a running export. */
 export const RNT_EDITION_PROGRESS = 'rnt-edition-progress';
 
@@ -24,6 +24,8 @@ export interface RntEditionLayout {
   paragraphs: boolean;
   notes: RntNotePlacement;
   headings: boolean;
+  /** The edition's front matter (preface, title page of 1630, address to the reader …) before the books. */
+  preface: boolean;
 }
 
 export interface RntEditionRequest {
@@ -47,7 +49,11 @@ export interface RntEditionInfo {
   hasNotes: boolean;
   hasHeadings: boolean;
   hasParagraphs: boolean;
+  /** Book introductions (the data has none). */
   hasIntros: boolean;
+  /** The edition's own front matter exists (exported before the books). */
+  hasPreface: boolean;
+  /** All books together fit one export. */
   wholeNt: boolean;
 }
 

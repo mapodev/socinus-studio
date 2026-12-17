@@ -1,4 +1,5 @@
 /** Localized text of an RNT reading edition error (`[rnt-edition-…]` codes of `commands/rntedition.rs`). */
+import { RNT_EDITION_MAX_VERSES } from '../../ipc/api';
 import { errorText } from '../userData';
 import './texts';
 
@@ -12,7 +13,7 @@ const KEYS: Record<string, string> = {
   'rnt-edition-missing': 'rntedition.err.missing',
 };
 
-export function rntEditionErrorText(e: unknown, t: T, maxVerses = 2600): string {
+export function rntEditionErrorText(e: unknown, t: T, maxVerses = RNT_EDITION_MAX_VERSES): string {
   const message = e instanceof Error ? e.message : String(e);
   const code = /\[(rnt-edition-[a-z-]+)\]/.exec(message)?.[1];
   const key = code ? KEYS[code] : undefined;
