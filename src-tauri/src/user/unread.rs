@@ -29,7 +29,7 @@
 //! Typed kinds (highlights, notes, plans …) cannot be kept: a backup whose typed part does not
 //! parse is refused as a whole, as before. A database without a file (tests) keeps nothing.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -161,25 +161,14 @@ pub fn apply(mut kept: Unread, present: &[String], found: Found, mode: Apply) ->
         if !slot.is_array() {
             *slot = Value::Array(Vec::new());
         }
-        let list = slot.as_array_mut().expect("array");
-        for v in values {
-            if !list.contains(&v) {
-                list.push(v);
-            }
-        }
+        extend_unique(slot.as_array_mut().expect("array"), values);
     }
     if let Some(t) = found.trainer {
         kept.entries.insert(TRAINER.to_string(), t);
     }
     for (key, value) in found.unknown {
         match (kept.entries.get_mut(&key), value) {
-            (Some(Value::Array(have)), Value::Array(new)) if mode == Apply::Merge => {
-                for v in new {
-                    if !have.contains(&v) {
-                        have.push(v);
-                    }
-                }
-            }
+            (Some(Value::Array(have)), Value::Array(new)) if mode == Apply::Merge => extend_unique(have, new),
             (_, value) => {
                 kept.entries.insert(key, value);
             }
@@ -188,6 +177,18 @@ pub fn apply(mut kept: Unread, present: &[String], found: Found, mode: Apply) ->
     kept.entries.retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
     kept.written_by = env!("CARGO_PKG_VERSION").to_string();
     kept
+}
+
+/// Appends the entries of `new` not in `list` yet (each once), in order. Compared through their
+/// JSON text in a set: a hostile backup with a million small unreadable entries costs one pass,
+/// not a scan of the growing list per entry (security audit 2026-12).
+fn extend_unique(list: &mut Vec<Value>, new: Vec<Value>) {
+    let mut seen: HashSet<String> = list.iter().map(Value::to_string).collect();
+    for v in new {
+        if seen.insert(v.to_string()) {
+            list.push(v);
+        }
+    }
 }
 
 /// The kept entries serialized, refused beyond [`MAX_BYTES`].
@@ -291,4 +292,31 @@ pub fn adopt(c: &mut Connection) -> Result<usize> {
     let data = super::backup::collect(c)?;
     let n = super::backup::restore_adopting(c, &data)?;
     Ok(before.saturating_sub(n.kept))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Security audit 2026-12: unreadable entries are de-duplicated in one pass. A backup with
+    /// 200,000 distinct unreadable searches (a few MiB) took hours with a list scan per entry.
+    #[test]
+    fn many_unreadable_entries_are_kept_in_linear_time() {
+        let n = 200_000;
+        let mut found = Found::default();
+        for i in 0..n {
+            found.push("searches", &Value::from(i));
+        }
+        found.push("searches", &Value::from(7));
+        found.unknown.insert("future".into(), Value::Array((0..n).map(Value::from).collect()));
+        let start = std::time::Instant::now();
+        let kept = apply(Unread::default(), &[], found, Apply::Merge);
+        let mut again = Found::default();
+        again.unknown.insert("future".into(), Value::Array((0..n + 1).map(Value::from).collect()));
+        let kept = apply(kept, &[], again, Apply::Merge);
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{:?}", start.elapsed());
+        assert_eq!(kept.entries["searches"].as_array().unwrap().len(), n as usize, "the same entry once");
+        assert_eq!(kept.entries["future"].as_array().unwrap().len(), n as usize + 1);
+        assert_eq!(kept.entries["future"][n as usize], Value::from(n));
+    }
 }
