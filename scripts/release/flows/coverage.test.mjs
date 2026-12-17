@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PANELS } from '../../../src/panels/registry';
 import { FLOW_FILES } from './index.mjs';
+import { ALL_PANELS } from './panels.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -54,6 +55,14 @@ describe('release flows: coverage gate', () => {
     expect(uncovered, `panels without a flow (add them to a flow's covers.panels): ${uncovered.join(', ')}`).toEqual([]);
     const unknown = [...have].filter((id) => !ids.includes(id));
     expect(unknown, `covers.panels names panels that are not registered: ${unknown.join(', ')}`).toEqual([]);
+  });
+
+  it('the "every panel opens" flow lists exactly the panels of the registry', () => {
+    // The ui flow "panels › the registry is the list" checks the same in the running window.
+    const ids = PANELS.map((p) => p.id);
+    expect(ids.filter((id) => !ALL_PANELS.includes(id)), 'registered panels missing from ALL_PANELS of flows/panels.mjs').toEqual([]);
+    expect(ALL_PANELS.filter((id) => !ids.includes(id)), 'ALL_PANELS of flows/panels.mjs names panels that are not registered').toEqual([]);
+    expect(new Set(ALL_PANELS).size, 'ALL_PANELS has no duplicates').toBe(ALL_PANELS.length);
   });
 
   it('shallow panels are a known list (warning)', () => {
