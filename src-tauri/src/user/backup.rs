@@ -445,6 +445,8 @@ pub enum ImportMode {
 /// Returns the amounts of entries actually inserted.
 pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Result<Counts> {
     let tx = c.transaction()?;
+    // Paths the backup does not carry stay; their note and list stations are re-pointed below.
+    let kept_stations = if mode == ImportMode::Replace && data.topic_paths.is_none() { Some(super::topicpaths::kept_targets(&tx)?) } else { None };
     if mode == ImportMode::Replace {
         // Sync (plan D12): a replacing restore must not send its deletions to every device. Capture
         // stops here; the sync joins the file again with merge on its next cycle.
@@ -570,13 +572,26 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 model::create_collection(&tx, &col.name, &col.description)?.id
             }
         };
-        let present: HashSet<Anchor> = model::list_items(&tx, target)?.into_iter().map(|p| p.anchor).collect();
+        // Entries the list has already (synced from another device: notes and headings are local)
+        // by anchor: their empty note takes the backup's, and they keep their place among the
+        // backup's headings when those are new here.
+        let present: std::collections::HashMap<Anchor, (i64, bool)> =
+            model::list_items(&tx, target)?.into_iter().map(|p| (p.anchor, (p.id, p.note.is_empty()))).collect();
+        let own: Vec<&super::lists::Heading> = headings.iter().filter(|h| h.collection_id == col.id).collect();
+        let titles_here: HashSet<String> = super::lists::headings(&tx, target)?.into_iter().map(|h| h.title).collect();
+        let new_headings = own.iter().any(|h| !titles_here.contains(h.title.trim()));
         let mut items: Vec<&CollectionItem> = data.collection_items.iter().filter(|i| i.collection_id == col.id).collect();
         items.sort_by_key(|i| (i.position, i.id));
         // entries and headings in the backup's order (at an equal position the heading first)
         let mut rows: Vec<(i64, u8, i64, super::lists::RestoreRow<'_>)> = Vec::new();
         for item in items {
-            if present.contains(&item.anchor) {
+            if let Some(&(id, note_empty)) = present.get(&item.anchor) {
+                if note_empty && !item.note.is_empty() {
+                    super::lists::set_item_note(&tx, id, &item.note)?;
+                }
+                if new_headings {
+                    rows.push((item.position, 1, item.id, super::lists::RestoreRow::Item(id)));
+                }
                 continue;
             }
             let added = model::add_item(&tx, target, &item.anchor, &item.label)?;
@@ -586,7 +601,6 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             rows.push((item.position, 1, item.id, super::lists::RestoreRow::Item(added.id)));
             n.collection_items += 1;
         }
-        let own: Vec<&super::lists::Heading> = headings.iter().filter(|h| h.collection_id == col.id).collect();
         if !own.is_empty() {
             rows.extend(own.iter().map(|h| (h.position, 0, h.id, super::lists::RestoreRow::Heading(h.title.as_str()))));
             rows.sort_by_key(|r| (r.0, r.1, r.2));
@@ -594,7 +608,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             n.collection_headings += super::lists::restore_order(&tx, target, &order)?;
         }
     }
-    for value in data.smart_lists.iter().flatten() {
+    for value in data.smart_lists.iter().flatten().take(super::lists::MAX_SMART_LISTS as usize) {
         if let Ok(s) = serde_json::from_value::<super::lists::SmartList>(value.clone()) {
             if super::lists::merge_smart(&tx, &s).unwrap_or(false) {
                 n.smart_lists += 1;
@@ -683,12 +697,15 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             _ => n.searches_skipped += 1,
         }
     }
-    for value in data.preaching.iter().flatten() {
+    for value in data.preaching.iter().flatten().take(super::preaching::MAX_ENTRIES as usize) {
         if let Ok(e) = serde_json::from_value::<super::preaching::Entry>(value.clone()) {
             if super::preaching::merge(&tx, &e)? {
                 n.preaching += 1;
             }
         }
+    }
+    if let Some(kept) = &kept_stations {
+        super::topicpaths::retarget_kept(&tx, kept)?;
     }
     if data.topic_paths.is_some() {
         // Note and verse-list stations follow their note or list to its id here (matched like the
@@ -706,7 +723,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             let here = model::list_collections(&tx)?;
             data.collections.iter().filter_map(|col| here.iter().find(|e| e.name == col.name).map(|e| (col.id, e.id))).collect()
         };
-        for value in data.topic_paths.iter().flatten() {
+        for value in data.topic_paths.iter().flatten().take(super::topicpaths::MAX_PATHS as usize) {
             if let Ok(p) = serde_json::from_value::<super::topicpaths::TopicPath>(value.clone()) {
                 if super::topicpaths::merge(&tx, &p, &docs, &lists)? {
                     n.topic_paths += 1;
@@ -714,7 +731,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             }
         }
     }
-    for value in data.illustrations.iter().flatten() {
+    for value in data.illustrations.iter().flatten().take(super::illustrations::MAX_ILLUSTRATIONS as usize) {
         if let Ok(it) = serde_json::from_value::<super::illustrations::Illustration>(value.clone()) {
             if super::illustrations::merge(&tx, &it)? {
                 n.illustrations += 1;
@@ -724,21 +741,21 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     if let Some(t) = data.trainer.as_ref().and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok()) {
         n.trainer += super::trainer::merge(&tx, &t)?;
     }
-    for value in data.quizzes.iter().flatten() {
+    for value in data.quizzes.iter().flatten().take(super::quiz::MAX_QUIZZES as usize) {
         if let Ok(it) = serde_json::from_value::<super::quiz::Quiz>(value.clone()) {
             if super::quiz::merge(&tx, &it)? {
                 n.quizzes += 1;
             }
         }
     }
-    for value in data.cross_links.iter().flatten() {
+    for value in data.cross_links.iter().flatten().take(super::crosslinks::MAX_LINKS as usize) {
         if let Ok(l) = serde_json::from_value::<super::crosslinks::CrossLink>(value.clone()) {
             if super::crosslinks::merge_link(&tx, &l)? == super::crosslinks::Merged::Added {
                 n.cross_links += 1;
             }
         }
     }
-    for value in data.chains.iter().flatten() {
+    for value in data.chains.iter().flatten().take(super::crosslinks::MAX_CHAINS as usize) {
         if let Ok(chain) = serde_json::from_value::<super::crosslinks::Chain>(value.clone()) {
             if super::crosslinks::merge_chain(&tx, &chain)? == super::crosslinks::Merged::Added {
                 n.chains += 1;

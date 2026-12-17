@@ -431,6 +431,25 @@ fn damaged_backup_entries_are_skipped() {
     assert_eq!(all_chains(&c).unwrap()[0].created_at, 5, "the backup's time is kept");
 }
 
+/// QA 0.5: a backup with far more chains than the table holds is read only up to the cap, and the
+/// duplicate check compares chains of the same title only.
+#[test]
+fn an_oversized_chain_list_in_a_backup_is_cut_at_the_cap() {
+    let mut c = open_memory().unwrap();
+    let many = (0..MAX_CHAINS as usize * 4)
+        .map(|i| serde_json::json!({"id": i, "title": format!("K{i}"), "intro": "", "members": [{"id": 1, "range": [JOHN_1_1, JOHN_1_1], "note": ""}], "createdAt": 5, "updatedAt": 5}))
+        .collect();
+    let data = backup::BackupData { chains: Some(many), ..Default::default() };
+    let started = std::time::Instant::now();
+    let n = backup::restore(&mut c, &data, ImportMode::Merge).unwrap();
+    assert_eq!(n.chains, MAX_CHAINS as usize);
+    assert_eq!(list_chains(&c).unwrap().len(), MAX_CHAINS as usize);
+    // the same file again: every chain is found by its title, nothing is added
+    let again = backup::restore(&mut c, &data, ImportMode::Merge).unwrap();
+    assert_eq!(again.chains, 0);
+    assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+}
+
 #[test]
 fn merge_fills_only_empty_fields_of_the_same_link() {
     let c = open_memory().unwrap();

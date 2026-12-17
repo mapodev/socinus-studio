@@ -612,8 +612,16 @@ fn inputs_of(chain: &Chain) -> Vec<MemberInput> {
 pub fn merge_chain(c: &Connection, chain: &Chain) -> Result<Merged> {
     let input = ChainInput { title: chain.title.clone(), intro: chain.intro.clone(), members: inputs_of(chain) };
     let Ok(checked) = check_chain(&input) else { return Ok(Merged::Skipped) };
-    if all_chains(c)?.iter().any(|e| e.title == checked.title && inputs_of(e) == checked.members) {
-        return Ok(Merged::Same);
+    // Only chains with the same title are compared (not every chain once per backup entry).
+    let same_title: Vec<i64> = {
+        let mut stmt = c.prepare("SELECT id FROM chain WHERE title = ?1")?;
+        let rows = stmt.query_map([&checked.title], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    for id in same_title {
+        if inputs_of(&get_chain(c, id)?) == checked.members {
+            return Ok(Merged::Same);
+        }
     }
     match create_chain(c, &checked) {
         Ok(created) => {

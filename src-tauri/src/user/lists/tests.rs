@@ -338,6 +338,35 @@ fn backup_round_trip_keeps_notes_headings_order_and_smart_lists() {
 }
 
 #[test]
+fn merging_into_a_list_whose_entries_came_by_sync_keeps_headings_in_place_and_notes() {
+    let mut a = open_memory().unwrap();
+    let l = model::create_collection(&a, "Johannes", "").unwrap();
+    let i1 = model::add_item(&a, l.id, &verse(43_001_001, 43_001_003), "").unwrap();
+    add_heading(&a, l.id, "Zeichen", None).unwrap();
+    model::add_item(&a, l.id, &verse(43_002_001, 43_002_011), "").unwrap();
+    set_item_note(&a, i1.id, "Logos").unwrap();
+    add_heading(&a, l.id, "Anfang", Some(0)).unwrap();
+    let data = backup::collect(&a).unwrap();
+
+    // Device B has the list and its entries (synced), but not the local headings and notes.
+    let mut b = open_memory().unwrap();
+    let lb = model::create_collection(&b, "Johannes", "").unwrap().id;
+    model::add_item(&b, lb, &verse(43_001_001, 43_001_003), "").unwrap();
+    model::add_item(&b, lb, &verse(43_002_001, 43_002_011), "").unwrap();
+    let n = backup::restore(&mut b, &data, ImportMode::Merge).unwrap();
+    assert_eq!((n.collection_items, n.collection_headings), (0, 2));
+    assert_eq!(shown(&b, lb), ["#Anfang", "43001001", "#Zeichen", "43002001"], "headings between the entries, not after them");
+    assert_eq!(model::list_items(&b, lb).unwrap()[0].note, "Logos", "the empty note takes the backup's");
+
+    // a second merge changes nothing; a note written here meanwhile stays
+    let first = model::list_items(&b, lb).unwrap()[0].id;
+    set_item_note(&b, first, "eigene").unwrap();
+    backup::restore(&mut b, &data, ImportMode::Merge).unwrap();
+    assert_eq!(shown(&b, lb), ["#Anfang", "43001001", "#Zeichen", "43002001"]);
+    assert_eq!(model::list_items(&b, lb).unwrap()[0].note, "eigene");
+}
+
+#[test]
 fn notes_and_headings_stay_local_while_entries_sync() {
     let c = open_memory().unwrap();
     crate::sync::db::set_enabled(&c, true).unwrap();

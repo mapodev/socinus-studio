@@ -638,6 +638,41 @@ pub fn export(c: &Connection) -> Result<Vec<TopicPath>> {
     ids.into_iter().map(|id| get(c, id)).collect()
 }
 
+/// Note and verse-list stations of the kept paths with the title (and kind) or name of their
+/// target, read before a replacing restore that keeps the paths (a backup without them) deletes
+/// the documents and lists: (station id, `note`/`list`, title or name, document kind).
+pub type KeptTargets = Vec<(i64, String, String, String)>;
+
+pub fn kept_targets(c: &Connection) -> Result<KeptTargets> {
+    let mut stmt = c.prepare(
+        "SELECT s.id, s.kind, d.title, d.kind FROM topic_station s JOIN note_document d ON d.id = CAST(s.target AS INTEGER)
+          WHERE s.kind = 'note' AND s.target <> ''
+         UNION ALL
+         SELECT s.id, s.kind, l.name, '' FROM topic_station s JOIN collection l ON l.id = CAST(s.target AS INTEGER)
+          WHERE s.kind = 'list' AND s.target <> ''",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// After a replacing restore that kept the paths: note and list stations follow their document or
+/// list to its restored id (matched like the merge: documents by title and kind, lists by name);
+/// a target that is gone becomes empty instead of pointing at whatever now has its old id.
+pub fn retarget_kept(c: &Connection, kept: &KeptTargets) -> Result<()> {
+    c.execute("UPDATE topic_station SET target = '' WHERE kind IN ('note', 'list')", [])?;
+    for (station, kind, title, doc_kind) in kept {
+        let id: Option<i64> = if kind == "note" {
+            c.query_row("SELECT id FROM note_document WHERE title = ?1 AND kind = ?2 ORDER BY id LIMIT 1", params![title, doc_kind], |r| r.get(0)).optional()?
+        } else {
+            c.query_row("SELECT id FROM collection WHERE name = ?1 ORDER BY id LIMIT 1", params![title], |r| r.get(0)).optional()?
+        };
+        if let Some(id) = id {
+            c.execute("UPDATE topic_station SET target = ?2 WHERE id = ?1", params![station, id.to_string()])?;
+        }
+    }
+    Ok(())
+}
+
 /// Backup restore of one path. `docs` / `lists` map the backup's note document and verse list ids
 /// to the restored ones (unmapped targets become empty). A path with the same title and stations
 /// is not added again. Invalid paths, or more than [`MAX_PATHS`], are skipped (`false`).
@@ -656,9 +691,16 @@ pub fn merge(c: &Connection, p: &TopicPath, docs: &HashMap<i64, i64>, lists: &Ha
             i
         })
         .collect();
-    let same = export(c)?.into_iter().any(|e| e.title == p.title.trim() && e.stations.iter().map(Station::input).eq(stations.iter().cloned()));
-    if same {
-        return Ok(true);
+    // Only paths with the same title are compared (not every path once per backup entry).
+    let same_title: Vec<i64> = {
+        let mut stmt = c.prepare("SELECT id FROM topic_path WHERE title = ?1")?;
+        let rows = stmt.query_map([p.title.trim()], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    for id in same_title {
+        if get(c, id)?.stations.iter().map(Station::input).eq(stations.iter().cloned()) {
+            return Ok(true);
+        }
     }
     let input = PathInput { title: p.title.clone(), intro: p.intro.clone(), origin: p.origin.clone(), stations };
     match create_with(c, &input, false) {
@@ -987,5 +1029,37 @@ mod tests {
         let all = export(&dst).unwrap();
         assert_eq!(all.len(), 1);
         check(&dst, &all[0]);
+    }
+
+    #[test]
+    fn replace_with_an_older_backup_keeps_the_paths_pointing_at_their_notes_and_lists() {
+        use crate::user::backup::{collect, restore, ImportMode};
+        let mut c = open_memory().unwrap();
+        // The backup (as from before topic paths): one note and the list "Liste".
+        c.execute(r#"INSERT INTO note_document (title, doc_json, plain_text, created_at, updated_at) VALUES ('Andere', '{"type":"doc","content":[]}', '', 1, 1)"#, []).unwrap();
+        let _ = note(&c);
+        crate::user::model::create_collection(&c, "Andere Liste", "").unwrap();
+        let _ = list_id(&c);
+        let mut data = collect(&c).unwrap();
+        data.topic_paths = None;
+        // Now the local data has other ids, and a path to "Meine Notiz" and "Liste".
+        c.execute("DELETE FROM note_document", []).unwrap();
+        c.execute("DELETE FROM collection", []).unwrap();
+        for _ in 0..3 {
+            let _ = list_id(&c);
+        }
+        let n = note(&c);
+        let gone = crate::user::model::create_collection(&c, "Nur hier", "").unwrap().id;
+        let l: i64 = c.query_row("SELECT max(id) FROM collection WHERE name = 'Liste'", [], |r| r.get(0)).unwrap();
+        create(&c, &path("Bleibt", vec![other(Kind::Note, &n.to_string()), other(Kind::List, &l.to_string()), other(Kind::List, &gone.to_string())])).unwrap();
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        let all = export(&c).unwrap();
+        assert_eq!(all.len(), 1, "the backup has no paths: they stay");
+        let s = &all[0].stations;
+        let doc: String = c.query_row("SELECT title FROM note_document WHERE id = ?1", [s[0].target.parse::<i64>().unwrap()], |r| r.get(0)).unwrap();
+        assert_eq!(doc, "Meine Notiz", "the note station follows its note to the restored id");
+        let name: String = c.query_row("SELECT name FROM collection WHERE id = ?1", [s[1].target.parse::<i64>().unwrap()], |r| r.get(0)).unwrap();
+        assert_eq!(name, "Liste");
+        assert_eq!(s[2].target, "", "a list the backup does not have is no longer pointed at");
     }
 }
