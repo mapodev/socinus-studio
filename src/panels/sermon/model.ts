@@ -3,7 +3,7 @@
  * illustrations, notes) and its two outputs from one source — a slide deck (through the outline
  * builder of the slides module) and the handout PDF (template "sermon"). Pure: no React, no IPC.
  */
-import { formatReference, parsePolishReferences, parseReferences, type DisplayLang } from '../../core/bibleref';
+import { formatReference, parseTypedReferences, type DisplayLang } from '../../core/bibleref';
 import type { ExportedQuote, PdfData, Anchor } from '../../ipc/api';
 import type { UiLang } from '../../app/i18n';
 import { rangeLabel, type CanonRange } from '../../app/docTitle';
@@ -269,11 +269,8 @@ export function linkIllustration(doc: SermonDoc, id: string, uid: string | null)
 
 /** Passages written in a text ("Röm 8,28; Joh 3,16") as canon ranges. */
 export function parseChips(text: string, lang: DisplayLang): CanonRange[] {
-  // The strict parser has no Polish table: Polish short forms ("J 3,16", "Rz 8,28") come from the
-  // Polish interpreter, which takes the input only as a whole.
-  const refs = parseReferences(text, { lang: lang === 'en' ? 'en' : 'de' }).filter((r) => r.confidence >= 0.5);
-  const pl = lang === 'pl' ? parsePolishReferences(text) : [];
-  return (pl.length > refs.length ? pl : refs).map((r) => ({ canonFrom: r.canonFrom, canonTo: r.canonTo }));
+  // Book names of all three languages, whatever the UI language ("Röm 8" in an English UI).
+  return parseTypedReferences(text, lang).map((r) => ({ canonFrom: r.canonFrom, canonTo: r.canonTo }));
 }
 
 export function addChips(doc: SermonDoc, id: string, chips: readonly CanonRange[]): SermonDoc {

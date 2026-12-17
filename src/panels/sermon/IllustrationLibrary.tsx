@@ -12,7 +12,7 @@ import { useT, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText, useUserData } from '../../app/userData';
 import { rangeLabel, refLangOf } from '../../app/docTitle';
-import { parseQuery } from '../../core/bibleref';
+import { parseQuery, parseTypedReferences } from '../../core/bibleref';
 import {
   illustrationApi,
   inTauri,
@@ -253,7 +253,8 @@ export function IllustrationLibrary({ onInsert, onClose }: { onInsert: (it: Illu
   const submit = () => {
     let ranges: CanonSpan[] = [];
     if (passage.trim()) {
-      const ref = parseQuery(passage, refLangOf(uiLang));
+      // Book names of the other languages too ("Rz 8" in a German UI), like the passage fields.
+      const ref = parseQuery(passage, refLangOf(uiLang)) ?? parseTypedReferences(passage, uiLang)[0] ?? null;
       if (!ref) {
         setBadPassage(true);
         return;

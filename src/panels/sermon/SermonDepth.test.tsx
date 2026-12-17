@@ -202,6 +202,16 @@ describe('IllustrationLibrary (DE/EN/PL)', () => {
     await screen.findByText('Keine Illustration gefunden.');
   });
 
+  it('filters by a passage typed in another language (English UI, German book name)', async () => {
+    lang('en');
+    render(<IllustrationLibrary onInsert={() => undefined} onClose={() => undefined} />);
+    const field = await screen.findByRole('textbox', { name: 'Passage' });
+    fireEvent.change(field, { target: { value: 'Rz 8' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(calls.filter((c) => c.fn === 'search').length).toBe(2));
+    expect(calls.filter((c) => c.fn === 'search')[1]!.args[0]).toEqual({ text: '', tag: null, ranges: [[45_008_000, 45_008_999]] });
+  });
+
   it('creates an illustration with tags and passages', async () => {
     lang('pl');
     render(<IllustrationLibrary onInsert={() => undefined} onClose={() => undefined} />);
