@@ -399,6 +399,17 @@ pub fn write_target(path: &Path, fresh: bool, bytes: &[u8], commit: impl FnOnce(
     file.write_all(bytes).map_err(|e| e.to_string())
 }
 
+/// Writes a share file (`.szchain`, topic paths) to the path a native save dialog returned, by the
+/// same rule as every other export: the extension is added when the dialog dropped it (or gave
+/// another one), and such a name is created, never replaced (`[file-exists] <path>`), because the
+/// dialog confirmed overwriting only the name it showed. A name the dialog showed with the
+/// extension was confirmed by the dialog itself and is replaced. Returns the written path.
+pub fn write_dialog_file(path: PathBuf, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let (path, fresh) = with_extension(path, ext);
+    write_target(&path, fresh, bytes, || Ok(()))?;
+    Ok(path)
+}
+
 /// Writes a text export (Markdown, CSV, JSON) to the file of a save ticket ([`save_target`]); a
 /// path from the UI is never written to. The caller built `content` from references and from
 /// texts the export guard granted (`user_export_quotes`); returns the written path. Async with the
@@ -461,6 +472,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("taken.json")).unwrap(), "keep");
         let fresh = SAVE_TICKETS.issue("json", dir.join("fresh"));
         assert_eq!(write_text_file(&fresh, "json", "{}").unwrap(), dir.join("fresh.json").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Audit F9: share files from a native save dialog follow the export rule: a name the dialog
+    /// confirmed (with the extension) is replaced, a name it did not show (extension added or
+    /// changed) is never overwritten silently.
+    #[test]
+    fn dialog_share_files_never_replace_a_name_the_dialog_did_not_confirm() {
+        let dir = std::env::temp_dir().join(format!("ss-share-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Extension dropped: added, and a fresh file is written.
+        assert_eq!(write_dialog_file(dir.join("Chain"), "szchain", b"one").unwrap(), dir.join("Chain.szchain"));
+        assert_eq!(std::fs::read(dir.join("Chain.szchain")).unwrap(), b"one");
+        // The same dropped-extension name again: the existing file is kept.
+        let e = write_dialog_file(dir.join("Chain"), "szchain", b"two").unwrap_err();
+        assert!(e.starts_with("[file-exists]") && e.contains("Chain.szchain"), "{e}");
+        assert_eq!(std::fs::read(dir.join("Chain.szchain")).unwrap(), b"one");
+        // Another extension typed: replaced by ours, and never over an existing file either.
+        std::fs::write(dir.join("Path.sztopic"), b"keep").unwrap();
+        assert!(write_dialog_file(dir.join("Path.txt"), "sztopic", b"x").unwrap_err().starts_with("[file-exists]"));
+        assert_eq!(std::fs::read(dir.join("Path.sztopic")).unwrap(), b"keep");
+        assert!(!dir.join("Path.txt").exists());
+        // The name the dialog showed and confirmed: replaced (shorter content leaves no tail).
+        assert_eq!(write_dialog_file(dir.join("Chain.SZCHAIN"), "szchain", b"2").unwrap(), dir.join("Chain.SZCHAIN"));
+        assert_eq!(std::fs::read(dir.join("Chain.SZCHAIN")).unwrap(), b"2");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

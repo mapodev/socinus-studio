@@ -203,11 +203,9 @@ pub async fn chain_export(app: AppHandle, webview: Webview, id: i64) -> Result<O
         let Some(path) = app.dialog().file().add_filter("Socinus Studio chain", &[xl::EXTENSION]).set_file_name(file_name(&title)).blocking_save_file() else {
             return Ok(None);
         };
-        let mut path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
-        if path.extension().is_none() {
-            path.set_extension(xl::EXTENSION);
-        }
-        std::fs::write(&path, bytes)?;
+        let path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
+        // Never over a file the dialog did not confirm (audit F9, `approved::write_dialog_file`).
+        let path = crate::commands::approved::write_dialog_file(path, xl::EXTENSION, &bytes).map_err(UserError::Invalid)?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await
