@@ -33,5 +33,10 @@ export const FLOW_FILES = [
   'settings.mjs',
   'guard.mjs',
   'mcp.mjs',
+  'words.mjs',
+  'openviews.mjs',
+  'library.mjs',
+  'devotion.mjs',
+  'documents.mjs',
   'session.mjs',
 ];

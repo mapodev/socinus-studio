@@ -13,7 +13,7 @@
  * every IPC command keeps its own checks in Rust, the export guard included.
  */
 import { listActions, runAction } from '../actions';
-import { useLinks, useSettings, type LinkGroup, type Passage } from '../store';
+import { useLinks, useSettings, type LinkGroup, type Passage, type WordFocus } from '../store';
 import { useUi } from '../ui';
 import { getDockApi, openPanel } from '../workspaceApi';
 import { PANELS, type PanelParams } from '../../panels/registry';
@@ -57,6 +57,9 @@ export interface QaBridge {
   updateParams(id: string, params: PanelParams): void;
   passage(group?: LinkGroup): Passage;
   setPassage(group: LinkGroup, p: Passage): void;
+  /** The word (Strong number) of a link group, as a click on a word in the reader sets it. */
+  word(group?: LinkGroup): WordFocus | null;
+  setWord(group: LinkGroup, w: WordFocus | null): void;
   settings(): Record<string, unknown>;
   /** Ids of the registered actions (menus, palette, shortcuts). */
   actions(): string[];
@@ -101,6 +104,11 @@ export function installQaBridge(): QaBridge {
     },
     passage: (group = 'A') => ({ ...useLinks.getState().passage[group] }),
     setPassage: (group, p) => useLinks.getState().setPassage(group, p),
+    word: (group = 'A') => {
+      const w = useLinks.getState().word[group];
+      return w ? { ...w } : null;
+    },
+    setWord: (group, w) => useLinks.getState().setWord(group, w),
     settings: () => plain(useSettings.getState()),
     actions: () => listActions().map(([id]) => id),
     run: (action) => runAction(action),

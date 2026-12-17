@@ -120,7 +120,7 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
   const later = notStarted(plan, progress, today);
   const startFmt = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
   return (
-    <article className="plan-card">
+    <article className="plan-card" data-plan={plan.id}>
       <header className="plan-card-head">
         <h3>{plan.title[lang]}</h3>
         <span className="muted small">
@@ -171,7 +171,7 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
   const status = progress ? planStatus(plan.days.length, progress, planToday(plan, progress.startDay, today)) : null;
   const dateFmt = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' });
   return (
-    <div className="plan-detail">
+    <div className="plan-detail" data-plan={plan.id}>
       <button type="button" className="plan-link plan-back" onClick={onBack}>
         <ArrowLeft size={14} /> {t('plans.back')}
       </button>
@@ -376,7 +376,7 @@ export function PlansPanel(props: PanelProps) {
                 <h2 className="plans-h">{running.length > 0 ? t('plans.more') : t('panel.plans')}</h2>
                 <ul className="plan-list">
                   {others.map((plan) => (
-                    <li key={plan.id}>
+                    <li key={plan.id} data-plan={plan.id}>
                       <button type="button" className="plan-list-main" onClick={() => setPlan(plan.id)}>
                         <span className="plan-list-title">{plan.title[lang]}</span>
                         <span className="plan-list-desc">{plan.description[lang]}</span>
