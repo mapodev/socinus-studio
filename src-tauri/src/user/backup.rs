@@ -16,7 +16,7 @@ use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use rand::RngCore;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::model::{self, Bookmark, Collection, CollectionItem, Folder, Highlight, HistoryEntry, Note, NoteDocument};
@@ -552,15 +552,38 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         };
         folder_map.insert(f.id, id);
     }
-    let existing_d: HashSet<(String, String, String)> = model::all_documents(&tx)?.into_iter().map(|e| (e.title, e.kind, e.doc.to_string())).collect();
-    for d in &data.documents {
-        if existing_d.contains(&(d.title.clone(), d.kind.clone(), d.doc.to_string())) {
+    // Where each document of the backup is now (its own insert, or the identical document that was
+    // there already): topic-path note stations follow it there (audit F12).
+    let mut doc_map: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    let mut existing_d: std::collections::HashMap<(String, String, String), Vec<i64>> = std::collections::HashMap::new();
+    for e in model::all_documents(&tx)? {
+        existing_d.entry((e.title, e.kind, e.doc.to_string())).or_default().push(e.id);
+    }
+    for ids in existing_d.values_mut() {
+        ids.sort_unstable();
+    }
+    // Identical documents pair up in order: the n-th identical document of the backup maps to the
+    // n-th identical one here (by id; the last one when there are fewer), so merging the same backup
+    // again maps every station to the same document.
+    let mut identical_seen: std::collections::HashMap<(String, String, String), usize> = std::collections::HashMap::new();
+    let mut in_order: Vec<&NoteDocument> = data.documents.iter().collect();
+    in_order.sort_by_key(|d| d.id);
+    for d in in_order {
+        let key = (d.title.clone(), d.kind.clone(), d.doc.to_string());
+        if let Some(ids) = existing_d.get(&key) {
+            let k = identical_seen.entry(key).or_insert(0);
+            doc_map.insert(d.id, ids[(*k).min(ids.len() - 1)]);
+            *k += 1;
             continue;
         }
-        add_document_tx(&tx, d, d.folder_id.and_then(|f| folder_map.get(&f).copied()))?;
+        // (two identical documents of one backup stay two: a replacing restore must keep both)
+        let id = add_document_tx(&tx, d, d.folder_id.and_then(|f| folder_map.get(&f).copied()))?;
+        doc_map.insert(d.id, id);
         n.documents += 1;
     }
     let existing_c = model::list_collections(&tx)?;
+    // Where each verse list of the backup went (merged by name): topic-path list stations follow.
+    let mut list_map: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     let headings: Vec<super::lists::Heading> =
         data.collection_headings.iter().flatten().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
     for col in &data.collections {
@@ -572,6 +595,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
                 model::create_collection(&tx, &col.name, &col.description)?.id
             }
         };
+        list_map.insert(col.id, target);
         // Entries the list has already (synced from another device: notes and headings are local)
         // by anchor: their empty note takes the backup's, and they keep their place among the
         // backup's headings when those are new here.
@@ -692,9 +716,14 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
     }
     for value in data.ranges.iter().flatten() {
-        match serde_json::from_value::<super::ranges::SearchRange>(value.clone()) {
-            Ok(r) if super::ranges::merge(&tx, &r)? => {}
-            _ => n.searches_skipped += 1,
+        let Ok(r) = serde_json::from_value::<super::ranges::SearchRange>(value.clone()) else {
+            n.searches_skipped += 1;
+            continue;
+        };
+        match super::ranges::merge(&tx, &r)? {
+            super::searches::Merged::Added => n.searches += 1,
+            super::searches::Merged::Same => {}
+            super::searches::Merged::Skipped => n.searches_skipped += 1,
         }
     }
     for value in data.preaching.iter().flatten().take(super::preaching::MAX_ENTRIES as usize) {
@@ -708,24 +737,16 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         super::topicpaths::retarget_kept(&tx, kept)?;
     }
     if data.topic_paths.is_some() {
-        // Note and verse-list stations follow their note or list to its id here (matched like the
-        // merge above: documents by title and kind, lists by name).
-        let mut docs = std::collections::HashMap::new();
-        for d in &data.documents {
-            let id: Option<i64> = tx
-                .query_row("SELECT id FROM note_document WHERE title = ?1 AND kind = ?2 ORDER BY id LIMIT 1", rusqlite::params![d.title, d.kind], |r| r.get(0))
-                .optional()?;
-            if let Some(id) = id {
-                docs.insert(d.id, id);
-            }
-        }
-        let lists: std::collections::HashMap<i64, i64> = {
-            let here = model::list_collections(&tx)?;
-            data.collections.iter().filter_map(|col| here.iter().find(|e| e.name == col.name).map(|e| (col.id, e.id))).collect()
-        };
+        // Note and verse-list stations follow their note or list to where the merge above put it
+        // (audit F12): a document to its own insert or to the identical document that was there
+        // already, a list to the list of the same name that received its entries. Every document
+        // and list of the backup passes the merge, so a station whose target is not in the backup
+        // is the only one left without a target (it becomes empty, as before).
+        let docs = &doc_map;
+        let lists = &list_map;
         for value in data.topic_paths.iter().flatten().take(super::topicpaths::MAX_PATHS as usize) {
             if let Ok(p) = serde_json::from_value::<super::topicpaths::TopicPath>(value.clone()) {
-                if super::topicpaths::merge(&tx, &p, &docs, &lists)? {
+                if super::topicpaths::merge(&tx, &p, docs, lists)? {
                     n.topic_paths += 1;
                 }
             }
@@ -768,9 +789,21 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             values.iter().take(super::reading::MAX_ROWS as usize).filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
         n.reading += super::reading::import_at_most(&tx, &entries, super::reading::MAX_ROWS as usize)?.added;
     }
+    // A visit that is there already (same place, same time: the same backup merged twice) is not
+    // added again; only real inserts are counted (audit F10).
+    let visited: HashSet<(Anchor, i64)> = if mode == ImportMode::Merge {
+        let mut stmt = tx.prepare(&format!("SELECT {}, visited_at FROM history", super::ANCHOR_COLUMNS))?;
+        let rows = stmt.query_map([], |r| Ok((Anchor::from_row(r, 0)?, r.get::<_, i64>(11)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    } else {
+        HashSet::new()
+    };
     let mut history: Vec<&HistoryEntry> = data.history.iter().collect();
     history.sort_by_key(|h| h.visited_at);
     for h in history {
+        if visited.contains(&(h.anchor.clone(), h.visited_at)) {
+            continue;
+        }
         h.anchor.validate()?;
         let mut values: Vec<rusqlite::types::Value> = h.anchor.values().to_vec();
         values.push(h.visited_at.into());
@@ -894,6 +927,75 @@ mod tests {
         assert_eq!(folder[0].name, "Hauskreis");
         assert_eq!(study.folder_id, Some(folder[0].id));
         assert_eq!(study.doc["sections"][0]["questions"][0]["answer"], "Gottes Wort");
+    }
+
+    fn from<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> T {
+        serde_json::from_value(v).unwrap()
+    }
+
+    /// `sample()` plus one quiz, illustration, preaching entry, search range and a topic path whose
+    /// station is the note document "Studie".
+    fn sample_with_paths() -> Connection {
+        let src = sample();
+        let doc_id = model::all_documents(&src).unwrap().into_iter().find(|d| d.title == "Studie").unwrap().id;
+        super::super::quiz::create(&src, &from(json!({ "title": "Quiz", "body": { "lang": "de" } }))).unwrap();
+        super::super::illustrations::create(&src, &from(json!({ "kind": "story", "title": "Geschichte" }))).unwrap();
+        super::super::preaching::create(&src, &from(json!({ "heldAt": 1_765_000_000_000i64, "kind": "manual", "title": "Predigt", "passages": [[43_003_016, 43_003_016]] })))
+            .unwrap();
+        super::super::ranges::create(&src, &from(json!({ "name": "Paulus", "spec": "Röm", "spans": [[45_000_000, 45_999_999]] }))).unwrap();
+        super::super::topicpaths::create(&src, &from(json!({ "title": "Weg", "stations": [{ "kind": "note", "target": doc_id.to_string() }] }))).unwrap();
+        src
+    }
+
+    /// Audit F10: a merge counts only what it really inserted. The same backup merged a second
+    /// time adds nothing and counts nothing, and does not double the history.
+    #[test]
+    fn a_second_merge_adds_and_counts_nothing() {
+        let data = collect(&sample_with_paths()).unwrap();
+        let mut dst = open_memory().unwrap();
+        let first = restore(&mut dst, &data, ImportMode::Merge).unwrap();
+        assert_eq!(
+            (first.quizzes, first.illustrations, first.preaching, first.topic_paths, first.searches, first.history, first.documents),
+            (1, 1, 1, 1, 1, 1, 2)
+        );
+        let second = restore(&mut dst, &data, ImportMode::Merge).unwrap();
+        assert_eq!(second, Counts::default(), "nothing new: nothing counted");
+        let visits: i64 = dst.query_row("SELECT count(*) FROM history", [], |r| r.get(0)).unwrap();
+        assert_eq!(visits, 1, "the same visit is not added twice");
+        for (table, n) in [("quiz", 1), ("illustration", 1), ("preaching_entry", 1), ("topic_path", 1), ("search_range", 1), ("note_document", 2)] {
+            let have: i64 = dst.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+            assert_eq!(have, n, "{table}");
+        }
+    }
+
+    /// Audit F12: a topic-path note station follows its document to where the merge put it, not to
+    /// the oldest document of the same title.
+    #[test]
+    fn topic_path_note_stations_follow_their_own_document() {
+        let data = collect(&sample_with_paths()).unwrap();
+        let mut dst = open_memory().unwrap();
+        // An older, different document with the same title and kind.
+        let other = model::create_document(&mut dst, "note", None, "Studie", &json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Andere"}]}]}), &[]).unwrap();
+        restore(&mut dst, &data, ImportMode::Merge).unwrap();
+        let target = |c: &Connection| -> i64 {
+            let paths = super::super::topicpaths::list(c).unwrap();
+            super::super::topicpaths::get(c, paths[0].id).unwrap().stations[0].target.parse().unwrap()
+        };
+        let restored = model::all_documents(&dst).unwrap().into_iter().find(|d| d.title == "Studie" && d.id != other.id).unwrap();
+        assert_ne!(target(&dst), other.id, "not the oldest document of that title");
+        assert_eq!(target(&dst), restored.id, "the backup's own document");
+        // The identical document already there: the station points to it (nothing is inserted).
+        let mut again = open_memory().unwrap();
+        restore(&mut again, &data, ImportMode::Merge).unwrap();
+        let doc = model::all_documents(&again).unwrap().into_iter().find(|d| d.title == "Studie").unwrap();
+        super::super::topicpaths::delete(&again, super::super::topicpaths::list(&again).unwrap()[0].id).unwrap();
+        let n = restore(&mut again, &data, ImportMode::Merge).unwrap();
+        assert_eq!((n.documents, n.topic_paths), (0, 1));
+        assert_eq!(target(&again), doc.id);
+        // A replacing restore maps to the re-inserted document as well.
+        restore(&mut dst, &data, ImportMode::Replace).unwrap();
+        let only = model::all_documents(&dst).unwrap().into_iter().find(|d| d.title == "Studie").unwrap();
+        assert_eq!(target(&dst), only.id);
     }
 
     #[test]

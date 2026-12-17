@@ -458,8 +458,8 @@ pub fn export(c: &Connection) -> Result<Vec<Entry>> {
     ids.into_iter().map(|id| get(c, id)).collect()
 }
 
-/// Backup restore of one entry: the same date, kind and title are not added again. Invalid entries
-/// or more than [`MAX_ENTRIES`] are skipped (`false`).
+/// Backup restore of one entry: the same date, kind and title are not added again. Returns whether
+/// it was added: `false` for one that is there already, an invalid one or one past [`MAX_ENTRIES`].
 pub fn merge(c: &Connection, e: &Entry) -> Result<bool> {
     let same: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM preaching_entry WHERE held_at = ?1 AND kind = ?2 AND title = ?3)",
@@ -467,7 +467,7 @@ pub fn merge(c: &Connection, e: &Entry) -> Result<bool> {
         |r| r.get(0),
     )?;
     if same {
-        return Ok(true);
+        return Ok(false);
     }
     let input = EntryInput {
         held_at: e.held_at,

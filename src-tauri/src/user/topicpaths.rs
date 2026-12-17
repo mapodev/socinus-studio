@@ -675,7 +675,8 @@ pub fn retarget_kept(c: &Connection, kept: &KeptTargets) -> Result<()> {
 
 /// Backup restore of one path. `docs` / `lists` map the backup's note document and verse list ids
 /// to the restored ones (unmapped targets become empty). A path with the same title and stations
-/// is not added again. Invalid paths, or more than [`MAX_PATHS`], are skipped (`false`).
+/// is not added again. Returns whether it was added: `false` for one that is there already, an
+/// invalid one or one past [`MAX_PATHS`].
 pub fn merge(c: &Connection, p: &TopicPath, docs: &HashMap<i64, i64>, lists: &HashMap<i64, i64>) -> Result<bool> {
     let map = |target: &str, ids: &HashMap<i64, i64>| target.parse::<i64>().ok().and_then(|old| ids.get(&old)).map(|n| n.to_string()).unwrap_or_default();
     let stations: Vec<StationInput> = p
@@ -699,7 +700,7 @@ pub fn merge(c: &Connection, p: &TopicPath, docs: &HashMap<i64, i64>, lists: &Ha
     };
     for id in same_title {
         if get(c, id)?.stations.iter().map(Station::input).eq(stations.iter().cloned()) {
-            return Ok(true);
+            return Ok(false);
         }
     }
     let input = PathInput { title: p.title.clone(), intro: p.intro.clone(), origin: p.origin.clone(), stations };

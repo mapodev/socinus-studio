@@ -317,12 +317,12 @@ pub fn export(c: &Connection) -> Result<Vec<Quiz>> {
     rows.into_iter().map(to_quiz).collect()
 }
 
-/// Backup restore of one quiz: one with the same uid is kept as it is. Invalid ones or more than
-/// [`MAX_QUIZZES`] are skipped (`false`).
+/// Backup restore of one quiz: one with the same uid is kept as it is. Returns whether it was
+/// added: `false` for one that is there already, an invalid one or one past [`MAX_QUIZZES`].
 pub fn merge(c: &Connection, q: &Quiz) -> Result<bool> {
     let same: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM quiz WHERE uid = ?1)", [&q.uid], |r| r.get(0))?;
     if same {
-        return Ok(true);
+        return Ok(false);
     }
     match insert(c, &q.uid, &Input { title: q.title.clone(), body: q.body.clone() }, q.created_at, q.updated_at) {
         Ok(_) => Ok(true),

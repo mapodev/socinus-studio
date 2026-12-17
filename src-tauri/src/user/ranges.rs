@@ -166,28 +166,30 @@ pub fn delete(c: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Backup restore of one range: the same text and spans (under any name) are not added again; any other is
-/// added under a unique name. Invalid entries, or more than [`MAX_RANGES`], are skipped (`false`).
-pub fn merge(c: &Connection, r: &SearchRange) -> Result<bool> {
+/// Backup restore of one range: the same text and spans (under any name) are not added again
+/// (`Same`); any other is added under a unique name (`Added`). Invalid entries, or more than
+/// [`MAX_RANGES`], are skipped (`Skipped`).
+pub fn merge(c: &Connection, r: &SearchRange) -> Result<super::searches::Merged> {
+    use super::searches::Merged;
     let input = SearchRangeInput { name: r.name.clone(), spec: r.spec.clone(), spans: r.spans.clone() };
-    let Ok((name, spec, spans)) = check(&input) else { return Ok(false) };
+    let Ok((name, spec, spans)) = check(&input) else { return Ok(Merged::Skipped) };
     let same: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM search_range WHERE spec = ?1 AND spans_json = ?2)",
         params![spec, spans],
         |row| row.get(0),
     )?;
     if same {
-        return Ok(true);
+        return Ok(Merged::Same);
     }
     if total(c)? >= MAX_RANGES {
-        return Ok(false);
+        return Ok(Merged::Skipped);
     }
     let name = unique_name(c, &name, None)?;
     c.execute(
         "INSERT INTO search_range (name, spec, spans_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![name, spec, spans, r.created_at, r.updated_at],
     )?;
-    Ok(true)
+    Ok(Merged::Added)
 }
 
 #[cfg(test)]

@@ -462,12 +462,13 @@ pub fn export(c: &Connection) -> Result<Vec<Illustration>> {
     ids.into_iter().map(|id| get(c, id)).collect()
 }
 
-/// Backup restore of one illustration: one with the same uid is kept as it is. Invalid ones or
-/// more than [`MAX_ILLUSTRATIONS`] are skipped (`false`).
+/// Backup restore of one illustration: one with the same uid is kept as it is. Returns whether it
+/// was added: `false` for one that is there already, an invalid one or one past
+/// [`MAX_ILLUSTRATIONS`].
 pub fn merge(c: &Connection, it: &Illustration) -> Result<bool> {
     let same: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM illustration WHERE uid = ?1)", [&it.uid], |r| r.get(0))?;
     if same {
-        return Ok(true);
+        return Ok(false);
     }
     let input = Input { kind: it.kind, title: it.title.clone(), body: it.body.clone(), source: it.source.clone(), tags: it.tags.clone(), passages: it.passages.clone() };
     match insert(c, &it.uid, &input, it.created_at, it.updated_at) {

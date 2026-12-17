@@ -42,6 +42,8 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ### Fixed
 
+- Topic path stations pointing to a note or verse list now find the right one after a backup restore, even when two notes or lists have the same title.
+- Merging a backup into the same data again reports "nothing added" instead of counting quizzes, illustrations, preaching log entries, topic paths, search ranges and visited places that were already there; history entries are no longer doubled.
 - Sharing a chain (`.szchain`) or topic path (`.szpath`) never silently replaces a file the save dialog did not confirm: when the extension is added to a name that already exists, Studio stops and says so.
 - After switching the UI language, error and status messages in many panels and dialogs, an untitled document's autosaved title and the "similar verses" and concept search in Search › Meaning now use the new language at once.
 - The AI answer panel asks again when the default edition changes, so "more" no longer mixes two editions in one answer.
