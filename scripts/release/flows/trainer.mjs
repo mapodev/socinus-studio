@@ -69,7 +69,7 @@ export default {
             `, 60000);
             ctx.check('NT ≥ 50× lists about 300 lemmas, the article first', r.n >= 250 && r.n <= 400 && r.first === 3588 && !r.truncated, r);
             ctx.check('every word occurs at least 50 times, most frequent first', r.allFrequent && r.sorted, r);
-            ctx.check('λόγος comes with lemma, transliteration and gloss', r.logos?.lemma === 'λόγος' && !!r.logos?.translit && !!r.logos?.gloss?.text, r.logos);
+            ctx.check('λόγος comes with lemma, transliteration and gloss', r.logos?.lemma?.normalize('NFC') === 'λόγος'.normalize('NFC') && !!r.logos?.translit && !!r.logos?.gloss?.text, r.logos);
             ctx.check('John 3 as a chapter deck', r.john > 80 && r.john < 400, r.john);
             ctx.check('no field carries passage text', !r.keys.includes('text') && !r.keys.includes('segs'), r.keys);
           },
