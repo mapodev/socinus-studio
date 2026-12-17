@@ -171,7 +171,7 @@ export default {
               await sleep(100);
               form.requestSubmit();
               const stored = await waitFor(async () => (await invoke('smart_lists')).find((s) => s.name === ${JSON.stringify(SMART)}), 8000, 'stored smart list').catch(() => null);
-              const listed = await waitFor(() => [...el.querySelectorAll('.smart-items .entry-ref')].some((b) => /3\D+16/.test(b.textContent)), 10000, 'John 3:16 listed').then(() => true).catch(() => false);
+              const listed = await waitFor(() => [...el.querySelectorAll('.smart-items .entry-ref')].some((b) => /3\\D+16/.test(b.textContent)), 10000, 'John 3:16 listed').then(() => true).catch(() => false);
               click(await waitFor(() => el.querySelector('button.smart-freeze:not(:disabled)'), 5000, 'freeze button'));
               const frozen = await waitFor(async () => { const l = await mine(${JSON.stringify(SMART)}); if (!l) return null; const i = await invoke('user_collection_items', { collectionId: l.id }); return i.some((x) => x.anchor.canonFrom === 43003016) ? l : null; }, 8000, 'frozen list').catch(() => null);
               const smartGone = !(await invoke('smart_lists')).some((s) => s.name === ${JSON.stringify(SMART)});
