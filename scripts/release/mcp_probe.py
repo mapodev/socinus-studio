@@ -53,7 +53,7 @@ failures = []
 # Every tool of the MCP server (src-tauri/src/mcp/tools.rs, write.rs, study.rs). The coverage gate
 # (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
 # each tool has a valid (`expect`) and an invalid (`refused`) call below.
-READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes"}
+READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes", "saved_searches"}
 WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read"}
 
 
@@ -395,6 +395,13 @@ def study(server, lst, sermon):
     refused(server, "of an unknown period", "reading_progress", {"period": "decade"})
     expect(server, "Gen 2", "unmark_chapters_read", {"reference": "Gen 2"}, lambda v: v["readingsRemoved"] >= 1)
     refused(server, "without a reference", "unmark_chapters_read", {})
+    # Saved searches of the 0.3.1 fixture: 1 Bible "Liebe" (LUT1912), 2 Strong H430, 3 works.
+    expect(server, "list", "saved_searches", {}, lambda v: v["total"] >= 3 and {s["kind"] for s in v["searches"]} >= {"bible", "strong", "works"})
+    expect(server, "Bible search 'Liebe'", "saved_searches", {"id": 1, "limit": 5}, lambda v: v["edition"] == "LUT1912" and 0 < len(v["references"]) <= 5 and "text" not in v["references"][0])
+    expect(server, "Strong search H430", "saved_searches", {"id": 2, "limit": 5}, lambda v: v["total"] > 100 and all(r["canonId"] < 40000000 for r in v["references"]))
+    expect(server, "works search", "saved_searches", {"id": 3, "limit": 3}, lambda v: len(v["hits"]) <= 3 and all(len(h["excerpt"]) <= 302 for h in v["hits"]))
+    refused(server, "of an unknown search", "saved_searches", {"id": 999999999})
+    refused(server, "over the page size", "saved_searches", {"id": 1, "limit": 51}, "out of range")
 
 
 if data_dir:

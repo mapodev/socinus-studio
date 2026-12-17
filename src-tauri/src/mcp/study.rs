@@ -39,10 +39,10 @@ use super::refs::{self, Lang, Passage};
 use super::tools::{self, cap, int_arg, lang_arg, lang_prop, need_str, object, str_arg, Args, Out, ToolDef, ToolError};
 use super::write::{self, bible_anchor, finish, journaled, open_rw, short, span_of, IdOrName};
 use super::Context;
-use crate::commands::{echoes, quiz as quizgen};
+use crate::commands::{echoes, quiz as quizgen, search, semantic};
 use crate::content::{ContentStore, Db};
 use crate::user::undo::Act;
-use crate::user::{self, crosslinks as xl, illustrations, lists, model, preaching, quiz, reading, structured, topicpaths, trainer, Anchor};
+use crate::user::{self, crosslinks as xl, illustrations, lists, model, preaching, quiz, reading, searches, structured, topicpaths, trainer, Anchor};
 
 /// Rows of one page of any list result.
 pub const MAX_PAGE: usize = 50;
@@ -56,13 +56,31 @@ const MAX_OFFSET: i64 = 100_000;
 const MAX_REFS: usize = 50;
 /// Stations one `create_topic_path` call may add.
 const MAX_STATIONS: usize = 50;
+/// Verse references of one page of a saved Bible or Strong search.
+const MAX_SEARCH_PAGE: usize = 50;
+/// Hits of one page of a saved works or meaning search (short cited excerpts, as `search_works`).
+const MAX_SEARCH_EXCERPTS: usize = 8;
+/// Hits fetched per search call while a search smart list is evaluated (the app's page size).
+const SMART_SEARCH_PAGE: i64 = 100;
+const GRAMMAR_IN_APP: &str = "a grammar search runs in the app's Search panel only (its query builder lives there); open it there";
 /// Quiz questions per call (`commands::quiz::MAX_GEN_COUNT`).
 const MAX_QUIZ: u32 = quizgen::MAX_GEN_COUNT;
 const NO_UPDATE: &str = "Socinus Studio has to update your data first. Start the app once, then try again.";
 
 /// Tools that read the user's own study data ("Notes and highlights").
-const READ_TOOLS: [&str; 10] =
-    ["verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress"];
+const READ_TOOLS: [&str; 11] = [
+    "verse_list",
+    "topic_paths",
+    "illustrations",
+    "sermon_outline",
+    "preaching_log",
+    "trainer_stats",
+    "quizzes",
+    "own_cross_references",
+    "chain",
+    "reading_progress",
+    "saved_searches",
+];
 /// Tools that change the user's data ("Allow changes to my data").
 const WRITE_TOOLS: [&str; 12] = [
     "set_verse_list_note",
@@ -208,6 +226,11 @@ pub fn definitions() -> Vec<ToolDef> {
                 json!({ "book": s(60, "A book, e.g. \"John\", \"Röm\", \"Ps\" (optional)."), "period": { "type": "string", "enum": ["all", "year", "30days"], "description": "Default all." }, "edition": s(32, "Only readings in this edition (code)."), "lang": lang_prop() }),
                 &[],
             ),
+        },
+        ToolDef {
+            name: "saved_searches",
+            description: "The user's saved searches (Search panel): without id the list (name, search tab, query, filters); with id the search run now. Bible and Strong searches return verse references in pages (no verse text; bible_passage gives the text), works and meaning searches short cited excerpts (≤ 300 characters, at most 8 per call, counted by the reading limit like in the app). Grammar searches run in the app only. Needs \"Notes and highlights\".",
+            schema: object(json!({ "id": id("Saved search id."), "offset": offset(), "limit": limit(MAX_SEARCH_PAGE), "lang": lang_prop() }), &[]),
         },
         // ---- the library ----
         ToolDef {
@@ -625,22 +648,30 @@ fn verse_list(ctx: &Context, dir: &Path, args: &Args) -> Out {
             return Err(ToolError::new("give either \"list\" or \"smartList\""));
         }
         let smart = found(lists::get_smart(&c, id), "smart list", id, "")?;
+        let mut edition = None;
         let items = match &smart.rule {
             lists::Rule::Author { author } => {
                 let store = write::store(ctx)?;
                 let (r, more) = store.with(Db::Library, |lib| Ok(crate::commands::lists::author_ranges(lib, author.trim())?))?;
                 lists::verse_anchors(r, more)
             }
-            lists::Rule::Search { .. } => {
-                return Err(ToolError::new("this smart list is a saved search; it runs in the app's search (open it there or use bible_search)"));
+            lists::Rule::Search { search } => {
+                let vs = verse_search(ctx, write::store(ctx)?, &search.kind, &search.query, &search.filters, lang)?;
+                let items = smart_search_items(write::store(ctx)?, &vs)?;
+                edition = Some(vs.edition);
+                items
             }
             rule => lists::evaluate_user(&c, rule)?.ok_or_else(|| ToolError::new("this rule runs in the app"))?,
         };
         let (rows, next) = page(&items.anchors, offset, limit);
-        return Ok(json!({
+        let mut out = json!({
             "smartListId": smart.id, "name": smart.name, "rule": smart.rule, "total": items.anchors.len(), "truncated": items.truncated,
             "references": rows.iter().map(|a| anchor_label(a, ctx, lang)).collect::<Vec<_>>(), "next": next,
-        }));
+        });
+        if let Some(e) = edition {
+            out["edition"] = json!(e);
+        }
+        return Ok(out);
     }
     let sel = write::id_or_name(args, "list").ok_or_else(|| ToolError::new("give \"list\" (id or name) or \"smartList\""))?;
     let list = find_list(&c, &sel)?;
@@ -936,6 +967,190 @@ fn reading_progress(ctx: &Context, dir: &Path, args: &Args) -> Out {
     if let Some(b) = book {
         let chapters: Vec<Value> = cov.chapters.iter().filter(|ch| ch.book == b).map(|ch| json!({ "chapter": ch.chapter, "readings": ch.count, "lastRead": date_of(ch.last_at) })).collect();
         out["book"] = json!({ "testament": if is_ot(b) { "OT" } else { "NT" }, "chapters": reading::chapters_of(b), "read": chapters });
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saved searches
+
+/// What a saved Bible or Strong search looks for.
+enum VerseQuery {
+    Text(search::SearchQuery),
+    Strong(String, i64),
+}
+
+/// A saved Bible or Strong search ready to run: edition, scope and query, read from the saved
+/// filters as the app's smart lists read them (`runSearch` in `src/panels/collections/smart.ts`:
+/// `filters.version`, `filters.scope`, `filters.strong`).
+struct VerseSearch {
+    edition: String,
+    scope: search::Scope,
+    query: VerseQuery,
+}
+
+fn verse_search(ctx: &Context, store: &ContentStore, kind: &str, query: &str, filters: &serde_json::Map<String, Value>, lang: Lang) -> Result<VerseSearch, ToolError> {
+    let code = filters.get("version").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map_or_else(|| tools::default_edition(lang).to_string(), str::to_string);
+    let edition = tools::edition(ctx, store, &code)?.code.clone();
+    // A scope this version cannot read searches the whole edition, as an empty scope in the app.
+    let scope: search::Scope = filters.get("scope").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let query = match kind {
+        "bible" => {
+            let q = tools::search_query(query);
+            if q.all.is_empty() {
+                return Err(ToolError::new("the saved query has no search words"));
+            }
+            VerseQuery::Text(q)
+        }
+        "strong" => {
+            let picked = filters.get("strong").and_then(|s| Some((s.get("testament")?.as_str()?.to_string(), s.get("number")?.as_i64()?)));
+            let (testament, n) = picked.filter(|(t, n)| (t == "OT" || t == "NT") && *n > 0).or_else(|| tools::parse_strong(query)).ok_or_else(|| ToolError::new("the saved search names no Strong number"))?;
+            VerseQuery::Strong(testament, n)
+        }
+        "grammar" => return Err(ToolError::new(GRAMMAR_IN_APP)),
+        other => return Err(ToolError::new(format!("a saved {other} search does not yield verses"))),
+    };
+    Ok(VerseSearch { edition, scope, query })
+}
+
+fn verse_page(store: &ContentStore, vs: &VerseSearch, offset: i64, limit: i64) -> Result<search::BibleSearchPage, ToolError> {
+    Ok(match &vs.query {
+        VerseQuery::Text(q) => search::bible_search(store, &vs.edition, q, &vs.scope, offset, limit, offset == 0)?,
+        VerseQuery::Strong(t, n) => search::strong_search(store, &vs.edition, t, *n, &vs.scope, offset, limit, offset == 0)?,
+    })
+}
+
+/// The verses of a search smart list: pages of the search up to `lists::MAX_SMART_ITEMS` verses,
+/// deduplicated in canon order (`evaluateRule` / `verseItems` in `smart.ts`). References only.
+fn smart_search_items(store: &ContentStore, vs: &VerseSearch) -> Result<lists::SmartItems, ToolError> {
+    let mut ids: Vec<(i64, i64)> = Vec::new();
+    let mut more = true;
+    let mut offset = 0;
+    while more && ids.len() < lists::MAX_SMART_ITEMS {
+        let p = verse_page(store, vs, offset, SMART_SEARCH_PAGE)?;
+        ids.extend(p.hits.iter().map(|h| (h.canon_id, h.canon_id)));
+        more = p.more && !p.hits.is_empty();
+        offset += SMART_SEARCH_PAGE;
+    }
+    Ok(lists::verse_anchors(ids, more))
+}
+
+fn saved_json(s: &searches::SavedSearch) -> Value {
+    let f = &s.filters;
+    let mut filters = serde_json::Map::new();
+    for key in ["version", "range", "area", "lang", "author", "basis"] {
+        if let Some(v) = f.get(key).filter(|v| v.is_string()) {
+            filters.insert(key.into(), json!(cap(v.as_str().unwrap_or(""), 120)));
+        }
+    }
+    if let Some(w) = f.get("work").and_then(|w| w.get("title")).and_then(Value::as_str) {
+        filters.insert("work".into(), json!(cap(w, 200)));
+    }
+    if f.get("scope").is_some_and(|v| v.as_object().is_some_and(|o| !o.is_empty())) {
+        filters.insert("scope".into(), json!(true));
+    }
+    let runs = match s.kind.as_str() {
+        "bible" | "strong" => "references",
+        "works" | "meaning" => "excerpts",
+        "grammar" => "in the app only",
+        _ => "not in this version",
+    };
+    json!({ "id": s.id, "name": s.name, "kind": s.kind, "query": cap(&s.query, 300), "filters": filters, "runs": runs, "updatedAt": s.updated_at })
+}
+
+/// The saved searches, or one of them run now: verse searches as references in pages, works and
+/// meaning searches as short excerpts through the same search functions as the app, whose
+/// `guard::check_read(Excerpt)` counts every excerpt.
+fn saved_searches(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let c = open_read(dir)?;
+    let Some(id) = int_arg(args, "id") else {
+        let (offset, limit) = page_args(args, MAX_SEARCH_PAGE, MAX_SEARCH_PAGE);
+        let all = searches::list(&c)?;
+        let (rows, next) = page(&all, offset, limit);
+        return Ok(json!({ "total": all.len(), "searches": rows.iter().map(saved_json).collect::<Vec<_>>(), "next": next }));
+    };
+    let s = found(searches::get(&c, id), "saved search", id, " (see saved_searches)")?;
+    drop(c);
+    let store = write::store(ctx)?;
+    let mut out = json!({ "id": s.id, "name": s.name, "kind": s.kind, "query": cap(&s.query, 300) });
+    match s.kind.as_str() {
+        "bible" | "strong" | "grammar" => {
+            let (offset, limit) = page_args(args, 20, MAX_SEARCH_PAGE);
+            let vs = verse_search(ctx, store, &s.kind, &s.query, &s.filters, lang)?;
+            let p = verse_page(store, &vs, offset as i64, limit as i64)?;
+            out["edition"] = json!(vs.edition);
+            if offset == 0 {
+                out["total"] = json!(p.total);
+            }
+            out["references"] = json!(p
+                .hits
+                .iter()
+                .map(|h| {
+                    let r = refs::from_canon(h.canon_id);
+                    json!({ "reference": r.label(lang), "canonId": h.canon_id, "link": format!("{}?edition={}", r.link(), vs.edition) })
+                })
+                .collect::<Vec<_>>());
+            out["next"] = json!((p.more && !p.hits.is_empty()).then_some(offset + p.hits.len()));
+        }
+        "works" => {
+            let (offset, limit) = page_args(args, tools::MAX_EXCERPTS, MAX_SEARCH_EXCERPTS);
+            let q = tools::search_query(&s.query);
+            if q.all.is_empty() {
+                return Err(ToolError::new("the saved query has no search words"));
+            }
+            let text = |k: &str| s.filters.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+            let work_id = s.filters.get("work").and_then(|w| {
+                let (slug, wl) = (w.get("slug")?.as_str()?, w.get("lang")?.as_str()?);
+                ctx.works(store).ok()?.iter().find(|x| x.slug == slug && x.lang == wl).map(|x| x.id)
+            });
+            if s.filters.get("work").is_some() && work_id.is_none() {
+                return Err(ToolError::new("the work of this saved search is not in the installed library"));
+            }
+            let filter = search::WorkFilter { lang: text("lang").map(|l| l.to_lowercase()), author: text("author"), work_id };
+            let p = search::work_search(store, &q, &filter, offset as i64, limit as i64)?;
+            if offset == 0 {
+                out["total"] = json!(p.total);
+            }
+            out["hits"] = json!(p
+                .hits
+                .iter()
+                .map(|h| {
+                    let t: String = h.segs.iter().map(|x| x.t.as_str()).collect();
+                    json!({ "citation": tools::work_citation(ctx, store, h.work_id, h.section_id, h.section_title.as_deref(), h.block_id), "kind": h.kind, "excerpt": cap(t.trim(), tools::EXCERPT_CHARS) })
+                })
+                .collect::<Vec<_>>());
+            out["next"] = json!((p.more && !p.hits.is_empty()).then_some(offset + p.hits.len()));
+            out["note"] = json!("Protected text: short excerpts only, counted by the reading limit; quote them with their citations (get_quote for more).");
+        }
+        "meaning" => {
+            let limit = int_arg(args, "limit").unwrap_or(MAX_SEARCH_EXCERPTS as i64).clamp(1, MAX_SEARCH_EXCERPTS as i64) as usize;
+            let area = match s.filters.get("area").and_then(Value::as_str) {
+                Some("bible") => semantic::ConceptScope::Bible,
+                Some("works") => semantic::ConceptScope::Works,
+                _ => semantic::ConceptScope::All,
+            };
+            let wlang = s.filters.get("lang").and_then(Value::as_str).filter(|l| l.len() <= 8).unwrap_or(lang.code()).to_string();
+            let version = s.filters.get("version").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).map(str::to_string);
+            let r = semantic::concept_search_in(store, &s.query, area, &wlang, version.as_deref(), limit)?;
+            out["edition"] = json!(r.version);
+            out["verses"] = json!(r
+                .verses
+                .iter()
+                .map(|v| {
+                    let p = refs::from_canon(v.canon_id);
+                    json!({ "reference": p.label(lang), "text": cap(&v.text, ROW_TEXT), "link": format!("{}?edition={}", p.link(), r.version) })
+                })
+                .collect::<Vec<_>>());
+            out["works"] = json!(r
+                .works
+                .iter()
+                .take(MAX_SEARCH_EXCERPTS)
+                .map(|w| json!({ "citation": tools::work_citation(ctx, store, w.work_id, w.section_id, w.section_title.as_deref(), w.block_id), "excerpt": tools::excerpt_text(&w.excerpt) }))
+                .collect::<Vec<_>>());
+            out["noMeaning"] = json!(r.no_meaning);
+        }
+        other => return Err(ToolError::new(format!("a saved {other} search comes from a newer version of Socinus Studio and does not run here"))),
     }
     Ok(out)
 }
@@ -1298,6 +1513,7 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Out {
         "own_cross_references" => own_cross_references(ctx, dir, args),
         "chain" => chain(dir, args),
         "reading_progress" => reading_progress(ctx, dir, args),
+        "saved_searches" => saved_searches(ctx, dir, args),
         "set_verse_list_note" => set_verse_list_note(dir, args),
         "add_verse_list_heading" => add_verse_list_heading(dir, args),
         "create_smart_list" => create_smart_list(dir, args),

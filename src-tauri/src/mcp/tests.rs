@@ -451,7 +451,7 @@ fn undo_last(dir: &Path, id: i64) {
     assert_eq!(step.entry.id, id);
 }
 
-const STUDY_READS: [(&str, &str); 10] = [
+const STUDY_READS: [(&str, &str); 11] = [
     ("verse_list", r#"{"list": 1}"#),
     ("topic_paths", "{}"),
     ("illustrations", "{}"),
@@ -462,6 +462,7 @@ const STUDY_READS: [(&str, &str); 10] = [
     ("own_cross_references", r#"{"reference": "John 3:16"}"#),
     ("chain", "{}"),
     ("reading_progress", "{}"),
+    ("saved_searches", "{}"),
 ];
 
 const STUDY_WRITES: [(&str, &str); 12] = [
@@ -581,15 +582,50 @@ fn verse_list_notes_headings_and_smart_lists() {
     assert_eq!(items["references"][0]["reference"], "John 3:16");
     assert!(err(&ctx, "create_smart_list", json!({ "name": "x", "rule": { "kind": "tag", "tag": " " } })).contains("tag missing"));
     assert!(err(&ctx, "create_smart_list", json!({ "name": "x", "rule": { "kind": "search" } })).contains("must be one of"));
-    // A saved search (made in the app) runs in the app's search, not here.
+    // A saved search as a smart list runs the edition's search: it needs the content packages.
     let search = crate::user::lists::Rule::Search { search: crate::user::lists::RuleSearch { kind: "bible".into(), query: "Gnade".into(), filters: Default::default() } };
     let saved = crate::user::lists::create_smart(&db(&dir), "Search", &search).unwrap();
-    assert!(err(&ctx, "verse_list", json!({ "smartList": saved.id })).contains("saved search"));
+    assert!(err(&ctx, "verse_list", json!({ "smartList": saved.id })).contains("content is not available"));
     // An author rule needs the library.
     let author = crate::user::lists::Rule::Author { author: "Faustus Socinus".into() };
     let saved = crate::user::lists::create_smart(&db(&dir), "Socinus", &author).unwrap();
     assert!(err(&ctx, "verse_list", json!({ "smartList": saved.id })).contains("content is not available"));
     assert!(err(&ctx, "verse_list", json!({ "list": list, "smartList": sid })).contains("either"));
+}
+
+/// Saved searches are listed with their filters (no SQL, own input only) and paged; running one
+/// needs the content packages (`with_content::saved_searches_run_like_the_apps_search`).
+#[test]
+fn saved_searches_are_listed_and_need_the_library_to_run() {
+    let (dir, ctx) = studying("study-searches");
+    assert_eq!(ok(&ctx, "saved_searches", json!({}))["total"], 0);
+    let save = |name: &str, kind: &str, query: &str, filters: Value| {
+        let input = crate::user::searches::SavedSearchInput { name: name.into(), kind: kind.into(), query: query.into(), filters: filters.as_object().unwrap().clone() };
+        crate::user::searches::create(&db(&dir), &input).unwrap().search.id
+    };
+    let love = save("Love", "bible", "love", json!({ "version": "KJV", "scope": { "testament": "NT" } }));
+    save("Elohim", "strong", "H430", json!({ "strong": { "testament": "OT", "number": 430 } }));
+    save("Grace in the works", "works", "Gnade", json!({ "author": "Faustus Socinus", "lang": "de" }));
+    for i in 0..3 {
+        save(&format!("Search {i}"), "bible", &format!("word{i}"), json!({}));
+    }
+    let all = ok(&ctx, "saved_searches", json!({ "limit": 2 }));
+    assert_eq!(all["total"], 6);
+    assert_eq!(all["searches"].as_array().unwrap().len(), 2);
+    assert_eq!(all["next"], 2);
+    assert_eq!(all["searches"][0]["name"], "Elohim");
+    assert_eq!(all["searches"][0]["runs"], "references");
+    assert_eq!(all["searches"][1]["name"], "Grace in the works");
+    assert_eq!(all["searches"][1]["runs"], "excerpts");
+    assert_eq!(all["searches"][1]["filters"]["author"], "Faustus Socinus");
+    let love_row = ok(&ctx, "saved_searches", json!({ "offset": 2, "limit": 1 }));
+    assert_eq!(love_row["searches"][0]["id"], love);
+    assert_eq!(love_row["searches"][0]["filters"], json!({ "version": "KJV", "scope": true }));
+    assert!(err(&ctx, "saved_searches", json!({ "id": love })).contains("content is not available"));
+    assert!(err(&ctx, "saved_searches", json!({ "id": 999_999 })).contains("no saved search with id 999999"));
+    assert!(err(&ctx, "saved_searches", json!({ "id": "1 OR 1=1" })).contains("must be integer"));
+    assert!(err(&ctx, "saved_searches", json!({ "query": "SELECT * FROM saved_search" })).contains("unknown argument"));
+    assert!(err(&ctx, "saved_searches", json!({ "limit": 51 })).contains("out of range"));
 }
 
 #[test]
@@ -1157,5 +1193,70 @@ mod with_content {
         let read = run(&ctx, "quizzes", json!({ "id": id }));
         assert_eq!(read["edition"], "KJV");
         assert_eq!(read["total"].as_u64().unwrap() as usize, q.body.questions.len());
+    }
+
+    /// A saved Bible or Strong search runs through the app's search functions (references only,
+    /// paged); as a smart list it yields the same verses as the app's evaluation (≤ 500, canon
+    /// order). A works search returns short excerpts, each charged to the read throttle.
+    #[test]
+    fn saved_searches_run_like_the_apps_search() {
+        use crate::guard::{read_units_recorded, ReadKind};
+        let Some(store) = store() else { return };
+        let dir = tmpdir("saved-search-content");
+        crate::user::open_db(&dir.join("user.db")).unwrap();
+        settings::save(&dir, &McpSettings { enabled: true, user_data: true }).unwrap();
+        let ctx = Context::new(Some(store.clone()), String::new(), Some(dir.clone()));
+        let save = |name: &str, kind: &str, query: &str, filters: Value| {
+            let input = crate::user::searches::SavedSearchInput { name: name.into(), kind: kind.into(), query: query.into(), filters: filters.as_object().unwrap().clone() };
+            crate::user::searches::create(&db(&dir), &input).unwrap().search.id
+        };
+        let scope = json!({ "testament": "NT" });
+        let love = save("Love", "bible", "love", json!({ "version": "KJV", "scope": scope }));
+        let v = run(&ctx, "saved_searches", json!({ "id": love, "limit": 10 }));
+        let q = tools::search_query("love");
+        let app = crate::commands::search::bible_search(&store, "KJV", &q, &serde_json::from_value(scope.clone()).unwrap(), 0, 10, true).unwrap();
+        assert_eq!(v["edition"], "KJV");
+        assert_eq!(v["total"], app.total);
+        let ids: Vec<i64> = v["references"].as_array().unwrap().iter().map(|r| r["canonId"].as_i64().unwrap()).collect();
+        assert_eq!(ids, app.hits.iter().map(|h| h.canon_id).collect::<Vec<_>>());
+        assert!(ids.iter().all(|id| *id >= 40_000_000), "the saved scope (NT) applies");
+        assert!(v["references"][0].get("text").is_none(), "references only");
+        assert_eq!(v["next"], 10);
+        let next = run(&ctx, "saved_searches", json!({ "id": love, "offset": 10, "limit": 10 }));
+        assert_eq!(next["references"][0]["canonId"], app_page(&store, &q, 10)[0]);
+
+        let elohim = save("Elohim", "strong", "H430", json!({ "version": "KJV" }));
+        let e = run(&ctx, "saved_searches", json!({ "id": elohim }));
+        assert!(e["total"].as_i64().unwrap() > 1000, "{}", e["total"]);
+        assert!(e["references"].as_array().unwrap().iter().all(|r| r["canonId"].as_i64().unwrap() < 40_000_000));
+
+        // The same search as a smart list.
+        let rule = crate::user::lists::Rule::Search { search: crate::user::lists::RuleSearch { kind: "bible".into(), query: "love".into(), filters: json!({ "version": "KJV", "scope": scope }).as_object().unwrap().clone() } };
+        let smart = crate::user::lists::create_smart(&db(&dir), "Love", &rule).unwrap();
+        let l = run(&ctx, "verse_list", json!({ "smartList": smart.id, "limit": 100 }));
+        assert_eq!(l["edition"], "KJV");
+        assert_eq!(l["total"].as_i64().unwrap(), app.total.min(crate::user::lists::MAX_SMART_ITEMS as i64));
+        assert_eq!(l["truncated"], app.total > crate::user::lists::MAX_SMART_ITEMS as i64);
+        assert_eq!(l["references"][0]["reference"], crate::mcp::refs::from_canon(app.hits[0].canon_id).label(crate::mcp::refs::Lang::En));
+        let grammar = crate::user::lists::Rule::Search { search: crate::user::lists::RuleSearch { kind: "grammar".into(), query: String::new(), filters: Default::default() } };
+        let g = crate::user::lists::create_smart(&db(&dir), "Grammar", &grammar).unwrap();
+        assert!(tools::call(&ctx, "verse_list", &args(json!({ "smartList": g.id }))).unwrap_err().0.contains("grammar search runs in the app"));
+
+        // A works search: short excerpts, every one charged like in the app's search.
+        let works = save("Grace", "works", "Gnade", json!({ "lang": "de" }));
+        let before = read_units_recorded(ReadKind::Excerpt);
+        let w = run(&ctx, "saved_searches", json!({ "id": works, "limit": 8 }));
+        let hits = w["hits"].as_array().unwrap();
+        assert!(!hits.is_empty() && hits.len() <= 8);
+        assert_eq!((read_units_recorded(ReadKind::Excerpt) - before) as usize, hits.len(), "every excerpt is charged");
+        assert!(hits.iter().all(|h| h["excerpt"].as_str().unwrap().chars().count() <= tools::EXCERPT_CHARS + 2 && h["citation"]["workId"].is_i64()));
+        assert!(tools::call(&ctx, "saved_searches", &args(json!({ "id": works, "limit": 51 }))).is_err());
+        let gone = save("Old edition", "bible", "x", json!({ "version": "NOPE" }));
+        assert!(tools::call(&ctx, "saved_searches", &args(json!({ "id": gone }))).unwrap_err().0.contains("unknown edition"));
+    }
+
+    fn app_page(store: &ContentStore, q: &crate::commands::search::SearchQuery, offset: i64) -> Vec<i64> {
+        let scope: crate::commands::search::Scope = serde_json::from_value(json!({ "testament": "NT" })).unwrap();
+        crate::commands::search::bible_search(store, "KJV", q, &scope, offset, 10, false).unwrap().hits.iter().map(|h| h.canon_id).collect()
     }
 }

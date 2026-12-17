@@ -225,7 +225,7 @@ from free editions only.
 
 | Tool | Switch | Arguments | Does |
 | --- | --- | --- | --- |
-| `verse_list` | notes | `list` (id or name) or `smartList` (id); `offset?`, `limit?` (≤ 100), `lang?` | A verse list in display order: headings and entries (reference, label, note), or the passages of a smart list (highlight, tag and author rules, ≤ 500; a saved search runs in the app). |
+| `verse_list` | notes | `list` (id or name) or `smartList` (id); `offset?`, `limit?` (≤ 100), `lang?` | A verse list in display order: headings and entries (reference, label, note), or the passages of a smart list (≤ 500, references only). Highlight and tag rules read the user's data; author rules and saved Bible/Strong searches need the content packages: a search rule runs through `commands::search` in its saved edition and scope, page by page as the app's `evaluateRule` (`edition` in the result). Grammar searches run in the app only. |
 | `topic_paths` | notes | `id?`, `offset?`, `limit?` (≤ 50) | The own topic paths, or one path with its stations (passage, work passage, dossier, word, commentary, question). |
 | `illustrations` | notes | `id?` or `query?`, `tag?`, `reference?`; `offset?`, `limit?` (≤ 20) | The illustration library: search, or one illustration. |
 | `sermon_outline` | notes | `documentId`, `part?` (`outline`/`runSheet`), `offset?`, `limit?` (≤ 50) | A sermon's outline (points with level, kind, passages) or its run sheet (cues with kind, title, planned seconds, passages). |
@@ -234,6 +234,7 @@ from free editions only.
 | `quizzes` | notes | `id?`, `offset?`, `limit?` (≤ 20) | The quizzes, or one quiz with its questions (prompt, options, answer, passage). |
 | `own_cross_references` | notes | `reference` (one passage), `limit?` (≤ 100) | Own links touching the passage in both directions, and the chains it belongs to with its step. |
 | `chain` | notes | `id?`, `offset?`, `limit?` (≤ 100) | The chains, or one chain walked step by step. |
+| `saved_searches` | notes | `id?`, `offset?`, `limit?` (≤ 50), `lang?` | Without `id`: the saved searches (name, tab, query, the filters that matter, how they run), paged. With `id`: the search run now through the app's search functions — `bible` and `strong` as verse references with `canonId` and link (no verse text; `total` on the first page, `next`), in the saved edition (default by `lang`) and scope; `works` as cited excerpts of ≤ 300 characters (≤ 8 per call, `next`; every excerpt charged to `guard::check_read` inside `commands::search::work_search`, as in the app); `meaning` as verses and cited excerpts (`semantic::concept_search_in`, ≤ 8). `grammar` searches run in the app only (their builder lives in the UI). The query is read with the agent syntax of `bible_search`. |
 | `reading_progress` | notes | `book?`, `period?` (`all`/`year`/`30days`), `edition?` | Chapters read of 1,189 (per testament and book), readings, reading days, streaks, read works (≤ 20, catalogue titles); with `book` its chapters with counts. |
 | `set_verse_list_note` | changes | `itemId`, `note` (≤ 4,000) | The longer note of a verse list entry (`undo.mcp.list-note`). |
 | `add_verse_list_heading` | changes | `list`, `title`, `before?` | A section heading in a verse list (`undo.mcp.list-heading`). |

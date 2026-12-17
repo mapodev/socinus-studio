@@ -31,7 +31,7 @@ export const MCP_TOOLS = [
   'verse_list', 'topic_paths', 'illustrations', 'sermon_outline', 'preaching_log', 'trainer_stats', 'quizzes', 'own_cross_references', 'chain',
   'reading_progress', 'library_echoes', 'set_verse_list_note', 'add_verse_list_heading', 'create_smart_list', 'create_topic_path',
   'add_topic_path_station', 'create_illustration', 'add_preaching_log_entry', 'create_quiz_draft', 'create_cross_reference',
-  'delete_cross_reference', 'mark_chapters_read', 'unmark_chapters_read',
+  'delete_cross_reference', 'mark_chapters_read', 'unmark_chapters_read', 'saved_searches',
 ];
 
 function python() {
