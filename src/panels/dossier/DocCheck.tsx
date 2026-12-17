@@ -4,7 +4,8 @@
  *
  * The check sends only the passages the document cites (`dossier_check`): the answer carries the
  * dossiers' index data (title, label), the identity of their key terms and how the Greek editions
- * differ, never dossier text. A badge shows the dossier title only; a click opens the dossier page,
+ * differ, never dossier text. The key terms count against the dossier read pot per dossier (like
+ * opening it); when the pot is used up they are left out and the result says why (`termsPaused`). A badge shows the dossier title only; a click opens the dossier page,
  * which reads the full text through the guard.
  */
 import { useEffect, useId, useRef, useState } from 'react';
@@ -132,6 +133,11 @@ export function DocCheckResult({ result }: { result: DossierCheck }) {
       <p className="dc-summary">{t(plural('doccheck.summary', disputed, uiLang), { n: disputed, m: checked })}</p>
       {result.truncated && <p className="muted small">{t('doccheck.truncated', { n: checked })}</p>}
       {result.dossiersMissing && disputed > 0 && <p className="muted small">{t('doccheck.missing')}</p>}
+      {result.termsPaused && (
+        <p className="muted small dc-terms-paused">
+          {t('doccheck.termsPaused')} {errorText(result.termsPaused, t)}
+        </p>
+      )}
       {disputed === 0 ? (
         <p className="muted small">{t('doccheck.none')}</p>
       ) : (
@@ -164,7 +170,7 @@ export function DocCheckButton({ ranges, className }: { ranges: () => CanonRange
     setError(null);
     const list = ranges();
     if (list.length === 0) {
-      setResult({ checked: 0, disputed: 0, entries: [], truncated: false, dossiersMissing: false });
+      setResult({ checked: 0, disputed: 0, entries: [], truncated: false, dossiersMissing: false, termsPaused: null });
       return;
     }
     if (!inTauri()) return;

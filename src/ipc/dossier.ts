@@ -206,6 +206,11 @@ export interface DossierCheck {
   truncated: boolean;
   /** No dossier package: no key terms. */
   dossiersMissing: boolean;
+  /**
+   * The dossier read pot refused a dossier's key terms (`[read-pause:…]` or the guard lock): the
+   * terms of that and every further dossier were left out. Null when all were served.
+   */
+  termsPaused: string | null;
 }
 
 /** Stored SM-2 state of a trainer card (`user::drill`). */

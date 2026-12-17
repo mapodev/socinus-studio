@@ -9,8 +9,15 @@
 //! - how the Greek editions differ there (TAGNT witness counts: words only in the TR, only in NA,
 //!   read differently; whether a difference affects the translation).
 //!
-//! No dossier text leaves through this command, so it charges no dossier read pot: the full text
-//! stays behind `dossier_get` / `dossier_embeds` and `guard::check_dossier`. Results are bounded:
+//! No dossier text leaves through this command: the full text stays behind `dossier_get` /
+//! `dossier_embeds`. The key-term identities are still data taken from `dossiers.szdb` (which words
+//! a dossier turns on), so they are charged like the other guarded dossier output (owner decision
+//! 2026-12-17): each dossier whose terms are served counts once against the dossier read pot
+//! (`guard::check_dossier`, distinct dossiers per hour and day, the same pot as opening the
+//! dossier). When the pot is used up (or the guard is locked), the terms of that and every further
+//! dossier are left out and [`DossierCheck::terms_paused`] carries the guard's message; the index
+//! data (titles, labels: bundled link text) and the edition differences (free TAGNT data) stay.
+//! Results are bounded:
 //! at most [`CHECK_MAX_PASSAGES`] distinct passages per call (more are dropped, `truncated`),
 //! [`CHECK_DOSSIERS_PER_PASSAGE`] dossiers and [`CHECK_TERMS_PER_PASSAGE`] terms per passage; a
 //! request of more than [`CHECK_MAX_INPUT`] ranges is refused.
@@ -102,6 +109,9 @@ pub struct DossierCheck {
     pub truncated: bool,
     /// The dossier package is not installed: no key terms.
     pub dossiers_missing: bool,
+    /// The dossier read pot refused a dossier's key terms (`[read-pause:…]` or the guard lock):
+    /// the terms of that and every further dossier were left out. `None` when all were served.
+    pub terms_paused: Option<String>,
 }
 
 /// Whether a range is a passage of the canon (verse 0 = whole chapter is allowed).
@@ -194,24 +204,56 @@ pub fn check_with(
             differences,
         });
     }
-    Ok(DossierCheck { checked: distinct.len() as u32, disputed: entries.len() as u32, entries, truncated, dossiers_missing })
+    Ok(DossierCheck { checked: distinct.len() as u32, disputed: entries.len() as u32, entries, truncated, dossiers_missing, terms_paused: None })
+}
+
+/// [`check_with`] with the key terms charged: before `read(id)` serves a dossier's terms, the
+/// dossier counts against the dossier read pot (`guard::check_dossier(id, lang)`; a dossier opened
+/// or checked within the hour costs nothing again). The first refusal stops it: that dossier and
+/// every further one are given without terms, and the guard's message is in `terms_paused`.
+pub fn check_charged(
+    index: &[DossierLink],
+    ranges: &[Range],
+    lang: &str,
+    dossiers_missing: bool,
+    mut read: impl FnMut(&str) -> Result<Vec<CheckTerm>>,
+    diff_of: impl FnMut(i64, i64) -> Result<Option<EditionDifferences>>,
+) -> Result<DossierCheck> {
+    let mut paused: Option<String> = None;
+    let mut out = check_with(
+        index,
+        ranges,
+        dossiers_missing,
+        |id| {
+            if dossiers_missing || paused.is_some() {
+                return Ok(Vec::new());
+            }
+            if let Err(e) = crate::guard::check_dossier(id, lang) {
+                paused = Some(e.to_string());
+                return Ok(Vec::new());
+            }
+            read(id)
+        },
+        diff_of,
+    )?;
+    out.terms_paused = paused;
+    Ok(out)
 }
 
 /// The check against the installed content: index in the UI language, key terms from
-/// `dossiers.szdb` (identity and lexicon data only), differences from the TAGNT corpus.
+/// `dossiers.szdb` (identity and lexicon data only, charged per dossier: [`check_charged`]),
+/// differences from the TAGNT corpus.
 pub fn check_in(store: &ContentStore, ranges: &[Range], ui_lang: &str) -> Result<DossierCheck> {
     let lang = ui_code(ui_lang);
     let index = context::all_dossiers(lang);
     let full = store.has(Db::Dossiers);
     let mut corpus: Option<Option<std::sync::Arc<Corpus>>> = None;
-    check_with(
+    check_charged(
         &index,
         ranges,
+        lang,
         !full,
         |id| {
-            if !full {
-                return Ok(Vec::new());
-            }
             let mut terms = store.with(Db::Dossiers, |c| key_terms_in(c, id))?;
             enrich_terms(store, &mut terms, lang)?;
             Ok(terms.into_iter().map(to_check_term).collect())
@@ -376,13 +418,12 @@ mod tests {
     }
 
     /// Key terms are the dossier's words with lexicon data; its notes, readings and arguments
-    /// never come along, and no dossier read is charged (the full text stays behind the guard).
+    /// never come along. The uncharged core (`check_with`) touches no pot; the terms reader itself
+    /// strips the notes.
     #[test]
-    fn no_dossier_text_leaves_and_the_read_pot_is_untouched() {
+    fn no_dossier_text_leaves() {
         let c = package(&[("joh-1-1", JOHN_1_1), ("joh-20-28", 43_020_028)]);
         let index = context::all_dossiers("en");
-        let reads_before = guard::read_units_recorded(ReadKind::Dossier);
-        let exports_before = guard::export_units_recorded();
         let out = check_with(&index, &[r(JOHN_1_1, JOHN_1_1), r(43_020_028, 43_020_028), r(JOHN_3_16, JOHN_3_16)], false, terms_from(&c), no_diff).unwrap();
         assert_eq!(out.disputed, 2);
         let strongs: Vec<i64> = out.entries[0].terms.iter().map(|t| t.strong).collect();
@@ -391,22 +432,70 @@ mod tests {
         assert!(!json.contains("SECRET"), "dossier text leaked: {json}");
         assert!(!json.contains("\"note\""), "no note field");
         assert!(!json.contains("question"), "the question is not part of the badge data");
-        assert_eq!(guard::read_units_recorded(ReadKind::Dossier), reads_before, "no dossier read charged");
-        assert_eq!(guard::export_units_recorded(), exports_before);
-        // The terms reader itself strips the notes.
+        assert!(out.terms_paused.is_none());
         assert!(key_terms_in(&c, "joh-1-1").unwrap().iter().all(|k| k.note.is_empty()));
         assert!(key_terms_in(&c, "nope").unwrap().is_empty());
     }
 
-    /// A locked guard (debug environment) does not matter: the check serves no protected text.
+    /// Owner decision 2026-12-17: which key terms a dossier has is charged like other guarded
+    /// dossier output: once per distinct dossier against the dossier read pot, not against the
+    /// export bucket; checking the same document again within the hour costs nothing.
     #[test]
-    fn the_check_needs_no_guard_grant() {
+    fn key_terms_are_charged_once_per_dossier() {
+        let c = package(&[("joh-1-1", JOHN_1_1), ("joh-20-28", 43_020_028)]);
+        let index = context::all_dossiers("en");
+        let reads_before = guard::read_units_recorded(ReadKind::Dossier);
+        let exports_before = guard::export_units_recorded();
+        let ranges = [r(JOHN_1_1, JOHN_1_1), r(43_020_028, 43_020_028), r(JOHN_1_1, JOHN_1_1 + 1), r(JOHN_3_16, JOHN_3_16)];
+        let out = check_charged(&index, &ranges, "en", false, terms_from(&c), no_diff).unwrap();
+        assert_eq!(out.disputed, 3);
+        assert!(out.entries.iter().all(|e| !e.terms.is_empty()), "terms served");
+        assert!(out.terms_paused.is_none());
+        let shown: std::collections::HashSet<&str> = out.entries.iter().flat_map(|e| e.dossiers.iter().map(|d| d.id.as_str())).collect();
+        assert_eq!(guard::read_units_recorded(ReadKind::Dossier) - reads_before, shown.len() as u32, "one unit per distinct dossier");
+        assert!(!serde_json::to_string(&out).unwrap().contains("SECRET"));
+        // The same document again: nothing new is charged.
+        let again = check_charged(&index, &ranges, "en", false, terms_from(&c), no_diff).unwrap();
+        assert_eq!(again, out);
+        assert_eq!(guard::read_units_recorded(ReadKind::Dossier) - reads_before, shown.len() as u32);
+        assert_eq!(guard::export_units_recorded(), exports_before, "the export bucket is not touched");
+        // Without the dossier package there are no terms and nothing to charge.
+        let before = guard::read_units_recorded(ReadKind::Dossier);
+        let missing = check_charged(&index, &[r(43_005_007, 43_005_008)], "de", true, |_| panic!("no package, no read"), no_diff).unwrap();
+        assert!(missing.dossiers_missing && missing.terms_paused.is_none());
+        assert_eq!(guard::read_units_recorded(ReadKind::Dossier), before);
+    }
+
+    /// When the pot is used up, the terms of that and every further dossier are left out (the
+    /// titles and edition differences stay) and the answer says why.
+    #[test]
+    fn a_used_up_pot_withholds_the_terms() {
+        let c = package(&[("joh-1-1", JOHN_1_1), ("joh-20-28", 43_020_028)]);
+        let index = context::all_dossiers("en");
+        for i in 0..20 {
+            guard::check_dossier(&format!("other-{i}"), "en").unwrap();
+        }
+        let out = check_charged(&index, &[r(JOHN_1_1, JOHN_1_1), r(43_020_028, 43_020_028)], "en", false, terms_from(&c), |_, _| {
+            Ok(Some(EditionDifferences { verses: 1, ..Default::default() }))
+        })
+        .unwrap();
+        assert_eq!(out.disputed, 2, "the index data stays");
+        assert!(out.entries.iter().all(|e| e.terms.is_empty() && e.differences.is_some()));
+        assert!(out.terms_paused.as_deref().is_some_and(|m| m.starts_with("[read-pause:")), "{:?}", out.terms_paused);
+    }
+
+    /// A locked guard (debug environment): the check still lists the passages with their titles,
+    /// but serves no key terms.
+    #[test]
+    fn a_locked_guard_withholds_the_terms_only() {
         guard::block_for_test(vec!["debugger".into()]);
         let c = package(&[("joh-1-1", JOHN_1_1)]);
-        let out = check_with(&context::all_dossiers("en"), &[r(JOHN_1_1, JOHN_1_1)], false, terms_from(&c), no_diff).unwrap();
-        assert_eq!(out.disputed, 1);
-        assert!(!serde_json::to_string(&out).unwrap().contains("SECRET"));
+        let out = check_charged(&context::all_dossiers("en"), &[r(JOHN_1_1, JOHN_1_1)], "en", false, terms_from(&c), no_diff).unwrap();
         guard::block_for_test(vec![]);
+        assert_eq!(out.disputed, 1);
+        assert!(out.entries[0].terms.is_empty());
+        assert!(out.terms_paused.is_some());
+        assert!(!serde_json::to_string(&out).unwrap().contains("SECRET"));
     }
 
     #[test]
@@ -469,6 +558,8 @@ mod package_tests {
         let ranges = [Range { canon_from: 43_001_001, canon_to: 43_001_001 }, Range { canon_from: 43_003_016, canon_to: 43_003_016 }];
         let out = check_in(&s, &ranges, "de").unwrap();
         assert_eq!((out.checked, out.disputed), (2, 1));
+        let charged = out.entries[0].dossiers.len() as u32;
+        assert_eq!(guard::read_units_recorded(ReadKind::Dossier), reads + charged, "the key terms are charged per dossier");
         let john = &out.entries[0];
         assert!(john.terms.iter().any(|t| t.strong == 3056 && t.lemma.is_some()));
         // No dossier text of any language in the answer.
@@ -480,11 +571,11 @@ mod package_tests {
                 assert!(!json.contains(&k.note), "{lang} key-term note");
             }
         }
-        assert_eq!(guard::read_units_recorded(ReadKind::Dossier), reads);
-        // Every dossier of the index at once: bounded and still free of text.
+        // Every dossier of the index at once: bounded, still free of text, and the pot ends it.
         let all: Vec<Range> = context::all_dossiers("en").iter().map(|d| Range { canon_from: d.canon_from, canon_to: d.canon_to }).collect();
         let out = check_in(&s, &all, "en").unwrap();
         assert!(out.entries.len() <= CHECK_MAX_PASSAGES);
-        assert_eq!(guard::read_units_recorded(ReadKind::Dossier), reads);
+        assert!(out.terms_paused.is_some(), "more dossiers than one hour's pot");
+        assert!(guard::read_units_recorded(ReadKind::Dossier) <= 20);
     }
 }

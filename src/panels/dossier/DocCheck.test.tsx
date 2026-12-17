@@ -13,6 +13,7 @@ const RESULT: DossierCheck = {
   disputed: 3,
   truncated: false,
   dossiersMissing: false,
+  termsPaused: null,
   entries: [
     {
       canonFrom: 43_001_001,
@@ -121,7 +122,7 @@ describe('Check against dossiers', () => {
   });
 
   it('says so when no cited passage is disputed', async () => {
-    answer = { checked: 4, disputed: 0, entries: [], truncated: false, dossiersMissing: false };
+    answer = { checked: 4, disputed: 0, entries: [], truncated: false, dossiersMissing: false, termsPaused: null };
     await runCheck();
     expect(screen.getByText('0 of 4 cited passages are disputed.')).toBeTruthy();
     expect(screen.getByText('None of the cited passages has a dispute dossier.')).toBeTruthy();
@@ -136,6 +137,20 @@ describe('Check against dossiers', () => {
     await runCheck();
     expect(screen.getByText('Only the first 200 distinct passages were checked.')).toBeTruthy();
     expect(screen.getByText(/key terms are not shown/)).toBeTruthy();
+  });
+
+  it('says why the key terms are left out when the dossier read pot is used up', async () => {
+    answer = { ...RESULT, entries: RESULT.entries.map((e) => ({ ...e, terms: [] })), termsPaused: '[read-pause:12] wait' };
+    await runCheck();
+    const note = document.querySelector('.dc-terms-paused')!;
+    expect(note.textContent).toContain('Key terms count like opening a dossier');
+    expect(note.textContent).toMatch(/12/);
+    expect(document.querySelectorAll('.dc-entry')).toHaveLength(3);
+    expect(document.querySelector('.dc-terms')).toBeNull();
+    cleanup();
+    answer = RESULT;
+    await runCheck();
+    expect(document.querySelector('.dc-terms-paused')).toBeNull();
   });
 
   it('closes with the close button and Escape', async () => {

@@ -21,6 +21,7 @@ addTexts({
     'doccheck.major': 'betrifft die Übersetzung',
     'doccheck.readings': 'Lesarten',
     'doccheck.more': '+{n} weitere',
+    'doccheck.termsPaused': 'Schlüsselwörter zählen wie das Öffnen eines Dossiers; für weitere Dossiers sind sie gerade angehalten.',
   },
   en: {
     'doccheck.button': 'Check against dossiers',
@@ -41,6 +42,7 @@ addTexts({
     'doccheck.major': 'affects the translation',
     'doccheck.readings': 'Readings',
     'doccheck.more': '+{n} more',
+    'doccheck.termsPaused': 'Key terms count like opening a dossier; for further dossiers they are paused for now.',
   },
   pl: {
     'doccheck.button': 'Sprawdź z dossier',
@@ -61,5 +63,6 @@ addTexts({
     'doccheck.major': 'wpływa na przekład',
     'doccheck.readings': 'Lekcje',
     'doccheck.more': '+{n} więcej',
+    'doccheck.termsPaused': 'Słowa kluczowe liczą się jak otwarcie dossier; dla kolejnych dossier są teraz wstrzymane.',
   },
 });

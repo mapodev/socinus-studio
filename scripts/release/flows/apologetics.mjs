@@ -14,6 +14,10 @@
  *  - refaudit: pasted text with valid and impossible references is checked: the count and the
  *    error filter match `audit_scan_text`, "All" lists every reference, a reference moves group A;
  *    text without references says so; a path that was never chosen in the file picker is refused.
+ *  - document check (owner decision 2026-12-17): `dossier_check` on John 1:1 lists the dossier with
+ *    its key terms (word data only, never the dossier's note) and says nothing was paused; the key
+ *    terms are charged as a dossier read, so checking the same passage again is free and still
+ *    answers in full.
  *
  * Only references, ids, counts and titles the flows wrote reach the runner (no dossier or work text).
  */
@@ -261,6 +265,34 @@ export default {
             ctx.check('a path never chosen in the file picker is refused ([audit:pick])', r.unchosen.startsWith('[audit:pick]'), r);
             ctx.check('an unknown language is refused', r.options, r);
             ctx.check('no window error, failed IPC call or panic before the refusals', r.errors.length === 0, r.errors);
+          },
+        },
+      ],
+    },
+    {
+      name: 'document check: key terms through the dossier read pot',
+      steps: [
+        {
+          name: 'key terms of a cited passage',
+          async run(ctx) {
+            const r = await ctx.page(`
+              const seq = await logSeq();
+              const ranges = [{ canonFrom: 43001001, canonTo: 43001001 }, { canonFrom: 45008028, canonTo: 45008028 }];
+              const a = await invoke('dossier_check', { ranges, uiLang: 'en' });
+              const b = await invoke('dossier_check', { ranges, uiLang: 'en' });
+              const entry = (c) => c.entries.find((e) => e.dossiers.some((d) => d.id === ${JSON.stringify(DOSSIER)}));
+              const keys = new Set((entry(a)?.terms ?? []).flatMap((t) => Object.keys(t)));
+              const errors = await logErrors(seq);
+              return {
+                checked: a.checked, found: !!entry(a), terms: entry(a)?.terms.length ?? 0, keys: [...keys].sort().join(','),
+                pausedA: a.termsPaused, pausedB: b.termsPaused, sameTerms: JSON.stringify(entry(a)?.terms) === JSON.stringify(entry(b)?.terms),
+                errors,
+              };
+            `, 60000);
+            ctx.check('John 1:1 is checked and shows its dossier with key terms', r.checked === 2 && r.found && r.terms > 0, r);
+            ctx.check('key terms carry word data only, never the dossier note', r.keys.split(',').every((k) => ['gloss', 'lemma', 'strong', 'testament', 'translit'].includes(k)), r);
+            ctx.check('nothing is paused; the same check again is free and complete', r.pausedA === null && r.pausedB === null && r.sameTerms, r);
+            ctx.check('no window error, failed IPC call or panic', r.errors.length === 0, r.errors);
           },
         },
       ],
