@@ -37,6 +37,7 @@ pub mod structured;
 pub mod topicpaths;
 pub mod trainer;
 pub mod undo;
+pub mod unread;
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -303,7 +304,14 @@ impl UserStore {
         // background check found damage); otherwise it runs beside the started app.
         let check = if crate::applog::crash::ended_cleanly() && !safety::check_requested(path) { safety::Check::Deferred } else { safety::Check::Full };
         match safety::open_checked_with(path, env!("CARGO_PKG_VERSION"), check) {
-            Ok((c, recovery)) => {
+            Ok((mut c, recovery)) => {
+                // Entries a newer version's backup left that this version can read now (after an
+                // update) become ordinary data (`unread`, audit F11); a failure only logs.
+                match unread::adopt(&mut c) {
+                    Ok(0) => {}
+                    Ok(n) => log::info!("user data: {n} kept backup entries adopted after the update"),
+                    Err(e) => log::warn!("user data: kept backup entries not adopted: {e}"),
+                }
                 if check == safety::Check::Deferred {
                     safety::check_in_background(path);
                 }

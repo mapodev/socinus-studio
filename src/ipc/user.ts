@@ -181,6 +181,11 @@ export interface BackupCounts {
   books?: number;
   /** Books of the backup that could not be imported (unreadable or invalid). */
   booksSkipped?: number;
+  /**
+   * Entries this version cannot read (from a newer version): kept unchanged beside the user data
+   * and written into every later backup (`user::unread`).
+   */
+  kept?: number;
   preaching?: number;
   topicPaths?: number;
   /** Illustrations of the sermon editor's library. */

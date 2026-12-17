@@ -10,6 +10,10 @@
 //! Encrypted: AES-256-GCM with a key derived from the password via Argon2id; the associated data
 //! (AAD) is format and version. The data holds only user text and references, never work text
 //! (note documents are sanitized again on import).
+//!
+//! Entries a newer version wrote that this version cannot read (a kind it does not know, an entry
+//! in a newer shape) are kept beside `user.db` and written into every later export unchanged
+//! (`user::unread`, audit F11).
 
 use std::collections::HashSet;
 use aes_gcm::aead::{Aead, Payload};
@@ -133,6 +137,10 @@ pub struct BackupData {
     /// untouched). JSON values, so one entry this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<Vec<serde_json::Value>>,
+    /// Keys of `data` this version does not know (written by a newer version): kept as they are
+    /// and exported again (`user::unread`).
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Amounts per kind (shown before and after import).
@@ -185,6 +193,9 @@ pub struct Counts {
     pub chains: usize,
     /// Readings of the reading progress (A2).
     pub reading: usize,
+    /// Entries this version cannot read (from a newer version), kept unchanged and exported again
+    /// (`user::unread`); known after the restore.
+    pub kept: usize,
 }
 
 impl BackupData {
@@ -224,6 +235,7 @@ impl BackupData {
             cross_links: self.cross_links.as_ref().map_or(0, Vec::len),
             chains: self.chains.as_ref().map_or(0, Vec::len),
             reading: self.reading.as_ref().map_or(0, Vec::len),
+            kept: 0,
         }
     }
 }
@@ -251,8 +263,58 @@ struct Envelope {
     ciphertext: Option<String>,
 }
 
-/// Reads all user data.
+/// Reads all user data, with the entries kept from a newer version's backup (`user::unread`).
 pub fn collect(c: &Connection) -> Result<BackupData> {
+    let mut data = collect_own(c)?;
+    add_unread(&mut data, &super::unread::load(c));
+    Ok(data)
+}
+
+/// Puts kept entries back into an export: an unknown key under its own name (the export's own
+/// keys win), entries of a known kind after that kind's own entries, a kept trainer only when
+/// this installation has no trainer data.
+pub fn add_unread(data: &mut BackupData, kept: &super::unread::Unread) {
+    for (key, value) in &kept.entries {
+        let list = match key.as_str() {
+            "customPlans" => &mut data.custom_plans,
+            "searches" => &mut data.searches,
+            "ranges" => &mut data.ranges,
+            "books" => &mut data.books,
+            "preaching" => &mut data.preaching,
+            "topicPaths" => &mut data.topic_paths,
+            "illustrations" => &mut data.illustrations,
+            "collectionHeadings" => &mut data.collection_headings,
+            "smartLists" => &mut data.smart_lists,
+            "quizzes" => &mut data.quizzes,
+            "crossLinks" => &mut data.cross_links,
+            "chains" => &mut data.chains,
+            "reading" => &mut data.reading,
+            super::unread::TRAINER => {
+                let own_empty = data
+                    .trainer
+                    .as_ref()
+                    .and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok())
+                    .is_none_or(|t| t.decks.is_empty() && t.cards.is_empty());
+                if own_empty {
+                    data.trainer = Some(value.clone());
+                }
+                continue;
+            }
+            _ => {
+                if !KNOWN_KEYS.contains(&key.as_str()) {
+                    data.extra.insert(key.clone(), value.clone());
+                }
+                continue;
+            }
+        };
+        if let Some(items) = value.as_array() {
+            list.get_or_insert_with(Vec::new).extend(items.iter().cloned());
+        }
+    }
+}
+
+/// Reads this installation's own user data.
+fn collect_own(c: &Connection) -> Result<BackupData> {
     Ok(BackupData {
         created_at: super::now_ms(),
         highlights: model::all_highlights(c)?,
@@ -349,6 +411,7 @@ pub fn collect(c: &Connection) -> Result<BackupData> {
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
+        extra: serde_json::Map::new(),
     })
 }
 
@@ -442,8 +505,21 @@ pub enum ImportMode {
 }
 
 /// Imports a backup into the database (one transaction; an error leaves everything unchanged).
-/// Returns the amounts of entries actually inserted.
+/// Returns the amounts of entries actually inserted. Entries this version cannot read are kept
+/// (`user::unread`): a replacing restore replaces the kept entries of the kinds it carries.
 pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Result<Counts> {
+    restore_with(c, data, mode, false)
+}
+
+/// The self-merge after an update (`unread::adopt`): `data` is this installation's own export
+/// with the kept entries, merged into itself; what is still unreadable becomes the new kept set.
+pub(super) fn restore_adopting(c: &mut Connection, data: &BackupData) -> Result<Counts> {
+    restore_with(c, data, ImportMode::Merge, true)
+}
+
+fn restore_with(c: &mut Connection, data: &BackupData, mode: ImportMode, adopting: bool) -> Result<Counts> {
+    let unread_path = super::unread::path_of(c);
+    let mut found = super::unread::Found::default();
     let tx = c.transaction()?;
     // Paths the backup does not carry stay; their note and list stations are re-pointed below.
     let kept_stations = if mode == ImportMode::Replace && data.topic_paths.is_none() { Some(super::topicpaths::kept_targets(&tx)?) } else { None };
@@ -584,8 +660,14 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     let existing_c = model::list_collections(&tx)?;
     // Where each verse list of the backup went (merged by name): topic-path list stations follow.
     let mut list_map: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
-    let headings: Vec<super::lists::Heading> =
-        data.collection_headings.iter().flatten().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+    let mut headings: Vec<super::lists::Heading> = Vec::new();
+    let mut unread_headings: Vec<&serde_json::Value> = Vec::new();
+    for v in data.collection_headings.iter().flatten() {
+        match serde_json::from_value(v.clone()) {
+            Ok(h) => headings.push(h),
+            Err(_) => unread_headings.push(v),
+        }
+    }
     for col in &data.collections {
         // A collection with the same name receives the items (without duplicates).
         let target = match existing_c.iter().find(|e| e.name == col.name) {
@@ -632,11 +714,19 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
             n.collection_headings += super::lists::restore_order(&tx, target, &order)?;
         }
     }
+    for v in unread_headings {
+        if let Some(v) = super::unread::translate("collectionHeadings", v.clone(), &doc_map, &list_map) {
+            found.push("collectionHeadings", &v);
+        }
+    }
     for value in data.smart_lists.iter().flatten().take(super::lists::MAX_SMART_LISTS as usize) {
-        if let Ok(s) = serde_json::from_value::<super::lists::SmartList>(value.clone()) {
-            if super::lists::merge_smart(&tx, &s).unwrap_or(false) {
-                n.smart_lists += 1;
+        match serde_json::from_value::<super::lists::SmartList>(value.clone()) {
+            Ok(s) => {
+                if super::lists::merge_smart(&tx, &s).unwrap_or(false) {
+                    n.smart_lists += 1;
+                }
             }
+            Err(_) => found.push("smartLists", value),
         }
     }
     // Bookmark categories merge by name; bookmarks keep category, note and manual order.
@@ -669,6 +759,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         // A plan this version cannot read or that fails the bounds is skipped (and counted).
         let Ok(p) = serde_json::from_value::<super::custom_plans::CustomPlan>(value.clone()) else {
             n.custom_plans_skipped += 1;
+            found.push("customPlans", value);
             continue;
         };
         match super::custom_plans::merge(&tx, &p) {
@@ -693,6 +784,9 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     }
     let mut books = super::bookbuilder::Merger::new(&tx)?;
     for value in data.books.iter().flatten() {
+        if super::bookbuilder::BackupBook::deserialize(value).is_err() {
+            found.push("books", value);
+        }
         match books.add_value(&tx, value)? {
             super::bookbuilder::Merged::Added => n.books += 1,
             super::bookbuilder::Merged::Duplicate => {}
@@ -707,6 +801,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for value in data.searches.iter().flatten() {
         let Ok(search) = serde_json::from_value::<super::searches::SavedSearch>(value.clone()) else {
             n.searches_skipped += 1;
+            found.push("searches", value);
             continue;
         };
         match super::searches::merge(&tx, &search)? {
@@ -718,6 +813,7 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
     for value in data.ranges.iter().flatten() {
         let Ok(r) = serde_json::from_value::<super::ranges::SearchRange>(value.clone()) else {
             n.searches_skipped += 1;
+            found.push("ranges", value);
             continue;
         };
         match super::ranges::merge(&tx, &r)? {
@@ -727,10 +823,13 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         }
     }
     for value in data.preaching.iter().flatten().take(super::preaching::MAX_ENTRIES as usize) {
-        if let Ok(e) = serde_json::from_value::<super::preaching::Entry>(value.clone()) {
-            if super::preaching::merge(&tx, &e)? {
-                n.preaching += 1;
+        match serde_json::from_value::<super::preaching::Entry>(value.clone()) {
+            Ok(e) => {
+                if super::preaching::merge(&tx, &e)? {
+                    n.preaching += 1;
+                }
             }
+            Err(_) => found.push("preaching", value),
         }
     }
     if let Some(kept) = &kept_stations {
@@ -745,48 +844,75 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         let docs = &doc_map;
         let lists = &list_map;
         for value in data.topic_paths.iter().flatten().take(super::topicpaths::MAX_PATHS as usize) {
-            if let Ok(p) = serde_json::from_value::<super::topicpaths::TopicPath>(value.clone()) {
-                if super::topicpaths::merge(&tx, &p, docs, lists)? {
-                    n.topic_paths += 1;
+            match serde_json::from_value::<super::topicpaths::TopicPath>(value.clone()) {
+                Ok(p) => {
+                    if super::topicpaths::merge(&tx, &p, docs, lists)? {
+                        n.topic_paths += 1;
+                    }
+                }
+                Err(_) => {
+                    if let Some(v) = super::unread::translate("topicPaths", value.clone(), docs, lists) {
+                        found.push("topicPaths", &v);
+                    }
                 }
             }
         }
     }
     for value in data.illustrations.iter().flatten().take(super::illustrations::MAX_ILLUSTRATIONS as usize) {
-        if let Ok(it) = serde_json::from_value::<super::illustrations::Illustration>(value.clone()) {
-            if super::illustrations::merge(&tx, &it)? {
-                n.illustrations += 1;
+        match serde_json::from_value::<super::illustrations::Illustration>(value.clone()) {
+            Ok(it) => {
+                if super::illustrations::merge(&tx, &it)? {
+                    n.illustrations += 1;
+                }
             }
+            Err(_) => found.push("illustrations", value),
         }
     }
-    if let Some(t) = data.trainer.as_ref().and_then(|v| serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()).ok()) {
-        n.trainer += super::trainer::merge(&tx, &t)?;
+    if let Some(v) = &data.trainer {
+        match serde_json::from_value::<super::trainer::TrainerBackup>(v.clone()) {
+            Ok(t) => n.trainer += super::trainer::merge(&tx, &t)?,
+            Err(_) => found.trainer = Some(v.clone()),
+        }
     }
     for value in data.quizzes.iter().flatten().take(super::quiz::MAX_QUIZZES as usize) {
-        if let Ok(it) = serde_json::from_value::<super::quiz::Quiz>(value.clone()) {
-            if super::quiz::merge(&tx, &it)? {
-                n.quizzes += 1;
+        match serde_json::from_value::<super::quiz::Quiz>(value.clone()) {
+            Ok(it) => {
+                if super::quiz::merge(&tx, &it)? {
+                    n.quizzes += 1;
+                }
             }
+            Err(_) => found.push("quizzes", value),
         }
     }
     for value in data.cross_links.iter().flatten().take(super::crosslinks::MAX_LINKS as usize) {
-        if let Ok(l) = serde_json::from_value::<super::crosslinks::CrossLink>(value.clone()) {
-            if super::crosslinks::merge_link(&tx, &l)? == super::crosslinks::Merged::Added {
-                n.cross_links += 1;
+        match serde_json::from_value::<super::crosslinks::CrossLink>(value.clone()) {
+            Ok(l) => {
+                if super::crosslinks::merge_link(&tx, &l)? == super::crosslinks::Merged::Added {
+                    n.cross_links += 1;
+                }
             }
+            Err(_) => found.push("crossLinks", value),
         }
     }
     for value in data.chains.iter().flatten().take(super::crosslinks::MAX_CHAINS as usize) {
-        if let Ok(chain) = serde_json::from_value::<super::crosslinks::Chain>(value.clone()) {
-            if super::crosslinks::merge_chain(&tx, &chain)? == super::crosslinks::Merged::Added {
-                n.chains += 1;
+        match serde_json::from_value::<super::crosslinks::Chain>(value.clone()) {
+            Ok(chain) => {
+                if super::crosslinks::merge_chain(&tx, &chain)? == super::crosslinks::Merged::Added {
+                    n.chains += 1;
+                }
             }
+            Err(_) => found.push("chains", value),
         }
     }
     if let Some(values) = &data.reading {
         // Unreadable or invalid entries are skipped; the same reading is stored once.
-        let entries: Vec<super::reading::Entry> =
-            values.iter().take(super::reading::MAX_ROWS as usize).filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+        let mut entries: Vec<super::reading::Entry> = Vec::new();
+        for v in values.iter().take(super::reading::MAX_ROWS as usize) {
+            match serde_json::from_value(v.clone()) {
+                Ok(e) => entries.push(e),
+                Err(_) => found.push("reading", v),
+            }
+        }
         n.reading += super::reading::import_at_most(&tx, &entries, super::reading::MAX_ROWS as usize)?.added;
     }
     // A visit that is there already (same place, same time: the same backup merged twice) is not
@@ -817,8 +943,76 @@ pub fn restore(c: &mut Connection, data: &BackupData, mode: ImportMode) -> Resul
         "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC, id DESC LIMIT ?1)",
         [model::HISTORY_KEEP],
     )?;
+    // Entries this version cannot read are kept beside user.db (audit F11): staged before the
+    // commit (too much refuses the whole restore), moved into place after it.
+    found.unknown = data.extra.clone();
+    n.kept = found.count();
+    let staged = match &unread_path {
+        Some(path) => {
+            let present = present_keys(data);
+            let current = super::unread::load_path_pub(path);
+            if adopting && found.trainer.is_none() {
+                // a kept trainer is exported only without own trainer data: keep it as it was
+                if let Some(t) = current.entries.get(super::unread::TRAINER) {
+                    if serde_json::from_value::<super::trainer::TrainerBackup>(t.clone()).is_err() {
+                        found.trainer = Some(t.clone());
+                        n.kept += 1;
+                    }
+                }
+            }
+            // adopting: what is still unreadable is the whole new set (the rest became data)
+            let (base, apply) = if adopting {
+                (super::unread::Unread::default(), super::unread::Apply::Merge)
+            } else if mode == ImportMode::Replace {
+                (current.clone(), super::unread::Apply::Replace)
+            } else {
+                (current.clone(), super::unread::Apply::Merge)
+            };
+            let next = super::unread::apply(base, &present, found, apply);
+            let same = if adopting { next == current } else { next.entries == current.entries };
+            if same { None } else { Some(super::unread::stage(path, &next)?) }
+        }
+        None => None,
+    };
     tx.commit()?;
+    if let Some(staged) = staged {
+        if let Err(e) = staged.commit() {
+            log::error!("restore: the entries this version cannot read could not be kept: {e}");
+        }
+    }
     Ok(n)
+}
+
+/// Every key of `data` this version knows (fields of [`BackupData`] in their JSON names). A kept
+/// key of a newer version is never written under one of these.
+pub const KNOWN_KEYS: &[&str] = &[
+    "createdAt", "highlights", "notes", "documents", "folders", "collections", "collectionItems", "bookmarks", "history", "plans", "drill",
+    "bookmarkCategories", "customPlans", "prayer", "memory", "highlightLabels", "searches", "books", "ranges", "preaching", "topicPaths",
+    "illustrations", "trainer", "collectionHeadings", "smartLists", "quizzes", "crossLinks", "chains", "reading",
+];
+
+/// The `data` keys a backup carries that entries can be kept under (a replacing restore clears
+/// what is kept under them): the JSON-valued kinds it has and its unknown keys.
+fn present_keys(data: &BackupData) -> Vec<String> {
+    let lists = [
+        ("customPlans", data.custom_plans.is_some()),
+        ("searches", data.searches.is_some()),
+        ("ranges", data.ranges.is_some()),
+        ("books", data.books.is_some()),
+        ("preaching", data.preaching.is_some()),
+        ("topicPaths", data.topic_paths.is_some()),
+        ("illustrations", data.illustrations.is_some()),
+        ("collectionHeadings", data.collection_headings.is_some()),
+        ("smartLists", data.smart_lists.is_some()),
+        ("quizzes", data.quizzes.is_some()),
+        ("crossLinks", data.cross_links.is_some()),
+        ("chains", data.chains.is_some()),
+        ("reading", data.reading.is_some()),
+        (super::unread::TRAINER, data.trainer.is_some()),
+    ];
+    let mut keys: Vec<String> = data.extra.keys().cloned().collect();
+    keys.extend(lists.iter().filter(|(_, has)| *has).map(|(k, _)| k.to_string()));
+    keys
 }
 
 /// Inserts a highlight with its original times (the model function stamps the current time).
@@ -996,6 +1190,173 @@ mod tests {
         restore(&mut dst, &data, ImportMode::Replace).unwrap();
         let only = model::all_documents(&dst).unwrap().into_iter().find(|d| d.title == "Studie").unwrap();
         assert_eq!(target(&dst), only.id);
+    }
+
+    /// A file database in a fresh temporary folder (the kept entries live beside it).
+    fn file_db(name: &str) -> (std::path::PathBuf, Connection) {
+        let dir = std::env::temp_dir().join(format!("ss-unread-{name}-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = crate::user::open_db(&dir.join("user.db")).unwrap();
+        (dir, c)
+    }
+
+    /// A backup as a newer version writes it: one readable quiz, one quiz with a question kind this
+    /// version does not know, a chain in a newer shape, a topic path in a newer shape whose note
+    /// station points to the backup's document 1, and a kind this version does not know at all.
+    fn newer_backup() -> BackupData {
+        let src = open_memory().unwrap();
+        super::super::quiz::create(&src, &from(json!({ "title": "Lesbar", "body": { "lang": "de" } }))).unwrap();
+        let mut data = collect(&src).unwrap();
+        let mut newer_quiz = data.quizzes.as_ref().unwrap()[0].clone();
+        newer_quiz["uid"] = json!("newer-quiz-0001");
+        newer_quiz["title"] = json!("Neuer");
+        newer_quiz["body"]["questions"] = json!([{ "id": "q1", "kind": "matching", "prompt": "?", "pairs": [["a", "b"]] }]);
+        data.quizzes.as_mut().unwrap().push(newer_quiz);
+        data.chains = Some(vec![json!({ "title": "Kette", "layers": 2 })]);
+        data.documents = vec![NoteDocument {
+            id: 1,
+            title: "Notiz".into(),
+            kind: "note".into(),
+            folder_id: None,
+            doc: json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hallo"}]}]}),
+            tags: vec![],
+            created_at: 1,
+            updated_at: 1,
+        }];
+        data.topic_paths = Some(vec![json!({ "title": "Weg", "mood": "new", "stations": [{ "kind": "note", "target": "1" }, { "kind": "bible", "range": [43_003_016, 43_003_016] }] })]);
+        data.extra.insert("flashcards".into(), json!([{ "front": "agape", "back": "Liebe" }]));
+        data
+    }
+
+    fn kept_titles(data: &BackupData) -> Vec<String> {
+        data.quizzes.iter().flatten().filter_map(|q| q["title"].as_str().map(str::to_string)).collect()
+    }
+
+    /// Audit F11 (owner decision 2026-12-17): a replacing restore from a newer version's backup
+    /// keeps what this version cannot read, and every later export carries it again unchanged.
+    #[test]
+    fn unreadable_entries_survive_a_replace_and_the_next_export() {
+        let data = newer_backup();
+        // Through the file format, as a newer version wrote it.
+        let data = open(&seal(&data, None, FAST).unwrap(), None).unwrap();
+        assert!(data.extra.contains_key("flashcards"), "unknown keys are read, not dropped");
+        let (dir, mut c) = file_db("replace");
+        super::super::quiz::create(&c, &from(json!({ "title": "Alt", "body": { "lang": "de" } }))).unwrap();
+        let n = restore(&mut c, &data, ImportMode::Replace).unwrap();
+        assert_eq!(n.quizzes, 1, "the readable quiz is restored");
+        assert_eq!(n.kept, 4, "newer quiz, chain, topic path and the unknown kind are kept");
+        let titles: Vec<String> = super::super::quiz::list(&c).unwrap().into_iter().map(|q| q.title).collect();
+        assert_eq!(titles, vec!["Lesbar"], "Replace replaced the quizzes");
+        let doc_here = model::all_documents(&c).unwrap()[0].id;
+        assert!(dir.join("user.db.unread.json").exists());
+
+        // The next export carries them again, unchanged (the topic path now points into this
+        // installation's ids).
+        let out = collect(&c).unwrap();
+        assert_eq!(kept_titles(&out), vec!["Lesbar", "Neuer"]);
+        assert_eq!(out.quizzes.as_ref().unwrap()[1]["body"]["questions"][0]["kind"], "matching");
+        assert_eq!(out.chains.as_ref().unwrap(), &vec![json!({ "title": "Kette", "layers": 2 })]);
+        assert_eq!(out.extra["flashcards"], json!([{ "front": "agape", "back": "Liebe" }]));
+        let path = out.topic_paths.as_ref().unwrap().iter().find(|p| p["mood"] == "new").unwrap();
+        assert_eq!(path["stations"][0]["target"], json!(doc_here.to_string()));
+        let bytes = seal(&out, None, FAST).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert_eq!(text.matches("\"flashcards\"").count(), 1, "one key, once");
+
+        // A second installation of this version restores that export: still kept, still exported.
+        let (dir2, mut other) = file_db("again");
+        let n = restore(&mut other, &open(&bytes, None).unwrap(), ImportMode::Replace).unwrap();
+        assert_eq!(n.kept, 4);
+        assert_eq!(kept_titles(&collect(&other).unwrap()), vec!["Lesbar", "Neuer"]);
+        // Merging the same backup again keeps each entry once.
+        restore(&mut other, &open(&bytes, None).unwrap(), ImportMode::Merge).unwrap();
+        let again = collect(&other).unwrap();
+        assert_eq!(kept_titles(&again), vec!["Lesbar", "Neuer"]);
+        assert_eq!(again.chains.as_ref().unwrap().len(), 1);
+        // A replacing restore of a backup with quizzes but no unreadable ones clears the kept
+        // quizzes only; the other kept kinds stay.
+        let plain = collect(&open_memory().unwrap()).unwrap();
+        restore(&mut other, &plain, ImportMode::Replace).unwrap();
+        let after = collect(&other).unwrap();
+        assert!(kept_titles(&after).is_empty());
+        assert!(after.chains.as_ref().unwrap().is_empty(), "the backup carries chains: replaced");
+        assert!(after.extra.contains_key("flashcards"), "a kind the backup does not carry stays");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    /// A restore that fails leaves the kept entries as they were; a database without a file only
+    /// counts them.
+    #[test]
+    fn kept_entries_follow_the_transaction() {
+        let data = newer_backup();
+        let mut mem = open_memory().unwrap();
+        assert_eq!(restore(&mut mem, &data, ImportMode::Replace).unwrap().kept, 4);
+        assert!(collect(&mem).unwrap().extra.is_empty(), "no file, nothing kept");
+        let (dir, mut c) = file_db("fail");
+        restore(&mut c, &data, ImportMode::Replace).unwrap();
+        let before = std::fs::read(dir.join("user.db.unread.json")).unwrap();
+        let mut broken = data.clone();
+        broken.extra.insert("other".into(), json!(1));
+        broken.history = vec![HistoryEntry { id: 1, anchor: Anchor::Bible { version: None, canon_from: 5, canon_to: 1, word_from: None, word_to: None }, visited_at: 1 }];
+        assert!(restore(&mut c, &broken, ImportMode::Replace).is_err(), "an invalid anchor fails the restore");
+        assert_eq!(std::fs::read(dir.join("user.db.unread.json")).unwrap(), before, "the kept entries are unchanged");
+        assert!(!dir.join("user.db.unread.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// After an update the kept entries are offered to the new version once: what it reads becomes
+    /// data, the rest stays kept.
+    #[test]
+    fn kept_entries_are_adopted_after_an_update() {
+        let (dir, mut c) = file_db("adopt");
+        restore(&mut c, &newer_backup(), ImportMode::Replace).unwrap();
+        let file = dir.join("user.db.unread.json");
+        assert_eq!(super::super::unread::adopt(&mut c).unwrap(), 0, "same version: nothing to do");
+        // An entry the "updated" version can read now, written by an older version.
+        let mut kept: super::super::unread::Unread = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        kept.written_by = "0.0.1".into();
+        let readable = json!({ "id": 7, "uid": "readable-now-0001", "title": "Jetzt lesbar", "body": { "lang": "de" }, "createdAt": 1, "updatedAt": 1 });
+        kept.entries.get_mut("quizzes").unwrap().as_array_mut().unwrap().push(readable);
+        std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
+        assert_eq!(super::super::unread::adopt(&mut c).unwrap(), 1);
+        let titles: Vec<String> = super::super::quiz::list(&c).unwrap().into_iter().map(|q| q.title).collect();
+        assert!(titles.contains(&"Jetzt lesbar".to_string()), "{titles:?}");
+        let after: super::super::unread::Unread = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(after.written_by, env!("CARGO_PKG_VERSION"));
+        assert_eq!(after.count(), 4, "the unreadable ones stay");
+        let mut titles = kept_titles(&collect(&c).unwrap());
+        assert_eq!(titles.pop().as_deref(), Some("Neuer"), "the kept one after the own ones");
+        titles.sort_unstable();
+        assert_eq!(titles, vec!["Jetzt lesbar", "Lesbar"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kept_entries_are_bounded_and_known_keys_are_complete() {
+        let mut big = super::super::unread::Unread::default();
+        big.entries.insert("x".into(), json!("y".repeat(super::super::unread::MAX_BYTES)));
+        assert!(super::super::unread::to_bytes(&big).unwrap_err().to_string().contains("[backup-unread-too-large]"));
+        // KNOWN_KEYS lists exactly the keys of a full export.
+        let v = serde_json::to_value(collect(&sample_with_paths()).unwrap()).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut known = KNOWN_KEYS.to_vec();
+        known.sort_unstable();
+        assert_eq!(keys, known);
+        // Translation of ids inside kept entries.
+        let docs = std::collections::HashMap::from([(1, 10)]);
+        let lists = std::collections::HashMap::from([(2, 20)]);
+        let t = super::super::unread::translate(
+            "topicPaths",
+            json!({ "stations": [{ "kind": "note", "target": "1" }, { "kind": "list", "target": "2" }, { "kind": "note", "target": "9" }, { "kind": "dossier", "target": "joh-1-1" }] }),
+            &docs,
+            &lists,
+        )
+        .unwrap();
+        assert_eq!(t["stations"].as_array().unwrap().iter().map(|s| s["target"].as_str().unwrap()).collect::<Vec<_>>(), ["10", "20", "", "joh-1-1"]);
+        assert_eq!(super::super::unread::translate("collectionHeadings", json!({ "collectionId": 2, "x": 1 }), &docs, &lists).unwrap()["collectionId"], 20);
+        assert!(super::super::unread::translate("collectionHeadings", json!({ "collectionId": 3 }), &docs, &lists).is_none());
     }
 
     #[test]

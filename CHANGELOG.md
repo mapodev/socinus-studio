@@ -42,6 +42,7 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ### Fixed
 
+- **Restoring a backup from a newer Studio no longer loses what this version cannot read:** entries of a newer kind or shape (for example a quiz with a new question type) are kept unchanged beside your data, reported after the restore, written into every later backup and taken over as normal data once Studio is updated — even after "Replace".
 - Topic path stations pointing to a note or verse list now find the right one after a backup restore, even when two notes or lists have the same title.
 - Merging a backup into the same data again reports "nothing added" instead of counting quizzes, illustrations, preaching log entries, topic paths, search ranges and visited places that were already there; history entries are no longer doubled.
 - Sharing a chain (`.szchain`) or topic path (`.szpath`) never silently replaces a file the save dialog did not confirm: when the extension is added to a name that already exists, Studio stops and says so.

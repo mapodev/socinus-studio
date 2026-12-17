@@ -557,6 +557,7 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
           {(done.counts.categoriesSkipped ?? 0) > 0 && <p className="muted">{t('bookmarks.categoriesSkipped', { n: done.counts.categoriesSkipped ?? 0 })}</p>}
           {(done.counts.searchesSkipped ?? 0) > 0 && <p className="muted">{t('backup.searchesSkipped', { n: done.counts.searchesSkipped ?? 0 })}</p>}
           {(done.counts.booksSkipped ?? 0) > 0 && <p className="muted">{t('book.backupSkipped', { n: done.counts.booksSkipped ?? 0 })}</p>}
+          {(done.counts.kept ?? 0) > 0 && <p className="muted backup-kept">{t('backup.kept', { n: done.counts.kept ?? 0 })}</p>}
           {(done.counts.memory ?? 0) > 0 && <p className="muted">{t('memory.backupCount', { n: done.counts.memory ?? 0 })}</p>}
         </div>
       )}

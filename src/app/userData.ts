@@ -34,6 +34,7 @@ addTexts({
     'userdata.internal': 'Ein interner Fehler hat diesen Schritt abgebrochen. Bitte noch einmal versuchen; tritt er wieder auf, hilft ein Fehlerbericht.',
     'userdata.fileExists': 'Die Datei {path} gibt es schon. Bitte beim Speichern einen anderen Namen wählen oder die Endung mit angeben.',
     'userdata.editionMatter': 'Vorwort und Titelblatt dieser Ausgabe dürfen nicht mit ausgegeben werden. Bitte ohne Vorwort speichern.',
+    'userdata.unreadTooLarge': 'Die Sicherung enthält zu viele Einträge einer neueren Version, die diese Version nicht lesen kann. Nichts wurde wiederhergestellt; bitte Socinus Studio aktualisieren.',
   },
   en: {
     'guard.readPause': 'Reading pause: a lot of protected text was opened in a short time. Please continue in {n} min.',
@@ -52,6 +53,7 @@ addTexts({
     'userdata.internal': 'An internal error stopped this step. Please try again; if it happens again, an error report helps.',
     'userdata.fileExists': 'The file {path} already exists. Please choose another name when saving, or type the file extension as well.',
     'userdata.editionMatter': 'The preface and title page of this edition may not be exported. Please save without the preface.',
+    'userdata.unreadTooLarge': 'The backup holds too many entries from a newer version that this version cannot read. Nothing was restored; please update Socinus Studio.',
   },
   pl: {
     'guard.readPause': 'Przerwa w czytaniu: w krótkim czasie otwarto bardzo dużo chronionego tekstu. Czytaj dalej za {n} min.',
@@ -70,6 +72,7 @@ addTexts({
     'userdata.internal': 'Błąd wewnętrzny przerwał ten krok. Spróbuj ponownie; jeśli się powtórzy, pomoże raport o błędzie.',
     'userdata.fileExists': 'Plik {path} już istnieje. Przy zapisie wybierz inną nazwę albo podaj też rozszerzenie pliku.',
     'userdata.editionMatter': 'Przedmowy i strony tytułowej tego wydania nie wolno eksportować. Zapisz bez przedmowy.',
+    'userdata.unreadTooLarge': 'Kopia zawiera zbyt wiele wpisów z nowszej wersji, których ta wersja nie potrafi odczytać. Niczego nie przywrócono; zaktualizuj Socinus Studio.',
   },
 });
 
@@ -259,6 +262,8 @@ export function errorText(error: unknown, t: (key: string, vars?: Record<string,
   if (exists) return t('userdata.fileExists', { path: exists[1]?.trim() || '' });
   // The front matter of a protected edition was asked for in an edition export (`guard::check_edition_matter`).
   if (message.includes('[edition-matter-protected]')) return t('userdata.editionMatter');
+  // A backup from a newer version whose unreadable entries exceed what is kept (`user::unread`).
+  if (message.includes('[backup-unread-too-large]')) return t('userdata.unreadTooLarge');
   // A background task of an async command failed to finish (`commands::blocking`).
   if (message.includes('[task]')) return t('userdata.task');
   // A command panicked and was answered instead of hanging (`commands::dispatch`).
