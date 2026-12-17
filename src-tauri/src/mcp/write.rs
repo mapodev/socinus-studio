@@ -298,7 +298,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_reading_plan_day",
-            description: "Marks a day of a reading plan the user has started (plan id from my_lists) as read, or unread with done=false; the chapters the day finishes count in the reading progress, as in the app (bundled plans). Needs \"Allow changes to my data\"; undoable in the app.",
+            description: "Marks a day of a reading plan the user has started (plan id from my_lists) as read, or unread with done=false; the chapters the day finishes count in the reading progress, as in the app (bundled and custom plans). Needs \"Allow changes to my data\"; undoable in the app.",
             schema: object(json!({ "plan": { "type": "string" }, "day": { "type": "integer", "minimum": 1 }, "done": { "type": "boolean", "description": "Default true." } }), &["plan", "day"]),
         },
         ToolDef {
@@ -1255,8 +1255,8 @@ fn set_reading_plan_day(dir: &Path, args: &Args) -> Out {
     let mut c = open_rw(dir)?;
     plans::get(&c, &plan).map_err(|_| ToolError::new(format!("the plan \"{plan}\" is not started; my_lists shows the plans in progress")))?;
     // The chapters the day finishes count in the reading progress, in the same undo step, as when
-    // the user ticks the day (`user_plan_mark`). Custom plans compute their days in the UI only.
-    let chapters = super::study::plan_day_chapters(&plan, day);
+    // the user ticks the day (`user_plan_mark`); a custom plan's days come from its spec.
+    let chapters = super::study::plan_day_chapters(&c, &plan, day);
     let act = Act::new(if done { "undo.mcp.plan-mark" } else { "undo.mcp.plan-unmark" }).arg("plan", plan.clone()).arg("day", day);
     let ((p, counted), undo_id) = journaled(&mut c, act, |tx| {
         let p = plans::set_day(tx, &plan, day, done)?;
@@ -1267,7 +1267,7 @@ fn set_reading_plan_day(dir: &Path, args: &Args) -> Out {
     match (&chapters, done) {
         (_, false) => out["readingsRemoved"] = json!(counted),
         (Some(list), true) => out["chaptersCounted"] = json!({ "chapters": list.len(), "readingsAdded": counted }),
-        (None, true) => out["note"] = json!("A custom plan: its chapters count in the reading progress when the day is ticked in the app."),
+        (None, true) => out["note"] = json!("This day has no chapters this version can count (a plan of a newer version); they count when the day is ticked in the app."),
     }
     Ok(finish(dir, &["plans", "reading"], out, undo_id))
 }

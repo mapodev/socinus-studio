@@ -1038,6 +1038,48 @@ fn run_sheet_cues_are_added_changed_and_removed() {
     assert!(super::write::annotations("remove_run_sheet_cue").1);
 }
 
+/// A ticked day of a custom plan counts its chapters like a bundled plan's: the days come from the
+/// stored spec through the port of the UI's generator, in the same undo step as the tick.
+#[test]
+fn custom_plan_days_count_their_chapters() {
+    let (dir, ctx) = studying("study-custom-plan");
+    let spec = crate::user::custom_plans::PlanSpec {
+        v: 1,
+        scope: crate::user::custom_plans::PlanScope::Books { books: vec![45] },
+        pace: crate::user::custom_plans::PlanPace::Chapters { per_day: 2 },
+        weekdays: 127,
+        start_day: 20_822,
+        split_long: false,
+        keep: None,
+    };
+    let plan = crate::user::custom_plans::create(&db(&dir), "Romans", &spec, true).unwrap();
+    // Day 2 of the generated days (whole chapters, balanced by verse count).
+    let day2 = &crate::user::custom_plans::generate_days(&spec)[1];
+    let expected: Vec<(i64, i64, String)> = day2.readings.iter().flat_map(|r| (r[0] / 1000 % 1000..=r[1] / 1000 % 1000).map(|c| (45, c, "plan".to_string()))).collect();
+    assert!(!expected.is_empty() && day2.readings.iter().all(|r| r[0] % 1000 == 0 && r[1] % 1000 == 999));
+    let v = ok(&ctx, "set_reading_plan_day", json!({ "plan": plan.id, "day": 2 }));
+    assert_eq!(v["chaptersCounted"]["chapters"], expected.len());
+    let undo_day = assert_undoable(&dir, &v, "undo.mcp.plan-mark");
+    let rows: Vec<(i64, i64, String)> = db(&dir)
+        .prepare("SELECT book, chapter, source FROM reading_log ORDER BY chapter")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, expected);
+    let off = ok(&ctx, "set_reading_plan_day", json!({ "plan": plan.id, "day": 2, "done": false }));
+    assert_eq!(off["readingsRemoved"], expected.len());
+    undo_last(&dir, off["undoEntry"].as_i64().unwrap());
+    undo_last(&dir, undo_day);
+    assert_eq!(count(&db(&dir), "reading_log"), 0, "one undo step removes the tick and its chapters");
+    // A spec this version cannot read: the tick is stored, the chapters wait for the app.
+    db(&dir).execute("UPDATE custom_plan SET spec_json = '{\"v\":9}' WHERE id = ?1", [&plan.id]).unwrap();
+    let v = ok(&ctx, "set_reading_plan_day", json!({ "plan": plan.id, "day": 3 }));
+    assert!(v["note"].as_str().unwrap().contains("ticked in the app"));
+    assert_eq!(count(&db(&dir), "reading_log"), 0);
+}
+
 #[cfg(has_material)]
 mod with_content {
     use super::*;

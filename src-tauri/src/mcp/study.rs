@@ -1951,14 +1951,21 @@ fn chapters_of_reading([from, to]: [i64; 2]) -> Vec<reading::ChapterRef> {
     out
 }
 
-/// Chapters a day of a bundled plan finishes, as the plans panel passes them to `user_plan_mark`
-/// (`chaptersOfDay`); `None` for plans whose days are computed in the UI (custom plans `u-…`).
-pub fn plan_day_chapters(plan_id: &str, day: i64) -> Option<Vec<reading::ChapterRef>> {
-    let days = bundled_plans().get(plan_id)?;
-    let readings = usize::try_from(day - 1).ok().and_then(|i| days.get(i))?;
+/// Chapters a day of a plan finishes, as the plans panel passes them to `user_plan_mark`
+/// (`chaptersOfDay`): a bundled plan's day from `plans.json`, a custom plan's (`u-…`) from its spec
+/// with the UI's generator (`custom_plans::generate_days`, the port of `generate.ts`). `None` for
+/// an unknown plan or day, or a custom spec this version cannot read.
+pub fn plan_day_chapters(c: &Connection, plan_id: &str, day: i64) -> Option<Vec<reading::ChapterRef>> {
+    let i = usize::try_from(day - 1).ok()?;
+    let readings: Vec<[i64; 2]> = if plan_id.starts_with("u-") {
+        let plan = user::custom_plans::get(c, plan_id).ok()?;
+        user::custom_plans::generate_days(&plan.spec).into_iter().nth(i)?.readings
+    } else {
+        bundled_plans().get(plan_id)?.get(i)?.clone()
+    };
     let mut out: Vec<reading::ChapterRef> = Vec::new();
     for r in readings {
-        for c in chapters_of_reading(*r) {
+        for c in chapters_of_reading(r) {
             if !out.contains(&c) {
                 out.push(c);
             }
@@ -2112,12 +2119,36 @@ mod tests {
         assert_eq!(chapters_of_reading([19_119_089, 19_119_176]), vec![ch(19, 119)]);
         assert_eq!(chapters_of_reading([1_001_000, 1_003_999]), vec![ch(1, 1), ch(1, 2), ch(1, 3)]);
         // Bundled plans: day 1 of "bible-year" reads Genesis 1–3; unknown plans and days have none.
-        assert_eq!(plan_day_chapters("bible-year", 1), Some(vec![ch(1, 1), ch(1, 2), ch(1, 3)]));
-        assert!(!plan_day_chapters("bible-year", 187).unwrap().contains(&ch(19, 119)));
-        assert!(plan_day_chapters("bible-year", 188).unwrap().contains(&ch(19, 119)));
-        assert!(plan_day_chapters("nt-90", 1).is_some_and(|c| !c.is_empty() && c.iter().all(|x| x.book >= 40)));
-        assert_eq!(plan_day_chapters("bible-year", 0), None);
-        assert_eq!(plan_day_chapters("bible-year", 100_000), None);
-        assert_eq!(plan_day_chapters("u-custom", 1), None);
+        let c = user::open_memory().unwrap();
+        assert_eq!(plan_day_chapters(&c, "bible-year", 1), Some(vec![ch(1, 1), ch(1, 2), ch(1, 3)]));
+        assert!(!plan_day_chapters(&c, "bible-year", 187).unwrap().contains(&ch(19, 119)));
+        assert!(plan_day_chapters(&c, "bible-year", 188).unwrap().contains(&ch(19, 119)));
+        assert!(plan_day_chapters(&c, "nt-90", 1).is_some_and(|c| !c.is_empty() && c.iter().all(|x| x.book >= 40)));
+        assert_eq!(plan_day_chapters(&c, "bible-year", 0), None);
+        assert_eq!(plan_day_chapters(&c, "bible-year", 100_000), None);
+        assert_eq!(plan_day_chapters(&c, "u-custom", 1), None, "no such custom plan");
+        // A custom plan: its days come from the spec, as the UI computes them. Romans in 16 days of
+        // whole chapters: day 1 is Romans 1.
+        let spec = user::custom_plans::PlanSpec {
+            v: 1,
+            scope: user::custom_plans::PlanScope::Books { books: vec![45] },
+            pace: user::custom_plans::PlanPace::Days { days: 16 },
+            weekdays: 127,
+            start_day: 20_822,
+            split_long: false,
+            keep: None,
+        };
+        let p = user::custom_plans::create(&c, "Romans", &spec, false).unwrap();
+        assert_eq!(plan_day_chapters(&c, &p.id, 1), Some(vec![ch(45, 1)]));
+        assert_eq!(plan_day_chapters(&c, &p.id, 16), Some(vec![ch(45, 16)]));
+        assert_eq!(plan_day_chapters(&c, &p.id, 17), None);
+        // A day that ends inside a chapter counts only the chapters it finishes.
+        let split = user::custom_plans::PlanSpec { scope: user::custom_plans::PlanScope::Books { books: vec![19] }, pace: user::custom_plans::PlanPace::Days { days: 200 }, ..spec };
+        let p = user::custom_plans::create(&c, "Psalms", &split, false).unwrap();
+        let days = user::custom_plans::generate_days(&split);
+        let inside = days.iter().position(|d| d.readings.last().is_some_and(|r| r[1] / 1000 % 1000 == 119 && r[1] % 1000 < 176)).expect("a day ends inside Ps 119");
+        assert!(!plan_day_chapters(&c, &p.id, inside as i64 + 1).unwrap().contains(&ch(19, 119)));
+        let end = days.iter().position(|d| d.readings.iter().any(|r| r[1] == 19_119_176 || r[1] == 19_119_999)).expect("a day finishes Ps 119");
+        assert!(plan_day_chapters(&c, &p.id, end as i64 + 1).unwrap().contains(&ch(19, 119)));
     }
 }

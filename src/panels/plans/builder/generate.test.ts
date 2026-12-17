@@ -138,6 +138,8 @@ describe('custom plan generator', () => {
 /**
  * Golden output of spec v1. Progress is stored as day numbers: if one of these changes, running plans
  * shift silently. Never update a digest to make a test pass; a new algorithm needs spec v2.
+ * The Rust port (`src-tauri/src/user/custom_plans/generate.rs`, used by the MCP server to count a
+ * ticked day's chapters) pins the same digests in `same_days_as_the_ui`.
  */
 describe('spec v1 is frozen', () => {
   const digest = (s: PlanSpec) => createHash('sha256').update(JSON.stringify(generateDays(s))).digest('hex').slice(0, 16);
