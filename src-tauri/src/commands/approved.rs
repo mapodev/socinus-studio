@@ -500,6 +500,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Security audit 2026-12: every command that writes to a native save dialog's file decides
+    /// "new or confirmed" with `with_extension` (`write_dialog_file`, `write_target`), never by
+    /// adding the extension by hand and writing over whatever has that name.
+    #[test]
+    fn save_dialog_commands_never_add_the_extension_by_hand() {
+        let files = [
+            ("audit.rs", include_str!("audit.rs")),
+            ("crosslinks.rs", include_str!("crosslinks.rs")),
+            ("fullbackup.rs", include_str!("fullbackup.rs")),
+            ("pack.rs", include_str!("pack.rs")),
+            ("slides.rs", include_str!("slides.rs")),
+            ("topicpaths.rs", include_str!("topicpaths.rs")),
+            ("user.rs", include_str!("user.rs")),
+        ];
+        for (name, src) in files {
+            let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+            assert!(code.contains("blocking_save_file"), "{name} no longer shows a save dialog; update this list");
+            assert!(!code.contains(".set_extension("), "{name}: an extension added by hand replaces a file the dialog did not confirm");
+        }
+    }
+
     /// An export file is written only after its charge passed; a failed charge leaves an existing
     /// file untouched and creates no new one.
     #[test]

@@ -431,18 +431,44 @@ pub async fn backup_export_full(app: AppHandle, request: ExportRequest) -> Resul
             dialog = dialog.set_directory(dir);
         }
         let Some(path) = dialog.blocking_save_file() else { return Ok(None) };
-        let mut path = into_path(path)?;
-        if path.extension().is_none() {
-            path.set_extension(backup::EXTENSION);
-        }
+        let (path, fresh) = crate::commands::approved::with_extension(into_path(path)?, backup::EXTENSION);
         let _busy = Busy::take()?;
+        // Never over a file the dialog did not confirm (`approved::write_dialog_file`): a name the
+        // extension was added to is reserved first, so the final rename replaces only that.
+        let reserved = reserve(&path, fresh)?;
         let password = request.password.as_deref().filter(|p| !p.is_empty()).map(|p| Zeroizing::new(p.to_string()));
         let store = app.state::<UserStore>();
-        let bytes = write_and_verify(&app, &store, &path, request.include, request.settings, password.as_deref().map(String::as_str), Mode::Manual)?;
+        let bytes = write_and_verify(&app, &store, &path, request.include, request.settings, password.as_deref().map(String::as_str), Mode::Manual)
+            .inspect_err(|_| reserved.release())?;
         let free = path.parent().and_then(space).map(|s| s.0);
         Ok(Some(ExportResult { path: path.to_string_lossy().into_owned(), bytes, free }))
     })
     .await
+}
+
+/// A target file created empty for a backup whose name the save dialog did not confirm.
+struct Reserved(Option<PathBuf>);
+
+impl Reserved {
+    /// Removes the empty file again (the backup was not written).
+    fn release(&self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// For a `fresh` name ([`crate::commands::approved::with_extension`]) creates the file, never
+/// replacing one (`[file-exists] <path>`); a name the dialog confirmed is left alone.
+fn reserve(path: &Path, fresh: bool) -> Result<Reserved> {
+    if !fresh {
+        return Ok(Reserved(None));
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(_) => Ok(Reserved(Some(path.to_path_buf()))),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(UserError::Invalid(format!("[file-exists] {}", path.display()))),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Cancels the running export or restore (the partial file is removed).
@@ -997,6 +1023,26 @@ fn quit_deadline(limit: Duration, grace: Duration, cancel: impl FnOnce() + Send 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Security audit 2026-12: a backup name the save dialog did not confirm (extension added) is
+    /// reserved as a new file and never replaces an existing one; a confirmed name is left alone.
+    #[test]
+    fn a_backup_never_replaces_a_name_the_dialog_did_not_confirm() {
+        let dir = std::env::temp_dir().join(format!("ss-fullbackup-reserve-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("Backup.szbak");
+        std::fs::write(&old, b"keep").unwrap();
+        let e = reserve(&old, true).err().expect("an existing file is refused").to_string();
+        assert!(e.contains("[file-exists]"), "{e}");
+        assert_eq!(std::fs::read(&old).unwrap(), b"keep");
+        assert!(reserve(&old, false).unwrap().0.is_none(), "a confirmed name is not touched");
+        let new = dir.join("New.szbak");
+        let r = reserve(&new, true).unwrap();
+        assert!(new.exists());
+        r.release();
+        assert!(!new.exists(), "a failed backup leaves no empty file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Audit 0.4.2: the quit-backup timer ends when the backup returned (no cancel, no exit);
     /// only a backup that overruns is cancelled and, after the grace time, ended.

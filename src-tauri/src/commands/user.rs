@@ -616,11 +616,9 @@ fn user_save_markdown_blocking(app: AppHandle, title: String, content: String) -
     let Some(path) = app.dialog().file().add_filter("Markdown", &["md"]).set_file_name(markdown_name(&title)).blocking_save_file() else {
         return Ok(None);
     };
-    let mut path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
-    if path.extension().is_none() {
-        path.set_extension("md");
-    }
-    std::fs::write(&path, content)?;
+    let path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
+    // Never over a file the dialog did not confirm (`approved::write_dialog_file`).
+    let path = crate::commands::approved::write_dialog_file(path, "md", content.as_bytes()).map_err(UserError::Invalid)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -668,11 +666,9 @@ fn export_backup(app: &AppHandle, password: Option<String>) -> Result<Option<Str
     else {
         return Ok(None);
     };
-    let mut path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
-    if path.extension().is_none() {
-        path.set_extension(backup::EXTENSION);
-    }
-    std::fs::write(&path, bytes)?;
+    let path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
+    // Never over a file the dialog did not confirm (`approved::write_dialog_file`).
+    let path = crate::commands::approved::write_dialog_file(path, backup::EXTENSION, &bytes).map_err(UserError::Invalid)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 

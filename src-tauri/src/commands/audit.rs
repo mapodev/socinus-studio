@@ -130,11 +130,9 @@ pub async fn audit_export(
         let Some(target) = app.dialog().file().add_filter(ext, &[ext]).set_file_name(name).blocking_save_file() else {
             return Ok(None);
         };
-        let mut target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
-        if target.extension().is_none() {
-            target.set_extension(ext);
-        }
-        std::fs::write(&target, content).map_err(|e| err(format!("[audit:io] {e}")))?;
+        let target: PathBuf = target.into_path().map_err(|e| err(e.to_string()))?;
+        // Never over a file the dialog did not confirm (`approved::write_dialog_file`).
+        let target = crate::commands::approved::write_dialog_file(target, ext, content.as_bytes()).map_err(|e| err(if e.starts_with('[') { e } else { format!("[audit:io] {e}") }))?;
         Ok(Some(target.to_string_lossy().into_owned()))
     })
     .await

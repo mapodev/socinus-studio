@@ -185,11 +185,9 @@ fn export_pack(app: &AppHandle, selection: &Selection) -> Result<Option<String>>
     else {
         return Ok(None);
     };
-    let mut path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
-    if path.extension().is_none() {
-        path.set_extension(pack::EXTENSION);
-    }
-    std::fs::write(&path, bytes)?;
+    let path: PathBuf = path.into_path().map_err(|e| UserError::Invalid(e.to_string()))?;
+    // Never over a file the dialog did not confirm (`approved::write_dialog_file`).
+    let path = crate::commands::approved::write_dialog_file(path, pack::EXTENSION, &bytes).map_err(UserError::Invalid)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
