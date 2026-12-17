@@ -13,8 +13,8 @@
  *  - instant: a click on a tagged word in the reader shows its lemma with the Strong number of the
  *    group's word and the count of `instant_word`; the pin keeps it while another word is clicked,
  *    unpinning follows again; "Word study" opens the word study; an unknown testament is refused.
- *  - wordlist: John 1 lists the lemmas of `word_list` (summary, rows); "at most 1×" keeps only
- *    words that occur once in the testament; an invalid filter is named and not applied; sorting by
+ *  - wordlist: John 1 lists the lemmas of `word_list` (summary, rows); "at most N×" (N: the NT count
+ *    of the chapter's rarest word) keeps only those words; an invalid filter is named and not applied; sorting by
  *    Strong number orders the rows; a lemma opens its word study; an unrecognised custom range is
  *    marked; a reversed range is refused.
  *
@@ -299,7 +299,8 @@ export default {
               const list = await invoke('word_list', { request: { canonFrom: 43001001, canonTo: 43001999, maxTotal: null, minCount: null, lang: 'en' } });
               await waitFor(() => root.querySelectorAll('.wl-table tbody tr').length === Math.min(500, list.entries.length), 15000, 'rows').catch(() => null);
               const sum = root.querySelector('.wl-sum')?.textContent.trim() ?? '';
-              const m = /^(\\d+) lemmas, (\\d+) words/.exec(sum.replace(/[,\\u00a0\\u202f]/g, ''));
+              // Thousands separators out ("1,234 lemmas, 5,678 words"), the comma between the two counts stays.
+              const m = /^(\\d+) lemmas, (\\d+) words/.exec(sum.replace(/(\\d)[,\\u00a0\\u202f](?=\\d)/g, '$1'));
               return {
                 scope: root.querySelector('.wl-bar select').value,
                 label: root.querySelector('.panel-header .wl-small, .wl-small')?.textContent.trim(),
@@ -320,10 +321,13 @@ export default {
               const [maxInput, minInput] = root.querySelectorAll('.wl-bar input[type="number"]');
               const rows = () => [...root.querySelectorAll('.wl-table tbody tr')];
               const totals = () => rows().map((tr) => Number(tr.querySelectorAll('td.num')[1]?.textContent.replace(/\\D/g, '')));
-              const hapax = await invoke('word_list', { request: { canonFrom: 43001001, canonTo: 43001999, maxTotal: 1, minCount: null, lang: 'en' } });
-              setValue(maxInput, '1');
-              await waitFor(() => rows().length === hapax.entries.length && /after filter/.test(root.querySelector('.wl-sum').textContent), 15000, 'hapax filter').catch(() => null);
-              const filtered = { rows: rows().length, want: hapax.entries.length, max: Math.max(0, ...totals()), sum: /after filter/.test(root.querySelector('.wl-sum').textContent) };
+              // The rarest words of the chapter (John 1 has no word that occurs only once in the NT).
+              const all = await invoke('word_list', { request: { canonFrom: 43001001, canonTo: 43001999, maxTotal: null, minCount: null, lang: 'en' } });
+              const limit = Math.min(...all.entries.map((e) => e.total));
+              const rare = await invoke('word_list', { request: { canonFrom: 43001001, canonTo: 43001999, maxTotal: limit, minCount: null, lang: 'en' } });
+              setValue(maxInput, String(limit));
+              await waitFor(() => rows().length === rare.entries.length && /after filter/.test(root.querySelector('.wl-sum').textContent), 15000, 'rare-word filter').catch(() => null);
+              const filtered = { limit, rows: rows().length, want: rare.entries.length, max: Math.max(0, ...totals()), sum: /after filter/.test(root.querySelector('.wl-sum').textContent) };
               setValue(maxInput, '');
               setValue(minInput, '0');
               const invalid = await waitFor(() => /whole number from 1/.test(root.querySelector('.wl-msg.error')?.textContent ?? '') && minInput.getAttribute('aria-invalid') === 'true', 5000, 'invalid filter').then(() => true).catch(() => false);
@@ -340,7 +344,7 @@ export default {
               const w = q.word('A');
               return { filtered, invalid, sorted, want, study, word: w ? (w.testament === 'OT' ? 'H' : 'G') + w.strong : null };
             `, 60000);
-            ctx.check('"at most 1×" keeps only words that occur once in the testament', r.filtered.rows === r.filtered.want && r.filtered.rows > 0 && r.filtered.max === 1 && r.filtered.sum, r.filtered);
+            ctx.check('"at most N×" keeps only the words that occur at most N times in the testament', r.filtered.rows === r.filtered.want && r.filtered.rows > 0 && r.filtered.max === r.filtered.limit && r.filtered.sum, r.filtered);
             ctx.check('an invalid filter is named and not applied', r.invalid, r);
             ctx.check('sorting by Strong number orders the rows', r.sorted, r);
             ctx.check('a lemma opens its word study', r.study && r.word === r.want, r);
