@@ -102,21 +102,39 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       results.push({ name, ok, ms, detail, log });
       console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
       if (!ok) {
-        let lines = text.trimEnd().split('\n');
-        // GitHub Actions logs are public: only the lines of our own scripts (check names, stages,
-        // errors) – never app output, which may quote a protected work.
-        if (process.env.GITHUB_ACTIONS === 'true') {
-          // Python tracebacks: only where it failed and the exception type, never its message.
-          lines = lines
-            .filter((l) => /^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|STARTUP\||==>|ci:|Traceback|  File "|[A-Za-z_.]*(Error|Exception)\b)/.test(l))
-            .map((l) => (/^[A-Za-z_.]*(Error|Exception)\b/.test(l) ? l.replace(/:.*$/, ': (message withheld in CI logs)') : l).slice(0, 200));
-        }
+        const lines = process.env.GITHUB_ACTIONS === 'true' ? publicLines(text) : text.trimEnd().split('\n');
         const tail = lines.slice(-40).join('\n');
         console.log(`${tail.replace(/^/gm, '    ')}\n    full log: ${log}`);
       }
       done(ok);
     });
   });
+}
+
+/**
+ * The lines of a failed step that may go into the public GitHub Actions log: those of our own
+ * scripts (check names, stages, errors) and the names of failed tests with where they failed –
+ * never app output or an assertion message, which may quote a protected work. Python tracebacks
+ * and errors keep only their type; cargo panics, tsc errors, vitest and e2e failures only their
+ * test name, file position or error code.
+ */
+export function publicLines(text) {
+  const out = [];
+  // vitest colours its report on CI: the codes would hide the line starts.
+  for (const raw of text.replace(/\x1b\[[0-9;]*m/g, '').trimEnd().split('\n')) {
+    const l = raw.replace(/\r$/, '');
+    let m;
+    if (/^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|STARTUP\||==>|ci:|Traceback|  File ")/.test(l)) out.push(l);
+    else if (/^[A-Za-z_.]*(Error|Exception)\b/.test(l)) out.push(l.replace(/:.*$/, ': (message withheld in CI logs)'));
+    // cargo test: `test a::b ... FAILED`, `thread 'a::b' (123) panicked at src/x.rs:1:2:`
+    else if ((m = /^test [\w:]+ \.\.\. FAILED$/.exec(l))) out.push(m[0]);
+    else if ((m = /^thread '[\w:]+'(?: \(\d+\))? panicked at [\w./\\-]+:\d+:\d+/.exec(l))) out.push(m[0]);
+    // tsc: `src/x.ts(1,2): error TS2305`
+    else if ((m = /^[\w./\\-]+\(\d+,\d+\): error TS\d+/.exec(l))) out.push(m[0]);
+    // vitest: ` FAIL  src/x.test.ts > suite > test`; e2e:dnd: `FAIL  webkit/html5: case`
+    else if (/^ ?FAIL {2}\S/.test(l)) out.push(l.trim());
+  }
+  return out.map((l) => l.slice(0, 200));
 }
 
 function skipped(name, why) {
