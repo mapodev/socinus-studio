@@ -79,5 +79,41 @@ export default {
         },
       ],
     },
+    {
+      name: 'mark style: the colours underline',
+      steps: [
+        {
+          name: 'switch the colour buttons to underline and back',
+          async run(ctx) {
+            const r = await ctx.page(`
+              const q = await qa();
+              const reader = await resetLayout({ book: 43, chapter: 3, verse: 16 });
+              const rel = q.element(reader);
+              const verse = await waitFor(() => rel.querySelector('[data-ctx="verse"][data-canon="43003016"]'), 10000, 'verse');
+              click(verse.querySelector('.rd-vnum'));
+              const toggle = await waitFor('[data-testid="mark-style"]', 5000, 'mark style button');
+              const before = toggle.getAttribute('aria-pressed');
+              click(toggle);
+              await waitFor(() => toggle.getAttribute('aria-pressed') === 'true', 3000, 'pressed').catch(() => null);
+              const kept = localStorage.getItem('sozzini.markStyle');
+              const green = [...document.querySelectorAll('.rd-swatch.sw-green')].find((b) => /underline/i.test(b.getAttribute('aria-label') || ''));
+              if (green) click(green);
+              const found = await waitFor(async () => (await invoke('user_highlights_bible', { canonFrom: 43003016, canonTo: 43003016, version: null })).find((h) => h.style === 'underline' && h.color === 'green'), 8000, 'underline').catch(() => null);
+              if (found) await invoke('user_delete_highlight', { id: found.id }).catch(() => null);
+              if (!document.querySelector('[data-testid="mark-style"]')) click(verse.querySelector('.rd-vnum'));
+              const again = await waitFor('[data-testid="mark-style"]', 5000, 'mark style button').catch(() => null);
+              if (again && again.getAttribute('aria-pressed') === 'true') click(again);
+              const back = localStorage.getItem('sozzini.markStyle');
+              await resetLayout();
+              return { before, kept, button: !!green, underlined: !!found, back };
+            `);
+            ctx.check('the style starts as highlighting', r.before === 'false', r);
+            ctx.check('the underline switch is kept for the next selection', r.kept === 'underline', r);
+            ctx.check('a colour button now underlines in its colour', r.button && r.underlined, r);
+            ctx.check('switching back restores highlighting', r.back === 'fill', r);
+          },
+        },
+      ],
+    },
   ],
 };

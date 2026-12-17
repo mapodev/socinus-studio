@@ -19,6 +19,7 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.lastRead',
   'sozzini.speech',
   'sozzini.markColor',
+  'sozzini.markStyle',
   'sozzini.links',
   'sozzini.copyverses',
   'sozzini.slides',

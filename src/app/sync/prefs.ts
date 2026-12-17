@@ -1,7 +1,7 @@
 /**
  * Synced preferences (sync spec §7.4): the whitelisted settings Studio shares with the other
  * devices of the sync file. Only reading settings that make sense on every device travel (Bible per
- * language, red letters, mark colour, text size as a step, reader options, edition order, reading
+ * language, red letters, mark colour and style, text size as a step, reader options, edition order, reading
  * appearance, citation and read-aloud options, Copy Bible Verses options and templates); interface
  * language, theme, zoom, windows, panels and voices stay on the computer.
  *
@@ -19,11 +19,11 @@ import { useCiteSettings, type CiteLangSetting } from '../cite/settings';
 import { CITE_STYLE_IDS } from '../../core/cite/styles';
 import { FOOTNOTE_FORMATS } from '../../core/cite/formats';
 import { useSpeech, clampRate } from '../speech/store';
-import { MARK_COLOR_EVENT, MARK_COLOR_KEY } from './markColor';
+import { MARK_COLOR_EVENT, MARK_COLOR_KEY, MARK_STYLE_KEY } from './markColor';
 import { MAX_EDITIONS, MAX_TEMPLATES, sanitizeOptions, useCopyVersesPrefs, type NamedTemplate } from '../copyverses/templates';
 import type { CopyOptions } from '../copyverses/format';
 
-export { MARK_COLOR_EVENT, MARK_COLOR_KEY, rememberMarkColor } from './markColor';
+export { MARK_COLOR_EVENT, MARK_COLOR_KEY, MARK_STYLE_KEY, rememberMarkColor, rememberMarkStyle } from './markColor';
 
 export type PrefMap = Record<string, unknown>;
 
@@ -51,6 +51,8 @@ export interface PrefSource {
   editionOrder: string[];
   appearance: ReadingAppearance;
   markColor: string | null;
+  /** The mark style of the colour buttons (`shared.markStyle`); `null` = never chosen. */
+  markStyle: string | null;
   cite: { style: string; citeLang: string; footnoteFormat: string; errataAddress: string };
   speech: { rate: number; continueChapters: boolean; headings: boolean };
   /** Copy Bible Verses: options, editions and named templates (never the passage typed last). */
@@ -102,6 +104,7 @@ export function collectPrefs(s: PrefSource): PrefMap {
   for (const l of UI_LANGS) if (EDITION_RE.test(s.bibleByLang[l] ?? '')) out[`shared.bibleByLang.${l}`] = s.bibleByLang[l];
   out['shared.redLetters'] = s.redLetters;
   if (s.markColor && (MARK_COLORS as readonly string[]).includes(s.markColor)) out['shared.markColor'] = s.markColor;
+  if (s.markStyle === 'fill' || s.markStyle === 'underline') out['shared.markStyle'] = s.markStyle;
   out['shared.fontStep'] = fontStepOf(s.fontSize);
   for (const k of READER_KEYS) out[`studio.reader.${k}`] = s.reader[k];
   out['studio.editionOrder'] = s.editionOrder.filter((c) => EDITION_RE.test(c)).slice(0, 50);
@@ -144,7 +147,7 @@ export function changedKeys(prev: PrefMap, next: PrefMap): string[] {
 export function prefsToApply(remote: PrefMap, local: PrefMap, hasEdition: (code: string) => boolean): PrefMap {
   const out: PrefMap = {};
   for (const [k, v] of Object.entries(remote)) {
-    if (!(k in local) && !k.startsWith('shared.markColor')) continue;
+    if (!(k in local) && k !== 'shared.markColor' && k !== 'shared.markStyle') continue;
     if (samePref(local[k], v)) continue;
     if (k.startsWith('shared.bibleByLang.') && !(typeof v === 'string' && hasEdition(v))) continue;
     if (k === 'studio.editionOrder' && !Array.isArray(v)) continue;
@@ -174,6 +177,14 @@ export function applyPrefs(patch: PrefMap): void {
   if (typeof color === 'string' && (MARK_COLORS as readonly string[]).includes(color)) {
     try {
       localStorage.setItem(MARK_COLOR_KEY, color);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  const style = patch['shared.markStyle'];
+  if (style === 'fill' || style === 'underline') {
+    try {
+      localStorage.setItem(MARK_STYLE_KEY, style);
     } catch {
       /* storage unavailable */
     }
@@ -231,8 +242,10 @@ export function readSource(): PrefSource {
   const cite = useCiteSettings.getState();
   const sp = useSpeech.getState();
   let markColor: string | null = null;
+  let markStyle: string | null = null;
   try {
     markColor = localStorage.getItem(MARK_COLOR_KEY);
+    markStyle = localStorage.getItem(MARK_STYLE_KEY);
   } catch {
     /* storage unavailable */
   }
@@ -244,6 +257,7 @@ export function readSource(): PrefSource {
     editionOrder: s.editionOrder,
     appearance: { readerFont: s.readerFont, leading: s.leading, measure: s.measure, paraSpacing: s.paraSpacing, letterSpacing: s.letterSpacing, focusFullscreen: s.focusFullscreen },
     markColor,
+    markStyle,
     cite: { style: cite.style, citeLang: cite.citeLang, footnoteFormat: cite.footnoteFormat, errataAddress: cite.errataAddress },
     speech: { rate: sp.rate, continueChapters: sp.continueChapters, headings: sp.headings },
     copyverses: (({ options, editions, templates }) => ({ options, editions, templates }))(useCopyVersesPrefs.getState()),
@@ -339,7 +353,7 @@ export function startPrefsSync(): () => void {
   };
   const unsubs = [useSettings.subscribe(onLocal), useCiteSettings.subscribe(onLocal), useSpeech.subscribe(onLocal), useCopyVersesPrefs.subscribe(onLocal)];
   const onStorage = (e: StorageEvent) => {
-    if (e.key === MARK_COLOR_KEY) onLocal();
+    if (e.key === MARK_COLOR_KEY || e.key === MARK_STYLE_KEY) onLocal();
   };
   window.addEventListener('storage', onStorage);
   window.addEventListener(MARK_COLOR_EVENT, onLocal);

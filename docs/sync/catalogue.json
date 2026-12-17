@@ -285,7 +285,7 @@
     "shared.bibleByLang.en": { "type": "edition", "studio": "sozzini.settings bibleByLang.en", "app": "settings preferredVersion.en" },
     "shared.bibleByLang.pl": { "type": "edition", "studio": "sozzini.settings bibleByLang.pl", "app": "settings preferredVersion.pl" },
     "shared.redLetters": { "type": "bool", "studio": "sozzini.settings redLetters", "app": "redLetter" },
-    "shared.markStyle": { "type": "enum:fill,underline", "studio": "reader mark style", "app": "marking mode style" },
+    "shared.markStyle": { "type": "enum:fill,underline", "studio": "sozzini.markStyle", "app": "marking mode style" },
     "shared.markColor": { "type": "color", "studio": "sozzini.markColor", "app": "last mark colour" },
     "shared.fontStep": { "type": "int", "since": 1, "studio": "sozzini.settings fontSize (step = round((fontSize - 18) / 2))", "app": "fontScale (step = round((fontScale - 1) * 10))" },
     "studio.reader.verseNumbers": { "type": "bool", "studio": "sozzini.settings verseNumbers" },

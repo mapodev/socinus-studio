@@ -283,3 +283,22 @@ describe('studio.copyverses (Copy Bible Verses)', () => {
     expect(st.passage).toBe('Röm 8');
   });
 });
+
+describe('mark style (shared.markStyle)', () => {
+  it('is sent once chosen, applied from the file and only for the two known styles', async () => {
+    const { MARK_STYLE_KEY } = await import('./markColor');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBeUndefined();
+    localStorage.setItem(MARK_STYLE_KEY, 'underline');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBe('underline');
+    localStorage.setItem(MARK_STYLE_KEY, 'zigzag');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBeUndefined();
+    // a phone's choice applies even before this computer chose one
+    localStorage.removeItem(MARK_STYLE_KEY);
+    expect(prefsToApply({ 'shared.markStyle': 'underline' }, collectPrefs(readSource()), () => true)).toEqual({ 'shared.markStyle': 'underline' });
+    applyPrefs({ 'shared.markStyle': 'underline' });
+    expect(localStorage.getItem(MARK_STYLE_KEY)).toBe('underline');
+    applyPrefs({ 'shared.markStyle': 'dots' });
+    expect(localStorage.getItem(MARK_STYLE_KEY)).toBe('underline');
+    expect(catalogue.prefs['shared.markStyle']?.type).toBe('enum:fill,underline');
+  });
+});

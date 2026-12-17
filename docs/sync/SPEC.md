@@ -911,7 +911,7 @@ Preferences are records of entity `pref` with id `pref:<key>` and one field `val
 | `shared.bibleByLang.en` | `edition` | sozzini.settings bibleByLang.en | settings preferredVersion.en |
 | `shared.bibleByLang.pl` | `edition` | sozzini.settings bibleByLang.pl | settings preferredVersion.pl |
 | `shared.redLetters` | `bool` | sozzini.settings redLetters | redLetter |
-| `shared.markStyle` | `enum:fill,underline` | reader mark style | marking mode style |
+| `shared.markStyle` | `enum:fill,underline` | sozzini.markStyle | marking mode style |
 | `shared.markColor` | `color` | sozzini.markColor | last mark colour |
 | `shared.fontStep` | `int` | sozzini.settings fontSize: step = round((fontSize − 18) / 2); applied as 18 + 2 × step px | fontScale: step = round((fontScale − 1) × 10); applied as 1 + step / 10 |
 | `studio.reader.verseNumbers` | `bool` | sozzini.settings verseNumbers | – |

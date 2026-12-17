@@ -332,7 +332,7 @@ async function markVerses(t: VerseTarget, color: MarkColor, style: MarkStyle): P
   const runs = runsOf(t.canonIds);
   await Promise.all(replacedBy(t.host?.highlights ?? [], runs, style).map((h) => userApi.deleteHighlight(h.id)));
   for (const a of selectionAnchors(t.canonIds)) await userApi.addHighlight(a, color, style);
-  if (style === 'fill') rememberMarkColor(color);
+  rememberMarkColor(color);
 }
 
 const lastColor = (): MarkColor => (localStorage.getItem('sozzini.markColor') as MarkColor | null) ?? 'blue';
