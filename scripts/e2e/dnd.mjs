@@ -132,7 +132,7 @@ const PANELS = [
 /** Left group: Bibel, Start; right group: Streitstellen, Lexikon (built once, without Tauri). */
 async function buildLayout(browser, base) {
   const page = await browser.newPage({ viewport: VIEWPORT });
-  await page.goto(`${base}?lang=de`);
+  await page.goto(`${base}?lang=de`, { timeout: LOAD_TIMEOUT });
   await waitForDock(page);
   const layout = await page.evaluate(async (panels) => {
     const { getDockApi } = await import('/src/app/workspaceApi.ts');
@@ -151,15 +151,26 @@ async function buildLayout(browser, base) {
   return layout;
 }
 
+/**
+ * Page loads get far more time than the gestures (6 s): on a cold Vite server the first loads
+ * transform and pre-bundle on demand (and Vite may reload the page for newly found deps), which
+ * can take over 6 s on a slow runner (seen locally on a fresh checkout: `page.reload` timed out).
+ */
+const LOAD_TIMEOUT = 60_000;
+
 const waitForDock = (page) =>
-  page.waitForFunction(async () => {
-    const { getDockApi } = await import('/src/app/workspaceApi.ts');
-    return (getDockApi()?.panels.length ?? 0) > 0;
-  });
+  page.waitForFunction(
+    async () => {
+      const { getDockApi } = await import('/src/app/workspaceApi.ts');
+      return (getDockApi()?.panels.length ?? 0) > 0;
+    },
+    undefined,
+    { timeout: LOAD_TIMEOUT },
+  );
 
 /** A fresh start of the window with the test layout. */
 async function setup(page) {
-  await page.reload();
+  await page.reload({ timeout: LOAD_TIMEOUT });
   await waitForDock(page);
   await page.waitForTimeout(300);
   await page.evaluate(() => {
@@ -393,7 +404,7 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.goto(`${base}?platform=${platform}&lang=de`);
+      await page.goto(`${base}?platform=${platform}&lang=de`, { timeout: LOAD_TIMEOUT });
       await waitForDock(page);
       page.setDefaultTimeout(6000);
       for (const [title, run] of Object.entries(CASES)) {
