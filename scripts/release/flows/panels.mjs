@@ -22,8 +22,9 @@ export const ALL_PANELS = [
 
 /** Panels without a flow of their own yet (warning of the coverage gate). */
 export const SHALLOW = [
-  'share', 'guide', 'context', 'wordlist', 'instant', 'modules', 'commentary', 'dictionary', 'book', 'mybooks',
-  'explore', 'shortcuts', 'drill', 'rebuttal', 'witnesses', 'constructions', 'refaudit',
+  // Intentionally shallow (docs/RELEASE.md): their content comes only from files the user picks
+  // (module and book import) or the clipboard, which the release runners cannot drive.
+  'modules', 'commentary', 'dictionary', 'book', 'mybooks',
 ];
 
 export default {

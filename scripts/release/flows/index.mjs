@@ -38,5 +38,9 @@ export const FLOW_FILES = [
   'library.mjs',
   'devotion.mjs',
   'documents.mjs',
+  'passage.mjs',
+  'textcrit.mjs',
+  'apologetics.mjs',
+  'visual.mjs',
   'session.mjs',
 ];
