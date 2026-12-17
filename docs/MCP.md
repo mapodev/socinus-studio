@@ -246,11 +246,22 @@ from free editions only.
 | `create_quiz_draft` | changes | `title`, `reference` (≤ 20 passages), `edition?`, `kinds?`, `count?` (≤ 50) | A quiz draft from the app's generator in a free edition (`undo.mcp.quiz`); needs the content packages. |
 | `create_cross_reference` | changes | `from`, `to` (one passage each), `kind?`, `label?`, `note?` | An own cross reference; the same link in either direction is not added twice (`undo.mcp.crosslink`). |
 | `delete_cross_reference` | changes | `id` | Deletes an own cross reference (`undo.mcp.crosslink-delete`; `destructiveHint`). |
+| `create_chain` | changes | `title`, `intro?`, `passages[]?` (≤ 50; each `reference` and `note?`) | A chain of passages through `crosslinks::create_chain` (`undo.mcp.chain-create`). |
+| `update_chain` | changes | `id`, `title?`, `intro?` (at least one) | Renames a chain or changes its introduction (`undo.mcp.chain-edit`). |
+| `delete_chain` | changes | `id` | Deletes a chain with its steps (`undo.mcp.chain-delete`; `destructiveHint`). |
+| `add_chain_passage` | changes | `chain`, `reference` (one passage), `note?`, `position?` | One more step, at the end or at `position` (`undo.mcp.chain-add`). |
+| `update_chain_passage` | changes | `memberId`, `reference?`, `note?` | Changes the passage or note of a step (`undo.mcp.chain-step`). |
+| `remove_chain_passage` | changes | `memberId` | Removes a step (`undo.mcp.chain-remove`; `destructiveHint`). |
+| `reorder_chain` | changes | `chain`, `memberIds[]` (every step once, ≤ 300) | New order of the steps (`undo.mcp.chain-reorder`). |
 | `mark_chapters_read` | changes | `reference` (≤ 50 passages, ≤ 1,189 chapters), `edition?` | Marks the chapters the passages touch as read now (`undo.mcp.reading-mark`). |
 | `unmark_chapters_read` | changes | `reference` | Removes every reading of those chapters (`undo.mcp.reading-unmark`; `destructiveHint`). |
 
-Not offered: editing or deleting existing topic paths, illustrations, preaching log entries, quizzes
-and chains (the app does that), trainer reviews (they are practice in the app), run sheet edits
+Chains and own cross references sync (format 1.2): the chain tools change them through the same
+`user::crosslinks` functions as the app on a connection with the sync capture, so the next sync
+cycle sends them like a change made in the app.
+
+Not offered: editing or deleting existing topic paths, illustrations, preaching log entries and
+quizzes (the app does that), trainer reviews (they are practice in the app), run sheet edits
 (the run sheet is built from the outline in the UI), and the start tasks and focus mode (window
 state, not user data).
 

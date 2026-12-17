@@ -465,7 +465,7 @@ const STUDY_READS: [(&str, &str); 11] = [
     ("saved_searches", "{}"),
 ];
 
-const STUDY_WRITES: [(&str, &str); 12] = [
+const STUDY_WRITES: [(&str, &str); 19] = [
     ("set_verse_list_note", r#"{"itemId": 1, "note": "x"}"#),
     ("add_verse_list_heading", r#"{"list": 1, "title": "x"}"#),
     ("create_smart_list", r#"{"name": "x", "rule": {"kind": "tag", "tag": "x"}}"#),
@@ -478,6 +478,13 @@ const STUDY_WRITES: [(&str, &str); 12] = [
     ("delete_cross_reference", r#"{"id": 1}"#),
     ("mark_chapters_read", r#"{"reference": "John 3"}"#),
     ("unmark_chapters_read", r#"{"reference": "John 3"}"#),
+    ("create_chain", r#"{"title": "x"}"#),
+    ("update_chain", r#"{"id": 1, "title": "x"}"#),
+    ("delete_chain", r#"{"id": 1}"#),
+    ("add_chain_passage", r#"{"chain": 1, "reference": "John 1:1"}"#),
+    ("update_chain_passage", r#"{"memberId": 1, "note": "x"}"#),
+    ("remove_chain_passage", r#"{"memberId": 1}"#),
+    ("reorder_chain", r#"{"chain": 1, "memberIds": [1]}"#),
 ];
 
 /// Reading needs "Notes and highlights" (as `my_notes`), writing "Allow changes to my data"; one
@@ -512,7 +519,7 @@ fn study_tools_are_gated_like_the_others() {
     assert!(err(&ctx, "trainer_stats", json!({})).contains("AI access is switched off"));
     assert!(err(&ctx, "library_echoes", json!({ "text": "Gnade" })).contains("AI access is switched off"));
     let c = db(&dir);
-    for t in ["collection_heading", "smart_list", "topic_path", "illustration", "preaching_entry", "quiz", "cross_link", "reading_log"] {
+    for t in ["collection_heading", "smart_list", "topic_path", "illustration", "preaching_entry", "quiz", "cross_link", "reading_log", "chain", "chain_member"] {
         assert_eq!(count(&c, t), 0, "{t}: nothing written");
     }
     // The echoes read the library: without content they say so.
@@ -845,6 +852,80 @@ fn own_cross_references_chains_and_reading_progress() {
     assert_eq!(count(&db(&dir), "reading_log"), 3);
     undo_last(&dir, undo_day);
     assert_eq!(count(&db(&dir), "reading_log"), 0, "one undo step removes the tick and its chapters");
+}
+
+/// Chains through MCP: create, rename, add, edit, reorder, remove and delete, each one undo entry
+/// through `user::crosslinks` on the sync-captured connection, so the sync sees the change like
+/// one made in the app; every input is checked and nothing is written when refused.
+#[test]
+fn chains_are_changed_through_the_apps_model_and_sync_sees_it() {
+    let (dir, ctx) = studying("study-chains");
+    db(&dir).execute("UPDATE sync_ctx SET enabled = 1", []).unwrap();
+    let captured = |tbl: &str| -> i64 { db(&dir).query_row("SELECT count(*) FROM sync_capture WHERE tbl = ?1", [tbl], |r| r.get(0)).unwrap() };
+    let v = ok(&ctx, "create_chain", json!({ "title": "Romans road", "intro": "Four steps.", "passages": [
+        { "reference": "Rom 3:23", "note": "All have sinned." }, { "reference": "Rom 6:23" }, { "reference": "Röm 5,8" , "note": "Love." }
+    ], "lang": "de" }));
+    let undo_create = assert_undoable(&dir, &v, "undo.mcp.chain-create");
+    assert_eq!(undo_entry(&db(&dir), undo_create).1["title"], "Romans road");
+    let id = v["created"]["chainId"].as_i64().unwrap();
+    assert_eq!(v["created"]["passages"], 3);
+    let members: Vec<i64> = v["memberIds"].as_array().unwrap().iter().map(|m| m.as_i64().unwrap()).collect();
+    assert!(captured("chain") >= 1 && captured("chain_member") >= 3, "the sync capture saw the new chain");
+    let walk = ok(&ctx, "chain", json!({ "id": id }));
+    assert_eq!(walk["steps"][2]["reference"], "Romans 5:8");
+    assert_eq!(walk["steps"][0]["note"], "All have sinned.");
+
+    let r = ok(&ctx, "update_chain", json!({ "id": id, "title": "The Romans road" }));
+    assert_undoable(&dir, &r, "undo.mcp.chain-edit");
+    let k = crate::user::crosslinks::get_chain(&db(&dir), id).unwrap();
+    assert_eq!((k.title.as_str(), k.intro.as_str()), ("The Romans road", "Four steps."), "the introduction stays");
+    let a = ok(&ctx, "add_chain_passage", json!({ "chain": id, "reference": "Rom 10:9-10", "note": "Confess.", "position": 1 }));
+    let undo_add = assert_undoable(&dir, &a, "undo.mcp.chain-add");
+    assert_eq!(undo_entry(&db(&dir), undo_add).1["anchor"]["canonFrom"], 45_010_009);
+    assert_eq!(a["added"]["step"], 2);
+    let added = a["added"]["memberId"].as_i64().unwrap();
+    let e = ok(&ctx, "update_chain_passage", json!({ "memberId": added, "note": "Confess and believe." }));
+    assert_undoable(&dir, &e, "undo.mcp.chain-step");
+    assert_eq!(crate::user::crosslinks::get_chain(&db(&dir), id).unwrap().members[1].note, "Confess and believe.");
+    assert_eq!(crate::user::crosslinks::get_chain(&db(&dir), id).unwrap().members[1].range, [45_010_009, 45_010_010], "the passage stays");
+    let order = vec![members[2], members[0], added, members[1]];
+    let o = ok(&ctx, "reorder_chain", json!({ "chain": id, "memberIds": order }));
+    let undo_order = assert_undoable(&dir, &o, "undo.mcp.chain-reorder");
+    assert_eq!(o["memberIds"], json!(order));
+    assert!(err(&ctx, "reorder_chain", json!({ "chain": id, "memberIds": [members[0]] })).contains("every passage"));
+    let rm = ok(&ctx, "remove_chain_passage", json!({ "memberId": members[1] }));
+    assert_undoable(&dir, &rm, "undo.mcp.chain-remove");
+    assert_eq!(rm["removed"]["reference"], "Romans 6:23");
+    assert_eq!(rm["updated"]["passages"], 3);
+    // Undo in the app: the step comes back, then the old order.
+    let mut c = db(&dir);
+    crate::user::undo::undo_step(&mut c, None).unwrap().expect("undo remove");
+    crate::user::undo::undo_step(&mut c, None).unwrap().filter(|s| s.entry.id == undo_order).expect("undo reorder");
+    let back: Vec<i64> = crate::user::crosslinks::get_chain(&c, id).unwrap().members.iter().map(|m| m.id).collect();
+    assert_eq!(back, vec![members[0], added, members[1], members[2]]);
+
+    // Refused input writes nothing.
+    let before = count(&db(&dir), "undo_action");
+    assert!(err(&ctx, "update_chain", json!({ "id": id })).contains("give"));
+    assert!(err(&ctx, "update_chain", json!({ "id": 999_999, "title": "x" })).contains("no chain with id 999999"));
+    assert!(err(&ctx, "add_chain_passage", json!({ "chain": id, "reference": "John 3:16; Rom 1:1" })).contains("at most 1"));
+    assert!(err(&ctx, "add_chain_passage", json!({ "chain": id, "reference": "Xyz 9" })).len() > 3);
+    assert!(err(&ctx, "update_chain_passage", json!({ "memberId": 999_999, "note": "x" })).contains("no chain step"));
+    assert!(err(&ctx, "remove_chain_passage", json!({ "memberId": "1 OR 1=1" })).contains("must be integer"));
+    assert!(err(&ctx, "create_chain", json!({ "title": " " })).contains("title"));
+    assert!(err(&ctx, "create_chain", json!({ "title": "x", "passages": [{ "reference": "John 1:1", "sql": "1" }] })).contains("unknown argument \"passages[0].sql\""));
+    let many: Vec<Value> = (0..=50).map(|_| json!({ "reference": "John 1:1" })).collect();
+    assert!(err(&ctx, "create_chain", json!({ "title": "x", "passages": many })).contains("passages"));
+    assert!(err(&ctx, "reorder_chain", json!({ "chain": id, "memberIds": (1..=301).collect::<Vec<i64>>() })).contains("memberIds"));
+    assert_eq!(count(&db(&dir), "undo_action"), before, "nothing journaled");
+
+    let d = ok(&ctx, "delete_chain", json!({ "id": id }));
+    let undo_delete = assert_undoable(&dir, &d, "undo.mcp.chain-delete");
+    assert_eq!(count(&db(&dir), "chain"), 0);
+    assert_eq!(count(&db(&dir), "chain_member"), 0);
+    undo_last(&dir, undo_delete);
+    assert_eq!(crate::user::crosslinks::get_chain(&db(&dir), id).unwrap().members.len(), 4, "undo brings the chain back with its steps");
+    assert!(super::write::annotations("delete_chain").1 && super::write::annotations("remove_chain_passage").1 && !super::write::annotations("add_chain_passage").1);
 }
 
 #[cfg(has_material)]

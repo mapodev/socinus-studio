@@ -54,7 +54,7 @@ failures = []
 # (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
 # each tool has a valid (`expect`) and an invalid (`refused`) call below.
 READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes", "saved_searches"}
-WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read"}
+WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read", "create_chain", "update_chain", "delete_chain", "add_chain_passage", "update_chain_passage", "remove_chain_passage", "reorder_chain"}
 
 
 # Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
@@ -386,8 +386,26 @@ def study(server, lst, sermon):
         lid = link["crossReference"]["id"]
         expect(server, "", "delete_cross_reference", {"id": lid}, lambda v: v["deleted"]["id"] == lid)
     refused(server, "of an unknown link", "delete_cross_reference", {"id": 999999999})
-    expect(server, "list", "chain", {}, lambda v: isinstance(v["chains"], list))
+    chain = expect(server, "of three passages", "create_chain", {"title": "Release probe chain", "passages": [{"reference": "Rom 3:23", "note": "All"}, {"reference": "Rom 6:23"}, {"reference": "Rom 5:8"}]}, lambda v: v["created"]["passages"] == 3 and v["undoEntry"] is not None)
+    refused(server, "without a title", "create_chain", {"title": " "})
+    if chain:
+        cid = chain["created"]["chainId"]
+        m = chain["memberIds"]
+        expect(server, "list", "chain", {}, lambda v: any(c["id"] == cid for c in v["chains"]))
+        expect(server, "rename", "update_chain", {"id": cid, "title": "Release probe chain (renamed)"}, lambda v: v["updated"]["title"] == "Release probe chain (renamed)")
+        added = expect(server, "Rom 10:9", "add_chain_passage", {"chain": cid, "reference": "Rom 10:9", "position": 1}, lambda v: v["added"]["step"] == 2)
+        expect(server, "note", "update_chain_passage", {"memberId": m[1], "note": "Wages"}, lambda v: v["memberId"] == m[1])
+        expect(server, "reverse", "reorder_chain", {"chain": cid, "memberIds": [m[2], m[1], m[0]] + ([added["added"]["memberId"]] if added else [])}, lambda v: v["memberIds"][0] == m[2])
+        expect(server, "", "remove_chain_passage", {"memberId": m[0]}, lambda v: v["removed"]["memberId"] == m[0])
+        expect(server, "walked", "chain", {"id": cid}, lambda v: v["steps"][0]["memberId"] == m[2])
+        expect(server, "", "delete_chain", {"id": cid}, lambda v: v["deleted"]["chainId"] == cid)
     refused(server, "of an unknown chain", "chain", {"id": 999999999})
+    refused(server, "without title or intro", "update_chain", {"id": 999999999})
+    refused(server, "of an unknown chain", "delete_chain", {"id": 999999999})
+    refused(server, "of two passages", "add_chain_passage", {"chain": 999999999, "reference": "John 3:16; Rom 1:1"})
+    refused(server, "of an unknown step", "update_chain_passage", {"memberId": 999999999, "note": "x"})
+    refused(server, "of an unknown step", "remove_chain_passage", {"memberId": 999999999})
+    refused(server, "of an unknown chain", "reorder_chain", {"chain": 999999999, "memberIds": [1]})
     # Reading progress.
     expect(server, "Gen 1-3", "mark_chapters_read", {"reference": "Gen 1-3", "edition": "KJV"}, lambda v: v["chapters"] == 3 and v["undoEntry"] is not None)
     refused(server, "of a chapter that does not exist", "mark_chapters_read", {"reference": "Gen 51"})

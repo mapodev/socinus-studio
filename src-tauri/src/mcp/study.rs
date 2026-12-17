@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::refs::{self, Lang, Passage};
@@ -63,6 +63,8 @@ const MAX_SEARCH_EXCERPTS: usize = 8;
 /// Hits fetched per search call while a search smart list is evaluated (the app's page size).
 const SMART_SEARCH_PAGE: i64 = 100;
 const GRAMMAR_IN_APP: &str = "a grammar search runs in the app's Search panel only (its query builder lives there); open it there";
+/// Passages one `create_chain` call may add.
+const MAX_CHAIN_PASSAGES: usize = 50;
 /// Quiz questions per call (`commands::quiz::MAX_GEN_COUNT`).
 const MAX_QUIZ: u32 = quizgen::MAX_GEN_COUNT;
 const NO_UPDATE: &str = "Socinus Studio has to update your data first. Start the app once, then try again.";
@@ -82,7 +84,7 @@ const READ_TOOLS: [&str; 11] = [
     "saved_searches",
 ];
 /// Tools that change the user's data ("Allow changes to my data").
-const WRITE_TOOLS: [&str; 12] = [
+const WRITE_TOOLS: [&str; 19] = [
     "set_verse_list_note",
     "add_verse_list_heading",
     "create_smart_list",
@@ -95,6 +97,13 @@ const WRITE_TOOLS: [&str; 12] = [
     "delete_cross_reference",
     "mark_chapters_read",
     "unmark_chapters_read",
+    "create_chain",
+    "update_chain",
+    "delete_chain",
+    "add_chain_passage",
+    "update_chain_passage",
+    "remove_chain_passage",
+    "reorder_chain",
 ];
 
 pub fn is_read(name: &str) -> bool {
@@ -112,7 +121,7 @@ pub fn is_study_tool(name: &str) -> bool {
 
 /// Tools that remove the user's data (`destructiveHint`).
 pub fn is_destructive(name: &str) -> bool {
-    matches!(name, "delete_cross_reference" | "unmark_chapters_read")
+    matches!(name, "delete_cross_reference" | "unmark_chapters_read" | "delete_chain" | "remove_chain_passage")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -380,6 +389,59 @@ pub fn definitions() -> Vec<ToolDef> {
             name: "unmark_chapters_read",
             description: "Removes every reading of the chapters of passages from the user's reading progress. Needs \"Allow changes to my data\"; undoable in the app.",
             schema: object(json!({ "reference": refs_prop("Chapters:"), "lang": lang_prop() }), &["reference"]),
+        },
+        ToolDef {
+            name: "create_chain",
+            description: "Creates a chain of passages (a guided path such as \"Christ's subordination to the Father\") with a title, an optional introduction and up to 50 passages with own notes, in order. Shown in the reader and the cross-references panel. Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(
+                json!({
+                    "title": s(xl::MAX_TITLE, "Title."),
+                    "intro": s(xl::MAX_INTRO, "Introduction (optional)."),
+                    "passages": {
+                        "type": "array",
+                        "maxItems": MAX_CHAIN_PASSAGES,
+                        "items": { "type": "object", "properties": { "reference": one_ref_prop("The passage."), "note": s(xl::MAX_NOTE, "Own note (optional).") }, "required": ["reference"], "additionalProperties": false }
+                    },
+                    "lang": lang_prop()
+                }),
+                &["title"],
+            ),
+        },
+        ToolDef {
+            name: "update_chain",
+            description: "Renames a chain or changes its introduction (id from chain). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "id": id("Chain id."), "title": s(xl::MAX_TITLE, "New title."), "intro": s(xl::MAX_INTRO, "New introduction (empty removes it).") }), &["id"]),
+        },
+        ToolDef {
+            name: "delete_chain",
+            description: "Deletes one of the user's chains with its passages (id from chain). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "id": id("Chain id.") }), &["id"]),
+        },
+        ToolDef {
+            name: "add_chain_passage",
+            description: "Adds a passage with an optional note to a chain, at the end or at `position` (0-based step). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(
+                json!({ "chain": id("Chain id."), "reference": one_ref_prop("The passage."), "note": s(xl::MAX_NOTE, "Own note (optional)."), "position": { "type": "integer", "minimum": 0, "maximum": xl::MAX_MEMBERS }, "lang": lang_prop() }),
+                &["chain", "reference"],
+            ),
+        },
+        ToolDef {
+            name: "update_chain_passage",
+            description: "Changes the passage or the note of one step of a chain (memberId from chain). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "memberId": id("Step id (memberId)."), "reference": one_ref_prop("New passage."), "note": s(xl::MAX_NOTE, "New note (empty removes it)."), "lang": lang_prop() }), &["memberId"]),
+        },
+        ToolDef {
+            name: "remove_chain_passage",
+            description: "Removes one step from a chain (memberId from chain). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "memberId": id("Step id (memberId)."), "lang": lang_prop() }), &["memberId"]),
+        },
+        ToolDef {
+            name: "reorder_chain",
+            description: "Puts the steps of a chain in a new order: `memberIds` names every step of the chain once (memberId from chain). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(
+                json!({ "chain": id("Chain id."), "memberIds": { "type": "array", "items": id("Step id."), "minItems": 1, "maxItems": xl::MAX_MEMBERS } }),
+                &["chain", "memberIds"],
+            ),
         },
     ]
 }
@@ -1388,6 +1450,121 @@ fn delete_cross_reference(dir: &Path, args: &Args) -> Out {
     Ok(finish(dir, &["crosslinks"], json!({ "deleted": link_json(&l, lang) }), undo_id))
 }
 
+// ---- chains ----
+
+fn chain_json(k: &xl::Chain) -> Value {
+    json!({ "chainId": k.id, "title": k.title, "passages": k.members.len() })
+}
+
+/// The undo label arg of a chain: its title, shortened.
+fn chain_act(key: &'static str, title: &str) -> Act {
+    Act::new(key).arg("title", short(title, 80))
+}
+
+fn member_input(ctx: &Context, args: &Args, lang: Lang, note: String) -> Result<xl::MemberInput, ToolError> {
+    Ok(xl::MemberInput { range: one_range(ctx, args, "reference", lang)?, note })
+}
+
+fn create_chain(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let title = need_str(args, "title")?;
+    let list = args.get("passages").and_then(Value::as_array).cloned().unwrap_or_default();
+    if list.len() > MAX_CHAIN_PASSAGES {
+        return Err(ToolError::new(format!("at most {MAX_CHAIN_PASSAGES} passages per call")));
+    }
+    let members = list
+        .iter()
+        .map(|m| {
+            let a = m.as_object().cloned().unwrap_or_default();
+            member_input(ctx, &a, lang, a.get("note").and_then(Value::as_str).unwrap_or("").to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let input = xl::ChainInput { title: title.clone(), intro: args.get("intro").and_then(Value::as_str).unwrap_or("").to_string(), members };
+    let mut c = open_rw(dir)?;
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-create", &title), |tx| xl::create_chain(tx, &input))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "created": chain_json(&k), "memberIds": k.members.iter().map(|m| m.id).collect::<Vec<_>>() }), undo_id))
+}
+
+fn update_chain(dir: &Path, args: &Args) -> Out {
+    let id = int_arg(args, "id").ok_or_else(|| ToolError::new("argument \"id\" is required"))?;
+    let title = args.get("title").and_then(Value::as_str);
+    let intro = args.get("intro").and_then(Value::as_str);
+    if title.is_none() && intro.is_none() {
+        return Err(ToolError::new("give \"title\" or \"intro\""));
+    }
+    let mut c = open_rw(dir)?;
+    let k = found(xl::get_chain(&c, id), "chain", id, " (see chain)")?;
+    let (title, intro) = (title.unwrap_or(&k.title).to_string(), intro.unwrap_or(&k.intro).to_string());
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-edit", &k.title), |tx| xl::update_chain(tx, id, &title, &intro))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k) }), undo_id))
+}
+
+fn delete_chain(dir: &Path, args: &Args) -> Out {
+    let id = int_arg(args, "id").ok_or_else(|| ToolError::new("argument \"id\" is required"))?;
+    let mut c = open_rw(dir)?;
+    let k = found(xl::get_chain(&c, id), "chain", id, " (see chain)")?;
+    let (_, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-delete", &k.title), |tx| xl::delete_chain(tx, id))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "deleted": chain_json(&k) }), undo_id))
+}
+
+/// The chain of a step, for its title in the undo label.
+fn chain_of_member(c: &Connection, member_id: i64) -> Result<xl::Chain, ToolError> {
+    let chain_id: Option<i64> = c.query_row("SELECT chain_id FROM chain_member WHERE id = ?1", [member_id], |r| r.get(0)).optional().map_err(write::sql)?;
+    let chain_id = chain_id.ok_or_else(|| not_found("chain step", member_id, " (see chain)"))?;
+    Ok(xl::get_chain(c, chain_id)?)
+}
+
+fn add_chain_passage(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "chain").ok_or_else(|| ToolError::new("argument \"chain\" is required"))?;
+    let m = member_input(ctx, args, lang, args.get("note").and_then(Value::as_str).unwrap_or("").to_string())?;
+    let at = int_arg(args, "position").map(|p| p.clamp(0, xl::MAX_MEMBERS as i64) as usize);
+    let anchor = bible_anchor(None, write::Span { from: m.range[0], to: m.range[1], verses: 1 });
+    let mut c = open_rw(dir)?;
+    let k = found(xl::get_chain(&c, id), "chain", id, " (see chain)")?;
+    let before: Vec<i64> = k.members.iter().map(|x| x.id).collect();
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-add", &k.title).anchor(&anchor), |tx| xl::add_member(tx, id, &m, at))?;
+    let (step, member) = k.members.iter().enumerate().find(|(_, x)| !before.contains(&x.id)).map(|(i, x)| (i + 1, x.id)).unwrap_or((0, 0));
+    Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k), "added": { "memberId": member, "step": step, "reference": range_label(m.range, lang) } }), undo_id))
+}
+
+fn update_chain_passage(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "memberId").ok_or_else(|| ToolError::new("argument \"memberId\" is required"))?;
+    if !args.contains_key("reference") && !args.contains_key("note") {
+        return Err(ToolError::new("give \"reference\" or \"note\""));
+    }
+    let range = if args.contains_key("reference") { Some(one_range(ctx, args, "reference", lang)?) } else { None };
+    let mut c = open_rw(dir)?;
+    let k = chain_of_member(&c, id)?;
+    let current = k.members.iter().find(|m| m.id == id).ok_or_else(|| not_found("chain step", id, " (see chain)"))?;
+    let m = xl::MemberInput { range: range.unwrap_or(current.range), note: args.get("note").and_then(Value::as_str).map_or_else(|| current.note.clone(), str::to_string) };
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-step", &k.title), |tx| xl::update_member(tx, id, &m))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k), "memberId": id, "reference": range_label(m.range, lang) }), undo_id))
+}
+
+fn remove_chain_passage(dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "memberId").ok_or_else(|| ToolError::new("argument \"memberId\" is required"))?;
+    let mut c = open_rw(dir)?;
+    let k = chain_of_member(&c, id)?;
+    let gone = k.members.iter().find(|m| m.id == id).map(|m| range_label(m.range, lang));
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-remove", &k.title), |tx| xl::delete_member(tx, id))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k), "removed": { "memberId": id, "reference": gone } }), undo_id))
+}
+
+fn reorder_chain(dir: &Path, args: &Args) -> Out {
+    let id = int_arg(args, "chain").ok_or_else(|| ToolError::new("argument \"chain\" is required"))?;
+    let ids: Vec<i64> = args.get("memberIds").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    if ids.is_empty() || ids.len() > xl::MAX_MEMBERS {
+        return Err(ToolError::new(format!("give 1 to {} step ids", xl::MAX_MEMBERS)));
+    }
+    let mut c = open_rw(dir)?;
+    let k = found(xl::get_chain(&c, id), "chain", id, " (see chain)")?;
+    let (k, undo_id) = journaled(&mut c, chain_act("undo.mcp.chain-reorder", &k.title), |tx| xl::reorder_members(tx, id, &ids))?;
+    Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k), "memberIds": k.members.iter().map(|m| m.id).collect::<Vec<_>>() }), undo_id))
+}
+
 /// Chapters (KJV) the passages touch, each once, in canon order.
 fn chapters_of_passages(list: &[Passage]) -> Result<Vec<reading::ChapterRef>, ToolError> {
     let mut out: Vec<reading::ChapterRef> = Vec::new();
@@ -1526,6 +1703,13 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Out {
         "delete_cross_reference" => delete_cross_reference(dir, args),
         "mark_chapters_read" => mark_chapters(ctx, dir, args, true),
         "unmark_chapters_read" => mark_chapters(ctx, dir, args, false),
+        "create_chain" => create_chain(ctx, dir, args),
+        "update_chain" => update_chain(dir, args),
+        "delete_chain" => delete_chain(dir, args),
+        "add_chain_passage" => add_chain_passage(ctx, dir, args),
+        "update_chain_passage" => update_chain_passage(ctx, dir, args),
+        "remove_chain_passage" => remove_chain_passage(dir, args),
+        "reorder_chain" => reorder_chain(dir, args),
         other => Err(ToolError::new(format!("unknown tool {other}"))),
     }
 }

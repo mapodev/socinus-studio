@@ -32,6 +32,7 @@ export const MCP_TOOLS = [
   'reading_progress', 'library_echoes', 'set_verse_list_note', 'add_verse_list_heading', 'create_smart_list', 'create_topic_path',
   'add_topic_path_station', 'create_illustration', 'add_preaching_log_entry', 'create_quiz_draft', 'create_cross_reference',
   'delete_cross_reference', 'mark_chapters_read', 'unmark_chapters_read', 'saved_searches',
+  'create_chain', 'update_chain', 'delete_chain', 'add_chain_passage', 'update_chain_passage', 'remove_chain_passage', 'reorder_chain',
 ];
 
 function python() {

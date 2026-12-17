@@ -1268,7 +1268,7 @@ mod tests {
     #[test]
     fn definitions_are_well_formed() {
         let defs = definitions();
-        assert_eq!(defs.len(), 63);
+        assert_eq!(defs.len(), 70);
         let mut names: Vec<&str> = defs.iter().map(|d| d.name).collect();
         names.sort();
         names.dedup();
