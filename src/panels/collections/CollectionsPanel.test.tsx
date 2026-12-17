@@ -53,6 +53,7 @@ vi.mock('../../ipc/searches', async (orig) => {
 });
 
 const { CollectionsPanel } = await import('./CollectionsPanel');
+const { saveForQuit } = await import('../../app/quitSave');
 
 const list = { id: 7, name: 'Prolog', description: '', itemCount: 2, createdAt: 1, updatedAt: 1, position: 0 };
 const bible = (from: number) => ({ type: 'bible' as const, version: null, canonFrom: from, canonTo: from });
@@ -160,6 +161,26 @@ describe('CollectionsPanel', () => {
     fireEvent.change(note, { target: { value: 'Ciało' } });
     fireEvent.blur(note);
     await waitFor(() => expect(lists.setNote).toHaveBeenCalledWith(2, 'Ciało'));
+  });
+
+  it('writes a note still being typed when the app quits (no blur before the quit round)', async () => {
+    useSettings.setState({ uiLang: 'en' });
+    let release = () => undefined as void;
+    lists.setNote.mockImplementation(() => new Promise((r) => (release = () => r(items[1]))));
+    render(<CollectionsPanel {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add note/ }));
+    const note = screen.getAllByLabelText('Note').find((n) => (n as HTMLTextAreaElement).value === '')!;
+    note.focus();
+    fireEvent.change(note, { target: { value: 'Flesh' } });
+    const ready = vi.fn().mockResolvedValue(undefined);
+    const done = saveForQuit(ready);
+    await waitFor(() => expect(lists.setNote).toHaveBeenCalledWith(2, 'Flesh'));
+    // The quit round answers only once the note is written.
+    await Promise.resolve();
+    expect(ready).not.toHaveBeenCalled();
+    release();
+    await done;
+    expect(ready).toHaveBeenCalledTimes(1);
   });
 
   it('copies the list as text with headings, notes and the verse text (English)', async () => {

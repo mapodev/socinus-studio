@@ -23,6 +23,9 @@ export function addQuitFlush(flush: () => void): () => void {
 /** Writes every pending edit of this window, then answers, even if a save failed. */
 export async function saveForQuit(ready: () => Promise<void> = quitReady): Promise<void> {
   try {
+    // Fields that save when left (verse list notes, chain member notes, heading names) get their
+    // blur now: quitting or closing the window does not move the focus first.
+    leaveFocusedField();
     for (const flush of quitFlushes) {
       try {
         flush();
@@ -34,6 +37,18 @@ export async function saveForQuit(ready: () => Promise<void> = quitReady): Promi
     await settleSaves();
   } finally {
     await ready().catch(() => undefined);
+  }
+}
+
+function leaveFocusedField(): void {
+  if (typeof document === 'undefined') return;
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body) {
+    try {
+      el.blur();
+    } catch {
+      // a failing blur handler must not stop the quit round
+    }
   }
 }
 

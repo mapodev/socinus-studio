@@ -19,6 +19,7 @@ import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import './collections.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
+import { trackSave } from '../../app/autosave';
 import { useQuotePreviews } from '../../app/quotePreviews';
 import { openPresentMenu, PresentButton } from '../slides/PresentMenu';
 import { FIND_ROOT } from '../../app/find/registry';
@@ -455,7 +456,7 @@ function HeadingTitle({ heading }: { heading: ListHeading }) {
   useEffect(() => setValue(heading.title), [heading.title]);
   const save = () => {
     setEditing(false);
-    if (value.trim() && value.trim() !== heading.title) void listsApi.renameHeading(heading.id, value.trim()).catch(() => setValue(heading.title));
+    if (value.trim() && value.trim() !== heading.title) void trackSave(listsApi.renameHeading(heading.id, value.trim())).catch(() => setValue(heading.title));
     else setValue(heading.title);
   };
   if (editing)
@@ -492,12 +493,12 @@ function useSavedField(id: number, stored: string, save: (value: string) => Prom
   useEffect(
     () => () => {
       const p = pending.current;
-      if (p.value !== p.stored) p.save(p.value).catch(() => undefined);
+      if (p.value !== p.stored) trackSave(p.save(p.value)).catch(() => undefined);
     },
     [id],
   );
   const flush = () => {
-    if (value !== stored) void save(value).catch(() => undefined);
+    if (value !== stored) void trackSave(save(value)).catch(() => undefined);
   };
   return { value, setValue, flush };
 }

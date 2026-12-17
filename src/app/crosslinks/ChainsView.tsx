@@ -8,6 +8,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, FileDown, FileUp, Footprints, Plus, Trash2 } from 'lucide-react';
 import { crosslinksApi, CROSSLINK_LIMITS, type CanonPair, type Chain, type ChainMember } from '../../ipc/api';
 import { refLabel } from '../../panels/work/refs';
+import { trackSave } from '../autosave';
 import { confirmPart, confirmStep } from '../confirm';
 import { useT } from '../i18n';
 import { useSettings, type LinkGroup } from '../store';
@@ -186,7 +187,7 @@ function ChainEditor({ id, current, group, onBack, say }: { id: number; current:
             onGo={() => goTo(group, m.range, id)}
             onMove={(d) => void crosslinksApi.reorder(id, moved(ids, i, d)).catch(fail)}
             onRemove={() => void crosslinksApi.deleteMember(m.id).catch(fail)}
-            onNote={(note) => void crosslinksApi.updateMember(m.id, { range: m.range, note: note.trim() }).catch(fail)}
+            onNote={(note) => void trackSave(crosslinksApi.updateMember(m.id, { range: m.range, note: note.trim() })).catch(fail)}
           />
         ))}
       </ol>
