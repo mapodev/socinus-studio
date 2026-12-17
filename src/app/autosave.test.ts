@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAutosave, DELAY_MS, MAX_WAIT_MS } from './autosave';
+import { createAutosave, createOwnEcho, DELAY_MS, ECHO_MS, MAX_WAIT_MS } from './autosave';
 
 /** Deterministic clock: timers fire when `advance` passes their due time. */
 function fakeTimers() {
@@ -133,5 +133,34 @@ describe('autosave', () => {
     await second;
     expect(maxActive).toBe(1);
     expect(saves).toBe(2);
+  });
+});
+
+describe('createOwnEcho', () => {
+  it('swallows one change event per own save, while it runs and shortly after', () => {
+    let now = 0;
+    const echo = createOwnEcho(() => now);
+    expect(echo.isEcho()).toBe(false);
+    echo.start();
+    expect(echo.isEcho()).toBe(true); // event before the save resolved
+    echo.done(true);
+    expect(echo.isEcho()).toBe(false); // a second event is a change elsewhere
+    echo.start();
+    echo.done(true);
+    now += ECHO_MS - 1;
+    expect(echo.isEcho()).toBe(true); // event after the save resolved
+  });
+
+  it('expects nothing from failed saves and forgets echoes that never came', () => {
+    let now = 0;
+    const echo = createOwnEcho(() => now);
+    echo.start();
+    echo.done(false);
+    expect(echo.isEcho()).toBe(false);
+    echo.start();
+    echo.done(true);
+    now += ECHO_MS + 1;
+    expect(echo.isEcho()).toBe(false);
+    expect(echo.isEcho()).toBe(false);
   });
 });

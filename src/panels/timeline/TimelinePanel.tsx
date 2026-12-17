@@ -21,6 +21,7 @@ import { canonOfPassage } from '../context/rail';
 import { excerptSegments } from '../guide/excerpt';
 import { refLabel } from '../work/refs';
 import { datedVoices, groupFathers, type VoiceDate } from './model';
+import { FIND_ROOT } from '../../app/find/registry';
 
 function Cite({ c }: { c: FatherCite }) {
   const t = useT();
@@ -95,9 +96,8 @@ export function TimelinePanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // One call per verse and language (each spends excerpt budget); `t` changes on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canonId, uiLang]);
+    // One call per verse and language (each spends excerpt budget); `t` changes only with `uiLang`.
+  }, [canonId, uiLang, t]);
 
   const view = data && data.canonId === canonId ? data : null;
   const fathers = useMemo(() => groupFathers(view?.fathers ?? []), [view]);
@@ -113,7 +113,7 @@ export function TimelinePanel(props: PanelProps) {
           </span>
         )}
       </PanelHeader>
-      <div className="tl-body">
+      <div className="tl-body" {...FIND_ROOT}>
         {canonId == null && <p className="tl-explain">{t('timeline.pick')}</p>}
         {error && <p className="error">{error}</p>}
         {canonId != null && !view && !error && <p className="tl-explain">{t('timeline.loading')}</p>}

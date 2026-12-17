@@ -31,14 +31,14 @@ const FILES = sources(SRC).map((path) => ({ path, rel: relative(SRC, path), text
  */
 const SAME_AS_EN: Record<'de' | 'pl', ReadonlySet<string>> = {
   de: new Set([
-    'Banner', 'Code', 'Design', 'Passphrase', 'Form', 'Format', 'Illustration', 'Interlinear', 'Layout', 'Layouts', 'Lemma', 'Live', 'Minimal', 'Name', 'Parallel',
-    'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'System',
+    'Banner', 'Code', 'Design', 'Forum', 'Passphrase', 'Form', 'Format', 'Illustration', 'Interlinear', 'Layout', 'Layouts', 'Lemma', 'Live', 'Minimal', 'Name', 'Parallel',
+    'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'Stream', 'Stream {date}', 'System', 'Teleprompter',
     'Testament', 'Text', 'Version', 'Website socinianism.com',
   ]),
-  pl: new Set(['Format', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),
+  pl: new Set(['Format', 'Forum', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),
 };
 /** Proper names and product names, the same everywhere. */
-const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Textus Receptus', 'Textus Receptus (TR)', 'Nestle-Aland (NA)', 'ἐγώ εἰμι', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)']);
+const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Textus Receptus', 'Textus Receptus (TR)', 'Nestle-Aland (NA)', 'ἐγώ εἰμι', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)', 'YouTube', 'TikTok']);
 /** Keys whose text is deliberately the same in every UI language (each language named in itself). */
 const ENDONYMS = /^(action\.lang\.|(menu\.)?lang-)/;
 
@@ -47,7 +47,7 @@ function neutral(s: string): boolean {
   const letters = s.replace(/\{[^}]*\}/g, '').replace(/[^\p{L}]/gu, '');
   if (letters.length <= 3) return true;
   if (/^[A-Z0-9 .:,+–-]+$/.test(s)) return true; // abbreviations, codes, references
-  if (/^https?:\/\//.test(s)) return true;
+  if (/^(?:https?|rtmps?):\/\//.test(s)) return true; // URLs and URL placeholders
   return NAMES.has(s.trim());
 }
 

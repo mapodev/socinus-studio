@@ -4,13 +4,14 @@
  * Folders (notebooks, L69) group documents; studies and sermons open in their own editors.
  * Backup and restore of all user data live in the header.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { BookMarked, Download, FilePlus2, Folder as FolderIcon, FolderPlus, Mic, Pencil, Search, Trash2, Upload } from 'lucide-react';
 import { inTauri, syncApi, userApi, type DocumentKind, type SearchHit } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
-import { anchorLabel, anchorPassage, errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, anchorLabel, anchorPassage, errorText, isDocumentEdit, useUserData } from '../../app/userData';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
 import { NoteEditor } from './NoteEditor';
 import { BackupDialog } from './BackupDialog';
@@ -35,14 +36,19 @@ export function NotesPanel(props: PanelProps) {
   const [dialog, setDialog] = useState<'export' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder]);
-  const folders = useUserData(() => userApi.listFolders(), ['documents'], []);
-  const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], []);
+  // Lists follow changes coalesced (autosave writes every < 1 s while typing) and only while shown.
+  const visible = usePanelVisible(props.api);
+  const listOpts = { delayMs: LIST_DELAY_MS, visible };
+  const docs = useUserData(() => userApi.listDocuments({ tag, folderId: folder }), ['documents', 'tags'], [tag, folder], listOpts);
+  const folders = useUserData(() => userApi.listFolders(), ['documents'], [], { ...listOpts, ignore: isDocumentEdit });
+  const tags = useUserData(() => userApi.listTags(), ['documents', 'notes', 'tags'], [], listOpts);
   // conflict copies of the sync (§5.5) stay normal entries, marked until kept or deleted
   const conflicts = useUserData(
-    () => (inTauri() ? syncApi.conflicts(200).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
+    () => (inTauri() ? syncApi.conflicts(200, false).then((l) => new Set(l.map((c) => `${c.entity}:${c.id}`))) : Promise.resolve(new Set<string>())),
     ['documents', 'notes'],
     [],
+    // an edit of a document's text never makes or clears a conflict copy
+    { ...listOpts, ignore: isDocumentEdit },
   );
   const conflictMark = (entity: string, id: number) =>
     conflicts.data?.has(`${entity}:${id}`) ? <span className="notes-item-conflict" title={t('notes.syncConflictHint')}>{t('notes.syncConflict')}</span> : null;
@@ -54,10 +60,10 @@ export function NotesPanel(props: PanelProps) {
   }, [paramDoc]);
 
   // Remember the open document in the panel parameters (restored with the layout).
-  useEffect(() => {
-    if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  const rememberSelected = useEffectEvent((documentId: number | null) => {
+    if ((props.params.documentId ?? null) !== documentId) props.api.updateParameters({ ...props.params, documentId });
+  });
+  useEffect(() => rememberSelected(selected), [selected]);
 
   // After a conflict copy the panel shows the copy (list, layout) while the editor keeps its state:
   // it stays keyed by the document it was opened with.
@@ -85,8 +91,7 @@ export function NotesPanel(props: PanelProps) {
       alive = false;
       window.clearTimeout(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, t]);
 
   const create = async () => {
     try {

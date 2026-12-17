@@ -1,0 +1,3 @@
+/* Studio na żywo (docs/livestream/PLAN.md §7): macOS pokazuje przed pierwszym dostępem do kamery lub mikrofonu. */
+"NSCameraUsageDescription" = "Okno Studia na żywo pokazuje obraz z kamery od razu po otwarciu. Obraz jest wysyłany dopiero, gdy rozpoczniesz transmisję; kamerę można wyłączyć w Studiu na żywo.";
+"NSMicrophoneUsageDescription" = "Okno Studia na żywo odbiera dźwięk z mikrofonu od razu po otwarciu (wskaźnik poziomu). Dźwięk jest wysyłany dopiero, gdy rozpoczniesz transmisję; mikrofon można wyłączyć w Studiu na żywo.";

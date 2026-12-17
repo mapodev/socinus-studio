@@ -16,20 +16,18 @@ import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDa
 import { plansApi } from '../../ipc/plans';
 import { PlanBuilder } from './builder/PlanBuilder';
 import { useReadingPlans } from './builder/useCustomPlans';
+import { chaptersOfDay } from '../progress/planChapters';
 import './texts';
 import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
+import { openReading } from './openReading';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
 
 /** Start day of a plan: today, or the later start chosen for a custom plan. */
 const startDayFor = (plan: ReadingPlan, today: number) => Math.max(today, plan.custom?.spec.startDay ?? today);
-
-export function openReading(reading: [number, number]): void {
-  useLinks.getState().setPassage('A', readingPassage(reading));
-  openPanel('reader', {}, { reuse: true });
-}
 
 function Readings({ day, lang }: { day: PlanDay; lang: UiLang }) {
   return (
@@ -66,8 +64,7 @@ function Pairing({ day }: { day: PlanDay }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` changes identity on every render
-  }, [first, lang]);
+  }, [first, lang, t]);
   if (!first) return null;
   return (
     <figure className="plan-pairing">
@@ -123,7 +120,7 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
   const later = notStarted(plan, progress, today);
   const startFmt = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
   return (
-    <article className="plan-card">
+    <article className="plan-card" data-plan={plan.id}>
       <header className="plan-card-head">
         <h3>{plan.title[lang]}</h3>
         <span className="muted small">
@@ -150,7 +147,7 @@ function RunningPlan({ plan, progress, today, onOpen }: { plan: ReadingPlan; pro
             className={`plan-check${done ? ' done' : ''}`}
             aria-pressed={done}
             title={done ? t('plans.markUndone') : t('plans.markDone')}
-            onClick={() => void userApi.planMark(plan.id, dayNo, !done)}
+            onClick={() => void userApi.planMark(plan.id, dayNo, !done, chaptersOfDay(day))}
           >
             <Check size={14} /> {t('plans.markDone')}
           </button>
@@ -174,7 +171,7 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
   const status = progress ? planStatus(plan.days.length, progress, planToday(plan, progress.startDay, today)) : null;
   const dateFmt = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' });
   return (
-    <div className="plan-detail">
+    <div className="plan-detail" data-plan={plan.id}>
       <button type="button" className="plan-link plan-back" onClick={onBack}>
         <ArrowLeft size={14} /> {t('plans.back')}
       </button>
@@ -256,6 +253,10 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
         estimate={64}
         resetKey={plan.id}
         itemKey={(i) => plan.days[i]!.day}
+        findText={(i) => {
+          const day = plan.days[i]!;
+          return `${t('plans.day', { day: day.day })} ${day.readings.map((r) => readingLabel(r, lang)).join(' ')}`;
+        }}
         render={(i) => {
           const day = plan.days[i]!;
           const done = status?.completed.includes(day.day) ?? false;
@@ -269,7 +270,7 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
                     type="checkbox"
                     checked={done}
                     aria-label={t(done ? 'plans.markUndone' : 'plans.markDone')}
-                    onChange={() => void userApi.planMark(plan.id, day.day, !done)}
+                    onChange={() => void userApi.planMark(plan.id, day.day, !done, chaptersOfDay(day))}
                   />
                 ) : (
                   <span className="plan-day-gap" />
@@ -320,7 +321,7 @@ export function PlansPanel(props: PanelProps) {
         <BookOpen size={15} aria-hidden />
         <span className="panel-title">{t('panel.plans')}</span>
       </PanelHeader>
-      <div className="plans-scroll">
+      <div className="plans-scroll" {...FIND_ROOT}>
         <div className="plans-page">
           {error ? <p className="error small">{errorText(error, t) || t('plans.unavailable')}</p> : null}
           {builder === 'new' || editing?.custom ? (
@@ -375,7 +376,7 @@ export function PlansPanel(props: PanelProps) {
                 <h2 className="plans-h">{running.length > 0 ? t('plans.more') : t('panel.plans')}</h2>
                 <ul className="plan-list">
                   {others.map((plan) => (
-                    <li key={plan.id}>
+                    <li key={plan.id} data-plan={plan.id}>
                       <button type="button" className="plan-list-main" onClick={() => setPlan(plan.id)}>
                         <span className="plan-list-title">{plan.title[lang]}</span>
                         <span className="plan-list-desc">{plan.description[lang]}</span>

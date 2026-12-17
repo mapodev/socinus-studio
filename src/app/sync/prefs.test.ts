@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => undefined }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => undefined }));
 
-const { applyPrefs, changedKeys, collectPrefs, createPrefsBridge, fontSizeOf, fontStepOf, prefsToApply, readSource, samePref } = await import('./prefs');
+const { applyPrefs, changedKeys, collectPrefs, copyversesPref, COPYVERSES_MAX_BYTES, createPrefsBridge, fontSizeOf, fontStepOf, prefsToApply, readSource, samePref } = await import('./prefs');
+const { useCopyVersesPrefs } = await import('../copyverses/templates');
 type PrefMap = import('./prefs').PrefMap;
 const { useSettings, FONT_SIZE_DEFAULT } = await import('../store');
 const { useSpeech } = await import('../speech/store');
@@ -55,6 +56,12 @@ describe('prefsToApply', () => {
     const remote = { 'shared.redLetters': false, 'shared.bibleByLang.de': 'ELB1905', 'shared.fontStep': 0, 'app.copyFormat': {}, 'studio.unknown': 1 };
     expect(prefsToApply(remote, local, () => true)).toEqual({ 'shared.redLetters': false, 'shared.bibleByLang.de': 'ELB1905' });
     expect(prefsToApply({ 'shared.bibleByLang.de': 'M_LXXE' }, local, (c) => c !== 'M_LXXE')).toEqual({});
+  });
+  it('never takes names of Object.prototype for known keys', () => {
+    const remote = JSON.parse('{"__proto__": {"shared.redLetters": false}, "constructor": 1, "toString": "x", "hasOwnProperty": 2}') as PrefMap;
+    const out = prefsToApply(remote, local, () => true);
+    expect(out).toEqual({});
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
   });
   it('compares objects by content, not key order', () => {
     expect(samePref({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 })).toBe(true);
@@ -249,5 +256,55 @@ describe('preference bridge', () => {
     await h.bridge.idle();
     expect(h.local()).toEqual({ a: 5, b: 1, c: 1 });
     expect(h.remote()).toBeNull();
+  });
+});
+
+describe('studio.copyverses (Copy Bible Verses)', () => {
+  const opts = { layout: 'lines', refPos: 'before', refForm: 'long', arrange: 'interleaved', quotes: false, headings: true } as const;
+
+  it('sends options, editions and templates, never the passage', () => {
+    useCopyVersesPrefs.setState({ options: opts, editions: ['LUT1912', 'bad code', 'KJV'], passage: 'Joh 3,16 geheim', templates: [{ name: 'Predigt', options: opts }] });
+    const p = collectPrefs(readSource());
+    expect(p['studio.copyverses']).toEqual({ options: opts, editions: ['LUT1912', 'KJV'], templates: [{ name: 'Predigt', options: opts }] });
+    expect(JSON.stringify(p)).not.toContain('geheim');
+    expect(catalogue.prefs['studio.copyverses']?.type).toBe('json<=4096');
+  });
+
+  it('keeps within 4096 bytes by leaving out the oldest templates', () => {
+    const templates = Array.from({ length: 30 }, (_, i) => ({ name: `Vorlage ${i} ${'x'.repeat(45)}`, options: opts }));
+    const v = copyversesPref({ options: opts, editions: ['KJV'], templates }) as { templates: { name: string }[] };
+    expect(new TextEncoder().encode(JSON.stringify(v)).length).toBeLessThanOrEqual(COPYVERSES_MAX_BYTES);
+    expect(v.templates.length).toBeLessThan(30);
+    expect(v.templates.at(-1)?.name).toBe(templates[29]!.name);
+  });
+
+  it('applies a synced value checked part by part and keeps the passage', () => {
+    useCopyVersesPrefs.setState({ options: { ...opts, layout: 'running' }, editions: [], passage: 'Röm 8', templates: [] });
+    applyPrefs({ 'studio.copyverses': { options: { ...opts, layout: 'nonsense' }, editions: ['KJV', 42, 'evil code'], templates: [{ name: 'Gut', options: opts }, { name: '', options: {} }, 'x'] } });
+    const st = useCopyVersesPrefs.getState();
+    expect(st.options.layout).toBe('running'); // an unknown layout falls back to the default
+    expect(st.options.refPos).toBe('before');
+    expect(st.editions).toEqual(['KJV']);
+    expect(st.templates).toEqual([{ name: 'Gut', options: opts }]);
+    expect(st.passage).toBe('Röm 8');
+  });
+});
+
+describe('mark style (shared.markStyle)', () => {
+  it('is sent once chosen, applied from the file and only for the two known styles', async () => {
+    const { MARK_STYLE_KEY } = await import('./markColor');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBeUndefined();
+    localStorage.setItem(MARK_STYLE_KEY, 'underline');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBe('underline');
+    localStorage.setItem(MARK_STYLE_KEY, 'zigzag');
+    expect(collectPrefs(readSource())['shared.markStyle']).toBeUndefined();
+    // a phone's choice applies even before this computer chose one
+    localStorage.removeItem(MARK_STYLE_KEY);
+    expect(prefsToApply({ 'shared.markStyle': 'underline' }, collectPrefs(readSource()), () => true)).toEqual({ 'shared.markStyle': 'underline' });
+    applyPrefs({ 'shared.markStyle': 'underline' });
+    expect(localStorage.getItem(MARK_STYLE_KEY)).toBe('underline');
+    applyPrefs({ 'shared.markStyle': 'dots' });
+    expect(localStorage.getItem(MARK_STYLE_KEY)).toBe('underline');
+    expect(catalogue.prefs['shared.markStyle']?.type).toBe('enum:fill,underline');
   });
 });

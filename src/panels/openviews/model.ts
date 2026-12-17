@@ -162,8 +162,8 @@ export function christologicalNote(refs: readonly SectionRef[]): ChristologicalN
 
 /** Horizontal scale of the projection: equirectangular with the parallel of the Holy Land true. */
 export const LON_SCALE = Math.cos((33 * Math.PI) / 180);
-/** Region of the base map (lon/lat). */
-export const BBOX = { west: -11, south: 20, east: 63, north: 60 } as const;
+/** Region of the base map (lon/lat): Europe, all of Africa and Asia to India (same as `scripts/open-data/convert/atlas.py`). */
+export const BBOX = { west: -20, south: -36, east: 100, north: 66 } as const;
 
 export interface View {
   x: number;

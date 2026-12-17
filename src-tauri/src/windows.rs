@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
@@ -138,13 +138,13 @@ pub enum LaunchRoute {
     Ignore,
 }
 
-/// Routes the arguments of a second launch (`args[0]` is the executable).
-pub fn route_launch(args: &[String]) -> LaunchRoute {
+/// Routes the arguments of a second launch (`args[0]` is the executable) started in `cwd`.
+pub fn route_launch(args: &[String], cwd: &Path) -> LaunchRoute {
     let rest = args.get(1..).unwrap_or(&[]);
     if rest.iter().any(|a| a == "--mcp") {
         LaunchRoute::Ignore
     } else {
-        let items = crate::deeplink::from_args(args);
+        let items = crate::deeplink::from_args(args, cwd);
         if items.is_empty() {
             LaunchRoute::NewWindow
         } else {
@@ -174,16 +174,16 @@ pub struct Session {
 }
 
 impl Session {
-    /// Reads the session; a missing or damaged file is an empty session.
+    /// Reads the session; a missing or damaged file is an empty session (a damaged one is kept
+    /// beside as `.damaged-<ms>`, `fileio::read_json_state`).
     pub fn load(path: &Path) -> Session {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        crate::fileio::read_json_state(path).ok().unwrap_or_default()
     }
 
-    /// Writes atomically (temporary file, then rename).
+    /// Writes atomically and durably (`fileio::write_durable`).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(tmp, path)
+        crate::fileio::check_held(path)?;
+        crate::fileio::write_durable(path, &serde_json::to_vec(self)?)
     }
 
     /// The session prepared for a start: invalid and duplicate labels dropped, a session shown in
@@ -268,10 +268,122 @@ pub struct Windows {
     /// Windows closing because their panels moved elsewhere (merge, last panel moved out) or
     /// because of undo/redo: their close is not recorded as an undoable step.
     quiet: Mutex<HashSet<String>>,
+    /// Windows whose page wrote its pending edits before the close (`quitsave::save_window_then`):
+    /// their next close request goes through.
+    close_saved: Mutex<HashSet<String>>,
     quitting: AtomicBool,
     next: AtomicU32,
     focused: Mutex<Option<String>>,
     menus: Mutex<HashMap<String, MenuState>>,
+    /// Held while the session files are written: one writer at a time ([`Windows::flush`]); what
+    /// the last writes left on disk.
+    writing: Mutex<WriteLog>,
+    /// When the pending background write is due ([`flush_soon`]).
+    timer: WriteTimer,
+}
+
+/// What the last write of one session file left on disk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Written {
+    hash: u64,
+    /// Whether these bytes were synced to disk.
+    synced: bool,
+    /// When the file was last synced (`None`: never in this run).
+    synced_at: Option<std::time::Instant>,
+}
+
+#[derive(Debug, Default)]
+struct WriteLog {
+    session: Option<Written>,
+    store: Option<Written>,
+}
+
+/// How a background write is made at most this long after the last durable one is durable too, so
+/// a power loss during a long session loses at most this span (a crash of the app loses nothing:
+/// the system holds what was written).
+const DURABLE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How a session file is written: `None` = not at all (the disk already holds these bytes, as
+/// durably as asked), `Some(true)` = synced to disk, `Some(false)` = atomically, without a sync.
+/// Quitting and starting write durably (`durable`); background writes sync at most every
+/// [`DURABLE_EVERY`].
+fn write_mode(last: Option<Written>, hash: u64, durable: bool, now: std::time::Instant) -> Option<bool> {
+    let sync = durable || !last.and_then(|w| w.synced_at).is_some_and(|t| now.duration_since(t) < DURABLE_EVERY);
+    match last {
+        Some(w) if w.hash == hash && (w.synced || !sync) => None,
+        _ => Some(sync),
+    }
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+/// Writes one session file as [`write_mode`] says and records it in `last`. Returns whether it
+/// was written.
+fn write_state(path: &Path, bytes: &[u8], last: &mut Option<Written>, durable: bool) -> std::io::Result<bool> {
+    let hash = hash_bytes(bytes);
+    let now = std::time::Instant::now();
+    let Some(sync) = write_mode(*last, hash, durable, now) else { return Ok(false) };
+    // A file that could not be read at start is never replaced while it is still in place.
+    crate::fileio::check_held(path)?;
+    if sync {
+        crate::fileio::write_durable(path, bytes)?;
+    } else {
+        crate::fileio::write_atomic(path, bytes)?;
+    }
+    let synced_at = if sync { Some(now) } else { last.and_then(|w| w.synced_at) };
+    *last = Some(Written { hash, synced: sync, synced_at });
+    Ok(true)
+}
+
+/// The deadline of the pending background write. A later change with a shorter delay brings it
+/// forward; a longer delay never pushes it back.
+#[derive(Default)]
+struct WriteTimer {
+    due: Mutex<Option<std::time::Instant>>,
+    changed: Condvar,
+}
+
+impl WriteTimer {
+    /// Sets the deadline to `at` unless an earlier one is pending. Returns true when no write was
+    /// pending: the caller starts the thread that [`WriteTimer::wait`]s.
+    fn schedule(&self, at: std::time::Instant) -> bool {
+        let mut due = self.due.lock();
+        match *due {
+            Some(d) if d <= at => false,
+            Some(_) => {
+                *due = Some(at);
+                self.changed.notify_all();
+                false
+            }
+            None => {
+                *due = Some(at);
+                true
+            }
+        }
+    }
+
+    /// Waits until the deadline and clears it (before the write: a change during the write
+    /// schedules the next one).
+    fn wait(&self) {
+        let mut due = self.due.lock();
+        while let Some(d) = *due {
+            if std::time::Instant::now() >= d {
+                *due = None;
+                return;
+            }
+            self.changed.wait_until(&mut due, d);
+        }
+    }
+
+    /// Drops the pending deadline (the write runs in place instead).
+    fn cancel(&self) {
+        *self.due.lock() = None;
+    }
 }
 
 impl Windows {
@@ -290,32 +402,49 @@ impl Windows {
             pending: Mutex::new(HashMap::new()),
             closing: Mutex::new(HashSet::new()),
             quiet: Mutex::new(HashSet::new()),
+            close_saved: Mutex::new(HashSet::new()),
             quitting: AtomicBool::new(false),
             next: AtomicU32::new(next),
             focused: Mutex::new(None),
             menus: Mutex::new(HashMap::new()),
+            writing: Mutex::new(WriteLog::default()),
+            timer: WriteTimer::default(),
         };
         if migrated {
-            windows.flush();
+            windows.flush(true);
         }
         windows
     }
 
-    fn flush(&self) {
-        let session = self.session.lock();
+    /// Writes `windows.json` and `sessions.json` now. The files are written from a snapshot, outside
+    /// the state locks (commands on the main thread never wait for the disk); writers take turns
+    /// and each snapshots under its turn, so the last write always holds the newest state.
+    /// A file whose content did not change is not written again (a link change leaves
+    /// `windows.json` alone); `durable` syncs to disk (quit, start), else see [`write_mode`].
+    /// Returns how many files were written.
+    fn flush(&self, durable: bool) -> usize {
+        let mut log = self.writing.lock();
+        let (session, store) = {
+            let session = self.session.lock();
+            let shown = session.shown();
+            let mut store = self.store.lock();
+            store.prune(&|id| shown.contains_key(id));
+            (session.clone(), store.clone())
+        };
+        let mut written = 0;
         if let Some(path) = &self.path {
-            if let Err(e) = session.save(path) {
-                log::warn!("window session not saved: {e}");
+            match serde_json::to_vec(&session).map_err(std::io::Error::from).and_then(|b| write_state(path, &b, &mut log.session, durable)) {
+                Ok(w) => written += usize::from(w),
+                Err(e) => log::warn!("window session not saved: {e}"),
             }
         }
-        let shown = session.shown();
-        let mut store = self.store.lock();
-        store.prune(&|id| shown.contains_key(id));
         if let Some(path) = &self.sessions_path {
-            if let Err(e) = store.save(path) {
-                log::warn!("sessions not saved: {e}");
+            match serde_json::to_vec(&store).map_err(std::io::Error::from).and_then(|b| write_state(path, &b, &mut log.store, durable)) {
+                Ok(w) => written += usize::from(w),
+                Err(e) => log::warn!("sessions not saved: {e}"),
             }
         }
+        written
     }
 
     /// The session of a window, created when it has none (first start, damaged file).
@@ -330,6 +459,19 @@ impl Windows {
                 rec.session = Some(id.clone());
                 id
             }
+        }
+    }
+
+    /// Refreshes the stored bounds of window `label` with `capture`, which gets the previous bounds.
+    /// `capture` runs with no state lock held: off the main thread the window getters wait for the
+    /// event loop, and a main-thread handler waiting on `session` meanwhile would never answer them
+    /// (the update install's `save_all` runs on an async worker). Only a window still in the
+    /// session is updated, so a window closed during the capture does not come back.
+    fn update_bounds(&self, label: &str, capture: impl FnOnce(Option<Bounds>) -> Option<Bounds>) {
+        let Some(previous) = self.session.lock().get(label).map(|r| r.bounds) else { return };
+        let bounds = capture(previous);
+        if let Some(rec) = self.session.lock().windows.iter_mut().find(|w| w.label == label) {
+            rec.bounds = bounds;
         }
     }
 
@@ -366,10 +508,7 @@ fn capture<R: Runtime>(window: &Window<R>, previous: Option<Bounds>) -> Option<B
 }
 
 fn record_bounds<R: Runtime>(app: &AppHandle<R>, window: &Window<R>) {
-    let state = app.state::<Windows>();
-    let mut session = state.session.lock();
-    let rec = session.entry(window.label());
-    rec.bounds = capture(window, rec.bounds);
+    app.state::<Windows>().update_bounds(window.label(), |previous| capture(window, previous));
 }
 
 fn monitor_rects<R: Runtime>(app: &AppHandle<R>) -> Vec<Rect> {
@@ -525,9 +664,10 @@ pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Handles a second launch of the app (single-instance plugin).
-pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
-    match route_launch(args) {
+/// Handles a second launch of the app (single-instance plugin); `cwd` is that process's working
+/// directory, against which relative study pack paths resolve.
+pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], cwd: &str) {
+    match route_launch(args, Path::new(cwd)) {
         LaunchRoute::NewWindow => {
             if workspace_windows(app).is_empty() {
                 reopen(app);
@@ -569,11 +709,32 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             let _ = app.emit(CHANGED_EVENT, ());
         }
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
+            // Closing a window (⌘W, close button, the last window on Windows/Linux) first lets the
+            // page write the edits still waiting in an editor's autosave debounce: the close is
+            // held until the page answered or `quitsave::WINDOW_WAIT` passed, then made again.
+            // Quitting runs its own round for every window (`quitsave::hold_exit`).
+            if !state.close_saved.lock().remove(&label) && !state.quitting.load(Ordering::SeqCst) {
+                let handle = app.clone();
+                let target = label.clone();
+                let held = crate::commands::quitsave::save_window_then(app, &label, move || {
+                    let Some(w) = handle.get_webview_window(&target) else { return };
+                    handle.state::<Windows>().close_saved.lock().insert(target.clone());
+                    if let Err(e) = w.close() {
+                        handle.state::<Windows>().close_saved.lock().remove(&target);
+                        log::warn!("window {target} not closed after its save: {e}");
+                    }
+                });
+                if held {
+                    api.prevent_close();
+                    return;
+                }
+            }
             record_bounds(app, window);
             state.closing.lock().insert(label);
         }
         WindowEvent::Destroyed => {
+            state.close_saved.lock().remove(&label);
             state.menus.lock().remove(&label);
             state.pending.lock().remove(&label);
             {
@@ -601,7 +762,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 }
                 session.remove(&label);
             }
-            state.flush();
+            // Written in the background like every other change: closing a window never waits for
+            // the disk (or for a write already running); quitting writes synchronously (`save_all`).
+            flush_soon(app, FLUSH_DELAY);
             let _ = app.emit(CHANGED_EVENT, ());
             let _ = app.emit(SESSIONS_EVENT, ());
             if !others {
@@ -620,6 +783,11 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 
 /// Quit requested (⌘Q, last window on Windows/Linux …): keep every open window in the session.
 /// Returns false when the app should keep running (macOS without windows, like a browser).
+/// The app is quitting (windows close without asking).
+pub fn is_quitting<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Windows>().is_some_and(|s| s.quitting.load(Ordering::SeqCst))
+}
+
 pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
     let state = app.state::<Windows>();
     if code.is_none() && (cfg!(target_os = "macos") || crate::quick::keeps_running(app)) && !state.quitting.load(Ordering::SeqCst) {
@@ -630,12 +798,49 @@ pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> b
     true
 }
 
+/// A held quit was cancelled (a window kept unsaved changes, `quitsave`): closing windows saves
+/// per window again, and the next quit request is a new one.
+pub fn quit_cancelled<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<Windows>() {
+        state.quitting.store(false, Ordering::SeqCst);
+    }
+}
+
+/// How long [`flush_soon`] gathers changes before it writes.
+const FLUSH_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+/// How long it gathers changes nobody sees elsewhere (link groups of a session, sent on every
+/// navigation): reading through chapters writes about every few seconds, not every second.
+const IDLE_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Writes the session files on a background thread after `delay`; changes in the meantime share
+/// one write, and a shorter delay brings a pending write forward. Every change made on the main
+/// thread (layouts, session patches, window close, session rename/delete/import/restore) goes this
+/// way, so no main-thread step waits for the disk or for a write in progress. Quitting writes
+/// synchronously and durably ([`save_all`] from the exit events), so a pending write is never
+/// needed for safety.
+fn flush_soon<R: Runtime>(app: &AppHandle<R>, delay: std::time::Duration) {
+    let state = app.state::<Windows>();
+    if !state.timer.schedule(std::time::Instant::now() + delay) {
+        return;
+    }
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new().name("windows-save".into()).spawn(move || {
+        let state = handle.state::<Windows>();
+        state.timer.wait();
+        state.flush(false);
+    });
+    if spawned.is_err() {
+        state.timer.cancel();
+        state.flush(false);
+    }
+}
+
 /// Records the bounds of every open window and writes the session.
 pub fn save_all<R: Runtime>(app: &AppHandle<R>) {
     for w in workspace_windows(app) {
         record_bounds(app, &w.as_ref().window());
     }
-    app.state::<Windows>().flush();
+    app.state::<Windows>().flush(true);
 }
 
 /// Quits the app on purpose (menu "Exit" on Windows/Linux, `app_quit`).
@@ -649,11 +854,8 @@ fn apply_menu<R: Runtime>(app: &AppHandle<R>, state: &MenuState) {
     if !cfg!(target_os = "macos") {
         return;
     }
-    match crate::menu::build(app, state) {
-        Ok(menu) => {
-            let _ = app.set_menu(menu);
-        }
-        Err(e) => log::warn!("menu not built: {e}"),
+    if let Err(e) = crate::menu::show(app, state) {
+        log::warn!("menu not shown: {e}");
     }
 }
 
@@ -726,15 +928,12 @@ pub fn save_layout<R: Runtime>(app: &AppHandle<R>, window: &Window<R>, layout: V
     if state.closing.lock().contains(window.label()) || app.get_webview_window(window.label()).is_none() {
         return;
     }
-    {
-        let mut session = state.session.lock();
-        let rec = session.entry(window.label());
-        rec.bounds = capture(window, rec.bounds);
-        if let Some(id) = rec.session.clone() {
-            state.store.lock().save_layout(&id, layout, crate::user::now_ms());
-        }
+    // Bounds first, without a lock held across the window getters (`Windows::update_bounds`).
+    record_bounds(app, window);
+    if let Some(id) = session_id(app, window.label()) {
+        state.store.lock().save_layout(&id, layout, crate::user::now_ms());
     }
-    state.flush();
+    flush_soon(app, FLUSH_DELAY);
 }
 
 /// The session shown in a window.
@@ -750,7 +949,8 @@ pub fn update_session<R: Runtime>(app: &AppHandle<R>, label: &str, patch: Sessio
     }
     let Some(id) = session_id(app, label) else { return };
     let visible = state.store.lock().apply(&id, patch, crate::user::now_ms());
-    state.flush();
+    // Link groups change on every navigation and show nowhere else: written when idle.
+    flush_soon(app, if visible { FLUSH_DELAY } else { IDLE_DELAY });
     if visible {
         let _ = app.emit(SESSIONS_EVENT, ());
     }
@@ -770,7 +970,7 @@ pub fn rename_session<R: Runtime>(app: &AppHandle<R>, id: &str, name: &str) -> b
     let state = app.state::<Windows>();
     let ok = state.store.lock().rename(id, name);
     if ok {
-        state.flush();
+        flush_soon(app, FLUSH_DELAY);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     ok
@@ -783,7 +983,7 @@ pub fn delete_session<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     if open || !state.store.lock().delete(id) {
         return false;
     }
-    state.flush();
+    flush_soon(app, FLUSH_DELAY);
     let _ = app.emit(SESSIONS_EVENT, ());
     true
 }
@@ -801,7 +1001,7 @@ pub fn import_sessions<R: Runtime>(app: &AppHandle<R>, incoming: SessionStore) -
     let state = app.state::<Windows>();
     let n = crate::user::fullbackup::merge_sessions(&mut state.store.lock(), incoming, crate::user::now_ms());
     if n > 0 {
-        state.flush();
+        flush_soon(app, FLUSH_DELAY);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     n
@@ -818,7 +1018,7 @@ pub fn restore_session<R: Runtime>(app: &AppHandle<R>, record: sessions::Session
     let id = record.id.clone();
     let restored = state.store.lock().restore(record);
     if restored {
-        state.flush();
+        flush_soon(app, FLUSH_DELAY);
         let _ = app.emit(SESSIONS_EVENT, ());
     }
     restored || state.store.lock().get(&id).is_some()
@@ -903,16 +1103,24 @@ mod tests {
     #[test]
     fn second_launch_opens_a_window_but_never_touches_mcp() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"])), LaunchRoute::NewWindow);
-        assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"])), LaunchRoute::NewWindow);
-        assert_eq!(route_launch(&args(&["studio", "--mcp"])), LaunchRoute::Ignore);
+        let dir = std::env::temp_dir().join(format!("sozzini-second-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Kurs.sstudy"), b"pack").unwrap();
+        let cwd = dir.as_path();
+        assert_eq!(route_launch(&args(&["/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio"]), cwd), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio.exe", "--some-flag"]), cwd), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio", "--mcp"]), cwd), LaunchRoute::Ignore);
         let link = crate::deeplink::Incoming::Link { url: "SocinusStudio://ref/John.3.16".into() };
-        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"])), LaunchRoute::Open(vec![link]));
-        let pack = crate::deeplink::Incoming::Pack { path: "/tmp/Kurs.sstudy".into() };
-        assert_eq!(route_launch(&args(&["studio", "/tmp/Kurs.sstudy"])), LaunchRoute::Open(vec![pack]));
-        assert_eq!(route_launch(&[]), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["studio", "SocinusStudio://ref/John.3.16"]), cwd), LaunchRoute::Open(vec![link]));
+        let full = dir.join("Kurs.sstudy").to_string_lossy().into_owned();
+        let pack = crate::deeplink::Incoming::Pack { path: full.clone() };
+        assert_eq!(route_launch(&args(&["studio", &full]), cwd), LaunchRoute::Open(vec![pack.clone()]));
+        // `studio Kurs.sstudy` typed in a terminal: resolved against that terminal's directory.
+        assert_eq!(route_launch(&args(&["studio", "Kurs.sstudy"]), cwd), LaunchRoute::Open(vec![pack]));
+        assert_eq!(route_launch(&[], cwd), LaunchRoute::NewWindow);
         // The executable's own path never counts as an argument.
-        assert_eq!(route_launch(&args(&["--mcp"])), LaunchRoute::NewWindow);
+        assert_eq!(route_launch(&args(&["--mcp"]), cwd), LaunchRoute::NewWindow);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -994,6 +1202,118 @@ mod tests {
         .for_start();
         assert_eq!(twice.windows[0].session.as_deref(), Some(id.as_str()));
         assert_eq!(twice.windows[1].session, None);
+    }
+
+    /// Workspace windows get the core calls the frontend makes, not all of `core:default`: no image
+    /// decoding by path, no tray, no app-menu replacement, no path resolution.
+    #[test]
+    fn workspace_capability_lists_only_the_core_calls_in_use() {
+        let caps: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        for p in &perms {
+            assert!(!p.ends_with(":default") || *p == "core:event:default", "{p}: list the calls, not a default set");
+            assert!(!p.starts_with("core:image") && !p.starts_with("core:tray") && !p.starts_with("core:path") && !p.starts_with("core:app"), "{p}");
+            assert!(!p.contains("set-as-app-menu") && !p.contains("set-as-window-menu"), "{p}");
+        }
+        // Native context menus (`src/app/contextmenu/native.ts`) need these, closing included.
+        for p in ["core:menu:allow-new", "core:menu:allow-popup", "core:resources:allow-close", "core:webview:allow-set-webview-zoom"] {
+            assert!(perms.contains(&p), "{p}");
+        }
+    }
+
+    #[test]
+    fn bounds_are_captured_without_the_session_lock() {
+        let state = Windows::new(None);
+        let old = Bounds { x: 1.0, y: 2.0, width: 800.0, height: 600.0, maximized: false };
+        let new = Bounds { x: 10.0, y: 20.0, width: 900.0, height: 700.0, maximized: false };
+        state.session.lock().entry("win-2").bounds = Some(old);
+        // The capture runs the window getters; a main-thread handler must be able to take the
+        // session meanwhile, or the getters (answered by the main thread) never return.
+        state.update_bounds("win-2", |previous| {
+            assert_eq!(previous, Some(old));
+            assert!(state.session.try_lock().is_some(), "session lock held across the window getters");
+            assert!(state.store.try_lock().is_some(), "store lock held across the window getters");
+            Some(new)
+        });
+        assert_eq!(state.session.lock().get("win-2").and_then(|r| r.bounds), Some(new));
+
+        // A window removed while its bounds were captured is not brought back.
+        state.update_bounds("win-2", |_| {
+            state.session.lock().remove("win-2");
+            Some(old)
+        });
+        assert!(state.session.lock().get("win-2").is_none());
+        // A window without a record gets none.
+        state.update_bounds("win-3", |_| Some(new));
+        assert!(state.session.lock().get("win-3").is_none());
+    }
+
+    /// Background writes skip unchanged files and sync at most every `DURABLE_EVERY`; quitting
+    /// always leaves the newest bytes synced, without rewriting a file that already is.
+    #[test]
+    fn session_writes_skip_unchanged_files_and_sync_rarely() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        // first write of a run: synced
+        assert_eq!(write_mode(None, 1, false, t0), Some(true));
+        let synced = Written { hash: 1, synced: true, synced_at: Some(t0) };
+        // unchanged: never written again, background or quit
+        assert_eq!(write_mode(Some(synced), 1, false, t0 + Duration::from_secs(1)), None);
+        assert_eq!(write_mode(Some(synced), 1, true, t0 + Duration::from_secs(1)), None);
+        // changed soon after a sync: atomic only
+        assert_eq!(write_mode(Some(synced), 2, false, t0 + Duration::from_secs(1)), Some(false));
+        let unsynced = Written { hash: 2, synced: false, synced_at: Some(t0) };
+        // quitting syncs the unsynced bytes even when they did not change
+        assert_eq!(write_mode(Some(unsynced), 2, true, t0 + Duration::from_secs(2)), Some(true));
+        assert_eq!(write_mode(Some(unsynced), 2, false, t0 + Duration::from_secs(2)), None);
+        // a background write long after the last sync syncs
+        assert_eq!(write_mode(Some(unsynced), 3, false, t0 + DURABLE_EVERY), Some(true));
+    }
+
+    #[test]
+    fn flush_writes_only_changed_session_files() {
+        let dir = std::env::temp_dir().join(format!("sozzini-windows-flush-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = Windows::new(Some(&dir));
+        state.session_of(MAIN_LABEL);
+        assert_eq!(state.flush(false), 2, "first write of both files");
+        assert_eq!(state.flush(false), 0, "nothing changed");
+        // a link change (the store only) rewrites sessions.json alone
+        let id = state.session.lock().get(MAIN_LABEL).and_then(|r| r.session.clone()).unwrap();
+        let patch: SessionPatch = serde_json::from_value(serde_json::json!({"links": {"A": {"passage": "John 1:1"}}})).unwrap();
+        state.store.lock().apply(&id, patch, 1);
+        assert_eq!(state.flush(false), 1);
+        // quitting syncs what the background write left unsynced, and only that
+        assert_eq!(state.flush(true), 1);
+        assert_eq!(state.flush(true), 0);
+        let reloaded = Windows::new(Some(&dir));
+        assert!(reloaded.store.lock().get(&id).and_then(|s| s.links.clone()).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pending idle write is brought forward by a change that must be written soon, and never
+    /// pushed back by a later idle change.
+    #[test]
+    fn write_timer_takes_the_earliest_deadline() {
+        use std::time::{Duration, Instant};
+        let timer = std::sync::Arc::new(WriteTimer::default());
+        let start = Instant::now();
+        assert!(timer.schedule(start + Duration::from_secs(5)), "first change starts the writer");
+        let waiter = {
+            let timer = timer.clone();
+            std::thread::spawn(move || {
+                timer.wait();
+                Instant::now()
+            })
+        };
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(!timer.schedule(start + Duration::from_millis(100)), "no second writer");
+        assert!(!timer.schedule(start + Duration::from_secs(10)));
+        let woke = waiter.join().unwrap();
+        assert!(woke.duration_since(start) < Duration::from_secs(2), "the earlier deadline was missed");
+        assert!(woke.duration_since(start) >= Duration::from_millis(100));
+        assert!(timer.schedule(Instant::now()), "after the write the next change starts a new writer");
     }
 
     #[test]

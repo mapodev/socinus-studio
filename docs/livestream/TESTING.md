@@ -1,0 +1,43 @@
+# Live streaming — test checklist (0.4.2, W0–W3)
+
+What the automated tests cover and what needs a person at the machine. Plan: `docs/livestream/PLAN.md`.
+
+## Automated
+
+| Check | Command |
+|---|---|
+| FLV tags, AMF0, RTMP chunking, handshake and publish against an in-test mock server, session queue/reconnect, key redaction, keychain paths (mocked), settings, permission handler, command allow-list of the `live` window | `cd src-tauri && cargo test --lib live:: commands::` |
+| Real H.264/AAC through the session into a real RTMP server, checked with `ffprobe` (codecs, 1280×720, 48 kHz stereo, A/V start offset < 40 ms, key frames every 2 s) | `cd src-tauri && cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (needs `ffmpeg` and `ffprobe` on `PATH`) |
+| Batch format, frame and audio clocks, encoder settings, push backlog drop-to-key-frame, encoder start refusal/rebuild/failure in the worker (fake WebCodecs), placement, lower-third layout, support check, verse pages, error texts | `NODE_OPTIONS=--no-experimental-webstorage npx vitest run src/live` |
+
+## Local server by hand (no account needed)
+
+1. In a terminal: `ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/test -c copy /tmp/live-test.flv`
+2. Live Studio → Platform "Custom RTMP server", Server URL `rtmp://127.0.0.1:1935/live`, key `test` → Save key → Go live.
+3. After a minute: End stream. `ffprobe /tmp/live-test.flv` shows h264 + aac; the file plays in QuickTime/VLC with picture, sound and lower third.
+
+The warning "Unencrypted RTMP" is expected for `rtmp://`.
+
+## Owner's hand tests (a signed dev or release build on the Mac)
+
+Open the Live Studio from the one box ("Open Live Studio") or from the context menu of a verse ("Show on stream").
+
+1. **Permissions (W0).** Opening the Live Studio starts camera and microphone (system default devices): macOS asks once for the camera and once for the microphone, with the text in the system language (German, Polish or English, `src-tauri/locales/*.lproj/InfoPlist.strings`). Note whether a second prompt appears (wry #1195). The app must not crash. In System Settings › Privacy, Socinus Studio is listed under Camera and Microphone. No other Studio window can use the camera (the handler denies them).
+2. **`getDisplayMedia` probe (W0).** Click "Test screen capture". Write down what the Studio shows: success with the screen name and size, an error text, or the 20 s timeout. This decides whether the macOS screen source (W8) can use the webview or needs the native ScreenCaptureKit bridge. Record the result in PLAN.md §5.
+3. **YouTube (W3 acceptance).** In YouTube Studio create an *unlisted* broadcast ("Go live" → "Stream"), copy server URL (`rtmps://a.rtmps.youtube.com/live2`) and stream key. In the Live Studio: Platform YouTube, paste the key → Save key ("The key is in the keychain" appears, the field is empty again) → Go live.
+   - YouTube Studio shows the stream within ~10 s; health "Excellent" or "Good".
+   - Load "Joh 3,16" in the verse box → Show: the lower third appears in the preview at once and on YouTube after the stream delay.
+   - Let it run **30 minutes**: no stalls on the YouTube player; the health line keeps showing the destination as "live", dropped frames stay near 0.
+   - End stream, Go live again — three times without restarting the app.
+4. **Minimised window.** While live, minimise the Live Studio (and cover it with another window) for **10 minutes**. The YouTube stream keeps moving (clock in the picture/your camera), no freeze.
+5. **Reconnect.** While live, switch Wi-Fi off for ~10 s and on again. The health line shows "reconnecting", then "live"; YouTube resumes (a short gap is normal).
+6. **Key hygiene.** Paste the full URL with the key (`rtmps://a.rtmps.youtube.com/live2/<key>`) into the server field and press Enter: the note "…moved to the keychain" appears, the field shows the URL without the key, "The key is in the keychain" appears. After saving the key: it is not visible in the field, not in `live.json` (app data folder), not in the log files (`~/Library/Logs/<app identifier>/`), not in any error text. Remove key → "No key stored"; Go live stays disabled.
+7. **Encoder failure.** Not reproducible on purpose; if the encoder fails while live, the Studio rebuilds it once ("The encoder was restarted…") and on a second failure ends the broadcast with "The encoder failed…" — the button must show "Go live" again, never stay on "End stream" with a frozen picture.
+8. **macOS 14** (if a machine is available): the Live Studio opens and streams. On macOS 13 or older the window shows the "needs macOS 14" explanation instead.
+9. **TikTok** (not an acceptance criterion, O1): Platform TikTok shows the hint that a key from LIVE Producer is needed; with such a key the stream works like a custom server.
+
+## Not covered yet
+
+- Dual output 16:9 + 9:16 (prepared in the formats; second encoder in W10).
+- Screen capture, scenes, recording, multistreaming UI (W4–W11).
+- Windows (WebView2) and Linux (greyed out, O3).

@@ -2,7 +2,7 @@
  * Export of the highlights list as Markdown, CSV or JSON (Accordance-style "export highlights").
  * Rows carry references, colours (with the user's colour names) and styles. Passage text is added
  * only when the user asks for it, and only as `userApi.exportQuotes` returns it: free editions as
- * they are, protected text (works, RNT 1630) as far as the export guard grants it — the rest stays
+ * they are, protected text (works) as far as the export guard grants it — the rest stays
  * a reference with its citation. Nothing here reads text on its own.
  */
 import type { Anchor, ExportedQuote } from '../../ipc/api';
@@ -35,7 +35,7 @@ export interface QuoteIo {
 
 /**
  * Resolves the texts of `rows`. Free anchors go in batches (free texts are not counted by the
- * guard). Protected anchors (works, RNT 1630) go in ONE call, because one export is one action of
+ * guard). Protected anchors (works) go in ONE call, because one export is one action of
  * the export rule (ADR 0001: per action at most 40 chapters/sections, 30,000 characters, 25 % of a
  * work); that call takes at most [`QUOTE_BATCH`] of them, the rest stay references. A guard refusal
  * (pause, budget) leaves all protected ones as references; other errors are thrown.
@@ -44,8 +44,8 @@ export async function collectTexts(rows: readonly HighlightRow[], defaultVersion
   const quotes = new Map<number, ExportedQuote>();
   const take = rows.slice(0, EXPORT_TEXT_MAX);
   let withheld = rows.length - take.length;
-  const free = take.filter((r) => !isProtectedAnchor(r.anchor, defaultVersion));
-  const guarded = take.filter((r) => isProtectedAnchor(r.anchor, defaultVersion));
+  const free = take.filter((r) => !isProtectedAnchor(r.anchor));
+  const guarded = take.filter((r) => isProtectedAnchor(r.anchor));
   const ask = async (batch: readonly HighlightRow[]) => {
     const got = await io.exportQuotes(
       batch.map((r) => r.anchor),

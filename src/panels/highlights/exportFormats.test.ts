@@ -24,9 +24,9 @@ function fakeIo(budget: number): QuoteIo & { calls: Anchor[][] } {
   let left = budget;
   return {
     calls,
-    exportQuotes: vi.fn(async (anchors: Anchor[], dv: string): Promise<ExportedQuote[]> => {
+    exportQuotes: vi.fn(async (anchors: Anchor[]): Promise<ExportedQuote[]> => {
       calls.push(anchors);
-      const prot = anchors.some((a) => a.type === 'work' || (a.type === 'bible' && (a.version ?? dv) === 'RNT1630'));
+      const prot = anchors.some((a) => a.type === 'work');
       if (prot) {
         if (left <= 0) throw new Error('[export-pause:12] wait');
         left -= 1;
@@ -84,18 +84,18 @@ describe('highlight export records', () => {
 describe('collecting texts through the export guard', () => {
   it('asks free texts in batches and protected ones in a single guard action, the rest as references', async () => {
     const free = Array.from({ length: QUOTE_BATCH + 5 }, (_, i) => bible(43_001_001 + i));
-    const prot = Array.from({ length: QUOTE_BATCH * 2 }, (_, i) => bible(43_002_001 + i, 43_002_001 + i, 'green', 'RNT1630'));
+    const prot = Array.from({ length: QUOTE_BATCH * 2 }, () => work());
     const io = fakeIo(5);
     const r = await collectTexts([...free, ...prot], 'LUT1912', io);
     expect(io.calls.map((c) => c.length)).toEqual([QUOTE_BATCH, 5, QUOTE_BATCH]);
-    const isRnt = (a: Anchor) => a.type === 'bible' && a.version === 'RNT1630';
-    expect(io.calls.map((c) => new Set(c.map(isRnt)).size)).toEqual([1, 1, 1]);
+    const isWork = (a: Anchor) => a.type === 'work';
+    expect(io.calls.map((c) => new Set(c.map(isWork)).size)).toEqual([1, 1, 1]);
     expect(r.quotes.size).toBe(free.length + QUOTE_BATCH);
     expect(r.withheld).toBe(QUOTE_BATCH);
   });
 
   it('keeps every protected text a reference after a guard pause', async () => {
-    const prot = [bible(43_002_001, 43_002_001, 'green', 'RNT1630'), work()];
+    const prot = [work(), work()];
     const r = await collectTexts([bible(43_001_001), ...prot], 'LUT1912', fakeIo(0));
     expect(r.quotes.size).toBe(1);
     expect(r.withheld).toBe(2);

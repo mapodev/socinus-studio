@@ -5,7 +5,7 @@
  * Markdown. Only references are stored; Rust fetches the texts and applies the export guard while
  * typesetting, exactly like the PDF panel. Every change is undoable (⌘Z).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookPlus, FileDown, FileText, Heading, LibraryBig, Pilcrow, Plus, Printer, SeparatorHorizontal, Trash2 } from 'lucide-react';
 import { api, inTauri, type PdfPreview, type VersionInfo } from '../../ipc/api';
 import {
@@ -47,7 +47,7 @@ function Settings({ project, onError }: { project: BookProject; onError: (e: unk
   const key = `${project.id}:${project.updatedAt}`;
   useEffect(() => {
     if (!pending.current) setDraft(project);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sync only when the stored project changes (`key` = id + updatedAt)
   }, [key]);
   const flush = () => {
     clearTimeout(timer.current);
@@ -64,7 +64,8 @@ function Settings({ project, onError }: { project: BookProject; onError: (e: unk
     if (now) flush();
     else timer.current = setTimeout(flush, 500);
   };
-  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- save on unmount only; Settings is keyed by project id
+  useEffect(() => () => flush(), []);
 
   const segments = <K extends keyof BookSettings>(k: K, values: readonly BookSettings[K][], label: (v: BookSettings[K]) => string) => (
     <div className="bb-segments" role="radiogroup" aria-label={t(`book.${k === 'pageSize' ? 'pageSize' : k}`)}>
@@ -253,6 +254,8 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
   const [rendering, setRendering] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const key = `${project.id}:${project.updatedAt}:${project.blockCount}`;
+  /** This panel's place in Rust's preview queue (a book builder elsewhere never cancels it). */
+  const slot = useId();
   // One preview at a time: a change during a run asks for one more run afterwards.
   const running = useRef(false);
   const again = useRef(false);
@@ -268,7 +271,7 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
     setRendering(true);
     const id = current.current;
     bookApi
-      .render(id)
+      .render(id, slot)
       .then((p) => p && id === current.current && setPreview(p))
       .catch((e) => id === current.current && onError(e))
       .finally(() => {
@@ -288,7 +291,7 @@ function Preview({ project, onError }: { project: BookProject; onError: (e: unkn
     }
     const timer = setTimeout(() => render.current(), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers id, updatedAt and blockCount; `render` reads the latest project
   }, [key]);
 
   const urls = useSvgUrls(preview?.svgPages ?? []);
@@ -378,7 +381,7 @@ export function BookBuilderPanel(props: PanelProps) {
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(onError);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; `onError` only sets the message
   }, []);
   // "Add to Book…" elsewhere opens the panel at that book.
   useEffect(() => {

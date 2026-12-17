@@ -7,15 +7,18 @@
 //! (`ReadKind::Excerpt`). Bible texts here are free versions only.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_free_bible, is_protected, locate_version, version_id};
+use crate::commands::bible::{is_free_bible, locate_version, version_id};
 use crate::commands::library::REF_MIN_CONFIDENCE;
 use crate::commands::reader::{words_and_strongs, StrongBrief, WordInfo};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
+use crate::commands::wordstudy::variants::{cached, store_id, Recent};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -170,8 +173,9 @@ pub fn indexed_langs_in(store: &ContentStore) -> Result<Vec<String>> {
 }
 
 #[tauri::command]
-pub fn guide_ref_langs(state: State<'_, AppState>) -> Result<Vec<String>> {
-    indexed_langs_in(&*state.store()?)
+pub async fn guide_ref_langs(state: State<'_, AppState>) -> Result<Vec<String>> {
+    let store = state.store()?;
+    blocking(move || indexed_langs_in(&store)).await
 }
 
 struct Candidate {
@@ -191,9 +195,7 @@ pub(crate) struct RefDetail {
     pub(crate) canon_from: i64,
     pub(crate) canon_to: i64,
     pub(crate) block_id: i64,
-    pub(crate) block_ordinal: i64,
     pub(crate) section_id: i64,
-    pub(crate) section_ordinal: i64,
     pub(crate) section_title: String,
     pub(crate) host_json: String,
 }
@@ -201,7 +203,7 @@ pub(crate) struct RefDetail {
 pub(crate) fn ref_detail(c: &Connection, ref_id: i64) -> Result<Option<RefDetail>> {
     let mut stmt = c.prepare_cached(
         "SELECT w.id, w.title, w.author, w.lang, r.host_kind, r.char_start, r.char_end, r.raw, r.canon_from, r.canon_to,
-                b.id, b.ordinal, s.id, s.ordinal, s.title,
+                b.id, s.id, s.title,
                 CASE r.host_kind WHEN 'footnote' THEN f.json ELSE b.json END
            FROM ref r
            JOIN work w ON w.id = r.work_id
@@ -224,21 +226,41 @@ pub(crate) fn ref_detail(c: &Connection, ref_id: i64) -> Result<Option<RefDetail
         canon_from: r.get(8)?,
         canon_to: r.get(9)?,
         block_id: r.get(10)?,
-        block_ordinal: r.get(11)?,
-        section_id: r.get(12)?,
-        section_ordinal: r.get(13)?,
-        section_title: r.get::<_, Option<String>>(14)?.unwrap_or_default(),
-        host_json: r.get(15)?,
+        section_id: r.get(11)?,
+        section_title: r.get::<_, Option<String>>(12)?.unwrap_or_default(),
+        host_json: r.get(13)?,
     }))
 }
 
-/// Work passages for `canon_from..=canon_to` in `lang`, by relevance (verse > range > chapter,
-/// then narrower reference, then work and document order); `offset`/`limit` page through them
-/// (at most `MAX_HITS` per call). Each hit carries only a short excerpt.
-pub fn work_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: &str, offset: usize, limit: usize) -> Result<GuideRefs> {
-    let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
-    let limit = limit.clamp(1, MAX_HITS);
-    store.with(Db::Library, |c| {
+/// Sort key of a work passage (narrower reference, then work and document order), read without
+/// the block or footnote JSON. `None` below the reference confidence threshold.
+type RankKey = (i64, i64, i64, i64, bool, i64);
+
+fn ref_rank_key(c: &Connection, ref_id: i64) -> Result<Option<RankKey>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT r.canon_to - r.canon_from, w.id, s.ordinal, b.ordinal, r.host_kind = 'footnote', r.char_start
+           FROM ref r
+           JOIN work w ON w.id = r.work_id
+           LEFT JOIN footnote f ON r.host_kind = 'footnote' AND f.id = r.host_id
+           JOIN block b ON b.id = CASE r.host_kind WHEN 'footnote' THEN f.block_id ELSE r.host_id END
+           JOIN section s ON s.id = b.section_id
+          WHERE r.id = ?1 AND r.confidence >= ?2",
+    )?;
+    let mut rows = stmt.query(params![ref_id, REF_MIN_CONFIDENCE])?;
+    let Some(r) = rows.next()? else { return Ok(None) };
+    Ok(Some((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+}
+
+/// Key of one ranked candidate list: package generation, range, language.
+type RankedKey = (u64, i64, i64, String);
+
+/// The ranked work passages of the last ranges ("more" pages reuse their range's list).
+static RANKED: Mutex<Recent<RankedKey, Arc<Vec<(HitTier, i64)>>>> = Mutex::new(Recent::new(8));
+
+/// All work passages for `from..=to` in `lang`, ranked (ids only). A chapter or a book can have
+/// thousands; ranking them reads just the sort keys, never the passage text.
+fn ranked_refs(store: &ContentStore, c: &Connection, from: i64, to: i64, lang: &str) -> Result<Arc<Vec<(HitTier, i64)>>> {
+    cached(&RANKED, (store_id(store), from, to, lang.to_string()), || {
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut seen: HashSet<i64> = HashSet::new();
         let mut stmt = c.prepare_cached(
@@ -262,55 +284,61 @@ pub fn work_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: 
                 candidates.push(Candidate { ref_id, tier: HitTier::Chapter });
             }
         }
-
-        let mut details: Vec<(HitTier, i64, RefDetail)> = Vec::with_capacity(candidates.len());
+        let mut keyed: Vec<(HitTier, RankKey, i64)> = Vec::with_capacity(candidates.len());
         for cand in candidates {
-            if let Some(d) = ref_detail(c, cand.ref_id)? {
-                details.push((cand.tier, cand.ref_id, d));
+            if let Some(k) = ref_rank_key(c, cand.ref_id)? {
+                keyed.push((cand.tier, k, cand.ref_id));
             }
         }
-        details.sort_by(|a, b| {
-            let key = |x: &(HitTier, i64, RefDetail)| {
-                (x.0, x.2.canon_to - x.2.canon_from, x.2.work_id, x.2.section_ordinal, x.2.block_ordinal, x.2.host_kind == "footnote", x.2.char_start)
-            };
-            key(a).cmp(&key(b))
-        });
-        let total = details.len() as u32;
-        let page: Vec<_> = details.into_iter().skip(offset).take(limit).collect();
+        keyed.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        Ok(Arc::new(keyed.into_iter().map(|(tier, _, id)| (tier, id)).collect()))
+    })
+}
+
+/// Work passages for `canon_from..=canon_to` in `lang`, by relevance (verse > range > chapter,
+/// then narrower reference, then work and document order); `offset`/`limit` page through them
+/// (at most `MAX_HITS` per call). Each hit carries only a short excerpt; only the page's passages
+/// are read.
+pub fn work_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: &str, offset: usize, limit: usize) -> Result<GuideRefs> {
+    let (from, to) = (canon_from.min(canon_to), canon_from.max(canon_to));
+    let limit = limit.clamp(1, MAX_HITS);
+    store.with(Db::Library, |c| {
+        let ranked = ranked_refs(store, c, from, to, lang)?;
+        let total = ranked.len() as u32;
+        let page: Vec<(HitTier, i64)> = ranked.iter().skip(offset).take(limit).copied().collect();
         if !page.is_empty() {
             guard::check_read(ReadKind::Excerpt, page.len() as u32)?;
         }
-        let hits = page
-            .into_iter()
-            .map(|(tier, ref_id, d)| {
-                let text: String = serde_json::from_str::<serde_json::Value>(&d.host_json)
-                    .ok()
-                    .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_string))
-                    .unwrap_or_default();
-                GuideHit {
-                    ref_id,
-                    tier,
-                    work_id: d.work_id,
-                    work_title: d.work_title,
-                    work_author: d.work_author,
-                    work_lang: d.work_lang,
-                    section_id: d.section_id,
-                    section_title: d.section_title,
-                    block_id: d.block_id,
-                    in_footnote: d.host_kind == "footnote",
-                    raw: d.raw,
-                    canon_from: d.canon_from,
-                    canon_to: d.canon_to,
-                    excerpt: make_excerpt(&text, d.char_start.max(0) as usize, d.char_end.max(0) as usize, EXCERPT_MAX),
-                }
-            })
-            .collect();
+        let mut hits = Vec::with_capacity(page.len());
+        for (tier, ref_id) in page {
+            let Some(d) = ref_detail(c, ref_id)? else { continue };
+            let text: String = serde_json::from_str::<serde_json::Value>(&d.host_json)
+                .ok()
+                .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_string))
+                .unwrap_or_default();
+            hits.push(GuideHit {
+                ref_id,
+                tier,
+                work_id: d.work_id,
+                work_title: d.work_title,
+                work_author: d.work_author,
+                work_lang: d.work_lang,
+                section_id: d.section_id,
+                section_title: d.section_title,
+                block_id: d.block_id,
+                in_footnote: d.host_kind == "footnote",
+                raw: d.raw,
+                canon_from: d.canon_from,
+                canon_to: d.canon_to,
+                excerpt: make_excerpt(&text, d.char_start.max(0) as usize, d.char_end.max(0) as usize, EXCERPT_MAX),
+            });
+        }
         Ok(GuideRefs { total, hits })
     })
 }
 
 #[tauri::command]
-pub fn guide_work_refs(
+pub async fn guide_work_refs(
     state: State<'_, AppState>,
     canon_from: i64,
     canon_to: i64,
@@ -318,14 +346,18 @@ pub fn guide_work_refs(
     offset: Option<u32>,
     limit: Option<u32>,
 ) -> Result<GuideRefs> {
-    work_refs_in(
-        &*state.store()?,
-        canon_from,
-        canon_to,
-        &lang,
-        offset.unwrap_or(0) as usize,
-        limit.map(|l| l as usize).unwrap_or(MAX_HITS),
-    )
+    let store = state.store()?;
+    blocking(move || {
+        work_refs_in(
+            &store,
+            canon_from,
+            canon_to,
+            &lang,
+            offset.unwrap_or(0) as usize,
+            limit.map(|l| l as usize).unwrap_or(MAX_HITS),
+        )
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -361,7 +393,7 @@ pub(crate) fn verses_in(c: &Connection, version: &str, from: i64, to: i64, max: 
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-/// Text of a passage in free versions (protected ones like the Racovian NT are not allowed here).
+/// Text of a passage in free versions (the Racovian NT included; imported modules are not allowed here).
 pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
     if versions.len() > 6 {
         return Err(ContentError::Other("too many versions per call".into()));
@@ -379,8 +411,9 @@ pub fn passage_text_in(store: &ContentStore, versions: &[String], canon_from: i6
 }
 
 #[tauri::command]
-pub fn passage_text(state: State<'_, AppState>, versions: Vec<String>, canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
-    passage_text_in(&*state.store()?, &versions, canon_from, canon_to)
+pub async fn passage_text(state: State<'_, AppState>, versions: Vec<String>, canon_from: i64, canon_to: i64) -> Result<Vec<PassageText>> {
+    let store = state.store()?;
+    blocking(move || passage_text_in(&store, &versions, canon_from, canon_to)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -445,8 +478,9 @@ pub fn cross_refs_in(store: &ContentStore, canon_from: i64, canon_to: i64, versi
 }
 
 #[tauri::command]
-pub fn guide_cross_refs(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Vec<CrossRef>> {
-    cross_refs_in(&*state.store()?, canon_from, canon_to, &version)
+pub async fn guide_cross_refs(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Vec<CrossRef>> {
+    let store = state.store()?;
+    blocking(move || cross_refs_in(&store, canon_from, canon_to, &version)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -500,8 +534,9 @@ pub fn keywords_in(store: &ContentStore, canon_from: i64, canon_to: i64, lang: L
 }
 
 #[tauri::command]
-pub fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<Vec<Keyword>> {
-    keywords_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
+pub async fn guide_keywords(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<Vec<Keyword>> {
+    let store = state.store()?;
+    blocking(move || keywords_in(&store, canon_from, canon_to, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -696,8 +731,9 @@ pub fn original_text_in(store: &ContentStore, canon_from: i64, canon_to: i64, la
 }
 
 #[tauri::command]
-pub fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<OriginalText> {
-    original_text_in(&*state.store()?, canon_from, canon_to, lang.unwrap_or(Lang::En))
+pub async fn guide_original(state: State<'_, AppState>, canon_from: i64, canon_to: i64, lang: Option<Lang>) -> Result<OriginalText> {
+    let store = state.store()?;
+    blocking(move || original_text_in(&store, canon_from, canon_to, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -782,7 +818,7 @@ pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version:
     store.with(Db::Bible, |c| {
         let mut tried: Vec<&str> = Vec::new();
         for v in std::iter::once(version).chain(OUTLINE_VERSIONS) {
-            if tried.contains(&v) || is_protected(v) || locate_version(v) != Db::Bible {
+            if tried.contains(&v) || locate_version(v) != Db::Bible {
                 continue;
             }
             tried.push(v);
@@ -800,8 +836,9 @@ pub fn outline_in(store: &ContentStore, canon_from: i64, canon_to: i64, version:
 }
 
 #[tauri::command]
-pub fn guide_outline(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Outline> {
-    outline_in(&*state.store()?, canon_from, canon_to, &version)
+pub async fn guide_outline(state: State<'_, AppState>, canon_from: i64, canon_to: i64, version: String) -> Result<Outline> {
+    let store = state.store()?;
+    blocking(move || outline_in(&store, canon_from, canon_to, &version)).await
 }
 
 #[cfg(test)]
@@ -896,6 +933,34 @@ mod tests {
         assert_ne!(first.hits[0].ref_id, second.hits[0].ref_id);
     }
 
+    /// Ranking from the sort keys alone gives the order the full passages give, and a "more" page
+    /// reuses the range's ranked list instead of ranking again.
+    #[test]
+    fn ranking_reads_keys_only_and_pages_reuse_it() {
+        let Some(store) = store() else { return };
+        let (from, to) = (45009000, 45009999);
+        let all = store
+            .with(Db::Library, |c| {
+                let ranked = ranked_refs(&store, c, from, to, "de")?;
+                let mut full = Vec::new();
+                for (tier, id) in ranked.iter() {
+                    let d = ref_detail(c, *id)?.expect("ranked passage has details");
+                    let k = ref_rank_key(c, *id)?.expect("ranked passage has a key");
+                    assert_eq!((k.0, k.1, k.4, k.5), (d.canon_to - d.canon_from, d.work_id, d.host_kind == "footnote", d.char_start));
+                    full.push((*tier, k));
+                }
+                let again = ranked_refs(&store, c, from, to, "de")?;
+                assert!(Arc::ptr_eq(&ranked, &again), "the second page ranked again");
+                Ok(full)
+            })
+            .unwrap();
+        assert!(all.len() > MAX_HITS);
+        assert!(all.windows(2).all(|w| w[0] <= w[1]), "ranked list out of order");
+        let page = work_refs_in(&store, from, to, "de", MAX_HITS, MAX_HITS).unwrap();
+        assert_eq!(page.total as usize, all.len());
+        assert_eq!(page.hits.len(), (all.len() - MAX_HITS).min(MAX_HITS));
+    }
+
     #[test]
     fn only_de_and_en_are_indexed_and_other_langs_are_empty() {
         let Some(store) = store() else { return };
@@ -913,7 +978,7 @@ mod tests {
         let t = passage_text_in(&store, &["LUT1912".into(), "KJV".into()], 43003016, 43003016).unwrap();
         assert!(t[0].verses[0].text.starts_with("Also hat Gott die Welt geliebt"));
         assert!(t[1].verses[0].text.starts_with("For God so loved"));
-        assert!(passage_text_in(&store, &["RNT1630".into()], 43003016, 43003016).is_err());
+        assert!(passage_text_in(&store, &["RNT1630".into()], 43003016, 43003016).is_ok(), "the Racovian NT is free");
         let ps = passage_text_in(&store, &["KJV".into()], 19119000, 19119999).unwrap();
         assert_eq!(ps[0].verses.len(), 176);
     }

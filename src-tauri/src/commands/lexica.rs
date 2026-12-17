@@ -377,6 +377,9 @@ pub fn licences_of(store: &ContentStore) -> Vec<open::Dataset> {
 }
 
 #[tauri::command]
-pub fn open_data_licenses(state: State<'_, AppState>) -> Vec<open::Dataset> {
-    state.store().map(|s| licences_of(&s)).unwrap_or_else(|_| open::builtin_datasets())
+pub async fn open_data_licenses(state: State<'_, AppState>) -> Result<Vec<open::Dataset>> {
+    // Reads the Bible pool, which a word chart or a hit analysis may hold for a while: on the
+    // blocking pool, never on the main thread (where a busy pool froze every window).
+    let Ok(store) = state.store() else { return Ok(open::builtin_datasets()) };
+    Ok(blocking(move || Ok(licences_of(&store))).await.unwrap_or_else(|_| open::builtin_datasets()))
 }

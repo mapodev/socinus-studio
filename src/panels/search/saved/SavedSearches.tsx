@@ -4,7 +4,7 @@
  * applies a saved search handed over as panel parameter `savedRun` (from the list or the one box)
  * after checking its filters against what is installed.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BookmarkPlus, Bookmark, Pencil, Trash2, X } from 'lucide-react';
 import { useT } from '../../../app/i18n';
 import { useSettings } from '../../../app/store';
@@ -73,7 +73,7 @@ export function useSavedRun(props: PanelProps, kinds: readonly SavedSearchKind[]
       mounted.current = false;
     };
   }, []);
-  useEffect(() => {
+  const onRun = useEffectEvent(() => {
     if (!run || !kinds.includes(run.kind) || applied.has(run.nonce)) return;
     applied.add(run.nonce);
     void checkRun(run, defaultVersion).then((c) => {
@@ -85,8 +85,10 @@ export function useSavedRun(props: PanelProps, kinds: readonly SavedSearchKind[]
       const p = panel.current;
       if (savedRunOf(p.params)?.nonce === run.nonce) p.api.updateParameters({ ...p.params, savedRun: undefined });
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run?.nonce]);
+  });
+  // Once per new saved run, not on every parameter update.
+  const nonce = run?.nonce;
+  useEffect(() => onRun(), [nonce]);
   if (issues.length === 0) return null;
   return (
     <p className="saved-run-note" role="status">
@@ -101,10 +103,11 @@ export function useSavedRun(props: PanelProps, kinds: readonly SavedSearchKind[]
 /** Switches the panel to the tab of each new saved run (also when `tab` itself did not change). */
 export function useSavedRunTab(props: PanelProps, setTab: (kind: SavedSearchKind) => void): void {
   const run = savedRunOf(props.params);
-  useEffect(() => {
+  const onRun = useEffectEvent(() => {
     if (run) setTab(run.kind);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run?.nonce]);
+  });
+  const nonce = run?.nonce;
+  useEffect(() => onRun(), [nonce]);
 }
 
 /** Closes a popover when the pointer goes down outside its toggle (`wrap`) and the floating box (`pop`). */
@@ -329,15 +332,15 @@ export function SavedSearchesMenu({ props }: { props: PanelProps }) {
   useOutside(wrap, ref, open, close);
   const { data } = useUserData(() => (inTauri() ? searchesApi.list() : Promise.resolve([])), ['searches'], []);
   const list = sortSaved(data ?? [], lang);
-  useEffect(() => {
+  const focusAfterReload = useEffectEvent(() => {
     const i = focusAt.current;
     if (i == null || !open) return;
     focusAt.current = null;
     const rows = ref.current?.querySelectorAll<HTMLElement>('.saved-row') ?? [];
     const row = rows[Math.min(i, rows.length - 1)];
     (row?.querySelector<HTMLElement>('.saved-run:not(:disabled), .icon-btn') ?? title.current)?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  });
+  useEffect(() => focusAfterReload(), [data]);
   if (!inTauri()) return null;
   const run = (s: SavedSearch) => {
     const params = runParams(s);

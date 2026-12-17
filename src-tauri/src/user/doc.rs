@@ -43,7 +43,7 @@ pub fn sanitize(doc: &Value) -> Result<(Value, String)> {
 fn protected_anchor(node: &Value) -> Option<bool> {
     let anchor = node.get("attrs")?.get("anchor")?;
     match serde_json::from_value::<Anchor>(anchor.clone()) {
-        // An embed without edition counts as protected: it could carry RNT text.
+        // An embed without edition counts as protected: its text cannot be tied to a free edition.
         Ok(Anchor::Bible { version: None, .. }) => Some(true),
         Ok(a) => Some(a.is_protected()),
         // Unreadable anchor: treat as protected to be safe.
@@ -138,14 +138,14 @@ mod tests {
             {"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":3,"charStart":0,"charEnd":50},"text":"GEHEIM"},
              "content":[{"type":"text","text":"GEHEIMER WERKTEXT"}]},
             {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016}},
-             "content":[{"type":"text","text":"RNT-TEXT"}]},
+             "content":[{"type":"text","text":"Sic Deus dilexit"}]},
             {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"LUT1912","canonFrom":43003016,"canonTo":43003016}},
              "content":[{"type":"text","text":"Also hat Gott die Welt geliebt"}]}
         ]});
         let (clean, text) = sanitize(&doc).unwrap();
         let s = clean.to_string();
         assert!(!s.contains("GEHEIM"));
-        assert!(!s.contains("RNT-TEXT"));
+        assert!(s.contains("Sic Deus dilexit"), "the Racovian NT is free since 2026-12-14");
         assert!(s.contains("Also hat Gott"));
         assert!(text.contains("Own thoughts"));
         assert!(text.contains("Also hat Gott"));
@@ -175,12 +175,14 @@ mod tests {
     fn free_embed_text_attribute_is_kept_and_searchable() {
         let doc = json!({"type":"doc","content":[
             {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"KJV","canonFrom":43003016,"canonTo":43003016},"text":"For God so loved"}},
-            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016},"text":"RNT-ATTR"}}
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"bible","version":"RNT1630","canonFrom":43003016,"canonTo":43003016},"text":"RNT-ATTR"}},
+            {"type":"verseEmbed","attrs":{"anchor":{"type":"work","workSlug":"k","lang":"de","blockId":3,"charStart":0,"charEnd":50},"text":"WORK-ATTR"}}
         ]});
         let (clean, text) = sanitize(&doc).unwrap();
         assert!(text.contains("For God so loved"));
-        assert!(!clean.to_string().contains("RNT-ATTR"));
-        assert!(!text.contains("RNT-ATTR"));
+        assert!(text.contains("RNT-ATTR"), "the Racovian NT is free since 2026-12-14");
+        assert!(!clean.to_string().contains("WORK-ATTR"));
+        assert!(!text.contains("WORK-ATTR"));
     }
 
     #[test]

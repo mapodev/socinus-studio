@@ -19,6 +19,7 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.lastRead',
   'sozzini.speech',
   'sozzini.markColor',
+  'sozzini.markStyle',
   'sozzini.links',
   'sozzini.copyverses',
   'sozzini.slides',
@@ -27,12 +28,19 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.palette.recent',
   'sozzini.guide.sections',
   'sozzini.contextRail',
+  'sozzini.focusReading',
   'sozzini.cite',
   'sozzini.hintsDone',
+  'sozzini.forumCard',
   'sozzini.bookmarks.sort',
+  'sozzini.readingProgress',
 ];
-/** App keys that never travel (update check state, the one-time report hint and the dismissed sync place offer of this installation). */
-export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.sync.placeOfferDismissed'];
+/**
+ * App keys that never travel (update check state, the one-time report and forum hints, the first
+ * start with the forum feature, the dismissed sync place offer and the teleprompter's run state —
+ * mirror and speed fit this machine's prompter glass, the deck link this machine's slides).
+ */
+export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.forumHint', 'sozzini.forumSince', 'sozzini.sync.placeOfferDismissed', 'sozzini.prompter'];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);
 /** Larger single values stay out (nothing the app writes comes close). */
@@ -191,6 +199,9 @@ export function nextAutoAt(v: AutoView, now: number): number | null {
 /** Status line of the automatic backup: text key and values. */
 export function autoStatusLine(v: AutoView): { key: string; vars?: Record<string, string | number> } {
   if (v.running) return { key: 'fullBackup.auto.running' };
+  // `autobackup.json` was damaged and reset (kept aside): shown until the next backup succeeds
+  const failedLast = !!v.status.failedAt && (v.status.lastAt == null || v.status.failedAt > v.status.lastAt);
+  if (failedLast && v.status.lastError?.includes('[backup:config-damaged]')) return { key: 'fullBackup.auto.damaged' };
   if (!v.enabled || !v.folder) return { key: 'fullBackup.auto.off' };
   if (!v.folderOk) return { key: 'fullBackup.auto.folderGone' };
   if (v.status.lastError && v.status.failedAt && (v.status.lastAt == null || v.status.failedAt > v.status.lastAt)) {

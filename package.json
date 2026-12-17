@@ -1,7 +1,7 @@
 {
   "name": "socinus-studio",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -15,7 +15,9 @@
     "test:release": "node scripts/release-tests.mjs",
     "shots": "node scripts/shots.mjs",
     "menu:json": "UPDATE_MENU_JSON=1 vitest run src/app/menu/model.test.ts",
-    "e2e:dnd": "node scripts/e2e/dnd.mjs"
+    "e2e:dnd": "node scripts/e2e/dnd.mjs",
+    "dockview:css": "node scripts/dockview-css.mjs",
+    "lint": "eslint src --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -31,12 +33,16 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.8",
+    "@babel/eslint-parser": "^8.1.8",
     "@tauri-apps/cli": "^2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "happy-dom": "^21.0.4",
     "playwright": "^1.66.0",
     "typescript": "^7.0.2",

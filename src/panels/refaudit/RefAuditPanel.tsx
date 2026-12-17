@@ -32,6 +32,7 @@ import type { PanelProps } from '../registry';
 import './refaudit.css';
 import './texts';
 import { errorText } from '../../app/userData';
+import { FIND_ROOT } from '../../app/find/registry';
 
 const LANGS: { id: AuditLang; label: string }[] = [
   { id: 'auto', label: '' },
@@ -138,7 +139,7 @@ export function RefAuditPanel(props: PanelProps) {
         setBusy(false);
       }
     },
-    [ui],
+    [ui, t],
   );
 
   // Scan on source, options or interface language change.
@@ -273,7 +274,7 @@ export function RefAuditPanel(props: PanelProps) {
           </button>
         )}
       </div>
-      <div className="ra-scroll">
+      <div className="ra-scroll" {...FIND_ROOT}>
         {pasting && (
           <div className="ra-paste">
             <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('refaudit.pastePlaceholder')} rows={6} aria-label={t('refaudit.paste')} />

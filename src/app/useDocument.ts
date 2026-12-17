@@ -4,11 +4,11 @@
  * (before export, before switching documents). `onBlur` on the editor root ends its undo entry:
  * typing after focus came back is a new entry (as in the note editor).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
-import { errorText, useUserDataChanged } from './userData';
+import { changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
 import { useT } from './i18n';
-import { createAutosave, flushOnHide } from './autosave';
+import { createAutosave, createOwnEcho, flushOnHide } from './autosave';
 import { sealUndo } from './undo';
 
 export interface TypedDocument<T> {
@@ -52,6 +52,8 @@ export function useTypedDocument<T extends object>(
   const flush = useCallback(() => autosave.flush(), [autosave]);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const known = useRef('');
+  /** Own saves: their change events skip the refetch. */
+  const echo = useMemo(() => createOwnEcho(), []);
   /** The version shown (`updatedAt`): saves are written on top of it. */
   const base = useRef<{ id: number | null; at: number | null }>({ id: null, at: null });
   /** After a conflict copy, edits of `from` go to the copy `to` (the other text stays untouched). */
@@ -63,7 +65,14 @@ export function useTypedDocument<T extends object>(
     if (c.id == null || !c.doc) return;
     try {
       const target = targetOf(c.id);
-      const saved = await userApi.updateDocument(target, c.title.trim() || t('notes.untitled'), c.doc, c.tags, base.current.id === target ? base.current.at : null);
+      echo.start();
+      const saved = await userApi.updateDocument(target, c.title.trim() || t('notes.untitled'), c.doc, c.tags, base.current.id === target ? base.current.at : null).then(
+        (r) => (echo.done(true), r),
+        (e: unknown) => {
+          echo.done(false);
+          throw e;
+        },
+      );
       const copy = saved.conflictCopy;
       if (copy) {
         // changed meanwhile (sync, undo, another window): the edit is a conflict copy and editing
@@ -72,7 +81,7 @@ export function useTypedDocument<T extends object>(
         base.current = { id: copy.id, at: copy.updatedAt };
         known.current = JSON.stringify(copy.doc);
         setStatus('saved');
-        setError(t('notes.savedAsCopy'));
+        setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
         setDocId(copy.id);
         setFolderId(copy.folderId);
         onRedirectRef.current?.(copy.id);
@@ -83,20 +92,31 @@ export function useTypedDocument<T extends object>(
       setStatus('saved');
       setError(null);
     } catch (e) {
+      // held by another process for a moment: written with the next try, nothing is lost
+      if (isBusyError(e)) {
+        setStatus('saving');
+        autosave.touch();
+        return;
+      }
       setStatus('error');
       setError(errorText(e, t));
     }
   };
 
+  // The latest `write`: an older one would save the untitled fallback and messages in the language
+  // the editor had when `schedule` was made.
+  const writeRef = useRef(write);
+  writeRef.current = write;
+
   const schedule = useCallback(() => {
     const c = current.current;
-    save.current = () => write(c);
+    save.current = () => writeRef.current(c);
     setStatus('saving');
     autosave.touch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autosave]);
 
-  useEffect(() => {
+  // Loads only when the document id changes (a language switch must not reload the editor).
+  const open = useEffectEvent((id: number | null) => {
     if (id != null && redirect.current?.to === id) {
       // the panel follows the conflict copy this editor already shows: keep the state (pending
       // edits of the original id still go to the copy through `redirect`)
@@ -132,8 +152,8 @@ export function useTypedDocument<T extends object>(
       alive = false;
       void flush();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  });
+  useEffect(() => open(id), [id]);
 
   // App undo/redo or another window changed this document: show it unless edits are pending. App
   // undo of the save that made the conflict copy shown here goes back to the original.
@@ -166,7 +186,14 @@ export function useTypedDocument<T extends object>(
         else onRedirectRef.current?.(back);
       });
   };
-  useUserDataChanged(['documents'], () => refresh(false));
+  useUserDataChanged(['documents'], (area, change) => {
+    // the echo of an own save needs no refetch (`area: all` comes from undo, sync or restore)
+    if (area === 'documents' && echo.isEcho()) return;
+    // a save in another editor names its document: no refetch of this one
+    const at = current.current.id;
+    if (!changeTouches(change, at, at == null ? null : targetOf(at))) return;
+    refresh(false);
+  });
 
   const setTitle = useCallback(
     (next: string) => {

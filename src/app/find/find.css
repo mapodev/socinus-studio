@@ -40,3 +40,5 @@
 
 ::highlight(sz-find) { background-color: var(--c-highlight); color: var(--c-on-highlight); }
 ::highlight(sz-find-current) { background-color: var(--c-accent); color: var(--c-on-accent); }
+/* A text area holding the current match (its text cannot be painted): outlined, match selected. */
+[data-find-current] { outline: 2px solid var(--c-accent); outline-offset: 1px; }

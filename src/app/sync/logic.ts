@@ -41,6 +41,8 @@ export function previewTotals(p: SyncPreview | null): { toHere: number; toFile: 
 export function needsAttention(s: SyncStatus): boolean {
   return (
     ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) ||
+    // a pause after failures needs the user; a pause the user chose does not
+    (s.state === 'paused' && !s.userPaused) ||
     s.held > 0 ||
     (s.heldDeletes ?? 0) > 0 ||
     (s.siblingsRefused ?? 0) > 0 ||
@@ -111,6 +113,7 @@ export function errorKey(error: unknown): { key: string; code: string } {
   if (/^sync\.err\.\w+$/.test(code)) return { key: code, code };
   if (code === 'E_WRONG_KEY') return { key: 'sync.err.wrongKey', code };
   if (code === 'E_NEED_KEY') return { key: 'sync.err.needKey', code };
+  if (code === 'E_DOWNGRADE') return { key: 'sync.err.downgrade', code };
   return { key: 'sync.err.generic', code: code.slice(0, 80) };
 }
 

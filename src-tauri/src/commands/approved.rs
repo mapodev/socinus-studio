@@ -305,8 +305,14 @@ impl SaveTickets {
 pub static SAVE_TICKETS: SaveTickets = SaveTickets::new();
 
 /// File kinds a save ticket can be issued for: (kind, extension, filter label).
-const SAVE_KINDS: [(&str, &str, &str); 5] =
-    [("pdf", "pdf", "PDF"), ("md", "md", "Markdown"), ("png", "png", "PNG"), ("csv", "csv", "CSV"), ("json", "json", "JSON")];
+const SAVE_KINDS: [(&str, &str, &str); 6] = [
+    ("pdf", "pdf", "PDF"),
+    ("md", "md", "Markdown"),
+    ("png", "png", "PNG"),
+    ("csv", "csv", "CSV"),
+    ("json", "json", "JSON"),
+    ("epub", "epub", "EPUB"),
+];
 
 /// Text file kinds [`save_text_file`] writes.
 const TEXT_KINDS: [&str; 3] = ["md", "csv", "json"];
@@ -320,14 +326,18 @@ pub struct SaveTarget {
     pub path: String,
 }
 
-/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`) named `name`; returns a ticket
-/// for that file, `None` if the dialog was cancelled.
+/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`, `epub`) named `name`; returns a ticket
+/// for that file, `None` if the dialog was cancelled. The dialog waits on the blocking pool: held
+/// open for minutes, it must not occupy an async runtime worker.
 #[tauri::command]
 pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> Result<Option<SaveTarget>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (kind, ext, label) = SAVE_KINDS.into_iter().find(|(k, _, _)| *k == kind).ok_or_else(|| format!("unknown file kind {kind}"))?;
     let file = crate::commands::cite::safe_file_name(&name, ext);
-    let Some(picked) = app.dialog().file().add_filter(label, &[ext]).set_file_name(file).blocking_save_file() else {
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().add_filter(label, &[ext]).set_file_name(file).blocking_save_file())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
@@ -349,30 +359,70 @@ fn text_target(ticket: &str, kind: &str, content_len: usize) -> Result<(PathBuf,
     if content_len > MAX_TEXT_FILE_BYTES {
         return Err("[export-too-large] the export is too large".into());
     }
-    let mut path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
-    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(kind)) != Some(true);
+    let path = SAVE_TICKETS.redeem(ticket, kind).ok_or_else(|| "[save-ticket] choose the file again".to_string())?;
+    Ok(with_extension(path, kind))
+}
+
+/// The file a save dialog returned, with the extension `ext`. An extension the dialog dropped (a
+/// name typed without it, on systems whose dialog does not add it) is added; the second value
+/// then says the file must be new: the dialog confirmed overwriting the name it showed, not the
+/// one with the extension ([`write_target`]).
+pub fn with_extension(mut path: PathBuf, ext: &str) -> (PathBuf, bool) {
+    let fresh = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(ext)) != Some(true);
     if fresh {
-        path.set_extension(kind);
+        path.set_extension(ext);
     }
-    Ok((path, fresh))
+    (path, fresh)
+}
+
+/// Writes an export to the file of a save dialog. A `fresh` name ([`with_extension`]) is created,
+/// never replaced (`[file-exists] <path>`, no check-then-write race). `commit` runs once the file
+/// is open and before anything is written (e.g. counting the export with the guard); if it fails,
+/// the file is left as it was (a new one is removed again).
+pub fn write_target(path: &Path, fresh: bool, bytes: &[u8], commit: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .create_new(fresh)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
+    if let Err(e) = commit() {
+        drop(file);
+        if fresh {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(e);
+    }
+    file.set_len(0).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())
+}
+
+/// Writes a share file (`.szchain`, topic paths) to the path a native save dialog returned, by the
+/// same rule as every other export: the extension is added when the dialog dropped it (or gave
+/// another one), and such a name is created, never replaced (`[file-exists] <path>`), because the
+/// dialog confirmed overwriting only the name it showed. A name the dialog showed with the
+/// extension was confirmed by the dialog itself and is replaced. Returns the written path.
+pub fn write_dialog_file(path: PathBuf, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let (path, fresh) = with_extension(path, ext);
+    write_target(&path, fresh, bytes, || Ok(()))?;
+    Ok(path)
 }
 
 /// Writes a text export (Markdown, CSV, JSON) to the file of a save ticket ([`save_target`]); a
 /// path from the UI is never written to. The caller built `content` from references and from
-/// texts the export guard granted (`user_export_quotes`); returns the written path.
+/// texts the export guard granted (`user_export_quotes`); returns the written path. Async with the
+/// write on the blocking pool: a sync command runs on the main thread, and writing up to
+/// [`MAX_TEXT_FILE_BYTES`] to a slow (network, cloud) folder froze every window.
 #[tauri::command]
-pub fn save_text_file(ticket: String, kind: String, content: String) -> Result<String, String> {
-    use std::io::Write;
-    let (path, fresh) = text_target(&ticket, &kind, content.len())?;
-    // A name the dialog did not confirm is created, never replaced (no check-then-write race).
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(!fresh)
-        .create_new(fresh)
-        .open(&path)
-        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { format!("[file-exists] {}", path.display()) } else { e.to_string() })?;
-    file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+pub async fn save_text_file(ticket: String, kind: String, content: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || write_text_file(&ticket, &kind, &content)).await.map_err(|e| e.to_string())?
+}
+
+fn write_text_file(ticket: &str, kind: &str, content: &str) -> Result<String, String> {
+    let (path, fresh) = text_target(ticket, kind, content.len())?;
+    write_target(&path, fresh, content.as_bytes(), || Ok(()))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -407,21 +457,90 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ss-text-{}", rand::random::<u32>()));
         std::fs::create_dir_all(&dir).unwrap();
         let csv = SAVE_TICKETS.issue("csv", dir.join("list.csv"));
-        assert!(save_text_file(csv.clone(), "json".into(), "x".into()).is_err(), "other kind");
-        assert_eq!(save_text_file(csv.clone(), "csv".into(), "a;b\n".into()).unwrap(), dir.join("list.csv").to_string_lossy());
+        assert!(write_text_file(&csv, "json", "x").is_err(), "other kind");
+        assert_eq!(write_text_file(&csv, "csv", "a;b\n").unwrap(), dir.join("list.csv").to_string_lossy());
         assert_eq!(std::fs::read_to_string(dir.join("list.csv")).unwrap(), "a;b\n");
-        assert!(save_text_file(csv, "csv".into(), "again".into()).is_err(), "used once");
+        assert!(write_text_file(&csv, "csv", "again").is_err(), "used once");
         let png = SAVE_TICKETS.issue("png", dir.join("x.png"));
-        assert!(save_text_file(png, "png".into(), "x".into()).is_err(), "no text kind");
+        assert!(write_text_file(&png, "png", "x").is_err(), "no text kind");
         let big = SAVE_TICKETS.issue("md", dir.join("big.md"));
-        assert!(save_text_file(big, "md".into(), "x".repeat(MAX_TEXT_FILE_BYTES + 1)).is_err(), "too large");
+        assert!(write_text_file(&big, "md", &"x".repeat(MAX_TEXT_FILE_BYTES + 1)).is_err(), "too large");
         // A dropped extension is added, but an existing file of that name is not replaced.
         std::fs::write(dir.join("taken.json"), "keep").unwrap();
         let json = SAVE_TICKETS.issue("json", dir.join("taken"));
-        assert!(save_text_file(json, "json".into(), "{}".into()).is_err());
+        assert!(write_text_file(&json, "json", "{}").is_err());
         assert_eq!(std::fs::read_to_string(dir.join("taken.json")).unwrap(), "keep");
         let fresh = SAVE_TICKETS.issue("json", dir.join("fresh"));
-        assert_eq!(save_text_file(fresh, "json".into(), "{}".into()).unwrap(), dir.join("fresh.json").to_string_lossy());
+        assert_eq!(write_text_file(&fresh, "json", "{}").unwrap(), dir.join("fresh.json").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Audit F9: share files from a native save dialog follow the export rule: a name the dialog
+    /// confirmed (with the extension) is replaced, a name it did not show (extension added or
+    /// changed) is never overwritten silently.
+    #[test]
+    fn dialog_share_files_never_replace_a_name_the_dialog_did_not_confirm() {
+        let dir = std::env::temp_dir().join(format!("ss-share-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Extension dropped: added, and a fresh file is written.
+        assert_eq!(write_dialog_file(dir.join("Chain"), "szchain", b"one").unwrap(), dir.join("Chain.szchain"));
+        assert_eq!(std::fs::read(dir.join("Chain.szchain")).unwrap(), b"one");
+        // The same dropped-extension name again: the existing file is kept.
+        let e = write_dialog_file(dir.join("Chain"), "szchain", b"two").unwrap_err();
+        assert!(e.starts_with("[file-exists]") && e.contains("Chain.szchain"), "{e}");
+        assert_eq!(std::fs::read(dir.join("Chain.szchain")).unwrap(), b"one");
+        // Another extension typed: replaced by ours, and never over an existing file either.
+        std::fs::write(dir.join("Path.sztopic"), b"keep").unwrap();
+        assert!(write_dialog_file(dir.join("Path.txt"), "sztopic", b"x").unwrap_err().starts_with("[file-exists]"));
+        assert_eq!(std::fs::read(dir.join("Path.sztopic")).unwrap(), b"keep");
+        assert!(!dir.join("Path.txt").exists());
+        // The name the dialog showed and confirmed: replaced (shorter content leaves no tail).
+        assert_eq!(write_dialog_file(dir.join("Chain.SZCHAIN"), "szchain", b"2").unwrap(), dir.join("Chain.SZCHAIN"));
+        assert_eq!(std::fs::read(dir.join("Chain.SZCHAIN")).unwrap(), b"2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Security audit 2026-12: every command that writes to a native save dialog's file decides
+    /// "new or confirmed" with `with_extension` (`write_dialog_file`, `write_target`), never by
+    /// adding the extension by hand and writing over whatever has that name.
+    #[test]
+    fn save_dialog_commands_never_add_the_extension_by_hand() {
+        let files = [
+            ("audit.rs", include_str!("audit.rs")),
+            ("crosslinks.rs", include_str!("crosslinks.rs")),
+            ("fullbackup.rs", include_str!("fullbackup.rs")),
+            ("pack.rs", include_str!("pack.rs")),
+            ("slides.rs", include_str!("slides.rs")),
+            ("topicpaths.rs", include_str!("topicpaths.rs")),
+            ("user.rs", include_str!("user.rs")),
+        ];
+        for (name, src) in files {
+            let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+            assert!(code.contains("blocking_save_file"), "{name} no longer shows a save dialog; update this list");
+            assert!(!code.contains(".set_extension("), "{name}: an extension added by hand replaces a file the dialog did not confirm");
+        }
+    }
+
+    /// An export file is written only after its charge passed; a failed charge leaves an existing
+    /// file untouched and creates no new one.
+    #[test]
+    fn write_target_commits_before_writing() {
+        let dir = std::env::temp_dir().join(format!("ss-target-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.pdf");
+        std::fs::write(&old, "keep").unwrap();
+        assert_eq!(write_target(&old, false, b"new", || Err("[export-pause:3] x".into())).unwrap_err(), "[export-pause:3] x");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "keep");
+        write_target(&old, false, b"new", || Ok(())).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new", "the dialog confirmed replacing it");
+        let fresh = dir.join("fresh.pdf");
+        assert!(write_target(&fresh, true, b"x", || Err("no".into())).is_err());
+        assert!(!fresh.exists(), "a failed charge leaves no empty file");
+        let err = write_target(&old, true, b"x", || Ok(())).unwrap_err();
+        assert!(err.starts_with("[file-exists]"), "{err}");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new");
+        assert_eq!(with_extension(dir.join("Predigt"), "pdf"), (dir.join("Predigt.pdf"), true));
+        assert_eq!(with_extension(dir.join("a.PDF"), "pdf"), (dir.join("a.PDF"), false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -444,6 +563,16 @@ mod tests {
         assert!(more.iter().all(|p| list.find(p.to_str().unwrap(), |_| true).is_some()));
     }
 
+    /// An absolute path on this platform for a fixture written with `/` (`/Users/t/a.docx`): on
+    /// Windows a path without a drive is not absolute, so it gets one (`C:/Users/t/a.docx`).
+    fn abs(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_string()
+        }
+    }
+
     /// A scratch folder with the given files (created empty).
     fn scratch(name: &str, files: &[&str]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("approved-{name}-{}", std::process::id()));
@@ -459,7 +588,7 @@ mod tests {
     fn a_path_in_another_unicode_form_or_spelling_is_the_approved_file() {
         // The tester's folder and file names (0.3.1, Intel Mac), approved decomposed, asked composed
         // and the other way round; the command gets the approved path back.
-        let nfd: String = "/Users/t/ARTIEKLN UND BÜCHER/Bibel Projekt/Trinität/Studium Trójcy Świętej – notatki.docx".nfd().collect();
+        let nfd: String = abs("/Users/t/ARTIEKLN UND BÜCHER/Bibel Projekt/Trinität/Studium Trójcy Świętej – notatki.docx").nfd().collect();
         let nfc: String = nfd.nfc().collect();
         assert_ne!(nfd, nfc);
         let list = Approved::new(8);
@@ -471,12 +600,19 @@ mod tests {
         assert_eq!(list.find(&nfd, |_| true), Some((PathBuf::from(&nfc), Match::Normalised)));
         // `.`, doubled and trailing separators are spelling, `..` is not.
         let list = Approved::new(8);
-        list.approve(&[PathBuf::from("/Users/t/Docs/a.docx")]);
-        for same in ["/Users/t/./Docs//a.docx", "/Users/t/Docs/a.docx/"] {
-            assert!(list.find(same, |_| true).is_some(), "{same}");
+        list.approve(&[PathBuf::from(abs("/Users/t/Docs/a.docx"))]);
+        for same in ["/Users/t/./Docs//a.docx", "/Users/t/Docs/a.docx/"].map(abs) {
+            assert!(list.find(&same, |_| true).is_some(), "{same}");
         }
-        assert!(list.find("/Users/t/Docs/x/../a.docx", |_| true).is_none(), "`..` resolves only on disk (and x does not exist)");
+        assert!(list.find(&abs("/Users/t/Docs/x/../a.docx"), |_| true).is_none(), "`..` resolves only on disk (and x does not exist)");
         assert_eq!(key(Path::new("/A/B.DOCX")) == key(Path::new("/a/b.docx")), cfg!(any(target_os = "macos", windows)));
+        #[cfg(windows)]
+        {
+            // Backslashes, a lower-case drive and a verbatim prefix are spellings of the same path.
+            for same in ["c:\\users\\T\\Docs\\A.docx", "\\\\?\\C:\\Users\\t\\Docs\\a.docx"] {
+                assert_eq!(list.find(same, |_| true), Some((PathBuf::from(abs("/Users/t/Docs/a.docx")), Match::Normalised)), "{same}");
+            }
+        }
     }
 
     #[test]
@@ -489,7 +625,8 @@ mod tests {
         let real = std::fs::canonicalize(&doc).unwrap();
         let got = list.find(real.to_str().unwrap(), |_| true).unwrap();
         assert_eq!(got.0, doc);
-        assert!(matches!(got.1, Match::Exact | Match::Canonical), "{got:?}");
+        // Windows: the canonical path carries a verbatim prefix (`\\?\C:\…`), which the key drops.
+        assert!(matches!(got.1, Match::Exact | Match::Normalised | Match::Canonical), "{got:?}");
         #[cfg(unix)]
         {
             // A linked folder, and a second (hard) link of the same file.
@@ -528,7 +665,8 @@ mod tests {
             assert!(!local(Path::new("\\\\?\\UNC\\server\\share\\a.docx")));
         }
         let list = Approved::new(4);
-        list.approve(&[PathBuf::from("/Users/t/a.docx")]);
+        list.approve(&[PathBuf::from(abs("/Users/t/a.docx"))]);
+        assert!(list.find(&abs("/Users/t/a.docx"), |_| true).is_some());
         assert!(list.find("//server/share/a.docx", |_| true).is_none());
         assert!(list.find("\\\\server\\share\\a.docx", |_| true).is_none());
     }

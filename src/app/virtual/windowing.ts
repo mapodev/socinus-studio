@@ -74,3 +74,48 @@ export function scrollToReveal(rowTop: number, rowHeight: number, scrollTop: num
   if (rowTop + rowHeight > scrollTop + viewport) return Math.max(0, rowTop + rowHeight - viewport);
   return scrollTop;
 }
+
+/**
+ * Measured row heights by row key, with their running sum: rows not measured yet are assumed to be
+ * as tall as the measured average rather than a fixed guess, so the scroll height stays close to
+ * the real one after the first screen of rows.
+ */
+export class HeightCache {
+  private readonly heights = new Map<string | number, number>();
+  private sum = 0;
+
+  get(key: string | number): number | undefined {
+    return this.heights.get(key);
+  }
+
+  /** Records a measured height; returns whether it changed. Zero heights (hidden rows) are ignored. */
+  set(key: string | number, height: number): boolean {
+    if (!(height > 0)) return false;
+    const old = this.heights.get(key);
+    if (old === height) return false;
+    this.sum += height - (old ?? 0);
+    this.heights.set(key, height);
+    return true;
+  }
+
+  clear(): void {
+    this.heights.clear();
+    this.sum = 0;
+  }
+
+  get size(): number {
+    return this.heights.size;
+  }
+
+  /** Height assumed for a row not measured yet: the measured average, else `fallback`. */
+  estimate(fallback: number): number {
+    return this.heights.size > 0 ? this.sum / this.heights.size : fallback;
+  }
+}
+
+/** `next` itself, or `prev` when both hold the same keys (memoised offsets stay valid). */
+export function sameKeys<T>(prev: readonly T[] | null, next: readonly T[]): readonly T[] {
+  if (!prev || prev.length !== next.length) return next;
+  for (let i = 0; i < next.length; i += 1) if (prev[i] !== next[i]) return next;
+  return prev;
+}

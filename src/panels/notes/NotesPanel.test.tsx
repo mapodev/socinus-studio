@@ -12,9 +12,20 @@ const user = vi.hoisted(() => ({
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
 }));
+const sync = vi.hoisted(() => ({ conflicts: vi.fn() }));
+const changes = vi.hoisted(() => ({ emit: null as null | ((area: string, change: unknown) => void) }));
 vi.mock('../../ipc/api', async (orig) => {
   const real = await orig<typeof import('../../ipc/api')>();
-  return { ...real, inTauri: () => true, userApi: { ...real.userApi, ...user } };
+  return {
+    ...real,
+    inTauri: () => true,
+    userApi: { ...real.userApi, ...user },
+    syncApi: { ...real.syncApi, ...sync },
+    listenUserDataChanged: async (cb: (area: string, change: unknown) => void) => {
+      changes.emit = cb;
+      return () => undefined;
+    },
+  };
 });
 
 const { NotesPanel } = await import('./NotesPanel');
@@ -27,6 +38,7 @@ beforeEach(() => {
   user.listFolders.mockResolvedValue([]);
   user.listTags.mockResolvedValue([]);
   user.createFolder.mockImplementation(async (name: string) => ({ id: 3, name, position: 0 }));
+  sync.conflicts.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -44,5 +56,22 @@ describe('NotesPanel folders', () => {
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Name der Mappe' })).toBeNull());
     expect(user.createFolder).toHaveBeenCalledTimes(1);
     expect(user.createFolder).toHaveBeenCalledWith('Predigten');
+  });
+});
+
+describe('NotesPanel conflict marks', () => {
+  it('asks only for ids, and typing in a note does not reload them', async () => {
+    render(<NotesPanel {...props()} />);
+    await waitFor(() => expect(sync.conflicts).toHaveBeenCalledTimes(1));
+    expect(sync.conflicts).toHaveBeenCalledWith(200, false);
+    await waitFor(() => expect(changes.emit).not.toBeNull());
+    // autosaves of a document's text: no conflict copy can come or go
+    changes.emit?.('documents', { area: 'documents', ids: [1], edit: true });
+    changes.emit?.('documents', { area: 'documents', ids: [1], edit: true });
+    await waitFor(() => expect(user.listDocuments.mock.calls.length).toBeGreaterThan(1));
+    expect(sync.conflicts).toHaveBeenCalledTimes(1);
+    // a document that came or went does reload them
+    changes.emit?.('documents', { area: 'documents', ids: [2] });
+    await waitFor(() => expect(sync.conflicts).toHaveBeenCalledTimes(2));
   });
 });

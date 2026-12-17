@@ -24,7 +24,8 @@
     let l = item.level
     counts.at(l) = counts.at(l) + 1
     for d in range(l + 1, 4) { counts.at(d) = 0 }
-    let number = numbering(patterns.at(l), counts.at(l))
+    let number = item.at("number", default: none)
+    if number == none { number = numbering(patterns.at(l), counts.at(l)) }
     block(above: if l == 0 { 1.1em } else { 0.55em }, inset: (left: 1.8em * l), {
       set par(justify: false, hanging-indent: 1.8em)
       par({

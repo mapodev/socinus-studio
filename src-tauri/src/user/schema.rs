@@ -199,6 +199,15 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::links::MIGRATION,        // V14 derived link index of documents (0.4.0, never journaled or synced)
     crate::sync::db::MIGRATION,     // V15 sync mirror and capture (0.4.0)
     super::ranges::MIGRATION,       // V16 named search ranges (0.4.0, V040-ACCORDANCE #4; local, not synced)
+    super::preaching::MIGRATION,    // V17 preaching log and stream/presentation session marks (N20, A4; local, not synced)
+    super::topicpaths::MIGRATION,   // V18 own topic paths (A7; local, not synced)
+    super::illustrations::MIGRATION, // V19 illustration library of the sermon editor (L64; local, not synced)
+    super::trainer::MIGRATION,       // V20 vocabulary and parsing trainer (N13; local, not synced)
+    super::lists::MIGRATION,         // V21 verse list notes, headings and smart lists (B5; local, not synced)
+    super::quiz::MIGRATION,          // V22 Bible quizzes (N25/A9; local, not synced)
+    super::crosslinks::MIGRATION,    // V23 own cross references and chains (A1; local, not synced)
+    super::reading::MIGRATION,       // V24 reading progress and coverage (A2)
+    super::reading::MIGRATION_SYNC,  // V25 readings of other devices (source `sync`, sync format 1.2)
 ];
 
 /// Current schema version.

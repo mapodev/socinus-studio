@@ -14,9 +14,11 @@ pub mod db;
 pub mod engine;
 pub mod file;
 pub mod gc;
+pub mod history;
 pub mod hlc;
 pub mod machine;
 pub mod ids;
+pub mod locate;
 pub mod merge;
 pub mod phone;
 pub mod place;
@@ -35,15 +37,25 @@ mod sim;
 #[cfg(test)]
 mod tests_db;
 #[cfg(test)]
+mod tests_downgrade;
+#[cfg(test)]
 mod tests_hardening;
 #[cfg(test)]
 mod tests_props;
+#[cfg(test)]
+mod tests_runtime;
+#[cfg(test)]
+mod tests_safety;
 #[cfg(test)]
 mod tests_shared;
 #[cfg(test)]
 mod tests_siblings;
 #[cfg(test)]
 mod tests_vectors;
+#[cfg(test)]
+mod tests_reading;
+#[cfg(test)]
+mod tests_xref;
 
 use std::fmt;
 

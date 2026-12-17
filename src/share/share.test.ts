@@ -87,10 +87,10 @@ describe('quotes and citation styles', () => {
     expect(citationFor(q.cite, 'chicago')).toBe('John 3:16–17 (Lutherbibel 1912)');
   });
 
-  it('protected editions always carry the full source', () => {
+  it('the Racovian NT is cited like a free edition (abbreviation, ADR 0010)', () => {
     const q = bibleQuote(source('RNT1630', 'RNT', 'de', [v(1)]));
-    expect(citationFor(q.cite, 'scholarlyDe')).toContain('Rakower Neues Testament 1630');
-    expect(citationFor(q.cite, 'sbl')).toContain('Rakower Neues Testament 1630');
+    expect(citationFor(q.cite, 'scholarlyDe')).toMatch(/\(RNT\)$/);
+    expect(citationFor(q.cite, 'sbl')).toMatch(/ RNT$/);
   });
 
   it('work quotations: styles and quotation marks', () => {

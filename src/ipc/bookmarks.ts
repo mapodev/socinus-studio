@@ -54,8 +54,17 @@ export const MAX_CATEGORY_NAME = 60;
 /** Most bookmarks one list call returns. */
 export const MAX_BOOKMARKS = 5000;
 
+/** The bookmarks of the Go › Bookmarks menu: newest `perGroup` per filled category (first `groups`)
+ * and without category; `more` = some were left out. */
+export interface MenuBookmarks {
+  bookmarks: BookmarkEntry[];
+  more: boolean;
+}
+
 export const bookmarksApi = {
   list: (filter: BookmarkFilter = {}, sort: BookmarkSort = 'date') => invoke<BookmarkEntry[]>('bookmarks_list', { filter, sort }),
+  /** Bounded menu slice (`bookmarks_menu`), never the whole list. */
+  menu: (perGroup: number, groups: number) => invoke<MenuBookmarks>('bookmarks_menu', { perGroup, groups }),
   addTo: (anchor: Anchor, label: string, category: CategoryChoice) =>
     invoke<AddedBookmark>('bookmark_add_to', {
       anchor,

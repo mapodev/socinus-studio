@@ -495,12 +495,14 @@ fn an_invalid_package_counts_as_missing() {
 }
 
 #[test]
-fn crossrefs_of_a_protected_edition_preview_in_a_free_one() {
+fn crossrefs_preview_in_the_requested_free_edition() {
+    // The Racovian NT is free since 2026-12-14 and previews its own verses (its file is not part of
+    // this fixture); here a bundled edition previews itself, and an unknown verse falls back to Luther.
     let s = stores("rnt");
-    let refs = crate::commands::reader::load_crossrefs(&s.split, 43003016, "RNT1630", "de").unwrap();
+    let refs = crate::commands::reader::load_crossrefs(&s.split, 43003016, "LUT1912", "de").unwrap();
     assert!(!refs.is_empty());
     for r in &refs {
-        assert_ne!(r.preview_version, "RNT1630", "protected text in a cross-reference preview");
+        assert_eq!(r.preview_version, "LUT1912");
         assert!(!r.preview.contains("(RNT)"));
     }
     let _ = std::fs::remove_dir_all(&s.dir);
@@ -512,7 +514,7 @@ fn bdb_part_stays_linear_on_hostile_html() {
     let html = format!("{}<blockquote><span class=\"strongs-number\">430</span></blockquote>", "</blockquote>".repeat(200_000));
     let t = std::time::Instant::now();
     assert!(lexica::bdb_part(&html, 430).is_some());
-    assert!(t.elapsed() < std::time::Duration::from_millis(500), "took {:?}", t.elapsed());
+    assert!(t.elapsed() < std::time::Duration::from_secs_f64(0.5 * crate::budget::timing_scale()), "took {:?}", t.elapsed());
 }
 
 #[test]
@@ -643,7 +645,9 @@ fn an_unverified_package_is_attached_later_in_the_background() {
     assert_eq!(super::attach_open_data(&first, &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
     assert!(first.iter().all(|c| !attached(c)));
     let pool = super::Pool::new(first);
-    super::finish_open_data(&pool, &s.dir, BUILD, Some(&cache)).unwrap();
+    let mode = std::sync::atomic::AtomicU8::new(super::OPEN_FALLBACK);
+    super::finish_open_data(&pool, &s.dir, BUILD, Some(&cache), &mode).unwrap();
+    assert_eq!(mode.into_inner(), super::OPEN_ATTACH, "a connection opened later gets the package, too");
     pool.each(|c| {
         assert!(attached(c));
         Ok(())
@@ -658,7 +662,9 @@ fn an_unverified_package_is_attached_later_in_the_background() {
     Connection::open(&pkg).unwrap().execute_batch("INSERT INTO xref VALUES (1, 1, 'x', 9, 1, 1);").unwrap();
     let late = super::Pool::new(conns());
     assert_eq!(super::attach_open_data(&conns(), &s.dir, BUILD, Some(&cache), true).unwrap(), super::OpenData::Pending);
-    assert!(super::finish_open_data(&late, &s.dir, BUILD, Some(&cache)).is_err());
+    let mode = std::sync::atomic::AtomicU8::new(super::OPEN_FALLBACK);
+    assert!(super::finish_open_data(&late, &s.dir, BUILD, Some(&cache), &mode).is_err());
+    assert_eq!(mode.into_inner(), super::OPEN_FALLBACK, "a connection opened later gets the stand-ins");
     late.each(|c| {
         assert!(!attached(c));
         Ok(())
@@ -695,6 +701,10 @@ fn reads_own_data(store: &ContentStore) {
 #[test]
 fn a_rejected_package_leaves_the_bible_readable() {
     let s = stores("rejected");
+    // The fixture's stores are not used here, and the split one holds the package attached: on
+    // Windows a file open in another connection cannot be removed (os error 32) below.
+    drop(s.whole);
+    drop(s.split);
     let split = s.dir.join("bible-split.db");
     let pkg = s.dir.join(open::FILE);
     seal(&split, &sha256_hex(&pkg));

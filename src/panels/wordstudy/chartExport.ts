@@ -1,6 +1,6 @@
 /**
  * Export of a word-study chart as a standalone SVG (and PNG drawn from it): title, donut and a
- * legend of labels, counts and shares. Aggregates only; the protected edition is never exported.
+ * legend of labels, counts and shares. Aggregates only.
  */
 import { donutArcs, percent, type DisplaySlice } from './chartModel';
 

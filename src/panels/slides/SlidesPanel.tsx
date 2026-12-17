@@ -9,16 +9,16 @@ import { errorText } from '../../app/userData';
 import { api, inTauri, type DeckMeta } from '../../ipc/api';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { deckForStorage, needsText, newDeck, parseDeck } from './deck';
+import { needsText, newDeck, parseDeck, type Slide } from './deck';
 import { resolveTexts } from './build';
 import { LiveView } from './LiveView';
 import { PresenterView } from './PresenterView';
-import { initPresentation, startPresentation } from './presentation';
+import { initPresentation, presentOrNotify } from './presentation';
 import { SlideCanvas } from './SlideCanvas';
 import { SlideEditor } from './SlideEditor';
 import { SlideList } from './SlideList';
 import { SourcePane } from './SourcePane';
-import { useSlides } from './store';
+import { saveDeck, useSlides } from './store';
 import './texts';
 import './texts.themes';
 import './palette';
@@ -26,24 +26,31 @@ import './slides.css';
 import { useDialogFocus } from '../../app/focusTrap';
 import { Floating } from '../../app/floating';
 
-/** Fetches text that is never stored (work quotes, protected verses) after loading a deck. */
-function useResolvedTexts(): void {
+/**
+ * Fetches text that is never stored (work quotes, protected verses) after loading a deck. Each slide
+ * object is tried once: a slide that cannot be resolved (the guard refused or paused, the work or
+ * edition is gone) keeps its placeholder and is not asked for again on every render; a reloaded
+ * deck or an edited slide (a new object) is tried again. The store changes only when text arrived.
+ */
+export function useResolvedTexts(): void {
   const deck = useSlides((s) => s.deck);
-  const pending = deck.slides.some(needsText);
-  const running = useRef<string | null>(null);
+  const tried = useRef(new WeakSet<Slide>());
   useEffect(() => {
-    if (!pending || !inTauri() || running.current === deck.id) return;
-    running.current = deck.id;
-    void resolveTexts(deck.slides).then((slides) => {
-      running.current = null;
+    if (!inTauri()) return;
+    const batch = deck.slides.filter((s) => needsText(s) && !tried.current.has(s));
+    if (batch.length === 0) return;
+    for (const s of batch) tried.current.add(s);
+    const deckId = deck.id;
+    void resolveTexts(batch).then((slides) => {
       const now = useSlides.getState();
-      if (now.deck.id !== deck.id) return;
+      if (now.deck.id !== deckId) return;
+      const resolved = new Map(slides.filter((s) => !needsText(s)).map((s) => [s.id, s]));
+      if (resolved.size === 0) return;
       // Replace only slides that are still unresolved; edits made meanwhile stay.
-      const byId = new Map(slides.map((s) => [s.id, s]));
-      const merged = now.deck.slides.map((s) => (needsText(s) ? (byId.get(s.id) ?? s) : s));
+      const merged = now.deck.slides.map((s) => (needsText(s) ? (resolved.get(s.id) ?? s) : s));
       useSlides.setState({ deck: { ...now.deck, slides: merged } });
     });
-  }, [deck, pending]);
+  }, [deck]);
 }
 
 export function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLDivElement | null>; onClose: () => void }) {
@@ -70,9 +77,19 @@ export function DeckMenu({ id, anchor, onClose }: { id: string; anchor: RefObjec
             role="menuitem"
             className="slides-menu-open"
             onClick={async () => {
-              const deck = parseDeck(await api.slidesLoad(d.id));
-              if (deck) setDeck(deck);
-              onClose();
+              setFailed(null);
+              try {
+                const deck = parseDeck(await api.slidesLoad(d.id));
+                if (!deck) {
+                  setFailed(t('slides.deckBroken'));
+                  return;
+                }
+                setDeck(deck);
+                onClose();
+              } catch (e) {
+                // A damaged or oversized deck file: say so, keep the menu open.
+                setFailed(errorText(e, t));
+              }
             }}
           >
             <span className="slides-menu-title">{d.title || t('slides.untitled')}</span>
@@ -120,7 +137,6 @@ export function SlidesPanel(props: PanelProps) {
   const setMode = useSlides((s) => s.setMode);
   const setTitle = useSlides((s) => s.setTitle);
   const setDeck = useSlides((s) => s.setDeck);
-  const markSaved = useSlides((s) => s.markSaved);
   const [menu, setMenu] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -132,11 +148,8 @@ export function SlidesPanel(props: PanelProps) {
   useResolvedTexts();
 
   const save = async () => {
-    const stamped = { ...deck, title: deck.title || t('slides.untitled'), updatedAt: Date.now() };
     try {
-      await api.slidesSave(stamped.id, deckForStorage(stamped));
-      useSlides.setState({ deck: { ...deck, title: stamped.title, updatedAt: stamped.updatedAt } });
-      markSaved();
+      await saveDeck(t('slides.untitled'));
       setSaveState(t('slides.saved'));
     } catch (e) {
       setSaveState(errorText(e, t));
@@ -183,7 +196,7 @@ export function SlidesPanel(props: PanelProps) {
           <Save size={16} />
         </button>
         {!presenting && mode !== 'live' && (
-          <button type="button" className="primary-btn small" disabled={!tauri || deck.slides.length === 0} onClick={() => void startPresentation()}>
+          <button type="button" className="primary-btn small" disabled={!tauri || deck.slides.length === 0} onClick={() => void presentOrNotify()}>
             <Play size={13} aria-hidden /> {t('slides.present')}
           </button>
         )}

@@ -19,6 +19,8 @@ import '../entity/texts';
 import './texts';
 import './explore.css';
 import { errorText } from '../../app/userData';
+import { FIND_ROOT } from '../../app/find/registry';
+import { instantAttrs } from '../../app/instantTargets';
 
 type Tab = 'books' | 'intertext' | 'arcs';
 type Metric = 'words' | 'verses' | 'chapters' | 'refs' | 'xrefs';
@@ -76,7 +78,7 @@ export function ExplorePanel(props: PanelProps) {
           ))}
         </div>
       </PanelHeader>
-      <div className="ex-body">
+      <div className="ex-body" {...FIND_ROOT}>
         {tab === 'books' && <BooksExplorer />}
         {tab === 'intertext' && <Intertext />}
         {tab === 'arcs' && <Arcs props={props} />}
@@ -99,7 +101,7 @@ function BooksExplorer() {
 
   useEffect(() => {
     entityApi.books().then(setStats).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
 
   const items = useMemo(() => (stats ?? []).map((s) => ({ book: s.book, value: s[metric] })), [stats, metric]);
   const total = items.reduce((a, b) => a + b.value, 0) || 1;
@@ -150,7 +152,7 @@ function BooksExplorer() {
                   pct: ((d.value / total) * 100).toFixed(1).replace('.', uiLang === 'en' ? '.' : ','),
                 });
                 return (
-                  <g key={d.book} className={`ex-dot g${GROUP_SLOT.get(d.group) ?? 0}`} aria-label={label} {...activate(() => openEntity('book', d.book))}>
+                  <g key={d.book} className={`ex-dot g${GROUP_SLOT.get(d.group) ?? 0}`} aria-label={label} {...activate(() => openEntity('book', d.book))} {...instantAttrs('book', d.book)}>
                     <title>{label}</title>
                     <circle cx={d.cx} cy={d.cy} r={d.r} />
                     <text className="ex-dot-label" x={d.cx} y={d.cy + maxR + DOT_LABEL_H - 3} textAnchor="middle">
@@ -191,7 +193,7 @@ function Intertext() {
     return () => {
       alive = false;
     };
-  }, [lang]);
+  }, [lang, t]);
 
   const cell = Math.max(5, (width - LABEL_W - 8) / 66);
   const x = (book: number) => LABEL_W + (book - 1) * cell;
@@ -225,7 +227,7 @@ function Intertext() {
             const n = colTotals.get(book) ?? 0;
             const h = n ? Math.max(1.5, Math.sqrt(n / colMax) * (HEAD_H - 14)) : 0;
             return (
-              <g key={book} className={`ex-col${book >= 40 ? ' nt' : ''}`} aria-label={`${name(book, uiLang)}: ${n}`} {...activate(() => openEntity('book', book))}>
+              <g key={book} className={`ex-col${book >= 40 ? ' nt' : ''}`} aria-label={`${name(book, uiLang)}: ${n}`} {...activate(() => openEntity('book', book))} {...instantAttrs('book', book)}>
                 <title>{`${name(book, uiLang)}: ${n}`}</title>
                 <rect className="ex-col-hit" x={x(book)} y={0} width={cell} height={HEAD_H} />
                 <rect className="ex-col-bar" x={x(book) + 0.5} y={HEAD_H - 4 - h} width={Math.max(1, cell - 1)} height={h} />
@@ -238,7 +240,7 @@ function Intertext() {
             const max = Math.max(1, ...w.books.map((b) => b.n));
             return (
               <g key={w.workId} className="ex-row">
-                <g className="ex-row-head" aria-label={w.title} {...activate(() => openEntity('work', w.workId))}>
+                <g className="ex-row-head" aria-label={w.title} {...activate(() => openEntity('work', w.workId))} {...instantAttrs('work', w.workId)}>
                   <title>{[w.title, w.author, w.year].filter(Boolean).join(' · ')}</title>
                   <rect className="ex-row-hit" x={0} y={y} width={LABEL_W - 6} height={ROW_H} />
                   <text className="ex-row-title" x={LABEL_W - 10} y={y + ROW_H / 2 + 1} textAnchor="end" dominantBaseline="middle">
@@ -259,7 +261,7 @@ function Intertext() {
                       rx={1.5}
                       style={{ fill: `color-mix(in srgb, var(--c-accent) ${heatPercent(heatStep(b.n, max))}%, var(--c-background))` }}
                       aria-label={label}
-                      {...activate(() => openEntity('work', w.workId))}
+                      {...activate(() => openEntity('work', w.workId))} {...instantAttrs('work', w.workId)}
                     >
                       <title>{label}</title>
                     </rect>
@@ -293,7 +295,7 @@ function Arcs({ props }: { props: PanelProps }) {
 
   useEffect(() => {
     entityApi.otNt().then(setLinks).catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
   useEffect(() => {
     setVerses(null);
     if (!pair) return;
@@ -305,7 +307,7 @@ function Arcs({ props }: { props: PanelProps }) {
     return () => {
       alive = false;
     };
-  }, [pair]);
+  }, [pair, t]);
 
   const shown = useMemo(() => {
     const top = (links ?? []).slice(0, TOP_ARCS);
@@ -352,7 +354,7 @@ function Arcs({ props }: { props: PanelProps }) {
                 aria-label={name(book, uiLang)}
                 onPointerEnter={() => setFocus(book)}
                 onPointerLeave={() => setFocus(null)}
-                {...activate(() => openEntity('book', book))}
+                {...activate(() => openEntity('book', book))} {...instantAttrs('book', book)}
               >
                 <title>{name(book, uiLang)}</title>
                 <circle cx={bx} cy={base} r={2.6} />

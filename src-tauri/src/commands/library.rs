@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -65,8 +66,9 @@ pub fn list_works_in(store: &ContentStore) -> Result<Vec<WorkInfo>> {
 }
 
 #[tauri::command]
-pub fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkInfo>> {
-    list_works_in(&*state.store()?)
+pub async fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkInfo>> {
+    let store = state.store()?;
+    blocking(move || list_works_in(&store)).await
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -108,8 +110,9 @@ pub fn work_toc_in(store: &ContentStore, work_id: i64) -> Result<WorkToc> {
 }
 
 #[tauri::command]
-pub fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc> {
-    work_toc_in(&*state.store()?, work_id)
+pub async fn get_work_toc(state: State<'_, AppState>, work_id: i64) -> Result<WorkToc> {
+    let store = state.store()?;
+    blocking(move || work_toc_in(&store, work_id)).await
 }
 
 /// Inline mark of a text (kursiv, fett, kapitaelchen, fussnote, glossar, link, he, el, …).
@@ -246,12 +249,26 @@ fn resolve_section(c: &Connection, work_id: i64, section_id: Option<i64>, block_
         .ok_or_else(|| ContentError::Other(format!("work {work_id} has no sections")))
 }
 
-/// Returns exactly one section (blocks, footnotes, glossary) after checking the read throttle.
+/// Key of a work section for the read throttle's "shown recently" memory
+/// ([`guard::check_read_seen`]): scrolling back to a section, or opening it again from the table
+/// of contents, within the hour costs nothing.
+pub fn section_read_key(work_id: i64, section_id: i64) -> String {
+    format!("work:{work_id}:section:{section_id}")
+}
+
+/// Key of a section's apparatus (footnotes, glossary) for the read throttle, see [`section_read_key`].
+pub fn apparatus_read_key(work_id: i64, section_id: i64) -> String {
+    format!("work:{work_id}:apparatus:{section_id}")
+}
+
+/// Returns exactly one section (blocks, footnotes, glossary) after checking the read throttle:
+/// charged once per section and hour. The throttle (which may wait for the counter file shared
+/// with the MCP process) is asked with no Library connection held.
 pub fn work_section_in(store: &ContentStore, work_id: i64, section_id: Option<i64>, block_id: Option<i64>) -> Result<WorkSection> {
-    store.with(Db::Library, |c| {
-        let sid = resolve_section(c, work_id, section_id, block_id)?;
+    let sid = store.with(Db::Library, |c| resolve_section(c, work_id, section_id, block_id))?;
+    guard::check_read_seen(ReadKind::WorkSection, &[section_read_key(work_id, sid)])?;
+    let out = store.with(Db::Library, |c| {
         let section = c.query_row("SELECT id, parent_id, ordinal, level, title FROM section WHERE id = ?1", [sid], toc_row)?;
-        guard::check_read(ReadKind::WorkSection, 1)?;
 
         let neighbour = |sql: &str| -> Result<Option<i64>> {
             Ok(c.query_row(sql, params![work_id, section.ordinal], |r| r.get(0)).optional()?)
@@ -326,22 +343,23 @@ pub fn work_section_in(store: &ContentStore, work_id: i64, section_id: Option<i6
                 glossary.push(GlossaryEntry { key, name, text: content.text, marks: content.marks });
             }
         }
-        if !footnotes.is_empty() || !glossary.is_empty() {
-            guard::check_read(ReadKind::Apparatus, 1)?;
-        }
-
         Ok(WorkSection { work_id, section, prev_id, next_id, blocks, footnotes, glossary })
-    })
+    })?;
+    if !out.footnotes.is_empty() || !out.glossary.is_empty() {
+        guard::check_read_seen(ReadKind::Apparatus, &[apparatus_read_key(work_id, sid)])?;
+    }
+    Ok(out)
 }
 
 #[tauri::command]
-pub fn get_work_section(
+pub async fn get_work_section(
     state: State<'_, AppState>,
     work_id: i64,
     section_id: Option<i64>,
     block_id: Option<i64>,
 ) -> Result<WorkSection> {
-    work_section_in(&*state.store()?, work_id, section_id, block_id)
+    let store = state.store()?;
+    blocking(move || work_section_in(&store, work_id, section_id, block_id)).await
 }
 
 /// Location of a Bible reference in the work (ids only, no text).
@@ -390,8 +408,9 @@ pub fn work_ref_index_in(store: &ContentStore, work_id: i64) -> Result<Vec<WorkR
 }
 
 #[tauri::command]
-pub fn get_work_ref_index(state: State<'_, AppState>, work_id: i64) -> Result<Vec<WorkRefEntry>> {
-    work_ref_index_in(&*state.store()?, work_id)
+pub async fn get_work_ref_index(state: State<'_, AppState>, work_id: i64) -> Result<Vec<WorkRefEntry>> {
+    let store = state.store()?;
+    blocking(move || work_ref_index_in(&store, work_id)).await
 }
 
 #[cfg(all(test, has_material))]
@@ -486,5 +505,58 @@ mod tests {
         assert!(index.len() > 100);
         assert!(index.iter().any(|e| e.canon_from / 1_000_000 == 62 && e.locations.len() > 1));
         assert!(index.windows(2).all(|w| (w[0].canon_from, w[0].canon_to) < (w[1].canon_from, w[1].canon_to)));
+    }
+}
+
+#[cfg(test)]
+mod throttle_tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    fn library() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE section (id INTEGER PRIMARY KEY, work_id INTEGER, parent_id INTEGER, ordinal INTEGER, level INTEGER, title TEXT);
+             CREATE TABLE block (id INTEGER PRIMARY KEY, section_id INTEGER, ordinal INTEGER, type TEXT, json TEXT);
+             CREATE TABLE footnote (id INTEGER PRIMARY KEY, block_id INTEGER, ordinal INTEGER, json TEXT);
+             CREATE TABLE glossary (work_id INTEGER, key TEXT, name TEXT, description_json TEXT);
+             CREATE TABLE ref (host_kind TEXT, host_id INTEGER, char_start INTEGER, char_end INTEGER, canon_from INTEGER, canon_to INTEGER, confidence REAL);
+             INSERT INTO section VALUES (1, 7, NULL, 1, 1, 'Eins'), (2, 7, NULL, 2, 1, 'Zwei');
+             INSERT INTO block VALUES (10, 1, 1, 'p', '{\"text\":\"Erster Abschnitt.\"}'), (20, 2, 1, 'p', '{\"text\":\"Zweiter Abschnitt.\"}');
+             INSERT INTO footnote VALUES (100, 10, 1, '{\"text\":\"Eine Anmerkung.\"}');",
+        )
+        .unwrap();
+        c
+    }
+
+    /// Scrolling back to a section (the reader drops far-away sections and loads them again) or
+    /// opening it again costs nothing within the hour: 45 loads of one section, more than the
+    /// minute limit, charge one unit and never pause reading.
+    #[test]
+    fn a_section_shown_again_is_not_charged_again() {
+        let store = ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Library, vec![library()])], false);
+        for _ in 0..45 {
+            let sec = work_section_in(&store, 7, Some(1), None).expect("no read pause for a section shown before");
+            assert_eq!(sec.blocks[0].text, "Erster Abschnitt.");
+            assert_eq!(sec.footnotes.len(), 1);
+        }
+        assert_eq!(guard::read_units_recorded(ReadKind::WorkSection), 1);
+        assert_eq!(guard::read_units_recorded(ReadKind::Apparatus), 1);
+        let sec = work_section_in(&store, 7, Some(2), None).unwrap();
+        assert_eq!((sec.prev_id, sec.next_id), (Some(1), None));
+        assert_eq!(guard::read_units_recorded(ReadKind::WorkSection), 2, "a new section is charged");
+        assert_eq!(guard::read_units_recorded(ReadKind::Apparatus), 1, "no apparatus, no charge");
+    }
+
+    /// A refused read (blocked guard, debug environment) returns the guard's error and leaves the
+    /// one-connection pool free for the next request.
+    #[test]
+    fn a_refused_read_leaves_the_pool_free() {
+        let store = ContentStore::from_connections(std::path::Path::new("."), vec![(Db::Library, vec![library()])], false);
+        guard::block_for_test(vec!["test".into()]);
+        assert!(work_section_in(&store, 7, Some(1), None).unwrap_err().to_string().starts_with("[guard-blocked]"));
+        guard::block_for_test(Vec::new());
+        let n: i64 = store.with(Db::Library, |c| Ok(c.query_row("SELECT count(*) FROM section", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(n, 2);
     }
 }

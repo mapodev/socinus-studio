@@ -70,7 +70,7 @@ pub struct BookSummary {
     pub diff: u32,
 }
 
-fn summarize(canon: i64, words: &[corpus::Word]) -> Option<VerseSummary> {
+pub(crate) fn summarize(canon: i64, words: &[corpus::Word]) -> Option<VerseSummary> {
     let mut s = VerseSummary { canon_id: canon, ..Default::default() };
     for w in words {
         let slot = match w.w.class() {

@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.1 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6)
+- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8; pref key `app.quickCopy`)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -56,7 +56,7 @@ All failures of this section have the single code `E_CANON` (vector `canon-rejec
 
 A stamp is the string `<ms>.<c>.<dev>`: `ms` = 13 decimal digits (milliseconds since 1970-01-01T00:00:00Z, zero-padded), `c` = 4 lowercase hex digits (counter), `dev` = the writer's deviceId (16 lowercase hex). Regex: `^\d{13}\.[0-9a-f]{4}\.[0-9a-f]{16}$`, and `ms ≤ HLC_MAX = 4,102,444,800,000` (2100-01-01T00:00:00Z). Anything else is `E_HLC`; inside a file it surfaces as `E_RECORD`. `author(h)` is the `dev` part.
 
-The bound leaves every real clock far below it and keeps a successor for every valid stamp up to the last one (§4.3).
+The bound leaves every real clock far below it and keeps a successor for every valid stamp except the last one, `4102444800000.ffff.<dev>` (§4.3, overflow).
 
 ### 4.2 Order
 
@@ -68,7 +68,7 @@ A device keeps `(l, c)`, initially `(0, 0)`, persisted with the mirror.
 - **now(wall):** if `wall > l` then `l = wall, c = 0`; else if `c < 0xffff` then `c += 1`; else `l += 1, c = 0`. Returns `fmt(l, c, deviceId)`.
 - **recv(h, wall):** let `r = min(h.ms, wall + 86 400 000)` (the 24 h clamp). If `r > l` then `l = r` and `c = (r == h.ms ? h.c : 0)`; else if `r == l == h.ms` and `h.c > c` then `c = h.c`. A device MUST call `recv` with the newest stamp of every merged file (§9.1 step 7).
 - **succ(h, dev):** `fmt(h.ms, h.c + 1, dev)` if `h.c < 0xffff`, else `fmt(h.ms + 1, 0, dev)`.
-- **Overflow:** any operation whose result would exceed `HLC_MAX` fails with `E_HLC`; the device MUST NOT write that change and shows "This entry carries a date after 2100 and cannot be changed" (vector `hlc`, last cases). A record can only carry such a stamp if a writer broke §4.1, which every reader rejects, so this is a defensive rule.
+- **Overflow:** any operation whose result would exceed `HLC_MAX` fails with `E_HLC` (vector `hlc`, last cases). The last valid stamp `4102444800000.ffff.<dev>` passes §4.1 but has no successor, and any writer can put it into the file (a clock set to 2100 or a forged file), so a local change to a record that carries it cannot be stamped (§4.4). The device MUST NOT write that change: it stays local and is shown as not synced ("This entry carries a date after 2100 and cannot be changed"), like a change refused at fold time (§9.3). It MUST NOT fail the cycle for it: every other change is folded, merged and written as usual, and when the record is the device's own `device` record, the write of §9.1 step 10 goes ahead without updating it (scenario `scenario-hlc-overflow`). Otherwise one such record would stop every cycle of the device for good.
 
 The clamp stops a device with a clock in the future from pulling every other clock forward. Stamps beyond the clamp (and up to `HLC_MAX`) are stored and merged unchanged.
 
@@ -411,6 +411,7 @@ Lengths of strings count UTF-16 code units; sizes of JSON values count bytes of 
 | `sm2` | object with `easeMilli` (`ease`), `interval`, `reps`, `lapses` (`int>=0`), `dueDay` (`day`), optional `lastDay` (`day?`), `lastGrade` (`grade?`); no other keys |
 | `leitner` | object with `box` (1 … 5), `dueAt` (`ms`), optional `reviewCount` (`int>=0`); no other keys |
 | `prefValue` | any value of at most 4096 bytes; additionally the type of the pref key (§7.4) |
+| `readTimes` | array of at most 200 entries, each `[t]` or `[t, ed]` with `t` an `ms` and `ed` an `edition`; sorted ascending by `t`, then by `ed` (no `ed` first), no entry twice (since minor 2, §7.8) |
 
 ### 7.2 Projection
 
@@ -418,14 +419,14 @@ A device turns a live record of a catalogued entity into a local row ("projectio
 1. For each catalogue field: if absent and `key` → the record is **incomplete**: not projected, the existing local row (if any) is left unchanged, the record stays in the mirror and is retried after every merge. If absent and not `key` → the `default`, or `null` when there is none.
 2. Each value MUST have its field type (§7.1); otherwise the record is **quarantined**: kept in the mirror, merged and written back unchanged, never projected. The device SHOULD log it.
 3. Entity rules: `collectionItem` has exactly one of `ref` and `anchor`.
-4. Fields the catalogue does not list are ignored by the projection and kept in the mirror (§12.2).
+4. Fields the catalogue does not list are ignored by the projection and kept in the mirror (§12.2). Exception (since minor 2): an entity with `deviceFields` (§7.8) also projects every field whose name is its prefix followed by a deviceId and whose value has the declared type; such a field with another value is left out of the projection (it does not quarantine the record).
 5. A valid value a device cannot use fully (a playback rate above its player's limit, a size outside its own scale) is limited **only where it is used**. The local row keeps the value of the record, and the device writes the field only when its user sets it. Limiting is never a local change: it is not captured and not written back, so a device with a narrower range never overwrites the value of another device (scenario `scenario-clamp-no-echo`).
 
 A tombstone removes the local row. Vector `schema-projection`.
 
-Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`. Entities marked `volatile` (`history`, `readingPosition`, `lastRead`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
+Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`, `xrefChain`. Entities marked `volatile` (`history`, `readingPosition`, `lastRead`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
 
-The **Sync** column says who projects: **B** both apps; **S** Studio only (the app keeps the records in its mirror); **A** the app only (Studio keeps them in its mirror). A device MUST keep and write back records of entities it does not project.
+The **Sync** column says who projects: **B** both apps; **S** Studio only (the app keeps the records in its mirror); **A** the app only (Studio keeps them in its mirror). A device MUST keep and write back records of entities it does not project. The class of an entity may widen in a minor version (A or S to B); a device that starts projecting an entity it only kept before follows §12.2 ("Newly projected entities").
 
 ### 7.3 Entities
 
@@ -736,16 +737,18 @@ Where a device reads now: one record per device, written only by that device (§
 
 #### `readChapter`
 
-Read chapters (first time read). Sync: **A**. Id: `readChapter:<canonId>`.
+Read chapters. Sync: **B** (**A** before minor 2). Id: `readChapter:<canonId>`. Per-device readings `d<deviceId>` (§7.8).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
 | `canonId` | lww | `canon` | yes |  |
 | `readAt` | min | `ms` | yes |  |
+| `lastReadAt` | max | `ms?` |  | `null` (since minor 2) |
+| `d<deviceId>` | lww | `readTimes` |  | absent (since minor 2) |
 
 #### `readSection`
 
-Read work sections (first time read). Sync: **A**. Id: `readSection:<hash>`.
+Read work sections. Sync: **B** (**A** before minor 2). Id: `readSection:<hash>`. Per-device readings `d<deviceId>` (§7.8).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -753,6 +756,8 @@ Read work sections (first time read). Sync: **A**. Id: `readSection:<hash>`.
 | `lang` | lww | `lang` | yes |  |
 | `sec` | lww | `sec` | yes |  |
 | `readAt` | min | `ms` | yes |  |
+| `lastReadAt` | max | `ms?` |  | `null` (since minor 2) |
+| `d<deviceId>` | lww | `readTimes` |  | absent (since minor 2) |
 
 #### `strongFavorite`
 
@@ -791,7 +796,7 @@ App reading places. Sync: **A**. Id: `uid`.
 
 #### `userXref`
 
-User cross references. Sync: **A**. Id: `uid`.
+Own cross references: a link between two passages (§7.7). Sync: **B** (since minor 2; **A** before). Id: `uid`. `kind` and `label` since minor 2.
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -799,6 +804,30 @@ User cross references. Sync: **A**. Id: `uid`.
 | `to` | lww | `canonRange` | yes |  |
 | `note` | lww | `str<=2000` |  | `""` |
 | `createdAt` | lww | `ms` | yes |  |
+| `kind` | lww | `str<=32` |  | `""` |
+| `label` | lww | `str<=200` |  | `""` |
+
+#### `xrefChain`
+
+Chains of cross references: an ordered list of passages under a title (§7.7). Sync: **B**. Id: `uid`. Since minor 2.
+
+| Field | Kind | Type | Key | Default |
+|---|---|---|---|---|
+| `title` | lww | `str1<=200` | yes |  |
+| `intro` | lww | `str<=4000` |  | `""` |
+| `createdAt` | lww | `ms` | yes |  |
+| `updatedAt` | lww | `ms` |  | `0` |
+
+#### `xrefChainItem`
+
+One passage of a chain (§7.7). Sync: **B**. Id: `uid`. Since minor 2.
+
+| Field | Kind | Type | Key | Default |
+|---|---|---|---|---|
+| `chain` | lww | `uid` | yes |  |
+| `range` | lww | `canonRange` | yes |  |
+| `note` | lww | `str<=2000` |  | `""` |
+| `position` | lww | `int` |  | `0` |
 
 #### `audiobookState`
 
@@ -887,7 +916,7 @@ Preferences are records of entity `pref` with id `pref:<key>` and one field `val
 | `shared.bibleByLang.en` | `edition` | sozzini.settings bibleByLang.en | settings preferredVersion.en |
 | `shared.bibleByLang.pl` | `edition` | sozzini.settings bibleByLang.pl | settings preferredVersion.pl |
 | `shared.redLetters` | `bool` | sozzini.settings redLetters | redLetter |
-| `shared.markStyle` | `enum:fill,underline` | reader mark style | marking mode style |
+| `shared.markStyle` | `enum:fill,underline` | sozzini.markStyle | marking mode style |
 | `shared.markColor` | `color` | sozzini.markColor | last mark colour |
 | `shared.fontStep` | `int` | sozzini.settings fontSize: step = round((fontSize − 18) / 2); applied as 18 + 2 × step px | fontScale: step = round((fontScale − 1) × 10); applied as 1 + step / 10 |
 | `studio.reader.verseNumbers` | `bool` | sozzini.settings verseNumbers | – |
@@ -909,8 +938,9 @@ Preferences are records of entity `pref` with id `pref:<key>` and one field `val
 | `app.mechanicalStrongs` | `bool` | – | mechanicalStrongsSetting |
 | `app.dictionaryPrefs` | `json<=2048` | – | dictionaryPrefs |
 | `app.contentLanguage` | `enum:de,en,pl` | – | contentLanguage (language of the works) |
+| `app.quickCopy` | `json<=256` | – | quickCopy (plain, onRelease) |
 
-`shared.fontStep` (since minor 1) is the reading text size as a step from each app's own default (0 = default; one step is 2 px in Studio and 10 % in the app), because the absolute sizes of a phone and a desktop differ. A device clamps an applied step to its own range and keeps its local value while that value still rounds to the synced step, so a size between two steps is not moved. `app.contentLanguage` (since minor 1) is the language of the works in the app; Studio has no such setting (its works follow the interface language). Interface language, theme, zoom and window sizes are device-specific and not in the list.
+`shared.fontStep` (since minor 1) is the reading text size as a step from each app's own default (0 = default; one step is 2 px in Studio and 10 % in the app), because the absolute sizes of a phone and a desktop differ. A device clamps an applied step to its own range and keeps its local value while that value still rounds to the synced step, so a size between two steps is not moved. `app.contentLanguage` (since minor 1) is the language of the works in the app; Studio has no such setting (its works follow the interface language). `app.quickCopy` (since minor 2) holds the app's settings for copying a text selection, an object with exactly the two `bool` members `plain` (copy the text without verse references) and `onRelease` (copy as soon as the selection is released); Studio has no such setting and keeps the key in its mirror (§12.2). Interface language, theme, zoom and window sizes are device-specific and not in the list.
 
 Voices of read-aloud (`studio.speech`, `app.readAloud`) are device-specific and MUST NOT be included. A local setting whose value contains a non-integer number (a float in a `json` pref) MUST NOT be emitted: the device skips that key and logs it; scaled integers are the only way to sync fractions (§3.1).
 
@@ -932,6 +962,44 @@ Since minor 1. "Continue reading at John 3:16 (from iPhone)" without ever moving
 
 Ordering by the stamp, not by `updatedAt`, keeps the decision causal: a device that read after merging another device's place stamps its own place later (§4.4), whatever the wall clocks say. A device SHOULD show the result quietly (start page, reader) with the place, the device name (from `device:<d>`) and the time, MUST NOT navigate without the user's action, and MAY let the user dismiss it (kept locally, never in the file). Following the offer is a change of place and writes `mine`, which ends the offer. A verse place in an edition the device does not have opens in its default edition; a work place that cannot be placed (the work is missing) is not offered. Vector `lastread-offer`.
 
+### 7.7 Own cross references and chains (`userXref`, `xrefChain`, `xrefChainItem`)
+
+Since minor 2. Passages are `canonRange`s of KJV-numbered canon ids (§7.1); verse `000` stands for the start of a whole chapter and `999` for its end. Only references and the user's own text travel, never text of an edition.
+
+**Links.** A `userXref` record links `from` to `to`. A link and its reverse (`from` and `to` swapped) are the same link: a device SHOULD NOT create a second record for a pair it already has in either direction, and shows a link at both ends. `kind` is the type of the link; the values of minor 2 are `""` (no type), `parallel`, `contrast`, `fulfilment`, `quotation` and `theme`. A device shows a value it does not know as no type and keeps it (§7.2 rule 5): it writes `kind` only when its user sets one, so a newer type is never lost on an older device. `label` is a short caption of the link. A device that cannot hold a link as it is (Studio: each side inside one book; at most 10,000 links) keeps the record in its mirror without projecting it.
+
+**Chains.** An `xrefChain` record is the chain (title, introduction); its passages are `xrefChainItem` records pointing to it by `chain`, ordered by `position` (ties: smaller id first). Positions need not be contiguous: a device that reorders writes the new `position` of every item it moved, and shows the items in that order. Deleting a chain deletes its items too: the deleter writes a tombstone for every item it holds. An item whose chain is missing or deleted is kept in the mirror and not shown. Studio holds at most 500 chains of at most 300 passages; records beyond that stay in its mirror unprojected.
+
+**Older devices.** A device of minor 1 or older keeps `kind`, `label` and the chain entities in its mirror and writes them back (§12.2); a Studio of minor 1 keeps `userXref` without projecting it (class A then). Nothing is lost in either direction.
+
+### 7.8 Reading progress (`readChapter`, `readSection`)
+
+Since minor 2 both apps project these entities (class **B**; **A** before). One record per KJV chapter (`readChapter:<canonId>`, `canonId` = `BBCCC000`) or per work section (`readSection:<hash>`, §8.3). A live record means "read"; a tombstone means "not read" (the user unmarked it or reset the progress on some device).
+
+**Fields.**
+- `readAt` (`min`): the first time any device read it. Unchanged since minor 0.
+- `lastReadAt` (`max`, since minor 2): the newest time any device read it.
+- **Per-device readings** (since minor 2): a field named `d` followed by the writer's deviceId (16 lowercase hex, e.g. `d0123456789abcdef`), kind `lww`, type `readTimes`: the readings this device itself recorded, as an array of at most 200 entries `[t]` or `[t, ed]` (`t` = `ms`, `ed` = the `edition` read in; `readSection` entries have no edition), sorted by `t` ascending (then by `ed`, an entry without `ed` first), without duplicates; above 200 the oldest are left out. Only the device named in the field writes it (one writer, so `lww` is exact); it writes the whole array whenever its own readings of that chapter change, and `[]` when it has none left but the record lives on. A device MUST keep the per-device fields of other devices (generic merge, §12.2) and MUST NOT write them.
+
+The catalogue declares this family as `deviceFields` of the entity (`prefix`, `kind`, `type`); field names match `^d[0-9a-f]{16}$`. Projection (§7.2) takes every valid per-device field along with the catalogue fields; an invalid one is ignored, it does not quarantine the record.
+
+**Reading the record.** The chapter is read when the record is live and complete. The number of readings is the sum of the entries of all per-device fields; a record whose per-device fields list no reading at all (written only by devices without them, such as an app of minor 1) counts as one reading at `readAt`. `readAt` and `lastReadAt` are counters and outlive an unmark (§5.1): they are the first and last reading ever, not of the current readings, so a device MUST NOT count `readAt` beside listed readings. A reading of a minor-1 device on a chapter other devices list readings for is therefore not counted (the chapter is still read). A device that shows only "read / not read" (the app) MAY ignore the per-device fields; it SHOULD still write its own when it records a reading, so other devices can count it.
+
+**Writing.** Marking read: upsert with `readAt` and `lastReadAt` = the reading's time and the own per-device field. Unmarking or resetting: a tombstone (§9.3); it removes the readings of every device, which is the meaning of "unread" in both apps. A device that removes only some of its readings (Studio: unticking a reading plan day) rewrites its own field; if no reading of any device is left, it writes the tombstone.
+
+Known limits: a delete concurrent with a reading on another device is resolved for the reading (§5.3), and the revive repair (§5.4) may bring back per-device fields the delete had covered, so a count can be too high until that device's next change. Per-device fields of a device that was removed (§13) stay until the chapter is unmarked.
+
+**Older devices.** An app of minor 1 projects the records as before (it sees Studio's readings as read chapters) and keeps `lastReadAt` and the per-device fields. A Studio of minor 1 keeps the records without projecting them. Nothing is lost in either direction.
+
+### 7.9 Open items between the apps (non-normative)
+
+Records of these entities are kept, merged and written back by Studio unchanged (§7.2), so nothing is lost; they are not projected there yet. Each needs a decision before either app changes:
+
+- **`customPlan`**: Studio stores the plan's spec (`studioSpec`) and computes its days; the format requires `readings` (type `readings`, one entry per day). The entry format of `readings` is not yet written down in this spec. Needed from the app team: the exact entry shape the app writes (proposal: an array of `canonRange` passages per day), so Studio can write `readings` for its plans and project plans the app created without `studioSpec`.
+- **`history`**: one record per target (§8.3 derived id from `anchorKey(target)`), Studio stores one row per visit. Studio can project it as the newest visit per target; not done yet because navigation history is ephemeral (§5.9) and of low value across devices.
+- **`slideDeck`** (class S): Studio's decks are files in its data folder, outside the change capture of `user.db`; projecting them needs the decks moved into `user.db` first. The app is not affected.
+- **Clean up deleted entries** (§5.7 "Too large"): a writer may drop tombstones older than 30 days, but a follower adopts a drop only for tombstones older than the hard-cap age (365 days, §5.7 "Following a drop") and would write the younger ones back. Before Studio offers the clean-up, the follower rule needs the drop's age limit (proposal: a header field `dropAgeMs`, readers of older minors keep using 365 days, which only delays the clean-up). Needs agreement and the app's follower change.
+
 ## 8. Ids
 
 ### 8.1 Random uids
@@ -942,7 +1010,7 @@ New local records of `uid` entities get 32 random lowercase hex digits. Studio's
 
 At creation and at join, rows that exist before linking get **seed uids**: `h32("sscloud-seed-v1|" + entity + "|" + canon(key))`, where `h32(s)` = the first 32 hex digits of SHA-256 of the UTF-8 of `s`, and `key` = `[dedupe key…, n]` with `n` the 0-based ordinal among local rows that share the dedupe key. The formula does not contain the syncId: two devices joining at the same moment with the same imported item produce the same uid (scenario `scenario-simultaneous-join`, plan hole H6a), and so do two devices that create two sync sets at once and merge them later (scenario `scenario-seed-two-sets`).
 
-Dedupe keys (anchors as `anchorKey`, §8.3, unless noted): bookmark `[anchor]`; highlight `[anchor with r, style]`; note `[anchor, createdAt]`; collection `[lowercased name]`; collectionItem `[collection, ref or anchor]`; memoryVerse `[ed, from, to]`; prayerList `[name]`; prayerItem `[list, title, createdAt]`; document `[title, createdAt]` (Studio documents with a 32-hex `item_uid` keep it); tag, folder, bookmarkCategory `[name]`; savedSearch `[kind, query]`. Derived-id entities (§8.3) need no seed. Other uid entities get random uids and are matched at a join only by id.
+Dedupe keys (anchors as `anchorKey`, §8.3, unless noted): bookmark `[anchor]`; highlight `[anchor with r, style]`; note `[anchor, createdAt]`; collection `[lowercased name]`; collectionItem `[collection, ref or anchor]`; memoryVerse `[ed, from, to]`; prayerList `[name]`; prayerItem `[list, title, createdAt]`; document `[title, createdAt]` (Studio documents with a 32-hex `item_uid` keep it); tag, folder, bookmarkCategory `[name]`; savedSearch `[kind, query]`; userXref `[a, b]` with `a`, `b` = `from` and `to` in ascending order (first by start, then by end), so a link and its reverse match (§7.7). Derived-id entities (§8.3) need no seed. Other uid entities get random uids and are matched at a join only by id.
 
 Join (a device with data):
 1. Read the file into the mirror without projecting; store `encExpected` (§10.4).
@@ -1119,13 +1187,15 @@ Providers may: lose a write (overwrite with an upload from another device), crea
 
 Phones: no background execution; sync on start, on foreground, 15 s after local changes, every 5 minutes in the foreground, and once when going to the background. Studio: file watcher, a 2-minute timer, debounced after changes, and on quit (at most 3 s).
 
+Studio (`src-tauri/src/sync/runtime/sched.rs`): one cycle at a time; triggers that arrive while one runs or before it starts make one cycle. After a failed cycle, errors that the next read may clear (class `waiting`, timeouts, a missing file, a lost compare-and-swap, an unconfirmed write) are retried after 15 s, doubling to at most 5 minutes; errors only the user can clear (key, foreign, newer, other set, security, too large) every 15 minutes. Local changes and focus do not shorten a running backoff; "Sync now" does. The user can pause sync: nothing is read or written, captured changes keep their stamps (§9.3) and are folded on resume. On quit, a cycle still running after 2.5 s stops before its database transaction, its write or its sibling renames; nothing it did not do is lost, because captured changes and the mirror persist (§9.4 journal flag).
+
 Changes of `volatile` entities (§7.3) alone do not trigger the 15 s sync: they are written with the next other write, when going to the background, or at the latest every 5 minutes. So reading and listening do not upload the file every few seconds.
 
 Phones cannot see siblings (§9.2). When a phone finds conflicted copies of its sync file by name in a document picker or the provider reports them, it SHOULD show a hint "Open Socinus Studio to merge conflicted copies".
 
 ## 10. Encryption
 
-Encryption is optional and off by default (M5). It protects the content from the cloud provider and anyone with the file; it does not hide the number, sizes and entity names of chunks.
+Encryption is optional (M5). It protects the content from the cloud provider and anyone with the file; it does not hide the number, sizes and entity names of chunks. Without it, anyone who can write the folder can change records undetected (a plaintext file carries no MAC), so Studio creates new sets encrypted unless the user switches encryption off explicitly (audit 2026-12 F7).
 
 ### 10.1 Key derivation
 
@@ -1162,7 +1232,7 @@ Without this rule anyone who can write into the folder could drop a plaintext fi
 
 ## 11. Content protection
 
-Protected text (RNT1630 and everything from `library.szdb`/`studio.szdb`: works, footnotes, glossaries) MUST NOT appear in the sync file, in any form, encrypted or not.
+Protected text (everything from `library.szdb`/`studio.szdb`: works, footnotes, glossaries) MUST NOT appear in the sync file, in any form, encrypted or not. RNT1630 is no longer protected (ADR 0010); it is shipped content, not user data, so the sync file still carries only references to it, never its text.
 
 ### 11.1 Anchors
 
@@ -1228,6 +1298,13 @@ A minor version adds entities, fields, kinds of anchors in new entities, or pref
 - never project them.
 
 Writers set `formatVersion.minor` to the highest minor they implement. Vectors `merge-unknown`, `scenario-unknown-minor` (plan hole H9).
+
+**Newly projected entities.** A minor may widen the class of an entity (§7.2) or add an entity a device already kept as unknown. A device that, after an update, projects an entity it only kept before MUST, in its first cycle with the new version:
+1. match its own rows of that entity to the live records of its mirror by the dedupe key (§8.2), as at a join: a matched row takes the record's id and its values are merged as stamped at the row's time (the copy rule included); unmatched rows get seed uids;
+2. project every live, complete and valid record of that entity in its mirror (records unchanged by the merge included);
+3. remember which entities it projects, so the step runs once.
+
+Rows created before the update are thus sent once, and records other devices wrote before the update appear without waiting for a change.
 
 ### 12.3 Changelog of the format
 
@@ -1313,6 +1390,10 @@ Changes after the Studio implementation (S1):
 
 33. **Two-step retirement normative (§9.2).** Re-review R3-1 of the Studio implementation: the two renames through a held name were non-normative, and the rule still allowed deleting a sibling whose retired name existed. When the second rename failed, Studio still knew the copy by its old name, took the held name for a new sibling, merged it and wrote the main file again, every 15 seconds while the provider held the file, each time under a new held name that other desktops merged too. The checked renames through a held name are now normative, a copy under a held name needs the second rename only and is retried from the step that failed, known merged bytes are not merged again while their rename waits, a sibling is never deleted instead of renamed, and a retired name longer than the folder takes is not attempted. Vector `siblings-retired` (held names), scenario `scenario-siblings-retired` (a copy left under a held name). Phones do not list the folder and are not affected; the file format is unchanged.
 
+Changes after the review of the Socinus Bible 1.1.0 implementation:
+
+34. **Stamp overflow does not stop the cycle (§4.3).** The rule said a record could carry the last stamp before `HLC_MAX` only if a writer broke §4.1. That was wrong: `4102444800000.ffff.<dev>` is valid and has no successor. An implementation that failed the cycle on that `E_HLC` stopped syncing for good once such a record arrived, and stopped writing when it was its own `device` record. Now only the change to that record is not written; the cycle goes on (scenario `scenario-hlc-overflow`). The scenario writes nothing after a failed stamp, because what a failed stamp does to the clock is not specified. The file format is unchanged.
+
 Open points (outside this spec's authority):
 - The `app.*` pref keys and their value schemas are to be confirmed by A3; the app's plan id charset (`planId`) likewise.
 - Passphrase NFC normalisation needs `unicode-normalization` in Rust (S1).
@@ -1321,6 +1402,9 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
+- **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. Reading progress both ways: `readChapter` and `readSection` become class **B**, gain `lastReadAt` (`max`) and per-device readings `d<deviceId>` (type `readTimes`, catalogue key `deviceFields`, projection rule 4 of §7.2, rules in §7.8). Pref key `app.quickCopy` (§7.4, the app's copy settings for a text selection). New cases in `schema-projection` and `prefs`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields, entities and pref key in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
+
+- **1.1** (2026-12-11, amendment): §4.3 a change that cannot be stamped because its record carries the last valid stamp is not written, and the cycle goes on (also for the own `device` record); the earlier claim that no valid record can carry such a stamp was wrong (deviation 34). Scenario `scenario-hlc-overflow`; the reference simulator follows. Implementations and scenario runners must follow; the file format is unchanged.
 - **1.1** (2026-12-11, minor 1): new entity `lastRead` (one record per device, `volatile`) and the offer rule of §7.6 ("Continue reading … from <device>"); pref keys `shared.fontStep` and `app.contentLanguage` (§7.4). Rule 5 of §7.2: a value a device cannot use fully is limited only where it is used, never written back (`audiobookState.ratePct` 25 … 400 against players up to 200). Vectors `lastread-offer` (new kind `offer`), `scenario-clamp-no-echo`, new cases in `schema-projection`, `prefs`, `ids`. Writers that implement them write `formatVersion.minor = 1`. Readers of minor 0 keep `lastRead` records and the new pref keys in their mirror and write them back (§12.2); nothing else changes, so devices of both minors sync with each other.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a merged sibling is retired in two checked renames through a held name (normative), a copy under a held name needs the second rename only, a sibling is never deleted instead of renamed, a retired name too long for the folder is not attempted (deviation 33). Vectors `siblings-retired` (held names, `retiring`) and `scenario-siblings-retired` (a copy left under a held name). Desktops and scenario runners must follow; phones are not affected; the file format is unchanged.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a sibling's encryption is compared on its header before any key is derived; a merged sibling is renamed only while it holds the merged bytes and may replace an existing retired file; a failed rename is retried without a new write; non-normative lifecycle of siblings in Studio (deviation 32). Vector `scenario-sibling-other-key`; the reference simulator checks a sibling's header first. Readers that implement siblings (desktops) and scenario runners must follow; the file format is unchanged.

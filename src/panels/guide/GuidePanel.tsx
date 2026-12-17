@@ -6,7 +6,7 @@
  * Socinians say?" (short excerpts only) and links on (book page, context rail). Every section folds;
  * which sections are open is remembered.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookMarked, ChevronRight, Milestone, PanelRight, Waypoints } from 'lucide-react';
 import { api, entityApi, type CrossRef, type GuideHit, type Keyword, type PassageText } from '../../ipc/api';
 import type { OriginalText, Outline } from '../../ipc/entity';
@@ -27,6 +27,8 @@ import './texts';
 import './guide.css';
 import { PresentButton } from '../slides/PresentMenu';
 import { errorText } from '../../app/userData';
+import { FIND_ROOT } from '../../app/find/registry';
+import { instantAttrs } from '../../app/instantTargets';
 
 /** Main free versions shown in the text section. */
 const MAIN_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
@@ -121,7 +123,7 @@ export function GuidePanel(props: PanelProps) {
     return () => {
       alive = false;
     };
-  }, [range, from, to, effScope, uiLang, xrefVersion]);
+  }, [range, from, to, effScope, uiLang, xrefVersion, t]);
 
   // Long book outlines scroll so that the passage's section is in view.
   useEffect(() => {
@@ -131,6 +133,8 @@ export function GuidePanel(props: PanelProps) {
   }, [outline, open.outline]);
 
   const langIndexed = indexed.includes(lang);
+  // Not a dependency: a UI language switch must not drop the pages already loaded.
+  const showWorkRefsError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   useEffect(() => {
     setHits([]);
     setTotal(0);
@@ -143,7 +147,7 @@ export function GuidePanel(props: PanelProps) {
         setHits(r.hits);
         setTotal(r.total);
       })
-      .catch((e) => alive && setError(errorText(e, t)));
+      .catch((e) => alive && showWorkRefsError(e));
     return () => {
       alive = false;
     };
@@ -202,11 +206,11 @@ export function GuidePanel(props: PanelProps) {
         </div>
         <PresentButton context={from ? { kind: 'guide', from, to } : null} />
       </PanelHeader>
-      <div className="gd-body">
+      <div className="gd-body" {...FIND_ROOT}>
         {error && <p className="error">{error}</p>}
 
         <nav className="gd-links" aria-label={t('guide.links')}>
-          <button type="button" className="gd-link" onClick={() => openEntity('book', passage.book)}>
+          <button type="button" className="gd-link" onClick={() => openEntity('book', passage.book)} {...instantAttrs('book', passage.book)}>
             <BookMarked size={14} aria-hidden="true" /> {t('guide.link.book')}
           </button>
           <button type="button" className="gd-link" onClick={() => openPanel('context', { group }, { reuse: true })}>
@@ -362,11 +366,11 @@ export function GuidePanel(props: PanelProps) {
           {works.map((w) => (
             <div key={w.workId} className="gd-work">
               <div className="gd-work-head">
-                <button type="button" className="gd-work-title" onClick={() => openEntity('work', w.workId)}>
+                <button type="button" className="gd-work-title" onClick={() => openEntity('work', w.workId)} {...instantAttrs('work', w.workId)}>
                   {w.title}
                 </button>
                 {w.author && (
-                  <button type="button" className="gd-work-author" onClick={() => openEntity('author', w.author!)}>
+                  <button type="button" className="gd-work-author" onClick={() => openEntity('author', w.author!)} {...instantAttrs('author', w.author!)}>
                     {w.author}
                   </button>
                 )}
@@ -431,7 +435,7 @@ export function GuidePanel(props: PanelProps) {
                       {id} · {t('guide.occurrences', { n: k.total })}
                     </span>
                   </button>
-                  <button type="button" className="gd-kw-page" onClick={() => openEntity('word', id)} title={t('guide.link.word')} aria-label={t('guide.link.word')}>
+                  <button type="button" className="gd-kw-page" onClick={() => openEntity('word', id)} {...instantAttrs('word', id)} title={t('guide.link.word')} aria-label={t('guide.link.word')}>
                     <BookMarked size={13} aria-hidden="true" />
                   </button>
                 </div>

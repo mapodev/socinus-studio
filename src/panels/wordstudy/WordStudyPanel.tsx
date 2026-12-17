@@ -3,7 +3,7 @@
  * translations per version with alignment level, morphology distribution, concordance (KWIC) and
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   api,
@@ -16,7 +16,7 @@ import {
   type WorksResult,
 } from '../../ipc/api';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
-import { useT, type UiLang } from '../../app/i18n';
+import { plural, useT, type UiLang } from '../../app/i18n';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
@@ -33,15 +33,17 @@ import { toggleIncluded } from './variantModel';
 import './texts';
 import './paradigmTexts';
 import './wordstudy.css';
-import { ModuleStrongEntries } from '../modules/DictionaryPanel';
+import { ModuleStrongEntries } from '../modules/DictEntries';
 import { PresentButton } from '../slides/PresentMenu';
 import { errorText } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
+import { useFollowWhileVisible } from '../useFollowWhileVisible';
 
 /** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
 const FullLexica = lazy(() => import('./FullLexica'));
 const Paradigm = lazy(() => import('./Paradigm'));
 
-/** Free versions offered in the concordance (the protected RNT never is). */
+/** Free versions offered in the concordance. */
 const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
 const DEFAULT_KWIC: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: 'KJV', pl: 'PLBG' };
 const VISIBLE_RENDERINGS = 8;
@@ -60,18 +62,29 @@ function pct(n: number, total: number): string {
   return total > 0 ? `${Math.round((n / total) * 100)} %` : '–';
 }
 
+type Testament = 'OT' | 'NT';
+type FollowedWord = { testament: Testament; strong: number; canonId?: number | null } | null;
+const wordKey = (w: FollowedWord) => (w ? `${w.testament}${w.strong}:${w.canonId ?? ''}` : '');
+
 export function WordStudyPanel(props: PanelProps) {
   const t = useT();
   const [group] = usePanelGroup(props);
   const uiLang = useSettings((s) => s.uiLang);
   const linked = useLinks((s) => (group ? s.word[group] : null));
-  const own = props.params.testament && props.params.strong ? { testament: props.params.testament as 'OT' | 'NT', strong: Number(props.params.strong) } : null;
-  const word = linked ?? own;
-  const testament = word?.testament ?? null;
-  const strong = word?.strong ?? null;
+  const ownT = props.params.testament as Testament | undefined;
+  const ownS = props.params.strong ? Number(props.params.strong) : null;
+  const own = useMemo(() => (ownT && ownS ? { testament: ownT, strong: ownS } : null), [ownT, ownS]);
+  // A hidden tab keeps its word and a visible one loads the word the user stops at, not every
+  // word clicked on the way (a report is about ten requests).
+  const visible = usePanelVisible(props.api);
+  const word = useFollowWhileVisible<FollowedWord>(linked ?? own, visible, { key: wordKey, idle: null });
+  const wantTestament = word?.testament ?? null;
+  const wantStrong = word?.strong ?? null;
 
-  const [entry, setEntry] = useState<LexiconEntry | null>(null);
-  const [study, setStudy] = useState<WordStudy | null>(null);
+  // The report on screen with the word it belongs to: it stays while the next word loads, so the
+  // sections stay mounted instead of all loading again from scratch.
+  const [report, setReport] = useState<{ testament: Testament; strong: number; study: WordStudy } | null>(null);
+  const [lexEntry, setLexEntry] = useState<{ key: string; entry: LexiconEntry | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [book, setBook] = useState<number | null>(null);
@@ -82,34 +95,54 @@ export function WordStudyPanel(props: PanelProps) {
     api.listVersions().then(setVersions).catch(() => setVersions([]));
   }, []);
 
+  // Formats an error in the current UI language; a language switch must not reload the report
+  // (which would clear the book, word and chart selections).
+  const errorOf = useEffectEvent((e: unknown) => errorText(e, t));
   useEffect(() => {
-    setStudy(null);
-    setEntry(null);
-    setBook(null);
     setError(null);
-    setWithWords([]);
-    if (!testament || !strong) return;
+    if (!wantTestament || !wantStrong) {
+      setReport(null);
+      return;
+    }
     let live = true;
     api
-      .wordStudy(testament, strong)
-      .then((s) => live && setStudy(s))
-      .catch((e) => live && setError(errorText(e, t)));
+      .wordStudy(wantTestament, wantStrong)
+      .then((s) => {
+        if (!live) return;
+        // Selections of the previous word do not apply to this one.
+        setBook(null);
+        setWithWords([]);
+        setChartFilter(null);
+        setReport({ testament: wantTestament, strong: wantStrong, study: s });
+      })
+      .catch((e) => {
+        if (!live) return;
+        setReport(null);
+        setError(errorOf(e));
+      });
     return () => {
       live = false;
     };
-  }, [testament, strong]);
+  }, [wantTestament, wantStrong]);
 
   useEffect(() => {
-    if (!testament || !strong) return;
+    if (!wantTestament || !wantStrong) return;
     let live = true;
+    const key = `${wantTestament}${wantStrong}`;
     api
-      .lexiconEntry(testament, strong, uiLang)
-      .then((e) => live && setEntry(e))
+      .lexiconEntry(wantTestament, wantStrong, uiLang)
+      .then((e) => live && setLexEntry({ key, entry: e }))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [testament, strong, uiLang]);
+  }, [wantTestament, wantStrong, uiLang]);
+
+  const study = report?.study ?? null;
+  const testament = report?.testament ?? null;
+  const strong = report?.strong ?? null;
+  const entry = report && lexEntry?.key === `${report.testament}${report.strong}` ? lexEntry.entry : null;
+  const stale = report !== null && (report.testament !== wantTestament || report.strong !== wantStrong);
 
   const goPassage = useCallback(
     (canonId: number) => {
@@ -129,6 +162,7 @@ export function WordStudyPanel(props: PanelProps) {
 
   const title = (code: string) => versions.find((v) => v.code === code)?.title ?? code;
   const label = testament && strong ? `${testament === 'OT' ? 'H' : 'G'}${strong}` : '';
+  const headLabel = wantTestament && wantStrong ? `${wantTestament === 'OT' ? 'H' : 'G'}${wantStrong}` : '';
   const gloss = entry ? entryText(entry).gloss : null;
   const hebrew = testament === 'OT';
 
@@ -136,10 +170,10 @@ export function WordStudyPanel(props: PanelProps) {
     <div className="panel wordstudy">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.wordstudy')}</span>
-        {label && <span className="ws-head-strong">{label}</span>}
-        <PresentButton context={testament && strong ? { kind: 'word', testament, number: strong, canonId: linked?.canonId ?? null } : null} />
+        {headLabel && <span className="ws-head-strong">{headLabel}</span>}
+        <PresentButton context={wantTestament && wantStrong ? { kind: 'word', testament: wantTestament, number: wantStrong, canonId: word?.canonId ?? null } : null} />
       </PanelHeader>
-      <div className="ws-body">
+      <div className={`ws-body${stale ? ' ws-stale' : ''}`} aria-busy={stale || undefined}>
         {!word && <p className="muted">{t('wordstudy.empty')}</p>}
         {error && <p className="error">{t('wordstudy.error', { error })}</p>}
         {word && !study && !error && <p className="muted">{t('wordstudy.loading')}</p>}
@@ -342,8 +376,8 @@ function Renderings({ r, title }: { r: VersionRenderings; title: string }) {
           {r.untranslated > 0 && ` · ${t('wordstudy.renderings.untranslated', { n: r.untranslated })}`}
         </span>
       </div>
-      {r.protected && <p className="ws-hint">{t('wordstudy.renderings.protected')}</p>}
-      {r.align ? <AlignBar align={r.align} total={r.total} /> : !r.protected && <p className="ws-hint">{t('wordstudy.align.tagged')}</p>}
+      {r.wordListOnly && <p className="ws-hint">{t('wordstudy.renderings.wordListOnly')}</p>}
+      {r.align ? <AlignBar align={r.align} total={r.total} /> : !r.wordListOnly && <p className="ws-hint">{t('wordstudy.align.tagged')}</p>}
       <table className="ws-rend-table">
         <colgroup>
           <col className="w" />
@@ -517,23 +551,27 @@ function KwicSection(props: {
   );
 }
 
-function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
+export function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'; strong: number; onPassage: (canonId: number) => void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [lang, setLang] = useState<'de' | 'en'>(worksLang(uiLang));
-  const [res, setRes] = useState<WorksResult | null>(null);
+  // The index with the request it answers. The last one stays (dimmed) while the next loads, so the
+  // DE/EN switch or a new word does not empty the section and pull the report up under the cursor.
+  const [loaded, setLoaded] = useState<{ key: string; res: WorksResult } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const key = `${testament}|${strong}|${lang}`;
+  const res = loaded?.res ?? null;
+  const busy = loaded !== null && loaded.key !== key;
   useEffect(() => {
     let live = true;
-    setRes(null);
     api
       .wordWorks(testament, strong, lang)
-      .then((r) => live && (setRes(r), setError(null)))
-      .catch((e) => live && setError(errorText(e, t)));
+      .then((r) => live && (setLoaded({ key: `${testament}|${strong}|${lang}`, res: r }), setError(null)))
+      .catch((e) => live && (setLoaded(null), setError(errorText(e, t))));
     return () => {
       live = false;
     };
-  }, [testament, strong, lang]);
+  }, [testament, strong, lang, t]);
   const refStyle = refLang(uiLang);
   return (
     <>
@@ -549,7 +587,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
       </div>
       {error && <p className="error">{error}</p>}
       {res && res.works.length === 0 && <p className="muted">{t('wordstudy.works.none')}</p>}
-      <ul className="ws-works">
+      <ul className={`ws-works${busy ? ' ws-busy' : ''}`} aria-busy={busy || undefined}>
         {res?.works.map((w) => (
           <li key={w.workId}>
             <WorkDetails
@@ -557,7 +595,7 @@ function WorksSection({ testament, strong, onPassage }: { testament: 'OT' | 'NT'
                 <>
                   <span className="ws-work-title">{w.title}</span>
                   {(w.author || w.year) && <span className="ws-work-meta">{[w.author, w.year].filter(Boolean).join(', ')}</span>}
-                  <span className="ws-work-n">{t('wordstudy.works.refs', { n: w.refs })}</span>
+                  <span className="ws-work-n">{t(plural('wordstudy.works.refs', w.refs, uiLang), { n: w.refs })}</span>
                 </>
               }
             >

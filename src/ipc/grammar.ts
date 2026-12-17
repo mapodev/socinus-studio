@@ -76,7 +76,27 @@ export interface ParadigmDto {
   truncated: boolean;
 }
 
+/** One verse of a chapter's grammar hits (`commands/grammar/chapter.rs`). */
+export interface ChapterHitVerse {
+  canonId: number;
+  /** `src_word.id` of the matched words, in text order. */
+  wordIds: number[];
+  matches: number;
+}
+
+/** Hits of a grammar query in one chapter (reader grammar filters); the query's own ranges are ignored. */
+export interface ChapterHits {
+  book: number;
+  chapter: number;
+  matches: number;
+  verses: ChapterHitVerse[];
+  /** The id cap (4,000) cut the list. */
+  truncated: boolean;
+}
+
 export const grammarApi = {
+  /** Hits of `query` in one chapter of its testament (book 1–66, chapter 1–150). */
+  chapterHits: (query: GrammarQueryDto, book: number, chapter: number) => invoke<ChapterHits>('grammar_chapter_hits', { query, book, chapter }),
   paradigm: (testament: GrammarTestament, strong: number, basis: GrammarBasis) => invoke<ParadigmDto>('grammar_paradigm', { testament, strong, basis }),
   search: (query: GrammarQueryDto, book: number | null, offset: number, limit: number) =>
     invoke<GrammarPage>('grammar_search', { query, book, offset, limit }),

@@ -560,6 +560,7 @@ export function typeError(t, v) {
     case 'conflictRef': return onlyKeys(v, ['id', 'field', 'h']) && ID_RE.test(v.id) && NAME_RE.test(v.field) && HLC_RE.test(v.h) ? null : 'conflictRef';
     case 'formatVersion': return onlyKeys(v, ['major', 'minor']) && isInt(v.major, 1, 255) && isInt(v.minor, 0, 65535) ? null : 'formatVersion';
     case 'prefValue': return Buffer.byteLength(canon(v)) <= 4096 ? null : 'too large';
+    case 'readTimes': return readTimesError(v);
     case 'readings': return Array.isArray(v) && v.length >= 1 && v.length <= 3660 && Buffer.byteLength(canon(v)) <= 262_144 ? null : 'readings';
     case 'sm2': return onlyKeys(v, ['easeMilli', 'interval', 'reps', 'lapses', 'dueDay', 'lastDay', 'lastGrade']) &&
         ['easeMilli', 'interval', 'reps', 'lapses', 'dueDay'].every((k) => k in v) &&
@@ -570,6 +571,28 @@ export function typeError(t, v) {
       if (t.startsWith('editions')) return Array.isArray(v) && v.length <= 50 && v.every((x) => ED_RE.test(x)) ? null : 'editions';
       return 'unknown type ' + t;
   }
+}
+
+/** §7.8 `readTimes`: at most 200 entries `[t]` / `[t, ed]`, sorted by `t`, then `ed` (none first), no twins. */
+function readTimesError(v) {
+  if (!Array.isArray(v) || v.length > 200) return 'readTimes';
+  let prev = null;
+  for (const x of v) {
+    if (!Array.isArray(x) || x.length < 1 || x.length > 2 || typeError('ms', x[0]) || (x.length === 2 && typeError('edition', x[1]))) return 'readTimes';
+    if (prev) {
+      const [pt, pe] = [prev[0], prev[1] ?? ''];
+      const [t, e] = [x[0], x[1] ?? ''];
+      if (t < pt || (t === pt && e <= pe)) return 'readTimes order';
+    }
+    prev = x;
+  }
+  return null;
+}
+
+/** §7.8: whether `name` is a per-device field of `spec` (prefix + deviceId). */
+export function isDeviceField(spec, name) {
+  const d = spec?.deviceFields;
+  return !!d && name.startsWith(d.prefix) && /^[0-9a-f]{16}$/.test(name.slice(d.prefix.length));
 }
 
 /** §7.2: effective view of a live record; `complete` = every key field present and valid. */
@@ -589,6 +612,10 @@ export function project(entity, rec, cat) {
     if (e) return { quarantine: `${name}: ${e}` };
   }
   if (entity === 'collectionItem' && (out.ref === null) === (out.anchor === null)) return { quarantine: 'ref xor anchor' };
+  // §7.8: valid per-device fields travel along; an invalid one is left out, never quarantined
+  for (const [name, cur] of Object.entries(rec.f)) {
+    if (isDeviceField(spec, name) && !typeError(spec.deviceFields.type, cur.v)) out[name] = cur.v;
+  }
   return { fields: out };
 }
 

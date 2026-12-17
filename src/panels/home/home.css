@@ -132,3 +132,48 @@
 .home-foot-links { margin-left: auto; display: flex; gap: 14px; }
 .home-foot-links button { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--c-text-secondary); font: inherit; display: inline-flex; gap: 6px; align-items: center; }
 .home-foot-links button:hover { color: var(--c-text); }
+
+/* Task starts (FEATURES L05): a task, its one input, Start. */
+.home-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.home-task {
+  display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 11px 12px; border: none; border-radius: 12px; cursor: pointer;
+  background: var(--c-grouped-background); color: var(--c-text); text-align: left; font: inherit;
+  transition: background 120ms ease, color 120ms ease;
+}
+.home-task:hover, .home-task[aria-expanded='true'] { background: var(--c-accent-surface); }
+.home-task:hover .home-kind, .home-task[aria-expanded='true'] .home-kind { color: var(--c-accent); }
+.home-task-text { display: flex; flex-direction: column; min-width: 0; }
+.home-task-title { font-weight: 600; font-size: 13.5px; }
+.home-task-sub { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.home-task-form {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--c-separator); font-family: var(--font-small); font-size: 12.5px;
+}
+.home-task-form label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; color: var(--c-text-secondary); }
+.home-task-form input {
+  height: 32px; padding: 0 10px; border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-background);
+  color: var(--c-text); font: 14px var(--font-text);
+}
+.home-task-form input:focus-visible { outline: 1.5px solid var(--c-accent); outline-offset: 0; }
+.home-task-form .home-task-none { flex: 1 1 220px; margin: 0; color: var(--c-text-secondary); }
+.home-task-actions { display: flex; gap: 8px; }
+.home-task-actions button {
+  height: 32px; padding: 0 14px; border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-background);
+  color: var(--c-text); font: 500 12.5px var(--font-small); cursor: pointer;
+}
+.home-task-actions button.primary { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); }
+.home-task-hint { flex-basis: 100%; margin: 0; color: var(--c-text-secondary); font-size: 12px; }
+.home-task-error { flex-basis: 100%; margin: 0; color: var(--c-danger); font-size: 12px; }
+
+/* Pointer to the Socinus forum: quiet, below the tools, dismissible. */
+.home-forum { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--c-separator); }
+.home-kind.kind-forum { background: var(--c-accent-surface); color: var(--c-accent); }
+.home-forum-body { flex: 1; min-width: 0; }
+.home-forum-title { margin: 0 0 2px; font: 600 13.5px/1.4 var(--font-small); color: var(--c-text); }
+.home-forum-text { margin: 0 0 8px; font: 13px/1.45 var(--font-small); color: var(--c-text-secondary); }
+.home-forum-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.home-forum-dismiss {
+  border: none; background: transparent; padding: 0; cursor: pointer;
+  color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px;
+}
+.home-forum-dismiss:hover { color: var(--c-text); text-decoration: underline; text-underline-offset: 3px; }

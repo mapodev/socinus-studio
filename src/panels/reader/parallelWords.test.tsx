@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ParallelView } from './ParallelView';
+import { parallelLemmas, parallelMatches } from './hover';
 import type { VersionColumn } from '../../ipc/reader';
 
 afterEach(cleanup);
@@ -50,5 +51,26 @@ describe('parallel tagged words', () => {
     expect(onWord).toHaveBeenLastCalledWith(null, false);
     fireEvent.click(linked[0]!);
     expect(onWord).toHaveBeenLastCalledWith(expect.objectContaining({ token: 0 }), true);
+  });
+
+  // Luther 1912 links most words only through their alignment: they are linked too, an uncertain one
+  // (below 50 %) set apart; corresponding-word highlighting uses the reliable ones only.
+  it('links aligned words, sets uncertain ones apart and highlights reliable ones only', () => {
+    const LUT: VersionColumn = {
+      ...KJV,
+      version: 'LUT1912',
+      verses: [{ ...KJV.verses[0]!, text: 'Im Anfang war das Wort', tokensJson: '[[0,2],[1,6],[1,3],[1,3],[1,4]]', strongs: [[1, 746, 0, 999], [3, 3588, 0, 373], [4, 3056, 0, 951]] }],
+    };
+    const { container } = render(
+      <ParallelView panelId="p" columns={[LUT]} chapter={1} selectedCanon={new Set()} focusedCanon={new Set()} onVerse={() => undefined} onWord={() => undefined} />,
+    );
+    const words = [...container.querySelectorAll('.w.linked')].map((e) => `${e.textContent}${e.classList.contains('cand') ? '?' : ''}`);
+    expect(words).toEqual(['Anfang', 'das?', 'Wort']);
+    const strongs = LUT.verses[0]!.strongs;
+    expect(parallelMatches(strongs, new Set(['NT:3588', 'NT:3056']))).toEqual([4]);
+    expect(parallelLemmas(strongs, 3)).toHaveLength(1);
+    expect(parallelLemmas(strongs, 3, [], true)).toHaveLength(0);
+    // Tagged links carry no confidence and count as reliable.
+    expect(parallelMatches(KJV.verses[0]!.strongs, new Set(['NT:3056']))).toEqual([5]);
   });
 });

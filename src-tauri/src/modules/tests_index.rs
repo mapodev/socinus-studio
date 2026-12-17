@@ -184,7 +184,11 @@ fn pdf_outline_becomes_the_table_of_contents() {
 }
 
 /// A named-destination tree whose kids point back to itself (a broken or hostile PDF) must not
-/// keep the import busy: the walk is bounded by the nodes it visits.
+/// keep the import busy: the walk is bounded by the nodes it visits (in-process, node by node:
+/// `readers::pdf::tests::a_name_tree_is_walked_once_per_node`). Almost all of the time here is the
+/// start of the two reader child processes (metadata, pages): the debug test binary takes about
+/// 3 s per start on a Windows PC with the build on an external drive, over 15 s for both while
+/// the whole suite runs. So the bound takes the timing scale, as the other timing assertions do.
 #[test]
 fn pdf_name_tree_pointing_to_itself_stays_bounded() {
     let env = env("f18-pdf-names");
@@ -215,7 +219,8 @@ fn pdf_name_tree_pointing_to_itself_stays_bounded() {
     std::fs::write(&p, out).unwrap();
     let started = std::time::Instant::now();
     let m = env.one(&p);
-    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    let limit = std::time::Duration::from_secs_f64(10.0 * crate::budget::timing_scale());
+    assert!(started.elapsed() < limit, "took {:?}", started.elapsed());
     assert_eq!(m.stats.pages, 1);
 }
 
@@ -405,8 +410,8 @@ fn a_full_rebuild_keeps_bibles_complete() {
     assert!(indexer::pending(&env.store).is_empty());
 }
 
-/// Budget (PLAN F18): one search over 20 imported modules, warm, under 300 ms. Unreliable when
-/// the machine is under heavy load, like the other budget tests.
+/// Budget (PLAN F18): one search over 20 imported modules plus the reverse reference index, warm,
+/// under 300 ms (median of the budget suite; fixture only, so it runs without a content package).
 #[test]
 fn budget_search_over_20_imported_modules() {
     let env = env("f18-budget");
@@ -418,15 +423,15 @@ fn budget_search_over_20_imported_modules() {
         env.one(&env.file(&format!("buch{i}.md"), md.as_bytes()));
     }
     assert_eq!(env.store.count(), 20);
-    let warm = explore::search_all(&env.store, "Glaube Werke", None, 80);
-    assert_eq!(warm.entries.len(), 80);
-    let start = std::time::Instant::now();
     let hits = explore::search_all(&env.store, "Glaube Werke", None, 80);
     let cited = refindex::cited_in(&env.store, 43_003_016, 40);
-    let ms = start.elapsed().as_millis();
-    assert_eq!(hits.entries.len(), 80);
-    assert_eq!(cited.len(), 40);
-    assert!(ms < 300, "search over 20 modules took {ms} ms");
+    assert_eq!((hits.entries.len(), cited.len()), (80, 40));
+    crate::budget::check("search over 20 imported books (fixture)", crate::budget::limits::MODULE_SEARCH, || {
+        crate::budget::measure(crate::budget::RUNS, || {
+            explore::search_all(&env.store, "Glaube Werke", None, 80);
+            refindex::cited_in(&env.store, 43_003_016, 40)
+        })
+    });
 }
 
 /// Full backup (F19): book files with the reverse index, and older ones without it, are taken;

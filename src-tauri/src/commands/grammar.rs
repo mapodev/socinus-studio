@@ -6,6 +6,7 @@
 //! command is still bounded: one page of at most [`MAX_PAGE`] verses, the hit counts per book and
 //! the value lists of the builder.
 
+pub mod chapter;
 pub mod engine;
 pub mod index;
 pub mod paradigm;
@@ -52,7 +53,7 @@ fn query_err(e: engine::QueryError) -> ContentError {
     ContentError::Other(format!("[grammar:{}]", e.0))
 }
 
-fn segs_of(ix: &index::Index, verse: usize, marks: &[u32], basis: u8) -> Vec<Seg> {
+pub(crate) fn segs_of(ix: &index::Index, verse: usize, marks: &[u32], basis: u8) -> Vec<Seg> {
     let (_, start, end) = ix.verses[verse];
     let mut out: Vec<Seg> = Vec::new();
     for i in start..end {
@@ -152,6 +153,14 @@ pub async fn grammar_search(
 pub async fn grammar_facets(state: State<'_, AppState>, testament: String) -> Result<GrammarFacets> {
     let store = state.store()?;
     blocking(move || facets(&store, &testament)).await
+}
+
+/// Hits of a grammar query in one chapter, for the reader's grammar filters (`chapter.rs`).
+#[tauri::command]
+pub async fn grammar_chapter_hits(state: State<'_, AppState>, query: GrammarQuery, book: i64, chapter: i64) -> Result<chapter::ChapterHits> {
+    chapter::check_place(&query.testament, book, chapter).map_err(query_err)?;
+    let store = state.store()?;
+    blocking(move || chapter::chapter_hits(&store, &query, book, chapter)).await
 }
 
 /// Every attested form of one lemma, grouped by parsing (`paradigm.rs`, V040-ACCORDANCE #10).

@@ -15,6 +15,13 @@
 //! - Plans keep their id, start day, state and completed days; history keeps verse and work visits.
 //! - Memory verses ("Lernverse", `memorize`) become memory verses in the deck named by their first
 //!   tag (none without tags); their Leitner box becomes an SM-2 state (`memory::from_mobile`).
+//! - Own cross references (`userXrefs`: `from`/`to` canon ranges, `note`, `createdAt`) become own
+//!   cross references without a type or label (`crosslinks::merge_link`: the same link in either
+//!   direction is not added twice; an empty note takes the file's).
+//! - Reading progress (`readChapters`, `readSections`, format 3) becomes readings of source
+//!   `mobile` (`user::reading`): a chapter key `BBCCC000` (or the first verse of a chapter without
+//!   KJV counterpart) counts for that KJV chapter, a section keeps work slug, language and section
+//!   slug. Entries outside the KJV canon or with a broken time are counted as `invalidEntry`.
 //! - Times: seconds in the file, milliseconds in Studio.
 //!
 //! The snippets and fingerprints of the file are not stored (Studio anchors never hold text).
@@ -37,17 +44,14 @@ pub const MAX_FORMAT_VERSION: i64 = 3;
 /// Lists Studio has no counterpart for (reported, not imported).
 const IGNORED_KEYS: &[&str] = &[
     "positions",
-    "readChapters",
-    "readSections",
     "audiobooks",
     "listening",
     "strongFavorites",
     "readingPlaces",
-    "userXrefs",
     "customPlans",
     "moduleFavorites",
 ];
-const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize"];
+const ENTRY_KEYS: &[&str] = &["bookmarks", "highlights", "notes", "history", "plans", "collections", "memorize", "userXrefs", "readChapters", "readSections"];
 
 /// Places anchors of the file in this content package.
 pub trait Resolver {
@@ -258,6 +262,7 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
                 collection_id,
                 anchor,
                 label: String::new(),
+                note: String::new(),
                 position: position as i64,
                 added_at,
             });
@@ -322,6 +327,32 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
         data.memory = Some(verses);
     }
+    if root.get("userXrefs").is_some_and(Value::is_array) {
+        let mut links = Vec::new();
+        for e in list(&root, "userXrefs") {
+            match user_xref(e) {
+                Some(_) if links.len() as i64 >= super::crosslinks::MAX_LINKS => cv.report.skip("tooMany"),
+                Some(link) => links.push(serde_json::to_value(link).map_err(|e| UserError::Format(e.to_string()))?),
+                None => cv.report.skip("invalidEntry"),
+            }
+        }
+        data.cross_links = Some(links);
+    }
+    // Reading progress (format 3): one entry per read chapter (KJV chapter key) or work section.
+    let has = |k: &str| root.get(k).is_some_and(Value::is_array);
+    if has("readChapters") || has("readSections") {
+        let mut reading = Vec::new();
+        let chapters = list(&root, "readChapters").iter().map(|e| super::reading::from_mobile_chapter(e).ok_or("invalidEntry"));
+        let sections = list(&root, "readSections").iter().map(|e| super::reading::from_mobile_section(e).ok_or("invalidEntry"));
+        for entry in chapters.chain(sections) {
+            match entry {
+                Ok(_) if reading.len() >= super::reading::MAX_IMPORT => cv.report.skip("tooMany"),
+                Ok(e) => reading.push(serde_json::to_value(e).map_err(|e| UserError::Format(e.to_string()))?),
+                Err(reason) => cv.report.skip(reason),
+            }
+        }
+        data.reading = Some(reading);
+    }
     for key in IGNORED_KEYS {
         let n = root.get(*key).and_then(Value::as_array).map_or(0, Vec::len);
         if n > 0 {
@@ -329,6 +360,34 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
         }
     }
     Ok((data, cv.report))
+}
+
+/// An own cross reference of the app (`{from: {canonFrom, canonTo}, to: …, note, createdAt}`), or
+/// `None` when a passage is missing or invalid. A note longer than Studio keeps is cut.
+fn user_xref(e: &Value) -> Option<super::crosslinks::CrossLink> {
+    let range = |key: &str| -> Option<[i64; 2]> {
+        let r = e.get(key)?;
+        let range = [int(r, "canonFrom")?, int(r, "canonTo")?];
+        super::crosslinks::check_range(&range).ok().map(|_| range)
+    };
+    let (from, to) = (range("from")?, range("to")?);
+    if from == to {
+        return None;
+    }
+    // line breaks of other systems become plain ones; other control characters are dropped
+    let note: String = text(e, "note")
+        .unwrap_or("")
+        .replace("\r\n", "\n")
+        .chars()
+        .map(|c| if c == '\r' { '\n' } else { c })
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(super::crosslinks::MAX_NOTE)
+        .collect();
+    let at = ms(int(e, "createdAt"));
+    Some(super::crosslinks::CrossLink { id: 0, from, to, kind: String::new(), label: String::new(), note, created_at: at, updated_at: at })
 }
 
 /// Character offset (Unicode scalar values) of a UTF-16 offset in `text`, clamped to the end.
@@ -401,7 +460,8 @@ mod tests {
         assert_eq!(report.skipped.get("dictionaryVisit"), Some(&1));
         assert_eq!(report.skipped.len(), 1, "{report:?}");
         assert_eq!(report.ignored.get("positions"), Some(&2));
-        assert_eq!(report.ignored.get("readChapters"), Some(&2));
+        assert_eq!(report.ignored.get("readChapters"), None, "reading progress is imported now");
+        assert_eq!(data.reading.as_ref().map(Vec::len), Some(2));
 
         let mut c = open_memory().unwrap();
         let n = restore(&mut c, &data, ImportMode::Merge).unwrap();
@@ -462,10 +522,15 @@ mod tests {
         assert_eq!((p.start_day, p.active, p.completed.len()), (20_348, true, 3));
         assert_eq!(plans::get(&c, "socinian-core-30").unwrap().start_day, 20_400, "local midnight rounds to its day");
         assert_eq!(model::list_history(&c, 100).unwrap().len(), 2);
+        // Reading progress: Joel 2 (key of Luther's Joel 3:1) and John 3, from the phone.
+        let read: Vec<(Option<i64>, Option<i64>, i64)> =
+            crate::user::reading::export(&c).unwrap().into_iter().map(|e| (e.book, e.chapter, e.read_at)).collect();
+        assert_eq!(read, vec![(Some(29), Some(2), 1_758_099_300_000), (Some(43), Some(3), 1_758_099_300_000)]);
+        assert_eq!(n.reading, 2);
 
         // A second import of the same file changes nothing.
         let again = restore(&mut c, &data, ImportMode::Merge).unwrap();
-        assert_eq!((again.bookmarks, again.highlights, again.notes, again.collection_items, again.plans), (0, 0, 0, 0, 0));
+        assert_eq!((again.bookmarks, again.highlights, again.notes, again.collection_items, again.plans, again.reading), (0, 0, 0, 0, 0, 0));
         // Replace yields the same counts.
         let replaced = restore(&mut c, &data, ImportMode::Replace).unwrap();
         assert_eq!((replaced.bookmarks, replaced.highlights, replaced.notes), (data.bookmarks.len(), data.highlights.len(), data.notes.len()));

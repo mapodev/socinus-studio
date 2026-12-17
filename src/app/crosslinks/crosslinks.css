@@ -1,0 +1,99 @@
+/* Own cross references and chains (A1): "Link to…" dialog, "mine" section, chains view, chain bar,
+   reader markers. Colors only via --c-* variables, fonts via --font-*. */
+
+/* ---- dialog (non-modal: the readers stay usable for "pick in a reader") ---- */
+.xl-dialog {
+  position: fixed; right: 24px; bottom: 24px; z-index: 900; width: min(420px, 92vw); max-height: 80vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  background: var(--c-sheet); color: var(--c-text); border: 1px solid var(--c-separator); border-radius: 12px;
+  box-shadow: 0 16px 48px color-mix(in srgb, var(--c-shadow) 35%, transparent);
+}
+.xl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xl-head h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-family: var(--font-display); font-size: 16px; }
+.xl-head h2 svg { color: var(--c-accent); }
+.xl-form { display: flex; flex-direction: column; gap: 8px; }
+.xl-row { display: flex; align-items: baseline; gap: 8px; }
+.xl-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.xl-label { font-family: var(--font-small); font-size: 12px; font-weight: 600; color: var(--c-text-secondary); }
+.xl-from { font-family: var(--font-small); font-weight: 600; color: var(--c-reference); }
+.xl-target { display: flex; gap: 6px; }
+.xl-target input { flex: 1; min-width: 0; }
+.xl-dialog input, .xl-dialog select, .xl-dialog textarea {
+  font: inherit; font-size: 13.5px; padding: 5px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text);
+}
+.xl-dialog textarea { resize: vertical; font-family: var(--font-text); }
+.xl-pick { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12.5px; }
+.xl-pick.on { background: var(--c-accent-surface); border-color: var(--c-accent); }
+.xl-hint { margin: 0; font-family: var(--font-small); font-size: 12px; color: var(--c-accent); }
+.xl-error { margin: 0; }
+.xl-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---- "mine" section (cross-references panel, hover card) ---- */
+.xl-mine { margin-bottom: 14px; }
+.xl-mine-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.xl-badge {
+  display: inline-block; padding: 0 6px; border-radius: 999px; font-family: var(--font-small); font-size: 10.5px; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase; background: var(--c-accent-surface); color: var(--c-accent);
+}
+.xl-add { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; }
+.xl-item { display: flex; align-items: flex-start; gap: 4px; border-radius: 7px; }
+.xl-item:hover { background: var(--c-surface); }
+.xl-go { flex: 1; min-width: 0; display: block; text-align: left; padding: 6px 8px; border: none; background: transparent; cursor: pointer; color: inherit; }
+.xl-ref { font-family: var(--font-small); font-size: 12.5px; font-weight: 600; color: var(--c-reference); }
+.xl-kindtag { font-family: var(--font-small); font-size: 10.5px; color: var(--c-text-secondary); margin-left: 6px; }
+.xl-in { font-family: var(--font-small); font-size: 10.5px; color: var(--c-text-secondary); margin-left: 6px; font-style: italic; }
+.xl-text { font-size: 13px; line-height: 1.4; margin-top: 1px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xl-tools { display: flex; gap: 2px; padding-top: 4px; }
+.xl-tools .icon-btn { padding: 3px; }
+.xl-empty { font-size: 12.5px; color: var(--c-text-secondary); margin: 2px 0 0; }
+.xl-chains { margin-top: 8px; }
+.xl-chainrow { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 3px 0; }
+.xl-chainrow .xl-chaintitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+/* hover card: a short list under the verse text */
+.rh-card .xl-card { border-top: 1px solid var(--c-separator); margin-top: 6px; padding-top: 6px; font-size: 12.5px; }
+.rh-card .xl-card-head { font-family: var(--font-small); font-size: 11px; font-weight: 700; color: var(--c-text-secondary); margin-bottom: 2px; }
+.rh-card .xl-card-row { display: flex; gap: 6px; align-items: baseline; }
+
+/* ---- panel tabs + chains view ---- */
+.xr-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.xr-tabs button { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
+.xr-tabs button[aria-selected='true'] { background: var(--c-accent-surface); border-color: var(--c-accent); font-weight: 600; }
+.ch-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.ch-bar input { flex: 1; min-width: 120px; }
+.ch-view input, .ch-view textarea {
+  font: inherit; font-size: 13.5px; padding: 5px 8px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text);
+}
+.ch-view textarea { resize: vertical; width: 100%; box-sizing: border-box; font-family: var(--font-text); }
+.ch-list { list-style: none; margin: 0; padding: 0; }
+.ch-list li { display: flex; align-items: center; gap: 6px; }
+.ch-list li > button:first-child { flex: 1; text-align: left; padding: 6px 8px; border: none; background: transparent; border-radius: 7px; cursor: pointer; color: inherit; }
+.ch-list li > button:first-child:hover { background: var(--c-surface); }
+.ch-count { font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); margin-left: 6px; }
+.ch-edit { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.ch-members { list-style: none; margin: 0 0 10px; padding: 0; counter-reset: ch; }
+.ch-member { display: flex; gap: 6px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--c-separator); }
+.ch-member::before { counter-increment: ch; content: counter(ch); font-family: var(--font-small); font-size: 11px; color: var(--c-text-secondary); min-width: 18px; padding-top: 4px; }
+.ch-member-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ch-member-main .xl-ref { background: none; border: none; padding: 0; text-align: left; cursor: pointer; }
+.ch-member-tools { display: flex; gap: 2px; }
+.ch-member-tools .icon-btn { padding: 3px; }
+.ch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ch-message { font-size: 12.5px; color: var(--c-text-secondary); margin: 6px 0; }
+
+/* ---- reader: chain bar and verse markers ---- */
+.rd-chainbar {
+  display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--c-separator);
+  font-family: var(--font-small); font-size: 12px; background: var(--c-grouped-background);
+}
+.rd-chainbar .rd-chain-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rd-chainbar .rd-chain-pos { white-space: nowrap; color: var(--c-text-secondary); }
+.rd-chainbar select { font: inherit; font-size: 12px; max-width: 40%; }
+.rd-chainbar .icon-btn { padding: 2px; }
+.rd-ownlink {
+  display: inline-block; width: 7px; height: 7px; margin: 0 3px 0 1px; padding: 0; vertical-align: super; cursor: pointer;
+  border: 1.5px solid var(--c-accent); border-radius: 2px; background: transparent;
+}
+.rd-ownlink.chain { border-radius: 50%; background: var(--c-accent); }

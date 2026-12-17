@@ -37,6 +37,7 @@ describe('sync settings logic', () => {
     expect(needsAttention(status({}))).toBe(false);
     expect(needsAttention(status({ state: 'waiting' }))).toBe(false);
     expect(needsAttention(status({ state: 'key' }))).toBe(true);
+    expect(needsAttention(status({ state: 'paused' }))).toBe(true);
     expect(needsAttention(status({ heldDeletes: 150 }))).toBe(true);
     expect(needsAttention(status({ held: 3 }))).toBe(true);
     expect(needsAttention(status({ repairOffered: true }))).toBe(true);
@@ -62,6 +63,7 @@ describe('sync settings logic', () => {
   it('maps command errors to texts', () => {
     expect(errorKey('sync.err.exists')).toEqual({ key: 'sync.err.exists', code: 'sync.err.exists' });
     expect(errorKey('E_WRONG_KEY').key).toBe('sync.err.wrongKey');
+    expect(errorKey('E_DOWNGRADE').key).toBe('sync.err.downgrade');
     expect(errorKey(new Error('E_FORMAT'))).toEqual({ key: 'sync.err.generic', code: 'E_FORMAT' });
   });
 

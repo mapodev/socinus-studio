@@ -8,7 +8,7 @@
 //! [`MAX_LXX_CHARS`]), never a word-level equivalent it cannot back with data.
 //!
 //! Bounds: one Strong number, one source word, one verse; the lexicon excerpt is plain text of at most
-//! [`EXCERPT_CHARS`] characters. Nothing of the protected texts (works, RNT 1630) is read.
+//! [`EXCERPT_CHARS`] characters. Nothing of the protected texts (works) is read.
 
 use std::collections::BTreeSet;
 

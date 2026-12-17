@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { ArrowDown, ArrowUp, Bold, GripVertical, Italic, List, ListOrdered, Trash2 } from 'lucide-react';
 import type { VersionInfo } from '../../ipc/api';
 import { MAX_PARALLEL, MAX_VERSIONS, type BlockData, type BookBlock } from '../../ipc/bookbuilder';
+import { flushOnHide, trackSave } from '../../app/autosave';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { anchorLabel } from '../../app/userData';
@@ -34,8 +35,12 @@ export function storedForm(d: BlockData): string {
 /** Edits refused because the block changed elsewhere, by block id: kept until the user decides. */
 const refused = new Map<number, BlockData>();
 
-/** A local copy of a server value: edits are saved after a pause, on blur and on unmount. */
-function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => void] {
+/**
+ * A local copy of a server value: edits are saved after a pause, on blur and on unmount, and the
+ * pending draft is registered with `flushOnHide` so the quit-save round, app undo and hiding the
+ * window write it too.
+ */
+function useDraft<T>(value: T, save: (v: T) => Promise<unknown> | void): [T, (v: T) => void, () => void] {
   const [draft, setDraftState] = useState(value);
   const dirty = useRef(false);
   const latest = useRef(value);
@@ -49,13 +54,16 @@ function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => 
       latest.current = value;
       setDraftState(value);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the value's content; a new object with equal content must not reset the draft
   }, [key]);
-  const flush = useCallback(() => {
+  const running = useRef<Promise<unknown> | undefined>(undefined);
+  const flush = useCallback((): Promise<void> => {
     clearTimeout(timer.current);
-    if (!dirty.current) return;
+    if (!dirty.current) return (running.current ?? Promise.resolve()).then(() => undefined, () => undefined);
     dirty.current = false;
-    saveRef.current(latest.current);
+    const done = Promise.resolve(saveRef.current(latest.current));
+    running.current = done;
+    return done.then(() => undefined, () => undefined);
   }, []);
   const setDraft = useCallback(
     (v: T) => {
@@ -68,11 +76,18 @@ function useDraft<T>(value: T, save: (v: T) => void): [T, (v: T) => void, () => 
     },
     [flush, begin],
   );
-  useEffect(() => flush, [flush]);
-  return [draft, setDraft, flush];
+  useEffect(() => {
+    const stop = flushOnHide({ flush, pending: () => dirty.current });
+    return () => {
+      stop();
+      void flush();
+    };
+  }, [flush]);
+  const flushNow = useCallback(() => void flush(), [flush]);
+  return [draft, setDraft, flushNow];
 }
 
-function TextBlock({ data, save }: { data: Extract<BlockData, { kind: 'text' }>; save: (d: BlockData) => void }) {
+function TextBlock({ data, save }: { data: Extract<BlockData, { kind: 'text' }>; save: (d: BlockData) => Promise<unknown> | void }) {
   const t = useT();
   const [text, setText, flush] = useDraft(data.text, (v) => save({ kind: 'text', text: v }));
   const area = useRef<HTMLTextAreaElement>(null);
@@ -113,7 +128,7 @@ function TextBlock({ data, save }: { data: Extract<BlockData, { kind: 'text' }>;
   );
 }
 
-function HeadingBlock({ data, save }: { data: Extract<BlockData, { kind: 'heading' }>; save: (d: BlockData) => void }) {
+function HeadingBlock({ data, save }: { data: Extract<BlockData, { kind: 'heading' }>; save: (d: BlockData) => Promise<unknown> | void }) {
   const t = useT();
   // The level is read when the draft is saved, so a late save of the text keeps a new level.
   const level = useRef(data.level);
@@ -147,7 +162,7 @@ function HeadingBlock({ data, save }: { data: Extract<BlockData, { kind: 'headin
   );
 }
 
-function BibleBlock({ data, versions, save }: { data: Extract<BlockData, { kind: 'bible' }>; versions: readonly VersionInfo[]; save: (d: BlockData) => void }) {
+function BibleBlock({ data, versions, save }: { data: Extract<BlockData, { kind: 'bible' }>; versions: readonly VersionInfo[]; save: (d: BlockData) => Promise<unknown> | void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const stored = passagesLabel(data.passages, uiLang);
@@ -200,7 +215,7 @@ function BibleBlock({ data, versions, save }: { data: Extract<BlockData, { kind:
   );
 }
 
-function QuoteBlock({ data, save }: { data: Extract<BlockData, { kind: 'quote' }>; save: (d: BlockData) => void }) {
+function QuoteBlock({ data, save }: { data: Extract<BlockData, { kind: 'quote' }>; save: (d: BlockData) => Promise<unknown> | void }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [note, setNote, flush] = useDraft(data.note, (v) => save({ ...data, note: v }));
@@ -268,14 +283,14 @@ export function BlockRow(p: BlockRowProps) {
     editing.current = true;
     edits.current += 1;
   }, []);
-  const save = (data: BlockData, on: BlockData = base.current) => {
-    if (dropping.current) return;
+  const save = (data: BlockData, on: BlockData = base.current): Promise<unknown> | undefined => {
+    if (dropping.current) return undefined;
     editing.current = true;
     base.current = data;
     echoes.current = [...echoes.current.slice(-7), storedForm(data)];
     inFlight.current += 1;
     const at = edits.current;
-    p.onSave(block.id, data, on).then(
+    return trackSave(p.onSave(block.id, data, on)).then(
       () => {
         inFlight.current -= 1;
         if (inFlight.current === 0 && edits.current === at && !refused.has(block.id)) editing.current = false;

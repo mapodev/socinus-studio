@@ -3,7 +3,7 @@
  * preview (new / already here / identical / conflict) and per-item choices. Work quotes travel as
  * references only; Rust sanitizes on both sides (`commands/pack.rs`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { BookMarked, FileText, ListChecks, Mic, Package, Presentation, StickyNote, Highlighter } from 'lucide-react';
 import { inTauri, packApi, type PackApplied, type PackCatalog, type PackChoice, type PackEntry, type PackPreview, type PackSection } from '../../ipc/api';
 import { useT } from '../i18n';
@@ -127,13 +127,25 @@ function ExportView({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  // The catalogue is read once per open view; a language change only re-labels it.
   useEffect(() => {
     if (!inTauri()) return;
+    let alive = true;
     packApi
       .catalog()
-      .then(setCatalog)
-      .catch((e: unknown) => setError(errorText(e, t)));
-  }, [t]);
+      .then((c) => {
+        if (alive) setCatalog(c);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(errorText(e, tRef.current));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const selection = catalog ? selectionOf(catalog, picked, title) : null;
   const size = selection ? selectionSize(selection) : 0;
@@ -274,10 +286,11 @@ function ImportView({ path, nonce, onClose }: { path: string | null; nonce: numb
       .catch((e: unknown) => setError(errorText(e, t)))
       .finally(() => setBusy(false));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => load(path), [path, nonce]);
+  // Loads again only for a new pack or a new request (`nonce`), not when the language changes.
+  const loadRequested = useEffectEvent((p: string | null) => load(p));
+  useEffect(() => loadRequested(path), [path, nonce]);
 
-  const entries = preview?.entries ?? [];
+  const entries = useMemo(() => preview?.entries ?? [], [preview]);
   const groups = useMemo(() => bySection(entries), [entries]);
   const counts = statusCounts(entries);
   const choices = choicesFor(entries, picked);

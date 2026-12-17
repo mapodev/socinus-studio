@@ -75,8 +75,13 @@ pub fn install(c: &Connection) -> rusqlite::Result<()> {
     }
     let ins = "INSERT INTO main.sync_capture (tbl, lkey, col, at)";
     for (n, s) in SPECS.iter().enumerate() {
-        let (t, tl) = (s.table, lit(s.table));
+        let (t, tl) = (s.table, lit(studio::capture_tag(s)));
         let (kn, ko) = (studio::key_sql(s, "NEW."), studio::key_sql(s, "OLD."));
+        // an aggregate entity watches only its own rows of a shared table (reading progress)
+        let (wn, wo) = match studio::aggregate(s.entity) {
+            Some(kind) => (format!(" AND NEW.kind = {}", lit(kind)), format!(" AND OLD.kind = {}", lit(kind))),
+            None => (String::new(), String::new()),
+        };
         let anchor_cols: &[&str] = if s.anchor { &studio::ANCHOR_COLS } else { &[] };
         let cols: String = s
             .cols
@@ -86,9 +91,9 @@ pub fn install(c: &Connection) -> rusqlite::Result<()> {
             .map(|col| format!("{ins} SELECT {tl}, {kn}, {}, {NOW_MS} WHERE ({ko}) IS ({kn}) AND OLD.{col} IS NOT NEW.{col};\n", lit(col)))
             .collect();
         c.execute_batch(&format!(
-            "CREATE TEMP TRIGGER \"sync_{n}_i\" AFTER INSERT ON main.{t} WHEN {ON} BEGIN {ins} VALUES ({tl}, {kn}, '$all', {NOW_MS}); END;
-             CREATE TEMP TRIGGER \"sync_{n}_d\" AFTER DELETE ON main.{t} WHEN {ON} BEGIN {ins} VALUES ({tl}, {ko}, '$del', {NOW_MS}); END;
-             CREATE TEMP TRIGGER \"sync_{n}_u\" AFTER UPDATE ON main.{t} WHEN {ON} BEGIN
+            "CREATE TEMP TRIGGER \"sync_{n}_i\" AFTER INSERT ON main.{t} WHEN {ON}{wn} BEGIN {ins} VALUES ({tl}, {kn}, '$all', {NOW_MS}); END;
+             CREATE TEMP TRIGGER \"sync_{n}_d\" AFTER DELETE ON main.{t} WHEN {ON}{wo} BEGIN {ins} VALUES ({tl}, {ko}, '$del', {NOW_MS}); END;
+             CREATE TEMP TRIGGER \"sync_{n}_u\" AFTER UPDATE ON main.{t} WHEN {ON}{wn} BEGIN
                {ins} SELECT {tl}, {ko}, '$del', {NOW_MS} WHERE ({ko}) IS NOT ({kn});
                {ins} SELECT {tl}, {kn}, '$all', {NOW_MS} WHERE ({ko}) IS NOT ({kn});
                {cols}
@@ -177,11 +182,41 @@ pub struct DbLocal<'a> {
     pub c: &'a Connection,
     pub content: &'a dyn Content,
     pub cat: &'a Catalogue,
+    /// The first failed write (the `Local` trait returns nothing): the caller fails its
+    /// transaction with it ([`DbLocal::check`]), so a lost stamp is never committed as synced.
+    err: Option<rusqlite::Error>,
+    /// This device's id (its per-device field of reading progress, §7.8): from the stored state,
+    /// set from the engine where one is at hand ([`DbLocal::for_device`]).
+    pub device: Option<String>,
+}
+
+impl<'a> DbLocal<'a> {
+    pub fn new(c: &'a Connection, content: &'a dyn Content, cat: &'a Catalogue) -> Self {
+        let device = meta(c, "state").ok().flatten().and_then(|v| v["deviceId"].as_str().map(str::to_string));
+        DbLocal { c, content, cat, err: None, device }
+    }
+
+    /// Names the device whose rows these are (the engine's id wins over the stored state).
+    pub fn for_device(&mut self, id: &str) {
+        self.device = Some(id.to_string());
+    }
+
+    /// The first write that failed since the last check (the transaction must then roll back).
+    pub fn check(&mut self) -> rusqlite::Result<()> {
+        self.err.take().map_or(Ok(()), Err)
+    }
+
+    fn note<T>(&mut self, r: rusqlite::Result<T>) {
+        if let Err(e) = r {
+            log::warn!(target: "sync", "local sync write failed: {e}");
+            self.err.get_or_insert(e);
+        }
+    }
 }
 
 impl DbLocal<'_> {
     fn ctx(&self) -> Ctx<'_> {
-        Ctx { c: self.c, content: self.content, cat: self.cat }
+        Ctx { c: self.c, content: self.content, cat: self.cat, device: self.device.as_deref() }
     }
 
     fn json_row(&self, table: &str, e: &str, id: &str) -> Option<Row> {
@@ -190,11 +225,12 @@ impl DbLocal<'_> {
         t.and_then(|s| serde_json::from_str(&s).ok())
     }
 
-    fn set_json_row(&self, table: &str, e: &str, id: &str, row: Option<Row>) {
-        let _ = match row {
+    fn set_json_row(&mut self, table: &str, e: &str, id: &str, row: Option<Row>) {
+        let r = match row {
             Some(r) => self.c.execute(&format!("INSERT OR REPLACE INTO {table} (entity, id, row) VALUES (?1, ?2, ?3)"), params![e, id, Value::Object(r).to_string()]),
             None => self.c.execute(&format!("DELETE FROM {table} WHERE entity = ?1 AND id = ?2"), params![e, id]),
         };
+        self.note(r);
     }
 }
 
@@ -240,7 +276,8 @@ impl Local for DbLocal<'_> {
                 if studio::delete(self.c, e, &k).is_err() {
                     return Projected::Pending;
                 }
-                let _ = self.c.execute("DELETE FROM sync_map WHERE entity = ?1 AND lkey = ?2", params![e, k]);
+                let r = self.c.execute("DELETE FROM sync_map WHERE entity = ?1 AND lkey = ?2", params![e, k]);
+                self.note(r);
             }
             return Projected::Removed;
         };
@@ -252,14 +289,16 @@ impl Local for DbLocal<'_> {
             .and_then(|k| studio::read(&self.ctx(), e, &k).map_err(Into::into));
         match result {
             Ok(Some(back)) => {
-                let _ = self.c.execute_batch("RELEASE sync_project");
+                let r = self.c.execute_batch("RELEASE sync_project");
+                self.note(r);
                 Projected::Done(back)
             }
             Ok(None) | Err(_) => {
                 if let Err(err) = &result {
                     log::debug!(target: "sync", "pending {e}: {}", err.0);
                 }
-                let _ = self.c.execute_batch("ROLLBACK TO sync_project; RELEASE sync_project");
+                let r = self.c.execute_batch("ROLLBACK TO sync_project; RELEASE sync_project");
+                self.note(r);
                 Projected::Pending
             }
         }
@@ -288,14 +327,17 @@ impl Local for DbLocal<'_> {
     }
 
     fn set_dirty(&mut self, k: &Key, entry: &DirtyEntry) {
-        let _ = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        let r = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        self.note(r);
         for (f, h) in entry {
-            let _ = self.c.execute("INSERT INTO sync_dirty (entity, id, field, h) VALUES (?1, ?2, ?3, ?4)", params![k.0, k.1, f, h]);
+            let r = self.c.execute("INSERT INTO sync_dirty (entity, id, field, h) VALUES (?1, ?2, ?3, ?4)", params![k.0, k.1, f, h]);
+            self.note(r);
         }
     }
 
     fn undirty(&mut self, k: &Key) {
-        let _ = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        let r = self.c.execute("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2", params![k.0, k.1]);
+        self.note(r);
     }
 
     fn evict(&mut self, e: &str, id: &str) {
@@ -313,9 +355,13 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let Some(last) = rows.last().map(|r| r.0) else { return Ok(0) };
+    local.for_device(&engine.device_id.clone());
     for (_, tbl, lkey, col, at) in &rows {
         let Some(s) = studio::spec_of_table(tbl) else { continue };
         let e = s.entity;
+        let aggregate = studio::aggregate(e).is_some();
+        // one reading of several went: a change of the record while any reading is left (§7.8)
+        let col = if aggregate && col == "$del" && studio::read(&local.ctx(), e, lkey)?.is_some() { "$all" } else { col.as_str() };
         if col == "$del" {
             if let Some(id) = studio::id_of(local.c, e, lkey)? {
                 engine.capture_or_keep_local(local, &key(e, &id), &["$del".to_string()], (*at).max(0));
@@ -335,14 +381,14 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
         } else {
             studio::ensure_uid(local.c, e, lkey)?
         };
-        let fields: Vec<String> = if col == "$all" {
+        let fields: Vec<String> = if col == "$all" || aggregate {
             row.keys().cloned().collect()
         } else {
-            match s.cols.iter().find(|(c, _)| c == col) {
+            match s.cols.iter().find(|(c, _)| *c == col) {
                 Some((_, f)) => f.iter().map(|x| x.to_string()).collect(),
-                None if studio::ANCHOR_COLS.contains(&col.as_str()) && e == "memoryVerse" => vec!["ed".into(), "from".into(), "to".into()],
-                None if studio::ANCHOR_COLS.contains(&col.as_str()) => vec!["anchor".into()],
-                None => vec![col.clone()],
+                None if studio::ANCHOR_COLS.contains(&col) && e == "memoryVerse" => vec!["ed".into(), "from".into(), "to".into()],
+                None if studio::ANCHOR_COLS.contains(&col) => vec!["anchor".into()],
+                None => vec![col.to_string()],
             }
         };
         engine.capture_or_keep_local(local, &key(e, &id), &fields, (*at).max(0));
@@ -358,6 +404,16 @@ pub fn resolve_deletes(engine: &mut Engine, local: &mut DbLocal<'_>, apply: bool
     set_applying(local.c, apply)?;
     engine.resolve_deletes(local, apply, at);
     set_applying(local.c, false)
+}
+
+/// Restores an older version of the file ([`Engine::restore_from`]) in `user.db`: the old rows are
+/// placed as projections (`applying` set, so the triggers capture nothing twice) and then captured
+/// as own changes of all their fields.
+pub fn restore(engine: &mut Engine, local: &mut DbLocal<'_>, old: &State, at: i64) -> rusqlite::Result<usize> {
+    set_applying(local.c, true)?;
+    let n = engine.restore_from(local, old, at);
+    set_applying(local.c, false)?;
+    Ok(n)
 }
 
 // ---- persistence ----------------------------------------------------------------------------------
@@ -434,6 +490,7 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
     engine.pending = keys_from(&v["pending"]);
     engine.not_synced = keys_from(&v["notSynced"]);
     engine.restart_of = s("restartOf");
+    engine.recent_deletes = v["recentDeletes"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_i64()?, x[1].as_u64()? as usize))).take(1000).collect();
     if let Some(n) = s("name") {
         engine.name = n;
     }
@@ -443,6 +500,16 @@ pub fn load_engine(c: &Connection, engine: &mut Engine) -> rusqlite::Result<bool
     };
     engine.mirror = load_mirror(c)?;
     Ok(true)
+}
+
+/// The set and the encryption expectation (§10.4) of the link stored last: `(syncId, aliases,
+/// encExpected)`. Unlinking keeps it, so a new join can tell a file of a set this installation
+/// knew as encrypted. `None` without a stored link state.
+pub fn stored_link(c: &Connection) -> rusqlite::Result<Option<(String, Vec<String>, Option<Option<EncHeader>>)>> {
+    let Some(v) = meta(c, "state")? else { return Ok(None) };
+    let Some(id) = v["syncId"].as_str() else { return Ok(None) };
+    let aliases = v["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    Ok(Some((id.to_string(), aliases, enc_from(&v["encExpected"]))))
 }
 
 /// Stores the engine state and the records of the mirror that differ from `before`.
@@ -480,7 +547,7 @@ pub fn save_state(c: &Connection, engine: &Engine) -> rusqlite::Result<()> {
         "maxRevSeen": engine.max_rev_seen, "ackRev": engine.ack_rev, "lastSeenH": engine.last_seen_h, "seenDropEpoch": engine.seen_drop_epoch,
         "gen": engine.gen, "lastOwnWriteH": engine.last_own_write_h, "journal": engine.journal, "held": keys_json(&engine.held), "heldDeletes": keys_json(&engine.held_deletes),
         "pending": keys_json(&engine.pending), "notSynced": keys_json(&engine.not_synced), "restartOf": engine.restart_of,
-        "status": engine.status,
+        "status": engine.status, "recentDeletes": engine.recent_deletes.iter().map(|(t, n)| json!([t, n])).collect::<Vec<_>>(),
     });
     set_meta(c, "state", &v)
 }
@@ -509,7 +576,53 @@ pub struct Preview {
 /// keys. Each row becomes a captured change stamped with its own time (clamped to `wall`, counter
 /// 0). With `dry`, nothing is written and only the preview is computed.
 pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, wall: i64, dry: bool) -> rusqlite::Result<Preview> {
+    let pv = seed_entities(engine, local, file, wall, dry, None)?;
+    if !dry {
+        set_projected(local.c)?;
+    }
+    Ok(pv)
+}
+
+/// Remembers which entities this version projects (§12.2 "Newly projected entities").
+fn set_projected(c: &Connection) -> rusqlite::Result<()> {
+    set_meta(c, "projected", &json!(SPECS.iter().map(|s| s.entity).collect::<Vec<_>>()))
+}
+
+/// §12.2: the first cycle after an update that projects entities the link did not project before
+/// (`userXref` and the chains since format 1.2). The own rows of those entities are matched to the
+/// mirror's records by their dedupe key and captured, as at a join, and every record of them in
+/// the mirror is projected in this cycle. Runs once per link; returns the entities it took up.
+pub fn upgrade_projection(engine: &mut Engine, local: &mut DbLocal<'_>, wall: i64) -> rusqlite::Result<Vec<&'static str>> {
+    let had: Vec<String> = match meta(local.c, "projected")? {
+        Some(v) => v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        None => studio::PROJECTED_BEFORE_1_2.iter().map(|s| s.to_string()).collect(),
+    };
+    let new: Vec<&'static str> = SPECS.iter().map(|s| s.entity).filter(|e| !had.iter().any(|h| h == e)).collect();
+    if new.is_empty() {
+        return Ok(new);
+    }
+    let known: State = engine.mirror.iter().filter(|(e, _)| new.contains(&e.as_str())).map(|(e, m)| (e.clone(), m.clone())).collect();
+    seed_entities(engine, local, Some(&known), wall, false, Some(&new))?;
+    for (e, m) in &known {
+        for id in m.keys() {
+            engine.pending.insert(key(e, id));
+        }
+    }
+    set_projected(local.c)?;
+    log::info!(target: "sync", "now projected: {}", new.join(", "));
+    Ok(new)
+}
+
+fn seed_entities(
+    engine: &mut Engine,
+    local: &mut DbLocal<'_>,
+    file: Option<&State>,
+    wall: i64,
+    dry: bool,
+    only: Option<&[&str]>,
+) -> rusqlite::Result<Preview> {
     let mut pv = Preview::default();
+    local.for_device(&engine.device_id.clone());
     // the file's live records by dedupe key
     let mut by_key: HashMap<(String, String), Vec<String>> = HashMap::new();
     let mut file_ids: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
@@ -531,7 +644,7 @@ pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, 
     }
     let mut used: std::collections::HashSet<(String, String)> = Default::default();
     let mut ordinals: HashMap<(String, String), usize> = HashMap::new();
-    for s in SPECS {
+    for s in SPECS.iter().filter(|s| only.is_none_or(|o| o.contains(&s.entity))) {
         let e = s.entity;
         for lkey in studio::all_keys(local.c, s)? {
             let Some(row) = studio::read(&local.ctx(), e, &lkey)? else { continue };
@@ -572,7 +685,11 @@ pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, 
             }
             studio::set_map(local.c, e, &lkey, &id)?;
             let t = studio::row_time(local.c, s, &lkey)?.clamp(0, wall);
-            let h = hlc::fmt(t, 0, &engine.device_id).unwrap_or_default();
+            // a time no stamp can carry: the row stays unsynced rather than captured with no stamp
+            let Ok(h) = hlc::fmt(t, 0, &engine.device_id) else {
+                log::warn!(target: "sync", "{e} {lkey}: no stamp for its time {t}; not captured");
+                continue;
+            };
             let entry: DirtyEntry = row.keys().map(|f| (f.clone(), h.clone())).collect();
             local.set_dirty(&key(e, &id), &entry);
         }

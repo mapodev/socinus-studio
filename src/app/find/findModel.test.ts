@@ -71,3 +71,44 @@ describe('find on page model', () => {
     expect(firstFrom(m, 9, 0)).toBe(0);
   });
 });
+
+describe('find on page model: every text panel (feature 08)', () => {
+  it('folds Polish diacritics both ways', () => {
+    const s = segs('Zażółć gęślą jaźń. ŁÓDŹ i Łódź.');
+    expect(findMatches(s, 'zazolc gesla jazn')).toHaveLength(1);
+    expect(findMatches(s, 'łódź')).toHaveLength(2);
+    expect(findMatches(s, 'lodz')).toHaveLength(2);
+    expect(findMatches(s, 'Łódź', { matchCase: true, matchAccents: true })).toHaveLength(1);
+    expect(foldText('ĄĆĘŁŃÓŚŹŻ')).toBe('acelnoszz');
+  });
+
+  it('folds Greek accents, breathings, iota subscript, diaeresis and final sigma', () => {
+    const s = segs('Ἐν ἀρχῇ ἦν ὁ Λόγος· Ἠσαΐας ', 'λέγει.');
+    expect(findMatches(s, 'ΛΟΓΟΣ')).toHaveLength(1);
+    expect(findMatches(s, 'ησαιας')).toHaveLength(1);
+    expect(slice(s, findMatches(s, 'αρχη')[0]!)).toBe('ἀρχῇ');
+    // Across text nodes, the space included.
+    expect(slice(s, findMatches(s, 'ησαιας λεγει')[0]!)).toBe('Ἠσαΐας |λέγει');
+    expect(findMatches(s, 'αρχη', { matchAccents: true })).toHaveLength(0);
+  });
+
+  it('folds Hebrew points, cantillation and maqaf-joined words', () => {
+    const s = segs('וַיֹּ֣אמֶר אֱלֹהִ֑ים יְהִ֣י א֑וֹר וַֽיְהִי־אֽוֹר׃');
+    expect(findMatches(s, 'אור')).toHaveLength(2);
+    expect(findMatches(s, 'אלהים')).toHaveLength(1);
+    expect(findMatches(s, 'אור', { matchAccents: true })).toHaveLength(0);
+  });
+
+  it('counts across many blocks and wraps both ways', () => {
+    const s = Array.from({ length: 30 }, (_, i): FindSegment => ({ text: `Vers ${i} Gott`, breakBefore: i > 0 }));
+    const m = findMatches(s, 'gott');
+    expect(m).toHaveLength(30);
+    let i = -1;
+    for (let k = 0; k < 30; k += 1) i = stepIndex(i, m.length, 1);
+    expect(i).toBe(29);
+    expect(stepIndex(i, m.length, 1)).toBe(0);
+    expect(stepIndex(0, m.length, -1)).toBe(29);
+    // Blocks are separated: "Gott Vers" spans two blocks with the assumed space.
+    expect(findMatches(s, 'gott vers')).toHaveLength(29);
+  });
+});

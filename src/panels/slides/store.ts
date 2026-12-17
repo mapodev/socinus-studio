@@ -6,15 +6,18 @@
  * `addWorkQuoteToSlides` (the library calls it with a block reference, never with text).
  */
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { api, inTauri } from '../../ipc/api';
 import { translate } from '../../app/i18n';
 import { errorTextNow } from '../../app/userData';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
+import { addQuitFlush } from '../../app/quitSave';
 import './texts';
 import {
+  capSlides,
   deckForStorage,
+  MAX_SLIDES,
   newDeck,
   parseDeck,
   quoteSlide,
@@ -28,6 +31,7 @@ import {
 } from './deck';
 import type { HandoutLayout } from './pdf';
 import { slideTheme, type ThemeId } from './themes';
+import { useSlidesPresenting } from './lazy';
 
 export type SlidesMode = 'edit' | 'present' | 'live';
 
@@ -39,7 +43,7 @@ export interface LiveEntry {
 
 const MAX_HISTORY = 40;
 
-interface SlidesState {
+export interface SlidesState {
   deck: Deck;
   selected: number;
   dirty: boolean;
@@ -69,7 +73,6 @@ interface SlidesState {
   setClosingUrl: (url: string) => void;
   setHandout: (handout: HandoutLayout) => void;
   select: (index: number) => void;
-  markSaved: () => void;
   setMode: (mode: SlidesMode) => void;
   setPresenting: (on: boolean) => void;
   goTo: (index: number) => void;
@@ -100,6 +103,115 @@ function keepUnsaved(deck: Deck): void {
     .catch((e: unknown) => useUi.getState().showNotice({ text: translate(lang, 'slides.keptUnsavedFailed', { title, error: errorTextNow(e) }), error: true }));
 }
 
+/**
+ * Keeps a deck within `MAX_SLIDES`, which Rust saves and exports at most: slides past the limit
+ * (a generator, „to deck“ from live mode, duplicating) are not added, and the user is told so.
+ */
+function withinLimit(slides: Slide[]): Slide[] {
+  const { slides: kept, cut } = capSlides(slides);
+  if (cut) {
+    const lang = useSettings.getState().uiLang;
+    useUi.getState().showNotice({ text: translate(lang, 'slides.tooMany', { max: MAX_SLIDES }), error: true });
+  }
+  return kept;
+}
+
+/** What survives a restart (`deck` only as `deckForStorage`, see `slidesStorage`). */
+type PersistedSlides = Pick<SlidesState, 'deck' | 'monitor' | 'liveHistory' | 'closingUrl' | 'handout'>;
+
+/** Quiet time before the persisted part is written (a presenter's key presses, typing a title). */
+export const SLIDES_PERSIST_DELAY_MS = 500;
+
+/**
+ * Local storage for the slides store. zustand's persist hands over the state after every `set` —
+ * each presenter key press, each typed character — and the default storage strips and serialises
+ * the whole deck (up to 500 slides) and writes it synchronously every time; a full storage quota
+ * then threw out of `set` itself and stopped presenting. Here a write happens only when a
+ * persisted field changed (compared by identity), waits for `SLIDES_PERSIST_DELAY_MS` of quiet
+ * (flushed when the page goes away), strips the deck only then, and a failed write is reported
+ * once instead of breaking the store.
+ */
+function slidesStorage(): PersistStorage<PersistedSlides> & { flush: () => void } {
+  const storage = (): Storage | null => (typeof localStorage === 'undefined' ? null : localStorage);
+  let last: PersistedSlides | null = null;
+  let pending: { name: string; value: StorageValue<PersistedSlides> } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failed = false;
+  const write = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    const job = pending;
+    pending = null;
+    const store = storage();
+    if (!job || !store) return;
+    const state = { ...job.value.state, deck: deckForStorage(job.value.state.deck) };
+    try {
+      store.setItem(job.name, JSON.stringify({ ...job.value, state }));
+      failed = false;
+    } catch (e) {
+      if (failed) return;
+      failed = true;
+      const lang = useSettings.getState().uiLang;
+      useUi.getState().showNotice({ text: translate(lang, 'slides.storageFailed', { error: errorTextNow(e) }), error: true });
+    }
+  };
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', write);
+  const unchanged = (a: PersistedSlides, b: PersistedSlides) =>
+    a.deck === b.deck && a.monitor === b.monitor && a.liveHistory === b.liveHistory && a.closingUrl === b.closingUrl && a.handout === b.handout;
+  return {
+    flush: write,
+    getItem: (name) => {
+      const raw = storage()?.getItem(name);
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw) as StorageValue<PersistedSlides>;
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      if (last && unchanged(last, value.state)) return;
+      last = value.state;
+      pending = { name, value };
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(write, SLIDES_PERSIST_DELAY_MS);
+    },
+    removeItem: (name) => {
+      pending = null;
+      last = null;
+      storage()?.removeItem(name);
+    },
+  };
+}
+
+const persistedSlides = slidesStorage();
+addQuitFlush(flushSlidesStorage);
+
+/**
+ * Writes a working-deck change still waiting in the persist debounce now. The quit-save round
+ * calls it (registered with `addQuitFlush`), so edits of the last 500 ms survive ⌘Q.
+ */
+export function flushSlidesStorage(): void {
+  persistedSlides.flush();
+}
+
+/**
+ * Saves the open deck under its id. The store takes the saved title and time only if the deck was
+ * not edited during the save (texts resolved meanwhile and edits typed meanwhile stay; an edited
+ * deck stays dirty); a deck switched meanwhile is left alone.
+ */
+export async function saveDeck(untitled: string): Promise<void> {
+  const before = useSlides.getState().deck;
+  const stamped = { ...before, title: before.title || untitled, updatedAt: Date.now() };
+  await api.slidesSave(stamped.id, deckForStorage(stamped));
+  useSlides.setState((s) => {
+    if (s.deck.id !== stamped.id) return {};
+    // Every edit stamps `updatedAt`; resolving texts does not.
+    if (s.deck.updatedAt === before.updatedAt) return { deck: { ...s.deck, title: stamped.title, updatedAt: stamped.updatedAt }, dirty: false };
+    return s.deck.title ? {} : { deck: { ...s.deck, title: stamped.title } };
+  });
+}
+
 export const useSlides = create<SlidesState>()(
   persist(
     (set, get) => ({
@@ -120,21 +232,24 @@ export const useSlides = create<SlidesState>()(
       setDeck: (deck, dirty = false) => {
         const before = get();
         if (before.dirty && before.deck.id !== deck.id) keepUnsaved(before.deck);
-        set({ deck, dirty, selected: 0, current: 0 });
+        const slides = withinLimit(deck.slides);
+        set({ deck: slides.length === deck.slides.length ? deck : { ...deck, slides }, dirty, selected: 0, current: 0 });
       },
-      setSlides: (slides, select) =>
+      setSlides: (next, select) => {
+        const slides = withinLimit(next);
         set((s) => ({
           deck: { ...s.deck, slides, updatedAt: Date.now() },
           dirty: true,
           selected: Math.max(0, Math.min(slides.length - 1, select ?? s.selected)),
           current: Math.max(0, Math.min(slides.length - 1, s.current)),
-        })),
+        }));
+      },
       setTitle: (title) => set((s) => ({ deck: { ...s.deck, title, updatedAt: Date.now() }, dirty: true })),
       setStyle: (style) => set((s) => ({ deck: { ...s.deck, style, updatedAt: Date.now() }, dirty: true })),
       setFormat: (format) => set((s) => ({ deck: { ...s.deck, format, updatedAt: Date.now() }, dirty: true })),
       setTheme: (theme) =>
         set((s) => {
-          const slides = resplitVerses(s.deck.slides, slideTheme(theme).maxVerseChars);
+          const slides = withinLimit(resplitVerses(s.deck.slides, slideTheme(theme).maxVerseChars));
           const selectedId = s.deck.slides[s.selected]?.id;
           const index = Math.max(0, slides.findIndex((x) => x.id === selectedId));
           return { deck: { ...s.deck, theme, slides, updatedAt: Date.now() }, dirty: true, selected: index, current: Math.min(s.current, Math.max(0, slides.length - 1)) };
@@ -142,7 +257,6 @@ export const useSlides = create<SlidesState>()(
       setClosingUrl: (url) => set({ closingUrl: url.trim() }),
       setHandout: (handout) => set({ handout }),
       select: (index) => set((s) => ({ selected: Math.max(0, Math.min(s.deck.slides.length - 1, index)) })),
-      markSaved: () => set({ dirty: false }),
       setMode: (mode) => set({ mode }),
       setPresenting: (on) =>
         set((s) => ({
@@ -180,7 +294,9 @@ export const useSlides = create<SlidesState>()(
     {
       name: 'sozzini.slides',
       version: 1,
-      partialize: (s) => ({ deck: deckForStorage(s.deck), monitor: s.monitor, liveHistory: s.liveHistory, closingUrl: s.closingUrl, handout: s.handout }),
+      storage: persistedSlides,
+      // References only: the deck is stripped (`deckForStorage`) when it is actually written.
+      partialize: (s): PersistedSlides => ({ deck: s.deck, monitor: s.monitor, liveHistory: s.liveHistory, closingUrl: s.closingUrl, handout: s.handout }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SlidesState>;
         const deck = parseDeck(p.deck) ?? current.deck;
@@ -196,6 +312,11 @@ export const useSlides = create<SlidesState>()(
     },
   ),
 );
+
+// The shell reads `presenting` without loading this store at start (`lazy.ts`).
+useSlides.subscribe((s) => {
+  if (s.presenting !== useSlidesPresenting.getState().presenting) useSlidesPresenting.setState({ presenting: s.presenting });
+});
 
 /** Appends a work quote (by reference only) to the open deck and selects it. */
 export function addWorkQuoteToSlides(ref: WorkQuoteRef, author: string, work: string): void {

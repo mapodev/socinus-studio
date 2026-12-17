@@ -14,6 +14,8 @@ import { useSettings } from '../store';
 import { useUi } from '../ui';
 import { translate } from '../i18n';
 import './texts';
+// Reading aids of focus mode (continuous scroll, reading ruler, typography presets).
+import { RULER_KEYS, toggleContinuous, toggleRuler } from './focusReading';
 
 /** Panels that focus mode can show. */
 export const FOCUS_KINDS: ReadonlySet<string> = new Set(['reader', 'work', 'compare']);
@@ -212,3 +214,5 @@ export function connectFocusMode(api: DockviewApi): () => void {
 }
 
 registerAction('focus-mode', { labelKey: 'menu.focus-mode', keys: 'mod+alt+f', keywords: 'focus mode fokusmodus tryb skupienia distraction free zen reading lesen', run: toggleFocus });
+registerAction('reading-ruler', { labelKey: 'focus.ruler', keys: RULER_KEYS, keywords: 'reading ruler line guide leselineal linijka czytania focus', run: toggleRuler });
+registerAction('continuous-scroll', { labelKey: 'focus.continuous', keywords: 'continuous scroll endless chapters fortlaufend durchgehend ciągłe przewijanie', run: toggleContinuous });

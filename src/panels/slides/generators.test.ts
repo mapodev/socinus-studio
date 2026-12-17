@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportSources, resplitVerses, splitLongText, verseTextForPart, type QuoteSlide, type Slide, type VerseSlide } from './deck';
+import { resplitVerses, splitLongText, verseTextForPart, type QuoteSlide, type Slide, type VerseSlide } from './deck';
 import { dossierById, dossierGroups, dossiers, dossiersAt, findDossiers } from './dossiers';
 import {
   compareRows,
@@ -14,8 +14,6 @@ import {
   fitToGuard,
   GUARD_MAX_FRAMES,
   GUARD_QUOTE_CHARS,
-  GUARD_RNT_CHARS,
-  GUARD_RNT_VERSES,
   GUARD_TOTAL_CHARS,
   MAX_DECK_QUOTES,
   planQuotes,
@@ -210,24 +208,17 @@ describe('guard limits of generated decks', () => {
         verseLabel: String(i + 1),
         source: { version: 'RNT1630', canonIds: [45000000 + chapter * 1000 + i + 1], book: 45, chapter, verse: i + 1 },
         part: null,
-        protected: true,
+        protected: false,
       }));
     const quoteSlide = (q: QuoteInput): Slide => ({ id: id(), kind: 'quote', notes: '', text: '', author: '', work: '', quote: { workId: q.workId, blockId: q.blockId, start: q.start, end: q.end } });
     const free = deckFromRange(JOHN3_LUT, [], ctx());
     const deck: Slide[] = [...free, ...rnt(8, 15), ...rnt(9, 2), quoteSlide(quote(1))];
     const fitted = fitToGuard(deck, () => 7);
-    const kept = verseSlidesOf(fitted).filter((v) => v.protected);
-    // Romans 8 hits the chapter limit; Romans 9 and the quote are further frames and stay.
-    const rom8 = kept.filter((v) => v.source.chapter === 8);
-    expect(rom8).toHaveLength(GUARD_RNT_VERSES);
-    expect(rom8.reduce((c, v) => c + v.text.length, 0)).toBeLessThanOrEqual(GUARD_RNT_CHARS);
-    expect(kept.filter((v) => v.source.chapter === 9)).toHaveLength(2);
+    // RNT 1630 is a free edition (ADR 0010): all its verse slides stay, no chapter limit; the quote is a frame of its own.
+    expect(verseSlidesOf(fitted).filter((v) => v.source.version === 'RNT1630')).toHaveLength(17);
     expect(fitted.filter((s) => s.kind === 'quote')).toHaveLength(1);
     // Free slides all stay.
-    expect(fitted.filter((s) => !(s.kind === 'verse' && s.protected) && s.kind !== 'quote')).toEqual(free);
-    // The export sources the guard sees stay inside the limits.
-    const rntIds = exportSources(fitted).flatMap((s) => (s.type === 'bible' && s.version === 'RNT1630' ? s.canon_ids : []));
-    expect(rntIds).toHaveLength(GUARD_RNT_VERSES + 2);
+    expect(fitted.filter((s) => s.kind !== 'quote').slice(0, free.length)).toEqual(free);
 
     // Per section at most GUARD_QUOTE_CHARS: four 300-character quotes fill section 7, a fifth from
     // it is dropped, one from section 8 passes.

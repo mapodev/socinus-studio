@@ -36,10 +36,7 @@ export const MAX_DECK_QUOTES = 6;
 export const QUOTE_WINDOW = 420;
 /** Guard limits (src-tauri/src/guard/policy.rs, export rule v2): characters of work quotes per section and action. */
 export const GUARD_QUOTE_CHARS = 1200;
-/** Guard limits: verses and characters of the Racovian NT per chapter and action. */
-export const GUARD_RNT_VERSES = 12;
-export const GUARD_RNT_CHARS = 1500;
-/** Guard limits: distinct frames (RNT chapters, work sections) and protected characters per action. */
+/** Guard limits: distinct frames (work sections) and protected characters per action. */
 export const GUARD_MAX_FRAMES = 40;
 export const GUARD_TOTAL_CHARS = 30_000;
 /** Most verse slides taken from a search result or a concordance. */
@@ -191,13 +188,13 @@ export function planQuotes(candidates: readonly QuoteInput[], max = MAX_DECK_QUO
   return out;
 }
 
-/** The protected frame of a source: one RNT chapter or one work section (as in the guard). */
+/** The protected frame of a source: one work section (as in the guard). */
 type Frame = string;
 
 /**
  * Removes what the export guard would drop in one action, mirroring `guard::policy::evaluate`
- * (export rule v2): protected material from at most `GUARD_MAX_FRAMES` frames (RNT chapters, work
- * sections), per chapter at most `GUARD_RNT_VERSES` verses / `GUARD_RNT_CHARS` characters, per
+ * (export rule v2): protected material from at most `GUARD_MAX_FRAMES` frames (work
+ * sections), per
  * section at most `GUARD_QUOTE_CHARS` characters, at most `GUARD_TOTAL_CHARS` in all. (The guard's
  * share cap per work needs the work's length and is left to the guard.) Protected comparison
  * columns beyond the limits are removed, the free columns stay. `sectionOf` gives the section of a
@@ -206,7 +203,6 @@ type Frame = string;
 export function fitToGuard(slides: readonly Slide[], sectionOf: (workId: number, blockId: number) => number | undefined): Slide[] {
   const frames = new Map<Frame, { verses: number; chars: number }>();
   let total = 0;
-  const seenVerses = new Set<string>();
   /** Takes `len` characters (and `verses` verses) into frame `f` if every limit allows it. */
   const take = (f: Frame, len: number, verses: number, maxVerses: number, maxChars: number): boolean => {
     const used = frames.get(f);
@@ -217,22 +213,9 @@ export function fitToGuard(slides: readonly Slide[], sectionOf: (workId: number,
     total += len;
     return true;
   };
-  const takeVerse = (version: string, canon: number, len: number): boolean => {
-    const key = `${version}:${canon}`;
-    if (seenVerses.has(key)) return true;
-    if (!take(`bible:${Math.floor(canon / 1000)}`, len, 1, GUARD_RNT_VERSES, GUARD_RNT_CHARS)) return false;
-    seenVerses.add(key);
-    return true;
-  };
   const out: Slide[] = [];
   for (const s of slides) {
-    if (s.kind === 'verse' && s.protected) {
-      const canon = s.source.canonIds[0] ?? 0;
-      if (takeVerse(s.source.version, canon, s.text.length)) out.push(s);
-    } else if (s.kind === 'compare') {
-      const columns = s.columns.filter((c) => !c.protected || takeVerse(c.version, c.source.canonIds[0] ?? 0, c.text.length));
-      if (columns.length > 0) out.push(columns.length === s.columns.length ? s : { ...s, columns });
-    } else if (s.kind === 'quote') {
+    if (s.kind === 'quote') {
       const f = `work:${s.quote.workId}:${sectionOf(s.quote.workId, s.quote.blockId) ?? -1}`;
       const len = Math.max(0, (s.quote.end ?? 0) - (s.quote.start ?? 0));
       if (s.quote.end !== null && take(f, len, 0, Infinity, GUARD_QUOTE_CHARS)) out.push(s);

@@ -1,4 +1,4 @@
-/* Hover card for Bible references (L52). Colours only via --c-*. */
+/* Hover cards for Bible references (L52) and instant details (words, authors, works, books, dossiers). Colours only via --c-*. */
 .rh-card {
   width: min(380px, 88vw); max-height: 46vh; overflow: auto;
   background: var(--c-sheet); color: var(--c-text); border-radius: 10px; padding: 11px 13px 9px;
@@ -9,6 +9,8 @@
 @keyframes rh-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .rh-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .rh-ref { font-family: var(--font-display); font-weight: 650; color: var(--c-reference); }
+.rh-ref.hebrew { font-family: var(--font-hebrew); font-size: 1.15em; }
+.rh-sub { font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); margin: -2px 0 4px; }
 .rh-version { font-family: var(--font-small); font-size: 10.5px; letter-spacing: 0.05em; color: var(--c-text-secondary); }
 .rh-text { font-family: var(--font-text); }
 .rh-text p { margin: 0 0 0.35em; }

@@ -4,7 +4,8 @@
 //!   normalised and clustered (`of God`, `to God.`, `<the>/ God` → `God`), labelled in the
 //!   interface language through `src_gloss_de` / `src_gloss_pl` (English fallback, flagged).
 //! - `rendering`: the words a free edition links to each occurrence (`verse.tokens_json`); for the
-//!   protected Racovian NT only the pre-computed word counts of `library.szdb` (no passages).
+//!   Racovian NT (free, but not aligned word by word) only the pre-computed word counts of
+//!   `library.szdb` (no passages).
 //! - `form`: one morphology feature (case, tense, …) or the whole code.
 //! - `corpus`: occurrences per book (the UI groups books into OT/NT and book groups).
 //!
@@ -19,7 +20,8 @@ use tauri::State;
 
 use super::text::{self, LText, Lang};
 use super::{check_testament, morph, renderings_from_stats, Count};
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -68,13 +70,12 @@ pub struct WordChart {
     /// Slices beyond the list and their occurrences.
     pub more: i64,
     pub more_n: i64,
-    /// Slices can filter the concordance (false for the protected edition).
+    /// Slices can filter the concordance (false for the Racovian NT: counts only, no passages).
     pub selectable: bool,
-    pub protected: bool,
 }
 
 /// Restricts the concordance to the occurrences behind one or more slices.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OccFilter {
     /// `sense`, `rendering`, `form`, `corpus` or `verses` (canon ranges, e.g. lexicon citations).
@@ -499,6 +500,26 @@ pub fn linked_ranges(tokens_json: &str, ids: &HashSet<i64>) -> Vec<(usize, usize
     decode_tokens(tokens_json).into_iter().filter(|(a, b, words)| a < b && words.iter().any(|w| ids.contains(w))).map(|(a, b, _)| (a, b)).collect()
 }
 
+/// Keyword of a concordance row in a translation (UTF-16 range): the first group of tokens linked to
+/// `src_word` that only whitespace separates (`the love` for one source word). The UI used to decode
+/// the whole token array of every visible row for this; the row now carries just the range.
+pub fn keyword_range(text: &str, tokens_json: &str, src_word: i64) -> Option<(usize, usize)> {
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    let mut range: Option<(usize, usize)> = None;
+    for (a, b, words) in decode_tokens(tokens_json) {
+        if !words.contains(&src_word) {
+            continue;
+        }
+        let (a, b) = (a.min(utf16.len()), b.min(utf16.len()));
+        match range {
+            None => range = Some((a, b)),
+            Some((start, end)) if a <= end || String::from_utf16_lossy(&utf16[end..a]).trim().is_empty() => range = Some((start, b)),
+            Some(_) => break,
+        }
+    }
+    range
+}
+
 /// Language of a free edition (for dropping its function words from renderings).
 pub(crate) fn edition_lang(version: &str) -> Lang {
     match version {
@@ -522,27 +543,54 @@ pub fn rendering_key(linked: &str, lang: Lang, verb: bool) -> (String, String) {
 /// Rendering key of every occurrence and the display forms behind each key.
 pub(crate) type Renderings = (Vec<String>, HashMap<String, BTreeMap<String, i64>>);
 
+/// An edition's local verses holding canon verse `?2` (`local_book, local_chapter, local_verse, text,
+/// tokens_json`): by their own canon and through `verse_map`, where one local verse spans two canon
+/// verses (Luther's Isa 63:19 holds the clause the Hebrew canon numbers 64:1, and links its words).
+/// The reverse view finds such links through the full text; without the map the chart missed them.
+pub(crate) const VERSES_AT_CANON: &str = "SELECT local_book, local_chapter, local_verse, text, tokens_json FROM verse WHERE version_id = ?1 AND canon_id = ?2
+    UNION SELECT v.local_book, v.local_chapter, v.local_verse, v.text, v.tokens_json FROM verse_map m
+     JOIN verse v ON v.version_id = m.version_id AND v.local_book = m.local_book AND v.local_chapter = m.local_chapter AND v.local_verse = m.local_verse
+    WHERE m.version_id = ?1 AND m.canon_id = ?2
+    ORDER BY 1, 2, 3";
+
+/// Source words an edition prints in a neighbouring canon verse: word id → the canon verse holding
+/// them. Only the BSB has such words (`bsb_shift`, 1 Kgs 18:33 → 18:34); other editions map whole
+/// verses (`verse_map`, [`VERSES_AT_CANON`]).
+pub(crate) fn shifted_words(bible: &Connection, version: &str) -> Result<HashMap<i64, i64>> {
+    let has: bool = bible.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'bsb_shift'", [], |r| r.get(0))?;
+    if version != "BSB" || !has {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = bible.prepare_cached("SELECT src_word_id, canon_id FROM bsb_shift")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<std::result::Result<HashMap<_, _>, _>>()?)
+}
+
+/// Rendering key of every occurrence (empty: not rendered). A word counts where the edition links
+/// it, as in the reverse view: in the verse(s) at its canon or at the canon it was shifted to.
 pub(crate) fn rendering_keys(bible: &Connection, occs: &[Occ], version: &str, testament: &str) -> Result<Renderings> {
     let vid = version_id(bible, version)?;
     let lang = edition_lang(version);
+    let shifted = shifted_words(bible, version)?;
     let mut verbs: HashMap<&str, bool> = HashMap::new();
     let mut displays: HashMap<String, BTreeMap<String, i64>> = HashMap::new();
-    let mut stmt = bible.prepare_cached("SELECT text, tokens_json FROM verse WHERE version_id = ?1 AND canon_id = ?2")?;
+    let mut stmt = bible.prepare_cached(VERSES_AT_CANON)?;
     let mut cache: HashMap<i64, HashMap<i64, String>> = HashMap::new();
     let mut keys = Vec::with_capacity(occs.len());
     for o in occs {
-        if !cache.contains_key(&o.canon_id) {
+        let canon = shifted.get(&o.id).copied().unwrap_or(o.canon_id);
+        if !cache.contains_key(&canon) {
             let mut map = HashMap::new();
-            let rows = stmt.query_map(params![vid, o.canon_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = stmt.query_map(params![vid, canon], |r| Ok((r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
             for row in rows {
                 let (text, tokens) = row?;
                 for (k, v) in verse_renderings(&text, &tokens) {
                     map.entry(k).or_insert(v);
                 }
             }
-            cache.insert(o.canon_id, map);
+            cache.insert(canon, map);
         }
-        let Some(linked) = cache[&o.canon_id].get(&o.id) else {
+        let Some(linked) = cache[&canon].get(&o.id) else {
             keys.push(String::new());
             continue;
         };
@@ -602,11 +650,11 @@ pub fn count_keys(keys: &[String]) -> Vec<(String, i64)> {
     out
 }
 
-fn finish(dim: ChartDim, mut slices: Vec<ChartSlice>, selectable: bool, protected: bool) -> WordChart {
+fn finish(dim: ChartDim, mut slices: Vec<ChartSlice>, selectable: bool) -> WordChart {
     slices.sort_by(|a, b| b.n.cmp(&a.n).then_with(|| a.key.cmp(&b.key)));
     let total = slices.iter().map(|s| s.n).sum();
     let rest = slices.split_off(slices.len().min(MAX_SLICES));
-    WordChart { dim, total, slices, more: rest.len() as i64, more_n: rest.iter().map(|s| s.n).sum(), selectable, protected }
+    WordChart { dim, total, slices, more: rest.len() as i64, more_n: rest.iter().map(|s| s.n).sum(), selectable }
 }
 
 pub(crate) fn check_version(version: &str) -> Result<()> {
@@ -650,8 +698,8 @@ pub(crate) fn occurrences_with(bible: &Connection, testament: &str, number: i64,
     Ok(occs)
 }
 
-/// [`word_chart_in`] over the occurrences of `number` plus the related words `with` (the protected
-/// edition ignores them: its counts exist per word only).
+/// [`word_chart_in`] over the occurrences of `number` plus the related words `with` (the Racovian
+/// NT ignores them: its counts exist per word only).
 #[allow(clippy::too_many_arguments)]
 pub fn word_chart_with_in(
     store: &ContentStore,
@@ -667,7 +715,7 @@ pub fn word_chart_with_in(
     if dim == ChartDim::Rendering {
         let version = version.ok_or_else(|| ContentError::Other("edition missing".into()))?;
         check_version(version)?;
-        if is_protected(version) {
+        if version == RNT {
             return rnt_chart(store, testament, number);
         }
     }
@@ -709,7 +757,7 @@ pub fn word_chart_with_in(
                     slices.push(ChartSlice { key: key.clone(), label, n: cl.n, variants });
                 }
                 disambiguate(&mut slices, &clusters);
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Rendering => {
                 let version = version.unwrap_or_default();
@@ -722,17 +770,17 @@ pub fn word_chart_with_in(
                         ChartSlice { key, label, n, variants: Vec::new() }
                     })
                     .collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Form => {
                 let keys = form_keys(&occs, testament, sub.unwrap_or("case"))?;
                 let slices = count_keys(&keys).into_iter().map(|(key, n)| ChartSlice { key, label: None, n, variants: Vec::new() }).collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
             ChartDim::Corpus => {
                 let keys: Vec<String> = occs.iter().map(|o| (o.canon_id / 1_000_000).to_string()).collect();
                 let slices = count_keys(&keys).into_iter().map(|(key, n)| ChartSlice { key, label: None, n, variants: Vec::new() }).collect();
-                Ok(finish(dim, slices, true, false))
+                Ok(finish(dim, slices, true))
             }
         }
     })
@@ -787,12 +835,12 @@ fn rnt_chart(store: &ContentStore, testament: &str, number: i64) -> Result<WordC
             s
         })
         .unwrap_or_default();
-    Ok(finish(ChartDim::Rendering, slices, false, true))
+    Ok(finish(ChartDim::Rendering, slices, false))
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn word_chart(
+pub async fn word_chart(
     state: State<'_, AppState>,
     testament: String,
     number: i64,
@@ -803,8 +851,11 @@ pub fn word_chart(
     with: Option<Vec<i64>>,
 ) -> Result<WordChart> {
     let store = state.store()?;
-    let with = with.unwrap_or_default();
-    word_chart_with_in(&store, &testament, number, &with, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
+    blocking(move || {
+        let with = with.unwrap_or_default();
+        word_chart_with_in(&store, &testament, number, &with, dim, lang.unwrap_or(Lang::En), version.as_deref(), sub.as_deref())
+    })
+    .await
 }
 
 // --- Concordance filter -----------------------------------------------------------------------------
@@ -822,8 +873,8 @@ pub fn filter_ids(store: &ContentStore, testament: &str, number: i64, filter: &O
             "rendering" => {
                 let v = filter.version.as_deref().ok_or_else(|| ContentError::Other("edition missing".into()))?;
                 check_version(v)?;
-                if is_protected(v) {
-                    return Err(ContentError::Other("no passages for protected text".into()));
+                if v == RNT {
+                    return Err(ContentError::Other("no passages for this edition (not aligned)".into()));
                 }
                 rendering_keys(c, &occs, v, testament)?.0
             }
@@ -849,6 +900,55 @@ mod tests {
     fn keys_of(glosses: &[(&str, &str)], testament: &str) -> Vec<String> {
         let occs: Vec<Occ> = glosses.iter().enumerate().map(|(i, (g, m))| occ(i as i64, g, m)).collect();
         cluster_senses(&occs, testament).0
+    }
+
+    /// The chart counts a word where the edition links it, as the reverse view does (every linked
+    /// token of a verse): Luther's Isa 63:19 is mapped to canon 63:19 and 64:1 and links a word of
+    /// 64:1; the BSB prints a word of 1 Kgs 18:33 in 18:34 (`bsb_shift`).
+    #[test]
+    fn renderings_follow_verse_map_and_shifts() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE version (id INTEGER PRIMARY KEY, code TEXT);
+             INSERT INTO version VALUES (2, 'LUT1912'), (4, 'BSB');
+             CREATE TABLE verse (version_id, local_book, local_chapter, local_verse, canon_id, text, tokens_json);
+             CREATE TABLE verse_map (version_id, local_book, local_chapter, local_verse, canon_id, relation);
+             CREATE TABLE bsb_shift (src_word_id INTEGER PRIMARY KEY, canon_id INTEGER);
+             INSERT INTO verse VALUES (2, 23, 63, 19, 23063019, 'und führest herab', '[[0,3],[1,7,11],[1,5,11]]'),
+                                      (2, 23, 64, 1, 23064002, 'daß dein Name', '[[0,3],[1,4],[1,4]]'),
+                                      (4, 11, 18, 34, 11018034, 'fill four jars', '[[0,4,31],[1,4],[1,4]]');
+             INSERT INTO verse_map VALUES (2, 23, 63, 19, 23063019, '1:n'), (2, 23, 63, 19, 23064001, '1:n'), (2, 23, 64, 1, 23064002, '1:1');
+             INSERT INTO bsb_shift VALUES (30, 11018034);",
+        )
+        .unwrap();
+        let at = |id: i64, canon_id: i64| Occ { id, canon_id, gloss_en: None, morph: None };
+        // Word 20 (canon 64:1) is linked in Luther's 63:19; word 21 nowhere.
+        let lut = rendering_keys(&c, &[at(10, 23_063_019), at(20, 23_064_001), at(21, 23_064_002)], "LUT1912", "OT").unwrap().0;
+        assert_eq!(lut, ["führest", "herab", ""]);
+        // The reverse view reads the same verse and finds the same rendering, once.
+        let reverse = verse_renderings("und führest herab", "[[0,3],[1,7,11],[1,5,11]]");
+        assert_eq!(reverse.get(&20).map(|r| rendering_key(r, Lang::De, false).0).as_deref(), Some("herab"));
+        let bsb = rendering_keys(&c, &[at(30, 11_018_033)], "BSB", "OT").unwrap().0;
+        assert_eq!(bsb, ["fill"]);
+        assert!(shifted_words(&c, "LUT1912").unwrap().is_empty(), "shifts are the BSB's own");
+    }
+
+    /// Luther 1912, John 3:16 (start), the fixture of `kwic.test.ts`: ids Gott=100, die=101,
+    /// Welt=102, geliebt=98.
+    #[test]
+    fn keyword_range_finds_the_linked_tokens() {
+        let text = "Also hat Gott die Welt geliebt, daß er";
+        let tokens = "[[0,4],[1,3],[1,4,101],[1,3,2],[1,4,2],[1,7,-4],[2,3],[1,2]]";
+        assert_eq!(keyword_range(text, tokens, 102), Some((18, 22)));
+        assert_eq!(keyword_range(text, tokens, 98), Some((23, 30)));
+        assert_eq!(keyword_range(text, tokens, 5), None);
+        assert_eq!(keyword_range(text, "[[1]]", 100), None);
+        assert_eq!(keyword_range(text, "", 100), None);
+        // Adjacent tokens of the same word join; a later, separated one does not.
+        assert_eq!(keyword_range("the love x", "[[0,3,11],[1,4,1]]", 10), Some((0, 8)));
+        assert_eq!(keyword_range("love, and love", "[[0,4,11],[2,3],[1,4,2]]", 10), Some((0, 4)));
+        // Ranges past the text (a stale token array) are clamped, never sliced out of bounds.
+        assert_eq!(keyword_range("ab", "[[0,9,11]]", 10), Some((0, 2)));
     }
 
     #[test]
@@ -991,7 +1091,7 @@ mod tests {
     #[test]
     fn slices_are_bounded() {
         let slices: Vec<ChartSlice> = (0..100).map(|i| ChartSlice { key: format!("k{i:03}"), label: None, n: 100 - i, variants: Vec::new() }).collect();
-        let c = finish(ChartDim::Sense, slices, true, false);
+        let c = finish(ChartDim::Sense, slices, true);
         assert_eq!(c.slices.len(), MAX_SLICES);
         assert_eq!(c.more, 40);
         assert_eq!(c.total, (1..=100).sum::<i64>());
@@ -1024,7 +1124,7 @@ mod content_tests {
         assert_eq!(r.total, c.total);
         assert!(r.slices.iter().take(2).any(|s| s.key == "gott"), "{:?}", &r.slices[..3]);
         let rnt = word_chart_in(&store, "NT", 2316, ChartDim::Rendering, Lang::De, Some("RNT1630"), None).unwrap();
-        assert!(rnt.protected && !rnt.selectable);
+        assert!(!rnt.selectable, "the Racovian NT has counts only, no passages");
         assert!(word_chart_in(&store, "NT", 2316, ChartDim::Rendering, Lang::De, Some("XYZ"), None).is_err());
     }
 
@@ -1046,9 +1146,10 @@ mod content_tests {
         assert!(filter_ids(&store, "NT", 26, &f).is_err());
     }
 
-    /// D5 budget: every dimension of θεός and אֱלֹהִים well within 300 ms (debug build, generous).
+    /// Every dimension of θεός and אֱלֹהִים is large and answers in time (a load-tolerant bound;
+    /// the D5 budget of 300 ms is gated by `budget::tests::budget_word_charts`).
     #[test]
-    fn budget_theos_elohim() {
+    fn theos_elohim_charts_are_large_and_answer() {
         let Some(store) = store() else { return };
         for (t, n) in [("NT", 2316), ("OT", 430)] {
             for (dim, version, sub) in [
@@ -1063,7 +1164,7 @@ mod content_tests {
                 let ms = start.elapsed().as_millis();
                 eprintln!("{t}{n} {dim:?}: {} slices, {ms} ms", c.slices.len());
                 assert!(c.total > 1000);
-                assert!(ms < 1500, "{t}{n} {dim:?} took {ms} ms");
+                assert!((ms as f64) < 1500.0 * crate::budget::timing_scale(), "{t}{n} {dim:?} took {ms} ms");
             }
         }
     }

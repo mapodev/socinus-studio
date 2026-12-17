@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "live",
+  "description": "Live Studio window (docs/livestream/PLAN.md): listens for verse cues and key-frame requests; app commands only through the live allowlist (commands::WINDOW_COMMANDS, enforced in commands::handler()).",
+  "local": true,
+  "windows": ["live"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

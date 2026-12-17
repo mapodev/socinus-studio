@@ -11,10 +11,11 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::guide::{is_content_word, outline_in, Outline};
 use crate::commands::library::{find_work, list_works_in, work_toc_in, TocEntry, WorkInfo, REF_MIN_CONFIDENCE};
 use crate::commands::wordstudy::text::{lang_of, LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -33,10 +34,10 @@ pub const MAX_PAIR_VERSES: usize = 80;
 /// Preview length of verse texts (characters).
 const PREVIEW_MAX: usize = 180;
 
-/// Free editions of `bible.szdb` and of the optional `bibles.szdb` show verse previews.
+/// Editions of `bible.szdb`, the optional `bibles.szdb` and the Racovian NT show verse previews.
 fn check_version(store: &ContentStore, version: &str) -> Result<()> {
     let db = locate_version(version);
-    if is_protected(version) || !(db == Db::Bible || (db == Db::Bibles && store.has(Db::Bibles))) {
+    if !(db == Db::Bible || (matches!(db, Db::Bibles | Db::Library) && store.has(db))) {
         return Err(ContentError::Other(format!("version {version} is not available here")));
     }
     Ok(())
@@ -154,8 +155,9 @@ pub fn word_page_in(store: &ContentStore, testament: &str, number: i64, lang: &s
 }
 
 #[tauri::command]
-pub fn entity_word(state: State<'_, AppState>, testament: String, number: i64, lang: String, version: String) -> Result<WordPage> {
-    word_page_in(&*state.store()?, &testament, number, &lang, &version)
+pub async fn entity_word(state: State<'_, AppState>, testament: String, number: i64, lang: String, version: String) -> Result<WordPage> {
+    let store = state.store()?;
+    blocking(move || word_page_in(&store, &testament, number, &lang, &version)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -228,8 +230,9 @@ pub fn work_page_in(store: &ContentStore, work_id: i64, version: &str) -> Result
 }
 
 #[tauri::command]
-pub fn entity_work(state: State<'_, AppState>, work_id: i64, version: String) -> Result<WorkPage> {
-    work_page_in(&*state.store()?, work_id, &version)
+pub async fn entity_work(state: State<'_, AppState>, work_id: i64, version: String) -> Result<WorkPage> {
+    let store = state.store()?;
+    blocking(move || work_page_in(&store, work_id, &version)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -266,8 +269,9 @@ pub fn author_page_in(store: &ContentStore, name: &str) -> Result<AuthorPage> {
 }
 
 #[tauri::command]
-pub fn entity_author(state: State<'_, AppState>, name: String) -> Result<AuthorPage> {
-    author_page_in(&*state.store()?, &name)
+pub async fn entity_author(state: State<'_, AppState>, name: String) -> Result<AuthorPage> {
+    let store = state.store()?;
+    blocking(move || author_page_in(&store, &name)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -398,8 +402,9 @@ pub fn book_page_in(store: &ContentStore, book: i64, lang: &str, version: &str) 
 }
 
 #[tauri::command]
-pub fn entity_book(state: State<'_, AppState>, book: i64, lang: String, version: String) -> Result<BookPage> {
-    book_page_in(&*state.store()?, book, &lang, &version)
+pub async fn entity_book(state: State<'_, AppState>, book: i64, lang: String, version: String) -> Result<BookPage> {
+    let store = state.store()?;
+    blocking(move || book_page_in(&store, book, &lang, &version)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -475,8 +480,9 @@ pub fn book_stats_in(store: &ContentStore) -> Result<Vec<BookStat>> {
 }
 
 #[tauri::command]
-pub fn explore_books(state: State<'_, AppState>) -> Result<Vec<BookStat>> {
-    book_stats_in(&*state.store()?)
+pub async fn explore_books(state: State<'_, AppState>) -> Result<Vec<BookStat>> {
+    let store = state.store()?;
+    blocking(move || book_stats_in(&store)).await
 }
 
 #[derive(Serialize, Debug)]
@@ -511,8 +517,9 @@ pub fn intertext_in(store: &ContentStore, lang: &str) -> Result<Vec<IntertextWor
 }
 
 #[tauri::command]
-pub fn explore_intertext(state: State<'_, AppState>, lang: String) -> Result<Vec<IntertextWork>> {
-    intertext_in(&*state.store()?, &lang)
+pub async fn explore_intertext(state: State<'_, AppState>, lang: String) -> Result<Vec<IntertextWork>> {
+    let store = state.store()?;
+    blocking(move || intertext_in(&store, &lang)).await
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -549,8 +556,9 @@ pub fn ot_nt_links_in(store: &ContentStore) -> Result<Vec<BookLink>> {
 }
 
 #[tauri::command]
-pub fn explore_ot_nt(state: State<'_, AppState>) -> Result<Vec<BookLink>> {
-    ot_nt_links_in(&*state.store()?)
+pub async fn explore_ot_nt(state: State<'_, AppState>) -> Result<Vec<BookLink>> {
+    let store = state.store()?;
+    blocking(move || ot_nt_links_in(&store)).await
 }
 
 #[derive(Serialize, Debug)]
@@ -607,8 +615,9 @@ pub fn pair_verses_in(store: &ContentStore, ot: i64, nt: i64) -> Result<PairVers
 }
 
 #[tauri::command]
-pub fn explore_pair_verses(state: State<'_, AppState>, ot: i64, nt: i64) -> Result<PairVerses> {
-    pair_verses_in(&*state.store()?, ot, nt)
+pub async fn explore_pair_verses(state: State<'_, AppState>, ot: i64, nt: i64) -> Result<PairVerses> {
+    let store = state.store()?;
+    blocking(move || pair_verses_in(&store, ot, nt)).await
 }
 
 #[cfg(all(test, has_material))]
@@ -641,7 +650,7 @@ mod tests {
         assert!(p.top_verses.windows(2).all(|w| w[0].refs >= w[1].refs));
         assert!(!p.top_works.is_empty() && p.total_refs > 100);
         assert!(book_page_in(&store, 67, "de", "LUT1912").is_err());
-        assert!(book_page_in(&store, 43, "de", "RNT1630").is_err());
+        assert!(book_page_in(&store, 43, "de", "RNT1630").is_ok(), "the Racovian NT is free");
         if store.has(Db::Bibles) {
             // Editions of bibles.szdb preview the verses and outline in their own language.
             let lsg = book_page_in(&store, 43, "de", "LSG").unwrap();

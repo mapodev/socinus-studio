@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clockMinutes, clockText, EVENING_DEFAULT, inEvening, msUntilEveningSwitch, resolveScheme } from '../theme/theme';
+import { clockMinutes, clockText, effectiveScheme, EVENING_DEFAULT, inEvening, msUntilEveningSwitch, resolveScheme } from '../theme/theme';
 import { actionDef, actionForKey, closeAllPanels, formatKeys } from './actions';
 import { useSettings } from './store';
 import { setDockApi } from './workspaceApi';
 
 describe('appearance', () => {
   it('system follows the OS between light and dark', () => {
-    expect(resolveScheme('system', true)).toBe('dark');
-    expect(resolveScheme('system', false)).toBe('light');
+    expect(resolveScheme('system', true, EVENING_DEFAULT)).toBe('dark');
+    expect(resolveScheme('system', false, EVENING_DEFAULT)).toBe('light');
   });
   it('a fixed choice ignores the OS', () => {
-    expect(resolveScheme('black', false)).toBe('black');
-    expect(resolveScheme('light', true)).toBe('light');
+    expect(resolveScheme('black', false, EVENING_DEFAULT)).toBe('black');
+    expect(resolveScheme('light', true, EVENING_DEFAULT)).toBe('light');
   });
   it('setScheme fixes the mode, setThemeMode(system) keeps the current theme until the OS says', () => {
     const s = useSettings.getState();
@@ -27,8 +27,8 @@ describe('appearance', () => {
     expect(useSettings.getState()).toMatchObject({ scheme: 'cream', themeMode: 'cream' });
   });
   it('the system never picks cream or black on its own', () => {
-    expect(resolveScheme('cream', true)).toBe('cream');
-    expect([resolveScheme('system', true), resolveScheme('system', false)]).toEqual(['dark', 'light']);
+    expect(resolveScheme('cream', true, EVENING_DEFAULT)).toBe('cream');
+    expect([resolveScheme('system', true, EVENING_DEFAULT), resolveScheme('system', false, EVENING_DEFAULT)]).toEqual(['dark', 'light']);
   });
   it('theme-next cycles light, cream, dark, black', () => {
     const s = useSettings.getState();
@@ -56,6 +56,15 @@ describe('automatic evening mode (local clock only)', () => {
     expect(resolveScheme('evening', false, w, at(6, 59))).toBe('cream');
     expect(resolveScheme('evening', false, w, at(7))).toBe('light');
     expect(resolveScheme('evening', false, { ...w, scheme: 'dark' }, at(22))).toBe('dark');
+  });
+
+  it('every window resolves the theme from the saved evening hours and scheme', () => {
+    // 18:00-08:00 in black: the popup and the backup window must agree with the workspace.
+    const evening = { start: 18 * 60, end: 8 * 60, scheme: 'black' as const };
+    expect(effectiveScheme({ themeMode: 'evening', evening }, false, at(18, 30))).toBe('black');
+    expect(effectiveScheme({ themeMode: 'evening', evening }, false, at(7, 30))).toBe('black');
+    expect(effectiveScheme({ themeMode: 'evening', evening }, false, at(12))).toBe('light');
+    expect(effectiveScheme({ themeMode: 'system', evening }, true, at(12))).toBe('dark');
   });
 
   it('handles a window inside one day and an empty window', () => {

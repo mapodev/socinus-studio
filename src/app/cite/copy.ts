@@ -1,8 +1,7 @@
 /**
  * Copy with citation (L17) and footnote-ready copy (N32) for the three kinds of source:
  *
- * - Bible verses: free editions straight from the reader's text; the Racovian NT through the guard
- *   (`shareProtected`);
+ * - Bible verses: straight from the reader's text (RNT 1630 is a free edition);
  * - work quotes: always through the guard (`citeApi.workQuote`, export kind Copy, ≤ 1,200 chars);
  * - lexicon entries (free).
  *
@@ -69,35 +68,26 @@ async function editionOf(code: string): Promise<{ title: string; lang: string }>
 }
 
 export interface VerseSelection {
-  /** Verse texts in order (free editions) – ignored for protected editions. */
+  /** Verse texts in order. */
   verses: readonly { verse: number; canonIds: readonly number[]; text: string }[];
   book: number;
   chapter: number;
   version: string;
-  protectedEdition: boolean;
 }
 
-/** Selected verses of one edition; the Racovian NT goes through the export guard first. */
+/** Selected verses of one edition. */
 export async function verseQuotable(sel: VerseSelection): Promise<Quotable> {
   const ids = sel.verses.flatMap((v) => v.canonIds);
   const canonFrom = Math.min(...ids);
   const canonTo = Math.max(...ids);
   const edition = await editionOf(sel.version);
-  let text: string;
-  let truncated = false;
-  if (sel.protectedEdition) {
-    const shared = await api.shareProtected({ kind: 'rnt', book: sel.book, chapter: sel.chapter, verses: sel.verses.map((v) => v.verse) });
-    text = shared.verses.map((v) => v.text).join(' ');
-    truncated = shared.truncated;
-  } else {
-    text = sel.verses.map((v) => v.text).join(' ');
-  }
+  const text = sel.verses.map((v) => v.text).join(' ');
   return {
     source: { type: 'verse', canonFrom, canonTo, edition: { code: sel.version, title: edition.title, lang: edition.lang } },
     text,
     quoted: true,
     textLang: edition.lang,
-    truncated,
+    truncated: false,
   };
 }
 

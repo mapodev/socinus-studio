@@ -83,9 +83,22 @@ export interface AnswerExcerpt {
   excerpt: Excerpt;
 }
 
+/**
+ * Where a cited answer looks (Rust `semantic::AnswerScope`): the whole library, one author, one
+ * work, a set of works (at most 50) or the works of a time range. Checked and resolved in Rust.
+ */
+export type AnswerScope =
+  | { kind: 'all' }
+  | { kind: 'author'; author: string }
+  | { kind: 'work'; workId: number }
+  | { kind: 'works'; workIds: number[] }
+  | { kind: 'years'; from: number; to: number };
+
 export interface CitedAnswer {
   lang: string;
   version: string;
+  /** Number of works in the scope; null for the whole library. */
+  scopeWorks: number | null;
   noMeaning: boolean;
   excerpts: AnswerExcerpt[];
   /** Matching verses (first page only). */
@@ -101,6 +114,6 @@ export const semanticApi = {
   similarVerses: (canonId: number, lang: string, version?: string | null, limit = 30) =>
     invoke<SimilarResult>('similar_verses', { canonId, lang, version: version ?? null, limit }),
   spellingSuggest: (text: string, target: SpellTarget) => invoke<Spelling | null>('spelling_suggest', { text, target }),
-  citedAnswer: (question: string, lang: string, version?: string | null, cursor = 0) =>
-    invoke<CitedAnswer>('cited_answer', { question, lang, version: version ?? null, cursor }),
+  citedAnswer: (question: string, lang: string, version?: string | null, cursor = 0, scope: AnswerScope = { kind: 'all' }) =>
+    invoke<CitedAnswer>('cited_answer', { question, lang, version: version ?? null, cursor, scope }),
 };

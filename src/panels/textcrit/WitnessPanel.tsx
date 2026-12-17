@@ -71,6 +71,7 @@ export function WitnessPanel(props: PanelProps) {
     if (!linked || linked.book < 40 || linked.book > 66) return;
     const canon = linked.book * 1_000_000 + linked.chapter * 1000 + (linked.verse ?? 1);
     if (linked.book !== book || canon !== selected) setParams({ book: linked.book, canon });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follow only a new linked verse, not the panel's own book/verse choice
   }, [linked?.book, linked?.chapter, linked?.verse]);
 
   const [books, setBooks] = useState<WitnessBook[]>([]);
@@ -84,7 +85,7 @@ export function WitnessPanel(props: PanelProps) {
       .witnessBooks()
       .then(setBooks)
       .catch((e) => setError(errorText(e, t)));
-  }, []);
+  }, [t]);
   useEffect(() => {
     if (!inTauri()) return;
     let live = true;
@@ -96,7 +97,7 @@ export function WitnessPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [book]);
+  }, [book, t]);
 
   const chapterNo = selected != null && Math.floor(selected / 1_000_000) === book ? Math.floor((selected % 1_000_000) / 1000) : null;
   useEffect(() => {
@@ -112,7 +113,7 @@ export function WitnessPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-  }, [book, chapterNo]);
+  }, [book, chapterNo, t]);
   useEffect(() => {
     if (selected != null) document.getElementById(`tc-v${selected}`)?.scrollIntoView({ block: 'nearest' });
   }, [chapter, selected]);

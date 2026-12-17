@@ -26,14 +26,60 @@ export function useWindowState(): WindowState {
       const [maximized, fullscreen] = await Promise.all([win.isMaximized(), win.isFullscreen()]);
       if (alive) setState((s) => (s.maximized === maximized && s.fullscreen === fullscreen ? s : { maximized, fullscreen }));
     };
+    const settled = coalesce(update, RESIZE_SETTLE_MS);
     void update();
-    const unlisten = win.onResized(() => void update());
+    // A live resize fires every frame: ask for the state once it settles, never twice at once.
+    const unlisten = win.onResized(settled.trigger);
     return () => {
       alive = false;
+      settled.cancel();
       void unlisten.then((stop) => stop());
     };
   }, []);
   return state;
+}
+
+/** Quiet time after the last resize event before the window state is asked for. */
+export const RESIZE_SETTLE_MS = 120;
+
+/**
+ * Runs `run` once `ms` after the last `trigger`; a trigger while a run is in flight runs it once
+ * more afterwards (so the last state is never missed), never two runs at once.
+ */
+export function coalesce(run: () => Promise<void>, ms: number): { trigger: () => void; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  let again = false;
+  let cancelled = false;
+  const fire = () => {
+    timer = undefined;
+    if (cancelled) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    void run()
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+        if (again && !cancelled) {
+          again = false;
+          fire();
+        }
+      });
+  };
+  return {
+    trigger: () => {
+      if (cancelled) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(fire, ms);
+    },
+    cancel: () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
 }
 
 export function WindowControls({ maximized }: { maximized: boolean }) {

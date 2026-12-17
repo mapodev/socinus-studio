@@ -10,7 +10,7 @@ const doc: LinkedDoc = { id: 3, kind: 'note', title: 'Linking note', context: 's
 const backlinks = vi.hoisted(() => vi.fn());
 vi.mock('../../ipc/notelinks', async (orig) => ({ ...(await orig<typeof import('../../ipc/notelinks')>()), linkIndexApi: { backlinks } }));
 
-const { Backlinks } = await import('./WikiParts');
+const { Backlinks, affectsBacklinks } = await import('./WikiParts');
 
 beforeEach(() => useSettings.setState({ uiLang: 'en' }));
 afterEach(() => {
@@ -26,5 +26,15 @@ describe('Backlinks', () => {
     expect(screen.queryByText(translate('en', 'backlinks.none'), { exact: false })).toBeNull();
     await waitFor(() => expect(screen.getByText('Linking note')).toBeTruthy(), { timeout: 4000 });
     expect(screen.queryByText(translate('en', 'backlinks.incomplete'))).toBeNull();
+  });
+});
+
+describe('which changes reload the backlinks', () => {
+  it('skips typing in the document itself, nothing else', () => {
+    expect(affectsBacklinks({ area: 'documents', ids: [1], edit: true }, 1)).toBe(false);
+    expect(affectsBacklinks({ area: 'documents', ids: [2], edit: true }, 1)).toBe(true); // may link here now
+    expect(affectsBacklinks({ area: 'documents', ids: [1] }, 1)).toBe(true);
+    expect(affectsBacklinks({ area: 'documents' }, 1)).toBe(true);
+    expect(affectsBacklinks({ area: 'all' }, 1)).toBe(true);
   });
 });

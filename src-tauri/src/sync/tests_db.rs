@@ -76,7 +76,7 @@ pub(super) fn join(d: &mut Dev, f: &FsFile, at: i64) {
     let bytes = f.read().unwrap().unwrap();
     let dec = d.e.decode(&bytes).unwrap();
     let id = dec.header.sync_id.clone();
-    service::link(&mut d.c, &mut d.e, &Fake, f, &id, Some(&dec.state), at).unwrap();
+    service::link(&mut d.c, &mut d.e, &Fake, f, &id, Some(&dec), at).unwrap();
 }
 
 pub(super) fn count(c: &Connection, sql: &str) -> i64 {
@@ -374,7 +374,7 @@ fn a_replacing_restore_rejoins_instead_of_deleting_everywhere() {
     assert!(db::meta(&a.c, "rejoin").unwrap().is_some());
     let bytes = f.read().unwrap().unwrap();
     let dec = a.e.decode(&bytes).unwrap();
-    service::link(&mut a.c, &mut a.e, &Fake, &f, &dec.header.sync_id, Some(&dec.state), T0 + 4000).unwrap();
+    service::link(&mut a.c, &mut a.e, &Fake, &f, &dec.header.sync_id, Some(&dec), T0 + 4000).unwrap();
     sync(&mut b, &f, T0 + 5000);
     for d in [&a, &b] {
         assert_eq!(count(&d.c, "SELECT count(*) FROM note WHERE body = 'neu auf B'"), 1);
@@ -552,12 +552,12 @@ fn an_editor_saving_over_a_synced_text_makes_a_conflict_copy() {
     sync(&mut a, &f, T0 + 4000);
     assert!(text(&a.c, "SELECT doc_json FROM note_document WHERE id = 1").contains("vom Handy"));
     // A's pending save lands on top of the version it had shown
-    let (cur, copy) = model::save_document(&mut a.c, 1, "Entwurf", &para("vom Mac"), &[], Some(shown.updated_at)).unwrap();
+    let model::Saved { document: cur, conflict_copy: copy, .. } = model::save_document(&mut a.c, 1, "Entwurf", &para("vom Mac"), &[], Some(shown.updated_at)).unwrap();
     assert!(cur.doc.to_string().contains("vom Handy"), "the phone's text is not overwritten");
     let copy = copy.expect("the Mac's text becomes a conflict copy");
     assert!(copy.doc.to_string().contains("vom Mac"));
     // the editor goes on in the copy: later saves land there, never on the phone's text
-    let (more, again) = model::save_document(&mut a.c, copy.id, "Entwurf", &para("vom Mac, weiter"), &[], Some(copy.updated_at)).unwrap();
+    let model::Saved { document: more, conflict_copy: again, .. } = model::save_document(&mut a.c, copy.id, "Entwurf", &para("vom Mac, weiter"), &[], Some(copy.updated_at)).unwrap();
     assert!(again.is_none() && more.doc.to_string().contains("weiter"));
     assert!(text(&a.c, "SELECT doc_json FROM note_document WHERE id = 1").contains("vom Handy"));
     sync(&mut a, &f, T0 + 5000);
@@ -565,7 +565,7 @@ fn an_editor_saving_over_a_synced_text_makes_a_conflict_copy() {
     assert_eq!(count(&b.c, "SELECT count(*) FROM note_document"), 2, "both texts everywhere");
     assert_eq!(count(&b.c, "SELECT count(*) FROM sync_conflict WHERE entity = 'document'"), 1, "the copy is marked on B");
     // a save on top of the current version is a plain save
-    let (now, none) = model::save_document(&mut a.c, 1, "Entwurf", &para("weiter"), &[], Some(cur.updated_at)).unwrap();
+    let model::Saved { document: now, conflict_copy: none, .. } = model::save_document(&mut a.c, 1, "Entwurf", &para("weiter"), &[], Some(cur.updated_at)).unwrap();
     assert!(none.is_none() && now.doc.to_string().contains("weiter"));
     // prayer items and book blocks refuse a stale save
     let item = prayer::get_item(&a.c, 1).unwrap();
@@ -593,7 +593,7 @@ fn redo_brings_the_conflict_copy_back_with_its_mark() {
     sync(&mut b, &f, T0 + 3000);
     sync(&mut a, &f, T0 + 4000);
     // the stale save makes a conflict copy inside one undo entry, as the editor's command does
-    let (_, copy) = undo::action_mut(&mut a.c, undo::Act::new("undo.doc.edit"), |c| model::save_document(c, 1, "Entwurf", &para("vom Mac"), &[], Some(shown.updated_at))).unwrap();
+    let model::Saved { conflict_copy: copy, .. } = undo::action_mut(&mut a.c, undo::Act::new("undo.doc.edit"), |c| model::save_document(c, 1, "Entwurf", &para("vom Mac"), &[], Some(shown.updated_at))).unwrap();
     let copy = copy.expect("conflict copy");
     let marked = |c: &Connection| count(c, &format!("SELECT count(*) FROM sync_conflict WHERE entity = 'document' AND lkey = '{}'", copy.id));
     assert_eq!(marked(&a.c), 1);
@@ -662,25 +662,37 @@ fn heavy_user_db_cycle_timings() {
     assert!(!sync(&mut a, &f, T0 + 100_001_000).wrote);
     eprintln!("heavy idle cycle {} ms", t.elapsed().as_millis());
     a.c.execute("UPDATE note SET body = 'neu' WHERE id = 17", []).unwrap();
-    // the phases as the runtime runs them: only `apply` holds the database
+    // the phases as the runtime runs them, with the time `user.db` is held
+    struct Timed<'a>(std::cell::RefCell<&'a mut Connection>, std::cell::Cell<std::time::Duration>);
+    impl service::Db for Timed<'_> {
+        fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+            let t = Instant::now();
+            let r = f(&mut self.0.borrow_mut());
+            self.1.set(self.1.get() + t.elapsed());
+            r
+        }
+    }
     let t = Instant::now();
     let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 100_002_000).unwrap();
     a.e.predecode(&inputs);
-    let before = a.e.mirror.clone();
     let t_read = t.elapsed();
+    let db = Timed(std::cell::RefCell::new(&mut a.c), Default::default());
     let t = Instant::now();
-    let (_, job) = service::apply(&mut a.c, &mut a.e, &Fake, &inputs, before, T0 + 100_002_000, &opts()).unwrap();
-    let t_apply = t.elapsed();
+    let (mut report, job) = service::apply_in(&db, &mut a.e, &Fake, &inputs, T0 + 100_002_000, &opts()).unwrap();
+    let (t_apply, t_apply_lock) = (t.elapsed(), db.1.take());
     let t = Instant::now();
     let job = job.expect("one edit is written");
-    let back = service::write_file(&f, &job).unwrap();
-    assert!(service::confirm(&mut a.c, &mut a.e, &Fake, &job, back.as_deref()).unwrap());
+    let written = service::write_file(&f, &job);
+    assert!(service::confirm_written(&db, &mut a.e, &Fake, &job, written, &mut report).unwrap());
     eprintln!(
-        "heavy cycle with one edit: read+decode {} ms (no lock), apply {} ms (database), write+confirm {} ms",
+        "heavy cycle with one edit: read+decode {} ms (no lock), apply {} ms ({} ms holding user.db), write+confirm {} ms ({} ms holding user.db)",
         t_read.as_millis(),
         t_apply.as_millis(),
-        t.elapsed().as_millis()
+        t_apply_lock.as_millis(),
+        t.elapsed().as_millis(),
+        db.1.get().as_millis()
     );
+    drop(db);
     let t = Instant::now();
     join(&mut b, &f, T0 + 100_003_000);
     eprintln!("heavy join of an empty device {} ms", t.elapsed().as_millis());
@@ -838,17 +850,21 @@ fn confirming_a_write_under_the_database_lock_does_not_touch_the_file() {
     assert!(f.siblings().unwrap().is_empty(), "the provider copy is retired");
 }
 
-/// `user.db` behind a flag that is set while it is locked.
+/// `user.db` behind a flag that is set while it is locked; counts the files encoded or decoded
+/// while it was (compression, encryption and parsing never hold the database).
 struct Watched<'a> {
     c: std::cell::RefCell<&'a mut Connection>,
     locked: &'a std::cell::Cell<bool>,
+    coded: &'a std::cell::Cell<usize>,
 }
 
 impl service::Db for Watched<'_> {
     fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+        let coded = super::engine::CODED.with(|c| c.get());
         self.locked.set(true);
         let r = f(&mut self.c.borrow_mut());
         self.locked.set(false);
+        self.coded.set(self.coded.get() + super::engine::CODED.with(|c| c.get()) - coded);
         r
     }
 }
@@ -914,25 +930,29 @@ fn linking_syncing_and_rejoining_never_touch_the_file_under_the_database_lock() 
     let dir = Folder::new("lock-io");
     let f = dir.file();
     let locked = std::cell::Cell::new(false);
+    let coded = std::cell::Cell::new(0);
     let g = Guarded { f: &f, locked: &locked, under_lock: Default::default(), calls: Default::default() };
     let mut a = dev("a", None);
     fill(&a.c);
     let old = backup::collect(&a.c).unwrap();
     {
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
         service::link_in(&db, &mut a.e, &Fake, &g, "66666666666666666666666666666666", None, T0 + 1000).unwrap();
     }
     std::fs::write(dir.0.join("Socinus Sync (1).sscloud"), f.read().unwrap().unwrap()).unwrap();
     a.c.execute("UPDATE note SET body = 'neu'", []).unwrap();
     {
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
+        let before = super::engine::CODED.with(|c| c.get());
         let r = service::cycle_in(&db, &mut a.e, &Fake, &g, T0 + 2000, &opts()).unwrap();
-        assert!(r.confirmed);
+        assert!(r.confirmed && r.wrote);
+        assert!(super::engine::CODED.with(|c| c.get()) - before >= 3, "read, encode and read-back were coded");
+        assert_eq!(coded.get(), 0, "a cycle encodes and decodes outside the user.db lock");
     }
     backup::restore(&mut a.c, &old, backup::ImportMode::Replace).unwrap();
     {
         let inputs = service::read_inputs(&f, Some(&mut Default::default()), T0 + 3000).unwrap();
-        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked };
+        let db = Watched { c: std::cell::RefCell::new(&mut a.c), locked: &locked, coded: &coded };
         assert_eq!(service::rejoin_in(&db, &mut a.e, &Fake, &g, &inputs, T0 + 3000).unwrap(), None);
     }
     assert!(g.calls.get() > 5, "the file was used");
@@ -968,7 +988,7 @@ fn a_mass_deletion_arriving_in_the_file_waits_for_the_user() {
         let before = d.e.mirror.clone();
         let cat = d.e.cat.clone();
         let tx = d.c.transaction().unwrap();
-        let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+        let mut l = db::DbLocal::new(&tx, &Fake, &cat);
         d.e.resolve_deletes(&mut l, apply, at);
         db::save_engine(&tx, &d.e, &before).unwrap();
         tx.commit().unwrap();
@@ -1049,7 +1069,7 @@ fn held_mass_deletes_are_not_acknowledged_and_applying_them_captures_nothing() {
     let before = b.e.mirror.clone();
     let cat = b.e.cat.clone();
     let tx = b.c.transaction().unwrap();
-    let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+    let mut l = db::DbLocal::new(&tx, &Fake, &cat);
     db::resolve_deletes(&mut b.e, &mut l, true, T0 + 5000).unwrap();
     db::save_engine(&tx, &b.e, &before).unwrap();
     tx.commit().unwrap();
@@ -1165,4 +1185,172 @@ fn bible_studies_and_sermons_sync_like_notes() {
         let q = format!("SELECT doc_json FROM note_document WHERE kind = '{kind}'");
         assert_eq!(serde_json::from_str::<Value>(&text(&b.c, &q)).unwrap(), serde_json::from_str::<Value>(&text(&a.c, &q)).unwrap(), "{kind} on B");
     }
+}
+
+/// A [`service::Db`] that counts its locks and safety snapshots.
+struct Counting<'a> {
+    c: std::cell::RefCell<&'a mut Connection>,
+    locks: std::cell::Cell<usize>,
+    snaps: std::cell::Cell<usize>,
+}
+
+impl<'a> Counting<'a> {
+    fn new(c: &'a mut Connection) -> Self {
+        Counting { c: std::cell::RefCell::new(c), locks: Default::default(), snaps: Default::default() }
+    }
+}
+
+impl service::Db for Counting<'_> {
+    fn lock<T>(&self, f: impl FnOnce(&mut Connection) -> crate::user::Result<T>) -> crate::user::Result<T> {
+        self.locks.set(self.locks.get() + 1);
+        f(&mut self.c.borrow_mut())
+    }
+    fn safety_snapshot(&self, _reason: &str) -> crate::user::Result<()> {
+        self.snaps.set(self.snaps.get() + 1);
+        Ok(())
+    }
+}
+
+/// Device b, joined to an empty set, and a file in which device a added `n` highlights.
+fn large_merge(tag: &str, n: i64) -> (Folder, Dev) {
+    let dir = Folder::new(tag);
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    for i in 0..n {
+        a.c.execute(
+            &format!("INSERT INTO highlight ({BIBLE}, color, style, created_at, updated_at) VALUES ('bible', 'LUT1912', ?1, ?1, NULL, NULL, 'yellow', 'fill', {T0}, {T0})"),
+            [43_003_001 + i],
+        )
+        .unwrap();
+    }
+    sync(&mut a, &f, T0 + 3000);
+    (dir, b)
+}
+
+/// A first link or a phone's import (file already decoded, hundreds of new records): the safety
+/// snapshot comes first, then one pass under the lock, not a thrown-away pass plus a second one.
+#[test]
+fn a_known_large_merge_takes_the_snapshot_first_and_runs_once() {
+    let (dir, mut b) = large_merge("large-known", 250);
+    let f = dir.file();
+    let at = T0 + 4000;
+    let inputs = service::read_inputs(&f, None, at).unwrap();
+    b.e.predecode(&inputs);
+    let db = Counting::new(&mut b.c);
+    let (report, _) = service::apply_in(&db, &mut b.e, &Fake, &inputs, at, &opts()).unwrap();
+    assert_eq!((db.snaps.get(), db.locks.get()), (1, 1));
+    assert!(report.applied > service::SNAPSHOT_APPLIED && !report.needs_snapshot, "{report:?}");
+    drop(db);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM highlight"), 250);
+}
+
+/// A large merge only the guarded pass finds (the file was not decoded before): it stops before
+/// the file is encoded, keeps the decoded file for the second pass, and the snapshot is taken.
+#[test]
+fn a_large_merge_found_by_the_guard_stops_before_encoding() {
+    let (dir, mut b) = large_merge("large-guard", 250);
+    let f = dir.file();
+    let at = T0 + 4000;
+    let inputs = service::read_inputs(&f, None, at).unwrap();
+    {
+        let tx = b.c.transaction().unwrap();
+        let cat = b.e.cat.clone();
+        let mut local = db::DbLocal::new(&tx, &Fake, &cat);
+        let guarded = CycleOpts { snapshot_above: Some(service::SNAPSHOT_APPLIED), ..opts() };
+        let (r, job) = b.e.cycle(&mut local, &inputs, at, &guarded);
+        assert!(r.needs_snapshot && job.is_none(), "{r:?}");
+        assert!(inputs.decoded.borrow().is_some(), "the decoded file is kept for the second pass");
+    }
+    db::load_engine(&b.c, &mut b.e).unwrap();
+    *inputs.decoded.borrow_mut() = None;
+    let db = Counting::new(&mut b.c);
+    let (report, _) = service::apply_in(&db, &mut b.e, &Fake, &inputs, at, &opts()).unwrap();
+    assert_eq!((db.snaps.get(), db.locks.get()), (1, 2));
+    assert!(report.error.is_none(), "{report:?}");
+    drop(db);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM highlight"), 250);
+}
+
+/// A small merge: one pass, no snapshot.
+#[test]
+fn a_small_merge_needs_no_snapshot() {
+    let (dir, mut b) = large_merge("small", 5);
+    let f = dir.file();
+    let at = T0 + 4000;
+    let inputs = service::read_inputs(&f, None, at).unwrap();
+    b.e.predecode(&inputs);
+    let db = Counting::new(&mut b.c);
+    service::apply_in(&db, &mut b.e, &Fake, &inputs, at, &opts()).unwrap();
+    assert_eq!((db.snaps.get(), db.locks.get()), (0, 1));
+    drop(db);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM highlight"), 5);
+}
+
+/// The stamp pass turns captures into dirty stamps and stores the clock, without touching the
+/// mirror (`service::stamp` asserts that under test); the next cycle sends the change.
+#[test]
+fn the_stamp_pass_stamps_captures_without_the_mirror() {
+    let dir = Folder::new("stamp");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    a.c.execute("UPDATE note SET body = 'zwei' WHERE id = 1", []).unwrap();
+    assert!(count(&a.c, "SELECT count(*) FROM sync_capture") > 0);
+    let clock_before = a.e.clock.l;
+    assert!(service::stamp(&mut a.c, &mut a.e).unwrap() > 0);
+    assert_eq!(count(&a.c, "SELECT count(*) FROM sync_capture"), 0);
+    assert!(db::dirty_count(&a.c).unwrap() > 0);
+    assert!(a.e.clock.l >= clock_before);
+    sync(&mut a, &f, T0 + 3000);
+    sync(&mut b, &f, T0 + 4000);
+    assert_eq!(text(&b.c, "SELECT body FROM note WHERE id = 1"), "zwei");
+}
+
+/// A local write that fails inside the stamp pass (here: every insert into `sync_dirty`) fails
+/// the pass and rolls it back: the captures stay for the next pass instead of being dropped with
+/// the stamps, so the change is never shown as synced without being sent.
+#[test]
+fn a_failing_dirty_write_rolls_the_stamp_pass_back() {
+    let dir = Folder::new("stamp-dirty-fail");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    create(&mut a, &f, T0 + 1000);
+    join(&mut b, &f, T0 + 2000);
+    a.c.execute("UPDATE note SET body = 'zwei' WHERE id = 1", []).unwrap();
+    let captured = count(&a.c, "SELECT count(*) FROM sync_capture");
+    assert!(captured > 0);
+    a.c.execute_batch("CREATE TRIGGER fail_dirty BEFORE INSERT ON sync_dirty BEGIN SELECT RAISE(ABORT, 'forced'); END;").unwrap();
+    assert!(service::stamp(&mut a.c, &mut a.e).is_err(), "a lost stamp must fail the pass");
+    assert_eq!(count(&a.c, "SELECT count(*) FROM sync_capture"), captured, "the captures stay");
+    assert_eq!(db::dirty_count(&a.c).unwrap(), 0);
+    a.c.execute_batch("DROP TRIGGER fail_dirty").unwrap();
+    assert!(service::stamp(&mut a.c, &mut a.e).unwrap() > 0);
+    assert!(db::dirty_count(&a.c).unwrap() > 0);
+    sync(&mut a, &f, T0 + 3000);
+    sync(&mut b, &f, T0 + 4000);
+    assert_eq!(text(&b.c, "SELECT body FROM note WHERE id = 1"), "zwei");
+}
+
+/// A local write that fails while a link seeds the rows (here: every insert into `sync_dirty`)
+/// fails the link before anything is committed (`DbLocal::check`): nothing stays linked, and the
+/// next link sends every row.
+#[test]
+fn a_failing_seed_write_leaves_nothing_linked() {
+    let dir = Folder::new("seed-fail");
+    let f = dir.file();
+    let (mut a, mut b) = (dev("a", None), dev("b", None));
+    fill(&a.c);
+    a.c.execute_batch("CREATE TRIGGER fail_dirty BEFORE INSERT ON sync_dirty BEGIN SELECT RAISE(ABORT, 'forced'); END;").unwrap();
+    let r = service::link(&mut a.c, &mut a.e, &Fake, &f, "66666666666666666666666666666666", None, T0 + 1000);
+    assert!(r.is_err(), "a lost seed write must fail the link: {r:?}");
+    assert_eq!(count(&a.c, "SELECT enabled FROM sync_ctx"), 0, "nothing linked");
+    a.c.execute_batch("DROP TRIGGER fail_dirty").unwrap();
+    create(&mut a, &f, T0 + 2000);
+    join(&mut b, &f, T0 + 3000);
+    assert_eq!(count(&b.c, "SELECT count(*) FROM note"), count(&a.c, "SELECT count(*) FROM note"));
 }

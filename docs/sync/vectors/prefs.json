@@ -122,6 +122,36 @@
       "key": "app.contentLanguage",
       "value": "fr",
       "expect": "reject"
+    },
+    {
+      "key": "app.quickCopy",
+      "value": {
+        "plain": true,
+        "onRelease": false
+      },
+      "expect": "accept"
+    },
+    {
+      "key": "app.quickCopy",
+      "value": true,
+      "expect": "reject"
+    },
+    {
+      "key": "app.quickCopy",
+      "value": [
+        true,
+        false
+      ],
+      "expect": "reject"
+    },
+    {
+      "key": "app.quickCopy",
+      "value": {
+        "plain": true,
+        "onRelease": false,
+        "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": "reject"
     }
   ]
 }

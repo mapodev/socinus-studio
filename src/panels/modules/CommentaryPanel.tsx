@@ -5,11 +5,9 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { openPanel } from '../../app/workspaceApi';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useT } from '../../app/i18n';
-import { useLinks, useSettings, type LinkGroup } from '../../app/store';
+import { useLinks, useSettings } from '../../app/store';
 import { modulesApi, type CommentaryGroup, type ModuleInfo } from '../../ipc/modules';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -17,7 +15,8 @@ import { refLabel } from '../work/refs';
 import { goToRange, RichText } from './RichText';
 import { commentaryRange, commentaryTarget } from './rich';
 import { useModuleImport } from './importStore';
-import { useModuleError } from './ModulesPanel';
+import { useModuleError } from './moduleError';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type Mode = 'verse' | 'chapter';
 
@@ -46,6 +45,7 @@ export function CommentaryPanel(props: PanelProps) {
   }, [revision]);
 
   const chapterModule = moduleId ?? mods?.[0]?.id ?? null;
+  const explainNow = useEffectEvent((e: unknown) => explain(e));
   useEffect(() => {
     let live = true;
     const load: Promise<CommentaryGroup[]> =
@@ -58,11 +58,10 @@ export function CommentaryPanel(props: PanelProps) {
         setGroups(g);
         setError(null);
       })
-      .catch((e) => live && setError(explain(e)));
+      .catch((e) => live && setError(explainNow(e)));
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canon, book, chapter, mode, moduleId, chapterModule, revision]);
 
   const setModule = (id: number | null) => props.api.updateParameters({ ...props.params, moduleId: id });
@@ -87,7 +86,7 @@ export function CommentaryPanel(props: PanelProps) {
           ))}
         </select>
       </PanelHeader>
-      <div className="mc-body">
+      <div className="mc-body" {...FIND_ROOT}>
         <div className="mc-head">
           <span className="mc-ref">{mode === 'chapter' ? commentaryRange(book * 1_000_000 + chapter * 1000, 0, lang, '') : refLabel(canon, canon, lang)}</span>
           <span className="mc-tabs" role="tablist">
@@ -120,64 +119,5 @@ export function CommentaryPanel(props: PanelProps) {
           ))}
       </div>
     </div>
-  );
-}
-
-/** One rail entry: long entries are cut with a fade and a "read all" button. */
-function RailEntry({ body, group, lang }: { body: string; group: LinkGroup | null; lang: string }) {
-  const t = useT();
-  const box = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [body]);
-  return (
-    <article className="mc-item">
-      <div ref={box} className={`mc-rail-item${open ? ' open' : ''}${long ? ' long' : ''}`}>
-        <RichText body={body} group={group} lang={lang} />
-      </div>
-      {long && !open && (
-        <button type="button" className="mc-more" onClick={() => setOpen(true)}>
-          {t('commentary.more')}
-        </button>
-      )}
-    </article>
-  );
-}
-
-/** Commentary section of the context rail: entries of all enabled commentaries on one verse. */
-export function RailCommentaries({ canonId, group }: { canonId: number; group: LinkGroup | null }) {
-  const t = useT();
-  const lang = useSettings((s) => s.uiLang);
-  const revision = useModuleImport((s) => s.revision);
-  const [groups, setGroups] = useState<CommentaryGroup[]>([]);
-  useEffect(() => {
-    let live = true;
-    modulesApi
-      .commentaryVerse(canonId)
-      .then((g) => live && setGroups(g))
-      .catch(() => live && setGroups([]));
-    return () => {
-      live = false;
-    };
-  }, [canonId, revision]);
-  if (groups.length === 0) return null;
-  return (
-    <section className="cx-sec mc-rail">
-      <button type="button" className="cx-xrefs" onClick={() => openPanel('commentary', { group }, { reuse: true })} title={t('commentary.open')}>
-        <span className="cx-sec-title">{t('commentary.rail')}</span>
-        <ChevronRight size={14} />
-      </button>
-      {groups.map((g) => (
-        <div key={g.module.id} className="mc-group">
-          <div className="mc-module">{g.module.short}</div>
-          {g.items.slice(0, 3).map((it) => (
-            <RailEntry key={it.id} body={it.body} group={group} lang={g.module.lang || lang} />
-          ))}
-        </div>
-      ))}
-    </section>
   );
 }

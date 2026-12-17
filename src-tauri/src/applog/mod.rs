@@ -9,6 +9,7 @@
 //! ([`scrub_quotes`], before any cut). Every message is cut to [`MAX_MESSAGE_CHARS`], and the user's home folder
 //! and user name are replaced by `~` and `<user>` before an entry is stored ([`Redactor`]).
 
+pub mod crash;
 pub mod report;
 
 use std::cell::Cell;
@@ -554,6 +555,7 @@ pub fn install() {
         let payload = info.payload();
         let what = payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
         record(Level::Error, "panic", &panic_line(&place, &what));
+        crash::on_panic(&place, &what);
         previous(info);
     }));
 }

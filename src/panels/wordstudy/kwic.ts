@@ -1,9 +1,8 @@
 /**
  * Key word in context: splits a concordance row into the text before the keyword, the keyword and
- * the text after it. Translations mark the keyword through their tokens (`tokens_json`, the tokens
- * linked to the source word); the source text brings its own highlight range.
+ * the text after it. The backend brings the keyword range with each row (source text: the word;
+ * translations: the tokens linked to it), so rows render without decoding token arrays.
  */
-import { decodeTokens } from '../../core/tokens';
 import type { KwicRow } from '../../ipc/api';
 
 export interface KwicParts {
@@ -14,25 +13,7 @@ export interface KwicParts {
   found: boolean;
 }
 
-/** Range of the keyword: the first group of linked tokens separated only by whitespace. */
-export function keywordRange(row: Pick<KwicRow, 'text' | 'tokensJson' | 'highlight' | 'srcWordId'>): [number, number] | null {
-  if (row.highlight) return row.highlight;
-  if (!row.tokensJson) return null;
-  let tokens;
-  try {
-    tokens = decodeTokens(row.tokensJson);
-  } catch {
-    return null;
-  }
-  let range: [number, number] | null = null;
-  for (const token of tokens) {
-    if (!token.srcWordIds.includes(row.srcWordId)) continue;
-    if (!range) range = [token.start, token.end];
-    else if (row.text.slice(range[1], token.start).trim() === '') range[1] = token.end;
-    else break;
-  }
-  return range;
-}
+type KwicInput = Pick<KwicRow, 'text' | 'highlight'>;
 
 /** Shortens context at a word boundary; `fromEnd` keeps the end (text before the keyword). */
 export function clip(text: string, max: number, fromEnd: boolean): string {
@@ -47,9 +28,9 @@ export function clip(text: string, max: number, fromEnd: boolean): string {
   return `${space > (max * 2) / 3 ? cut.slice(0, space) : cut}…`;
 }
 
-export function kwicParts(row: Pick<KwicRow, 'text' | 'tokensJson' | 'highlight' | 'srcWordId'>, context = 80): KwicParts {
-  const range = keywordRange(row);
-  if (!range) return { before: '', keyword: '', after: clip(row.text, context * 2, false), found: false };
+function split(row: KwicInput, context: number): KwicParts {
+  const range = row.highlight;
+  if (!range || range[0] > row.text.length) return { before: '', keyword: '', after: clip(row.text, context * 2, false), found: false };
   const [a, b] = range;
   return {
     before: clip(row.text.slice(0, a), context, true),
@@ -57,4 +38,17 @@ export function kwicParts(row: Pick<KwicRow, 'text' | 'tokensJson' | 'highlight'
     after: clip(row.text.slice(b), context, false),
     found: true,
   };
+}
+
+/** Parts per row object: a row keeps its parts while the list re-renders on every scroll frame. */
+const memo = new WeakMap<object, KwicParts>();
+
+export function kwicParts(row: KwicInput, context = 80): KwicParts {
+  if (context !== 80) return split(row, context);
+  let parts = memo.get(row);
+  if (!parts) {
+    parts = split(row, context);
+    memo.set(row, parts);
+  }
+  return parts;
 }

@@ -4,7 +4,6 @@ import { formatKeys, runAction } from './actions';
 import { useT } from './i18n';
 import { useSettings } from './store';
 import { useUi } from './ui';
-import '../panels/notes/backupTexts';
 
 export function HintStrip() {
   const t = useT();
@@ -34,7 +33,7 @@ export function HintStrip() {
       </button>
       {/* Moving from another computer (F19): restore a full backup. */}
       <button type="button" className="hint-step" onClick={() => useUi.getState().openBackup('import')}>
-        <span>{t('fullBackup.firstRun')}</span>
+        <span>{t('hints.restore')}</span>
       </button>
       <span className="hint-strip-end">
         <button type="button" className="hint-done" onClick={() => dismiss(true)}>

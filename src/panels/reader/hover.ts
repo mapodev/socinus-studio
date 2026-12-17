@@ -11,6 +11,7 @@
  */
 import { create } from 'zustand';
 import type { Testament } from '../../ipc/api';
+import type { ParallelStrong } from '../../ipc/reader';
 import type { WordEntry } from './words';
 
 export interface HoverLemma {
@@ -99,24 +100,30 @@ export function sharesVerse(a: readonly number[], b: readonly number[]): boolean
   return a.some((id) => b.includes(id));
 }
 
-/**
- * Lemmas of a reader token for highlighting: tagged words and reliable alignments only. Mechanical
- * candidates below 80 % confidence never light up (they would mark wrong words).
- */
+/** Mechanical candidates below this confidence never light up corresponding words (they would mark wrong ones). */
+export const RELIABLE_CONFIDENCE = 0.8;
+
+/** Lemmas of a reader token for highlighting: tagged words and reliable alignments only. */
 export function reliableLemmas(entries: readonly WordEntry[]): HoverLemma[] {
   const out: HoverLemma[] = [];
   for (const e of entries) {
     if (e.strong == null) continue;
-    if (e.kind != null && e.kind !== 'sicher' && (e.confidence ?? 0) < 0.8) continue;
+    if (e.kind != null && e.kind !== 'sicher' && (e.confidence ?? 0) < RELIABLE_CONFIDENCE) continue;
     if (out.some((x) => x.testament === e.testament && x.strong === e.strong)) continue;
     out.push({ testament: e.testament, strong: e.strong, srcWordId: e.srcWordId });
   }
   return out;
 }
 
-/** Strong numbers of a parallel-column token (`MappedVerse.strongs`, `[token, number, isHebrew]`). */
-export function parallelLemmas(strongs: readonly (readonly [number, number, number])[] | undefined, token: number, srcWordIds: readonly number[] = []): HoverLemma[] {
-  const own = (strongs ?? []).filter((s) => s[0] === token);
+/** Confidence 0..1 of a parallel-column link (tagged and reliable links carry none: 1). */
+export const parallelConfidence = (s: ParallelStrong) => (s[3] ?? 1000) / 1000;
+
+/**
+ * Strong numbers of a parallel-column token (`MappedVerse.strongs`, `[token, number, isHebrew,
+ * confidence]`); `reliableOnly` leaves out candidates below `RELIABLE_CONFIDENCE` (highlighting).
+ */
+export function parallelLemmas(strongs: readonly ParallelStrong[] | undefined, token: number, srcWordIds: readonly number[] = [], reliableOnly = false): HoverLemma[] {
+  const own = (strongs ?? []).filter((s) => s[0] === token && (!reliableOnly || parallelConfidence(s) >= RELIABLE_CONFIDENCE));
   return own.map((s, i) => ({
     testament: s[2] === 1 ? 'OT' : 'NT',
     strong: s[1],
@@ -126,11 +133,12 @@ export function parallelLemmas(strongs: readonly (readonly [number, number, numb
   }));
 }
 
-/** Token indexes of a parallel verse whose Strong numbers meet `keys`. */
-export function parallelMatches(strongs: readonly (readonly [number, number, number])[] | undefined, keys: ReadonlySet<string>): number[] {
+/** Token indexes of a parallel verse whose reliable Strong numbers meet `keys`. */
+export function parallelMatches(strongs: readonly ParallelStrong[] | undefined, keys: ReadonlySet<string>): number[] {
   const out: number[] = [];
-  for (const [tok, n, ot] of strongs ?? []) {
-    if (keys.has(lemmaKey(ot === 1 ? 'OT' : 'NT', n)) && !out.includes(tok)) out.push(tok);
+  for (const s of strongs ?? []) {
+    const [tok, n, ot] = s;
+    if (parallelConfidence(s) >= RELIABLE_CONFIDENCE && keys.has(lemmaKey(ot === 1 ? 'OT' : 'NT', n)) && !out.includes(tok)) out.push(tok);
   }
   return out;
 }

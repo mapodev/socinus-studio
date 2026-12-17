@@ -28,7 +28,7 @@ use super::chart::{self, check_version, edition_lang, occurrences_with, renderin
 use super::check_testament;
 use super::morph;
 use super::text::{LText, Lang, WordText};
-use crate::commands::bible::{is_protected, version_id};
+use crate::commands::bible::version_id;
 use crate::commands::search::{index_fold, Fold};
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
@@ -59,18 +59,18 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 /// The loaded content package, as part of a cache key (a reopened package is a new generation).
-fn store_id(store: &ContentStore) -> u64 {
+pub(crate) fn store_id(store: &ContentStore) -> u64 {
     store.generation
 }
 
 /// Most recently used results, at most `cap` (linear scan: the caches are small).
-struct Recent<K, V> {
+pub(crate) struct Recent<K, V> {
     cap: usize,
     items: VecDeque<(K, V)>,
 }
 
 impl<K: PartialEq, V: Clone> Recent<K, V> {
-    const fn new(cap: usize) -> Self {
+    pub(crate) const fn new(cap: usize) -> Self {
         Recent { cap, items: VecDeque::new() }
     }
 
@@ -89,7 +89,7 @@ impl<K: PartialEq, V: Clone> Recent<K, V> {
     }
 }
 
-fn cached<K: PartialEq, V: Clone>(cache: &Mutex<Recent<K, V>>, k: K, make: impl FnOnce() -> Result<V>) -> Result<V> {
+pub(crate) fn cached<K: PartialEq, V: Clone>(cache: &Mutex<Recent<K, V>>, k: K, make: impl FnOnce() -> Result<V>) -> Result<V> {
     if let Some(v) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&k) {
         return Ok(v);
     }
@@ -127,8 +127,8 @@ fn first_gloss(text: &str) -> String {
 
 fn free_edition(version: &str) -> Result<()> {
     check_version(version)?;
-    if is_protected(version) {
-        return Err(bad("no passages for protected text"));
+    if version == "RNT1630" {
+        return Err(bad("no passages for this edition (not aligned)"));
     }
     Ok(())
 }
@@ -361,10 +361,7 @@ pub fn variant_verses_in(
             }
         }
         let vid = version_id(c, version)?;
-        let mut stmt = c.prepare_cached(
-            "SELECT local_book, local_chapter, local_verse, text, tokens_json FROM verse
-              WHERE version_id = ?1 AND canon_id = ?2 ORDER BY local_book, local_chapter, local_verse",
-        )?;
+        let mut stmt = c.prepare_cached(chart::VERSES_AT_CANON)?;
         let mut rows = Vec::new();
         for (canon, ids) in by_verse.iter().skip(offset as usize).take(limit as usize) {
             let verses = stmt
@@ -397,7 +394,8 @@ type KeyedKey = (u64, String, i64, Vec<i64>, String);
 static KEYED: Mutex<Recent<KeyedKey, Keyed>> = Mutex::new(Recent::new(16));
 
 /// The rendering key of every occurrence (the expensive part of a verse list), cached so that
-/// paging and switching slices do not recompute it.
+/// paging and switching slices do not recompute it. The verse is the one holding the word in the
+/// edition (a shifted word sits in its neighbour, [`chart::shifted_words`]).
 fn keyed_occurrences(store: &ContentStore, testament: &str, number: i64, with: &[i64], version: &str) -> Result<Keyed> {
     let mut with = with.to_vec();
     with.sort_unstable();
@@ -407,7 +405,8 @@ fn keyed_occurrences(store: &ContentStore, testament: &str, number: i64, with: &
         store.with(Db::Bible, |c| {
             let occs = occurrences_with(c, testament, number, &with)?;
             let (rkeys, _) = rendering_keys(c, &occs, version, testament)?;
-            Ok(Arc::new(occs.iter().zip(rkeys).map(|(o, k)| (o.canon_id, o.id, k)).collect()))
+            let shifted = chart::shifted_words(c, version)?;
+            Ok(Arc::new(occs.iter().zip(rkeys).map(|(o, k)| (shifted.get(&o.id).copied().unwrap_or(o.canon_id), o.id, k)).collect()))
         })
     })
 }
@@ -866,7 +865,7 @@ mod content_tests {
                     if !r.partial {
                         assert_eq!(own, s.n, "{testament}{number} {version} {}", s.key);
                     }
-                    assert!(r.ms < 1500, "{version} {} took {} ms", s.key, r.ms);
+                    assert!((r.ms as f64) < 1500.0 * crate::budget::timing_scale(), "{version} {} took {} ms", s.key, r.ms);
                 }
             }
         }

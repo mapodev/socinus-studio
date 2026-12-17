@@ -50,6 +50,7 @@
 .sync-guide ul { margin: 8px 0; padding-left: 18px; line-height: 1.5; color: var(--c-text-secondary); }
 .sync-guide li { margin-bottom: 6px; }
 .sync-plain-warn { padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--c-danger); background: color-mix(in srgb, var(--c-danger) 6%, transparent); margin: 4px 0 8px; }
+.sync-plain-warn svg { color: var(--c-danger); vertical-align: -2px; }
 .sync-phone { margin: 6px 0 4px; }
 .sync-phone .set-button { display: inline-flex; align-items: center; gap: 6px; }
 .sync-phone-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 18px; padding: 12px 14px; border-radius: 10px; background: var(--c-surface); margin: 6px 0 8px; }

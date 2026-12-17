@@ -249,6 +249,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sozzini.lastRead",
     "sozzini.speech",
     "sozzini.markColor",
+    "sozzini.markStyle",
     "sozzini.links",
     "sozzini.copyverses",
     "sozzini.slides",
@@ -257,9 +258,12 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sozzini.palette.recent",
     "sozzini.guide.sections",
     "sozzini.contextRail",
+    "sozzini.focusReading",
     "sozzini.cite",
     "sozzini.hintsDone",
+    "sozzini.forumCard",
     "sozzini.bookmarks.sort",
+    "sozzini.readingProgress",
 ];
 
 /// Local storage keys that may be saved and restored (the allow-list above).

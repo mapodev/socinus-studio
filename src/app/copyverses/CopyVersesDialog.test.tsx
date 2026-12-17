@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Anchor, VersionInfo } from '../../ipc/api';
+import type { VersionInfo } from '../../ipc/api';
 
 const ed = (code: string, lang: string, extra: Partial<VersionInfo> = {}): VersionInfo => ({
   code,
@@ -18,7 +18,6 @@ const ed = (code: string, lang: string, extra: Partial<VersionInfo> = {}): Versi
 
 const ipc = vi.hoisted(() => ({
   passageText: vi.fn(),
-  exportQuotes: vi.fn(),
   clipboardWrite: vi.fn(),
 }));
 
@@ -29,11 +28,10 @@ vi.mock('../../ipc/api', async (importOriginal) => {
     inTauri: () => true,
     api: {
       ...orig.api,
-      listVersions: async () => [ed('LUT1912', 'de'), ed('KJV', 'en'), ed('RNT1630', 'de', { protected: true })],
+      listVersions: async () => [ed('LUT1912', 'de'), ed('KJV', 'en'), ed('RNT1630', 'de')],
       passageText: ipc.passageText,
       slidesHeadings: async () => [],
     },
-    userApi: { ...orig.userApi, exportQuotes: ipc.exportQuotes },
     citeApi: { ...orig.citeApi, clipboardWrite: ipc.clipboardWrite },
   };
 });
@@ -41,7 +39,6 @@ vi.mock('../../ipc/api', async (importOriginal) => {
 const { CopyVersesDialog } = await import('./CopyVersesDialog');
 const { openCopyVerses, useCopyVerses } = await import('./store');
 const { useCopyVersesPrefs } = await import('./templates');
-const { clearGrantedCache } = await import('./load');
 const { useSettings } = await import('../store');
 const { useCiteSettings } = await import('../cite/settings');
 
@@ -52,13 +49,10 @@ beforeEach(() => {
       verses: Array.from({ length: to - from + 1 }, (_, i) => ({ canonId: from + i, book: Math.floor(from / 1e6), chapter: Math.floor(from / 1000) % 1000, verse: (from + i) % 1000, text: `${version}-${(from + i) % 1000}` })),
     })),
   );
-  // The guard grants 12 verses per chapter (RNT_VERSE_LIMIT).
-  ipc.exportQuotes.mockImplementation(async (anchors: Anchor[]) => anchors.map((a, i) => ({ text: i < 12 ? `rnt-${a.type === 'bible' ? a.canonFrom % 1000 : 0}` : null, citation: 'RNT', protected: true, truncated: false })));
   ipc.clipboardWrite.mockResolvedValue(['plain', 'html', 'rtf']);
   useSettings.setState({ uiLang: 'de' });
   useCiteSettings.setState({ style: 'sbl', citeLang: 'auto' });
   useCopyVersesPrefs.setState({ editions: [], passage: '', templates: [] });
-  clearGrantedCache();
 });
 
 afterEach(() => {
@@ -83,47 +77,21 @@ describe('CopyVersesDialog', () => {
     expect(data.rtf).toContain('{\\super 28}');
     expect(data.plain).toContain('(Röm 8,28–30 LUT)');
     expect(data.plain).toContain('(Romans 8:28–30 KJV)');
-    expect(ipc.exportQuotes).not.toHaveBeenCalled();
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Kopiert (plain, html, rtf)');
   });
 
-  it('copies the Racovian NT through the guard and shows the cut', async () => {
+  it('copies the Racovian NT like a free edition: full text, no cut, selectable preview', async () => {
     render(<CopyVersesDialog />);
     act(() => openCopyVerses({ passage: 'Joh 1,1-20', edition: 'RNT1630' }));
-    // The preview does not ask the guard.
-    await screen.findByText(/beim Kopieren nach der Ausgaberegel/);
-    expect(ipc.exportQuotes).not.toHaveBeenCalled();
+    const preview = screen.getByRole('dialog').querySelector('.cv-preview')!;
+    await waitFor(() => expect(preview.textContent).toContain('RNT1630-20'));
+    expect(preview.classList.contains('protected')).toBe(false);
+    expect(fireEvent.copy(preview)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Kopieren' }));
     await waitFor(() => expect(ipc.clipboardWrite).toHaveBeenCalledTimes(1));
-    expect(ipc.exportQuotes).toHaveBeenCalledTimes(1);
-    expect(ipc.passageText).not.toHaveBeenCalled();
     const data = ipc.clipboardWrite.mock.calls[0]![0] as { plain: string };
-    expect(data.plain).toContain('rnt-12');
-    expect(data.plain).not.toContain('rnt-13');
-    expect((await screen.findByRole('status')).textContent).toContain('Gekürzt nach der Ausgaberegel.');
-    // The granted text in the preview can be neither selected nor copied …
-    const preview = screen.getByRole('dialog').querySelector('.cv-preview')!;
-    await waitFor(() => expect(preview.textContent).toContain('rnt-12'));
-    expect(preview.classList.contains('protected')).toBe(true);
-    expect(fireEvent.copy(preview)).toBe(false);
-    expect(fireEvent.contextMenu(preview)).toBe(false);
-    // … and is forgotten when the dialog closes.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Schließen' })[0]!);
-    act(() => openCopyVerses({ passage: 'Joh 1,1-20', edition: 'RNT1630' }));
-    await screen.findByText(/beim Kopieren nach der Ausgaberegel/);
-    expect(screen.getByRole('dialog').querySelector('.cv-preview')!.textContent).not.toContain('rnt-12');
-    expect(ipc.exportQuotes).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows a guard pause instead of copying', async () => {
-    ipc.exportQuotes.mockRejectedValue('guard:exportPause:7');
-    render(<CopyVersesDialog />);
-    act(() => openCopyVerses({ passage: 'Joh 1,1', edition: 'RNT1630' }));
-    await screen.findByText(/beim Kopieren nach der Ausgaberegel/);
-    fireEvent.click(screen.getByRole('button', { name: 'Kopieren' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBeTruthy();
-    expect(ipc.clipboardWrite).not.toHaveBeenCalled();
+    expect(data.plain).toContain('RNT1630-20');
+    expect((await screen.findByRole('status')).textContent).toBe('Kopiert (plain, html, rtf)');
   });
 
   it('blocks copies over the limit of free editions', async () => {

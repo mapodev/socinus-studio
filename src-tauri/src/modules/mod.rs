@@ -37,7 +37,7 @@ mod tests_limits;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
@@ -208,24 +208,80 @@ pub fn now_ms() -> i64 {
 // ---------------------------------------------------------------------------------------------
 // Store and registry
 
+/// Most module files kept open at once: cross-module lookups (commentary for a verse, dictionary
+/// search, "cited in") touch every enabled module, and each open pool holds two connections with
+/// their page caches and file handles. The least recently used ones beyond this are closed and
+/// reopened on their next use.
+const OPEN_MODULE_POOLS: usize = 12;
+
+/// How long a module file that failed to open answers with that error before it is tried again
+/// (a file locked by the indexer for a moment must not stay unreadable for the session).
+const REOPEN_AFTER: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(10) };
+
+/// The open read pool of a module, opened lazily and closed again when idle (see [`OPEN_MODULE_POOLS`]).
+#[derive(Default)]
+struct PoolSlot {
+    pool: Option<Arc<Pool>>,
+    used: Option<std::time::Instant>,
+    /// Last failed attempt to open and its error; a success clears it.
+    failed: Option<(std::time::Instant, String)>,
+}
+
 struct Loaded {
     info: RwLock<ModuleInfo>,
+    /// Manager order (`module.sort`), kept in step by `reload` and `reorder` so listing needs no SQL.
+    sort: std::sync::atomic::AtomicI64,
     path: PathBuf,
-    pool: OnceLock<std::result::Result<Pool, String>>,
+    slot: Mutex<PoolSlot>,
 }
 
 impl Loaded {
-    fn pool(&self) -> std::result::Result<&Pool, ContentError> {
-        self.pool
-            .get_or_init(|| {
-                let mut conns = Vec::with_capacity(2);
-                for _ in 0..2 {
-                    conns.push(open_read(&self.path).map_err(|e| e.to_string())?);
-                }
-                Ok(Pool::new(conns))
-            })
-            .as_ref()
-            .map_err(|e| ContentError::Other(format!("[module:corrupt] {e}")))
+    fn new(info: ModuleInfo, sort: i64, path: PathBuf) -> Loaded {
+        Loaded { info: RwLock::new(info), sort: std::sync::atomic::AtomicI64::new(sort), path, slot: Mutex::new(PoolSlot::default()) }
+    }
+
+    fn sort(&self) -> i64 {
+        self.sort.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The module's read pool, opened now if needed (`true` then). Only a successful open is kept;
+    /// a failure is answered from memory for [`REOPEN_AFTER`], then tried again.
+    fn pool(&self) -> std::result::Result<(Arc<Pool>, bool), ContentError> {
+        let corrupt = |e: &str| ContentError::Other(format!("[module:corrupt] {e}"));
+        let mut slot = self.slot.lock();
+        slot.used = Some(std::time::Instant::now());
+        if let Some(pool) = &slot.pool {
+            return Ok((pool.clone(), false));
+        }
+        if let Some((at, e)) = &slot.failed {
+            if at.elapsed() < REOPEN_AFTER {
+                return Err(corrupt(e));
+            }
+        }
+        let opened = (0..2).map(|_| open_read(&self.path)).collect::<Result<Vec<_>>>();
+        match opened {
+            Ok(conns) => {
+                let pool = Arc::new(Pool::new(conns));
+                *slot = PoolSlot { pool: Some(pool.clone()), used: slot.used, failed: None };
+                Ok((pool, true))
+            }
+            Err(e) => {
+                let e = e.to_string();
+                slot.failed = Some((std::time::Instant::now(), e.clone()));
+                Err(corrupt(&e))
+            }
+        }
+    }
+
+    /// When its pool is open: the time of its last use.
+    fn open_since(&self) -> Option<std::time::Instant> {
+        let slot = self.slot.lock();
+        slot.pool.as_ref().and(slot.used)
+    }
+
+    /// Closes the pool (queries running on it finish on their own reference first).
+    fn close(&self) {
+        self.slot.lock().pool = None;
     }
 }
 
@@ -423,28 +479,30 @@ impl ModuleStore {
 
     /// Rebuilds the in-memory registry from the index (keeps open pools of unchanged modules).
     pub fn reload(&self) -> Result<()> {
-        let rows: Vec<(ModuleInfo, String)> = {
+        let rows: Vec<(ModuleInfo, String, i64)> = {
             let idx = self.index.lock();
-            let mut s = idx.prepare(&format!("SELECT {INFO_COLS} FROM module ORDER BY sort, id"))?;
+            let mut s = idx.prepare(&format!("SELECT {INFO_COLS}, sort FROM module ORDER BY sort, id"))?;
             let v = s
-                .query_map([], |r| Ok((info_from_row(r)?, r.get::<_, String>(14)?)))?
+                .query_map([], |r| Ok((info_from_row(r)?, r.get::<_, String>(14)?, r.get::<_, i64>(16)?)))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             v
         };
         let mut loaded = self.loaded.write();
         let mut next = HashMap::new();
-        for (info, file) in rows {
+        for (info, file, sort) in rows {
             let path = self.dir.join(&file);
             if !path.exists() {
                 continue;
             }
-            match loaded.remove(&info.id) {
+            let id = info.id;
+            match loaded.remove(&id) {
                 Some(l) => {
-                    *l.info.write() = info.clone();
-                    next.insert(info.id, l);
+                    *l.info.write() = info;
+                    l.sort.store(sort, std::sync::atomic::Ordering::Relaxed);
+                    next.insert(id, l);
                 }
                 None => {
-                    next.insert(info.id, Arc::new(Loaded { info: RwLock::new(info.clone()), path, pool: OnceLock::new() }));
+                    next.insert(id, Arc::new(Loaded::new(info, sort, path)));
                 }
             }
         }
@@ -454,26 +512,28 @@ impl ModuleStore {
 
     /// All modules (enabled and disabled), in manager order.
     pub fn list(&self) -> Vec<ModuleInfo> {
-        let mut out: Vec<ModuleInfo> = self.loaded.read().values().map(|l| l.info.read().clone()).collect();
-        let order: HashMap<i64, i64> = {
-            let idx = self.index.lock();
-            let mut map = HashMap::new();
-            if let Ok(mut s) = idx.prepare("SELECT id, sort FROM module") {
-                if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-                    for (id, sort) in rows.flatten() {
-                        map.insert(id, sort);
-                    }
-                }
-            }
-            map
-        };
-        out.sort_by_key(|m| (order.get(&m.id).copied().unwrap_or(0), m.id));
-        out
+        self.listed(|_| true)
     }
 
-    /// Enabled modules of one kind.
+    /// Enabled modules of one kind, in manager order. Called on verse clicks and hovers by every
+    /// cross-module lookup: only the matching modules are cloned, and the index is not queried.
     pub fn enabled(&self, kind: ModuleKind) -> Vec<ModuleInfo> {
-        self.list().into_iter().filter(|m| m.enabled && m.kind == kind).collect()
+        self.listed(|m| m.enabled && m.kind == kind)
+    }
+
+    /// The modules `keep` accepts, in manager order (sort, then id); only those are cloned.
+    fn listed(&self, keep: impl Fn(&ModuleInfo) -> bool) -> Vec<ModuleInfo> {
+        let mut out: Vec<(i64, ModuleInfo)> = self
+            .loaded
+            .read()
+            .values()
+            .filter_map(|l| {
+                let info = l.info.read();
+                keep(&info).then(|| (l.sort(), info.clone()))
+            })
+            .collect();
+        out.sort_by_key(|(sort, m)| (*sort, m.id));
+        out.into_iter().map(|(_, m)| m).collect()
     }
 
     pub fn info(&self, id: i64) -> Option<ModuleInfo> {
@@ -481,7 +541,10 @@ impl ModuleStore {
     }
 
     pub fn by_code(&self, code: &str) -> Option<ModuleInfo> {
-        self.loaded.read().values().map(|l| l.info.read().clone()).find(|m| m.code == code)
+        self.loaded.read().values().find_map(|l| {
+            let info = l.info.read();
+            (info.code == code).then(|| info.clone())
+        })
     }
 
     pub fn by_sha(&self, sha: &str, kind: ModuleKind) -> Option<ModuleInfo> {
@@ -501,7 +564,31 @@ impl ModuleStore {
         if !loaded.info.read().enabled {
             return Err(ContentError::Other("[module:disabled] module is disabled".into()));
         }
-        loaded.pool()?.with(f)
+        let (pool, opened) = loaded.pool()?;
+        if opened {
+            self.close_idle_pools(id);
+        }
+        pool.with(f)
+    }
+
+    /// Closes the least recently used module pools beyond [`OPEN_MODULE_POOLS`] (never `keep`).
+    fn close_idle_pools(&self, keep: i64) {
+        let mut open: Vec<(std::time::Instant, Arc<Loaded>)> =
+            self.loaded.read().iter().filter(|(id, _)| **id != keep).filter_map(|(_, l)| l.open_since().map(|t| (t, l.clone()))).collect();
+        let excess = (open.len() + 1).saturating_sub(OPEN_MODULE_POOLS);
+        if excess == 0 {
+            return;
+        }
+        open.sort_by_key(|(t, _)| *t);
+        for (_, l) in open.into_iter().take(excess) {
+            l.close();
+        }
+    }
+
+    /// Number of module pools open right now (tests).
+    #[cfg(test)]
+    pub(crate) fn open_pools(&self) -> usize {
+        self.loaded.read().values().filter(|l| l.open_since().is_some()).count()
     }
 
     /// Like `with`, but returns `Ok(None)` for modules that cannot be read (lists keep working).
@@ -580,9 +667,19 @@ impl ModuleStore {
     }
 
     pub fn reorder(&self, ids: &[i64]) -> Result<()> {
-        let idx = self.index.lock();
+        {
+            let mut idx = self.index.lock();
+            let tx = idx.transaction()?;
+            for (i, id) in ids.iter().enumerate() {
+                tx.execute("UPDATE module SET sort = ?2 WHERE id = ?1", params![id, i as i64])?;
+            }
+            tx.commit()?;
+        }
+        let loaded = self.loaded.read();
         for (i, id) in ids.iter().enumerate() {
-            idx.execute("UPDATE module SET sort = ?2 WHERE id = ?1", params![id, i as i64])?;
+            if let Some(l) = loaded.get(id) {
+                l.sort.store(i as i64, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         Ok(())
     }
@@ -866,7 +963,7 @@ fn sqlite_own(kind: &str, name: &str) -> bool {
 /// The schema a module of `info`'s kind is written with, in an in-memory database. Non-Bible
 /// files written since F18 also carry the reverse reference index (`with_refs`); older ones and
 /// files not indexed yet do not.
-fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
+fn reference_schema(info: &ModuleInfo, with_refs: bool, with_section_indexes: bool) -> Result<Connection> {
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(schema::META_DDL)?;
     if info.kind == ModuleKind::Bible {
@@ -876,6 +973,9 @@ fn reference_schema(info: &ModuleInfo, with_refs: bool) -> Result<Connection> {
         reference.execute_batch(schema::ENTRY_DDL)?;
         if with_refs {
             reference.execute_batch(refindex::DDL)?;
+        }
+        if with_section_indexes {
+            reference.execute_batch(schema::SECTION_INDEX_DDL)?;
         }
     }
     Ok(reference)
@@ -900,7 +1000,9 @@ fn check_backup_module(path: &Path, info: &ModuleInfo) -> Result<Connection> {
     }
     let with_refs = info.kind != ModuleKind::Bible
         && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ref_index'", [], |_| Ok(())).optional()?.is_some();
-    let reference = reference_schema(info, with_refs)?;
+    let with_section_indexes = info.kind != ModuleKind::Bible
+        && c.query_row("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'section_ordinal'", [], |_| Ok(())).optional()?.is_some();
+    let reference = reference_schema(info, with_refs, with_section_indexes)?;
     let fts = if info.kind == ModuleKind::Bible { format!("fts_bible_{}", info.code.to_ascii_lowercase()) } else { "fts_entry".to_string() };
     let shadow = |name: &str| name.strip_prefix(fts.as_str()).is_some_and(|r| r.starts_with('_'));
     let objects = schema_objects(&c)?;

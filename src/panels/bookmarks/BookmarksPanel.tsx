@@ -5,28 +5,31 @@
  * for free Bible text; protected anchors show the reference. Every change is undoable (⌘Z).
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { inTauri, userApi, type ResolvedQuote } from '../../ipc/api';
+import { inTauri } from '../../ipc/api';
 import { bookmarksApi, type BookmarkCategory, type BookmarkEntry, type BookmarkSort } from '../../ipc/bookmarks';
 import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { formatKeys } from '../../app/actions';
-import { errorText, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
+import { usePanelVisible } from '../usePanelVisible';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { CategoryList, drag } from './CategoryList';
 import { RecentList } from './RecentList';
 import { filterBookmarks, moveBefore, moveBy, sortBookmarks, type CategorySel } from './model';
-import { anchorTitle, openAnchor, previewable, useCatalog, type Catalog } from './nav';
+import { anchorTitle, openAnchor, useCatalog, type Catalog } from './nav';
+import { useBookmarkPreviews } from './previews';
 import './texts';
 import './bookmarks.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
 type Tab = 'bookmarks' | 'recent';
 const TABS: readonly Tab[] = ['bookmarks', 'recent'];
 const SORT_KEY = 'sozzini.bookmarks.sort';
 const SORTS: readonly BookmarkSort[] = ['manual', 'canon', 'date'];
-/** Anchors per `resolveQuotes` call (the command accepts at most 50). */
-const RESOLVE_BATCH = 50;
+/** Stable empty list while categories load (keeps the memo below from re-running every render). */
+const NO_CATEGORIES: BookmarkCategory[] = [];
 
 function loadSort(): BookmarkSort {
   try {
@@ -38,6 +41,8 @@ function loadSort(): BookmarkSort {
 }
 
 export function BookmarksPanel(props: PanelProps) {
+  // a hidden dock tab (still mounted) marks its lists stale instead of reloading on every change
+  const visible = usePanelVisible(props.api);
   const t = useT();
   const [group] = usePanelGroup(props);
   const tab: Tab = props.params.tab === 'recent' ? 'recent' : 'bookmarks';
@@ -77,16 +82,34 @@ export function BookmarksPanel(props: PanelProps) {
       </PanelHeader>
       <div className="bm-tabpanel" role="tabpanel" id={`${base}-panel`} aria-labelledby={tabId(tab)}>
         {tab === 'recent' ? (
-          <RecentList group={group} catalog={catalog} />
+          <RecentList group={group} catalog={catalog} visible={visible} />
         ) : (
-          <BookmarkTab group={group} catalog={catalog} edit={typeof props.params.edit === 'number' ? props.params.edit : null} nav={props.params.nav} />
+          <BookmarkTab
+            group={group}
+            catalog={catalog}
+            edit={typeof props.params.edit === 'number' ? props.params.edit : null}
+            nav={props.params.nav}
+            visible={visible}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; catalog: Catalog; edit: number | null; nav: unknown }) {
+function BookmarkTab({
+  group,
+  catalog,
+  edit,
+  nav,
+  visible,
+}: {
+  group: LinkGroup | null;
+  catalog: Catalog;
+  edit: number | null;
+  nav: unknown;
+  visible: boolean;
+}) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const defaultVersion = useSettings((s) => s.defaultVersion);
@@ -103,12 +126,17 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
   const [active, setActive] = useState<number | null>(null);
   const rowEls = useRef(new Map<number, HTMLElement>());
   const [error, setError] = useState<string | null>(null);
-  const [previews, setPreviews] = useState<Record<number, ResolvedQuote>>({});
   const listHandle = useRef<MeasuredListHandle>(null);
 
-  const all = useUserData(() => (inTauri() ? bookmarksApi.list({}, 'manual') : Promise.resolve([] as BookmarkEntry[])), ['bookmarks'], []);
-  const cats = useUserData(() => (inTauri() ? bookmarksApi.categories() : Promise.resolve([] as BookmarkCategory[])), ['bookmarks'], []);
-  const categories = cats.data ?? [];
+  const all = useUserData(() => (inTauri() ? bookmarksApi.list({}, 'manual') : Promise.resolve([] as BookmarkEntry[])), ['bookmarks'], [], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+  });
+  const cats = useUserData(() => (inTauri() ? bookmarksApi.categories() : Promise.resolve([] as BookmarkCategory[])), ['bookmarks'], [], {
+    delayMs: LIST_DELAY_MS,
+    visible,
+  });
+  const categories = cats.data ?? NO_CATEGORIES;
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const refOf = useCallback((b: BookmarkEntry) => anchorTitle(b.anchor, uiLang, catalog.works), [uiLang, catalog.works]);
@@ -162,45 +190,7 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
   // Previews of free Bible text for the rendered rows, at most 50 per call.
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const onRange = useCallback((first: number, last: number) => setRange((r) => (r[0] === first && r[1] === last ? r : [first, last])), []);
-  const requested = useRef(new Set<number>());
-  const listKey = list.map((b) => `${b.id}:${b.anchor.type === 'bible' ? `${b.anchor.canonFrom}-${b.anchor.canonTo}-${b.anchor.version ?? ''}` : ''}`).join(',');
-  useEffect(() => {
-    requested.current = new Set();
-    setPreviews({});
-  }, [defaultVersion, catalog.versions]);
-  useEffect(() => {
-    const batch = list
-      .slice(range[0], range[1])
-      .filter((b) => !requested.current.has(b.id) && previewable(b.anchor, defaultVersion, catalog.versions))
-      .slice(0, RESOLVE_BATCH);
-    if (batch.length === 0) return;
-    let alive = true;
-    const id = window.setTimeout(() => {
-      for (const b of batch) requested.current.add(b.id);
-      userApi
-        .resolveQuotes(
-          batch.map((b) => b.anchor),
-          defaultVersion,
-        )
-        .then((qs) => {
-          if (!alive) return;
-          setPreviews((prev) => {
-            const next = { ...prev };
-            batch.forEach((b, i) => {
-              const q = qs[i];
-              if (q && !q.error && !q.protected) next[b.id] = q;
-            });
-            return next;
-          });
-        })
-        .catch(() => undefined);
-    }, 60);
-    return () => {
-      alive = false;
-      window.clearTimeout(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, range, defaultVersion, catalog.versions]);
+  const previews = useBookmarkPreviews(list, range, defaultVersion, catalog.versions);
 
   const click = (e: React.MouseEvent, b: BookmarkEntry, i: number) => {
     if (e.shiftKey && anchorRow != null) {
@@ -404,7 +394,7 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
         {error && <p className="error bm-small bm-error">{error}</p>}
         {all.data && total === 0 && <p className="muted bm-empty">{t('bookmarks.empty', { keys: formatKeys('mod+d') })}</p>}
         {all.data && total > 0 && list.length === 0 && <p className="muted bm-empty">{t('bookmarks.noMatch')}</p>}
-        <div className="bm-scroll">
+        <div className="bm-scroll" {...FIND_ROOT}>
           <MeasuredList
             as="div"
             role="listbox"
@@ -417,6 +407,11 @@ function BookmarkTab({ group, catalog, edit, nav }: { group: LinkGroup | null; c
             onRange={onRange}
             handle={listHandle}
             aria-label={t('panel.bookmarks')}
+            findText={(i) => {
+              const b = list[i]!;
+              const q = previews[b.id];
+              return [refOf(b), b.label, q ? q.parts.map((p) => p.text).join(' ').slice(0, 200) : '', b.note].join(' ');
+            }}
             render={(i) => {
               const b = list[i]!;
               const cat = b.categoryId != null ? catById.get(b.categoryId) : undefined;

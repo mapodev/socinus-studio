@@ -19,6 +19,8 @@ import { PLANS, dayLabel, dayNumber, readingPassage, todayReadings } from '../pa
 import { customReadingPlan } from '../panels/plans/builder/generate';
 import { plansApi } from '../ipc/plans';
 import { passageLabel } from './resolve';
+import { useWindows } from '../app/windows/workspace';
+import { currentLabel, type WindowInfo } from '../ipc/windows';
 import './texts';
 
 const RECENT_MAX = 8;
@@ -118,13 +120,25 @@ export async function buildTrayModel(): Promise<TrayModel> {
   return { labels: labels(lang), verse, recent: recentEntries(history, lang), plans };
 }
 
+/**
+ * Whether window `self` builds the tray model: there is one tray, so one window does it (the
+ * focused workspace window, else the first one listed), not every window with the same queries
+ * on the user-db lane. Before the window list is known every window builds (the tray dedupes).
+ */
+export function buildsTray(list: readonly WindowInfo[], self: string): boolean {
+  if (list.length === 0 || !list.some((w) => w.label === self)) return true;
+  return (list.find((w) => w.focused) ?? list[0]!).label === self;
+}
+
 /** Starts the bridge in a workspace window; returns the stop function. */
 export function startQuickBridge(): () => void {
   if (!inTauri()) return () => undefined;
   let timer: number | undefined;
+  let alive = true;
   const push = () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
+      if (!buildsTray(useWindows.getState().list, currentLabel())) return;
       void buildTrayModel()
         .then((m) => quickApi.trayUpdate(m))
         .catch(() => undefined);
@@ -137,10 +151,12 @@ export function startQuickBridge(): () => void {
       .catch(() => undefined);
   };
   const stops: (() => void)[] = [];
-  void listenHere(QUICK_OPEN, take).then((u) => stops.push(u));
+  // A listener that arrives after the stop is removed at once (no leak on a fast unmount).
+  const keep = (u: () => void) => (alive ? stops.push(u) : u());
+  void listenHere(QUICK_OPEN, take).then(keep);
   void listenUserDataChanged((area) => {
     if (area === 'history' || area === 'plans' || area === 'all') push();
-  }).then((u) => stops.push(u));
+  }).then(keep);
   stops.push(
     useSettings.subscribe((s, prev) => {
       if (s.uiLang !== prev.uiLang || s.defaultVersion !== prev.defaultVersion) push();
@@ -150,6 +166,7 @@ export function startQuickBridge(): () => void {
   take();
   push();
   return () => {
+    alive = false;
     window.clearTimeout(timer);
     window.clearInterval(interval);
     for (const s of stops) s();

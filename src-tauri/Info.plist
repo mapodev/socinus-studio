@@ -6,5 +6,20 @@
 	     CFBundleIconFile (icon.icns) stays for older macOS versions. -->
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
+	<!-- Live streaming (docs/livestream/PLAN.md §7): macOS ends the app on the first camera or
+	     microphone access without these texts. Only the Live Studio window may ask
+	     (live::permission). -->
+	<key>NSCameraUsageDescription</key>
+	<string>The Live Studio window shows your camera as soon as you open it. Its picture goes out only when you go live; you can switch the camera off in the Live Studio.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The Live Studio window listens to your microphone as soon as you open it (level meter). Its sound goes out only when you go live; you can switch the microphone off in the Live Studio.</string>
+	<!-- Translations of these texts: locales/<lang>.lproj/InfoPlist.strings, copied into
+	     Contents/Resources by bundle.macOS.files in tauri.conf.json. -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>de</string>
+		<string>pl</string>
+	</array>
 </dict>
 </plist>

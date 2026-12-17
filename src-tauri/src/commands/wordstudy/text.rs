@@ -91,8 +91,13 @@ pub fn strong_columns_sql(c: &Connection) -> &'static str {
 
 /// Gloss and definition of a lexicon entry in `lang`, field by field.
 pub fn strong_text(c: &Connection, lang: Lang, testament: &str, number: i64) -> Result<(Option<LText>, Option<LText>)> {
+    strong_text_by(c, strong_columns_sql(c), lang, testament, number)
+}
+
+/// [`strong_text`] with the statement of [`strong_columns_sql`] already chosen.
+fn strong_text_by(c: &Connection, sql: &str, lang: Lang, testament: &str, number: i64) -> Result<(Option<LText>, Option<LText>)> {
     let row = c
-        .prepare_cached(strong_columns_sql(c))?
+        .prepare_cached(sql)?
         .query_row(params![testament, number], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })
@@ -137,6 +142,8 @@ pub struct WordText<'c> {
     src_gloss: Option<&'static str>,
     morph_table: bool,
     label_pl: bool,
+    /// [`strong_columns_sql`] of the connection, looked up once (not per Strong number).
+    strong_sql: &'static str,
     morph_cache: HashMap<(bool, String), Option<LText>>,
     strong_cache: HashMap<(String, i64), Option<LText>>,
     /// Translated context glosses by (testament, strong, English gloss, morphology): a chapter
@@ -154,7 +161,17 @@ impl<'c> WordText<'c> {
         .filter(|t| has_table(c, t));
         let morph_table = has_table(c, "morph_code");
         let label_pl = lang == Lang::Pl && morph_table && has_column(c, "morph_code", "label_pl");
-        WordText { c, lang, src_gloss, morph_table, label_pl, morph_cache: HashMap::new(), strong_cache: HashMap::new(), gloss_cache: HashMap::new() }
+        WordText {
+            c,
+            lang,
+            src_gloss,
+            morph_table,
+            label_pl,
+            strong_sql: strong_columns_sql(c),
+            morph_cache: HashMap::new(),
+            strong_cache: HashMap::new(),
+            gloss_cache: HashMap::new(),
+        }
     }
 
     /// Lexicon gloss of a Strong number (cached).
@@ -163,7 +180,7 @@ impl<'c> WordText<'c> {
         if let Some(g) = self.strong_cache.get(&key) {
             return Ok(g.clone());
         }
-        let (gloss, _) = strong_text(self.c, self.lang, testament, number)?;
+        let (gloss, _) = strong_text_by(self.c, self.strong_sql, self.lang, testament, number)?;
         self.strong_cache.insert(key, gloss.clone());
         Ok(gloss)
     }
@@ -276,6 +293,32 @@ mod tests {
         assert_eq!(localized(Lang::De, None, s("word"), s("–")).unwrap().lang, "en");
         assert_eq!(localized(Lang::En, s("Wort"), Some(" ".into()), None).unwrap(), LText { text: "Wort".into(), lang: "de", fallback: true });
         assert!(localized(Lang::De, s("¿"), None, None).is_none());
+    }
+
+    /// The lexicon gloss through `WordText` (its statement chosen once) is the one `strong_text`
+    /// gives, with and without the Polish lexicon table.
+    #[test]
+    fn word_text_gloss_matches_strong_text() {
+        for with_pl in [false, true] {
+            let c = Connection::open_in_memory().unwrap();
+            c.execute_batch(
+                "CREATE TABLE strong (testament TEXT, number INTEGER, gloss_de TEXT, gloss_en TEXT, def_de TEXT, def_en TEXT);
+                 INSERT INTO strong VALUES ('NT', 26, 'Liebe', 'love', NULL, NULL), ('NT', 27, NULL, 'beloved', NULL, NULL);",
+            )
+            .unwrap();
+            if with_pl {
+                c.execute_batch("CREATE TABLE strong_pl (testament TEXT, number INTEGER, gloss_pl TEXT, def_pl TEXT); INSERT INTO strong_pl VALUES ('NT', 26, 'miłość', NULL);")
+                    .unwrap();
+            }
+            for lang in [Lang::De, Lang::En, Lang::Pl] {
+                let mut words = WordText::new(&c, lang);
+                for n in [26, 27, 28] {
+                    assert_eq!(words.strong_gloss("NT", n).unwrap(), strong_text(&c, lang, "NT", n).unwrap().0, "{lang:?} G{n} pl={with_pl}");
+                }
+            }
+            let mut pl = WordText::new(&c, Lang::Pl);
+            assert_eq!(pl.strong_gloss("NT", 26).unwrap().map(|g| g.text), Some(if with_pl { "miłość" } else { "love" }.to_string()));
+        }
     }
 
     /// An empty context gloss means "no gloss" (P-E1), a missing one falls back to English.

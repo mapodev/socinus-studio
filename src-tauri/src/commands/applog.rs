@@ -16,8 +16,10 @@ pub fn log_entries(after: Option<u64>, limit: Option<u32>) -> Page {
 
 /// An entry from the window: `error`, `warn` or `info`; `kind` names the source (`onerror`,
 /// `rejection`, `react`, `ipc`). Quotes are scrubbed, the message is cut, the rate is limited.
+/// Async: an error storm in a window is parsed and scrubbed off the main thread, which draws and
+/// carries the IPC of every window.
 #[tauri::command]
-pub fn log_write(level: String, kind: String, message: String) -> Result<bool, String> {
+pub async fn log_write(level: String, kind: String, message: String) -> Result<bool, String> {
     let level = Level::parse_ui(&level).ok_or("unknown log level")?;
     Ok(applog::record_ui(level, &kind, &message))
 }

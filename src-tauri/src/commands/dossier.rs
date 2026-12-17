@@ -26,6 +26,11 @@
 //! display (read throttle) and for Markdown/PDF export (30,000 characters per action and the
 //! dossier export pot, `guard::check_dossier_export`). Study packs (`.sstudy`) carry the reference
 //! only.
+//!
+//! "Check my document" ([`check::dossier_check`], FEATURES N02/B11) lists the disputed passages a
+//! document cites with index data, key-term identities and edition differences only (no text).
+
+pub mod check;
 
 use std::collections::HashMap;
 
@@ -37,6 +42,7 @@ use crate::commands::bible::{is_free_bible, locate_version, version_id};
 use crate::commands::context::{self, indexed_langs, resolve_lang, ContextPassages, DossierLink, Localized};
 use crate::commands::guide::{keywords_in, passage_text_in, ref_detail, PassageText};
 use crate::commands::wordstudy::text::{lang_of, LText, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard;
 use crate::AppState;
@@ -424,14 +430,16 @@ pub struct DossierStatus {
 }
 
 #[tauri::command]
-pub fn dossier_status(state: State<'_, AppState>) -> DossierStatus {
+pub async fn dossier_status(state: State<'_, AppState>) -> Result<DossierStatus> {
     let full = state.store().map(|s| s.has(Db::Dossiers)).unwrap_or(false);
-    DossierStatus { full, count: context::dossier_count() }
+    // The first count parses the embedded dossier catalogue: on the blocking pool.
+    blocking(move || Ok(DossierStatus { full, count: context::dossier_count() })).await
 }
 
 #[tauri::command]
-pub fn dossier_get(state: State<'_, AppState>, id: String, ui_lang: String) -> Result<DossierPage> {
-    page_in(&*state.store()?, &id, &ui_lang)
+pub async fn dossier_get(state: State<'_, AppState>, id: String, ui_lang: String) -> Result<DossierPage> {
+    let store = state.store()?;
+    blocking(move || page_in(&store, &id, &ui_lang)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,8 +523,9 @@ pub fn passages_page_in(store: &ContentStore, from: i64, to: i64, ui_lang: &str,
 }
 
 #[tauri::command]
-pub fn dossier_passages(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String, offset: u32) -> Result<PassagePage> {
-    passages_page_in(&*state.store()?, canon_from, canon_to, &ui_lang, offset as usize)
+pub async fn dossier_passages(state: State<'_, AppState>, canon_from: i64, canon_to: i64, ui_lang: String, offset: u32) -> Result<PassagePage> {
+    let store = state.store()?;
+    blocking(move || passages_page_in(&store, canon_from, canon_to, &ui_lang, offset as usize)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -700,8 +709,9 @@ pub fn rebuttal_in(store: &ContentStore, ranges: &[RebuttalRange], ui_lang: &str
 }
 
 #[tauri::command]
-pub fn rebuttal_build(state: State<'_, AppState>, ranges: Vec<RebuttalRange>, ui_lang: String, versions: Vec<String>) -> Result<Rebuttal> {
-    rebuttal_in(&*state.store()?, &ranges, &ui_lang, &versions)
+pub async fn rebuttal_build(state: State<'_, AppState>, ranges: Vec<RebuttalRange>, ui_lang: String, versions: Vec<String>) -> Result<Rebuttal> {
+    let store = state.store()?;
+    blocking(move || rebuttal_in(&store, &ranges, &ui_lang, &versions)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -821,8 +831,9 @@ pub fn embeds_in(store: &ContentStore, refs: &[DossierRef], purpose: EmbedPurpos
 }
 
 #[tauri::command]
-pub fn dossier_embeds(state: State<'_, AppState>, refs: Vec<DossierRef>, purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
-    embeds_in(&*state.store()?, &refs, purpose)
+pub async fn dossier_embeds(state: State<'_, AppState>, refs: Vec<DossierRef>, purpose: EmbedPurpose) -> Result<Vec<DossierEmbed>> {
+    let store = state.store()?;
+    blocking(move || embeds_in(&store, &refs, purpose)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1079,7 +1090,7 @@ mod package_tests {
         assert_eq!(d.id, "joh-1-1");
         assert!(d.socinian.as_ref().unwrap().arguments.len() <= REBUTTAL_ARGUMENTS);
         assert!(john.terms.iter().any(|t| t.note.is_some()));
-        assert_eq!(john.renderings.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), ["KJV", "BSB"], "protected editions are left out");
+        assert_eq!(john.renderings.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), ["KJV", "RNT1630", "BSB"], "free editions stay, the Racovian NT too");
         assert!(r.entries[1].dossier.is_none());
         // Luther's Isa 9:5 is KJV Isa 9:6; Gdańska's Ps 45:7 is KJV Ps 45:6 (both dossiers).
         for (numbering, local, canon) in [("LUT1912", 23_009_005, 23_009_006), ("PLBG", 19_045_007, 19_045_006)] {

@@ -78,6 +78,7 @@ addTexts({
     'hints.links': 'gleicher Buchstabe, gleiche Stelle',
     'hints.click': 'Wort anklicken für die Wortstudie, Rechtsklick für mehr',
     'hints.dismiss': 'Verstanden',
+    'hints.restore': 'Von altem Rechner übernehmen …',
     'hints.shortcuts': 'Alle Kürzel',
   },
   en: {
@@ -156,6 +157,7 @@ addTexts({
     'hints.links': 'same letter, same passage',
     'hints.click': 'click a word for its study, right-click for more',
     'hints.dismiss': 'Got it',
+    'hints.restore': 'Restore from an old computer…',
     'hints.shortcuts': 'All shortcuts',
   },
   pl: {
@@ -234,6 +236,7 @@ addTexts({
     'hints.links': 'ta sama litera, ten sam fragment',
     'hints.click': 'kliknij słowo, by je zbadać; prawy przycisk po więcej',
     'hints.dismiss': 'Rozumiem',
+    'hints.restore': 'Przenieś ze starego komputera …',
     'hints.shortcuts': 'Wszystkie skróty',
   },
 });

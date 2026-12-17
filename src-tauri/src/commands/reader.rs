@@ -8,8 +8,8 @@
 //! - `reader_compare`: a few verses in all versions, with alignments for RNT1630/LUT1912 (word diff).
 //! - `reader_crossrefs`: cross references (TSK) of a verse with a text preview.
 //!
-//! The Racovian NT (`library.szdb`) is protected: every delivery of its text first passes
-//! `crate::guard::check_read`.
+//! The Racovian NT (`library.szdb`) is free like every other edition (since 2026-12-14): no
+//! read throttle applies to the reader.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,9 +18,11 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::xref_anchor::{localize_anchors, AnchorKind};
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::wordstudy::text::{LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
+#[cfg(test)]
 use crate::guard::{self, ReadKind};
 use crate::AppState;
 
@@ -43,13 +45,6 @@ fn has_table(c: &Connection, name: &str) -> bool {
         .ok()
         .flatten()
         .is_some()
-}
-
-fn guard_protected(code: &str, kind: ReadKind) -> Result<()> {
-    if is_protected(code) {
-        guard::check_read(kind, 1)?;
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -181,7 +176,7 @@ pub(crate) fn words_and_strongs(
     if ids.is_empty() && extra.is_empty() {
         return Ok((vec![], vec![]));
     }
-    store.with(Db::Bible, |c| {
+    store.read(Db::Bible, |c| {
         let mut text = WordText::new(c, lang);
         let words = load_words(&mut text, c, ids)?;
         let mut keys: BTreeSet<(String, i64)> = extra.iter().cloned().collect();
@@ -294,8 +289,105 @@ pub struct ChapterData {
     pub styles: Vec<StyleSpan>,
     pub xrefs: Vec<XrefCount>,
     pub token_strongs: Vec<TokenStrong>,
+    /// Links of the tokens that carry none in `tokens_json` (which holds only the reliable ones),
+    /// from `word_align`: `[verse, token_index, src_word_id, kind, confidence_pm]`, kind as
+    /// [`ALIGN_SURE`]/[`ALIGN_CANDIDATE`]/[`ALIGN_PREFIX`]. Empty for tagged editions (KJV/BSB).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub aligns: Vec<[i64; 5]>,
     pub words: Vec<WordInfo>,
     pub strongs: Vec<StrongBrief>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Token links from `word_align`
+//
+// `tokens_json` links only the reliable alignments, so in Luther 1912, Elberfelder, the Gdańsk
+// Bible and the Racovian NT two thirds of the words carried no link at all although `word_align`
+// has one for almost every word. The reader, the parallel columns and the cross-reference anchors
+// take the primary alignment of such a token from here.
+
+/// Alignment kind codes of the compact payloads (`ChapterData::aligns`).
+pub const ALIGN_SURE: i64 = 0;
+pub const ALIGN_CANDIDATE: i64 = 1;
+pub const ALIGN_PREFIX: i64 = 2;
+
+/// Candidates below this confidence (per mille) are uncertain: shown as such, but they never name a
+/// cross-reference anchor or a corresponding word. Same floor as the text-witness marks.
+pub(crate) const LIKELY_PM: i64 = crate::commands::xref_anchor::MIN_CONFIDENCE * 10;
+
+/// The primary link of one token: a reliable alignment or the best candidate (ordinal 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TokenLink {
+    pub verse: i64,
+    pub token: i64,
+    pub src_word_id: i64,
+    pub kind: i64,
+    pub confidence_pm: i64,
+}
+
+impl TokenLink {
+    /// Reliable, or a candidate at or above [`LIKELY_PM`].
+    pub fn likely(&self) -> bool {
+        self.kind == ALIGN_SURE || self.confidence_pm >= LIKELY_PM
+    }
+}
+
+fn align_kind(kind: &str) -> i64 {
+    match kind {
+        "sicher" => ALIGN_SURE,
+        "praefix" => ALIGN_PREFIX,
+        _ => ALIGN_CANDIDATE,
+    }
+}
+
+/// Token links of the local verses `from..=to` of a chapter (a range scan on the primary key);
+/// empty where the database has no alignments.
+pub(crate) fn token_links(c: &Connection, vid: i64, book: i64, chapter: i64, from: i64, to: i64) -> Result<Vec<TokenLink>> {
+    if !has_table(c, "word_align") {
+        return Ok(vec![]);
+    }
+    let mut stmt = c.prepare_cached(
+        "SELECT local_verse, token_index, src_word_id, kind, confidence_pm FROM word_align
+          WHERE version_id = ?1 AND local_book = ?2 AND local_chapter = ?3 AND local_verse BETWEEN ?4 AND ?5
+            AND src_word_id IS NOT NULL AND (kind = 'sicher' OR ordinal = 0)
+          ORDER BY local_verse, token_index, ordinal",
+    )?;
+    let rows = stmt.query_map(params![vid, book, chapter, from, to], |r| {
+        Ok(TokenLink {
+            verse: r.get(0)?,
+            token: r.get(1)?,
+            src_word_id: r.get(2)?,
+            kind: align_kind(&r.get::<_, String>(3)?),
+            confidence_pm: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// `(verse, token)` of every token that links source words in its `tokens_json`.
+fn tokens_with_ids<'a>(verses: impl IntoIterator<Item = (i64, &'a str)>) -> std::collections::HashSet<(i64, i64)> {
+    let mut out = std::collections::HashSet::new();
+    for (verse, json) in verses {
+        for (i, ids) in token_word_ids_each(json).into_iter().enumerate() {
+            if !ids.is_empty() {
+                out.insert((verse, i as i64));
+            }
+        }
+    }
+    out
+}
+
+/// The links of a chapter's tokens that `tokens_json` leaves unlinked, in the compact form.
+fn chapter_aligns(c: &Connection, vid: i64, book: i64, chapter: i64, verses: &[ReaderVerse]) -> Result<Vec<[i64; 5]>> {
+    if verses.is_empty() {
+        return Ok(vec![]);
+    }
+    let linked = tokens_with_ids(verses.iter().map(|v| (v.verse, v.tokens_json.as_str())));
+    Ok(token_links(c, vid, book, chapter, i64::MIN, i64::MAX)?
+        .into_iter()
+        .filter(|l| !linked.contains(&(l.verse, l.token)))
+        .map(|l| [l.verse, l.token, l.src_word_id, l.kind, l.confidence_pm])
+        .collect())
 }
 
 fn parse_ids(list: Option<String>) -> Vec<i64> {
@@ -334,11 +426,21 @@ fn chapter_verses(c: &Connection, vid: i64, book: i64, chapter: i64) -> Result<V
 }
 
 /// Loads a chapter of a version with everything the reader shows (without the guard check).
+/// An edition of the Bible file reads everything in one read transaction (chapter switch
+/// budget, D5: some 600 statements, half the time went into taking the file lock per statement).
 pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<ChapterData> {
+    if locate_version(version) == Db::Bible {
+        return store.read(Db::Bible, |_| load_chapter_parts(store, version, book, chapter, lang));
+    }
+    load_chapter_parts(store, version, book, chapter, lang)
+}
+
+fn load_chapter_parts(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<ChapterData> {
     let db = locate_version(version);
     let mut data = store.with(db, |c| {
         let vid = version_id(c, version)?;
         let verses = chapter_verses(c, vid, book, chapter)?;
+        let aligns = chapter_aligns(c, vid, book, chapter, &verses)?;
         let p = params![vid, book, chapter];
 
         let mut headings = Vec::new();
@@ -437,7 +539,7 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
 
         Ok(ChapterData {
             version: version.to_string(),
-            protected: is_protected(version),
+            protected: false,
             verses,
             headings,
             layout,
@@ -446,6 +548,7 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
             styles,
             xrefs: vec![],
             token_strongs: vec![],
+            aligns,
             words: vec![],
             strongs: vec![],
         })
@@ -456,6 +559,7 @@ pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64
     for v in &data.verses {
         token_word_ids(&v.tokens_json, &mut ids);
     }
+    ids.extend(data.aligns.iter().map(|a| a[2]));
     if let Some((lo, hi)) = canon_bounds(&data.verses) {
         if lo < 67 * BOOK_SPAN {
             let (xrefs, token_strongs) = store.with(Db::Bible, |c| {
@@ -512,10 +616,9 @@ fn load_token_strongs(c: &Connection, version: &str, lo: i64, hi: i64) -> Result
 }
 
 #[tauri::command]
-pub fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
+pub async fn reader_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<ChapterData> {
     let store = state.store()?;
-    guard_protected(&version, ReadKind::RntChapter)?;
-    load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
+    blocking(move || load_chapter(&store, &version, book, chapter, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,9 +676,9 @@ pub fn load_interlinear(store: &ContentStore, version: &str, book: i64, chapter:
 }
 
 #[tauri::command]
-pub fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<InterlinearData> {
+pub async fn reader_interlinear(state: State<'_, AppState>, version: String, book: i64, chapter: i64, lang: Option<Lang>) -> Result<InterlinearData> {
     let store = state.store()?;
-    load_interlinear(&store, &version, book, chapter, lang.unwrap_or(Lang::En))
+    blocking(move || load_interlinear(&store, &version, book, chapter, lang.unwrap_or(Lang::En))).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -592,10 +695,11 @@ pub struct MappedVerse {
     pub tokens_json: String,
     /// Alignments `[token_index, src_word_id]` (compare only, for RNT1630/LUT1912).
     pub aligns: Vec<[i64; 2]>,
-    /// Parallel mode: Strong numbers per token `[token_index, number, 1 = Hebrew (OT) / 0 = Greek]`
-    /// from the reliable token links and the editions' own tagging (corresponding-word highlighting).
+    /// Parallel mode: Strong numbers per token `[token_index, number, 1 = Hebrew (OT) / 0 = Greek,
+    /// confidence_pm]` from the reliable token links and the editions' own tagging (1000), else the
+    /// token's primary alignment (its confidence; 1000 when reliable).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub strongs: Vec<[i64; 3]>,
+    pub strongs: Vec<[i64; 4]>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -665,7 +769,7 @@ fn column(store: &ContentStore, code: &str, lo: i64, hi: i64, with_aligns: bool)
             version: code.to_string(),
             title,
             lang,
-            protected: is_protected(code),
+            protected: false,
             verses: mapped_verses(c, vid, lo, hi, with_aligns)?,
         })
     })
@@ -720,11 +824,47 @@ pub fn token_word_ids_each(tokens_json: &str) -> Vec<Vec<i64>> {
         .collect()
 }
 
+/// Primary alignments of the tokens of a parallel column without a `tokens_json` link, by
+/// `(book, chapter, verse, token)`: one range scan per local chapter of the column (usually one).
+fn column_links(store: &ContentStore, col: &VersionColumn, per_verse: &[Vec<Vec<i64>>]) -> Result<HashMap<(i64, i64, i64, i64), TokenLink>> {
+    let mut ranges: std::collections::BTreeMap<(i64, i64), (i64, i64)> = std::collections::BTreeMap::new();
+    for v in &col.verses {
+        let r = ranges.entry((v.book, v.chapter)).or_insert((v.verse, v.verse));
+        r.0 = r.0.min(v.verse);
+        r.1 = r.1.max(v.verse);
+    }
+    if ranges.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let linked: std::collections::HashSet<(i64, i64, i64, i64)> = col
+        .verses
+        .iter()
+        .zip(per_verse)
+        .flat_map(|(v, toks)| toks.iter().enumerate().filter(|(_, ids)| !ids.is_empty()).map(move |(i, _)| (v.book, v.chapter, v.verse, i as i64)))
+        .collect();
+    store.with(locate_version(&col.version), |c| {
+        let vid = version_id(c, &col.version)?;
+        let mut out = HashMap::new();
+        for (&(book, chapter), &(from, to)) in &ranges {
+            for l in token_links(c, vid, book, chapter, from, to)? {
+                let key = (book, chapter, l.verse, l.token);
+                // The first row of a token is its best link (reliable rows and ordinal 0 come first).
+                if !linked.contains(&key) {
+                    out.entry(key).or_insert(l);
+                }
+            }
+        }
+        Ok(out)
+    })
+}
+
 /// Strong numbers per token of a parallel column: reliable links to source words (tokens) first,
-/// else the edition's own tagging (KJV/BSB/imported). Editions without either stay without.
+/// else the edition's own tagging (KJV/BSB/imported), else the token's primary alignment.
 fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64) -> Result<()> {
     let per_verse: Vec<Vec<Vec<i64>>> = col.verses.iter().map(|v| token_word_ids_each(&v.tokens_json)).collect();
-    let ids: BTreeSet<i64> = per_verse.iter().flatten().flatten().copied().collect();
+    let links = column_links(store, col, &per_verse)?;
+    let mut ids: BTreeSet<i64> = per_verse.iter().flatten().flatten().copied().collect();
+    ids.extend(links.values().map(|l| l.src_word_id));
     let mut by_id: HashMap<i64, (i64, i64)> = HashMap::new();
     if !ids.is_empty() {
         store.with(Db::Bible, |c| {
@@ -756,13 +896,22 @@ fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64)
     for (v, tokens) in col.verses.iter_mut().zip(per_verse) {
         let canon = v.canon_ids.first().copied().unwrap_or(0);
         for (i, word_ids) in tokens.iter().enumerate() {
-            let mut seen: Vec<[i64; 2]> = word_ids.iter().filter_map(|id| by_id.get(id)).map(|&(n, ot)| [n, ot]).collect();
+            let mut seen: Vec<[i64; 3]> = word_ids.iter().filter_map(|id| by_id.get(id)).map(|&(n, ot)| [n, ot, 1000]).collect();
             if seen.is_empty() {
-                seen = own_by.get(&(canon, i as i64)).cloned().unwrap_or_default();
+                seen = own_by.get(&(canon, i as i64)).into_iter().flatten().map(|&[n, ot]| [n, ot, 1000]).collect();
             }
-            seen.dedup();
-            for [n, ot] in seen {
-                v.strongs.push([i as i64, n, ot]);
+            if seen.is_empty() {
+                if let Some(l) = links.get(&(v.book, v.chapter, v.verse, i as i64)) {
+                    let confidence = if l.kind == ALIGN_SURE { 1000 } else { l.confidence_pm };
+                    seen.extend(by_id.get(&l.src_word_id).map(|&(n, ot)| [n, ot, confidence]));
+                }
+            }
+            let mut emitted: Vec<[i64; 2]> = Vec::with_capacity(seen.len());
+            for [n, ot, confidence] in seen {
+                if !emitted.contains(&[n, ot]) {
+                    emitted.push([n, ot]);
+                    v.strongs.push([i as i64, n, ot, confidence]);
+                }
             }
         }
     }
@@ -770,12 +919,9 @@ fn fill_strongs(store: &ContentStore, col: &mut VersionColumn, lo: i64, hi: i64)
 }
 
 #[tauri::command]
-pub fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
+pub async fn reader_parallel(state: State<'_, AppState>, versions: Vec<String>, book: i64, chapter: i64) -> Result<Vec<VersionColumn>> {
     let store = state.store()?;
-    for v in &versions {
-        guard_protected(v, ReadKind::RntChapter)?;
-    }
-    load_parallel(&store, &versions, book, chapter)
+    blocking(move || load_parallel(&store, &versions, book, chapter)).await
 }
 
 /// All versions of the package in a fixed order.
@@ -799,28 +945,38 @@ fn all_versions(store: &ContentStore) -> Result<Vec<String>> {
 
 pub fn load_compare(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
     let to = canon_to.max(canon_from).min(canon_from + MAX_COMPARE_VERSES - 1);
-    let mut out = Vec::new();
-    for code in all_versions(store)? {
+    compare_columns(all_versions(store)?, |code| {
         let with_aligns = code == "RNT1630" || code == "LUT1912";
-        let col = column(store, &code, canon_from, to, with_aligns)?;
-        if !col.verses.is_empty() {
-            out.push(col);
-        }
-    }
-    Ok(out)
+        column(store, code, canon_from, to, with_aligns)
+    })
 }
 
-/// The comparison, charged to the read guard per protected verse it returns (at least one unit).
-pub fn compare_guarded(store: &ContentStore, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
-    let cols = load_compare(store, canon_from, canon_to)?;
-    let protected: usize = cols.iter().filter(|c| c.protected).map(|c| c.verses.len()).sum();
-    guard::check_read(ReadKind::Excerpt, protected.max(1) as u32)?;
-    Ok(cols)
+/// The non-empty columns of `codes`. An edition that cannot be read (a module file missing, locked
+/// or damaged) is left out instead of failing the whole comparison; only when every edition fails
+/// is the first error returned.
+fn compare_columns(codes: Vec<String>, mut load: impl FnMut(&str) -> Result<VersionColumn>) -> Result<Vec<VersionColumn>> {
+    let mut out = Vec::new();
+    let mut first_error = None;
+    for code in codes {
+        match load(&code) {
+            Ok(col) if !col.verses.is_empty() => out.push(col),
+            Ok(_) => {}
+            Err(e) => {
+                log::warn!("compare: edition {code} left out: {e}");
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    match first_error {
+        Some(e) if out.is_empty() => Err(e),
+        _ => Ok(out),
+    }
 }
 
 #[tauri::command]
-pub fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
-    compare_guarded(&*state.store()?, canon_from, canon_to)
+pub async fn reader_compare(state: State<'_, AppState>, canon_from: i64, canon_to: i64) -> Result<Vec<VersionColumn>> {
+    let store = state.store()?;
+    blocking(move || load_compare(&store, canon_from, canon_to)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -878,9 +1034,6 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
     // Best effort: a missing table or verse leaves the English anchors.
     let local = localize_anchors(store, canon_id, version, lang, &anchors).unwrap_or_default();
     let fallback = if matches!(version, "M_LXXE" | "KJV" | "BSB") { "KJV" } else { "LUT1912" };
-    // Up to 2 × 200 previews would leave the read brake at one excerpt: a protected edition
-    // (RNT 1630) previews its targets in the free fallback edition instead.
-    let version = if crate::commands::bible::is_protected(version) { fallback } else { version };
     let mut cache = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for (anchor_ordinal, anchor_word, target_from, target_to) in rows {
@@ -921,10 +1074,9 @@ pub fn load_crossrefs(store: &ContentStore, canon_id: i64, version: &str, lang: 
 }
 
 #[tauri::command]
-pub fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
+pub async fn reader_crossrefs(state: State<'_, AppState>, canon_id: i64, version: String, lang: Option<String>) -> Result<Vec<Crossref>> {
     let store = state.store()?;
-    guard_protected(&version, ReadKind::Excerpt)?;
-    load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))
+    blocking(move || load_crossrefs(&store, canon_id, &version, lang.as_deref().unwrap_or("en"))).await
 }
 
 #[cfg(test)]
@@ -942,11 +1094,49 @@ mod unit_tests {
         token_word_ids("[[0,5],[1,6,356147,0,100],[1,4,4,0,100]]", &mut ids);
         assert_eq!(ids.into_iter().collect::<Vec<_>>(), vec![356146, 356149]);
     }
+
+    fn col(code: &str, verses: usize) -> VersionColumn {
+        let verse = |n: i64| MappedVerse { book: 43, chapter: 3, verse: n, canon_ids: vec![43_003_000 + n], text: "x".into(), tokens_json: "[]".into(), aligns: vec![], strongs: vec![] };
+        VersionColumn { version: code.into(), title: code.into(), lang: "en".into(), protected: false, verses: (1..=verses as i64).map(verse).collect() }
+    }
+
+    /// One unreadable edition (a broken module Bible) no longer fails the whole Compare panel.
+    #[test]
+    fn compare_leaves_out_unreadable_and_empty_editions() {
+        let codes = || ["KJV", "M_BROKEN", "LUT1912", "EMPTY"].map(String::from).to_vec();
+        let load = |code: &str| match code {
+            "M_BROKEN" => Err(ContentError::Other("module file missing".into())),
+            "EMPTY" => Ok(col(code, 0)),
+            _ => Ok(col(code, 2)),
+        };
+        let cols = compare_columns(codes(), load).unwrap();
+        assert_eq!(cols.iter().map(|c| c.version.as_str()).collect::<Vec<_>>(), ["KJV", "LUT1912"]);
+        // Nothing readable at all: the error is reported, not an empty comparison.
+        let err = compare_columns(vec!["M_BROKEN".into()], load).unwrap_err();
+        assert!(err.to_string().contains("module file missing"));
+        assert!(compare_columns(vec!["EMPTY".into()], load).unwrap().is_empty());
+    }
 }
 
 #[cfg(test)]
 mod run_tests {
     use super::*;
+
+    #[test]
+    fn align_kinds_and_likely_floor() {
+        assert_eq!([align_kind("sicher"), align_kind("kandidat"), align_kind("praefix")], [ALIGN_SURE, ALIGN_CANDIDATE, ALIGN_PREFIX]);
+        let link = |kind, confidence_pm| TokenLink { verse: 1, token: 0, src_word_id: 1, kind, confidence_pm };
+        assert!(link(ALIGN_SURE, 300).likely());
+        assert!(link(ALIGN_CANDIDATE, LIKELY_PM).likely());
+        assert!(!link(ALIGN_CANDIDATE, LIKELY_PM - 1).likely());
+        assert_eq!(LIKELY_PM, 500);
+    }
+
+    #[test]
+    fn tokens_with_ids_marks_linked_tokens_only() {
+        let set = tokens_with_ids([(3, "[[0,2,5],[1,3],[1,4,3,2]]")]);
+        assert_eq!(set, [(3, 0), (3, 2)].into_iter().collect());
+    }
 
     #[test]
     fn ids_split_into_close_runs() {
@@ -1007,6 +1197,40 @@ mod tests {
         assert_eq!(logos_de.gloss.as_ref().map(|g| (g.lang, g.fallback)), Some(("de", false)));
     }
 
+    /// The owner's report "not every word is linked": Luther's `tokens_json` links only some of the
+    /// 16 words of John 1:1 (2 at first, more as the pipeline's alignment improves); with the
+    /// alignments every word has a link, none twice, and its word is loaded.
+    #[test]
+    fn luther_john_1_1_links_every_word() {
+        let Some(s) = store() else { return };
+        let ch = load_chapter(&s, "LUT1912", 43, 1, Lang::De).unwrap();
+        let v1 = &ch.verses[0];
+        let token_ids = token_word_ids_each(&v1.tokens_json);
+        assert_eq!(token_ids.len(), 16);
+        let own = tokens_with_ids([(1, v1.tokens_json.as_str())]);
+        let aligned: BTreeSet<i64> = ch.aligns.iter().filter(|a| a[0] == 1).map(|a| a[1]).collect();
+        assert!((0..16).all(|i| own.contains(&(1, i)) || aligned.contains(&i)), "own {own:?}, aligned {aligned:?}");
+        assert!(aligned.iter().all(|i| !own.contains(&(1, *i))), "an alignment repeats a token link");
+        // "Wort" (token 4) is λόγος: a reliable link of its own, or else an alignment candidate.
+        let wort = match ch.aligns.iter().find(|a| a[0] == 1 && a[1] == 4) {
+            Some(a) => {
+                assert_eq!(a[3], ALIGN_CANDIDATE);
+                assert!(a[4] < 1000, "a candidate is not certain: {a:?}");
+                vec![a[2]]
+            }
+            None => token_ids[4].clone(),
+        };
+        assert!(ch.words.iter().any(|w| wort.contains(&w.id) && w.strong == Some(3056)), "Wort → G3056: {wort:?}");
+        assert!(ch.aligns.iter().filter(|a| a[0] == 1 && a[3] == ALIGN_CANDIDATE).all(|a| a[4] < 1000), "candidates below 1000");
+        // Every linked word arrives with the chapter (tooltip without a further query).
+        let words: BTreeSet<i64> = ch.words.iter().map(|w| w.id).collect();
+        assert!(ch.aligns.iter().all(|a| words.contains(&a[2])));
+        assert!(token_ids.iter().flatten().all(|id| words.contains(id)));
+        // The Racovian NT (library.szdb) links the same way; tagged editions need nothing extra.
+        assert!(!load_chapter(&s, "RNT1630", 43, 1, Lang::De).unwrap().aligns.is_empty());
+        assert!(load_chapter(&s, "KJV", 43, 1, Lang::En).unwrap().aligns.is_empty());
+    }
+
     #[test]
     fn bsb_psalm_3_headings_layout_notes() {
         let Some(s) = store() else { return };
@@ -1035,7 +1259,7 @@ mod tests {
     fn rnt_notes_have_letters() {
         let Some(s) = store() else { return };
         let ch = load_chapter(&s, "RNT1630", 43, 1, Lang::De).unwrap();
-        assert!(ch.protected);
+        assert!(!ch.protected, "the RNT is free since 2026-12-14");
         assert!(ch.verses.len() > 50);
         let v1: Vec<_> = ch.notes.iter().filter(|n| n.verse == 1).collect();
         assert_eq!(v1[0].letter.as_deref(), Some("a"));
@@ -1071,10 +1295,30 @@ mod tests {
         let Some(s) = store() else { return };
         let cols = load_parallel(&s, &["KJV".into(), "LUT1912".into()], 43, 1).unwrap();
         let kjv = &cols[0].verses[0];
-        // John 1:1 KJV "Word" = G3056.
-        assert!(kjv.strongs.iter().any(|t| t[1] == 3056 && t[2] == 0), "{:?}", kjv.strongs);
-        // Luther 1912 links only its reliable words (none in John 1:1, many in the chapter).
-        assert!(cols[1].verses.iter().filter(|v| !v.strongs.is_empty()).count() > 40);
+        // John 1:1 KJV "Word" = G3056, tagged (full confidence).
+        assert!(kjv.strongs.iter().any(|t| t[1] == 3056 && t[2] == 0 && t[3] == 1000), "{:?}", kjv.strongs);
+        // Luther 1912: the reliable words from the tokens (1000), every other word from its
+        // alignment (a candidate's confidence); before, only "Gott" was linked in 1:1.
+        let lut = &cols[1].verses[0];
+        let tokens: BTreeSet<i64> = lut.strongs.iter().map(|t| t[0]).collect();
+        assert!(tokens.len() >= 14, "{:?}", lut.strongs);
+        let ch = load_chapter(&s, "LUT1912", 43, 1, Lang::De).unwrap();
+        let own = tokens_with_ids([(1, ch.verses[0].tokens_json.as_str())]);
+        for t in &lut.strongs {
+            let rows: Vec<&[i64; 5]> = ch.aligns.iter().filter(|a| a[0] == 1 && a[1] == t[0]).collect();
+            if own.contains(&(1, t[0])) || rows.is_empty() {
+                assert_eq!(t[3], 1000, "reliable: {t:?}");
+            } else {
+                assert!(rows.iter().any(|a| t[3] == if a[3] == ALIGN_SURE { 1000 } else { a[4] }), "alignment's confidence: {t:?} {rows:?}");
+                assert!(rows.iter().all(|a| a[3] != ALIGN_CANDIDATE || a[4] < 1000), "candidates below 1000: {rows:?}");
+            }
+        }
+        // "Wort" (token 4) is λόγος, reliable or a likely candidate.
+        let wort = lut.strongs.iter().find(|t| t[0] == 4).expect("Wort");
+        assert_eq!((wort[1], wort[2]), (3056, 0));
+        assert!(wort[3] > 900 && wort[3] <= 1000, "{wort:?}");
+        assert!(lut.strongs.iter().any(|t| t[1] == 2316 && t[3] == 1000), "Gott, reliable");
+        assert!(cols[1].verses.iter().all(|v| !v.strongs.is_empty()));
         let ot = load_parallel(&s, &["KJV".into()], 1, 1).unwrap();
         assert!(ot[0].verses[0].strongs.iter().any(|t| t[1] == 430 && t[2] == 1));
     }
@@ -1115,17 +1359,14 @@ mod tests {
     }
 
     #[test]
-    fn compare_charges_the_guard_per_protected_verse() {
+    fn compare_never_charges_the_read_guard() {
         let Some(s) = store() else { return };
         let before = guard::read_units_recorded(ReadKind::Excerpt);
-        let cols = compare_guarded(&s, 43001001, 43001010).unwrap();
-        let rnt = cols.iter().find(|c| c.version == "RNT1630").map_or(0, |c| c.verses.len()) as u32;
+        let cols = load_compare(&s, 43001001, 43001010).unwrap();
+        let rnt = cols.iter().find(|c| c.version == "RNT1630").map_or(0, |c| c.verses.len());
         assert!(rnt >= 10, "{rnt}");
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, rnt);
-        // Without protected verses (Old Testament: no RNT) one unit, as before.
-        let before = guard::read_units_recorded(ReadKind::Excerpt);
-        compare_guarded(&s, 1001001, 1001005).unwrap();
-        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt) - before, 1);
+        assert!(cols.iter().all(|c| !c.protected));
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), before);
     }
 
     #[test]
@@ -1135,7 +1376,7 @@ mod tests {
         let gen = refs.iter().find(|r| r.target_from == 1001001).expect("Gen 1,1");
         assert!(gen.preview.starts_with("Am Anfang"));
         assert_eq!(gen.preview_version, "LUT1912");
-        // The RNT has no OT: the preview falls back to Luther.
+        // The RNT has no OT: the preview of an Old Testament target falls back to Luther.
         let rnt = load_crossrefs(&s, 43001001, "RNT1630", "de").unwrap();
         assert_eq!(rnt.iter().find(|r| r.target_from == 1001001).unwrap().preview_version, "LUT1912");
     }

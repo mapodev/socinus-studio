@@ -39,6 +39,8 @@ pub struct Ctx<'a> {
     pub c: &'a Connection,
     pub content: &'a dyn Content,
     pub cat: &'a Catalogue,
+    /// This device's id: names its own per-device field of reading progress (§7.8).
+    pub device: Option<&'a str>,
 }
 
 /// How a local row is named in `sync_map` and the capture table.
@@ -112,6 +114,45 @@ pub const SPECS: &[Spec] = &[
             ("font", &["font"]), ("toc", &["toc"]), ("cover", &["cover"]), ("created_at", &["createdAt"])] },
     Spec { entity: "bookBlock", table: "book_block", key: LocalKey::RowId, derived: false, anchor: false,
         cols: &[("project_id", &["project"]), ("position", &["position"]), ("kind", &["kind"]), ("data", &["data"]), ("created_at", &["createdAt"])] },
+    // format 1.2 (§7.7): own cross references and chains
+    Spec { entity: "userXref", table: "cross_link", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("from_canon", &["from"]), ("from_canon_end", &["from"]), ("to_canon", &["to"]), ("to_canon_end", &["to"]), ("kind", &["kind"]),
+            ("label", &["label"]), ("note", &["note"]), ("created_at", &["createdAt"])] },
+    Spec { entity: "xrefChain", table: "chain", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("title", &["title"]), ("intro", &["intro"]), ("created_at", &["createdAt"]), ("updated_at", &["updatedAt"])] },
+    Spec { entity: "xrefChainItem", table: "chain_member", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("chain_id", &["chain"]), ("position", &["position"]), ("canon_from", &["range"]), ("canon_to", &["range"]), ("note", &["note"])] },
+    // format 1.2 (§7.8): reading progress, one record per chapter or section over all its readings
+    Spec { entity: "readChapter", table: "reading_log", key: LocalKey::Cols(&["book", "chapter"]), derived: true, anchor: false,
+        cols: &[("read_at", &[]), ("version", &[])] },
+    Spec { entity: "readSection", table: "reading_log", key: LocalKey::Cols(&["work_slug", "lang", "section"]), derived: true, anchor: false,
+        cols: &[("read_at", &[]), ("version", &[])] },
+];
+
+/// Entities whose record sums up several rows of their table (reading progress, §7.8): the rows
+/// they own (`kind` = this value), captured under the entity's name instead of the table's.
+pub fn aggregate(entity: &str) -> Option<&'static str> {
+    match entity {
+        "readChapter" => Some("chapter"),
+        "readSection" => Some("section"),
+        _ => None,
+    }
+}
+
+/// The name a spec's captures carry in `sync_capture.tbl`.
+pub fn capture_tag(s: &Spec) -> &'static str {
+    if aggregate(s.entity).is_some() { s.entity } else { s.table }
+}
+
+/// Most readings one per-device field lists (§7.8 `readTimes`).
+pub const MAX_READ_TIMES: usize = 200;
+
+/// The entities Studio projected before format 1.2: a link saved by an older version knows only
+/// these, so the others are newly projected entities (§12.2) on its first cycle after the update.
+pub const PROJECTED_BEFORE_1_2: &[&str] = &[
+    "bookmarkCategory", "bookmark", "highlight", "highlightLabel", "note", "folder", "document", "tag", "tagLink", "collection",
+    "collectionItem", "planState", "planDay", "memoryVerse", "prayerList", "prayerItem", "prayerLog", "savedSearch", "drillCard",
+    "bookProject", "bookBlock",
 ];
 
 /// Child tables whose changes are changes of a field of their parent record.
@@ -124,8 +165,9 @@ pub fn spec(entity: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|s| s.entity == entity)
 }
 
+/// The spec of a capture tag: a table, or the entity name of an aggregate entity.
 pub fn spec_of_table(table: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.table == table)
+    SPECS.iter().find(|s| capture_tag(s) == table)
 }
 
 /// The local key expression of a spec over `NEW.`/`OLD.` (capture triggers).
@@ -136,13 +178,16 @@ pub fn key_sql(s: &Spec, p: &str) -> String {
     }
 }
 
-/// The WHERE clause selecting a row by its local key.
-fn where_key(s: &Spec, lkey: &str) -> (String, Vec<SqlValue>) {
+/// The WHERE clause selecting a row by its local key. Each key column is compared as itself, too:
+/// the text parameter takes the column's affinity there, so the table's index on the key columns
+/// is used (a `CAST` alone scans the whole table per key: every reading of `reading_log` for each
+/// chapter when a sync set is joined); the `CAST` keeps the exact text match of the key.
+pub(crate) fn where_key(s: &Spec, lkey: &str) -> (String, Vec<SqlValue>) {
     match s.key {
         LocalKey::RowId => ("rowid = ?1".into(), vec![SqlValue::Integer(lkey.parse().unwrap_or(-1))]),
         LocalKey::Cols(cols) => {
             let parts: Vec<&str> = lkey.splitn(cols.len(), '|').collect();
-            let w = cols.iter().enumerate().map(|(i, c)| format!("CAST({c} AS TEXT) = ?{}", i + 1)).collect::<Vec<_>>().join(" AND ");
+            let w = cols.iter().enumerate().map(|(i, c)| format!("{c} = ?{n} AND CAST({c} AS TEXT) = ?{n}", n = i + 1)).collect::<Vec<_>>().join(" AND ");
             (w, parts.into_iter().map(|x| SqlValue::Text(x.into())).collect())
         }
     }
@@ -238,6 +283,17 @@ pub fn derived_of(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<O
         "planState" => Some(format!("planState:{lkey}")),
         "planDay" => Some(format!("planDay:{}:{}", parts[0], parts.get(1).unwrap_or(&""))),
         "drillCard" => Some(format!("drillCard:{lkey}")),
+        "readChapter" => match (parts[0].parse::<i64>(), parts.get(1).and_then(|x| x.parse::<i64>().ok())) {
+            (Ok(b), Some(ch)) => Some(format!("readChapter:{}", b * 1_000_000 + ch * 1000)),
+            _ => None,
+        },
+        "readSection" => {
+            let mut it = lkey.splitn(3, '|');
+            match (it.next(), it.next(), it.next()) {
+                (Some(w), Some(l), Some(s)) => ids::derived_id("readSection", &[json!(w), json!(l), json!(s)]).ok(),
+                _ => None,
+            }
+        }
         "prayerLog" => {
             let item = uid_ref(ctx.c, "prayerItem", parts[0].parse().ok())?;
             item.as_str().map(|u| format!("prayerLog:{u}:{}", parts.get(1).unwrap_or(&"")))
@@ -593,6 +649,33 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
                 ("conflictOf", conflict_of(c, "bookBlock", lkey)?),
             ]))
         })?,
+        "userXref" => one("SELECT from_canon, from_canon_end, to_canon, to_canon_end, kind, label, note, created_at FROM cross_link", &|r| {
+            Ok(obj(vec![
+                ("from", json!([r.get::<_, i64>(0)?, r.get::<_, i64>(1)?])),
+                ("to", json!([r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])),
+                ("kind", r.get::<_, String>(4)?.into()),
+                ("label", r.get::<_, String>(5)?.into()),
+                ("note", r.get::<_, String>(6)?.into()),
+                ("createdAt", r.get::<_, i64>(7)?.into()),
+            ]))
+        })?,
+        "xrefChain" => one("SELECT title, intro, created_at, updated_at FROM chain", &|r| {
+            Ok(obj(vec![
+                ("title", r.get::<_, String>(0)?.into()),
+                ("intro", r.get::<_, String>(1)?.into()),
+                ("createdAt", r.get::<_, i64>(2)?.into()),
+                ("updatedAt", r.get::<_, i64>(3)?.into()),
+            ]))
+        })?,
+        "xrefChainItem" => one("SELECT chain_id, position, canon_from, canon_to, note FROM chain_member", &|r| {
+            Ok(obj(vec![
+                ("chain", uid_ref(c, "xrefChain", r.get(0)?)?),
+                ("position", r.get::<_, i64>(1)?.into()),
+                ("range", json!([r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])),
+                ("note", r.get::<_, String>(4)?.into()),
+            ]))
+        })?,
+        "readChapter" | "readSection" => read_readings(ctx, s, entity, lkey)?,
         _ => None,
     };
     if let Some(r) = row.as_mut() {
@@ -608,9 +691,48 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
     Ok(row)
 }
 
+/// Readings of one chapter or section (§7.8): `readAt`/`lastReadAt` over every row, and the
+/// readings this device recorded itself as its per-device field (rows that came from other devices
+/// through sync or from a Socinus Bible backup are not its own).
+fn read_readings(ctx: &Ctx<'_>, s: &Spec, entity: &str, lkey: &str) -> rusqlite::Result<Option<Row>> {
+    let (w, p) = where_key(s, lkey);
+    let kind = aggregate(entity).unwrap_or("");
+    let mut stmt = ctx.c.prepare_cached(&format!("SELECT read_at, version, source FROM reading_log WHERE kind = '{kind}' AND {w} ORDER BY read_at, version"))?;
+    let rows: Vec<(i64, Option<String>, String)> = stmt.query_map(params_from_iter(p.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let (Some(first), Some(last)) = (rows.iter().map(|r| r.0).min(), rows.iter().map(|r| r.0).max()) else { return Ok(None) };
+    let mut o = if entity == "readChapter" {
+        let mut it = lkey.split('|').map(|x| x.parse::<i64>().unwrap_or(0));
+        let (b, ch) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+        obj(vec![("canonId", (b * 1_000_000 + ch * 1000).into())])
+    } else {
+        let mut it = lkey.splitn(3, '|');
+        obj(vec![("work", it.next().unwrap_or("").into()), ("lang", it.next().unwrap_or("").into()), ("sec", it.next().unwrap_or("").into())])
+    };
+    o.insert("readAt".into(), first.into());
+    o.insert("lastReadAt".into(), last.into());
+    if let Some(dev) = ctx.device {
+        let mut own: Vec<(i64, String)> = rows
+            .iter()
+            .filter(|r| !matches!(r.2.as_str(), "sync" | "mobile"))
+            .map(|r| (r.0, if entity == "readChapter" { r.1.clone().unwrap_or_default() } else { String::new() }))
+            .collect();
+        own.sort();
+        own.dedup();
+        let skip = own.len().saturating_sub(MAX_READ_TIMES);
+        let times: Vec<Value> = own[skip..].iter().map(|(t, ed)| if ed.is_empty() { json!([t]) } else { json!([t, ed]) }).collect();
+        o.insert(format!("d{dev}"), Value::Array(times));
+    }
+    Ok(Some(o))
+}
+
 /// Every local key of a table (linking, §8.2).
 pub fn all_keys(c: &Connection, s: &Spec) -> rusqlite::Result<Vec<String>> {
     let k = key_sql(s, "");
+    if let Some(kind) = aggregate(s.entity) {
+        let mut stmt = c.prepare(&format!("SELECT {k} FROM {} WHERE kind = '{kind}' GROUP BY {k} ORDER BY min(rowid)", s.table))?;
+        let rows = stmt.query_map([], |r| r.get(0))?.collect();
+        return rows;
+    }
     let mut stmt = c.prepare(&format!("SELECT {k} FROM {} ORDER BY rowid", s.table))?;
     let rows = stmt.query_map([], |r| r.get(0))?.collect();
     rows
@@ -619,8 +741,14 @@ pub fn all_keys(c: &Connection, s: &Spec) -> rusqlite::Result<Vec<String>> {
 /// The time of a row for its initial stamps (§8.2): `updated_at`, else `created_at`, else 0.
 pub fn row_time(c: &Connection, s: &Spec, lkey: &str) -> rusqlite::Result<i64> {
     let (w, p) = where_key(s, lkey);
-    let cols: Vec<String> = c.prepare(&format!("SELECT name FROM pragma_table_info('{}')", s.table))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let expr = ["updated_at", "completed_at", "created_at", "added_at"].iter().find(|x| cols.iter().any(|c| c == *x)).copied();
+    // reading progress: the kind selects the partial index of its rows (and only its rows)
+    let w = match aggregate(s.entity) {
+        Some(kind) => format!("kind = '{kind}' AND {w}"),
+        None => w,
+    };
+    let cols: Vec<String> =
+        c.prepare_cached(&format!("SELECT name FROM pragma_table_info('{}')", s.table))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let expr = ["updated_at", "completed_at", "created_at", "added_at", "read_at"].iter().find(|x| cols.iter().any(|c| c == *x)).copied();
     let Some(expr) = expr else { return Ok(0) };
     Ok(c.query_row(&format!("SELECT {expr} FROM {} WHERE {w}", s.table), params_from_iter(p.iter()), |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
 }
@@ -637,6 +765,14 @@ fn i(f: &Row, k: &str) -> R<i64> {
 
 fn b(f: &Row, k: &str) -> bool {
     f.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// A `canonRange` field as `[from, to]`.
+fn passage(f: &Row, k: &str) -> R<[i64; 2]> {
+    match f.get(k).and_then(Value::as_array).map(|a| a.iter().map(Value::as_i64).collect::<Vec<_>>()).as_deref() {
+        Some([Some(a), Some(b)]) => Ok([*a, *b]),
+        _ => pend(&format!("{k} not a passage")),
+    }
 }
 
 fn anchor_of(ctx: &Ctx<'_>, f: &Row) -> R<Anchor> {
@@ -857,15 +993,162 @@ pub fn write(ctx: &Ctx<'_>, entity: &str, id: &str, lkey: Option<&str>, f: &Row)
             set_conflict(c, "bookBlock", &k, &f["conflictOf"])?;
             k
         }
+        "userXref" => {
+            use crate::user::crosslinks::{check_range, KINDS, MAX_LINKS};
+            let (from, to) = (passage(f, "from")?, passage(f, "to")?);
+            // a link the cross-references panel cannot hold (one book per side) stays in the mirror
+            if check_range(&from).is_err() || check_range(&to).is_err() {
+                return pend("link across books");
+            }
+            // a type this version does not know is shown as none and kept in the record (§7.7)
+            let kind = s(f, "kind")?;
+            let kind = if KINDS.contains(&kind) { kind } else { "" };
+            let new = lkey.and_then(|k| k.parse::<i64>().ok()).is_none_or(|id| {
+                !c.query_row("SELECT EXISTS (SELECT 1 FROM cross_link WHERE id = ?1)", [id], |r| r.get::<_, bool>(0)).unwrap_or(false)
+            });
+            if new {
+                let total: i64 = c.query_row("SELECT count(*) FROM cross_link", [], |r| r.get(0))?;
+                // the same pair (either direction) twice is one link here: the second waits
+                let twin: bool = c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM cross_link WHERE (from_canon = ?1 AND from_canon_end = ?2 AND to_canon = ?3 AND to_canon_end = ?4)
+                        OR (from_canon = ?3 AND from_canon_end = ?4 AND to_canon = ?1 AND to_canon_end = ?2))",
+                    params![from[0], from[1], to[0], to[1]],
+                    |r| r.get(0),
+                )?;
+                if total >= MAX_LINKS || twin {
+                    return pend("link limit or same link");
+                }
+            }
+            upsert(c, "cross_link", lkey, &["from_canon", "from_canon_end", "to_canon", "to_canon_end", "kind", "label", "note", "created_at", "updated_at"], vec![
+                int(from[0]), int(from[1]), int(to[0]), int(to[1]), text(kind), text(s(f, "label")?), text(s(f, "note")?), int(i(f, "createdAt")?), int(now),
+            ])?
+        }
+        "xrefChain" => {
+            use crate::user::crosslinks::MAX_CHAINS;
+            let exists = lkey.and_then(|k| k.parse::<i64>().ok()).is_some_and(|id| {
+                c.query_row("SELECT EXISTS (SELECT 1 FROM chain WHERE id = ?1)", [id], |r| r.get::<_, bool>(0)).unwrap_or(false)
+            });
+            if !exists && c.query_row("SELECT count(*) FROM chain", [], |r| r.get::<_, i64>(0))? >= MAX_CHAINS {
+                return pend("chain limit");
+            }
+            let title = s(f, "title")?.trim();
+            if title.is_empty() || title.chars().count() > crate::user::crosslinks::MAX_TITLE {
+                return pend("chain title");
+            }
+            upsert(c, "chain", lkey, &["title", "intro", "created_at", "updated_at"], vec![text(title), text(s(f, "intro")?), int(i(f, "createdAt")?), int(upd)])?
+        }
+        "xrefChainItem" => {
+            use crate::user::crosslinks::{check_range, MAX_MEMBERS};
+            let chain = local_ref(c, "xrefChain", &f["chain"])?.ok_or_else(|| Pend("chain".into()))?;
+            let range = passage(f, "range")?;
+            if check_range(&range).is_err() {
+                return pend("passage across books");
+            }
+            let moved_in = lkey.and_then(|k| k.parse::<i64>().ok()).is_none_or(|id| {
+                c.query_row("SELECT chain_id FROM chain_member WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok() != Some(chain)
+            });
+            if moved_in && c.query_row("SELECT count(*) FROM chain_member WHERE chain_id = ?1", [chain], |r| r.get::<_, i64>(0))? >= MAX_MEMBERS as i64 {
+                return pend("chain full");
+            }
+            upsert(c, "chain_member", lkey, &["chain_id", "position", "canon_from", "canon_to", "note"],
+                vec![int(chain), int(i(f, "position")?), int(range[0]), int(range[1]), text(s(f, "note")?)])?
+        }
+        "readChapter" | "readSection" => write_readings(ctx, entity, f)?,
         other => return pend(&format!("{other} is not projected")),
     };
     Ok(key)
+}
+
+/// The readings of other devices in a record (§7.8): `(deviceId, time, edition)` per entry of their
+/// valid per-device fields (the projection left out invalid ones).
+fn remote_readings(ctx: &Ctx<'_>, entity: &str, f: &Row) -> Vec<(String, i64, Option<String>)> {
+    let Some(spec) = ctx.cat.entities.get(entity) else { return Vec::new() };
+    let own = ctx.device.map(|d| format!("d{d}"));
+    let mut out = Vec::new();
+    for (name, v) in f {
+        if !spec.is_device_field(name) || own.as_deref() == Some(name.as_str()) {
+            continue;
+        }
+        let dev = &name[1..];
+        for e in v.as_array().into_iter().flatten() {
+            let Some(t) = e.get(0).and_then(Value::as_i64) else { continue };
+            let ed = e.get(1).and_then(Value::as_str).filter(|x| crate::user::reading::check_version(x).is_ok()).map(str::to_string);
+            out.push((dev.to_string(), t, if entity == "readChapter" { ed } else { None }));
+        }
+    }
+    out
+}
+
+/// Every entry of every per-device field, own included (for the reading of a writer without one).
+fn all_read_times(ctx: &Ctx<'_>, entity: &str, f: &Row) -> Vec<i64> {
+    let Some(spec) = ctx.cat.entities.get(entity) else { return Vec::new() };
+    f.iter()
+        .filter(|(n, _)| spec.is_device_field(n))
+        .flat_map(|(_, v)| v.as_array().into_iter().flatten().filter_map(|e| e.get(0).and_then(Value::as_i64)))
+        .collect()
+}
+
+/// Reading progress of other devices into `reading_log` (§7.8): one row per reading (`source`
+/// `sync`, `ref` = the device), replacing the rows of earlier projections; the own rows stay as
+/// they are. A record whose per-device fields list no reading (written by an app of minor 1) counts
+/// once at `readAt`, unless a reading imported from the phone's backup has the same time (within a
+/// second: the backup stores seconds). `readAt` is a counter that outlives an unmark (§5.1), so it
+/// is not counted beside listed readings.
+fn write_readings(ctx: &Ctx<'_>, entity: &str, f: &Row) -> R<String> {
+    use crate::user::reading::{chapter_of_canon, check_section, MAX_ROWS};
+    let c = ctx.c;
+    let (kind, lkey, cols, vals): (&str, String, &str, Vec<SqlValue>) = if entity == "readChapter" {
+        let ch = chapter_of_canon(i(f, "canonId")?).ok_or_else(|| Pend("not a KJV chapter".into()))?;
+        ("chapter", format!("{}|{}", ch.book, ch.chapter), "book, chapter", vec![int(ch.book), int(ch.chapter)])
+    } else {
+        let (w, l, s_) = (s(f, "work")?, s(f, "lang")?, s(f, "sec")?);
+        check_section(w, l, s_).map_err(|e| Pend(e.to_string()))?;
+        ("section", format!("{w}|{l}|{s_}"), "work_slug, lang, section", vec![text(w), text(l), text(s_)])
+    };
+    let n = vals.len();
+    let wh = cols.split(", ").enumerate().map(|(k, col)| format!("{col} = ?{}", k + 1)).collect::<Vec<_>>().join(" AND ");
+    c.execute(&format!("DELETE FROM reading_log WHERE kind = '{kind}' AND source = 'sync' AND {wh}"), params_from_iter(vals.iter()))?;
+    let mut rows: Vec<(String, i64, Option<String>)> = remote_readings(ctx, entity, f);
+    let read_at = i(f, "readAt")?;
+    let listed = all_read_times(ctx, entity, f);
+    if listed.is_empty() {
+        let near: bool = c.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM reading_log WHERE kind = '{kind}' AND source = 'mobile' AND {wh} AND abs(read_at - ?{}) <= 1000)", n + 1),
+            params_from_iter(vals.iter().cloned().chain([int(read_at)])),
+            |r| r.get(0),
+        )?;
+        if !near {
+            rows.push((String::new(), read_at, None));
+        }
+    }
+    let total: i64 = c.query_row("SELECT count(*) FROM reading_log", [], |r| r.get(0))?;
+    if total + rows.len() as i64 > MAX_ROWS {
+        return pend("reading log full");
+    }
+    let q = (1..=n).map(|k| format!("?{k}")).collect::<Vec<_>>().join(", ");
+    let sql = format!(
+        "INSERT OR IGNORE INTO reading_log (kind, {cols}, version, source, ref, read_at) VALUES ('{kind}', {q}, ?{}, 'sync', ?{}, ?{})",
+        n + 1,
+        n + 2,
+        n + 3
+    );
+    for (dev, t, ed) in rows {
+        let mut v = vals.clone();
+        v.extend([ed.map_or(SqlValue::Null, |e| text(&e)), text(&dev), int(t.clamp(1, 4_102_444_800_000))]);
+        c.execute(&sql, params_from_iter(v.iter()))?;
+    }
+    Ok(lkey)
 }
 
 /// Removes the row of `lkey` (a tombstone, §7.2).
 pub fn delete(c: &Connection, entity: &str, lkey: &str) -> rusqlite::Result<()> {
     let Some(s) = spec(entity) else { return Ok(()) };
     let (w, p) = where_key(s, lkey);
+    // reading progress: unmarked on some device, every reading of every device goes (§7.8)
+    let w = match aggregate(entity) {
+        Some(kind) => format!("kind = '{kind}' AND {w}"),
+        None => w,
+    };
     c.execute(&format!("DELETE FROM {} WHERE {w}", s.table), params_from_iter(p.iter()))?;
     c.execute("DELETE FROM sync_conflict WHERE entity = ?1 AND lkey = ?2", params![entity, lkey])?;
     Ok(())
@@ -892,6 +1175,12 @@ pub fn dedupe_key(entity: &str, f: &Map<String, Value>) -> Option<Vec<Value>> {
         "prayerItem" => vec![g("list"), g("title"), g("createdAt")],
         "document" => vec![g("title"), g("createdAt")],
         "savedSearch" => vec![g("kind"), g("query")],
+        // a link and its reverse are the same link (§7.7, §8.2)
+        "userXref" => {
+            let (a, b) = (g("from"), g("to"));
+            let k = |v: &Value| (v[0].as_i64().unwrap_or(0), v[1].as_i64().unwrap_or(0));
+            if k(&b) < k(&a) { vec![b, a] } else { vec![a, b] }
+        }
         _ => return None,
     })
 }

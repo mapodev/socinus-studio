@@ -78,6 +78,51 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
   return { touch, flush, cancel, pending: () => firstChange != null };
 }
 
+/** How long after a save finished its `user-data-changed` echo is still expected. */
+export const ECHO_MS = 1000;
+
+export interface OwnEcho {
+  /** A save of this editor starts (it will announce one change of its area). */
+  start: () => void;
+  /** The save finished; a failed one announces nothing. */
+  done: (ok: boolean) => void;
+  /** Whether a change event is the echo of an own save (consumes it); else the editor reloads. */
+  isEcho: () => boolean;
+}
+
+/**
+ * `user-data-changed` names only the area, so an editor cannot tell the echo of its own save from
+ * a change elsewhere. Each own save swallows one event while it runs and up to `windowMs` after it
+ * finished; every other event reloads as before. (A change elsewhere that lands exactly in that
+ * window is missed by the reload, but the next save is written on top of the old `updatedAt` and
+ * therefore becomes a conflict copy: nothing is overwritten.)
+ */
+export function createOwnEcho(now: () => number = () => Date.now(), windowMs = ECHO_MS): OwnEcho {
+  let expected = 0;
+  let running = 0;
+  let until = 0;
+  return {
+    start: () => {
+      expected += 1;
+      running += 1;
+    },
+    done: (ok) => {
+      running = Math.max(0, running - 1);
+      if (!ok) expected = Math.max(0, expected - 1);
+      until = now() + windowMs;
+    },
+    isEcho: () => {
+      if (expected === 0) return false;
+      if (running === 0 && now() > until) {
+        expected = 0;
+        return false;
+      }
+      expected -= 1;
+      return true;
+    },
+  };
+}
+
 /** Autosaves of the mounted editors (registered by `flushOnHide`). */
 const live = new Set<Pick<Autosave, 'flush' | 'pending'>>();
 

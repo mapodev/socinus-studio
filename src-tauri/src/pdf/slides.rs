@@ -3,8 +3,9 @@
 //! baselines. This module checks the operations (bounded sizes, known fonts, colours as hex) and
 //! typesets them with `templates/slides.typ`, one slide per page or as a handout (2/4/6 per page).
 //!
-//! The text on the slides has passed the export guard before (`slides_check_export` in the UI);
-//! like the PNG export, this command only renders what the UI shows.
+//! The protected text on the slides is what the export guard granted when the export started
+//! (`slides_export_target` returns the granted quote texts, the UI puts exactly those on the
+//! slides); like the PNG export, this command renders what the UI sends, bounded per export.
 
 use serde::{Deserialize, Serialize};
 use typst::diag::Warned;
@@ -15,10 +16,13 @@ use crate::content::{ContentError, Result};
 
 const TEMPLATE: &str = include_str!("templates/slides.typ");
 
-/// Upper bounds of one export.
+/// Upper bounds of one export: slides, operations per slide and characters per text line, and
+/// operations and text characters of all slides together.
 pub const MAX_SLIDES: usize = 500;
 pub const MAX_OPS: usize = 6000;
 pub const MAX_TEXT: usize = 2000;
+pub const MAX_TOTAL_OPS: usize = 200_000;
+pub const MAX_TOTAL_TEXT: usize = 2_000_000;
 
 /// Base canvas size per format (pixels) and points per pixel (13.333 × 7.5 in at 16:9).
 const SCALE: f64 = 0.5;
@@ -139,6 +143,19 @@ pub fn data_document(doc: &SlidesPdf) -> Result<serde_json::Value> {
         "de" | "en" | "pl" => doc.lang.as_str(),
         _ => "en",
     };
+    let total_ops: usize = doc.slides.iter().map(|s| s.ops.len()).sum();
+    let total_text: usize = doc
+        .slides
+        .iter()
+        .flat_map(|s| &s.ops)
+        .map(|op| match op {
+            Op::Text { s, .. } => s.chars().count(),
+            Op::Rect { .. } => 0,
+        })
+        .sum();
+    if total_ops > MAX_TOTAL_OPS || total_text > MAX_TOTAL_TEXT {
+        return Err(err("Foliensatz zu groß für einen Export"));
+    }
     let mut slides = Vec::with_capacity(doc.slides.len());
     for slide in &doc.slides {
         if slide.ops.len() > MAX_OPS {
@@ -236,6 +253,22 @@ mod tests {
         assert!(data_document(&huge).is_err());
         let empty = SlidesPdf { title: String::new(), lang: "de".into(), format: SlideFormat::Wide, handout: 0, slides: vec![] };
         assert!(data_document(&empty).is_err());
+    }
+
+    /// One export is bounded as a whole, not only per slide: 500 slides of 6000 long lines each
+    /// would be billions of characters for one typesetting run.
+    #[test]
+    fn a_whole_export_is_bounded() {
+        let line = || Op::Text {
+            x: 10.0, y: 10.0, s: "x".repeat(MAX_TEXT), f: Family::Text, w: 400, z: 20.0, i: false, k: 0.0,
+            c: "#000000".into(), a: Align::Left, rtl: false, rot: 0.0,
+        };
+        let slide = || PdfSlide { ops: (0..MAX_OPS / 4).map(|_| line()).collect() };
+        let big = SlidesPdf { title: String::new(), lang: "de".into(), format: SlideFormat::Wide, handout: 0, slides: (0..2).map(|_| slide()).collect() };
+        let err = data_document(&big).unwrap_err().to_string();
+        assert!(err.contains("zu groß"), "{err}");
+        let fine = SlidesPdf { slides: vec![PdfSlide { ops: (0..50).map(|_| line()).collect() }], ..big };
+        assert!(data_document(&fine).is_ok());
     }
 
     #[test]

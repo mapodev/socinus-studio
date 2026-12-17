@@ -185,6 +185,43 @@ pub fn list(c: &Connection, filter: &BookmarkFilter, sort: BookmarkSort) -> Resu
     Ok(rows)
 }
 
+/// Most bookmarks per group and most category groups [`menu`] returns.
+pub const MAX_MENU_PER_GROUP: usize = 100;
+
+/// The bookmarks the Go › Bookmarks menu shows: the newest `per_group` of each of the first
+/// `groups` categories that hold bookmarks (category order), and the newest `per_group` without
+/// a category. Bounded however many bookmarks there are; `more` says whether anything was left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBookmarks {
+    pub bookmarks: Vec<Bookmark>,
+    pub more: bool,
+}
+
+pub fn menu(c: &Connection, per_group: usize, groups: usize) -> Result<MenuBookmarks> {
+    let per_group = per_group.clamp(1, MAX_MENU_PER_GROUP) as i64;
+    let groups = groups.clamp(1, MAX_CATEGORIES as usize) as i64;
+    let cols = model::bookmark_columns();
+    // `grp` = the category, or NULL for bookmarks without a (known) category.
+    let sql = format!(
+        "WITH g AS (SELECT {cols}, CASE WHEN category_id IN (SELECT id FROM bookmark_category) THEN category_id END AS grp FROM bookmark),
+              r AS (SELECT {cols}, grp, row_number() OVER (PARTITION BY grp ORDER BY created_at DESC, id DESC) AS rn FROM g),
+              shown AS (SELECT c.id FROM bookmark_category c WHERE EXISTS (SELECT 1 FROM bookmark b WHERE b.category_id = c.id)
+                        ORDER BY c.position, c.id LIMIT ?2)
+         SELECT {cols} FROM r WHERE rn <= ?1 AND (grp IS NULL OR grp IN (SELECT id FROM shown))
+         ORDER BY created_at DESC, id DESC"
+    );
+    let mut stmt = c.prepare(&sql)?;
+    let bookmarks = stmt.query_map(params![per_group, groups], model::bookmark_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let filled: i64 = c.query_row("SELECT count(*) FROM bookmark_category c WHERE EXISTS (SELECT 1 FROM bookmark b WHERE b.category_id = c.id)", [], |r| r.get(0))?;
+    let loose: i64 = c.query_row(
+        "SELECT count(*) FROM bookmark WHERE category_id IS NULL OR category_id NOT IN (SELECT id FROM bookmark_category)",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(MenuBookmarks { bookmarks, more: filled > groups || loose > per_group })
+}
+
 pub fn get(c: &Connection, id: i64) -> Result<Bookmark> {
     c.query_row(&format!("SELECT {} FROM bookmark WHERE id = ?1", model::bookmark_columns()), [id], model::bookmark_row)
         .optional()?
@@ -547,6 +584,45 @@ mod tests {
         assert_eq!(categories(&c).unwrap()[0].id, sermon.id);
     }
 
+    /// The menu gets a bounded slice: the newest few per filled category (first groups only) and
+    /// without category, whatever the total.
+    #[test]
+    fn menu_is_bounded_per_group_and_in_groups() {
+        let c = open_memory().unwrap();
+        let cats: Vec<i64> = (0..4).map(|i| create_category(&c, &format!("K{i}"), "blue").unwrap().id).collect();
+        let empty = create_category(&c, "leer", "green").unwrap().id;
+        reorder_categories(&c, &[cats[0], empty, cats[1], cats[2], cats[3]]).unwrap();
+        let mut verse_no = 1_001_000;
+        let mut add = |cat: Option<i64>| {
+            verse_no += 1;
+            add_to(&c, &verse(verse_no), "", Some(cat)).unwrap().bookmark
+        };
+        let mut by_cat: HashMap<Option<i64>, Vec<i64>> = HashMap::new();
+        for round in 0..5 {
+            for k in &cats {
+                by_cat.entry(Some(*k)).or_default().push(add(Some(*k)).id);
+            }
+            if round < 4 {
+                by_cat.entry(None).or_default().push(add(None).id);
+            }
+        }
+        // Newest first: the ids of each group were added in rising order.
+        let newest = |k: Option<i64>, n: usize| -> HashSet<i64> { by_cat[&k].iter().rev().take(n).copied().collect() };
+
+        let m = menu(&c, 3, 2).unwrap();
+        let got: HashSet<i64> = m.bookmarks.iter().map(|b| b.id).collect();
+        let want: HashSet<i64> = newest(Some(cats[0]), 3).into_iter().chain(newest(Some(cats[1]), 3)).chain(newest(None, 3)).collect();
+        assert_eq!(got, want, "first two filled categories (the empty one skipped) and the loose ones, three each");
+        assert!(m.bookmarks.windows(2).all(|w| (w[0].created_at, w[0].id) >= (w[1].created_at, w[1].id)), "newest first");
+        assert!(m.more);
+
+        let all = menu(&c, 10, 10).unwrap();
+        assert_eq!(all.bookmarks.len(), 4 * 5 + 4);
+        assert!(!all.more, "nothing left out");
+        // Loose bookmarks over the limit alone also count as more.
+        assert!(menu(&c, 3, 10).unwrap().more);
+    }
+
     #[test]
     fn category_delete_nulls_the_links() {
         let c = open_memory().unwrap();
@@ -663,7 +739,8 @@ mod tests {
 
     #[test]
     fn migration_keeps_existing_bookmarks() {
-        let step = schema::MIGRATIONS.iter().position(|s| std::ptr::eq(*s, MIGRATION)).expect("registered in MIGRATIONS");
+        // By content: a `const` has no fixed address, so pointer identity depends on codegen.
+        let step = schema::MIGRATIONS.iter().position(|s| *s == MIGRATION).expect("registered in MIGRATIONS");
         let mut c = Connection::open_in_memory().unwrap();
         let tx = c.transaction().unwrap();
         for ddl in schema::MIGRATIONS[..step].iter().flat_map(|s| s.iter()) {

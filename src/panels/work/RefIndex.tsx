@@ -1,5 +1,5 @@
 /** Scripture index of a work: distribution of references across the books (SVG) and a list by book (virtualised per book). */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api, type WorkRefEntry } from '../../ipc/api';
 import { bookName } from '../../core/bibleref';
 import { useT } from '../../app/i18n';
@@ -7,6 +7,7 @@ import { useSettings } from '../../app/store';
 import { refLabel } from './refs';
 import { MeasuredList, type MeasuredListHandle } from '../../app/virtual/MeasuredList';
 import { errorText } from '../../app/userData';
+import { refAttrs } from '../../app/RefHoverCard';
 
 const BOOKS = 66;
 const OT_BOOKS = 39;
@@ -39,13 +40,15 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
   const cycle = useRef(new Map<string, number>());
   const listRef = useRef<MeasuredListHandle>(null);
 
+  // Formats an error in the current UI language; a language switch must not re-run the load.
+  const errorOf = useEffectEvent((e: unknown) => errorText(e, t));
   useEffect(() => {
     setEntries(null);
     cycle.current.clear();
     api
       .getWorkRefIndex(workId)
       .then(setEntries)
-      .catch((e) => setError(errorText(e, t)));
+      .catch((e) => setError(errorOf(e)));
   }, [workId]);
 
   const groups = useMemo(() => groupByBook(entries ?? []), [entries]);
@@ -122,6 +125,7 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
                     key={`${e.canonFrom}-${e.canonTo}`}
                     type="button"
                     className="ri-chip"
+                    {...refAttrs(e.canonFrom, e.canonTo)}
                     onClick={() => jump(e)}
                     title={e.locations.length > 1 ? t('work.refs.places', { n: e.locations.length }) : undefined}
                   >

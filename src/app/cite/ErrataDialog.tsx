@@ -3,7 +3,7 @@
  * at most 200 characters of context around them (granted by the guard in Rust), the reader adds a
  * proposed fix and a comment and sends the report by e-mail or saves it as a file.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Mail, Save, Search, X } from 'lucide-react';
 import { version as APP_VERSION } from '../../../package.json';
 import { citeApi, type ErrataContext } from '../../ipc/api';
@@ -59,12 +59,12 @@ export function ErrataDialog({ workId, blockId, onClose, onMessage }: Props) {
       .catch((e: unknown) => setError(errorText(e, t)));
   };
 
-  useEffect(() => {
+  const openParagraph = useEffectEvent(() => {
     load(null);
     first.current?.focus();
-    // Only when the paragraph changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workId, blockId]);
+  });
+  // Only when the paragraph changes.
+  useEffect(() => openParagraph(), [workId, blockId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -14,6 +14,7 @@ use tauri::State;
 use crate::commands::bible::{is_free_bible, locate_version};
 use crate::commands::guide::{make_excerpt, verses_in};
 use crate::commands::library::REF_MIN_CONFIDENCE;
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::guard::{self, ReadKind};
 use crate::AppState;
@@ -106,6 +107,9 @@ pub struct Today {
     pub day: i64,
     pub verse: Option<TodayVerse>,
     pub excerpt: Option<TodayExcerpt>,
+    /// Why the excerpt is missing although the day has one: the guard's message (`[read-pause:…]`
+    /// and the like). The free verse of the day is shown regardless.
+    pub excerpt_pause: Option<String>,
 }
 
 struct BlockHit {
@@ -244,7 +248,7 @@ fn excerpt_of(hit: BlockHit, cites_verse: bool) -> TodayExcerpt {
 }
 
 /// Verse and excerpt of the day for `date` ("YYYY-MM-DD", local date of the user) in UI language
-/// `lang`; `version` is the preferred free edition (protected editions fall back to the default).
+/// `lang`; `version` is the preferred free edition (an edition that cannot be shown falls back to the default).
 pub fn today_in(store: &ContentStore, date: &str, lang: &str, version: Option<&str>) -> Result<Today> {
     let day = day_number(date).ok_or_else(|| ContentError::Other(format!("invalid date: {date}")))?;
     let canon_id = verse_for_day(day);
@@ -273,19 +277,23 @@ pub fn today_in(store: &ContentStore, date: &str, lang: &str, version: Option<&s
         }
         Ok(paragraph_of_day(c, lang, day)?.map(|h| (h, false)))
     })?;
-    let excerpt = match hit {
-        Some((h, cites)) => {
-            guard::check_read(ReadKind::Excerpt, 1)?;
-            Some(excerpt_of(h, cites))
-        }
-        None => None,
+    // The excerpt is charged once per hour (the start page asks again on every visit and shows the
+    // same deterministic excerpt); a used-up budget or a locked guard drops the excerpt only, never
+    // the free verse.
+    let (excerpt, excerpt_pause) = match hit {
+        Some((h, cites)) => match guard::check_read_seen(ReadKind::Excerpt, &[format!("today\u{1f}{}", h.block_id)]) {
+            Ok(()) => (Some(excerpt_of(h, cites)), None),
+            Err(e) => (None, Some(e.to_string())),
+        },
+        None => (None, None),
     };
-    Ok(Today { day, verse, excerpt })
+    Ok(Today { day, verse, excerpt, excerpt_pause })
 }
 
 #[tauri::command]
-pub fn today(state: State<'_, AppState>, date: String, lang: String, version: Option<String>) -> Result<Today> {
-    today_in(&*state.store()?, &date, &lang, version.as_deref())
+pub async fn today(state: State<'_, AppState>, date: String, lang: String, version: Option<String>) -> Result<Today> {
+    let store = state.store()?;
+    blocking(move || today_in(&store, &date, &lang, version.as_deref())).await
 }
 
 #[cfg(test)]
@@ -381,5 +389,25 @@ mod tests {
         let t = today_in(&store, "2026-12-07", "de", Some("RNT1630")).unwrap();
         assert_eq!(t.verse.unwrap().version, "LUT1912");
         assert!(today_in(&store, "07.12.2026", "de", None).is_err());
+    }
+
+    /// The same excerpt costs one unit per hour, and a locked guard keeps the verse of the day.
+    #[cfg(has_material)]
+    #[test]
+    fn exhausted_or_locked_guard_keeps_the_verse() {
+        let Some(dir) = crate::content::locate_content_dir(None) else { return };
+        let store = ContentStore::open(&dir).expect("open package");
+        let before = guard::read_units_recorded(ReadKind::Excerpt);
+        let first = today_in(&store, "2026-12-08", "de", None).unwrap();
+        assert!(first.excerpt.is_some() && first.excerpt_pause.is_none());
+        today_in(&store, "2026-12-08", "de", None).unwrap();
+        assert_eq!(guard::read_units_recorded(ReadKind::Excerpt), before + 1, "the same excerpt was charged twice");
+
+        guard::block_for_test(vec!["debugger".into()]);
+        let t = today_in(&store, "2026-12-09", "de", None).expect("the verse survives a locked guard");
+        guard::block_for_test(Vec::new());
+        assert!(t.verse.is_some_and(|v| !v.text.is_empty()));
+        assert!(t.excerpt.is_none());
+        assert!(t.excerpt_pause.is_some_and(|m| m.starts_with('[')), "the pause names its reason");
     }
 }

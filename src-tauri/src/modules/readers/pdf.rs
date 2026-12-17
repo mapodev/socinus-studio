@@ -425,17 +425,31 @@ fn dest_ref(obj: Object<'_>, named: &Named) -> Option<(i32, i32)> {
     }
 }
 
-fn walk_names(node: Dict<'_>, depth: usize, out: &mut Named, seen: &mut usize) {
-    // Every node counts (a tree whose kids point back to itself costs nothing else).
-    *seen += 1;
-    if depth > 16 || *seen > 4 * MAX_OUTLINE {
+/// Nodes and names of the named-destination tree walked so far, and the tree nodes already seen
+/// (a node reached again through another parent, or through itself, is not walked twice).
+#[derive(Default)]
+struct NameWalk {
+    seen: usize,
+    visited: HashSet<ObjRef>,
+}
+
+fn walk_names(node: Dict<'_>, depth: usize, out: &mut Named, walk: &mut NameWalk) {
+    // Every node counts; a tree whose kids point back to itself or share their kids is walked
+    // once per node object, not once per path to it.
+    if let Some(id) = node.obj_id() {
+        if !walk.visited.insert(ObjRef::from(id)) {
+            return;
+        }
+    }
+    walk.seen += 1;
+    if depth > 16 || walk.seen > 4 * MAX_OUTLINE {
         return;
     }
     if let Some(names) = node.get::<Array>(b"Names") {
         let mut it = names.iter::<Object>();
         while let (Some(key), Some(value)) = (it.next(), it.next()) {
-            *seen += 1;
-            if *seen > 4 * MAX_OUTLINE {
+            walk.seen += 1;
+            if walk.seen > 4 * MAX_OUTLINE {
                 return;
             }
             let key = match key {
@@ -450,19 +464,20 @@ fn walk_names(node: Dict<'_>, depth: usize, out: &mut Named, seen: &mut usize) {
     }
     if let Some(kids) = node.get::<Array>(b"Kids") {
         for kid in kids.iter::<Dict>() {
-            if *seen > 4 * MAX_OUTLINE {
+            if walk.seen > 4 * MAX_OUTLINE {
                 break;
             }
-            walk_names(kid, depth + 1, out, seen);
+            walk_names(kid, depth + 1, out, walk);
         }
     }
 }
 
-fn named_dests(catalog: &Dict<'_>) -> Named {
+/// [`named_dests`] and the number of tree nodes and names it walked.
+fn named_dests_walked(catalog: &Dict<'_>) -> (Named, usize) {
     let mut out = Named::new();
-    let mut seen = 0;
+    let mut walk = NameWalk::default();
     if let Some(tree) = catalog.get::<Dict>(b"Names").and_then(|n| n.get::<Dict>(b"Dests")) {
-        walk_names(tree, 0, &mut out, &mut seen);
+        walk_names(tree, 0, &mut out, &mut walk);
     }
     if let Some(dests) = catalog.get::<Dict>(b"Dests") {
         for name in dests.keys().take(4 * MAX_OUTLINE) {
@@ -471,7 +486,11 @@ fn named_dests(catalog: &Dict<'_>) -> Named {
             }
         }
     }
-    out
+    (out, walk.seen)
+}
+
+fn named_dests(catalog: &Dict<'_>) -> Named {
+    named_dests_walked(catalog).0
 }
 
 fn walk_outline(first: Option<Dict<'_>>, level: i64, pages: &PageIds, named: &Named, out: &mut Vec<(i64, String, usize)>, seen: &mut usize) {
@@ -864,6 +883,53 @@ mod tests {
         }
         out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R /Info {} 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1, objs.len()).as_bytes());
         std::fs::write(path, out).unwrap();
+    }
+
+    /// A PDF (bytes) of one page whose catalog points to a named-destination tree: `nodes` are the
+    /// tree's objects from the root (object 5) on.
+    fn pdf_with_name_tree(nodes: &[String]) -> Vec<u8> {
+        let mut objs = vec![
+            "<< /Type /Catalog /Pages 2 0 R /Names << /Dests 5 0 R >> >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>".to_string(),
+            "<< /Length 0 >>\nstream\n\nendstream".to_string(),
+        ];
+        objs.extend(nodes.iter().cloned());
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for off in offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+        out
+    }
+
+    fn walked(bytes: Vec<u8>) -> (Named, usize) {
+        let pdf = Pdf::new(bytes).unwrap();
+        let xref = pdf.xref();
+        let catalog = xref.get::<Dict>(xref.root_id()).unwrap();
+        named_dests_walked(&catalog)
+    }
+
+    /// A named-destination tree is walked once per node object: kids that point back to their own
+    /// node or several kids naming the same node (16 levels of 8 such kids would be 8^16 paths)
+    /// cost one visit each, and the names under them are still found.
+    #[test]
+    fn a_name_tree_is_walked_once_per_node() {
+        let (named, seen) = walked(pdf_with_name_tree(&["<< /Kids [5 0 R 5 0 R 5 0 R 5 0 R 5 0 R 5 0 R 5 0 R 5 0 R] >>".to_string()]));
+        assert!(named.is_empty());
+        assert!(seen <= 2, "{seen} visits");
+        let mut nodes: Vec<String> = (0..15).map(|i| format!("<< /Kids [{}] >>", vec![format!("{} 0 R", 6 + i); 8].join(" "))).collect();
+        nodes.push("<< /Names [(teil1) [3 0 R /Fit]] >>".to_string());
+        let (named, seen) = walked(pdf_with_name_tree(&nodes));
+        assert_eq!(named.get(b"teil1".as_slice()), Some(&(3, 0)));
+        assert!(seen <= 17, "{seen} visits for 16 nodes and one name");
     }
 
     fn fault_dir() -> std::path::PathBuf {

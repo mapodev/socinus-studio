@@ -127,10 +127,10 @@ describe('Polish and deuterocanonical books', () => {
 describe('previews', () => {
   it('splits free and protected anchors', () => {
     const lut = { type: 'bible' as const, canonFrom: 1, canonTo: 1 };
-    expect(isProtectedAnchor(lut, 'LUT1912')).toBe(false);
-    expect(isProtectedAnchor(lut, 'RNT1630')).toBe(true);
-    expect(isProtectedAnchor({ ...lut, version: 'RNT1630' }, 'LUT1912')).toBe(true);
-    expect(isProtectedAnchor({ type: 'work', workSlug: 'k', lang: 'de', blockId: 1, charStart: 0, charEnd: 5 }, 'LUT1912')).toBe(true);
+    expect(isProtectedAnchor(lut)).toBe(false);
+    // RNT 1630 is free like LUT1912 (ADR 0010).
+    expect(isProtectedAnchor({ ...lut, version: 'RNT1630' })).toBe(false);
+    expect(isProtectedAnchor({ type: 'work', workSlug: 'k', lang: 'de', blockId: 1, charStart: 0, charEnd: 5 })).toBe(true);
   });
   it('keys previews by anchor', () => {
     expect(anchorKey(bible(1).anchor)).toBe(anchorKey(bible(1).anchor));

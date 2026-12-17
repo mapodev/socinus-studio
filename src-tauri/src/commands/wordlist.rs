@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::wordstudy::text::{has_table, lang_of, LText, Lang, WordText};
+use crate::commands::blocking;
 use crate::content::{ContentError, ContentStore, Db, Result};
 use crate::AppState;
 
@@ -160,9 +161,9 @@ pub fn assemble(
 }
 
 #[tauri::command]
-pub fn word_list(state: State<'_, AppState>, request: WordListRequest) -> Result<WordList> {
+pub async fn word_list(state: State<'_, AppState>, request: WordListRequest) -> Result<WordList> {
     let store = state.store()?;
-    word_list_in(&store, &request)
+    blocking(move || word_list_in(&store, &request)).await
 }
 
 #[cfg(test)]

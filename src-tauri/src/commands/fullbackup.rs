@@ -26,6 +26,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::user::autobackup::{self, AutoStatus};
 use crate::user::backup::{self, Counts, ImportMode};
 use crate::user::fullbackup::{self, FileKind, ModuleSource, Sources, Want};
+use crate::user::undo::Act;
 use crate::user::{mobile, now_ms, Result, UserError, UserStore};
 use zeroize::Zeroizing;
 use crate::AppState;
@@ -204,32 +205,37 @@ pub fn targets() -> Vec<Target> {
         }
     }
     // Cloud folders (sync clients).
-    if let Some(home) = dirs::home_dir() {
-        let mut clouds: Vec<(String, PathBuf)> = Vec::new();
-        let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
-        if icloud.is_dir() {
-            clouds.push(("iCloud Drive".into(), icloud));
-        }
-        for (dir, path) in subdirs(&home.join("Library/CloudStorage")) {
-            // Google Drive keeps the files one level down ("My Drive").
-            let path = if dir.starts_with("GoogleDrive") {
-                ["My Drive", "Meine Ablage", "Mój dysk"].iter().map(|d| path.join(d)).find(|p| p.is_dir()).unwrap_or(path)
-            } else {
-                path
-            };
-            clouds.push((cloud_name(&dir), path));
-        }
-        for dir in ["Dropbox", "OneDrive", "Google Drive", "iCloudDrive"] {
-            let p = home.join(dir);
-            if p.is_dir() && !clouds.iter().any(|(_, c)| c == &p) {
-                clouds.push((cloud_name(dir), p));
-            }
-        }
-        for (name, path) in clouds {
-            out.push(target("cloud", name, path));
-        }
+    for (name, path) in cloud_folders() {
+        out.push(target("cloud", name, path));
     }
     out
+}
+
+/// Cloud folders of sync clients found on this computer (name, folder). Touches only the home
+/// folder's cloud locations (no free-space query), so callers can bound it with a timeout.
+pub fn cloud_folders() -> Vec<(String, PathBuf)> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    let mut clouds: Vec<(String, PathBuf)> = Vec::new();
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    if icloud.is_dir() {
+        clouds.push(("iCloud Drive".into(), icloud));
+    }
+    for (dir, path) in subdirs(&home.join("Library/CloudStorage")) {
+        // Google Drive keeps the files one level down ("My Drive").
+        let path = if dir.starts_with("GoogleDrive") {
+            ["My Drive", "Meine Ablage", "Mój dysk"].iter().map(|d| path.join(d)).find(|p| p.is_dir()).unwrap_or(path)
+        } else {
+            path
+        };
+        clouds.push((cloud_name(&dir), path));
+    }
+    for dir in ["Dropbox", "OneDrive", "Google Drive", "iCloudDrive"] {
+        let p = home.join(dir);
+        if p.is_dir() && !clouds.iter().any(|(_, c)| c == &p) {
+            clouds.push((cloud_name(dir), p));
+        }
+    }
+    clouds
 }
 
 fn default_dir(dir: Option<&str>) -> Option<PathBuf> {
@@ -425,18 +431,44 @@ pub async fn backup_export_full(app: AppHandle, request: ExportRequest) -> Resul
             dialog = dialog.set_directory(dir);
         }
         let Some(path) = dialog.blocking_save_file() else { return Ok(None) };
-        let mut path = into_path(path)?;
-        if path.extension().is_none() {
-            path.set_extension(backup::EXTENSION);
-        }
+        let (path, fresh) = crate::commands::approved::with_extension(into_path(path)?, backup::EXTENSION);
         let _busy = Busy::take()?;
+        // Never over a file the dialog did not confirm (`approved::write_dialog_file`): a name the
+        // extension was added to is reserved first, so the final rename replaces only that.
+        let reserved = reserve(&path, fresh)?;
         let password = request.password.as_deref().filter(|p| !p.is_empty()).map(|p| Zeroizing::new(p.to_string()));
         let store = app.state::<UserStore>();
-        let bytes = write_and_verify(&app, &store, &path, request.include, request.settings, password.as_deref().map(String::as_str), Mode::Manual)?;
+        let bytes = write_and_verify(&app, &store, &path, request.include, request.settings, password.as_deref().map(String::as_str), Mode::Manual)
+            .inspect_err(|_| reserved.release())?;
         let free = path.parent().and_then(space).map(|s| s.0);
         Ok(Some(ExportResult { path: path.to_string_lossy().into_owned(), bytes, free }))
     })
     .await
+}
+
+/// A target file created empty for a backup whose name the save dialog did not confirm.
+struct Reserved(Option<PathBuf>);
+
+impl Reserved {
+    /// Removes the empty file again (the backup was not written).
+    fn release(&self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// For a `fresh` name ([`crate::commands::approved::with_extension`]) creates the file, never
+/// replacing one (`[file-exists] <path>`); a name the dialog confirmed is left alone.
+fn reserve(path: &Path, fresh: bool) -> Result<Reserved> {
+    if !fresh {
+        return Ok(Reserved(None));
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(_) => Ok(Reserved(Some(path.to_path_buf()))),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(UserError::Invalid(format!("[file-exists] {}", path.display()))),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Cancels the running export or restore (the partial file is removed).
@@ -587,6 +619,8 @@ pub struct RestoreResult {
     pub modules: usize,
     /// Modules already installed (or unusable) and therefore not copied.
     pub skipped_modules: usize,
+    /// Parts that failed after the user data was already restored (settings, slide decks).
+    pub warnings: Vec<String>,
 }
 
 /// Restores the chosen backup. User data is merged or replaced (snapshot first); modules,
@@ -636,32 +670,60 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
                 return Err(e);
             }
         };
-        store.snapshot("before-import")?;
-        result.counts = store.with(|c| backup::restore(c, &x.user, request.mode))?;
-        // What gets overwritten is kept first (user data has its snapshot above).
+        let applied = store
+            .snapshot("before-import")
+            .and_then(|_| crate::commands::user::restore_journaled(app, &store, &x.user, request.mode, Act::new("undo.backup.import")));
+        result.counts = match applied {
+            Ok(counts) => counts,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(e);
+            }
+        };
+        // User data is replaced from here on: a later failure is a warning in the result, never
+        // the result itself. What gets overwritten is kept first (user data has its snapshot
+        // above); what cannot be kept is not overwritten.
+        let mut warn = |what: &str, e: std::io::Error| {
+            log::warn!("restore: {what}: {e}");
+            result.warnings.push(format!("{what}: {e}"));
+        };
         let undo = undo_folder(&dir);
-        if let (true, Some(prev)) = (inc.settings && x.settings.is_some(), request.previous_settings.as_ref()) {
-            std::fs::create_dir_all(&undo)?;
-            std::fs::write(undo.join("settings.json"), serde_json::to_vec(&clean_settings(prev.clone())).unwrap_or_default())?;
+        let mut settings = if inc.settings { x.settings } else { None };
+        if let (true, Some(prev)) = (settings.is_some(), request.previous_settings.as_ref()) {
+            let kept = std::fs::create_dir_all(&undo).and_then(|()| std::fs::write(undo.join("settings.json"), serde_json::to_vec(&clean_settings(prev.clone())).unwrap_or_default()));
+            if let Err(e) = kept {
+                warn("settings not restored, the current ones could not be kept", e);
+                settings = None;
+            }
         }
+        let mut slides_done = 0;
         if inc.slides {
             let slides = dir.join("slides");
-            std::fs::create_dir_all(&slides)?;
-            for (id, deck) in x.slides {
-                let existing = slides.join(format!("{id}.json"));
-                let exists = existing.exists();
-                if exists && request.mode != ImportMode::Replace {
-                    continue;
-                }
-                if exists {
-                    std::fs::create_dir_all(undo.join("slides"))?;
-                    std::fs::copy(&existing, undo.join("slides").join(format!("{id}.json")))?;
-                }
-                if crate::commands::slides::save_deck_in(&slides, &id, deck).is_ok() {
-                    result.slides += 1;
+            match std::fs::create_dir_all(&slides) {
+                Err(e) => warn("slide decks not restored", e),
+                Ok(()) => {
+                    for (id, deck) in x.slides {
+                        let existing = slides.join(format!("{id}.json"));
+                        let exists = existing.exists();
+                        if exists && request.mode != ImportMode::Replace {
+                            continue;
+                        }
+                        if exists {
+                            let kept = std::fs::create_dir_all(undo.join("slides")).and_then(|()| std::fs::copy(&existing, undo.join("slides").join(format!("{id}.json"))));
+                            if let Err(e) = kept {
+                                warn(&format!("slide deck {id} not restored, the current one could not be kept"), e);
+                                continue;
+                            }
+                        }
+                        match crate::commands::slides::save_deck_in(&slides, &id, deck) {
+                            Ok(()) => slides_done += 1,
+                            Err(e) => warn(&format!("slide deck {id} not restored"), std::io::Error::other(e.to_string())),
+                        }
+                    }
                 }
             }
         }
+        result.slides = slides_done;
         if let (true, Some(s)) = (inc.sessions, x.sessions) {
             result.sessions = crate::windows::import_sessions(app, s);
         }
@@ -679,12 +741,12 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
             }
         }
         let _ = std::fs::remove_dir_all(&staging);
-        result.settings = if inc.settings { x.settings } else { None };
+        result.settings = settings;
     } else {
         let bytes = read_small_backup(&path)?;
         let (data, _) = open_small(app, &bytes, password)?;
         store.snapshot("before-import")?;
-        result.counts = store.with(|c| backup::restore(c, &data, request.mode))?;
+        result.counts = crate::commands::user::restore_journaled(app, &store, &data, request.mode, Act::new("undo.backup.import"))?;
     }
     *JOBS.picked.lock() = None;
     let _ = app.emit(crate::commands::user::CHANGED_EVENT, serde_json::json!({ "area": "all" }));
@@ -777,6 +839,11 @@ pub fn backup_auto_set(app: AppHandle, input: AutoInput) -> Result<AutoView> {
 /// Chooses the folder for automatic backups (native dialog; opens at `directory`, a target).
 #[tauri::command]
 pub async fn backup_auto_pick_folder(app: AppHandle, directory: Option<String>) -> Result<Option<AutoView>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || backup_auto_pick_folder_blocking(app, directory)).await
+}
+
+fn backup_auto_pick_folder_blocking(app: AppHandle, directory: Option<String>) -> Result<Option<AutoView>> {
     let mut dialog = app.dialog().file();
     if let Some(dir) = default_dir(directory.as_deref()) {
         dialog = dialog.set_directory(dir);
@@ -845,13 +912,22 @@ fn run_auto<R: Runtime>(app: &AppHandle<R>, quit: bool) -> Result<()> {
 }
 
 /// The UI hands over its settings and asks whether a backup is due; a due backup runs in the
-/// background. Called at start and every half hour.
+/// background. Called at start and every half hour. Off the main thread: the first call may
+/// delete a staged restore of several gigabytes, and every call reads the backup status files.
 #[tauri::command]
-pub fn backup_auto_tick(app: AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
+pub async fn backup_auto_tick(app: AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
+    blocking(move || auto_tick(&app, settings)).await
+}
+
+fn auto_tick(app: &AppHandle, settings: Option<Map<String, Value>>) -> Result<AutoView> {
     if let Some(s) = settings {
         *JOBS.settings.lock() = Some(clean_settings(s));
     }
-    let dir = data_dir(&app)?;
+    let dir = data_dir(app)?;
+    // the daily safety snapshot of user.db while the app runs (at start `UserStore::open` takes it)
+    if let Some(store) = app.try_state::<UserStore>() {
+        store.daily_snapshot();
+    }
     // Leftovers of a restore that was interrupted (crash, power) go once per run.
     // Holding the job slot, so no restore can be staging meanwhile.
     if !STAGING_CLEANED.load(Ordering::SeqCst) {
@@ -915,23 +991,85 @@ pub fn on_quit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
             log::warn!("progress window on quit: {e}");
         }
         let timer = handle.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(QUIT_LIMIT);
-            JOBS.cancel.store(true, Ordering::SeqCst);
-            std::thread::sleep(QUIT_GRACE);
-            timer.exit(0);
-        });
+        let deadline = quit_deadline(QUIT_LIMIT, QUIT_GRACE, || JOBS.cancel.store(true, Ordering::SeqCst), move || timer.exit(0));
         if let Err(e) = run_auto(&handle, true) {
             log::warn!("automatic backup on quit: {e}");
         }
+        // the backup returned: the timer ends without a second exit request
+        drop(deadline);
         handle.exit(0);
     });
     true
 }
 
+/// The time limit of the backup on quit: after `limit` it runs `cancel`, after `grace` more it
+/// runs `exit`. Dropping the returned guard (the backup returned) ends the timer without either,
+/// so it can never cut short what runs after the backup.
+fn quit_deadline(limit: Duration, grace: Duration, cancel: impl FnOnce() + Send + 'static, exit: impl FnOnce() + Send + 'static) -> std::sync::mpsc::Sender<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if !matches!(wait.recv_timeout(limit), Err(RecvTimeoutError::Timeout)) {
+            return;
+        }
+        cancel();
+        if matches!(wait.recv_timeout(grace), Err(RecvTimeoutError::Timeout)) {
+            exit();
+        }
+    });
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Security audit 2026-12: a backup name the save dialog did not confirm (extension added) is
+    /// reserved as a new file and never replaces an existing one; a confirmed name is left alone.
+    #[test]
+    fn a_backup_never_replaces_a_name_the_dialog_did_not_confirm() {
+        let dir = std::env::temp_dir().join(format!("ss-fullbackup-reserve-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("Backup.szbak");
+        std::fs::write(&old, b"keep").unwrap();
+        let e = reserve(&old, true).err().expect("an existing file is refused").to_string();
+        assert!(e.contains("[file-exists]"), "{e}");
+        assert_eq!(std::fs::read(&old).unwrap(), b"keep");
+        assert!(reserve(&old, false).unwrap().0.is_none(), "a confirmed name is not touched");
+        let new = dir.join("New.szbak");
+        let r = reserve(&new, true).unwrap();
+        assert!(new.exists());
+        r.release();
+        assert!(!new.exists(), "a failed backup leaves no empty file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Audit 0.4.2: the quit-backup timer ends when the backup returned (no cancel, no exit);
+    /// only a backup that overruns is cancelled and, after the grace time, ended.
+    #[test]
+    fn the_quit_deadline_ends_with_the_backup() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+        let run = |limit_ms: u64, grace_ms: u64, backup_ms: u64| {
+            let (cancels, exits) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (c, e) = (cancels.clone(), exits.clone());
+            let guard = quit_deadline(
+                Duration::from_millis(limit_ms),
+                Duration::from_millis(grace_ms),
+                move || void(c.fetch_add(1, Ordering::SeqCst)),
+                move || void(e.fetch_add(1, Ordering::SeqCst)),
+            );
+            std::thread::sleep(Duration::from_millis(backup_ms));
+            drop(guard);
+            std::thread::sleep(Duration::from_millis(limit_ms + grace_ms + 300));
+            (cancels.load(Ordering::SeqCst), exits.load(Ordering::SeqCst))
+        };
+        fn void(_: usize) {}
+        // Wide margins: the timer thread may start late on a loaded machine (CI, parallel builds).
+        assert_eq!(run(1500, 1500, 10), (0, 0), "returned in time: the timer does nothing");
+        assert_eq!(run(100, 4000, 1500), (1, 0), "cancelled, then returned within the grace time");
+        assert_eq!(run(50, 50, 2500), (1, 1), "a target that does not answer: the app ends anyway");
+    }
 
     /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.
     #[cfg(unix)]

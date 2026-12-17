@@ -1,4 +1,4 @@
-/** UI texts of the find bar (find on page in reader and work panels), DE/EN/PL. */
+/** UI texts of the find bar (find on page in every text panel), DE/EN/PL. */
 import { addTexts } from '../i18n';
 
 addTexts({

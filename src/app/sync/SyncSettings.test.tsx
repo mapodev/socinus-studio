@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Settings › Sync', () => {
-  it('creates a file in a detected cloud folder, encryption needs the passphrase twice', async () => {
+  it('creates a file in a detected cloud folder, encrypted by default with the passphrase twice', async () => {
     answer({ sync_status: UNLINKED, sync_targets: [{ name: 'Dropbox', path: '/Users/x/Dropbox', existing: null }], sync_create: LINKED });
     render(<SyncSettings />);
     await act(async () => undefined);
@@ -37,17 +37,50 @@ describe('Settings › Sync', () => {
     await act(async () => undefined);
     fireEvent.click(screen.getByRole('button', { name: /Dropbox/ }));
     const start = screen.getByRole('button', { name: 'Start syncing' }) as HTMLButtonElement;
-    expect(start.disabled).toBe(false);
-    fireEvent.click(screen.getByRole('switch', { name: 'Encrypt the file' }));
+    // audit F7: encryption is on from the start, so the passphrase is needed
+    expect(screen.getByRole('switch', { name: 'Encrypt the file' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByTestId('sync-plain-choice')).toBeNull();
     expect(start.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Passphrase'), { target: { value: 'eine lange Passphrase' } });
     fireEvent.change(screen.getByLabelText('Repeat passphrase'), { target: { value: 'eine lange Passphras' } });
     expect(screen.getByText('The two entries differ.')).toBeTruthy();
+    expect(start.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Repeat passphrase'), { target: { value: 'eine lange Passphrase' } });
     expect(start.disabled).toBe(false);
     await act(async () => void fireEvent.click(start));
-    expect(invoke).toHaveBeenCalledWith('sync_create', { folder: '/Users/x/Dropbox', deviceName: expect.any(String), passphrase: 'eine lange Passphrase' });
+    expect(invoke).toHaveBeenCalledWith('sync_create', { folder: '/Users/x/Dropbox', deviceName: expect.any(String), passphrase: 'eine lange Passphrase', plaintext: false });
     expect(await screen.findByText('Synced')).toBeTruthy();
+  });
+
+  it('syncs without encryption only when the user turns it off, with a warning', async () => {
+    answer({ sync_status: UNLINKED, sync_targets: [{ name: 'Dropbox', path: '/Users/x/Dropbox', existing: null }], sync_create: { ...LINKED, encrypted: false } });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText('Create a new sync file'));
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: /Dropbox/ }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Encrypt the file' }));
+    expect(screen.getByTestId('sync-plain-choice').textContent).toMatch(/anyone who can write to this folder can add or delete entries/);
+    expect(screen.queryByLabelText('Passphrase')).toBeNull();
+    const start = screen.getByRole('button', { name: 'Start syncing' }) as HTMLButtonElement;
+    expect(start.disabled).toBe(false);
+    await act(async () => void fireEvent.click(start));
+    expect(invoke).toHaveBeenCalledWith('sync_create', { folder: '/Users/x/Dropbox', deviceName: expect.any(String), passphrase: null, plaintext: true });
+  });
+
+  it('shows the error when Rust refuses a set without a passphrase or an explicit choice', async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'sync_create') throw 'sync.err.plainNotChosen';
+      return ({ sync_status: UNLINKED, sync_targets: [{ name: 'Dropbox', path: '/Users/x/Dropbox', existing: null }] } as Record<string, unknown>)[cmd];
+    });
+    render(<SyncSettings />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText('Create a new sync file'));
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: /Dropbox/ }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Encrypt the file' }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Start syncing' })));
+    expect(screen.getByRole('alert').textContent).toBe('Please enter a passphrase, or choose explicitly to sync without encryption.');
   });
 
   it('opens an existing file with a preview of the merge', async () => {
@@ -94,11 +127,14 @@ describe('Settings › Sync', () => {
     render(<SyncSettings />);
     await act(async () => undefined);
     expect(screen.getByText(/Anyone who can write to this folder can add or delete entries/)).toBeTruthy();
+    expect(screen.getByRole('note').textContent).toMatch(/not encrypted/);
+    expect(screen.getByText('not encrypted').className).toContain('warn');
     cleanup();
     answer({ sync_status: LINKED, sync_devices: [], sync_conflicts: [] });
     render(<SyncSettings />);
     await act(async () => undefined);
     expect(screen.queryByText(/Anyone who can write to this folder/)).toBeNull();
+    expect(screen.getByText('encrypted').className).not.toContain('warn');
   });
 
   it('shows conflicted copies that wait or cannot be merged, with the reason', async () => {

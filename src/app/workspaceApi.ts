@@ -2,7 +2,7 @@
 import type { DockviewApi } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate, type UiLang } from './i18n';
-import { useSettings } from './store';
+import { useSettings, type LinkGroup } from './store';
 import { recordWork } from './recent';
 
 let dock: DockviewApi | null = null;
@@ -55,6 +55,26 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
 export function openWork(workId: number, blockId?: number): void {
   recordWork(workId, blockId ?? null);
   openPanel('work', { workId, blockId: blockId ?? null, sectionId: null, nav: Date.now() }, { reuse: true });
+}
+
+/**
+ * Opens a work at a block in a work panel of its own, next to the one being read: the panel
+ * `panelId` when it is still an open work panel (it follows), otherwise a new one below the active
+ * panel in link group `group`. Returns the id of the panel used (keep it for the next call).
+ */
+export function openWorkBeside(panelId: string | null, workId: number, blockId: number, group: LinkGroup | null = null): string | null {
+  if (!dock) return null;
+  recordWork(workId, blockId);
+  const params = { workId, blockId, sectionId: null, nav: Date.now() };
+  const existing = panelId ? dock.panels.find((p) => p.id === panelId && p.api.component === 'work') : undefined;
+  if (existing) {
+    existing.api.updateParameters({ ...(existing.params ?? {}), ...params });
+    existing.api.setActive();
+    return existing.id;
+  }
+  const before = new Set(dock.panels.map((p) => p.id));
+  openPanel('work', { ...params, ...(group ? { group } : {}) }, { position: 'below' });
+  return dock.panels.find((p) => !before.has(p.id))?.id ?? null;
 }
 
 /** Opens a note document in its editor: notes, Bible study builder or sermon editor. */

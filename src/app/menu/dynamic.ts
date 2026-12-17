@@ -7,8 +7,9 @@
 import { create } from 'zustand';
 import { canonId } from '../../core/bibleref';
 import { groupByLanguage, languageName } from '../../core/editions';
-import { api, inTauri, listenUserDataChanged, userApi, type HistoryEntry, type NoteDocumentSummary, type VersionInfo, type WorkInfo } from '../../ipc/api';
-import { bookmarksApi, type BookmarkCategory, type BookmarkEntry } from '../../ipc/bookmarks';
+import { api, inTauri, listenUserDataChanged, userApi, type HistoryEntry, type NoteDocumentSummary, type UserDataArea, type VersionInfo, type WorkInfo } from '../../ipc/api';
+import { createAutosave } from '../autosave';
+import { bookmarksApi, type BookmarkCategory, type BookmarkEntry, type MenuBookmarks } from '../../ipc/bookmarks';
 import { PANELS, panelDef } from '../../panels/registry';
 import { dossierById, dossierGroups } from '../../panels/slides/dossiers';
 import { translate, type UiLang } from '../i18n';
@@ -35,14 +36,17 @@ export interface MenuData {
   versions: VersionInfo[];
   works: WorkInfo[];
   docs: NoteDocumentSummary[];
+  /** The menu's slice of the bookmarks (`bookmarks_menu`), not all of them. */
   bookmarks: BookmarkEntry[];
+  /** Bookmarks were left out of `bookmarks` (more categories or loose ones than the menu shows). */
+  bookmarksMore: boolean;
   bookmarkCategories: BookmarkCategory[];
   history: HistoryEntry[];
   /** Bumped when saved layouts or the dock change (both live outside zustand). */
   tick: number;
 }
 
-export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], bookmarkCategories: [], history: [], tick: 0 }));
+export const useMenuData = create<MenuData>()(() => ({ versions: [], works: [], docs: [], bookmarks: [], bookmarksMore: false, bookmarkCategories: [], history: [], tick: 0 }));
 
 export function bumpMenuData(): void {
   useMenuData.setState((s) => ({ tick: s.tick + 1 }));
@@ -50,8 +54,28 @@ export function bumpMenuData(): void {
 
 let loadingStatic = false;
 
-/** Reloads the lists from the backend (versions and works once, user data every time). */
-export async function refreshMenuData(): Promise<void> {
+/** The user-data lists of the menus, reloaded separately. */
+export type MenuPart = 'docs' | 'bookmarks' | 'history';
+const ALL_PARTS: readonly MenuPart[] = ['docs', 'bookmarks', 'history'];
+
+/** The menu lists a change of `area` touches (most areas touch none). */
+export function menuPartsOf(area: UserDataArea): readonly MenuPart[] {
+  switch (area) {
+    case 'all':
+      return ALL_PARTS;
+    case 'documents':
+      return ['docs'];
+    case 'bookmarks':
+      return ['bookmarks'];
+    case 'history':
+      return ['history'];
+    default:
+      return [];
+  }
+}
+
+/** Reloads the lists from the backend (versions and works once, the given user-data lists every time). */
+export async function refreshMenuData(parts: readonly MenuPart[] = ALL_PARTS): Promise<void> {
   if (!inTauri()) return;
   const s = useMenuData.getState();
   if (!loadingStatic && (s.versions.length === 0 || s.works.length === 0)) {
@@ -60,27 +84,69 @@ export async function refreshMenuData(): Promise<void> {
     useMenuData.setState({ versions, works });
     loadingStatic = false;
   }
-  const [docs, bookmarks, bookmarkCategories, history] = await Promise.all([
-    userApi.listDocuments().catch(() => [] as NoteDocumentSummary[]),
-    bookmarksApi.list({}, 'date').catch(() => [] as BookmarkEntry[]),
-    bookmarksApi.categories().catch(() => [] as BookmarkCategory[]),
-    userApi.listHistory(HISTORY * 3).catch(() => [] as HistoryEntry[]),
-  ]);
-  useMenuData.setState({ docs, bookmarks, bookmarkCategories, history });
+  const loads: Promise<void>[] = [];
+  if (parts.includes('docs')) {
+    loads.push(userApi.listDocuments({ limit: RECENT_DOCS }).then((docs) => useMenuData.setState({ docs }), () => useMenuData.setState({ docs: [] })));
+  }
+  if (parts.includes('bookmarks')) {
+    loads.push(
+      Promise.all([
+        bookmarksApi.menu(BOOKMARKS, BOOKMARK_GROUPS).catch((): MenuBookmarks => ({ bookmarks: [], more: false })),
+        bookmarksApi.categories().catch(() => [] as BookmarkCategory[]),
+      ]).then(([menu, bookmarkCategories]) => useMenuData.setState({ bookmarks: menu.bookmarks, bookmarksMore: menu.more, bookmarkCategories })),
+    );
+  }
+  if (parts.includes('history')) {
+    loads.push(userApi.listHistory(HISTORY * 3).then((history) => useMenuData.setState({ history }), () => useMenuData.setState({ history: [] })));
+  }
+  await Promise.all(loads);
+}
+
+/** Change events within this long are reloaded together (autosave and history write in bursts). */
+export const MENU_COALESCE_MS = 1000;
+
+/**
+ * Collects the menu lists touched by change events and reloads them together once the events
+ * pause (`delay`), at the latest `3 × delay` after the first one.
+ */
+export function createMenuRefresher(reload: (parts: readonly MenuPart[]) => void, delay = MENU_COALESCE_MS, timers?: Parameters<typeof createAutosave>[1]): { onChange: (area: UserDataArea) => void; stop: () => void } {
+  const due = new Set<MenuPart>();
+  // the autosave timer doubles as the coalescing timer (debounce with a maximum wait)
+  const timer = createAutosave(
+    () => {
+      const parts = [...due];
+      due.clear();
+      if (parts.length > 0) reload(parts);
+    },
+    timers,
+    delay,
+    delay * 3,
+  );
+  return {
+    onChange: (area) => {
+      const parts = menuPartsOf(area);
+      if (parts.length === 0) return;
+      for (const p of parts) due.add(p);
+      timer.touch();
+    },
+    stop: () => timer.cancel(),
+  };
 }
 
 /** Keeps the lists current while the app runs; returns the cleanup. */
 export function startMenuData(): () => void {
   if (!inTauri()) return () => undefined;
   void refreshMenuData();
+  const refresher = createMenuRefresher((parts) => void refreshMenuData(parts));
   let unlisten: (() => void) | null = null;
   let alive = true;
-  void listenUserDataChanged(() => void refreshMenuData()).then((u) => {
+  void listenUserDataChanged(refresher.onChange).then((u) => {
     if (alive) unlisten = u;
     else u();
   });
   return () => {
     alive = false;
+    refresher.stop();
     unlisten?.();
   };
 }
@@ -124,7 +190,7 @@ export function dynamicEntries(source: DynamicSource, lang: UiLang, data: MenuDa
         items: byCategory.get(c.id)!.slice(0, BOOKMARKS).map(entry),
       }));
       const loose = byCategory.get(null) ?? [];
-      const more = filled.length > BOOKMARK_GROUPS || loose.length > BOOKMARKS;
+      const more = data.bookmarksMore || filled.length > BOOKMARK_GROUPS || loose.length > BOOKMARKS;
       const all: DynEntry[] = more ? [{ id: 'bookmarks-all:', label: `${tr(lang, 'menu.all-bookmarks')}${lang === 'de' ? ' …' : '…'}` }] : [];
       return [...groups, ...loose.slice(0, BOOKMARKS).map(entry), ...all];
     }

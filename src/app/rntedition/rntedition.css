@@ -1,0 +1,32 @@
+/* RNT 1630 reading edition dialog. Base frame: `.backup-dialog` (notes.css). */
+.rne-dialog { width: min(600px, 94vw); max-height: 86vh; overflow-y: auto; color: var(--c-text); }
+.rne-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.rne-dialog h2 svg { color: var(--c-accent); }
+.rne-dialog .small { font-size: 12.5px; }
+.rne-dialog fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+.rne-dialog legend { font-weight: 600; font-size: 13px; padding: 0; margin-bottom: 4px; }
+.rne-books-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rne-link { border: none; background: none; padding: 2px 4px; color: var(--c-accent); font-size: 12px; cursor: pointer; }
+.rne-book-list {
+  list-style: none; margin: 4px 0 0; padding: 4px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 1px 12px;
+  max-height: 190px; overflow-y: auto; border-top: 1px solid var(--c-separator); border-bottom: 1px solid var(--c-separator);
+}
+.rne-dialog label.rne-book, .rne-dialog label.rne-check, .rne-dialog label.rne-choice { flex-direction: row; align-items: center; gap: 6px; }
+.rne-book { font-size: 13px; min-width: 0; }
+.rne-book-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.rne-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.rne-row legend { width: 100%; }
+.rne-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 12px; margin-bottom: 6px; }
+.rne-grid select {
+  font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text);
+}
+.rne-notes { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 4px; font-size: 13px; }
+.rne-notes-label { width: 100%; color: var(--c-text-secondary); }
+.rne-progress { display: flex; flex-direction: column; gap: 4px; }
+.rne-progress progress { width: 100%; accent-color: var(--c-accent); }
+.rne-success { color: var(--c-success, var(--c-accent)); overflow-wrap: anywhere; }
+.rne-primary {
+  border: none; border-radius: 6px; padding: 5px 12px; background: var(--c-accent); color: var(--c-on-accent); cursor: pointer; font-weight: 600;
+}
+.rne-primary:disabled { opacity: 0.5; cursor: default; }

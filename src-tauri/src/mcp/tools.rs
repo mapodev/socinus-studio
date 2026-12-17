@@ -2,10 +2,14 @@
 //!
 //! Every tool calls the same `*_in(store, …)` functions as the app's commands, so the guard
 //! applies unchanged: work excerpts pass `guard::check_read(Excerpt)` inside those functions,
-//! quotes and Racovian NT verses pass `guard::check_export` with [`ExportKind::Ai`] (one section or
-//! chapter, 1,200 / 1,500 characters, hourly/daily export budget shared with the app through `guard.state`).
-//! Free Bible editions are returned per passage, at most [`MAX_CHAPTERS`] chapters per call. No tool
+//! work quotes pass `guard::check_export` with [`ExportKind::Ai`] (one section, 1,200 characters,
+//! hourly/daily export budget shared with the app through `guard.state`). Bible editions are all
+//! free (the Racovian NT 1630 too, ADR 0010) and returned per passage, at most [`MAX_CHAPTERS`]
+//! chapters per call. No tool
 //! returns more than [`MAX_OUTPUT_CHARS`] characters.
+//!
+//! The acting tools (changes to the user's data, PDF export, `open_in_app`) live in
+//! [`super::write`]; [`call`] checks their extra switches before it runs them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -41,7 +45,7 @@ pub const MAX_FOLLOWING: i64 = 5;
 pub struct ToolError(pub String);
 
 impl ToolError {
-    fn new(msg: impl Into<String>) -> ToolError {
+    pub(super) fn new(msg: impl Into<String>) -> ToolError {
         ToolError(msg.into())
     }
 }
@@ -70,8 +74,8 @@ impl From<crate::user::UserError> for ToolError {
     }
 }
 
-type Args = Map<String, Value>;
-type Out = Result<Value, ToolError>;
+pub(super) type Args = Map<String, Value>;
+pub(super) type Out = Result<Value, ToolError>;
 
 pub const ENABLE_HINT: &str =
     "AI access is switched off. Enable it in Socinus Studio → Settings → AI access (MCP) (German: Einstellungen → KI-Zugriff (MCP)).";
@@ -87,23 +91,49 @@ pub struct ToolDef {
     pub schema: Value,
 }
 
-fn lang_prop() -> Value {
+pub(super) fn lang_prop() -> Value {
     json!({ "type": "string", "enum": ["de", "en", "pl"], "description": "Language of names, labels and work editions: de, en or pl (default en)." })
 }
 
-fn ref_prop() -> Value {
+pub(super) fn ref_prop() -> Value {
     json!({ "type": "string", "description": "Bible reference in German, English or Polish notation, e.g. \"John 3:16-18\", \"Joh 3,16\", \"1 Kor 13\", \"J 3,16\", \"Ps 23\". Several references separated by \";\"." })
 }
 
-fn object(props: Value, required: &[&str]) -> Value {
+/// Scope of `cited_answer` (`semantic::AnswerScope`): the same shape the app sends.
+pub(super) fn scope_prop() -> Value {
+    json!({
+        "type": "object",
+        "description": "Where the excerpts come from (default: the whole library). {\"kind\": \"author\", \"author\": name as in list_authors}, {\"kind\": \"work\", \"workId\": id as in list_works}, {\"kind\": \"works\", \"workIds\": [ids]} or {\"kind\": \"years\", \"from\": year, \"to\": year} (year of the original edition).",
+        "properties": {
+            "kind": { "type": "string", "enum": ["all", "author", "work", "works", "years"] },
+            "author": { "type": "string", "maxLength": semantic::SCOPE_MAX_AUTHOR },
+            "workId": { "type": "integer" },
+            "workIds": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": semantic::SCOPE_MAX_WORKS },
+            "from": { "type": "integer", "minimum": semantic::SCOPE_YEARS.0, "maximum": semantic::SCOPE_YEARS.1 },
+            "to": { "type": "integer", "minimum": semantic::SCOPE_YEARS.0, "maximum": semantic::SCOPE_YEARS.1 }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+    })
+}
+
+/// The optional `scope` of `cited_answer`; checked again (and resolved) by `semantic::scope_works`.
+pub(super) fn scope_arg(args: &Args) -> Result<semantic::AnswerScope, ToolError> {
+    match args.get("scope") {
+        None | Some(Value::Null) => Ok(semantic::AnswerScope::All),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| ToolError::new(format!("invalid scope: {e}"))),
+    }
+}
+
+pub(super) fn object(props: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
 
 pub fn definitions() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "bible_passage",
-            description: "Text of a Bible passage in one edition, with exact citation and a socinusstudio:// link. Free editions (Luther 1912, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and further public-domain editions): up to 3 chapters per call. The Racovian New Testament 1630 (RNT1630) is protected: one chapter, at most 12 verses / 1,500 characters per call, rate-limited.",
+            description: "Text of a Bible passage in one edition, with exact citation and a socinusstudio:// link. Every edition (Luther 1912, the Racovian New Testament 1630, KJV, BSB, Elberfelder 1905, Biblia Gdańska, Septuagint and further public-domain editions) is free: up to 3 chapters per call.",
             schema: object(
                 json!({ "reference": ref_prop(), "edition": { "type": "string", "description": "Edition code from list_editions (e.g. KJV, BSB, LUT1912, ELB1905, PLBG, M_LXXG, RNT1630). Default: LUT1912 for de, BSB for en, PLBG for pl." }, "lang": lang_prop() }),
                 &["reference"],
@@ -111,7 +141,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "bible_search",
-            description: "Full-text search in one Bible edition. Words are combined with AND; \"quoted phrase\", prefix*, -excluded, a OR b. Returns verse references with text (protected RNT1630 hits are shortened).",
+            description: "Full-text search in one Bible edition. Words are combined with AND; \"quoted phrase\", prefix*, -excluded, a OR b. Returns verse references with text.",
             schema: object(
                 json!({ "query": { "type": "string" }, "edition": { "type": "string", "description": "Edition code (default by lang)." }, "limit": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Hits (default 10)." }, "lang": lang_prop() }),
                 &["query"],
@@ -127,7 +157,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_editions",
-            description: "All Bible editions in the installed packages: code, title, language, licence, testaments, and whether the text is protected.",
+            description: "All Bible editions in the installed packages: code, title, language, licence and testaments (all free to read and quote).",
             schema: object(json!({}), &[]),
         },
         ToolDef {
@@ -184,8 +214,8 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "cited_answer",
-            description: "Extractive answer to a question from the works: up to 3 verbatim excerpts (≤ 300 characters each) with exact citations, plus related verses. No generated text. Use `cursor` from the previous answer for more.",
-            schema: object(json!({ "question": { "type": "string" }, "lang": lang_prop(), "cursor": { "type": "integer", "minimum": 0 } }), &["question"]),
+            description: "Extractive answer to a question from the works: up to 3 verbatim excerpts (≤ 300 characters each) with exact citations, plus related verses. No generated text. Use `cursor` from the previous answer for more. Optional `scope` limits the excerpts to one author, one work, a few works or a time range (same limits per answer).",
+            schema: object(json!({ "question": { "type": "string" }, "lang": lang_prop(), "cursor": { "type": "integer", "minimum": 0 }, "scope": scope_prop() }), &["question"]),
         },
         ToolDef {
             name: "socinians_on_verse",
@@ -221,7 +251,12 @@ pub fn definitions() -> Vec<ToolDef> {
             description: "The user's highlights (read-only; only if allowed in Settings), optionally only those touching a passage. Returns references and colours, no protected text.",
             schema: object(json!({ "reference": ref_prop(), "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "lang": lang_prop() }), &[]),
         },
-    ]
+    ];
+    // Acting tools (`super::write`): listed always, usable only with their switches.
+    defs.extend(super::write::definitions());
+    // Study features (`super::study`): reading and changing the user's study data, echoes.
+    defs.extend(super::study::definitions());
+    defs
 }
 
 /// Tools that read the user's own data (second switch).
@@ -232,7 +267,7 @@ pub fn is_user_tool(name: &str) -> bool {
 // ---------------------------------------------------------------------------------------------
 // Arguments
 
-fn str_arg(args: &Args, key: &str) -> Option<String> {
+pub(super) fn str_arg(args: &Args, key: &str) -> Option<String> {
     match args.get(key)? {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
@@ -240,11 +275,11 @@ fn str_arg(args: &Args, key: &str) -> Option<String> {
     }
 }
 
-fn need_str(args: &Args, key: &str) -> Result<String, ToolError> {
+pub(super) fn need_str(args: &Args, key: &str) -> Result<String, ToolError> {
     str_arg(args, key).ok_or_else(|| ToolError::new(format!("argument \"{key}\" is required")))
 }
 
-fn int_arg(args: &Args, key: &str) -> Option<i64> {
+pub(super) fn int_arg(args: &Args, key: &str) -> Option<i64> {
     match args.get(key)? {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.trim().parse().ok(),
@@ -252,11 +287,11 @@ fn int_arg(args: &Args, key: &str) -> Option<i64> {
     }
 }
 
-fn limit_arg(args: &Args, default: i64, max: i64) -> i64 {
+pub(super) fn limit_arg(args: &Args, default: i64, max: i64) -> i64 {
     int_arg(args, "limit").unwrap_or(default).clamp(1, max)
 }
 
-fn lang_arg(args: &Args) -> Lang {
+pub(super) fn lang_arg(args: &Args) -> Lang {
     str_arg(args, "lang").map(|l| Lang::parse(&l)).unwrap_or(Lang::En)
 }
 
@@ -265,7 +300,7 @@ fn text_lang(lang: Lang) -> wordstudy::text::Lang {
     lang_of(lang.code())
 }
 
-fn passages(args: &Args, lang: Lang) -> Result<Vec<Passage>, ToolError> {
+pub(super) fn passages(args: &Args, lang: Lang) -> Result<Vec<Passage>, ToolError> {
     Ok(refs::parse(&need_str(args, "reference")?, lang)?)
 }
 
@@ -350,7 +385,7 @@ pub fn search_query(text: &str) -> search::SearchQuery {
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
 
-fn excerpt_text(e: &guide::Excerpt) -> String {
+pub(super) fn excerpt_text(e: &guide::Excerpt) -> String {
     let mut t = e.text.trim().to_string();
     if e.cut_start {
         t = format!("… {t}");
@@ -361,7 +396,7 @@ fn excerpt_text(e: &guide::Excerpt) -> String {
     cap(&t, EXCERPT_CHARS)
 }
 
-fn cap(text: &str, max: usize) -> String {
+pub(super) fn cap(text: &str, max: usize) -> String {
     share::cut_text(text, max)
 }
 
@@ -370,7 +405,7 @@ fn work_link(slug: &str, lang: &str, section: i64, block: i64) -> String {
 }
 
 /// Exact citation of a work passage: author, title, section, block, link.
-fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: i64, section_title: Option<&str>, block_id: i64) -> Value {
+pub(super) fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: i64, section_title: Option<&str>, block_id: i64) -> Value {
     let w = ctx.work(store, work_id);
     let (title, author, slug, lang, year) = match &w {
         Some(w) => (w.title.clone(), w.author.clone(), w.slug.clone(), w.lang.clone(), w.year_orig),
@@ -401,15 +436,38 @@ fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: 
 }
 
 /// Edition metadata from the opened packages.
-fn edition<'a>(ctx: &'a Context, store: &ContentStore, code: &str) -> Result<&'a bible::VersionInfo, ToolError> {
+pub(super) fn edition<'a>(ctx: &'a Context, store: &ContentStore, code: &str) -> Result<&'a bible::VersionInfo, ToolError> {
     ctx.versions(store)?
         .iter()
         .find(|v| v.code.eq_ignore_ascii_case(code))
         .ok_or_else(|| ToolError::new(format!("unknown edition {code}; call list_editions for the codes")))
 }
 
-fn default_edition(lang: Lang) -> &'static str {
+pub(super) fn default_edition(lang: Lang) -> &'static str {
     semantic::default_version(lang.code())
+}
+
+/// Characters of protected text in a tool result: every `excerpt` and `question` string (work
+/// excerpts, catechism questions) at any depth. Citations, titles and links are not text of a work.
+pub(super) fn excerpt_chars(v: &Value) -> usize {
+    match v {
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, x)| match (k.as_str(), x) {
+                ("excerpt" | "question", Value::String(s)) => s.chars().count(),
+                _ => excerpt_chars(x),
+            })
+            .sum(),
+        Value::Array(a) => a.iter().map(excerpt_chars).sum(),
+        _ => 0,
+    }
+}
+
+/// Charges protected excerpts handed to the AI client to the export budget the app shares
+/// (`guard::check_export_chars`), as `get_quote` is. The read throttle alone let a script page out
+/// works through search excerpts ten times faster than quotes.
+pub(super) fn charge_excerpts(chars: usize) -> Result<(), ToolError> {
+    guard::check_export_chars(chars).map_err(ToolError::from)
 }
 
 /// The guard's export check, counted as text handed to an AI client.
@@ -423,60 +481,27 @@ fn verse_label(lang: Lang, chapter: i64, verse: i64) -> String {
     format!("{chapter}{}{verse}", if lang == Lang::En { ':' } else { ',' })
 }
 
-/// Verses of one edition for the passages; protected RNT1630 goes through the export rule.
+/// Verses of one edition for the passages, within `max_chars` and `max_verses`.
 fn edition_verses(ctx: &Context, store: &ContentStore, code: &str, list: &[Passage], lang: Lang, max_chars: usize, max_verses: usize) -> Out {
     let info = edition(ctx, store, code)?;
     let code = info.code.clone();
     let db = bible::locate_version(&code);
     let mut out = Vec::new();
     let mut truncated = false;
-    let mut note: Option<String> = None;
-    if bible::is_protected(&code) {
-        let chapters: std::collections::BTreeSet<(i64, i64)> =
-            list.iter().flat_map(|p| (p.chapter_from..=p.chapter_to).map(move |c| (p.book, c))).collect();
-        if chapters.len() > 1 {
-            return Err(ToolError::new(format!(
-                "{} is protected: one chapter and at most {} verses per call. Ask for a smaller passage.",
-                info.title,
-                share::SHARE_RNT_MAX_VERSES
-            )));
-        }
-        let (from, to) = span(list)?;
-        let shared = store.with(db, |c| {
-            let rows = guide::verses_in(c, &code, from, to, share::SHARE_RNT_MAX_VERSES * 4)?;
-            let Some(first) = rows.first() else { return Ok(None) };
-            let (book, chapter) = (first.book, first.chapter);
-            let wanted: Vec<i64> = rows.iter().filter(|r| list.iter().any(|p| p.canon_from() <= r.canon_id && r.canon_id <= p.canon_to())).map(|r| r.verse).collect();
-            let canon: HashMap<i64, i64> = rows.iter().map(|r| (r.verse, r.canon_id)).collect();
-            let s = share::load_rnt_with(c, book, chapter, &wanted, &ai_check)?;
-            Ok(Some((s, canon)))
-        })?;
-        if let Some((s, canon)) = shared {
-            truncated = s.truncated;
-            for v in s.verses {
-                out.push(json!({ "verse": verse_label(lang, v.chapter, v.verse), "canonId": canon.get(&v.verse), "text": v.text }));
+    let mut chars = 0usize;
+    'outer: for p in list {
+        let rows = store.with(db, |c| guide::verses_in(c, &code, p.canon_from(), p.canon_to(), max_verses))?;
+        for r in rows {
+            if out.len() >= max_verses || chars + r.text.chars().count() > max_chars {
+                truncated = true;
+                break 'outer;
             }
-            note = Some(format!(
-                "Protected text: at most {} verses / 1,500 characters per call; quote it with this citation.",
-                share::SHARE_RNT_MAX_VERSES
-            ));
-        }
-    } else {
-        let mut chars = 0usize;
-        'outer: for p in list {
-            let rows = store.with(db, |c| guide::verses_in(c, &code, p.canon_from(), p.canon_to(), max_verses))?;
-            for r in rows {
-                if out.len() >= max_verses || chars + r.text.chars().count() > max_chars {
-                    truncated = true;
-                    break 'outer;
-                }
-                chars += r.text.chars().count();
-                out.push(json!({ "verse": verse_label(lang, r.chapter, r.verse), "canonId": r.canon_id, "text": r.text }));
-            }
+            chars += r.text.chars().count();
+            out.push(json!({ "verse": verse_label(lang, r.chapter, r.verse), "canonId": r.canon_id, "text": r.text }));
         }
     }
     let label = list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; ");
-    let mut v = json!({
+    Ok(json!({
         "edition": code,
         "editionTitle": info.title,
         "license": info.license,
@@ -485,11 +510,7 @@ fn edition_verses(ctx: &Context, store: &ContentStore, code: &str, list: &[Passa
         "link": format!("{}?edition={}", list[0].link(), info.code),
         "verses": out,
         "truncated": truncated,
-    });
-    if let Some(n) = note {
-        v["note"] = json!(n);
-    }
-    Ok(v)
+    }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,8 +536,7 @@ fn bible_search_tool(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let query = need_str(args, "query")?;
     let info = edition(ctx, store, &str_arg(args, "edition").unwrap_or_else(|| default_edition(lang).to_string()))?.clone();
-    let protected = info.protected;
-    let limit = if protected { limit_arg(args, 5, 5) } else { limit_arg(args, 10, 30) };
+    let limit = limit_arg(args, 10, 30);
     let q = search_query(&query);
     if q.all.is_empty() {
         return Err(ToolError::new("the query has no search words"));
@@ -531,7 +551,7 @@ fn bible_search_tool(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             json!({
                 "reference": p.label(lang),
                 "canonId": h.canon_id,
-                "text": if protected { cap(&text, EXCERPT_CHARS) } else { text },
+                "text": text,
                 "matches": h.segs.iter().filter(|s| s.h).map(|s| s.t.clone()).collect::<Vec<_>>(),
                 "link": format!("{}?edition={}", p.link(), info.code),
             })
@@ -572,7 +592,6 @@ fn list_editions(ctx: &Context, store: &ContentStore) -> Out {
             json!({
                 "code": v.code, "title": v.title, "lang": v.lang, "license": v.license, "testaments": v.testaments,
                 "protected": v.protected,
-                "access": if v.protected { "protected: one chapter, ≤ 12 verses / 1,500 characters per call, rate-limited" } else { "free: up to 3 chapters per call" },
             })
         })
         .collect();
@@ -795,12 +814,14 @@ fn socinians_on_verse(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let offset = int_arg(args, "offset").unwrap_or(0).clamp(0, 10_000) as usize;
     let page = context::range_passages_in(store, from, to, &wlang, offset, MAX_EXCERPTS)?;
     let next = offset + page.hits.len();
+    let passages = Value::Array(page.hits.iter().map(|h| hit_json(ctx, store, h)).collect());
+    charge_excerpts(excerpt_chars(&passages))?;
     Ok(json!({
         "reference": list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "),
         "lang": wlang,
         "total": page.total,
         "works": page.works,
-        "passages": page.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>(),
+        "passages": passages,
         "nextOffset": if (next as u32) < page.total { Some(next) } else { None },
         "hint": "Excerpts are short by design; use get_quote with workId, sectionId and block for a longer quote.",
     }))
@@ -828,6 +849,7 @@ fn catechism_on_verse(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let (from, to) = span(&list)?;
     let wlang = work_lang_for(store, lang)?;
     let mut v = catechism_questions(ctx, store, from, to, &wlang)?;
+    charge_excerpts(excerpt_chars(&v))?;
     v["reference"] = json!(list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "));
     v["lang"] = json!(wlang);
     v["hint"] = json!("Read a question with its answer: get_quote(work = workId, block = block, following = 2).");
@@ -862,6 +884,8 @@ fn dispute_dossier(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let mut detail = dossier_json(first, lang);
     detail["works"] = json!({ "total": page.total, "passages": page.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>() });
     detail["catechism"] = catechism_questions(ctx, store, first.canon_from, first.canon_to, &wlang)?;
+    // only the excerpts: the dossier's own `question` is index text (`data/dossiers.json`)
+    charge_excerpts(excerpt_chars(&detail["works"]) + excerpt_chars(&detail["catechism"]))?;
     Ok(json!({ "dossier": detail, "others": chosen.iter().skip(1).map(|d| dossier_json(d, lang)).collect::<Vec<_>>() }))
 }
 
@@ -908,6 +932,8 @@ fn passage_guide(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let works = context::range_passages_in(store, from, to, &wlang, 0, 3)?;
     let dossiers: Vec<Value> = context::all_dossiers(lang.code()).iter().filter(|d| d.canon_from <= to && from <= d.canon_to).map(|d| dossier_json(d, lang)).collect();
     let xrefs: i64 = store.with(Db::Bible, |c| Ok(c.query_row("SELECT count(*) FROM xref WHERE canon_id BETWEEN ?1 AND ?2", params![from, to], |r| r.get(0))?))?;
+    let work_passages = Value::Array(works.hits.iter().map(|h| hit_json(ctx, store, h)).collect());
+    charge_excerpts(excerpt_chars(&work_passages))?;
     Ok(json!({
         "reference": list.iter().map(|p| p.label(lang)).collect::<Vec<_>>().join("; "),
         "link": list[0].link(),
@@ -917,7 +943,7 @@ fn passage_guide(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         "repeatedPhrases": phrases,
         "dossiers": dossiers,
         "crossReferenceCount": xrefs,
-        "works": { "lang": wlang, "total": works.total, "distinctWorks": works.works, "passages": works.hits.iter().map(|h| hit_json(ctx, store, h)).collect::<Vec<_>>() },
+        "works": { "lang": wlang, "total": works.total, "distinctWorks": works.works, "passages": work_passages },
         "more": "socinians_on_verse for more work passages, catechism_on_verse, cross_references, original_text.",
     }))
 }
@@ -939,6 +965,7 @@ fn search_works(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             json!({ "citation": work_citation(ctx, store, h.work_id, h.section_id, h.section_title.as_deref(), h.block_id), "kind": h.kind, "excerpt": cap(text.trim(), EXCERPT_CHARS) })
         })
         .collect();
+    charge_excerpts(hits.iter().map(excerpt_chars).sum())?;
     let works: Vec<Value> = page.works.iter().take(12).map(|w| json!({ "workId": w.work_id, "work": w.title, "author": w.author, "lang": w.lang, "hits": w.count })).collect();
     Ok(json!({ "total": page.total, "hits": hits, "hitsPerWork": works, "hint": "Use get_quote(work, section, block) for a longer quote (≤ 1,200 characters)." }))
 }
@@ -989,8 +1016,7 @@ fn get_quote(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         }
     }
     let refs: Vec<share::WorkBlockRef> = blocks.iter().map(|&b| share::WorkBlockRef { block_id: b, start: None, end: None }).collect();
-    let shared = store
-        .with(Db::Library, |c| share::load_work_with(c, work.id, &refs, &ai_check))
+    let shared = share::share_work(store, work.id, &refs, &ai_check)
         .map_err(|e| match e {
             ContentError::Other(m) if m == "nichts zu teilen" => ToolError::new("this block holds no quotable text (heading or empty); try the next block"),
             other => other.into(),
@@ -1030,6 +1056,7 @@ fn meaning_search(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
         .take(MAX_EXCERPTS)
         .map(|w| json!({ "citation": work_citation(ctx, store, w.work_id, w.section_id, w.section_title.as_deref(), w.block_id), "excerpt": excerpt_text(&w.excerpt) }))
         .collect();
+    charge_excerpts(works.iter().map(excerpt_chars).sum())?;
     Ok(json!({ "edition": r.version, "workLang": r.work_lang, "noMeaning": r.no_meaning, "verses": verses, "works": works }))
 }
 
@@ -1037,7 +1064,8 @@ fn cited_answer(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
     let lang = lang_arg(args);
     let question = need_str(args, "question")?;
     let cursor = int_arg(args, "cursor").unwrap_or(0).max(0) as usize;
-    let a = semantic::cited_answer_in(store, &question, lang.code(), None, cursor)?;
+    let scope = scope_arg(args)?;
+    let a = semantic::cited_answer_in(store, &question, lang.code(), None, cursor, &scope)?;
     let excerpts: Vec<Value> = a
         .excerpts
         .iter()
@@ -1049,13 +1077,14 @@ fn cited_answer(ctx: &Context, store: &ContentStore, args: &Args) -> Out {
             })
         })
         .collect();
+    charge_excerpts(excerpts.iter().map(excerpt_chars).sum())?;
     let verses: Vec<Value> = a
         .verses
         .iter()
         .map(|v| json!({ "reference": refs::from_canon(v.canon_id).label(lang), "text": v.text, "link": refs::from_canon(v.canon_id).link() }))
         .collect();
     Ok(json!({
-        "lang": a.lang, "edition": a.version, "noMeaning": a.no_meaning, "excerpts": excerpts, "verses": verses, "nextCursor": a.next,
+        "lang": a.lang, "edition": a.version, "scopeWorks": a.scope_works, "noMeaning": a.no_meaning, "excerpts": excerpts, "verses": verses, "nextCursor": a.next,
         "note": "Verbatim excerpts only; quote them with their citations. No generated answer.",
     }))
 }
@@ -1092,7 +1121,7 @@ fn list_authors(ctx: &Context, store: &ContentStore) -> Out {
 // ---------------------------------------------------------------------------------------------
 // User data (read-only)
 
-fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
+pub(super) fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
     let path = data_dir.join("user.db");
     if !path.exists() {
         return Ok(None);
@@ -1102,7 +1131,7 @@ fn open_user_db(data_dir: &Path) -> Result<Option<Connection>, ToolError> {
     Ok(Some(c))
 }
 
-fn anchor_json(ctx: &Context, store: Option<&ContentStore>, a: &crate::user::Anchor, lang: Lang) -> Value {
+pub(super) fn anchor_json(ctx: &Context, store: Option<&ContentStore>, a: &crate::user::Anchor, lang: Lang) -> Value {
     match a {
         crate::user::Anchor::Bible { version, canon_from, canon_to, .. } => {
             let p = refs::from_canon_range(*canon_from, *canon_to);
@@ -1176,7 +1205,29 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
     if !settings.enabled {
         return Err(ToolError::new(ENABLE_HINT));
     }
-    let value = if is_user_tool(name) {
+    let value = if let Some(gate) = super::write::gate(name) {
+        let access = ctx.access();
+        let allowed = match gate {
+            super::write::Gate::Write => access.write,
+            super::write::Gate::Control => access.control,
+            super::write::Gate::Helper => settings.user_data || access.write,
+            super::write::Gate::UserData => settings.user_data,
+        };
+        if !allowed {
+            return Err(ToolError::new(match gate {
+                super::write::Gate::Write => super::write::WRITE_HINT,
+                super::write::Gate::Control => super::write::CONTROL_HINT,
+                super::write::Gate::Helper => super::write::HELPER_HINT,
+                super::write::Gate::UserData => USER_DATA_HINT,
+            }));
+        }
+        if super::study::is_study_tool(name) {
+            super::study::validate(name, args)?;
+            super::study::call(ctx, name, args)?
+        } else {
+            super::write::call(ctx, name, args)?
+        }
+    } else if is_user_tool(name) {
         if !settings.user_data {
             return Err(ToolError::new(USER_DATA_HINT));
         }
@@ -1207,6 +1258,10 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
             "catechism_on_verse" => catechism_on_verse(ctx, store, args)?,
             "list_works" => list_works(ctx, store, args)?,
             "list_authors" => list_authors(ctx, store)?,
+            "library_echoes" => {
+                super::study::validate(name, args)?;
+                super::study::library_echoes(ctx, store, args)?
+            }
             other => return Err(ToolError::new(format!("unknown tool {other}"))),
         }
     };
@@ -1220,6 +1275,20 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excerpt_chars_count_work_text_only() {
+        let v = json!({
+            "citation": { "text": "Crell, Ethica 1,2", "link": "socinusstudio://work/1" },
+            "passages": [
+                { "excerpt": "äöü", "citation": { "text": "long citation text" } },
+                { "question": "Wer?", "excerpt": "ab", "detail": { "excerpt": "c" } },
+                { "question": null, "excerpt": 7 },
+            ],
+        });
+        assert_eq!(excerpt_chars(&v), 3 + 4 + 2 + 1);
+        assert_eq!(excerpt_chars(&json!([])), 0);
+    }
 
     #[test]
     fn strong_numbers() {
@@ -1246,7 +1315,7 @@ mod tests {
     #[test]
     fn definitions_are_well_formed() {
         let defs = definitions();
-        assert_eq!(defs.len(), 20);
+        assert_eq!(defs.len(), 76);
         let mut names: Vec<&str> = defs.iter().map(|d| d.name).collect();
         names.sort();
         names.dedup();

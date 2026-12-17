@@ -27,6 +27,7 @@ import { openRange } from '../dossier/DossierPanel';
 import { MAX_PASSAGES, parseVerseList, type ParsedPassage } from './parse';
 import { defaultEditions, markDifferences } from './diff';
 import { rebuttalDoc, rebuttalTitle, type RebuttalLabels } from './doc';
+import { FIND_ROOT } from '../../app/find/registry';
 
 const ALL_EDITIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'];
 
@@ -156,7 +157,7 @@ export function RebuttalPanel(props: PanelProps) {
         <ScrollText size={15} aria-hidden />
         <span className="panel-title">{t('panel.rebuttal')}</span>
       </PanelHeader>
-      <div className="ds-scroll">
+      <div className="ds-scroll" {...FIND_ROOT}>
         <div className="ds-wrap">
           <p className="ds-intro">{t('rebuttal.intro')}</p>
           <textarea

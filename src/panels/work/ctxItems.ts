@@ -9,6 +9,7 @@ import { movePanelToNewWindow } from '../../app/windows/workspace';
 import { workQuotable } from '../../app/cite/copy';
 import { citeChildren, copyAs } from '../../app/contextmenu/citeItems';
 import { copyLink } from '../../app/deeplinks';
+import { openBlockEchoes } from '../echoes/open';
 
 const openNew = (workId: number, blockId: number, window: boolean) => {
   openPanel('work', { workId, blockId, sectionId: null, nav: Date.now() });
@@ -38,6 +39,8 @@ contribute<'workBlock'>([
   },
   { id: 'workBlock.report', kinds: ['workBlock'], group: 'more', order: 10, visible: (t) => t.report != null, label: 'ctx.work.report', run: (t) => t.report!() },
   { id: 'workBlock.mark', kinds: ['workBlock'], group: 'mark', order: 10, visible: (t) => t.mark != null, label: 'ctx.verse.highlight', run: (t) => t.mark!() },
+  // Echoes in the library (FEATURES B21b): similar paragraphs of other authors' works.
+  { id: 'workBlock.echoes', kinds: ['workBlock'], group: 'open', order: 5, label: 'ctx.work.echoes', run: (t) => openBlockEchoes(t.workId, t.blockId) },
   { id: 'workBlock.openPanel', kinds: ['workBlock'], group: 'open', order: 10, label: 'ctx.work.openPanel', run: (t) => openNew(t.workId, t.blockId, false) },
   { id: 'workBlock.openWindow', kinds: ['workBlock'], group: 'open', order: 20, label: 'ctx.verse.openWindow', run: (t) => openNew(t.workId, t.blockId, true) },
 ]);

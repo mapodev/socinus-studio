@@ -1,8 +1,12 @@
 //! Protection layer for protected content (PLAN §4.3, §9): read throttle and export rule.
+//! Protected content is the works and everything else from `library.szdb`/`studio.szdb`; no Bible
+//! edition is protected since 2026-12-14 (the Racovian NT 1630 is free like LUT1912).
 //!
 //! **Fixed interface** — other areas only call these functions:
 //! - `check_read(kind, units)` before delivering protected text for display;
-//! - `check_export(&request)` before every export (copy, share, PDF, slides, note export).
+//! - `check_export(&request)` before every export (copy, share, PDF, slides, note export);
+//!   `evaluate_export` + `PendingExport::commit` where the output is produced before it is
+//!   written (counted only once it exists), `check_export_once` for a quote shown again and again.
 //!
 //! Structure:
 //! - [`policy`]: export rule v2: up to 40 chapters/sections per action with per-frame limits, a
@@ -36,8 +40,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{ContentError, ContentStore, Db, Result};
 
 pub use policy::{
-    BlockInfo, Lookup, Whole, EXPORT_UNIT_CHARS, MAX_FRAMES, PROTECTED_QUOTE_LIMIT, RNT_CHAR_LIMIT, RNT_VERSE_LIMIT, TOTAL_CHAR_LIMIT,
-    WHOLE_SHARE_PERCENT,
+    BlockInfo, Lookup, Whole, EXPORT_UNIT_CHARS, MAX_FRAMES, PROTECTED_QUOTE_LIMIT, TOTAL_CHAR_LIMIT, WHOLE_SHARE_PERCENT,
 };
 
 /// Kind of a read delivery of protected text.
@@ -46,7 +49,8 @@ pub use policy::{
 pub enum ReadKind {
     /// A section of a work.
     WorkSection,
-    /// A chapter of the Racovian NT.
+    /// Unused: no edition is charged per chapter since 2026-12-14. Kept for `guard.state`
+    /// compatibility (state-file key `rntChapter`).
     RntChapter,
     /// Footnotes/glossary of a section.
     Apparatus,
@@ -66,15 +70,18 @@ pub enum ExportKind {
     NoteExport,
     /// Text handed to an AI client through the MCP server (`crate::mcp`).
     Ai,
-    /// A protected chapter part read aloud in the reader (`commands::speech`).
+    /// A chapter part read aloud in the reader (`commands::speech`).
     Speech,
+    /// Text put on air in the Live Studio (`commands::live::live_quote`, livestream PLAN §3):
+    /// one "put on air" is one export action under the same limits.
+    Stream,
 }
 
 /// Source of an export.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ExportSource {
-    /// Bible text; `canon_ids` are the verses.
+    /// Bible text; `canon_ids` are the verses (every Bible edition is free).
     Bible { version: String, canon_ids: Vec<i64> },
     /// Work text; blocks with optional character range [start, end).
     Work { work_id: i64, blocks: Vec<(i64, Option<(u32, u32)>)> },
@@ -103,13 +110,10 @@ pub struct ExportGrant {
     pub citations: Vec<FrameCitation>,
 }
 
-/// Source line of one granted frame (RNT chapter or work section) with what it covers.
+/// Source line of one granted frame (a work section) with what it covers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FrameCitation {
-    /// A chapter of a protected edition; `chapter` is `canon_id / 1000`.
-    #[serde(rename_all = "camelCase")]
-    Rnt { version: String, chapter: i64, canon_ids: Vec<i64>, citation: String },
     /// A section of a work.
     #[serde(rename_all = "camelCase")]
     Work { work_id: i64, section_id: i64, block_ids: Vec<i64>, citation: String },
@@ -123,14 +127,6 @@ impl ExportGrant {
             _ => None,
         })
     }
-
-    /// Source line of a granted protected verse.
-    pub fn citation_for_verse(&self, version: &str, canon_id: i64) -> Option<&str> {
-        self.citations.iter().find_map(|c| match c {
-            FrameCitation::Rnt { version: v, canon_ids, citation, .. } if v == version && canon_ids.contains(&canon_id) => Some(citation.as_str()),
-            _ => None,
-        })
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -141,6 +137,9 @@ struct GuardState {
     store: Option<throttle::Store>,
     /// The last save succeeded, so the state file holds every stamp of this process.
     saved: bool,
+    /// The state files as of our last load or save: unchanged on disk means nobody else wrote,
+    /// and the counters in memory are current (no read, HMAC check and parse per charge).
+    disk: Option<throttle::FileSignature>,
     /// Debug indicators found (release); non-empty → protected content blocked.
     blocked: Vec<String>,
     /// Dossiers (id + language) charged in this process and when: opening one again within
@@ -148,6 +147,8 @@ struct GuardState {
     dossiers_seen: HashMap<String, Instant>,
     /// Protected units a re-rendering preview has shown, and when (see [`check_read_seen`]).
     previews_seen: HashMap<String, Instant>,
+    /// Quotes shown again and again (slide decks), and when they were counted ([`check_export_once`]).
+    exports_seen: HashMap<String, Instant>,
 }
 
 fn fresh_state() -> Mutex<GuardState> {
@@ -155,9 +156,11 @@ fn fresh_state() -> Mutex<GuardState> {
         counters: throttle::Counters::default(),
         store: None,
         saved: true,
+        disk: None,
         blocked: Vec::new(),
         dossiers_seen: HashMap::new(),
         previews_seen: HashMap::new(),
+        exports_seen: HashMap::new(),
     })
 }
 
@@ -197,6 +200,7 @@ pub fn init(app_data_dir: &Path) -> throttle::LoadOutcome {
         let _ = store.save(&st.counters, now, SystemTime::now());
     }
     st.store = Some(store);
+    st.disk = None;
     outcome
 }
 
@@ -225,11 +229,11 @@ fn blocked_error(found: &[String]) -> ContentError {
 
 fn persist(st: &mut GuardState) {
     if let Some(store) = &st.store {
-        st.saved = match store.save(&st.counters, Instant::now(), SystemTime::now()) {
-            Ok(()) => true,
+        (st.saved, st.disk) = match store.save(&st.counters, Instant::now(), SystemTime::now()) {
+            Ok(()) => (true, Some(store.signature())),
             Err(e) => {
                 log::warn!("guard: counters not saved: {e}");
-                false
+                (false, None)
             }
         };
     }
@@ -251,11 +255,16 @@ fn sync(st: &mut GuardState) {
     if !st.saved {
         return;
     }
+    let sig = store.signature();
+    if st.disk.as_ref() == Some(&sig) {
+        return;
+    }
     let mut disk = throttle::Counters::default();
     match store.load(&mut disk, Instant::now(), SystemTime::now()) {
         throttle::LoadOutcome::Restored | throttle::LoadOutcome::Tampered => st.counters = disk,
         throttle::LoadOutcome::Fresh => {}
     }
+    st.disk = Some(sig);
 }
 
 /// The counters could not be written (read-only or full disk, a locked state file): protected
@@ -316,6 +325,12 @@ pub fn read_units_recorded(kind: ReadKind) -> u32 {
     state().lock().counters.read_bucket(kind).recorded()
 }
 
+/// Export units recorded so far on this test thread.
+#[cfg(test)]
+pub fn export_units_recorded() -> u32 {
+    state().lock().counters.export.recorded()
+}
+
 /// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
 /// the note view may all show it).
 pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);
@@ -345,8 +360,8 @@ pub fn check_dossier(id: &str, lang: &str) -> Result<()> {
 /// units again; within this span that costs nothing.
 pub const PREVIEW_RECHARGE: Duration = Duration::from_secs(3600);
 
-/// Read throttle for re-rendering previews: charges `kind` once per unit `key` (e.g. one Racovian
-/// NT chapter, one work excerpt) not shown within [`PREVIEW_RECHARGE`]. New units are charged
+/// Read throttle for re-rendering previews: charges `kind` once per unit `key` (e.g. one
+/// work excerpt) not shown within [`PREVIEW_RECHARGE`]. New units are charged
 /// together and only remembered when the charge passed. `Err` with `[read-pause:…]` as
 /// [`check_read`].
 pub fn check_read_seen(kind: ReadKind, keys: &[String]) -> Result<()> {
@@ -380,6 +395,23 @@ pub fn block_for_test(found: Vec<String>) {
     state().lock().blocked = found;
 }
 
+/// Front matter of an edition (`version_intro`: preface, title page, notes on the signs) in an
+/// export of that edition: allowed for a free edition (`policy::version_protection`), refused
+/// for a protected one and while the guard is locked (owner decision 2026-12-17: the RNT 1630
+/// reading edition carries its preface). Free, so nothing is counted.
+pub fn check_edition_matter(version: &str) -> Result<()> {
+    {
+        let st = state().lock();
+        if !st.blocked.is_empty() {
+            return Err(blocked_error(&st.blocked));
+        }
+    }
+    if policy::version_protection(version)? {
+        return Err(ContentError::Other(format!("[edition-matter-protected] the front matter of {version} is not exported")));
+    }
+    Ok(())
+}
+
 /// Export rate limit for dispute-dossier text (`throttle::DOSSIER_EXPORT_WINDOWS`): `chars`
 /// characters in units of [`EXPORT_UNIT_CHARS`]. Nothing is charged for no text.
 pub fn check_dossier_export(chars: usize) -> Result<()> {
@@ -390,15 +422,57 @@ pub fn check_dossier_export(chars: usize) -> Result<()> {
     charge(|c| &mut c.dossier_export, units, export_pause)
 }
 
+/// Export rate limit for protected text that leaves in pieces the export rule does not evaluate:
+/// search excerpts handed to an AI client by the MCP server (`crate::mcp::tools`). `chars`
+/// characters in units of [`EXPORT_UNIT_CHARS`] on the export budget the app shares, so excerpts
+/// carry no more out per hour and day than quotes do. Nothing is charged for no text.
+pub fn check_export_chars(chars: usize) -> Result<()> {
+    if chars == 0 {
+        return Ok(());
+    }
+    let units = chars.div_ceil(EXPORT_UNIT_CHARS).min(u32::MAX as usize) as u32;
+    charge(|c| &mut c.export, units, export_pause)
+}
+
 /// Applies the export rule and the export rate limit. Free texts are not counted.
 pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
-    let content = CONTENT.read().clone();
-    let eval = match &content {
-        Some(store) => policy::evaluate(request, store.as_ref())?,
-        None => policy::evaluate(request, &NoContent)?,
-    };
-    if !eval.has_protected {
-        return Ok(eval.grant);
+    let (grant, pending) = evaluate_export(request)?;
+    pending.commit()?;
+    Ok(grant)
+}
+
+/// Export units the rule granted but that are not counted yet ([`evaluate_export`]). Dropping it
+/// counts nothing: an export that failed before anything was written costs no budget.
+#[must_use = "an export is only counted by `PendingExport::commit`"]
+#[derive(Debug, Default)]
+pub struct PendingExport {
+    units: u32,
+}
+
+impl PendingExport {
+    /// Test hook: an evaluated export of `units` units.
+    #[cfg(test)]
+    pub fn for_test(units: u32) -> PendingExport {
+        PendingExport { units }
+    }
+
+    /// Counts the export (rate limit checked again: another window may have exported meanwhile).
+    pub fn commit(self) -> Result<()> {
+        if self.units == 0 {
+            return Ok(());
+        }
+        charge(|c| &mut c.export, self.units, export_pause)
+    }
+}
+
+/// The export rule and a check of the export rate limit, without counting: for exports that are
+/// produced first (a PDF typeset) and counted with [`PendingExport::commit`] right before the
+/// file is written, so a failed typesetting never uses up the budget. Everything else uses
+/// [`check_export`].
+pub fn evaluate_export(request: &ExportRequest) -> Result<(ExportGrant, PendingExport)> {
+    let (grant, units) = evaluate_rule(request)?;
+    if units == 0 {
+        return Ok((grant, PendingExport::default()));
     }
     let mut st = state().lock();
     if !st.blocked.is_empty() {
@@ -406,18 +480,115 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
     }
     let _file = lock_file(&st);
     sync(&mut st);
-    let now = Instant::now();
-    let units = eval.units();
-    if let Err(wait) = st.counters.export.check(now, units) {
-        return Err(export_pause(wait));
+    st.counters.export.check(Instant::now(), units).map_err(export_pause)?;
+    Ok((grant, PendingExport { units }))
+}
+
+/// The export rule alone (no rate limit, no state): the grant and the units it would count
+/// (0 when nothing protected is in it).
+fn evaluate_rule(request: &ExportRequest) -> Result<(ExportGrant, u32)> {
+    let content = CONTENT.read().clone();
+    let eval = match &content {
+        Some(store) => policy::evaluate(request, store.as_ref())?,
+        None => policy::evaluate(request, &NoContent)?,
+    };
+    let units = if eval.has_protected { eval.units() } else { 0 };
+    Ok((eval.grant, units))
+}
+
+/// Showing the same quote again within this span is free ([`check_export_once`]).
+pub const EXPORT_RECHARGE: Duration = Duration::from_secs(3600);
+
+/// [`check_export`] for an output that is shown again and again (a slide deck reopened, a quote
+/// slide resolved after loading): the rule is applied every time, but the units are counted once
+/// per `key` (one quote with its range) within [`EXPORT_RECHARGE`]. The real export (PDF, PNG)
+/// goes through [`check_export`] and is always counted.
+pub fn check_export_once(request: &ExportRequest, key: &str) -> Result<ExportGrant> {
+    check_exports_once(&[(request, key)]).pop().unwrap_or_else(|| Err(ContentError::Other("[internal] export check returned no result".into())))
+}
+
+/// [`check_export_once`] for many outputs at once (a slide deck resolving all its quotes): the
+/// rule per item, then one lock, one state-file sync and one save for the whole batch instead of a
+/// round of file I/O under the global lock per quote. Items are counted in order, so the outcome
+/// is the same as asking one by one: once the budget is used up, the remaining new ones pause.
+pub fn check_exports_once(items: &[(&ExportRequest, &str)]) -> Vec<Result<ExportGrant>> {
+    let rules: Vec<Result<(ExportGrant, u32)>> = items.iter().map(|(request, _)| evaluate_rule(request)).collect();
+    let charges: Vec<(u32, &str)> = rules.iter().zip(items).map(|(r, (_, key))| (r.as_ref().map_or(0, |(_, u)| *u), *key)).collect();
+    let counted = count_once(&charges);
+    rules
+        .into_iter()
+        .zip(counted)
+        .map(|(rule, counted)| {
+            let (grant, _) = rule?;
+            counted?;
+            Ok(grant)
+        })
+        .collect()
+}
+
+/// Counts `units` per `key` unless the key was counted within [`EXPORT_RECHARGE`] (or earlier in
+/// this batch); items with 0 units are free. One state-file round for all of them.
+fn count_once(items: &[(u32, &str)]) -> Vec<Result<()>> {
+    let mut out: Vec<Result<()>> = items.iter().map(|_| Ok(())).collect();
+    if items.iter().all(|(units, _)| *units == 0) {
+        return out;
     }
-    st.counters.export.record(now, units);
+    let mut st = state().lock();
+    if !st.blocked.is_empty() {
+        for (slot, (units, _)) in out.iter_mut().zip(items) {
+            if *units > 0 {
+                *slot = Err(blocked_error(&st.blocked));
+            }
+        }
+        return out;
+    }
+    let now = Instant::now();
+    st.exports_seen.retain(|_, t| now.saturating_duration_since(*t) < EXPORT_RECHARGE);
+    if items.iter().all(|(units, key)| *units == 0 || st.exports_seen.contains_key(*key)) {
+        return out;
+    }
+    let _file = lock_file(&st);
+    sync(&mut st);
+    // Items counted now, and later items with a key counted now (free, but only if the save holds).
+    let mut fresh: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, (units, key)) in items.iter().enumerate() {
+        if *units == 0 || st.exports_seen.contains_key(*key) {
+            continue;
+        }
+        if let Some(same) = fresh.get_mut(key) {
+            same.push(i);
+            continue;
+        }
+        match st.counters.export.check(now, *units) {
+            Ok(()) => {
+                st.counters.export.record(now, *units);
+                fresh.insert(*key, vec![i]);
+            }
+            Err(wait) => out[i] = Err(export_pause(wait)),
+        }
+    }
+    if fresh.is_empty() {
+        return out;
+    }
     persist(&mut st);
     if !st.saved {
-        return Err(unsaved_error());
+        for i in fresh.values().flatten() {
+            out[*i] = Err(unsaved_error());
+        }
+        return out;
     }
-    Ok(eval.grant)
+    if st.exports_seen.len() + fresh.len() > MAX_EXPORTS_SEEN {
+        st.exports_seen.clear();
+    }
+    let stamped = Instant::now();
+    for key in fresh.into_keys() {
+        st.exports_seen.insert(key.to_string(), stamped);
+    }
+    out
 }
+
+/// Keys [`check_export_once`] remembers at most (more only within an hour of heavy use).
+const MAX_EXPORTS_SEEN: usize = 20_000;
 
 // ---------------------------------------------------------------------------------------------
 // Content access for the rule
@@ -426,9 +597,6 @@ pub fn check_export(request: &ExportRequest) -> Result<ExportGrant> {
 struct NoContent;
 
 impl Lookup for NoContent {
-    fn verse_len(&self, _: &str, _: i64) -> Option<usize> {
-        None
-    }
     fn block(&self, _: i64, _: i64) -> Option<BlockInfo> {
         None
     }
@@ -436,9 +604,6 @@ impl Lookup for NoContent {
         None
     }
     fn version_title(&self, _: &str) -> Option<String> {
-        None
-    }
-    fn chapter_citation(&self, _: &str, _: i64) -> Option<String> {
         None
     }
     fn whole_len(&self, _: &Whole) -> Option<usize> {
@@ -459,20 +624,6 @@ fn version_db(code: &str) -> Db {
 }
 
 impl Lookup for ContentStore {
-    fn verse_len(&self, version: &str, canon_id: i64) -> Option<usize> {
-        self.with(version_db(version), |c| {
-            Ok(c.query_row(
-                "SELECT v.text FROM verse v JOIN version x ON x.id = v.version_id WHERE x.code = ?1 AND v.canon_id = ?2",
-                rusqlite::params![version, canon_id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?)
-        })
-        .ok()
-        .flatten()
-        .map(|t| t.chars().count())
-    }
-
     fn block(&self, work_id: i64, block_id: i64) -> Option<BlockInfo> {
         self.with(Db::Library, |c| {
             Ok(c.query_row(
@@ -534,52 +685,47 @@ impl Lookup for ContentStore {
         }
     }
 
-    fn chapter_citation(&self, version: &str, chapter: i64) -> Option<String> {
-        let (title, lang): (String, String) = self
-            .with(version_db(version), |c| {
-                Ok(c.query_row("SELECT title, lang FROM version WHERE code = ?1", [version], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
-            })
-            .ok()
-            .flatten()?;
-        let (book, number) = (chapter / 1000, chapter % 1000);
-        let abbr: Option<String> = self
-            .with(Db::Bible, |c| {
-                Ok(c.query_row("SELECT abbr_de, abbr_en FROM book WHERE id = ?1", [book], |r| {
-                    let (de, en): (String, String) = match crate::modules::canon::display_abbr(book) {
-                        Some((de, en)) => (de.to_string(), en.to_string()),
-                        None => (r.get(0)?, r.get(1)?),
-                    };
-                    Ok(if lang == "de" { de } else { en })
-                })
-                .optional()?)
-            })
-            .ok()
-            .flatten();
-        Some(format!("{title} – {} {number}", abbr.unwrap_or_else(|| book.to_string())))
-    }
-
     fn whole_len(&self, whole: &Whole) -> Option<usize> {
-        let n: Option<i64> = match whole {
-            Whole::Work(work_id) => self.with(Db::Library, |c| {
+        let Whole::Work(work_id) = whole;
+        let key = (self.generation, *work_id);
+        if let Some(n) = WHOLE_LENS.lock().as_ref().and_then(|m| m.get(&key).copied()) {
+            return Some(n);
+        }
+        let n: Option<i64> = self
+            .with(Db::Library, |c| {
                 Ok(c.query_row(
                     "SELECT SUM(length(json_extract(b.json, '$.text'))) FROM block b JOIN section s ON s.id = b.section_id WHERE s.work_id = ?1",
                     [work_id],
                     |r| r.get(0),
                 )?)
-            }),
-            Whole::Book { version, book } => self.with(version_db(version), |c| {
-                Ok(c.query_row(
-                    "SELECT SUM(length(v.text)) FROM verse v JOIN version x ON x.id = v.version_id
-                      WHERE x.code = ?1 AND v.canon_id BETWEEN ?2 * 1000000 AND ?2 * 1000000 + 999999",
-                    rusqlite::params![version, book],
-                    |r| r.get(0),
-                )?)
-            }),
-        }
-        .ok()
-        .flatten();
-        n.map(|n| n.max(0) as usize)
+            })
+            .ok()
+            .flatten();
+        let n = n.map(|n| n.max(0) as usize)?;
+        remember_whole_len(key, n);
+        Some(n)
     }
+}
+
+/// Total protected characters per work, by content generation: the share rule needs it on every
+/// export check (each slide quote, share card, citation), and it scans every block of the work.
+/// The content of a generation never changes, so it is computed once.
+static WHOLE_LENS: Mutex<Option<HashMap<(u64, i64), usize>>> = Mutex::new(None);
+
+/// Works whose total is kept at most (more than the library holds).
+const MAX_WHOLE_LENS: usize = 10_000;
+
+fn remember_whole_len(key: (u64, i64), n: usize) {
+    remember_in(WHOLE_LENS.lock().get_or_insert_with(HashMap::new), key, n);
+}
+
+fn remember_in(map: &mut HashMap<(u64, i64), usize>, key: (u64, i64), n: usize) {
+    // A new content generation (an update was opened): totals of the old one are gone.
+    map.retain(|(g, _), _| *g == key.0);
+    if map.len() >= MAX_WHOLE_LENS {
+        map.clear();
+    }
+    map.insert(key, n);
 }
 
 #[cfg(test)]
@@ -593,20 +739,26 @@ mod tests {
             truncated: true,
             citation_required: true,
             citation: Some("X".into()),
-            citations: vec![
-                FrameCitation::Work { work_id: 1, section_id: 9, block_ids: vec![2], citation: "A, W – S".into() },
-                FrameCitation::Rnt { version: "RNT1630".into(), chapter: 43_003, canon_ids: vec![43_003_016], citation: "R – Joh 3".into() },
-            ],
+            citations: vec![FrameCitation::Work { work_id: 1, section_id: 9, block_ids: vec![2], citation: "A, W – S".into() }],
         };
         let v = serde_json::to_value(&g).unwrap();
         assert_eq!(v["truncated"], true);
         assert_eq!(v["citationRequired"], true);
         assert_eq!(v["sources"][0]["type"], "work");
         assert_eq!(v["citations"][0], serde_json::json!({ "type": "work", "workId": 1, "sectionId": 9, "blockIds": [2], "citation": "A, W – S" }));
-        assert_eq!(v["citations"][1]["canonIds"], serde_json::json!([43_003_016]));
         assert_eq!(g.citation_for_block(1, 2), Some("A, W – S"));
         assert_eq!(g.citation_for_block(1, 3), None);
-        assert_eq!(g.citation_for_verse("RNT1630", 43_003_016), Some("R – Joh 3"));
+    }
+
+    #[test]
+    fn edition_matter_follows_the_edition_and_the_lock() {
+        assert!(check_edition_matter("RNT1630").is_ok());
+        assert!(check_edition_matter("NO-SUCH-EDITION").is_err(), "an unknown edition is refused");
+        block_for_test(vec!["x".into()]);
+        let e = check_edition_matter("RNT1630").unwrap_err().to_string();
+        block_for_test(Vec::new());
+        assert!(!e.is_empty());
+        assert!(check_edition_matter("RNT1630").is_ok());
     }
 
     #[test]
@@ -618,6 +770,23 @@ mod tests {
         let g = check_export(&req).unwrap();
         assert!(!g.truncated);
         assert!(!g.citation_required);
+    }
+
+    /// The Racovian NT 1630 is free: any amount of it passes untruncated and never touches the
+    /// export bucket (since 2026-12-14).
+    #[test]
+    fn rnt_export_never_charges_the_export_bucket() {
+        let book: Vec<i64> = (1..=28).flat_map(|c| (1..=80).map(move |v| 40_000_000 + c * 1000 + v)).collect();
+        for kind in [ExportKind::Copy, ExportKind::Pdf, ExportKind::Ai, ExportKind::Speech] {
+            for _ in 0..50 {
+                let req = ExportRequest { kind, sources: vec![ExportSource::Bible { version: "RNT1630".into(), canon_ids: book.clone() }] };
+                let g = check_export(&req).unwrap();
+                assert!(!g.truncated);
+                assert!(!g.citation_required);
+                assert!(g.citations.is_empty());
+            }
+        }
+        assert_eq!(state().lock().counters.export.recorded(), 0);
     }
 
     #[test]
@@ -647,16 +816,64 @@ mod tests {
     /// same chapters again and again never pauses, 40 new chapters in a minute still do.
     #[test]
     fn previews_charge_each_unit_once() {
-        let keys: Vec<String> = (0..3).map(|i| format!("rnt:{i}")).collect();
+        let keys: Vec<String> = (0..3).map(|i| format!("sec:{i}")).collect();
         for _ in 0..100 {
-            check_read_seen(ReadKind::RntChapter, &keys).unwrap();
+            check_read_seen(ReadKind::WorkSection, &keys).unwrap();
         }
-        assert_eq!(read_units_recorded(ReadKind::RntChapter), 3);
-        let more: Vec<String> = (3..40).map(|i| format!("rnt:{i}")).collect();
-        check_read_seen(ReadKind::RntChapter, &more).unwrap();
-        let err = check_read_seen(ReadKind::RntChapter, &["rnt:40".to_string()]).unwrap_err().to_string();
+        assert_eq!(read_units_recorded(ReadKind::WorkSection), 3);
+        let more: Vec<String> = (3..40).map(|i| format!("sec:{i}")).collect();
+        check_read_seen(ReadKind::WorkSection, &more).unwrap();
+        let err = check_read_seen(ReadKind::WorkSection, &["sec:40".to_string()]).unwrap_err().to_string();
         assert!(err.starts_with("[read-pause:"), "{err}");
-        assert!(check_read_seen(ReadKind::RntChapter, &keys).is_ok(), "already shown units stay free");
+        assert!(check_read_seen(ReadKind::WorkSection, &keys).is_ok(), "already shown units stay free");
+    }
+
+    /// An export that fails before its file exists costs nothing; a counted one is checked again.
+    #[test]
+    fn pending_exports_count_only_when_committed() {
+        drop(PendingExport { units: 40 });
+        assert_eq!(state().lock().counters.export.recorded(), 0, "a dropped export is not counted");
+        PendingExport { units: 40 }.commit().unwrap();
+        assert_eq!(state().lock().counters.export.recorded(), 40);
+        PendingExport::default().commit().unwrap();
+        assert_eq!(state().lock().counters.export.recorded(), 40, "nothing protected, nothing counted");
+        let err = PendingExport { units: 10_000 }.commit().unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+    }
+
+    /// A slide deck opened again and again counts each quote once per hour, not on every open.
+    #[test]
+    fn quotes_shown_again_are_counted_once() {
+        for _ in 0..100 {
+            assert!(count_once(&[(2, "slides:7:1:0-900")])[0].is_ok());
+        }
+        assert_eq!(state().lock().counters.export.recorded(), 2);
+        assert!(count_once(&[(2, "slides:7:1:0-901")])[0].is_ok());
+        assert_eq!(state().lock().counters.export.recorded(), 4, "another range is another quote");
+        block_for_test(vec!["x".into()]);
+        let err = count_once(&[(2, "slides:7:1:0-900")]).remove(0).unwrap_err().to_string();
+        assert!(err.starts_with("[guard-blocked]"), "{err}");
+    }
+
+    /// A deck resolving all its quotes in one batch counts like asking one by one: each new quote
+    /// once, repeats within the batch free, and once the budget is used up only the rest pauses.
+    #[test]
+    fn a_batch_of_quotes_counts_in_order() {
+        let keys: Vec<String> = (0..200).map(|i| format!("slides:7:{i}:0-600")).collect();
+        let mut items: Vec<(u32, &str)> = keys.iter().map(|k| (2, k.as_str())).collect();
+        items.push((2, keys[0].as_str()));
+        items.push((0, "free"));
+        let out = count_once(&items);
+        let budget = throttle::EXPORT_WINDOWS[0].limit as usize / 2;
+        assert!(out[..budget].iter().all(Result::is_ok));
+        assert!(out[budget..200].iter().all(|r| r.as_ref().unwrap_err().to_string().starts_with("[export-pause:")));
+        assert!(out[200].is_ok(), "a repeat of a counted quote is free");
+        assert!(out[201].is_ok(), "nothing protected, nothing counted");
+        assert_eq!(state().lock().counters.export.recorded() as usize, 2 * budget);
+        // Opened again: the counted quotes are free, the paused ones still pause.
+        let again = count_once(&items);
+        assert!(again[..budget].iter().all(Result::is_ok));
+        assert!(again[budget].is_err());
     }
 
     #[test]
@@ -667,6 +884,23 @@ mod tests {
         assert!(err.starts_with("[export-pause:"), "{err}");
         // The pot for protected works and the RNT is untouched.
         assert!(state().lock().counters.export.check(Instant::now(), 300).is_ok());
+    }
+
+    /// Excerpts handed to an AI client draw on the export budget quotes use, so paging through
+    /// search results ends at the same hourly limit as asking for quotes.
+    #[test]
+    fn ai_excerpts_draw_on_the_export_budget() {
+        check_export_chars(0).unwrap();
+        assert_eq!(export_units_recorded(), 0);
+        check_export_chars(1).unwrap();
+        check_export_chars(EXPORT_UNIT_CHARS + 1).unwrap();
+        assert_eq!(export_units_recorded(), 3);
+        let hour = throttle::EXPORT_WINDOWS[0].limit as usize;
+        check_export_chars((hour - 3) * EXPORT_UNIT_CHARS).unwrap();
+        let err = check_export_chars(1).unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+        // The same pot as quotes: an export of protected text is paused as well.
+        assert!(state().lock().counters.export.check(Instant::now(), 1).is_err());
     }
 
     /// The app and the MCP server are two processes with one `guard.state`: stamps written by the
@@ -693,6 +927,31 @@ mod tests {
         state().lock().store = None;
     }
 
+    /// The state file is only read again when another process wrote it since our last save; a
+    /// write after our first charge still counts here.
+    #[test]
+    fn a_later_write_of_another_process_counts_and_an_unchanged_file_is_not_reread() {
+        let dir = std::env::temp_dir().join(format!("sozzini-guard-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        init(&dir);
+        check_read(ReadKind::WorkSection, 1).unwrap();
+        {
+            let st = state().lock();
+            let store = st.store.as_ref().unwrap();
+            assert_eq!(st.disk, Some(store.signature()), "our own save is remembered");
+        }
+        let (key, build) = throttle::store_key();
+        let other = throttle::Store::new(throttle::state_path(&dir), key, &build);
+        let mut theirs = throttle::Counters::default();
+        assert_eq!(other.load(&mut theirs, Instant::now(), SystemTime::now()), throttle::LoadOutcome::Restored);
+        theirs.read_bucket(ReadKind::WorkSection).record(Instant::now() - Duration::from_secs(5), 39);
+        other.save(&theirs, Instant::now(), SystemTime::now()).unwrap();
+        let err = check_read(ReadKind::WorkSection, 1).unwrap_err().to_string();
+        assert!(err.starts_with("[read-pause:"), "{err}");
+        state().lock().store = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// QA 0.4.0 R2-N1: when the counters cannot be saved (here the app data folder is read-only,
     /// like a state file locked with `chflags uchg`), protected reads and exports stop instead of
     /// running on a budget that a restart would reset; they work again once saving works.
@@ -713,6 +972,18 @@ mod tests {
         check_read(ReadKind::WorkSection, 1).unwrap();
         state().lock().store = None;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Work totals are kept per content generation; opening another generation forgets the old.
+    #[test]
+    fn work_totals_are_kept_per_generation() {
+        let mut map = HashMap::new();
+        remember_in(&mut map, (1, 7), 1000);
+        remember_in(&mut map, (1, 8), 500);
+        assert_eq!(map.get(&(1, 7)), Some(&1000));
+        remember_in(&mut map, (2, 7), 1200);
+        assert_eq!(map.len(), 1, "the old generation is forgotten");
+        assert_eq!(map.get(&(2, 7)), Some(&1200));
     }
 
     #[test]
@@ -788,9 +1059,9 @@ mod content_tests {
         Some(ContentStore::open(&dir).expect("open package"))
     }
 
-    /// The share rule's totals and the per-frame citations on the real package.
+    /// The share rule's totals on the real package.
     #[test]
-    fn whole_lengths_and_chapter_citations() {
+    fn whole_lengths() {
         let Some(s) = store() else { return };
         let blocks: Vec<(i64, String)> = s
             .with(Db::Library, |c| {
@@ -820,11 +1091,5 @@ mod content_tests {
             sizes.iter().filter(|n| **n > 900_000).count()
         );
         assert_eq!(s.whole_len(&Whole::Work(-1)), None, "unknown work: no total, nothing granted");
-
-        let john = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 43 }).unwrap();
-        let jude = s.whole_len(&Whole::Book { version: "RNT1630".into(), book: 65 }).unwrap();
-        assert!(john > 50_000 && jude > 1_000 && jude < john, "John {john}, Jude {jude}");
-        eprintln!("RNT1630: John {john} characters, Jude {jude}");
-        assert_eq!(s.chapter_citation("RNT1630", 43_003).as_deref(), Some("Das Neue Testament (Raków 1630) – Joh 3"));
     }
 }

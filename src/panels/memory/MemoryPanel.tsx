@@ -44,6 +44,7 @@ import {
   type Diff,
   type Mode,
 } from './practice';
+import { FIND_ROOT } from '../../app/find/registry';
 
 /** Deck filter: `null` = all verses, `''` = verses without a deck. */
 type DeckFilter = string | null;
@@ -51,6 +52,8 @@ type DeckFilter = string | null;
 /** Passages per `user_resolve_quotes` call (its limit). */
 const RESOLVE_CHUNK = 50;
 const texts = new Map<string, Promise<string>>();
+/** Bound of `texts` (oldest out first): a long session stays small. */
+const TEXT_CACHE_MAX = 2000;
 const textKey = (v: MemoryVerse) => `${v.version}:${v.canonFrom}-${v.canonTo}`;
 
 /**
@@ -76,7 +79,9 @@ function verseText(v: MemoryVerse, ahead: MemoryVerse[] = []): Promise<string> {
       text.catch(() => texts.delete(key));
     });
   }
-  return texts.get(textKey(v))!;
+  const text = texts.get(textKey(v))!;
+  while (texts.size > TEXT_CACHE_MAX) texts.delete(texts.keys().next().value!);
+  return text;
 }
 
 /** Today's calendar day, updated when the window gets focus and once a minute (past midnight). */
@@ -219,7 +224,7 @@ function Session({
       alive = false;
     };
     // The same verse may come twice in a row ("again"): `pos` re-runs the effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per card only; a list, level or UI language change must not reset the card being answered
   }, [id, pos]);
   useEffect(() => {
     if ((text != null || error != null) && !typing) card.current?.focus({ preventScroll: true });
@@ -478,7 +483,7 @@ export function MemoryPanel(props: PanelProps) {
         <Brain size={15} aria-hidden />
         <span className="panel-title">{t('panel.memory')}</span>
       </PanelHeader>
-      <div className="mm-scroll">
+      <div className="mm-scroll" {...FIND_ROOT}>
         <div className="mm-wrap">
           {session ? (
             <>

@@ -20,7 +20,7 @@ export function DidYouMean({ text, target, active, onPick }: { text: string; tar
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `target` (a new object each render) is captured by `key`
   }, [text, key, active]);
   if (!spelling) return null;
   return (

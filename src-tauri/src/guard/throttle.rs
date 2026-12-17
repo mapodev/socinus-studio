@@ -29,17 +29,30 @@ const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// Read throttle limits per kind (well above human reading speed).
-pub fn read_windows(kind: ReadKind) -> [Window; 2] {
+/// Read throttle limits per kind (well above human reading speed). Work sections and their
+/// apparatus also have a day window: the hour limit around the clock would let a scripted reader
+/// page through the whole protected library in a few days.
+pub fn read_windows(kind: ReadKind) -> &'static [Window] {
     match kind {
-        ReadKind::WorkSection => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
-        ReadKind::RntChapter => [Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
-        ReadKind::Apparatus => [Window { span: MINUTE, limit: 120 }, Window { span: HOUR, limit: 1800 }],
-        ReadKind::Excerpt => [Window { span: MINUTE, limit: 600 }, Window { span: HOUR, limit: 6000 }],
+        ReadKind::WorkSection => &[Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }, Window { span: DAY, limit: 3000 }],
+        ReadKind::RntChapter => &[Window { span: MINUTE, limit: 40 }, Window { span: HOUR, limit: 600 }],
+        ReadKind::Apparatus => &[Window { span: MINUTE, limit: 120 }, Window { span: HOUR, limit: 1800 }, Window { span: DAY, limit: 3000 }],
+        ReadKind::Excerpt => &[Window { span: MINUTE, limit: 600 }, Window { span: HOUR, limit: 6000 }],
         // Distinct dispute dossiers (id + language) opened: the trainer and the dossier page stay
         // usable (a round of new cards, a study evening), paging through all 189 language
         // variants takes days (`guard::check_dossier`, ADR 0002).
-        ReadKind::Dossier => [Window { span: HOUR, limit: 20 }, Window { span: DAY, limit: 60 }],
+        ReadKind::Dossier => &[Window { span: HOUR, limit: 20 }, Window { span: DAY, limit: 60 }],
+    }
+}
+
+/// Caps of the read counters in a version-1 state file (minute and hour windows only), to
+/// recognise its penalty state ([`v1_penalty_stamp`]).
+fn v1_read_cap(key: &str) -> Option<u32> {
+    match key {
+        "workSection" | "rntChapter" => Some(600),
+        "apparatus" => Some(1800),
+        "excerpt" => Some(6000),
+        _ => None,
     }
 }
 
@@ -59,6 +72,16 @@ pub const DOSSIER_EXPORT_WINDOWS: [Window; 2] = [Window { span: HOUR, limit: 60 
 const V1_EXPORT_CAP: u32 = 40;
 /// Current version of the state file payload.
 const PAYLOAD_VERSION: u32 = 2;
+
+/// Records falling into the same slot of this length share one stamp ([`Bucket::record`]).
+pub const MERGE_SLOT: Duration = Duration::from_secs(1);
+
+/// Slot of `t`, counted from a fixed point of this process; `None` before it (stamps loaded from
+/// the file that predate the process are never merged into).
+fn merge_slot(t: Instant) -> Option<u128> {
+    static BASE: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    t.checked_duration_since(*BASE).map(|d| d.as_millis() / MERGE_SLOT.as_millis())
+}
 
 /// Counter of one kind: stamps with amounts, ascending.
 #[derive(Debug, Clone)]
@@ -123,10 +146,26 @@ impl Bucket {
         self.stamps.iter().map(|&(_, u)| u).sum()
     }
 
-    /// Records `units` units at `now`.
+    /// Records `units` units at `now`. Records within the same [`MERGE_SLOT`] share one stamp at
+    /// the latest of their times (never earlier: merged units leave the windows at most one slot
+    /// later, never sooner), so a scrolling reader does not grow the state file by one stamp per
+    /// call (the file is read, checked and rewritten on every charge).
     pub fn record(&mut self, now: Instant, units: u32) {
         let cap = self.windows.iter().map(|w| w.limit).max().unwrap_or(1);
-        self.stamps.push_back((now, units.clamp(1, cap)));
+        let units = units.clamp(1, cap);
+        if let Some(last) = self.stamps.back_mut() {
+            if last.0 <= now && merge_slot(last.0).is_some() && merge_slot(last.0) == merge_slot(now) {
+                *last = (now, last.1.saturating_add(units));
+                return;
+            }
+        }
+        self.stamps.push_back((now, units));
+    }
+
+    /// Number of stamps kept (tests: merging).
+    #[cfg(test)]
+    pub fn stamp_count(&self) -> usize {
+        self.stamps.len()
     }
 
     /// Strictest state: every window full from `now`.
@@ -165,7 +204,7 @@ const DOSSIER_EXPORT_KEY: &str = "dossierExport";
 impl Default for Counters {
     fn default() -> Self {
         Counters {
-            read: READ_KINDS.iter().map(|&k| (kind_key(k), Bucket::new(&read_windows(k)))).collect(),
+            read: READ_KINDS.iter().map(|&k| (kind_key(k), Bucket::new(read_windows(k)))).collect(),
             export: Bucket::new(&EXPORT_WINDOWS),
             dossier_export: Bucket::new(&DOSSIER_EXPORT_WINDOWS),
         }
@@ -244,6 +283,26 @@ pub struct Store {
     mirror: Option<PathBuf>,
     key: [u8; 32],
     build: String,
+}
+
+/// What identifies one written version of the state file and its mirror (file id, length, mtime):
+/// unchanged since our last load or save means no other process wrote in between.
+pub type FileSignature = [Option<(u64, u64, SystemTime)>; 2];
+
+fn file_signature(path: &Path) -> Option<(u64, u64, SystemTime)> {
+    let m = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let id = std::os::unix::fs::MetadataExt::ino(&m);
+    #[cfg(not(unix))]
+    let id = 0;
+    Some((id, m.len(), m.modified().ok()?))
+}
+
+impl Store {
+    /// Signature of the state file and its mirror as they are on disk now.
+    pub fn signature(&self) -> FileSignature {
+        [file_signature(&self.path), self.mirror.as_deref().and_then(file_signature)]
+    }
 }
 
 fn unix_ms(t: SystemTime) -> u64 {
@@ -406,7 +465,7 @@ fn v1_penalty_stamp(payload: &Payload) -> Option<u64> {
     let caps = Counters::default();
     let mut at: Option<u64> = None;
     for (key, bucket) in caps.buckets().filter(|(k, _)| V1_KEYS.contains(k)) {
-        let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1) };
+        let cap = if key == EXPORT_KEY { V1_EXPORT_CAP } else { v1_read_cap(key).unwrap_or_else(|| bucket.windows.iter().map(|w| w.limit).max().unwrap_or(1)) };
         match payload.buckets.get(key).map(Vec::as_slice) {
             Some(&[(ms, units)]) if units == cap && at.is_none_or(|t| t == ms) => at = Some(ms),
             _ => return None,
@@ -453,7 +512,7 @@ mod tests {
 
     #[test]
     fn minute_window_blocks_and_releases() {
-        let mut b = Bucket::new(&read_windows(ReadKind::WorkSection));
+        let mut b = Bucket::new(read_windows(ReadKind::WorkSection));
         let t0 = Instant::now();
         for i in 0..40 {
             assert!(b.check(t0 + Duration::from_millis(i * 10), 1).is_ok());
@@ -464,9 +523,37 @@ mod tests {
         assert!(b.check(t0 + Duration::from_secs(61), 1).is_ok());
     }
 
+    /// Work sections under the hour limit around the clock still hit the day window (3,000), and
+    /// the stamps survive a save and load (the state file keeps a day of them).
+    #[test]
+    fn day_window_blocks_round_the_clock_section_reading() {
+        let mut c = Counters::default();
+        let t0 = Instant::now();
+        let mut t = t0;
+        let mut ok = 0u32;
+        // 480 per hour: under the minute (40) and hour (600) limits.
+        while c.read_bucket(ReadKind::WorkSection).check(t, 1).is_ok() {
+            c.read_bucket(ReadKind::WorkSection).record(t, 1);
+            ok += 1;
+            t += Duration::from_millis(7500);
+            assert!(ok <= 3000, "the day window must stop it");
+        }
+        assert_eq!(ok, 3000);
+        let wait = c.read_bucket(ReadKind::WorkSection).check(t, 1).unwrap_err();
+        assert!(wait > HOUR, "{wait:?}");
+        let dir = tmpdir("day-window");
+        let store = Store::new(dir.join("guard.state"), [7; 32], "build");
+        let wall = SystemTime::now();
+        store.save(&c, t, wall).unwrap();
+        let mut back = Counters::default();
+        assert_eq!(store.load(&mut back, t, wall), LoadOutcome::Restored);
+        assert!(back.read_bucket(ReadKind::WorkSection).check(t, 1).is_err(), "restored from the file");
+        assert_eq!(read_windows(ReadKind::Apparatus).last().map(|w| w.span), Some(DAY));
+    }
+
     #[test]
     fn hour_window_blocks_steady_scraping() {
-        let mut b = Bucket::new(&read_windows(ReadKind::WorkSection));
+        let mut b = Bucket::new(read_windows(ReadKind::WorkSection));
         let t0 = Instant::now();
         // 30 per minute stays under the minute limit but reaches the hour limit after 20 minutes.
         let mut t = t0;
@@ -711,7 +798,7 @@ mod tests {
 
     #[test]
     fn dossier_windows() {
-        let mut d = Bucket::new(&read_windows(ReadKind::Dossier));
+        let mut d = Bucket::new(read_windows(ReadKind::Dossier));
         let t0 = Instant::now();
         d.record(t0, 20);
         assert!(d.check(t0, 1).is_err(), "20 dossiers an hour");
@@ -736,5 +823,34 @@ mod tests {
         let mut c = Counters::default();
         assert_eq!(Store::new(state_path(&dir), [4; 32], "b2").load(&mut c, now, wall), LoadOutcome::Fresh);
         assert!(c.export.check(now, 1).is_ok());
+    }
+
+    #[test]
+    fn records_within_one_slot_share_a_stamp_and_still_count_in_full() {
+        let mut b = Bucket::new(read_windows(ReadKind::Excerpt));
+        let t0 = Instant::now() + Duration::from_secs(5);
+        b.record(t0, 3);
+        b.record(t0, 4);
+        assert_eq!(b.stamp_count(), 1);
+        assert_eq!(b.recorded(), 7);
+        b.record(t0 + MERGE_SLOT * 2, 1);
+        assert_eq!(b.stamp_count(), 2, "a later slot gets its own stamp");
+        // The merged units leave the minute window no sooner than the last of them.
+        let later = t0 + MERGE_SLOT * 2;
+        b.record(later + Duration::from_secs(3), 590);
+        assert!(b.check(later + Duration::from_secs(4), 10).is_err(), "600 per minute: 7 + 1 + 590 + 10 > 600");
+        assert!(b.check(t0 + Duration::from_secs(64), 10).is_ok(), "the first records left the window");
+    }
+
+    #[test]
+    fn a_scroll_burst_does_not_grow_the_state_file_per_call() {
+        let mut c = Counters::default();
+        let t0 = Instant::now();
+        for i in 0..50 {
+            c.read_bucket(ReadKind::Excerpt).record(t0 + Duration::from_millis(i), 1);
+        }
+        let stamps = c.read_bucket(ReadKind::Excerpt).stamp_count();
+        assert!(stamps <= 2, "{stamps} stamps for one burst");
+        assert_eq!(c.read_bucket(ReadKind::Excerpt).recorded(), 50);
     }
 }

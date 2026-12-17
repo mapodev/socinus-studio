@@ -116,7 +116,7 @@
 .search-imp h4 { margin: 4px 0; font-family: var(--font-small); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-text-secondary); }
 .search-imp-hint { margin: 0; font-family: var(--font-small); font-size: 12px; }
 .search-conc { display: flex; flex-direction: column; gap: 6px; }
-.search-conc-books { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 3px 8px; align-items: center; max-height: 260px; overflow: auto; }
+.search-conc-books { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 3px 8px; align-items: center; max-height: 260px; overflow: auto; overscroll-behavior: contain; }
 .search-conc-book { display: contents; font-family: var(--font-small); font-size: 12px; }
 .search-conc-book .name { color: var(--c-text); white-space: nowrap; }
 .search-conc-book .bar { height: 6px; border-radius: 3px; background: var(--c-separator); overflow: hidden; }

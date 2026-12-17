@@ -5,7 +5,7 @@
  * matched words marked, hits per book as a small bar chart, click → reader, export as Markdown/PDF.
  * Loaded lazily with the tab.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, FileDown, FileText, Plus, RotateCcw, X } from 'lucide-react';
 import { api, inTauri, userApi, type BookInfo, type StrongHit, type VersionInfo } from '../../../ipc/api';
 import { grammarApi, grammarErrorKey, type GrammarBasis, type GrammarDim, type GrammarFacets, type GrammarLink, type GrammarPage, type GrammarTestament } from '../../../ipc/grammar';
@@ -29,53 +29,19 @@ import { HitsInSelect, OpenInButton, useHitsTarget, useVersesIn } from '../HitsI
 import { RangeSelect, spansOfKey, useSavedRanges } from '../RangeSelect';
 import { builtinName, BUILTIN_RANGES, parseRangeKey } from '../ranges';
 import { extractInlineRange } from '../inlineRange';
-import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot, type Vocabulary } from './model';
+import { DIMS, MAX_DISTANCE, MAX_SLOTS, defaultLink, emptySlot, grammarText, parseGrammarText, slotIsEmpty, toDto, type GrammarState, type Slot } from './model';
 import { EXPORT_MAX, exportBlocks, exportMarkdown, type ExportInput } from './export';
 import { HitAnalysisView, KwicView, openVerse, ViewSwitch, type HitView } from '../analysis/ViewSwitch';
 import { useTabResults } from '../analysis/results';
 import { SaveSearchButton, useSavedRun } from '../saved/SavedSearches';
 import { sanitizeGrammar } from '../saved/model';
+import { useFacets, vocabOf } from './facets';
 import './texts';
 import './grammar.css';
 
 const PAGE = 50;
 const EMPTY: GrammarState = { testament: 'NT', slots: [emptySlot()], links: [] };
 
-const facetCache = new Map<GrammarTestament, Promise<GrammarFacets>>();
-function loadFacets(t: GrammarTestament): Promise<GrammarFacets> {
-  let p = facetCache.get(t);
-  if (!p) {
-    p = grammarApi.facets(t);
-    p.catch(() => facetCache.delete(t));
-    facetCache.set(t, p);
-  }
-  return p;
-}
-
-function useFacets(t: GrammarTestament): GrammarFacets | null {
-  const [f, setF] = useState<{ t: GrammarTestament; f: GrammarFacets } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadFacets(t)
-      .then((x) => alive && setF({ t, f: x }))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [t]);
-  return f?.t === t ? f.f : null;
-}
-
-/** Values per dimension over all parts of speech (for the text form). */
-function vocabOf(f: GrammarFacets | null): Vocabulary {
-  const all = f?.byPos['*'] ?? {};
-  const out: Vocabulary = {};
-  for (const d of DIMS) {
-    const v = all[d];
-    if (v) out[d] = v.map(([x]) => x);
-  }
-  return out;
-}
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -314,7 +280,7 @@ export function GrammarTab({ props }: { props: PanelProps }) {
   const at = props.params.grammarAt as number | undefined;
   // Optional NT basis of the request (the paradigm explorer counts TR or NA).
   const askedBasis = props.params.grammarBasis as GrammarBasis | undefined;
-  useEffect(() => {
+  const onRequest = useEffectEvent(() => {
     const g = props.params.grammar as GrammarState | undefined;
     if (g && at) {
       setState(g);
@@ -322,8 +288,9 @@ export function GrammarTab({ props }: { props: PanelProps }) {
       setBuilderOpen(false);
       if (askedBasis === 'na' || askedBasis === 'tr' || askedBasis === 'all') setBasis(askedBasis);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at]);
+  });
+  // Only a new request (`grammarAt`) replaces the builder, not every parameter update.
+  useEffect(() => onRequest(), [at]);
   const [basis, setBasis] = useState<GrammarBasis>(askedBasis === 'tr' || askedBasis === 'all' ? askedBasis : 'na');
   const [range, setRange] = useState('');
   const [savedRanges] = useSavedRanges();
@@ -464,11 +431,13 @@ export function GrammarTab({ props }: { props: PanelProps }) {
 
   const [view, setView] = useState<HitView>('list');
   const publish = useTabResults((s) => s.publish);
+  const total = page?.total ?? 0;
+  // The label is read when the results change, not on every keystroke ahead of the debounced query.
+  const labelNow = useEffectEvent(() => text);
   useEffect(() => {
     if (loading) return;
-    publish('grammar', query && page && page.total > 0 ? { label: text, source: { kind: 'grammar', query: JSON.parse(query) }, total: page.total } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, page?.total, loading]);
+    publish('grammar', query && total > 0 ? { label: labelNow(), source: { kind: 'grammar', query: JSON.parse(query) }, total } : null);
+  }, [publish, query, total, loading]);
   const freeVersion = versions.find((v) => v.code === readerVersion && !v.protected) ? readerVersion : 'LUT1912';
 
   const go = (h: GrammarPage['hits'][number]) => {

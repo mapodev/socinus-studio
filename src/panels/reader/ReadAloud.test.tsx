@@ -317,7 +317,7 @@ describe('read aloud in the reader', () => {
 });
 
 describe('read aloud of a protected edition', () => {
-  const rnt = (chapter: number, texts: string[]): ChapterData => ({ ...chapterData(chapter, texts, 'RNT1630'), protected: true });
+  const rnt = (chapter: number, texts: string[]): ChapterData => ({ ...chapterData(chapter, texts, 'PROTECTED_TEST'), protected: true });
   const charges = () => invoke.mock.calls.filter(([cmd]) => cmd === 'speech_charge').map(([, args]) => args);
   /** The guard grants `n` verses from the start verse of a chapter with `total` verses. */
   const grantUpTo = (n: number, total: number) =>
@@ -331,12 +331,12 @@ describe('read aloud of a protected edition', () => {
   it('charges the export rule first, speaks only the granted verses and goes on from the next verse on a new start', async () => {
     grantUpTo(2, 3);
     const goTo = vi.fn();
-    render(<Harness data={rnt(1, ['eins', 'zwei', 'drei'])} chapter={1} version="RNT1630" goTo={goTo} />);
+    render(<Harness data={rnt(1, ['eins', 'zwei', 'drei'])} chapter={1} version="PROTECTED_TEST" goTo={goTo} />);
     await settle();
     fireEvent.click(button()!);
     expect(spoken).toHaveLength(0);
     await settle();
-    expect(charges()).toEqual([{ version: 'RNT1630', book: 43, chapter: 1, fromVerse: 1 }]);
+    expect(charges()).toEqual([{ version: 'PROTECTED_TEST', book: 43, chapter: 1, fromVerse: 1 }]);
     expect(spoken.map((u) => u.text)).toEqual(['eins']);
     finishCurrent();
     finishCurrent();
@@ -345,7 +345,7 @@ describe('read aloud of a protected edition', () => {
     expect(useUi.getState().notice?.text).toMatch(/Vers 3/);
     fireEvent.click(button()!);
     await settle();
-    expect(charges().at(-1)).toEqual({ version: 'RNT1630', book: 43, chapter: 1, fromVerse: 3 });
+    expect(charges().at(-1)).toEqual({ version: 'PROTECTED_TEST', book: 43, chapter: 1, fromVerse: 3 });
     expect(spoken.at(-1)!.text).toBe('drei');
     finishCurrent();
     expect(goTo).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe('read aloud of a protected edition', () => {
   it('never continues into the next chapter, whatever the option says', async () => {
     grantUpTo(12, 1);
     const goTo = vi.fn();
-    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="RNT1630" goTo={goTo} />);
+    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="PROTECTED_TEST" goTo={goTo} />);
     await settle();
     fireEvent.click(button()!);
     await settle();
@@ -370,7 +370,7 @@ describe('read aloud of a protected edition', () => {
     invoke.mockImplementation((cmd: string) =>
       cmd === 'speech_charge' ? Promise.reject(new Error('[export-pause:7] Export pause')) : Promise.resolve(null),
     );
-    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="RNT1630" />);
+    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="PROTECTED_TEST" />);
     await settle();
     fireEvent.click(button()!);
     await settle();
@@ -382,10 +382,10 @@ describe('read aloud of a protected edition', () => {
   it('a grant that arrives after the user moved on is dropped', async () => {
     let resolve: (g: unknown) => void = () => undefined;
     invoke.mockImplementation((cmd: string) => (cmd === 'speech_charge' ? new Promise((r) => (resolve = r)) : Promise.resolve(null)));
-    const { rerender } = render(<Harness data={rnt(1, ['eins'])} chapter={1} version="RNT1630" />);
+    const { rerender } = render(<Harness data={rnt(1, ['eins'])} chapter={1} version="PROTECTED_TEST" />);
     await settle();
     fireEvent.click(button()!);
-    rerender(<Harness data={rnt(2, ['zwei'])} chapter={2} version="RNT1630" />);
+    rerender(<Harness data={rnt(2, ['zwei'])} chapter={2} version="PROTECTED_TEST" />);
     await act(async () => resolve({ verses: [1], truncated: false }));
     expect(spoken).toHaveLength(0);
   });
@@ -403,7 +403,7 @@ describe('read aloud of a protected edition', () => {
 
   it('never speaks chapter N while the reader shows chapter N+1', async () => {
     grantUpTo(12, 1);
-    render(<Harness data={rnt(1, ['eins'])} chapter={2} version="RNT1630" />);
+    render(<Harness data={rnt(1, ['eins'])} chapter={2} version="PROTECTED_TEST" />);
     await settle();
     fireEvent.click(button()!);
     await settle();
@@ -414,11 +414,11 @@ describe('read aloud of a protected edition', () => {
   it('charges the edition of the chapter spoken and drops a grant once the reader switched edition', async () => {
     let resolve: (g: unknown) => void = () => undefined;
     invoke.mockImplementation((cmd: string) => (cmd === 'speech_charge' ? new Promise((r) => (resolve = r)) : Promise.resolve(null)));
-    const data = { ...rnt(1, ['eins']), protected: false }; // the flag missing: the edition decides
-    const { rerender } = render(<Harness data={data} chapter={1} version="RNT1630" />);
+    const data = rnt(1, ['eins']);
+    const { rerender } = render(<Harness data={data} chapter={1} version="PROTECTED_TEST" />);
     await settle();
     fireEvent.click(button()!);
-    expect(charges()).toEqual([{ version: 'RNT1630', book: 43, chapter: 1, fromVerse: 1 }]);
+    expect(charges()).toEqual([{ version: 'PROTECTED_TEST', book: 43, chapter: 1, fromVerse: 1 }]);
     rerender(<Harness data={data} chapter={1} version="LUT1912" />);
     await act(async () => resolve({ verses: [1], truncated: false }));
     expect(spoken).toHaveLength(0);
@@ -426,7 +426,7 @@ describe('read aloud of a protected edition', () => {
 
   it('says so when the rule grants nothing', async () => {
     invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === 'speech_charge' ? { verses: [], truncated: true } : null));
-    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="RNT1630" />);
+    render(<Harness data={rnt(1, ['eins'])} chapter={1} version="PROTECTED_TEST" />);
     await settle();
     fireEvent.click(button()!);
     await settle();
@@ -436,6 +436,14 @@ describe('read aloud of a protected edition', () => {
 
   it('free editions are never charged', async () => {
     render(<Harness data={chapterData(1, ['eins'])} chapter={1} />);
+    await settle();
+    fireEvent.click(button()!);
+    expect(spoken).toHaveLength(1);
+    expect(charges()).toHaveLength(0);
+  });
+
+  it('the Racovian NT 1630 is free like LUT1912: spoken without a charge (ADR 0010)', async () => {
+    render(<Harness data={chapterData(1, ['eins'], 'RNT1630')} chapter={1} version="RNT1630" />);
     await settle();
     fireEvent.click(button()!);
     expect(spoken).toHaveLength(1);

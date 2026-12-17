@@ -10,9 +10,12 @@ vi.mock('../../ipc/highlights', async (orig) => ({
   ...(await orig<typeof import('../../ipc/highlights')>()),
   highlightsApi: { list: (f: HighlightFilter, o: number, l: number) => list(f, o, l) },
 }));
-vi.mock('../../app/userData', () => ({
-  useUserDataChanged: (_areas: unknown, fn: () => void) => {
-    changed = fn;
+vi.mock('../../ipc/api', async (orig) => ({
+  ...(await orig<typeof import('../../ipc/api')>()),
+  inTauri: () => true,
+  listenUserDataChanged: async (cb: (area: string, change: unknown) => void) => {
+    changed = () => cb('highlights', { area: 'highlights' });
+    return () => undefined;
   },
 }));
 
@@ -38,7 +41,6 @@ function serve(all: HighlightRow[]) {
 afterEach(cleanup);
 beforeEach(() => {
   list.mockReset();
-  changed = null;
 });
 
 const blue: HighlightFilter = { colors: ['blue'] };
@@ -90,6 +92,40 @@ describe('highlight pages', () => {
     expect(list.mock.calls.map((c) => c[1])).toEqual([0, 500]);
     expect(result.current.rows).toHaveLength(1000);
     expect(result.current.rows[0]!.id).toBe(2);
+  });
+
+  it('a burst of changes reloads at once and then once more, not once per change', async () => {
+    const all = rows(600);
+    serve(all);
+    const { result } = renderHook(() => useHighlightPages(blue, true));
+    await waitFor(() => expect(result.current.rows).toHaveLength(500));
+    await waitFor(() => expect(changed).not.toBeNull());
+    list.mockClear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 60_000);
+      for (let i = 0; i < 10; i++) act(() => changed!());
+      // the first change reloads at once
+      expect(list.mock.calls.map((c) => c[1])).toEqual([0]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(list.mock.calls.map((c) => c[1])).toEqual([0, 0]));
+  });
+
+  it('a hidden panel reloads once when shown, not on every change', async () => {
+    serve(rows(300));
+    const { result, rerender } = renderHook(({ visible }) => useHighlightPages(blue, true, visible), { initialProps: { visible: false } });
+    await waitFor(() => expect(result.current.rows).toHaveLength(300));
+    await waitFor(() => expect(changed).not.toBeNull());
+    list.mockClear();
+    for (let i = 0; i < 5; i++) act(() => changed!());
+    expect(list).not.toHaveBeenCalled();
+    rerender({ visible: true });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
   });
 
   it('a new filter stops the running load between pages and drops its result', async () => {

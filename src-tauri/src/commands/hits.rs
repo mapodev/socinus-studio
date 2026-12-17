@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::commands::bible::{is_protected, locate_version, version_id};
+use crate::commands::bible::{locate_version, version_id};
 use crate::commands::grammar::{engine, index};
 use crate::commands::search::{bible_refs, chapter_words, strong_refs, RefList, Scope, SearchQuery, VerseRef};
 use crate::commands::xref_anchor::{decode_tokens, MIN_CONFIDENCE};
@@ -122,6 +122,9 @@ fn has_table(c: &Connection, name: &str) -> bool {
     c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |_| Ok(())).is_ok()
 }
 
+/// Hit verses per `IN (…)` query (well below SQLite's bound-parameter limit).
+const VERSE_CHUNK: usize = 500;
+
 /// Renderings of Strong number `number` in the hit verses of `version`, plus the original-language
 /// forms (`src_word`) in those verses.
 fn strong_forms(store: &ContentStore, version: &str, testament: &str, number: i64, refs: &[VerseRef]) -> Result<(Vec<FormCount>, Vec<FormCount>)> {
@@ -159,10 +162,15 @@ fn strong_forms(store: &ContentStore, version: &str, testament: &str, number: i6
                 tagged.insert((r.get(0)?, r.get(1)?));
             }
         }
+        // Only the hit verses, through the (version_id, canon_id) index: a rare number no longer
+        // reads the text and tokens of the whole edition.
         let mut renderings: Vec<(u32, String)> = Vec::new();
-        if !is_protected(version) {
-            let mut stmt = c.prepare("SELECT canon_id, text, tokens_json FROM verse WHERE version_id = ?1")?;
-            let mut rows = stmt.query([vid])?;
+        let mut hits: Vec<i64> = at.keys().copied().collect();
+        hits.sort_unstable();
+        for chunk in hits.chunks(VERSE_CHUNK) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let mut stmt = c.prepare_cached(&format!("SELECT canon_id, text, tokens_json FROM verse WHERE version_id = ? AND canon_id IN ({marks})"))?;
+            let mut rows = stmt.query(rusqlite::params_from_iter(std::iter::once(vid).chain(chunk.iter().copied())))?;
             while let Some(r) = rows.next()? {
                 let canon: i64 = r.get(0)?;
                 let Some(&i) = at.get(&canon) else { continue };
@@ -323,7 +331,7 @@ mod real {
         assert_eq!(a.refs.len() as i64, page.total);
         assert_eq!(a.refs[0].0, page.hits[0].canon_id);
         assert!(a.words.len() > 1000 && a.words.iter().all(|w| w.2 > 0), "{}", a.words.len());
-        // Rakow NT: references only, like the search.
+        // Racovian NT (free): searched like every edition.
         let r = analyse(&s, &HitSource::Bible { version: "RNT1630".into(), query: q, scope: Scope::default() }).unwrap();
         assert!(r.refs.iter().all(|v| v.1 >= 40));
         // θεός in the KJV: "god" is the main rendering, θεός/θεοῦ among the original forms.
@@ -332,5 +340,18 @@ mod real {
         assert_eq!(g.forms.first().map(|f| f.form.as_str()), Some("god"), "{:?}", &g.forms[..g.forms.len().min(5)]);
         assert!(g.originals.iter().any(|f| f.form == norm_form("θεοῦ")), "{:?}", &g.originals[..g.originals.len().min(5)]);
         assert!(g.forms.iter().all(|f| f.verses.iter().all(|&i| (i as usize) < g.refs.len())));
+        // Renderings come from more than one chunk of hit verses: every verse with a rendering
+        // is a hit, and verses past the first chunk contribute too.
+        let used: HashSet<u32> = g.forms.iter().flat_map(|f| f.verses.iter().copied()).collect();
+        assert!(used.iter().any(|&i| i as usize >= VERSE_CHUNK), "no rendering from the second chunk");
+    }
+
+    /// A rare number reads just its verses and still finds its rendering (G3, Abaddon, Rev 9:11).
+    #[test]
+    fn rare_strong_number_reads_its_verses() {
+        let Some(s) = store() else { return };
+        let a = analyse(&s, &HitSource::Strong { version: "KJV".into(), testament: "NT".into(), number: 3, scope: Scope::default() }).unwrap();
+        assert_eq!(a.refs.len(), 1, "{:?}", a.refs);
+        assert_eq!(a.forms.first().map(|f| (f.form.as_str(), f.verses.as_slice())), Some(("abaddon", &[0u32][..])), "{:?}", a.forms);
     }
 }

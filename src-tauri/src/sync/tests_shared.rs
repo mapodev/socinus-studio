@@ -20,7 +20,7 @@ fn edit<T>(d: &mut Dev, f: impl FnOnce(&mut Engine, &mut db::DbLocal<'_>) -> T) 
     let before = d.e.mirror.clone();
     let cat = d.e.cat.clone();
     let tx = d.c.transaction().unwrap();
-    let mut l = db::DbLocal { c: &tx, content: &Fake, cat: &cat };
+    let mut l = db::DbLocal::new(&tx, &Fake, &cat);
     let out = f(&mut d.e, &mut l);
     assert!(d.e.mirror == before, "a local edit leaves the mirror alone");
     db::save_state(&tx, &d.e).unwrap();

@@ -11,11 +11,10 @@ import { translate, type UiLang } from './i18n';
 import { PRESETS, applyPreset, resetLayout } from './layouts';
 import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
 import { useUi } from './ui';
+import { errorTextNow } from './userData';
 import { getDockApi, openPanel } from './workspaceApi';
 import { openShare } from '../panels/share/openShare';
-import { useSlides } from '../panels/slides/store';
-import { newDeck, parseCanonRanges } from '../panels/slides/deck';
-import { presentFrom, type PresentSource } from '../panels/slides/gather';
+import type { PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
@@ -65,6 +64,16 @@ export async function newNote(ref?: Ref | null): Promise<void> {
  * the same generator as every „Präsentation aus …“ entry point. A new deck keeps the chosen design.
  */
 export async function newSlideDeck(passage?: string): Promise<void> {
+  // The deck code loads on first use (start chunk, `startChunk.lint.test.ts`); a chunk that fails
+  // to load is reported, never an unhandled rejection.
+  let mods;
+  try {
+    mods = await Promise.all([import('../panels/slides/store'), import('../panels/slides/deck'), import('../panels/slides/gather')]);
+  } catch (e) {
+    useUi.getState().showNotice({ text: errorTextNow(e), error: true });
+    return;
+  }
+  const [{ useSlides }, { newDeck, parseCanonRanges }, { presentFrom }] = mods;
   const text = passage?.trim() ?? '';
   const ranges = text ? parseCanonRanges(text, refLang(), lang()) : [];
   const first = ranges[0];

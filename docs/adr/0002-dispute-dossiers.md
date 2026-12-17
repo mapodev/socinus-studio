@@ -1,7 +1,7 @@
 # ADR 0002 — Dispute dossiers: light index bundled, full texts in `dossiers.szdb`
 
 - Status: accepted (2026-12-07), pending owner review
-- Code: `scripts/import-dossiers.mjs`, `src-tauri/src/bin/studio-pack.rs` (`--dossiers`), `src-tauri/src/commands/dossier.rs`, `src/panels/dossier/`, `src/panels/drill/`, `src/panels/rebuttal/`
+- Code: `scripts/import-dossiers.mjs`, `src-tauri/src/bin/studio-pack.rs` (`--dossiers`), `src-tauri/src/commands/dossier.rs`, `src-tauri/src/commands/dossier/check.rs`, `src/panels/dossier/`, `src/panels/drill/`, `src/panels/rebuttal/`
 
 ## Context
 
@@ -20,7 +20,8 @@ The full texts are Marcin's own formulations (about 250,000 characters per langu
    - `display` (note view): each dossier through the dossier read pot; the view cannot be selected or copied.
    - `export` (Markdown, PDF): at most 30,000 characters per export action (further dossiers stay a reference line), all of it charged to the **dossier export pot** (`guard::check_dossier_export`, units of 600 characters, **60 per hour, 200 per day** = 120,000 characters, about half of one language). A pause fails the export with the usual `[export-pause:n]` message.
    Index data (title, label, question) is link text and stays in the document as plain text. (Security review 2026-12-07, M3: before, the rebuttal document held the dossier text as paragraphs, so Markdown, PDF and `.sstudy` exports had no limit.)
-7. **Trainer state** lives in `user.db` (`drill_card`, migration V4: SM-2 ease, interval, due day, lapses), is part of backups and merges by `updated_at`.
+7. **Checking a document** (`dossier_check`, 2026-12-16): a note, study or sermon sends the passages it cites (at most 2,000 ranges; 200 distinct passages are checked). The answer holds index data (title, label), the identity of each dossier's key terms (testament, Strong number, free lexicon data; the notes are dropped when read) and TAGNT edition differences, never dossier text, so no read pot is charged. Badges on passage chips use the bundled index (title only).
+8. **Trainer state** lives in `user.db` (`drill_card`, migration V4: SM-2 ease, interval, due day, lapses), is part of backups and merges by `updated_at`.
 
 ## Alternatives considered
 

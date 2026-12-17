@@ -19,19 +19,20 @@ import { errorTextNow, passageAnchor, anchorLabel } from '../userData';
 import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
-import { presentFrom } from '../../panels/slides/gather';
-import { exportDeck } from '../../panels/slides/exporter';
-import { slideLabels, startPresentation } from '../../panels/slides/presentation';
-import { useSlides } from '../../panels/slides/store';
+import { installTopicPathActions } from '../../panels/topics/ctxItems';
+import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
+import { openRntEdition } from '../rntedition/store';
 import { routeUndo } from '../undo/keys';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
+import '../../live/action'; // registers `live-studio` (one box: Open Live Studio)
 import { allEntries, keysFor, labelText, MENUS, walk, type Plat } from './model';
 import { currentCanon, runDynamic } from './dynamic';
 import { isEnabled } from './state';
 import { menuEnv } from './env';
 import { reportProblem, showLog } from '../log/report';
+import { openForum } from '../forum/forum';
 import './texts';
 import { MARK_CLEAR_ID, MARK_COLOR_IDS, MARK_UNDERLINE_ID } from './markKeys';
 // Actions of menu entries that live in their own feature modules.
@@ -98,13 +99,15 @@ async function contentCheck(): Promise<void> {
 }
 
 async function exportSlides(handout: boolean): Promise<void> {
-  const s = useSlides.getState();
-  if (s.deck.slides.length === 0) {
-    notice(tr('menu.slidesEmpty'), true);
-    return;
-  }
-  const layout = handout ? (s.handout > 0 ? s.handout : 4) : 0;
   try {
+    // A chunk that fails to load is reported like a failed export, never an unhandled rejection.
+    const s = (await loadSlidesStore()).getState();
+    if (s.deck.slides.length === 0) {
+      notice(tr('menu.slidesEmpty'), true);
+      return;
+    }
+    const layout = handout ? (s.handout > 0 ? s.handout : 4) : 0;
+    const [{ exportDeck }, { slideLabels }] = await Promise.all([import('../../panels/slides/exporter'), import('../../panels/slides/presentation')]);
     const r = await exportDeck(s.deck, 'pdf', slideLabels(), { creator: tr('slides.wordmark') }, () => undefined, {
       handout: layout,
       lang: lang(),
@@ -191,6 +194,8 @@ export function installMenuActions(): void {
   menuAction('report-problem', () => void reportProblem(), { keywords: 'bug problem fehler błąd report melden zgłoś github issue' });
   menuAction('website', website, { keywords: 'website internet socinianism' });
   menuAction('website-pl', () => void openAppLink('website-pl'), { keywords: 'website socynianizm polski' });
+  // The Studio subforum of the UI language (`src/app/forum/forum.ts`).
+  menuAction('forum', () => void openForum(lang()), { keywords: 'forum community gemeinschaft społeczność discussion diskussion dyskusja questions fragen pytania feedback' });
   // Quits the app with all its windows (they reopen on the next start).
   menuAction('quit', () => (inTauri() ? void windowsApi.quit() : undefined), { item: 'exit', hidden: true });
   registerAction('shortcuts', { labelKey: 'action.shortcuts', keywords: 'keyboard shortcuts tastenkürzel skróty keys', run: () => openPanel('shortcuts', {}, { reuse: true }) });
@@ -200,6 +205,8 @@ export function installMenuActions(): void {
   menuAction('backup-export', () => useUi.getState().openBackup('export'), { keywords: 'backup sicherung kopia export' });
   menuAction('backup-import', () => useUi.getState().openBackup('import'), { keywords: 'restore import wiederherstellen przywróć socinus bible backup' });
   menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
+  // RNT 1630 reading edition as PDF or EPUB (FEATURES B31b).
+  menuAction('export-rnt-edition', () => openRntEdition(), { keywords: 'racovian rakow raków rnt 1630 reading edition leseausgabe wydanie epub ebook e-book pdf print drucken druk new testament' });
   menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
   // Personal books (F13): pick a file → book in one step; the clipboard (web page or text) → book.
   menuAction('new-book', () => requestShelf({ kind: 'pick' }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });
@@ -242,6 +249,7 @@ export function installMenuActions(): void {
   for (const id of ['go-back', 'go-forward', 'prev-chapter', 'next-chapter', 'prev-book', 'next-book', 'prev-verse', 'next-verse'] as const) menuAction(id, () => undefined, { hidden: true });
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
   installBookmarkActions(); // all-bookmarks, all-visited
+  installTopicPathActions(); // topicpath-add-here (palette)
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });
@@ -276,9 +284,13 @@ export function installMenuActions(): void {
     if (w) void presentFrom({ kind: 'word', testament: w.testament, number: w.strong, canonId: w.canonId ?? null });
   });
   menuAction('present-start', async () => {
-    if (useSlides.getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
-    openPanel('slides', {}, { reuse: true });
-    await startPresentation();
+    try {
+      if ((await loadSlidesStore()).getState().deck.slides.length === 0) await newSlideDeck(currentPassageText());
+      openPanel('slides', {}, { reuse: true });
+      await (await import('../../panels/slides/presentation')).presentOrNotify();
+    } catch (e) {
+      notice(errorTextNow(e), true);
+    }
   }, { keywords: 'present second screen zweiter bildschirm prezentuj beamer' });
 
   // Window

@@ -2,28 +2,25 @@
 //!
 //! The popup (`quick`) may only call `quick_lookup`, `quick_model`, `quick_hide` and `quick_open`;
 //! the workspace windows manage the settings, send the tray contents and take pending targets.
-//! Previews are bounded: one passage of at most `MAX_VERSES` verses (protected editions: one
-//! chapter, `MAX_PROTECTED_VERSES`, counted as an RNT chapter by the read throttle, like the
-//! reader), a few lexicon
-//! entries and verse hits. Copying protected text goes through the guard (`share_protected`).
+//! Previews are bounded: one passage of at most `MAX_VERSES` verses (every Bible edition is free,
+//! also the Racovian NT since 2026-12-14), a few lexicon entries and verse hits. Copying protected
+//! text goes through the guard (`share_protected`).
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, Webview};
 
-use crate::commands::bible::{is_free_bible, is_protected, locate_version, strong_entry_in};
+use crate::commands::bible::{is_free_bible, locate_version, strong_entry_in};
+use crate::commands::blocking;
 use crate::commands::guide::{verses_in, PassageVerse};
 use crate::commands::search::{bible_search, strong_entries, Alt, AltKind, Scope, SearchQuery, Seg};
 use crate::commands::today::default_version;
 use crate::commands::wordstudy::text::{lang_of, LText};
 use crate::content::{ContentError, ContentStore, Result};
-use crate::guard::{self, ReadKind};
 use crate::quick::{self, tray::TrayModel, QuickSettings, QuickStatus, QuickTarget, POPUP_LABEL};
 use crate::AppState;
 
 /// Most verses of a free edition in one preview.
 pub const MAX_VERSES: usize = 40;
-/// Most verses of a protected edition in one preview (one chapter).
-pub const MAX_PROTECTED_VERSES: usize = 12;
 /// Lexicon entries and verse hits for a word.
 pub const MAX_WORD_ENTRIES: i64 = 5;
 pub const MAX_WORD_HITS: i64 = 5;
@@ -97,10 +94,10 @@ pub struct QuickPreview {
     pub hits: Vec<QuickHit>,
 }
 
-/// The edition a preview reads: the requested one when it is a free Bible or the Racovian NT,
-/// else the free default of the UI language (imported modules are not previewed here).
+/// The edition a preview reads: the requested one when it is a free Bible (the Racovian NT
+/// included), else the free default of the UI language (imported modules are not previewed here).
 pub fn preview_version(requested: &str, lang: &str) -> String {
-    if !requested.is_empty() && (is_free_bible(requested) || is_protected(requested)) {
+    if !requested.is_empty() && is_free_bible(requested) {
         requested.to_string()
     } else {
         default_version(lang).to_string()
@@ -119,26 +116,11 @@ fn shorten(t: LText, max: usize) -> LText {
     LText { text, ..t }
 }
 
-/// A preview of the protected edition costs what the reader pays for opening the chapter: the
-/// popup must not be a cheaper way through the Racovian NT than the reader.
-fn charge_protected_preview() -> Result<()> {
-    guard::check_read(ReadKind::RntChapter, 1)
-}
-
 fn passage_preview(store: &ContentStore, requested: &str, lang: &str, from: i64, to: i64) -> Result<QuickPreview> {
     if !(QuickTarget::Passage { from, to }).is_valid() {
         return Err(ContentError::Other("invalid passage".into()));
     }
     let mut version = preview_version(requested, lang);
-    if is_protected(&version) {
-        // One chapter of the protected edition, counted against the read throttle.
-        let chapter_end = (from / 1000) * 1000 + 999;
-        charge_protected_preview()?;
-        let mut verses = store.with(locate_version(&version), |c| verses_in(c, &version, from, to.min(chapter_end), MAX_PROTECTED_VERSES + 1))?;
-        let more = verses.len() > MAX_PROTECTED_VERSES || to > chapter_end;
-        verses.truncate(MAX_PROTECTED_VERSES);
-        return Ok(QuickPreview { version: Some(version), protected: true, verses, more, ..Default::default() });
-    }
     let read = |v: &str| store.with(locate_version(v), |c| verses_in(c, v, from, to, MAX_VERSES + 1));
     let mut verses = match read(&version) {
         Ok(v) => v,
@@ -181,11 +163,7 @@ fn word_preview(store: &ContentStore, requested: &str, text: &str, lang: &str) -
         .into_iter()
         .map(|h| QuickStrong { testament: h.testament, number: h.number, lemma: h.lemma, translit: h.translit, gloss: h.gloss, def: None })
         .collect();
-    // Verse hits only in free editions (no protected reads while typing).
-    let version = match preview_version(requested, lang) {
-        v if is_protected(&v) => default_version(lang).to_string(),
-        v => v,
-    };
+    let version = preview_version(requested, lang);
     let query = SearchQuery { all: vec![vec![Alt { kind: AltKind::Term, text: text.trim().to_string() }]], ..Default::default() };
     let hits = bible_search(store, &version, &query, &Scope::default(), 0, MAX_WORD_HITS, false)
         .map(|page| page.hits.into_iter().map(|h| QuickHit { canon_id: h.canon_id, segs: h.segs }).collect())
@@ -201,11 +179,13 @@ pub fn lookup_in(store: &ContentStore, request: &LookupRequest, lang: &str) -> R
     }
 }
 
-/// Preview for the popup: verses, lexicon entries or verse hits.
+/// Preview for the popup: verses, lexicon entries or verse hits. A word lookup searches a whole
+/// edition, so the work runs on the blocking pool, not on an async worker the other commands await on.
 #[tauri::command]
 pub async fn quick_lookup(state: State<'_, AppState>, webview: Webview, request: LookupRequest, lang: String) -> Result<QuickPreview> {
     popup_or_workspace(&webview).map_err(ContentError::Other)?;
-    lookup_in(&*state.store()?, &request, &lang)
+    let store = state.store()?;
+    blocking(move || lookup_in(&store, &request, &lang)).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,35 +261,29 @@ pub fn quick_status(app: AppHandle, webview: Webview) -> std::result::Result<Qui
 pub async fn quick_set(app: AppHandle, webview: Webview, settings: QuickSettings) -> std::result::Result<QuickStatus, String> {
     workspace_only(&webview)?;
     let handle = app.clone();
-    // Hotkey and tray changes run on the main thread (required by the OS APIs).
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(quick::update(&handle, settings));
-    })
-    .map_err(|e| e.to_string())?;
-    let status = rx.recv().map_err(|e| e.to_string())?;
+    // Hotkey and tray changes run on the main thread (required by the OS APIs); the answer is
+    // awaited, so no async worker blocks while the main thread is busy.
+    let status = on_main_thread(&app, move || quick::update(&handle, settings)).await?;
     let _ = tauri::Emitter::emit(&app, quick::SETTINGS_EVENT, ());
     Ok(status)
+}
+
+/// Runs `f` on the main thread and awaits its result without blocking the calling async worker.
+async fn on_main_thread<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Send + 'static) -> std::result::Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// RNT previews draw on the reader's RNT budget (40 chapters a minute), not the large excerpt
-    /// pot (600 a minute).
     #[test]
-    fn protected_previews_use_the_rnt_chapter_budget() {
-        for _ in 0..40 {
-            charge_protected_preview().unwrap();
-        }
-        assert!(charge_protected_preview().unwrap_err().to_string().starts_with("[read-pause:"));
-        assert!(guard::check_read(ReadKind::RntChapter, 1).is_err(), "the reader shares the pause");
-        assert!(guard::check_read(ReadKind::Excerpt, 1).is_ok());
-    }
-
-    #[test]
-    fn previews_read_free_or_protected_bibles_only() {
+    fn previews_read_free_bibles_only() {
         assert_eq!(preview_version("KJV", "en"), "KJV");
         assert_eq!(preview_version("RNT1630", "de"), "RNT1630");
         // Imported modules and unknown codes fall back to the free default of the language.
@@ -361,12 +335,12 @@ mod content_tests {
     }
 
     #[test]
-    fn protected_preview_stays_in_one_chapter() {
+    fn rnt_preview_is_free_and_bounded_like_any_edition() {
         let Some(store) = store() else { return };
         let p = lookup_in(&store, &LookupRequest::Passage { version: "RNT1630".into(), from: 43_003_001, to: 43_004_054 }, "de").unwrap();
-        assert!(p.protected);
-        assert!(p.verses.len() <= MAX_PROTECTED_VERSES);
-        assert!(p.verses.iter().all(|v| v.chapter == 3));
+        assert_eq!(p.version.as_deref(), Some("RNT1630"));
+        assert!(!p.protected);
+        assert_eq!(p.verses.len(), MAX_VERSES);
         assert!(p.more);
     }
 

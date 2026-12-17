@@ -1,50 +1,33 @@
 /**
- * Topic paths panel (FEATURES L25): the six guided paths of Socinus Bible. A path shows its leading
- * question and introduction, then the stations in order: Bible passages (open in the reader), why
- * the station stands there, and the work passage that expounds it (opens the work at that block).
+ * Topic paths panel (FEATURES L25): the six guided paths of Socinus Bible and the user's own paths
+ * (A7). A curated path shows its leading question and introduction, then the stations in order:
+ * Bible passages (open in the reader), why the station stands there, and the work passage that
+ * expounds it (opens the work at that block). Every path, curated or own, can be walked station by
+ * station (`Walk`); a curated path can be duplicated to edit.
+ *
+ * Params: `pathId` (curated path), `own` (own path id), `step` (walking: station index; absent =
+ * the path page), `addStation` (+ `nav`: the palette action "Add Current Location to Topic Path…").
  */
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookText, Signpost } from 'lucide-react';
-import { inTauri, locateApi, type LocatedWork } from '../../ipc/api';
-import { addTexts, useT } from '../../app/i18n';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, BookText, Copy, Footprints, Signpost } from 'lucide-react';
+import { inTauri, locateApi, topicPathsApi, type LocatedWork, type StationInput } from '../../ipc/api';
+import { useT } from '../../app/i18n';
+import './texts';
+import './ownTexts';
 import { useSettings } from '../../app/store';
+import { errorText, useUserData } from '../../app/userData';
 import { openWork } from '../../app/workspaceApi';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { openReading } from '../plans/PlansPanel';
+import { openReading } from '../plans/openReading';
 import { readingLabel } from '../plans/plans';
 import { TOPIC_PATHS, pathById, stationLocator, type TopicPath } from './topics';
+import { clampStep, curatedSteps, curatedToInput, locatorKey, ownSteps, type LabelContext } from './own';
+import { OwnList, OwnPathView, PendingAdd, useLabelContext } from './OwnPaths';
+import { Walk } from './Walk';
 import './topics.css';
+import { FIND_ROOT } from '../../app/find/registry';
 
-addTexts({
-  de: {
-    'panel.topics': 'Themenpfade',
-    'topics.intro': 'Geführte Wege durch die Kernfragen der sozinianischen Lehre. Jede Station führt zu Bibelstellen und zu der Stelle in einem Werk, die sie auslegt.',
-    'topics.stations': '{n} Stationen',
-    'topics.back': 'Alle Themenpfade',
-    'topics.station': 'Station {n}',
-    'topics.workMissing': 'Diese Werkstelle fehlt im Inhaltspaket.',
-    'topics.source': 'Die Stationen folgen den Themenseiten von sozinianismus.de.',
-  },
-  en: {
-    'panel.topics': 'Topic paths',
-    'topics.intro': 'Guided ways through the core questions of Socinian teaching. Each station leads to Bible passages and to the passage in a work that expounds them.',
-    'topics.stations': '{n} stations',
-    'topics.back': 'All topic paths',
-    'topics.station': 'Station {n}',
-    'topics.workMissing': 'This work passage is missing from the content package.',
-    'topics.source': 'The stations follow the topic pages of socinianism.com.',
-  },
-  pl: {
-    'panel.topics': 'Ścieżki tematyczne',
-    'topics.intro': 'Prowadzone drogi przez kluczowe pytania nauki socyniańskiej. Każda stacja prowadzi do miejsc w Biblii i do miejsca w dziele, które je objaśnia.',
-    'topics.stations': 'Stacje: {n}',
-    'topics.back': 'Wszystkie ścieżki',
-    'topics.station': 'Stacja {n}',
-    'topics.workMissing': 'Tego miejsca w dziele brak w pakiecie treści.',
-    'topics.source': 'Stacje odpowiadają stronom tematycznym socynianizm.pl.',
-  },
-});
 
 /** Work passages of all stations of a path (one call), `undefined` while loading. */
 function useStationWorks(path: TopicPath | undefined): (LocatedWork | null)[] | undefined {
@@ -71,10 +54,19 @@ function useStationWorks(path: TopicPath | undefined): (LocatedWork | null)[] | 
   return works;
 }
 
-function PathView({ path, onBack }: { path: TopicPath; onBack: () => void }) {
+/** Curated work passages by locator key (labels and opening while walking). */
+function locatedMap(path: TopicPath, lang: LabelContext['lang'], works: (LocatedWork | null)[] | undefined): Map<string, LocatedWork | null> {
+  const out = new Map<string, LocatedWork | null>();
+  path.stations.forEach((st, i) => {
+    const l = stationLocator(st, lang);
+    if (l) out.set(locatorKey(l), works?.[i] ?? null);
+  });
+  return out;
+}
+
+function PathView({ path, works, onBack, onWalk, onDuplicate }: { path: TopicPath; works: (LocatedWork | null)[] | undefined; onBack: () => void; onWalk: () => void; onDuplicate: () => void }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const works = useStationWorks(path);
   return (
     <article className="topic-path">
       <button type="button" className="topic-link" onClick={onBack}>
@@ -83,6 +75,14 @@ function PathView({ path, onBack }: { path: TopicPath; onBack: () => void }) {
       <h2 className="topic-title">{path.title[lang]}</h2>
       <p className="topic-question">{path.question[lang]}</p>
       <p className="topic-intro">{path.intro[lang]}</p>
+      <div className="topic-toolbar">
+        <button type="button" className="topic-btn topic-primary topic-walk-start" onClick={onWalk}>
+          <Footprints size={14} aria-hidden /> {t('topics.own.walk')}
+        </button>
+        <button type="button" className="topic-btn topic-duplicate" disabled={inTauri() && works === undefined} onClick={onDuplicate}>
+          <Copy size={14} aria-hidden /> {t('topics.own.duplicate')}
+        </button>
+      </div>
       <ol className="topic-stations">
         {path.stations.map((st, i) => {
           const work = works?.[i];
@@ -129,35 +129,91 @@ export function TopicsPanel(props: PanelProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const pathId = typeof props.params.pathId === 'string' ? props.params.pathId : null;
-  const path = pathId ? pathById(pathId) : undefined;
-  const setPath = (id: string | null) => props.api.updateParameters({ ...props.params, pathId: id });
+  const own = typeof props.params.own === 'number' ? props.params.own : null;
+  const path = pathId && own == null ? pathById(pathId) : undefined;
+  const pending = (props.params.addStation as StationInput | null | undefined) ?? null;
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const say = (text: string, error = false) => setMessage({ text, error });
+  const setParams = (patch: Record<string, unknown>) => props.api.updateParameters({ ...props.params, ...patch });
+  const setPath = (id: string | null) => setParams({ pathId: id, own: null, step: null });
+  const openOwn = (id: number | null) => setParams({ own: id, pathId: null, step: null });
+  const setStep = (step: number | null) => setParams({ step });
+
+  const base = useLabelContext();
+  const works = useStationWorks(path);
+  const located = useMemo(() => (path ? locatedMap(path, lang, works) : undefined), [path, lang, works]);
+  const ctx = useMemo<LabelContext>(() => ({ ...base, located }), [base, located]);
+  const ownPath = useUserData(() => (own != null ? topicPathsApi.get(own) : Promise.resolve(null)), ['topicpaths'], [own]);
+
+  const curatedWalk = path ? curatedSteps(path, lang) : [];
+  const ownWalk = ownPath.data && own != null ? ownSteps(ownPath.data) : [];
+  const steps = path ? curatedWalk : ownWalk;
+  const step = clampStep(props.params.step, steps.length);
+  // A curated walk starts once its work passages are located (so they move along from the first station).
+  const ready = path ? !inTauri() || works !== undefined : ownPath.data != null;
+
+  const duplicate = () => {
+    if (!path) return;
+    topicPathsApi.create(curatedToInput(path, lang, works ?? [], t('topics.own.copySuffix'))).then(
+      (p) => {
+        say(t('topics.own.duplicated', { title: p.title }));
+        openOwn(p.id);
+      },
+      (e: unknown) => say(errorText(e, t), true),
+    );
+  };
+
+  let body;
+  if (step != null && ready) {
+    const title = path ? path.title[lang] : (ownPath.data?.title ?? '');
+    body = <Walk title={title} steps={steps} step={step} onStep={setStep} ctx={ctx} />;
+  } else if (path) {
+    body = <PathView path={path} works={works} onBack={() => setPath(null)} onWalk={() => setStep(0)} onDuplicate={duplicate} />;
+  } else if (own != null) {
+    body = <OwnPathView id={own} ctx={ctx} say={say} onBack={() => openOwn(null)} onWalk={() => setStep(0)} />;
+  } else {
+    body = (
+      <>
+        <p className="topic-intro">{t('topics.intro')}</p>
+        <ul className="topic-list">
+          {TOPIC_PATHS.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => setPath(p.id)}>
+                <span className="topic-list-title">{p.title[lang]}</span>
+                <span className="topic-list-question">{p.question[lang]}</span>
+                <span className="muted small">{t('topics.stations', { n: p.stations.length })}</span>
+                <ArrowRight size={15} className="topic-go" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <OwnList onOpen={(id) => openOwn(id)} say={say} />
+      </>
+    );
+  }
   return (
     <div className="panel topics">
       <PanelHeader props={props}>
         <Signpost size={15} aria-hidden />
         <span className="panel-title">{t('panel.topics')}</span>
       </PanelHeader>
-      <div className="topics-scroll">
+      <div className="topics-scroll" {...FIND_ROOT}>
         <div className="topics-page">
-          {path ? (
-            <PathView path={path} onBack={() => setPath(null)} />
-          ) : (
-            <>
-              <p className="topic-intro">{t('topics.intro')}</p>
-              <ul className="topic-list">
-                {TOPIC_PATHS.map((p) => (
-                  <li key={p.id}>
-                    <button type="button" onClick={() => setPath(p.id)}>
-                      <span className="topic-list-title">{p.title[lang]}</span>
-                      <span className="topic-list-question">{p.question[lang]}</span>
-                      <span className="muted small">{t('topics.stations', { n: p.stations.length })}</span>
-                      <ArrowRight size={15} className="topic-go" aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
+          {pending && (
+            <PendingAdd
+              key={String(props.params.nav ?? '')}
+              station={pending}
+              ctx={ctx}
+              say={say}
+              onDone={(id) => setParams(id != null ? { addStation: null, own: id, pathId: null, step: null } : { addStation: null })}
+            />
           )}
+          {message && (
+            <p className={message.error ? 'topic-error' : 'topic-message'} role={message.error ? 'alert' : 'status'}>
+              {message.text}
+            </p>
+          )}
+          {body}
         </div>
       </div>
     </div>

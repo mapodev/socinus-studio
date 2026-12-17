@@ -109,9 +109,16 @@ export interface ChapterData {
   styles: StyleSpan[];
   xrefs: XrefCount[];
   tokenStrongs: TokenStrong[];
+  /**
+   * Links of tokens without one in `tokensJson` (`word_align`): `[verse, tokenIndex, srcWordId,
+   * kind (0 reliable, 1 candidate, 2 prefix), confidence 0..1000]`. Absent for tagged editions.
+   */
+  aligns?: ChapterAlign[];
   words: WordInfo[];
   strongs: StrongBrief[];
 }
+
+export type ChapterAlign = [verse: number, tokenIndex: number, srcWordId: number, kind: number, confidencePm: number];
 
 export type AlignKind = 'sicher' | 'kandidat' | 'praefix';
 
@@ -141,9 +148,14 @@ export interface MappedVerse {
   tokensJson: string;
   /** `[tokenIndex, srcWordId]`, nur im Vergleich für RNT1630/LUT1912. */
   aligns: [number, number][];
-  /** Parallel mode: `[tokenIndex, strong, 1 = Hebrew / 0 = Greek]` per tagged token. */
-  strongs?: [number, number, number][];
+  /**
+   * Parallel mode: `[tokenIndex, strong, 1 = Hebrew / 0 = Greek, confidence 0..1000]` per linked
+   * token (1000: tagged or reliable; less: the token's candidate alignment).
+   */
+  strongs?: ParallelStrong[];
 }
+
+export type ParallelStrong = readonly [token: number, strong: number, hebrew: number, confidencePm?: number];
 
 export interface VersionColumn {
   version: string;

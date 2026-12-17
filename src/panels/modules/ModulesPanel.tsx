@@ -13,10 +13,12 @@ import { useT } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { api, inTauri } from '../../ipc/api';
-import { MODULE_KINDS, moduleErrorCode, modulesApi, type ModuleInfo, type ModuleStats, type StagedModule } from '../../ipc/modules';
+import { MODULE_KINDS, modulesApi, type ModuleInfo, type ModuleStats, type StagedModule } from '../../ipc/modules';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { useModuleImport } from './importStore';
+import { useModuleError } from './moduleError';
+import { useShallow } from 'zustand/react/shallow';
 import { formatSize } from './rich';
 import { BatchResults, IndexStatus, ModuleExtras } from './ModuleIndex';
 import { modIndexApi } from '../../ipc/modindex';
@@ -26,17 +28,6 @@ const CatalogTab = lazy(() => import('./CatalogTab'));
 const TABS = ['installed', 'catalog'] as const;
 
 /** Plain-language text of a module error (falls back to the raw message). */
-export function useModuleError(): (e: unknown) => string {
-  const t = useT();
-  return (e) => {
-    const code = moduleErrorCode(e);
-    if (!code) return String(e);
-    const key = `modules.err.${code}`;
-    const text = t(key);
-    return text === key ? String(e) : text;
-  };
-}
-
 function errorDetail(e: string): string {
   return e.replace(/^\[module:[a-z-]+\]\s*/, '');
 }
@@ -317,10 +308,30 @@ function InstalledCard({ m, onChange }: { m: ModuleInfo; onChange: (m: ModuleInf
   );
 }
 
+/** The import progress bar: its own subscription, so progress events redraw only this. */
+function ImportProgress() {
+  const t = useT();
+  const { busy, progress, queued } = useModuleImport(useShallow((s) => ({ busy: s.busy, progress: s.progress, queued: s.queue.length })));
+  if (!busy || !progress) return null;
+  const phaseText = t(progress.phase === 'unpacking' ? 'modules.unpacking' : progress.phase === 'indexing' ? 'modules.indexing' : 'modules.reading', { name: progress.name });
+  return (
+    <div className="mm-progress" role="status">
+      <div className="mm-progress-text">
+        <span>{phaseText}</span>
+        {progress.items > 1 && <span>{t('modules.item', { item: progress.item, items: progress.items })}</span>}
+        {queued > 0 && <span>+{queued}</span>}
+      </div>
+      <div className="mm-bar">
+        <span style={{ width: `${Math.max(3, Math.min(100, progress.percent))}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function ModulesPanel(props: PanelProps) {
   const t = useT();
   const explain = useModuleError();
-  const { queue, busy, progress, staged, failures, revision, enqueue, discard, dismissFailure, bump } = useModuleImport();
+  const { staged, failures, revision, enqueue, discard, dismissFailure, bump } = useModuleImport(useShallow((s) => ({ staged: s.staged, failures: s.failures, revision: s.revision, enqueue: s.enqueue, discard: s.discard, dismissFailure: s.dismissFailure, bump: s.bump })));
   const [mods, setMods] = useState<ModuleInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'installed' | 'catalog'>('installed');
@@ -349,15 +360,12 @@ export function ModulesPanel(props: PanelProps) {
         setError(null);
       })
       .catch((e) => setError(explain(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `explain` is a fresh closure each render; `load` must stay stable (effect below, IndexStatus subscription)
   }, []);
   useEffect(load, [load, revision]);
 
   const grouped = useMemo(() => MODULE_KINDS.map((k) => ({ kind: k, items: (mods ?? []).filter((m) => m.kind === k) })).filter((g) => g.items.length > 0), [mods]);
   const tauri = inTauri();
-  const phaseText = progress
-    ? t(progress.phase === 'unpacking' ? 'modules.unpacking' : progress.phase === 'indexing' ? 'modules.indexing' : 'modules.reading', { name: progress.name })
-    : '';
 
   return (
     <div className="panel modules">
@@ -407,18 +415,7 @@ export function ModulesPanel(props: PanelProps) {
             </div>
           </div>
 
-          {busy && progress && (
-            <div className="mm-progress" role="status">
-              <div className="mm-progress-text">
-                <span>{phaseText}</span>
-                {progress.items > 1 && <span>{t('modules.item', { item: progress.item, items: progress.items })}</span>}
-                {queue.length > 0 && <span>+{queue.length}</span>}
-              </div>
-              <div className="mm-bar">
-                <span style={{ width: `${Math.max(3, Math.min(100, progress.percent))}%` }} />
-              </div>
-            </div>
-          )}
+          <ImportProgress />
 
           <BatchResults explain={explain} />
 

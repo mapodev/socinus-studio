@@ -28,23 +28,39 @@ export function nativeText(label: string): string {
 }
 
 let seq = 0;
-let previous: Menu | null = null;
 
 type NativeItem = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem;
 
-async function build(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void): Promise<NativeItem[]> {
+/**
+ * The resources of the last popup. Every `*.new` call holds its own Rust resource (and the item
+ * its action channel); closing only the menu would keep all items, their channels and the JS
+ * callbacks alive for the rest of the session. They are released together.
+ */
+let previous: { menu: Menu; items: NativeItem[] } | null = null;
+
+/** Builds the native items of `nodes`; every item made, nested ones too, is pushed to `made`. */
+async function build(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void, made: NativeItem[]): Promise<NativeItem[]> {
+  const one = async (n: MenuNode): Promise<NativeItem> => {
+    if (n.type === 'separator') return PredefinedMenuItem.new({ item: 'Separator' });
+    seq += 1;
+    const id = `${NATIVE_ID_PREFIX}${seq}`;
+    if (n.children) return Submenu.new({ id, text: nativeText(n.label), enabled: n.enabled, items: await build(n.children, onRun, made) });
+    const action = n.run ? () => onRun(n) : undefined;
+    const accelerator = nativeAccelerator(n.accel);
+    if (n.checked != null) return CheckMenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, checked: n.checked, accelerator, action });
+    return MenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, accelerator, action });
+  };
   return Promise.all(
-    nodes.map(async (n): Promise<NativeItem> => {
-      if (n.type === 'separator') return PredefinedMenuItem.new({ item: 'Separator' });
-      seq += 1;
-      const id = `${NATIVE_ID_PREFIX}${seq}`;
-      if (n.children) return Submenu.new({ id, text: nativeText(n.label), enabled: n.enabled, items: await build(n.children, onRun) });
-      const action = n.run ? () => onRun(n) : undefined;
-      const accelerator = nativeAccelerator(n.accel);
-      if (n.checked != null) return CheckMenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, checked: n.checked, accelerator, action });
-      return MenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, accelerator, action });
+    nodes.map(async (n) => {
+      const item = await one(n);
+      made.push(item);
+      return item;
     }),
   );
+}
+
+function release(popup: { menu: Menu; items: NativeItem[] }): void {
+  for (const r of [popup.menu, ...popup.items]) void r.close().catch(() => undefined);
 }
 
 let windowTheme: Theme | null | undefined;
@@ -66,12 +82,19 @@ async function syncWindowTheme(): Promise<void> {
  */
 export async function popupNative(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void, at?: { x: number; y: number }): Promise<void> {
   await syncWindowTheme();
-  const menu = await Menu.new({ items: await build(nodes, onRun) });
-  // The menu of the previous popup is released now, not right after `popup` resolves: on some
-  // platforms the click arrives after the promise.
+  const items: NativeItem[] = [];
+  let menu: Menu;
+  try {
+    menu = await Menu.new({ items: await build(nodes, onRun, items) });
+  } catch (e) {
+    for (const it of items) void it.close().catch(() => undefined);
+    throw e;
+  }
+  // The previous popup is released now, not right after `popup` resolves: on some platforms the
+  // click arrives after the promise.
   const old = previous;
-  previous = menu;
-  void old?.close().catch(() => undefined);
+  previous = { menu, items };
+  if (old) release(old);
   const zoom = useSettings.getState().zoom || 1;
   await menu.popup(at ? new LogicalPosition(at.x * zoom, at.y * zoom) : undefined);
 }

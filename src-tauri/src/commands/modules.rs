@@ -39,8 +39,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 #[tauri::command]
-pub fn modules_list() -> Result<Vec<ModuleInfo>> {
-    Ok(modules::store()?.list())
+pub async fn modules_list() -> Result<Vec<ModuleInfo>> {
+    blocking(move || Ok(modules::store()?.list())).await
 }
 
 /// Event name of import progress (payload [`Progress`]).
@@ -73,6 +73,11 @@ fn picked(paths: Vec<tauri_plugin_dialog::FilePath>) -> Result<Vec<String>> {
 /// to choose again) when given; `None` if cancelled.
 #[tauri::command]
 pub async fn modules_pick_files(app: tauri::AppHandle, hint: Option<String>) -> Result<Option<Vec<String>>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || modules_pick_files_blocking(app, hint)).await
+}
+
+fn modules_pick_files_blocking(app: tauri::AppHandle, hint: Option<String>) -> Result<Option<Vec<String>>> {
     let Some(files) = approved::start_at(app.dialog().file(), hint.as_deref(), is_module_file).blocking_pick_files() else { return Ok(None) };
     picked(files).map(Some)
 }
@@ -80,6 +85,11 @@ pub async fn modules_pick_files(app: tauri::AppHandle, hint: Option<String>) -> 
 /// Folder dialog (USFM folders, unpacked SWORD modules), shown by Rust; `None` if cancelled.
 #[tauri::command]
 pub async fn modules_pick_folder(app: tauri::AppHandle) -> Result<Option<String>> {
+    // the dialog waits for the user: on the blocking pool, never on a shared async worker
+    blocking(move || modules_pick_folder_blocking(app)).await
+}
+
+fn modules_pick_folder_blocking(app: tauri::AppHandle) -> Result<Option<String>> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
     Ok(picked(vec![folder])?.pop())
 }
@@ -90,12 +100,12 @@ pub async fn modules_pick_folder(app: tauri::AppHandle) -> Result<Option<String>
 pub async fn modules_stage(app: tauri::AppHandle, state: State<'_, AppState>, modules_state: State<'_, ModulesState>, path: String) -> Result<StageResult> {
     let path = approved(&path)?;
     let store = modules::store()?;
-    let refs = state.store().map(|s| modules::canon::load_ref_editions(&s)).unwrap_or_default();
+    let content = state.store().ok();
     let pending = modules_state.pending.clone();
     let emit: import::ProgressFn = Arc::new(move |p: Progress| {
         let _ = app.emit(PROGRESS_EVENT, p);
     });
-    tauri::async_runtime::spawn_blocking(move || import::stage(&store, &pending, &path, &refs, emit).map_err(me))
+    tauri::async_runtime::spawn_blocking(move || import::stage(&store, &pending, &path, &modules::canon::ref_editions_opt(content.as_deref()), emit).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))?
 }
@@ -168,73 +178,82 @@ pub fn modules_reorder(ids: Vec<i64>) -> Result<()> {
 // Reading
 
 #[tauri::command]
-pub fn module_commentary_verse(canon_id: i64) -> Result<Vec<CommentaryGroup>> {
-    Ok(query::commentary_for_verse(&*modules::store()?, canon_id))
+pub async fn module_commentary_verse(canon_id: i64) -> Result<Vec<CommentaryGroup>> {
+    blocking(move || Ok(query::commentary_for_verse(&*modules::store()?, canon_id))).await
 }
 
 #[tauri::command]
-pub fn module_commentary_chapter(id: i64, book: i64, chapter: i64) -> Result<CommentaryGroup> {
-    query::commentary_chapter(&*modules::store()?, id, book, chapter)
+pub async fn module_commentary_chapter(id: i64, book: i64, chapter: i64) -> Result<CommentaryGroup> {
+    blocking(move || query::commentary_chapter(&*modules::store()?, id, book, chapter)).await
 }
 
 #[tauri::command]
-pub fn module_commentary_marks(book: i64, chapter: i64) -> Result<Vec<i64>> {
-    Ok(query::commentary_marks(&*modules::store()?, book, chapter))
+pub async fn module_commentary_marks(book: i64, chapter: i64) -> Result<Vec<i64>> {
+    blocking(move || Ok(query::commentary_marks(&*modules::store()?, book, chapter))).await
 }
 
 #[tauri::command]
-pub fn module_dict_search(query: String, id: Option<i64>, limit: Option<usize>) -> Result<Vec<DictHit>> {
-    if query.chars().count() > 200 {
-        return Ok(vec![]);
-    }
-    Ok(query::dict_search(&*modules::store()?, &query, id, limit.unwrap_or(50)))
+pub async fn module_dict_search(query: String, id: Option<i64>, limit: Option<usize>) -> Result<Vec<DictHit>> {
+    blocking(move || {
+        if query.chars().count() > 200 {
+            return Ok(vec![]);
+        }
+        Ok(query::dict_search(&*modules::store()?, &query, id, limit.unwrap_or(50)))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn module_dict_entry(id: i64, entry: i64) -> Result<Option<DictEntryOut>> {
-    query::dict_entry(&*modules::store()?, id, entry)
+pub async fn module_dict_entry(id: i64, entry: i64) -> Result<Option<DictEntryOut>> {
+    blocking(move || query::dict_entry(&*modules::store()?, id, entry)).await
 }
 
 #[tauri::command]
-pub fn module_dict_strong(testament: String, number: i64) -> Result<Vec<DictEntryOut>> {
-    if testament != "OT" && testament != "NT" {
-        return Ok(vec![]);
-    }
-    Ok(query::dict_by_strong(&*modules::store()?, &testament, number))
+pub async fn module_dict_strong(testament: String, number: i64) -> Result<Vec<DictEntryOut>> {
+    blocking(move || {
+        if testament != "OT" && testament != "NT" {
+            return Ok(vec![]);
+        }
+        Ok(query::dict_by_strong(&*modules::store()?, &testament, number))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn module_dict_lookup(word: String) -> Result<Vec<DictEntryOut>> {
-    Ok(query::dict_lookup(&*modules::store()?, &word))
+pub async fn module_dict_lookup(word: String) -> Result<Vec<DictEntryOut>> {
+    blocking(move || Ok(query::dict_lookup(&*modules::store()?, &word))).await
 }
 
 #[tauri::command]
-pub fn module_xrefs(canon_id: i64) -> Result<Vec<XrefOut>> {
-    Ok(query::xrefs_for(&*modules::store()?, canon_id, 120))
+pub async fn module_xrefs(canon_id: i64) -> Result<Vec<XrefOut>> {
+    blocking(move || Ok(query::xrefs_for(&*modules::store()?, canon_id, 120))).await
 }
 
 #[tauri::command]
-pub fn module_devotions(day: i64) -> Result<Vec<DevotionOut>> {
-    Ok(query::devotions_for_day(&*modules::store()?, day))
+pub async fn module_devotions(day: i64) -> Result<Vec<DevotionOut>> {
+    blocking(move || Ok(query::devotions_for_day(&*modules::store()?, day))).await
 }
 
 #[tauri::command]
-pub fn module_book_toc(id: i64) -> Result<Vec<TocOut>> {
-    query::book_toc(&*modules::store()?, id)
+pub async fn module_book_toc(id: i64) -> Result<Vec<TocOut>> {
+    blocking(move || query::book_toc(&*modules::store()?, id)).await
 }
 
 #[tauri::command]
-pub fn module_book_section(id: i64, section: Option<i64>, anchor: Option<String>) -> Result<Option<SectionOut>> {
-    query::book_section(&*modules::store()?, id, section, anchor.as_deref())
+pub async fn module_book_section(id: i64, section: Option<i64>, anchor: Option<String>) -> Result<Option<SectionOut>> {
+    blocking(move || query::book_section(&*modules::store()?, id, section, anchor.as_deref())).await
 }
 
 #[tauri::command]
-pub fn module_search(query: String, id: Option<i64>, kinds: Option<Vec<String>>, limit: Option<usize>) -> Result<Vec<EntryHit>> {
-    if query.chars().count() > 200 {
-        return Ok(vec![]);
-    }
-    let kinds: Vec<ModuleKind> = kinds.unwrap_or_default().iter().filter_map(|k| ModuleKind::parse(k)).collect();
-    Ok(query::search_entries(&*modules::store()?, &query, id, &kinds, limit.unwrap_or(60)))
+pub async fn module_search(query: String, id: Option<i64>, kinds: Option<Vec<String>>, limit: Option<usize>) -> Result<Vec<EntryHit>> {
+    blocking(move || {
+        if query.chars().count() > 200 {
+            return Ok(vec![]);
+        }
+        let kinds: Vec<ModuleKind> = kinds.unwrap_or_default().iter().filter_map(|k| ModuleKind::parse(k)).collect();
+        Ok(query::search_entries(&*modules::store()?, &query, id, &kinds, limit.unwrap_or(60)))
+    })
+    .await
 }
 
 #[cfg(test)]
