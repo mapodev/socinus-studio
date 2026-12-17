@@ -354,7 +354,7 @@ def study(server, lst, sermon):
     if path:
         pid = path["created"]["topicPathId"]
         expect(server, "", "add_topic_path_station", {"path": pid, "station": {"reference": "Phil 2:5-11"}}, lambda v: v["updated"]["stations"] == 4)
-        expect(server, "the probe path", "topic_paths", {"id": pid}, lambda v: v["total"] == 4 and v["stations"][2]["kind"] == "dossier")
+        expect(server, "the probe path", "topic_paths", {"id": pid}, lambda v: v["total"] == 4 and v["stations"][1]["kind"] == "dossier" and v["stations"][2]["kind"] == "entity")
     refused(server, "of an unknown path", "add_topic_path_station", {"path": 999999999, "station": {"reference": "John 1:1"}})
     refused(server, "of an unknown path", "topic_paths", {"id": 999999999})
     # Illustrations, sermons, the preaching log.
