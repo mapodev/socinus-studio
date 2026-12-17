@@ -53,8 +53,8 @@ failures = []
 # Every tool of the MCP server (src-tauri/src/mcp/tools.rs, write.rs, study.rs). The coverage gate
 # (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
 # each tool has a valid (`expect`) and an invalid (`refused`) call below.
-READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes", "saved_searches"}
-WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read", "create_chain", "update_chain", "delete_chain", "add_chain_passage", "update_chain_passage", "remove_chain_passage", "reorder_chain"}
+READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes", "saved_searches", "memory_verses"}
+WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read", "create_chain", "update_chain", "delete_chain", "add_chain_passage", "update_chain_passage", "remove_chain_passage", "reorder_chain", "review_memory_verse", "remove_memory_verses"}
 
 
 # Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
@@ -413,6 +413,15 @@ def study(server, lst, sermon):
     refused(server, "of an unknown period", "reading_progress", {"period": "decade"})
     expect(server, "Gen 2", "unmark_chapters_read", {"reference": "Gen 2"}, lambda v: v["readingsRemoved"] >= 1)
     refused(server, "without a reference", "unmark_chapters_read", {})
+    # Memory verses: the fixture's John 3:16 (LUT1912, deck "Grundverse") and the probe's own.
+    mem = expect(server, "of the deck", "memory_verses", {"deck": "Grundverse"}, lambda v: v["total"] >= 1 and v["verses"][0]["edition"] == "LUT1912" and "text" not in v["verses"][0])
+    refused(server, "with an unknown field", "memory_verses", {"text": True}, "unknown argument")
+    if mem:
+        mid = mem["verses"][0]["id"]
+        expect(server, "good", "review_memory_verse", {"id": mid, "grade": "good"}, lambda v: v["reviewed"]["reviews"] >= 1 and v["undoEntry"] is not None)
+        expect(server, "", "remove_memory_verses", {"ids": [mid]}, lambda v: v["removed"] == 1)
+    refused(server, "with an unknown grade", "review_memory_verse", {"id": 1, "grade": "perfect"})
+    refused(server, "of unknown ids", "remove_memory_verses", {"ids": [999999999]})
     # Saved searches of the 0.3.1 fixture: 1 Bible "Liebe" (LUT1912), 2 Strong H430, 3 works.
     expect(server, "list", "saved_searches", {}, lambda v: v["total"] >= 3 and {s["kind"] for s in v["searches"]} >= {"bible", "strong", "works"})
     expect(server, "Bible search 'Liebe'", "saved_searches", {"id": 1, "limit": 5}, lambda v: v["edition"] == "LUT1912" and 0 < len(v["references"]) <= 5 and "text" not in v["references"][0])

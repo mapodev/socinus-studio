@@ -42,7 +42,7 @@ use super::Context;
 use crate::commands::{echoes, quiz as quizgen, search, semantic};
 use crate::content::{ContentStore, Db};
 use crate::user::undo::Act;
-use crate::user::{self, crosslinks as xl, illustrations, lists, model, preaching, quiz, reading, searches, structured, topicpaths, trainer, Anchor};
+use crate::user::{self, crosslinks as xl, illustrations, lists, memory, model, preaching, quiz, reading, searches, structured, topicpaths, trainer, Anchor};
 
 /// Rows of one page of any list result.
 pub const MAX_PAGE: usize = 50;
@@ -65,12 +65,16 @@ const SMART_SEARCH_PAGE: i64 = 100;
 const GRAMMAR_IN_APP: &str = "a grammar search runs in the app's Search panel only (its query builder lives there); open it there";
 /// Passages one `create_chain` call may add.
 const MAX_CHAIN_PASSAGES: usize = 50;
+/// Memory verses one `remove_memory_verses` call may remove.
+const MAX_MEMORY_REMOVE: usize = 100;
+/// Interval from which a memory verse counts as learned (`statusOf` in `src/panels/memory/practice.ts`).
+const LEARNED_DAYS: i64 = 21;
 /// Quiz questions per call (`commands::quiz::MAX_GEN_COUNT`).
 const MAX_QUIZ: u32 = quizgen::MAX_GEN_COUNT;
 const NO_UPDATE: &str = "Socinus Studio has to update your data first. Start the app once, then try again.";
 
 /// Tools that read the user's own study data ("Notes and highlights").
-const READ_TOOLS: [&str; 11] = [
+const READ_TOOLS: [&str; 12] = [
     "verse_list",
     "topic_paths",
     "illustrations",
@@ -82,9 +86,10 @@ const READ_TOOLS: [&str; 11] = [
     "chain",
     "reading_progress",
     "saved_searches",
+    "memory_verses",
 ];
 /// Tools that change the user's data ("Allow changes to my data").
-const WRITE_TOOLS: [&str; 19] = [
+const WRITE_TOOLS: [&str; 21] = [
     "set_verse_list_note",
     "add_verse_list_heading",
     "create_smart_list",
@@ -104,6 +109,8 @@ const WRITE_TOOLS: [&str; 19] = [
     "update_chain_passage",
     "remove_chain_passage",
     "reorder_chain",
+    "review_memory_verse",
+    "remove_memory_verses",
 ];
 
 pub fn is_read(name: &str) -> bool {
@@ -121,7 +128,7 @@ pub fn is_study_tool(name: &str) -> bool {
 
 /// Tools that remove the user's data (`destructiveHint`).
 pub fn is_destructive(name: &str) -> bool {
-    matches!(name, "delete_cross_reference" | "unmark_chapters_read" | "delete_chain" | "remove_chain_passage")
+    matches!(name, "delete_cross_reference" | "unmark_chapters_read" | "delete_chain" | "remove_chain_passage" | "remove_memory_verses")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -240,6 +247,14 @@ pub fn definitions() -> Vec<ToolDef> {
             name: "saved_searches",
             description: "The user's saved searches (Search panel): without id the list (name, search tab, query, filters); with id the search run now. Bible and Strong searches return verse references in pages (no verse text; bible_passage gives the text), works and meaning searches short cited excerpts (≤ 300 characters, at most 8 per call, counted by the reading limit like in the app). Grammar searches run in the app only. Needs \"Notes and highlights\".",
             schema: object(json!({ "id": id("Saved search id."), "offset": offset(), "limit": limit(MAX_SEARCH_PAGE), "lang": lang_prop() }), &[]),
+        },
+        ToolDef {
+            name: "memory_verses",
+            description: "The user's memory verses (passages learnt by heart in the Memory Verses panel), due first: reference, edition, deck, status (new, due, learning, learned), next due date and practice counts — no verse text (bible_passage gives it). Optionally one deck or only those to practise today. Paged. Needs \"Notes and highlights\".",
+            schema: object(
+                json!({ "deck": s(memory::MAX_DECK, "Only this deck (exact name; empty = no deck)."), "due": { "type": "boolean", "description": "Only verses to practise today (due or new)." }, "offset": offset(), "limit": limit(MAX_PAGE), "lang": lang_prop() }),
+                &[],
+            ),
         },
         // ---- the library ----
         ToolDef {
@@ -442,6 +457,16 @@ pub fn definitions() -> Vec<ToolDef> {
                 json!({ "chain": id("Chain id."), "memberIds": { "type": "array", "items": id("Step id."), "minItems": 1, "maxItems": xl::MAX_MEMBERS } }),
                 &["chain", "memberIds"],
             ),
+        },
+        ToolDef {
+            name: "review_memory_verse",
+            description: "Records one practice of a memory verse (id from memory_verses) with how well the user knew it — again, hard, good or easy — and schedules the next review with the app's spaced repetition (SM-2), as the Memory Verses panel does. Use it after the user recited the verse to you. Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "id": id("Memory verse id."), "grade": { "type": "string", "enum": ["again", "hard", "good", "easy"] }, "lang": lang_prop() }), &["id", "grade"]),
+        },
+        ToolDef {
+            name: "remove_memory_verses",
+            description: "Removes memory verses (ids from memory_verses, at most 100) with their practice state. Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "ids": { "type": "array", "items": id("Memory verse id."), "minItems": 1, "maxItems": MAX_MEMORY_REMOVE } }), &["ids"]),
         },
     ]
 }
@@ -1033,6 +1058,40 @@ fn reading_progress(ctx: &Context, dir: &Path, args: &Args) -> Out {
     Ok(out)
 }
 
+/// Status of a memory verse on `today` (`statusOf` in `src/panels/memory/practice.ts`).
+fn memory_status(v: &memory::MemoryVerse, today: i64) -> &'static str {
+    match v.last_day {
+        None => "new",
+        Some(_) if v.due_day <= today => "due",
+        Some(_) if v.interval >= LEARNED_DAYS => "learned",
+        Some(_) => "learning",
+    }
+}
+
+fn memory_json(v: &memory::MemoryVerse, today: i64, lang: Lang) -> Value {
+    json!({
+        "id": v.id, "reference": range_label([v.canon_from, v.canon_to], lang), "edition": v.version, "deck": v.deck,
+        "status": memory_status(v, today), "due": day_label(v.due_day), "intervalDays": v.interval, "reviews": v.reps, "lapses": v.lapses,
+        "lastPractised": v.last_day.map(day_label),
+    })
+}
+
+fn memory_verses(dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let (offset, limit) = page_args(args, MAX_PAGE, MAX_PAGE);
+    let c = open_read(dir)?;
+    let today = write::local_day();
+    let deck = str_arg(args, "deck").map(|d| d.trim().to_string());
+    let all = if write::bool_arg(args, "due", false) { memory::due(&c, today, deck.as_deref())? } else { memory::list(&c, deck.as_deref())? };
+    let count = |st: &str| all.iter().filter(|v| memory_status(v, today) == st).count();
+    let (rows, next) = page(&all, offset, limit);
+    Ok(json!({
+        "total": all.len(), "dueToday": count("due") + count("new"), "new": count("new"), "learned": count("learned"),
+        "verses": rows.iter().map(|v| memory_json(v, today, lang)).collect::<Vec<_>>(), "next": next,
+        "note": "Learned = an interval of 21 days or more. New verses are practised first when the user starts.",
+    }))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Saved searches
 
@@ -1565,6 +1624,44 @@ fn reorder_chain(dir: &Path, args: &Args) -> Out {
     Ok(finish(dir, &["crosslinks"], json!({ "updated": chain_json(&k), "memberIds": k.members.iter().map(|m| m.id).collect::<Vec<_>>() }), undo_id))
 }
 
+// ---- memory verses ----
+
+fn review_memory_verse(dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "id").ok_or_else(|| ToolError::new("argument \"id\" is required"))?;
+    let grade = match str_arg(args, "grade").as_deref() {
+        Some("again") => 0,
+        Some("hard") => 1,
+        Some("good") => 2,
+        Some("easy") => 3,
+        _ => return Err(ToolError::new("grade must be again, hard, good or easy")),
+    };
+    let today = write::local_day();
+    let mut c = open_rw(dir)?;
+    let v = found(memory::get(&c, id), "memory verse", id, " (see memory_verses)")?;
+    let r = memory::review(&v, grade, today)?;
+    let anchor = bible_anchor(Some(v.version.clone()), write::Span { from: v.canon_from, to: v.canon_to, verses: 1 });
+    let (saved, undo_id) = journaled(&mut c, Act::new("undo.mcp.memory-review").anchor(&anchor), |tx| memory::grade(tx, id, &r))?;
+    Ok(finish(dir, &["memory"], json!({ "reviewed": memory_json(&saved, today, lang), "grade": str_arg(args, "grade") }), undo_id))
+}
+
+fn remove_memory_verses(dir: &Path, args: &Args) -> Out {
+    let mut ids: Vec<i64> = args.get("ids").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > MAX_MEMORY_REMOVE {
+        return Err(ToolError::new(format!("give 1 to {MAX_MEMORY_REMOVE} ids")));
+    }
+    let mut c = open_rw(dir)?;
+    let known: Vec<i64> = ids.iter().copied().filter(|id| memory::get(&c, *id).is_ok()).collect();
+    if known.is_empty() {
+        return Err(ToolError::new("none of these ids is a memory verse (see memory_verses)"));
+    }
+    let (n, undo_id) = journaled(&mut c, Act::new("undo.mcp.memory-remove").arg("n", known.len()), |tx| memory::remove(tx, &known))?;
+    let unknown: Vec<i64> = ids.into_iter().filter(|id| !known.contains(id)).collect();
+    Ok(finish(dir, &["memory"], json!({ "removed": n, "unknownIds": unknown }), undo_id))
+}
+
 /// Chapters (KJV) the passages touch, each once, in canon order.
 fn chapters_of_passages(list: &[Passage]) -> Result<Vec<reading::ChapterRef>, ToolError> {
     let mut out: Vec<reading::ChapterRef> = Vec::new();
@@ -1691,6 +1788,9 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Out {
         "chain" => chain(dir, args),
         "reading_progress" => reading_progress(ctx, dir, args),
         "saved_searches" => saved_searches(ctx, dir, args),
+        "memory_verses" => memory_verses(dir, args),
+        "review_memory_verse" => review_memory_verse(dir, args),
+        "remove_memory_verses" => remove_memory_verses(dir, args),
         "set_verse_list_note" => set_verse_list_note(dir, args),
         "add_verse_list_heading" => add_verse_list_heading(dir, args),
         "create_smart_list" => create_smart_list(dir, args),

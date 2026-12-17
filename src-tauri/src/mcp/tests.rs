@@ -451,7 +451,7 @@ fn undo_last(dir: &Path, id: i64) {
     assert_eq!(step.entry.id, id);
 }
 
-const STUDY_READS: [(&str, &str); 11] = [
+const STUDY_READS: [(&str, &str); 12] = [
     ("verse_list", r#"{"list": 1}"#),
     ("topic_paths", "{}"),
     ("illustrations", "{}"),
@@ -463,9 +463,10 @@ const STUDY_READS: [(&str, &str); 11] = [
     ("chain", "{}"),
     ("reading_progress", "{}"),
     ("saved_searches", "{}"),
+    ("memory_verses", "{}"),
 ];
 
-const STUDY_WRITES: [(&str, &str); 19] = [
+const STUDY_WRITES: [(&str, &str); 21] = [
     ("set_verse_list_note", r#"{"itemId": 1, "note": "x"}"#),
     ("add_verse_list_heading", r#"{"list": 1, "title": "x"}"#),
     ("create_smart_list", r#"{"name": "x", "rule": {"kind": "tag", "tag": "x"}}"#),
@@ -485,6 +486,8 @@ const STUDY_WRITES: [(&str, &str); 19] = [
     ("update_chain_passage", r#"{"memberId": 1, "note": "x"}"#),
     ("remove_chain_passage", r#"{"memberId": 1}"#),
     ("reorder_chain", r#"{"chain": 1, "memberIds": [1]}"#),
+    ("review_memory_verse", r#"{"id": 1, "grade": "good"}"#),
+    ("remove_memory_verses", r#"{"ids": [1]}"#),
 ];
 
 /// Reading needs "Notes and highlights" (as `my_notes`), writing "Allow changes to my data"; one
@@ -926,6 +929,55 @@ fn chains_are_changed_through_the_apps_model_and_sync_sees_it() {
     undo_last(&dir, undo_delete);
     assert_eq!(crate::user::crosslinks::get_chain(&db(&dir), id).unwrap().members.len(), 4, "undo brings the chain back with its steps");
     assert!(super::write::annotations("delete_chain").1 && super::write::annotations("remove_chain_passage").1 && !super::write::annotations("add_chain_passage").1);
+}
+
+/// Memory verses: listed with their state (references only), a review recorded with the app's SM-2
+/// schedule (`memory::review`, the port of `sm2.ts`) as one undo entry, removal undoable.
+#[test]
+fn memory_verses_are_practised_and_removed() {
+    let (dir, ctx) = studying("study-memory");
+    let a = ok(&ctx, "add_memory_verse", json!({ "reference": "John 3:16", "edition": "KJV", "deck": "Gospel" }))["memoryVerseId"].as_i64().unwrap();
+    let b = ok(&ctx, "add_memory_verse", json!({ "reference": "Rom 8:28", "edition": "KJV" }))["memoryVerseId"].as_i64().unwrap();
+    let list = ok(&ctx, "memory_verses", json!({}));
+    assert_eq!(list["total"], 2);
+    assert_eq!(list["new"], 2);
+    assert_eq!(list["dueToday"], 2);
+    assert_eq!(list["verses"][0]["status"], "new");
+    assert!(list["verses"][0].get("text").is_none(), "no verse text");
+    assert_eq!(ok(&ctx, "memory_verses", json!({ "deck": "Gospel" }))["verses"][0]["reference"], "John 3:16");
+
+    let today = super::write::local_day();
+    let r = ok(&ctx, "review_memory_verse", json!({ "id": a, "grade": "good" }));
+    let undo_review = assert_undoable(&dir, &r, "undo.mcp.memory-review");
+    assert_eq!(undo_entry(&db(&dir), undo_review).1["anchor"]["version"], "KJV");
+    let v = crate::user::memory::get(&db(&dir), a).unwrap();
+    assert_eq!((v.interval, v.reps, v.due_day, v.last_day, v.last_grade), (1, 1, today + 1, Some(today), Some(2)), "SM-2 as in the panel");
+    assert_eq!(r["reviewed"]["status"], "learning");
+    assert_eq!(ok(&ctx, "memory_verses", json!({ "due": true }))["total"], 1, "only the new verse is still to practise today");
+    let again = ok(&ctx, "review_memory_verse", json!({ "id": a, "grade": "again" }));
+    assert_eq!(again["reviewed"]["lapses"], 1);
+    undo_last(&dir, again["undoEntry"].as_i64().unwrap());
+    undo_last(&dir, undo_review);
+    let v = crate::user::memory::get(&db(&dir), a).unwrap();
+    assert!(v.last_day.is_none() && v.reps == 0, "undo makes it new again");
+
+    let before = count(&db(&dir), "undo_action");
+    assert!(err(&ctx, "review_memory_verse", json!({ "id": a, "grade": "perfect" })).contains("must be one of"));
+    assert!(err(&ctx, "review_memory_verse", json!({ "id": 999_999, "grade": "good" })).contains("no memory verse with id 999999"));
+    assert!(err(&ctx, "remove_memory_verses", json!({ "ids": [] })).contains("ids"));
+    assert!(err(&ctx, "remove_memory_verses", json!({ "ids": (1..=101).collect::<Vec<i64>>() })).contains("ids"));
+    assert!(err(&ctx, "remove_memory_verses", json!({ "ids": [999_999] })).contains("none of these ids"));
+    assert!(err(&ctx, "memory_verses", json!({ "deck": "x".repeat(81) })).contains("at most 80"));
+    assert_eq!(count(&db(&dir), "undo_action"), before, "nothing journaled");
+
+    let rm = ok(&ctx, "remove_memory_verses", json!({ "ids": [a, b, 999_999] }));
+    let undo_rm = assert_undoable(&dir, &rm, "undo.mcp.memory-remove");
+    assert_eq!(rm["removed"], 2);
+    assert_eq!(rm["unknownIds"], json!([999_999]));
+    assert_eq!(count(&db(&dir), "memory_verse"), 0);
+    undo_last(&dir, undo_rm);
+    assert_eq!(count(&db(&dir), "memory_verse"), 2);
+    assert!(super::write::annotations("remove_memory_verses").1 && !super::write::annotations("review_memory_verse").1);
 }
 
 #[cfg(has_material)]

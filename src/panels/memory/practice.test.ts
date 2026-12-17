@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryVerse } from '../../ipc/memory';
-import { nextInterval } from '../drill/sm2';
+import { nextInterval, type Grade } from '../drill/sm2';
 import { clozeHidden, CLOZE_LEVELS, deckCounts, diffWords, firstLetters, normalizeWord, sessionQueue, statusOf, suggestedGrade, tokenize, toReview, wordsOf } from './practice';
 
 function verse(over: Partial<MemoryVerse> = {}): MemoryVerse {
@@ -110,5 +110,37 @@ describe('scheduling through sm2', () => {
     expect(deckCounts(vs, 100).get('B')).toEqual({ total: 2, due: 0, fresh: 0, learned: 1 });
     expect(sessionQueue(vs, 100, 10)).toEqual([2, 1]);
     expect(sessionQueue(vs, 100, 0)).toEqual([2]);
+  });
+});
+
+describe('the SM-2 schedule the MCP server ports', () => {
+  // `user::memory::review` (Rust) must give exactly these states (`review_matches_the_ui` in
+  // src-tauri/src/user/memory.rs pins the same table): the MCP tool review_memory_verse records a
+  // practice without the UI. Change both together, never one.
+  it('gives the same states for a fixed run of grades', () => {
+    const table: [Grade, number, number, number, number, number][] = [
+      [2, 2.5, 1, 1, 0, 20431],
+      [2, 2.5, 6, 2, 0, 20437],
+      [3, 2.6, 20, 3, 0, 20457],
+      [1, 2.46, 24, 4, 0, 20481],
+      [0, 2.26, 1, 0, 1, 20482],
+      [2, 2.26, 1, 1, 1, 20483],
+      [3, 2.36, 8, 2, 1, 20491],
+      [3, 2.46, 25, 3, 1, 20516],
+      [1, 2.32, 30, 4, 1, 20546],
+      [2, 2.32, 70, 5, 1, 20616],
+      [0, 2.1199999999999997, 1, 0, 2, 20617],
+      [0, 1.9199999999999997, 1, 0, 3, 20618],
+      [3, 2.02, 4, 1, 3, 20622],
+      [2, 2.02, 6, 2, 3, 20628],
+    ];
+    let v = verse({ dueDay: 20430 });
+    let day = 20430;
+    for (const [grade, ease, interval, reps, lapses, due] of table) {
+      const r = toReview(v, grade, day);
+      expect([r.ease, r.interval, r.reps, r.lapses, r.dueDay, r.lastGrade]).toEqual([ease, interval, reps, lapses, due, grade]);
+      v = { ...v, ...r };
+      day = r.dueDay;
+    }
   });
 });

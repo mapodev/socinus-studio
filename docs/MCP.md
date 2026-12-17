@@ -235,6 +235,7 @@ from free editions only.
 | `own_cross_references` | notes | `reference` (one passage), `limit?` (≤ 100) | Own links touching the passage in both directions, and the chains it belongs to with its step. |
 | `chain` | notes | `id?`, `offset?`, `limit?` (≤ 100) | The chains, or one chain walked step by step. |
 | `saved_searches` | notes | `id?`, `offset?`, `limit?` (≤ 50), `lang?` | Without `id`: the saved searches (name, tab, query, the filters that matter, how they run), paged. With `id`: the search run now through the app's search functions — `bible` and `strong` as verse references with `canonId` and link (no verse text; `total` on the first page, `next`), in the saved edition (default by `lang`) and scope; `works` as cited excerpts of ≤ 300 characters (≤ 8 per call, `next`; every excerpt charged to `guard::check_read` inside `commands::search::work_search`, as in the app); `meaning` as verses and cited excerpts (`semantic::concept_search_in`, ≤ 8). `grammar` searches run in the app only (their builder lives in the UI). The query is read with the agent syntax of `bible_search`. |
+| `memory_verses` | notes | `deck?`, `due?`, `offset?`, `limit?` (≤ 50), `lang?` | The memory verses due first (reference, edition, deck, status new/due/learning/learned, due date, interval, reviews, lapses, last practised) and the counts; no verse text. `due: true` = only those to practise today (`memory::due`). |
 | `reading_progress` | notes | `book?`, `period?` (`all`/`year`/`30days`), `edition?` | Chapters read of 1,189 (per testament and book), readings, reading days, streaks, read works (≤ 20, catalogue titles); with `book` its chapters with counts. |
 | `set_verse_list_note` | changes | `itemId`, `note` (≤ 4,000) | The longer note of a verse list entry (`undo.mcp.list-note`). |
 | `add_verse_list_heading` | changes | `list`, `title`, `before?` | A section heading in a verse list (`undo.mcp.list-heading`). |
@@ -253,6 +254,8 @@ from free editions only.
 | `update_chain_passage` | changes | `memberId`, `reference?`, `note?` | Changes the passage or note of a step (`undo.mcp.chain-step`). |
 | `remove_chain_passage` | changes | `memberId` | Removes a step (`undo.mcp.chain-remove`; `destructiveHint`). |
 | `reorder_chain` | changes | `chain`, `memberIds[]` (every step once, ≤ 300) | New order of the steps (`undo.mcp.chain-reorder`). |
+| `review_memory_verse` | changes | `id`, `grade` (`again`/`hard`/`good`/`easy`) | Records one practice: the next state comes from `memory::review`, the Rust port of the panel's SM-2 (`sm2.ts` via `toReview`; pinned by the same states in `practice.test.ts` and `memory.rs`), stored with `memory::grade` (`undo.mcp.memory-review`, one entry per review). |
+| `remove_memory_verses` | changes | `ids[]` (≤ 100) | Removes memory verses with their state; unknown ids are reported (`undo.mcp.memory-remove`; `destructiveHint`). |
 | `mark_chapters_read` | changes | `reference` (≤ 50 passages, ≤ 1,189 chapters), `edition?` | Marks the chapters the passages touch as read now (`undo.mcp.reading-mark`). |
 | `unmark_chapters_read` | changes | `reference` | Removes every reading of those chapters (`undo.mcp.reading-unmark`; `destructiveHint`). |
 
@@ -261,7 +264,7 @@ Chains and own cross references sync (format 1.2): the chain tools change them t
 cycle sends them like a change made in the app.
 
 Not offered: editing or deleting existing topic paths, illustrations, preaching log entries and
-quizzes (the app does that), trainer reviews (they are practice in the app), run sheet edits
+quizzes (the app does that), vocabulary trainer reviews (they are practice in the app), run sheet edits
 (the run sheet is built from the outline in the UI), and the start tasks and focus mode (window
 state, not user data).
 

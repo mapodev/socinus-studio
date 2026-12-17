@@ -375,6 +375,74 @@ pub fn from_mobile(e: &serde_json::Value) -> std::result::Result<MemoryVerse, &'
     Ok(v)
 }
 
+// ---- SM-2 (port of `src/panels/drill/sm2.ts`) ----------------------------------------------------
+//
+// The app grades in the UI (`toReview` in `src/panels/memory/practice.ts` → `review` of the
+// trainer's SM-2). The MCP server records a review without the UI, so it needs the same schedule:
+// the same `f64` steps in the same order, pinned by `review_matches_the_ui` (the same states as
+// `practice.test.ts`, "the SM-2 schedule the MCP server ports").
+
+const START_EASE: f64 = 2.5;
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    hi.min(lo.max(v))
+}
+
+/// `Math.round` of JS for the non-negative values used here.
+fn js_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
+
+/// Ease after a review (`nextEase`): grades 0 again, 1 hard, 2 good, 3 easy.
+fn next_ease(ease: f64, grade: i64) -> f64 {
+    if grade == 0 {
+        return clamp(ease - 0.2, 1.3, 5.0);
+    }
+    let q = [1.0, 3.0, 4.0, 5.0][grade as usize];
+    let e = ease + (0.1 - (5.0 - q) * (0.08 + (5.0 - q) * 0.02));
+    clamp(js_round(e * 1000.0) / 1000.0, 1.3, 5.0)
+}
+
+/// Interval after a review (`nextInterval`); `None` = a verse never practised.
+fn next_interval(state: Option<&MemoryVerse>, grade: i64) -> i64 {
+    if grade == 0 {
+        return 1;
+    }
+    let reps = state.map_or(0, |v| v.reps);
+    let prev = state.map_or(0, |v| v.interval) as f64;
+    let ease = state.map_or(START_EASE, |v| v.ease);
+    let days = match (reps, grade) {
+        (0, 3) => 4.0,
+        (0, _) => 1.0,
+        (1, 1) => 3.0,
+        (1, 2) => 6.0,
+        (1, _) => 8.0,
+        (_, 1) => (prev + 1.0).max(js_round(prev * 1.2)),
+        (_, 2) => (prev + 1.0).max(js_round(prev * ease)),
+        _ => (prev + 2.0).max(js_round(prev * ease * 1.3)),
+    };
+    clamp(days, 1.0, MAX_INTERVAL as f64) as i64
+}
+
+/// The state of `v` after a review with `grade` (0 again … 3 easy) on calendar day `today`, as the
+/// memory panel computes it (`toReview`): a verse without `last_day` counts as new.
+pub fn review(v: &MemoryVerse, grade: i64, today: i64) -> Result<Review> {
+    if !(0..=3).contains(&grade) || !DAYS.contains(&today) {
+        return Err(invalid("review"));
+    }
+    let state = v.last_day.is_some().then_some(v);
+    let interval = next_interval(state, grade);
+    Ok(Review {
+        ease: next_ease(state.map_or(START_EASE, |s| s.ease), grade),
+        interval,
+        reps: if grade == 0 { 0 } else { state.map_or(0, |s| s.reps) + 1 },
+        lapses: state.map_or(0, |s| s.lapses) + i64::from(grade == 0 && state.is_some()),
+        due_day: today + interval,
+        last_day: today,
+        last_grade: grade,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,6 +456,46 @@ mod tests {
 
     fn good(day: i64, interval: i64) -> Review {
         Review { ease: 2.5, interval, reps: 1, lapses: 0, due_day: day + interval, last_day: day, last_grade: 2 }
+    }
+
+    /// The states `practice.test.ts` checks for the same grades ("the SM-2 schedule the MCP server
+    /// ports"): `review` is the UI's schedule, float for float.
+    #[test]
+    fn review_matches_the_ui() {
+        let expected: [(i64, f64, i64, i64, i64, i64); 14] = [
+            (2, 2.5, 1, 1, 0, 20431),
+            (2, 2.5, 6, 2, 0, 20437),
+            (3, 2.6, 20, 3, 0, 20457),
+            (1, 2.46, 24, 4, 0, 20481),
+            (0, 2.26, 1, 0, 1, 20482),
+            (2, 2.26, 1, 1, 1, 20483),
+            (3, 2.36, 8, 2, 1, 20491),
+            (3, 2.46, 25, 3, 1, 20516),
+            (1, 2.32, 30, 4, 1, 20546),
+            (2, 2.32, 70, 5, 1, 20616),
+            (0, 2.1199999999999997, 1, 0, 2, 20617),
+            (0, 1.9199999999999997, 1, 0, 3, 20618),
+            (3, 2.02, 4, 1, 3, 20622),
+            (2, 2.02, 6, 2, 3, 20628),
+        ];
+        let mut v = fresh("KJV", 43_003_016, 43_003_016, "", 20_430);
+        let mut day = 20_430;
+        for (grade, ease, interval, reps, lapses, due) in expected {
+            let r = review(&v, grade, day).unwrap();
+            assert_eq!((r.ease, r.interval, r.reps, r.lapses, r.due_day, r.last_grade), (ease, interval, reps, lapses, due, grade), "grade {grade} on {day}");
+            (v.ease, v.interval, v.reps, v.lapses, v.due_day, v.last_day, v.last_grade) = (r.ease, r.interval, r.reps, r.lapses, r.due_day, Some(r.last_day), Some(r.last_grade));
+            day = r.due_day;
+        }
+        // A new verse answered "again" is no lapse; easy many times stops at the bounds.
+        let new = fresh("KJV", 43_003_016, 43_003_016, "", 20_430);
+        assert_eq!(review(&new, 0, 20_430).unwrap().lapses, 0);
+        let mut v = new;
+        for _ in 0..60 {
+            let r = review(&v, 3, 20_430).unwrap();
+            (v.ease, v.interval, v.reps, v.lapses, v.last_day) = (r.ease, r.interval, r.reps, r.lapses, Some(r.last_day));
+        }
+        assert_eq!((v.interval, v.ease), (MAX_INTERVAL, 5.0));
+        assert!(review(&v, 4, 20_430).is_err() && review(&v, -1, 20_430).is_err() && review(&v, 2, -5).is_err());
     }
 
     #[test]
