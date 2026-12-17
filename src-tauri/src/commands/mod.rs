@@ -307,6 +307,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         fullbackup::backup_plan, fullbackup::backup_targets, fullbackup::backup_export_full, fullbackup::backup_cancel,
         fullbackup::backup_pick_restore, fullbackup::backup_preview, fullbackup::backup_restore, fullbackup::backup_reload_all,
         quitsave::app_quit_ready,
+        quitsave::app_quit_hold,
+        quitsave::app_quit_cancel,
         fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
         fullbackup::backup_auto_run_now,
         sync::sync_status, sync::sync_targets, sync::sync_pick_folder, sync::sync_pick_file, sync::sync_inspect,

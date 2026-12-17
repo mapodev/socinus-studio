@@ -6,12 +6,16 @@
  * and answer key.
  *
  * Params: `quizId` (+ `nav`) opens that quiz in the builder.
+ *
+ * The builder saves on "Save" only (no autosave, owner decision 2026-12-17): with unsaved changes,
+ * quitting, closing the window or the panel and going back to the list ask first (`app/unsaved.ts`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText, useUserData } from '../../app/userData';
 import { FIND_ROOT } from '../../app/find/registry';
+import { confirmDiscard, registerUnsaved } from '../../app/unsaved';
 import {
   api,
   QUIZ_GEN_KINDS,
@@ -84,7 +88,11 @@ export function QuizPanel(props: PanelProps) {
             {message.text}
           </p>
         )}
-        {id == null ? <QuizList onOpen={setId} say={say} /> : <QuizEditor key={id} id={id} lang={lang} defaultVersion={version} onBack={() => setId(null)} say={say} />}
+        {id == null ? (
+          <QuizList onOpen={setId} say={say} />
+        ) : (
+          <QuizEditor key={id} id={id} panelId={props.api.id} lang={lang} defaultVersion={version} onBack={() => setId(null)} say={say} />
+        )}
       </div>
     </div>
   );
@@ -132,13 +140,15 @@ function QuizList({ onOpen, say }: { onOpen: (id: number) => void; say: Say }) {
 
 interface EditorProps {
   id: number;
+  /** The dockview panel: closing it with unsaved changes asks first. */
+  panelId?: string;
   lang: UiLang;
   defaultVersion: string;
   onBack: () => void;
   say: Say;
 }
 
-function QuizEditor({ id, lang, defaultVersion, onBack, say }: EditorProps) {
+function QuizEditor({ id, panelId, lang, defaultVersion, onBack, say }: EditorProps) {
   const t = useT();
   const res = useUserData(() => quizApi.get(id), ['quizzes'], [id]);
   const versions = useUserData(() => api.listVersions(), [], []);
@@ -149,6 +159,18 @@ function QuizEditor({ id, lang, defaultVersion, onBack, say }: EditorProps) {
   const [dirty, setDirty] = useState(false);
   const session = useQuizSession();
   const quiz = res.data;
+
+  // Unsaved changes are announced to quit, window close and panel close (no autosave).
+  const unsaved = useRef<{ dirty: boolean; title: string }>({ dirty: false, title: '' });
+  unsaved.current = { dirty, title: title || quiz?.title || '' };
+  useEffect(
+    () => registerUnsaved(() => (unsaved.current.dirty ? { title: t('quiz.unsavedItem', { title: unsaved.current.title }), panelId } : null)),
+    [panelId, t],
+  );
+  const back = () => {
+    if (!dirty) return onBack();
+    void confirmDiscard([{ title: t('quiz.unsavedItem', { title }) }], 'leave').then((ok) => ok && onBack());
+  };
 
   // Stored state comes in (first load, undo, another window) while nothing is being edited.
   useEffect(() => {
@@ -222,7 +244,7 @@ function QuizEditor({ id, lang, defaultVersion, onBack, say }: EditorProps) {
   return (
     <div className="quiz-editor" data-quiz-id={id}>
       <div className="quiz-row">
-        <button type="button" className="quiz-link" onClick={onBack}>
+        <button type="button" className="quiz-link" onClick={back}>
           ← {t('quiz.back')}
         </button>
         <span className="quiz-spacer" />

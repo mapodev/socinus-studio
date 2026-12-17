@@ -4,9 +4,15 @@
  * the saves already running, and answers (`quitReady`). Rust then drains the user-db lane and ends
  * the app (`commands/quitsave.rs`). Closing one window runs the same save for that window
  * (`window-will-close`).
+ *
+ * Editors without autosave (the quiz builder) register their unsaved changes (`unsaved.ts`): then
+ * the window first asks whether to quit (close) without saving. While the question is open Rust
+ * waits for it (`quitHold`); "Cancel" calls the quit or close off (`quitCancel`) and nothing is
+ * answered.
  */
 import { flushAllAutosaves, settleSaves } from './autosave';
-import { inTauri, listenHere, listenWillQuit, quitReady } from '../ipc/api';
+import { inTauri, listenHere, listenWillQuit, quitCancel, quitHold, quitReady } from '../ipc/api';
+import { confirmDiscard, unsavedWork, type UnsavedAction, type UnsavedWork } from './unsaved';
 
 /** Synchronous writers of lazily loaded modules (e.g. the slides' localStorage debounce). */
 const quitFlushes = new Set<() => void>();
@@ -20,8 +26,30 @@ export function addQuitFlush(flush: () => void): () => void {
   return () => void quitFlushes.delete(flush);
 }
 
-/** Writes every pending edit of this window, then answers, even if a save failed. */
-export async function saveForQuit(ready: () => Promise<void> = quitReady): Promise<void> {
+/** How the window asks about unsaved changes (injected by tests). */
+export interface QuitAsk {
+  hold: () => Promise<void>;
+  cancel: () => Promise<void>;
+  confirm: (work: readonly UnsavedWork[], action: UnsavedAction) => Promise<boolean>;
+}
+
+const realAsk: QuitAsk = { hold: quitHold, cancel: quitCancel, confirm: confirmDiscard };
+
+/**
+ * Writes every pending edit of this window, then answers, even if a save failed. With unsaved
+ * changes of an editor without autosave it asks first; "Cancel" calls the quit (`action` 'quit')
+ * or the window's close ('close') off and returns false without answering.
+ */
+export async function saveForQuit(ready: () => Promise<void> = quitReady, action: 'quit' | 'close' = 'quit', ask: QuitAsk = realAsk): Promise<boolean> {
+  const work = unsavedWork();
+  if (work.length > 0) {
+    await ask.hold().catch(() => undefined);
+    const discard = await ask.confirm(work, action).catch(() => false);
+    if (!discard) {
+      await ask.cancel().catch(() => undefined);
+      return false;
+    }
+  }
   try {
     // Fields that save when left (verse list notes, chain member notes, heading names) get their
     // blur now: quitting or closing the window does not move the focus first.
@@ -38,6 +66,7 @@ export async function saveForQuit(ready: () => Promise<void> = quitReady): Promi
   } finally {
     await ready().catch(() => undefined);
   }
+  return true;
 }
 
 function leaveFocusedField(): void {
@@ -64,10 +93,10 @@ export function startQuitSave(): () => void {
   let alive = true;
   const stops: (() => void)[] = [];
   const keep = (u: () => void) => (alive ? void stops.push(u) : u());
-  void listenWillQuit(() => void saveForQuit())
+  void listenWillQuit(() => void saveForQuit(quitReady, 'quit'))
     .then(keep)
     .catch(() => undefined);
-  void listenHere(WILL_CLOSE_EVENT, () => void saveForQuit())
+  void listenHere(WILL_CLOSE_EVENT, () => void saveForQuit(quitReady, 'close'))
     .then(keep)
     .catch(() => undefined);
   return () => {

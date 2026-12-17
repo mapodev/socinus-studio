@@ -78,6 +78,7 @@ vi.mock('../slides/SlideCanvas', () => ({
 }));
 
 const { QuizPanel, quizEditions } = await import('./QuizPanel');
+const { unsavedWork } = await import('../../app/unsaved');
 const { useQuizSession } = await import('./session');
 
 function props(params: Record<string, unknown> = {}): PanelProps {
@@ -224,5 +225,49 @@ describe('quiz panel', () => {
       { kind: 'embed', level: 0, text: '', anchor: { type: 'bible', version: 'LUT1912', canonFrom: 45008028, canonTo: 45008028 } },
     ]);
     expect(JSON.stringify(key)).not.toContain(gap.verse);
+  });
+
+  // Owner decision 2026-12-17: no autosave; unsaved changes are announced to quit, window and
+  // panel close, and going back to the list asks first.
+  it('announces unsaved changes and asks before leaving them', async () => {
+    const confirm = vi.fn((_message?: string) => true);
+    window.confirm = confirm;
+    render(<QuizPanel {...props({ quizId: 1 })} />);
+    const title = await screen.findByDisplayValue('Römer 8');
+    expect(unsavedWork()).toEqual([]);
+    fireEvent.change(title, { target: { value: 'Römer 8 neu' } });
+    expect(unsavedWork()).toEqual([{ title: 'Quiz „Römer 8 neu“', panelId: 'p' }]);
+    expect(unsavedWork('p')).toHaveLength(1);
+    expect(unsavedWork('other')).toHaveLength(0);
+    // Back: "Cancel" keeps the editor and the changes.
+    confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByText(/Alle Quiz/));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(String(confirm.mock.calls[0]![0])).toContain('Nicht gespeicherte Änderungen: Quiz „Römer 8 neu“.');
+    expect(screen.getByDisplayValue('Römer 8 neu')).toBeTruthy();
+    // Saved: nothing is announced, Back does not ask.
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(unsavedWork()).toEqual([]));
+    fireEvent.click(screen.getByText(/Alle Quiz/));
+    await screen.findByText('Neues Quiz');
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the changes on Back only when the user agrees, and unregisters on unmount', async () => {
+    const confirm = vi.fn((_message?: string) => true);
+    window.confirm = confirm;
+    const { unmount } = render(<QuizPanel {...props({ quizId: 1 })} />);
+    fireEvent.change(await screen.findByDisplayValue('Römer 8'), { target: { value: 'Entwurf' } });
+    fireEvent.click(screen.getByText(/Alle Quiz/));
+    await screen.findByText('Neues Quiz');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(calls.some((c) => c.fn === 'update')).toBe(false);
+    expect(unsavedWork()).toEqual([]);
+    render(<QuizPanel {...props({ quizId: 1 })} />);
+    fireEvent.change((await screen.findAllByDisplayValue('Römer 8'))[0]!, { target: { value: 'Entwurf 2' } });
+    expect(unsavedWork()).toHaveLength(1);
+    cleanup();
+    unmount();
+    expect(unsavedWork()).toEqual([]);
   });
 });

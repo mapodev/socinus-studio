@@ -9,6 +9,11 @@
  *  - present: Present opens the presenter; Next shows question 1 with the countdown running; Reveal
  *    shows the answer; +1 and the key "2" (the question's points to team 2) count points;
  *    → moves on; Black and Scores toggle; the presenter closes.
+ *  - unsaved changes (owner decision 2026-12-17, no autosave): editing the title marks the quiz
+ *    "Not saved" and enables Save; the quit and close round's answers for a window that asks
+ *    (`app_quit_hold`, `app_quit_cancel`) exist and change nothing outside a round (the app keeps
+ *    running); Save clears the mark and stores the title. The native "Quit without saving?"
+ *    question itself is not driven (it runs out of process), so no quit or close is started here.
  *  - delete and undo: deleting the quiz in the list and Edit › Undo bring it back.
  *  - refused: verse text under an unknown edition, a smuggled field, a non-generated kind, a work or
  *    unknown edition as generator source, too many questions; nothing is stored.
@@ -124,6 +129,35 @@ export default {
             ctx.check('+1 and the key 2 count points for the teams', JSON.stringify(r.scores) === JSON.stringify(['1', '1']), r);
             ctx.check('→ moves on to the verse or the next question', r.after === 'verse' || r.after === 'question', r);
             ctx.check('Scores toggles the score board', r.board === 'true', r);
+          },
+        },
+        {
+          name: 'unsaved changes are marked; the quit answers exist',
+          async run(ctx) {
+            const r = await ctx.page(`
+              ${PRE}
+              const ed = await waitFor(() => el().querySelector('.quiz-editor'), 10000, 'builder');
+              const save = () => ed.querySelector('.quiz-save');
+              const before = { dirty: !!ed.querySelector('.quiz-dirty'), saveDisabled: save().disabled };
+              setValue(ed.querySelector('.quiz-title-input'), ${JSON.stringify(TITLE + ' (edited)')});
+              await waitFor(() => ed.querySelector('.quiz-dirty'), 5000, 'not saved mark');
+              const edited = { dirty: !!ed.querySelector('.quiz-dirty'), saveDisabled: save().disabled };
+              const answers = {};
+              for (const cmd of ['app_quit_hold', 'app_quit_cancel']) {
+                try { await invoke(cmd); answers[cmd] = 'ok'; } catch (e) { answers[cmd] = String(e); }
+              }
+              const alive = (await invoke('quiz_list')).some((x) => x.id === S.id);
+              click(save());
+              await waitFor(async () => (await stored()).title === ${JSON.stringify(TITLE + ' (edited)')}, 10000, 'saved title');
+              await waitFor(() => !ed.querySelector('.quiz-dirty'), 5000, 'mark gone');
+              const saved = { dirty: !!ed.querySelector('.quiz-dirty'), saveDisabled: save().disabled };
+              await invoke('quiz_update', { id: S.id, input: { title: ${JSON.stringify(TITLE)}, body: (await stored()).body } });
+              return { before, edited, answers, alive, saved };
+            `);
+            ctx.check('a saved quiz shows no mark and Save is disabled', !r.before.dirty && r.before.saveDisabled, r);
+            ctx.check('editing the title marks it "Not saved" and enables Save', r.edited.dirty && !r.edited.saveDisabled, r);
+            ctx.check('app_quit_hold and app_quit_cancel answer outside a round without effect', r.answers.app_quit_hold === 'ok' && r.answers.app_quit_cancel === 'ok' && r.alive, r);
+            ctx.check('Save stores the title and clears the mark', !r.saved.dirty && r.saved.saveDisabled, r);
           },
         },
         {

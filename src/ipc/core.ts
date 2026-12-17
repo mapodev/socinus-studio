@@ -250,6 +250,10 @@ export async function listenWillQuit(cb: () => void): Promise<() => void> {
 
 /** This window wrote its pending edits after `app-will-quit`: the app may end. */
 export const quitReady = (): Promise<void> => invoke<void>('app_quit_ready');
+/** This window asks about unsaved changes: Rust waits for its answer (bounded, `quitsave::HOLD_WAIT`). */
+export const quitHold = (): Promise<void> => invoke<void>('app_quit_hold');
+/** The user kept the unsaved changes: the quit (or this window's close) is called off. */
+export const quitCancel = (): Promise<void> => invoke<void>('app_quit_cancel');
 
 /** Subscribes to `open-data-changed` (the background check of the open data package is done). */
 export async function onOpenDataChanged(cb: (available: boolean) => void): Promise<() => void> {

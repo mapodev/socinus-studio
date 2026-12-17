@@ -15,6 +15,7 @@ const { loadHistory, pushHistory } = await import('../../../panels/search/histor
 const { listSaved } = await import('../../layouts');
 const { useSettings } = await import('../../store');
 const { useCiteSettings } = await import('../../cite/settings');
+const { registerUnsaved } = await import('../../unsaved');
 
 /** The recorded UI entries (`undo_record_ui`). */
 function recorded(): { type: string; labelKey: string; scope: string; undo: unknown; redo: unknown; coalesceKey: string | null; args: Record<string, unknown> }[] {
@@ -147,6 +148,32 @@ describe('panel steps', () => {
 
     await undoHandler('panel.close')!.redo(entry!.redo);
     expect(dock.api.getPanel('reader-1')).toBeUndefined();
+  });
+
+  // Owner decision 2026-12-17 (quiz builder, no autosave): a panel with unsaved changes asks
+  // before it closes; "Cancel" keeps it, nothing is recorded.
+  it('a panel with unsaved changes closes only after the user agrees', async () => {
+    const dock = fakeDock({ g1: [{ id: 'home', component: 'home' }, { id: 'quiz-1', component: 'quiz' }] });
+    setDockApi(dock.api);
+    const stop = registerUnsaved(() => ({ title: 'Quiz „Römer 8“', panelId: 'quiz-1' }));
+    const answers = [false, true];
+    const asked: string[] = [];
+    window.confirm = (m?: string) => {
+      asked.push(String(m));
+      return answers.shift()!;
+    };
+    closePanel(dock.api.getPanel('home'));
+    expect(dock.api.getPanel('home')).toBeUndefined();
+    expect(asked).toEqual([]);
+    closePanel(dock.api.getPanel('quiz-1'));
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toContain('Quiz „Römer 8“');
+    expect(dock.api.getPanel('quiz-1')).toBeDefined();
+    expect(recorded().filter((e) => e.args.title === 'quiz-1')).toHaveLength(0);
+    closePanel(dock.api.getPanel('quiz-1'));
+    await vi.waitFor(() => expect(dock.api.getPanel('quiz-1')).toBeUndefined());
+    expect(recorded().filter((e) => e.args.title === 'quiz-1')).toHaveLength(1);
+    stop();
   });
 
   it('a panel that was alone in its group comes back beside the neighbour', async () => {

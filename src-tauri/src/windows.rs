@@ -798,6 +798,14 @@ pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> b
     true
 }
 
+/// A held quit was cancelled (a window kept unsaved changes, `quitsave`): closing windows saves
+/// per window again, and the next quit request is a new one.
+pub fn quit_cancelled<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<Windows>() {
+        state.quitting.store(false, Ordering::SeqCst);
+    }
+}
+
 /// How long [`flush_soon`] gathers changes before it writes.
 const FLUSH_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 /// How long it gathers changes nobody sees elsewhere (link groups of a session, sent on every

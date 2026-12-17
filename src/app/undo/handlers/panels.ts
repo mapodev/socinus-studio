@@ -12,6 +12,7 @@ import { getDockApi } from '../../workspaceApi';
 import { addTransfers, panelTransfer } from '../../windows/transfer';
 import { recordUi, registerUndoHandler } from '../index';
 import { knownPanels } from './known';
+import { confirmDiscard, unsavedWork } from '../../unsaved';
 
 export type Side = 'left' | 'right' | 'above' | 'below';
 
@@ -135,6 +136,18 @@ export function closePanel(panel?: IDockviewPanel | null): void {
   const api = getDockApi();
   const p = panel ?? api?.activePanel;
   if (!api || !p) return;
+  // An editor without autosave (quiz builder) holds unsaved changes: ask first (`unsaved.ts`).
+  const work = unsavedWork(p.id);
+  if (work.length > 0) {
+    void confirmDiscard(work, 'closePanel').then((ok) => {
+      if (ok && api.panels.includes(p)) closeNow(api, p);
+    });
+    return;
+  }
+  closeNow(api, p);
+}
+
+function closeNow(api: DockviewApi, p: IDockviewPanel): void {
   const snap = snapshotPanel(api, p);
   p.api.close();
   recordUi({ type: 'panel.close', labelKey: 'undo.panel.close', args: { title: p.title ?? '' }, scope: 'session', undo: snap, redo: snap });
