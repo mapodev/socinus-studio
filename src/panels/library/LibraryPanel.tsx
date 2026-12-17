@@ -60,6 +60,15 @@ export function catalog(works: readonly WorkInfo[], f: CatalogFilter): { author:
 }
 
 /**
+ * Whether the "My books" shelf shows above the catalogue: not under an author or year filter. Own
+ * books have neither a catalogue author nor a year, so the filtered list shows only that author's
+ * (or year's) works, and its first card is one of them, not "Add book".
+ */
+export function showsMyBooks(f: CatalogFilter): boolean {
+  return !f.author && !f.year;
+}
+
+/**
  * Row key of an author group in the catalogue list: the author plus the works shown. The list
  * remembers measured heights per key, so a group that shrinks or grows under a filter must not
  * reuse its old height (that left blank space at the bottom and made the scroll position jump).
@@ -145,7 +154,7 @@ export function LibraryPanel(props: PanelProps) {
       </div>
       <div className="lib-body" {...FIND_ROOT}>
         {error && <p className="error">{error}</p>}
-        <MyBooks query={filter.query} />
+        {showsMyBooks(filter) && <MyBooks query={filter.query} />}
         {!error && works.length > 0 && count === 0 && <p className="muted">{t('library.empty')}</p>}
         <MeasuredList
           className="lib-groups"
