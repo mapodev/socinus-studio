@@ -561,6 +561,7 @@ const spec = readFileSync(join(SYNC, 'SPEC.md'), 'utf8');
 for (const [e, def] of Object.entries(cat.entities)) {
   ok(spec.includes('`' + e + '`'), 'SPEC.md', 'entity not documented: ' + e);
   for (const f of Object.keys(def.fields)) ok(spec.includes('`' + f + '`'), 'SPEC.md', `field not documented: ${e}.${f}`);
+  if (def.deviceFields) ok(spec.includes('`' + def.deviceFields.prefix + '<deviceId>`') && spec.includes('`' + def.deviceFields.type + '`'), 'SPEC.md', `device fields not documented: ${e}`);
 }
 for (const k of Object.keys(cat.prefs)) ok(spec.includes('`' + k + '`'), 'SPEC.md', 'pref not documented: ' + k);
 // every section a vector cites exists as a heading ("## 6. ..." or "### 6.3 ...")

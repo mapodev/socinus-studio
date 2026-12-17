@@ -206,7 +206,8 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::lists::MIGRATION,         // V21 verse list notes, headings and smart lists (B5; local, not synced)
     super::quiz::MIGRATION,          // V22 Bible quizzes (N25/A9; local, not synced)
     super::crosslinks::MIGRATION,    // V23 own cross references and chains (A1; local, not synced)
-    super::reading::MIGRATION,       // V24 reading progress and coverage (A2; local, not synced)
+    super::reading::MIGRATION,       // V24 reading progress and coverage (A2)
+    super::reading::MIGRATION_SYNC,  // V25 readings of other devices (source `sync`, sync format 1.2)
 ];
 
 /// Current schema version.

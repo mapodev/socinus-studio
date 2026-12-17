@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7)
+- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -411,6 +411,7 @@ Lengths of strings count UTF-16 code units; sizes of JSON values count bytes of 
 | `sm2` | object with `easeMilli` (`ease`), `interval`, `reps`, `lapses` (`int>=0`), `dueDay` (`day`), optional `lastDay` (`day?`), `lastGrade` (`grade?`); no other keys |
 | `leitner` | object with `box` (1 … 5), `dueAt` (`ms`), optional `reviewCount` (`int>=0`); no other keys |
 | `prefValue` | any value of at most 4096 bytes; additionally the type of the pref key (§7.4) |
+| `readTimes` | array of at most 200 entries, each `[t]` or `[t, ed]` with `t` an `ms` and `ed` an `edition`; sorted ascending by `t`, then by `ed` (no `ed` first), no entry twice (since minor 2, §7.8) |
 
 ### 7.2 Projection
 
@@ -418,7 +419,7 @@ A device turns a live record of a catalogued entity into a local row ("projectio
 1. For each catalogue field: if absent and `key` → the record is **incomplete**: not projected, the existing local row (if any) is left unchanged, the record stays in the mirror and is retried after every merge. If absent and not `key` → the `default`, or `null` when there is none.
 2. Each value MUST have its field type (§7.1); otherwise the record is **quarantined**: kept in the mirror, merged and written back unchanged, never projected. The device SHOULD log it.
 3. Entity rules: `collectionItem` has exactly one of `ref` and `anchor`.
-4. Fields the catalogue does not list are ignored by the projection and kept in the mirror (§12.2).
+4. Fields the catalogue does not list are ignored by the projection and kept in the mirror (§12.2). Exception (since minor 2): an entity with `deviceFields` (§7.8) also projects every field whose name is its prefix followed by a deviceId and whose value has the declared type; such a field with another value is left out of the projection (it does not quarantine the record).
 5. A valid value a device cannot use fully (a playback rate above its player's limit, a size outside its own scale) is limited **only where it is used**. The local row keeps the value of the record, and the device writes the field only when its user sets it. Limiting is never a local change: it is not captured and not written back, so a device with a narrower range never overwrites the value of another device (scenario `scenario-clamp-no-echo`).
 
 A tombstone removes the local row. Vector `schema-projection`.
@@ -736,16 +737,18 @@ Where a device reads now: one record per device, written only by that device (§
 
 #### `readChapter`
 
-Read chapters (first time read). Sync: **A**. Id: `readChapter:<canonId>`.
+Read chapters. Sync: **B** (**A** before minor 2). Id: `readChapter:<canonId>`. Per-device readings `d<deviceId>` (§7.8).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
 | `canonId` | lww | `canon` | yes |  |
 | `readAt` | min | `ms` | yes |  |
+| `lastReadAt` | max | `ms?` |  | `null` (since minor 2) |
+| `d<deviceId>` | lww | `readTimes` |  | absent (since minor 2) |
 
 #### `readSection`
 
-Read work sections (first time read). Sync: **A**. Id: `readSection:<hash>`.
+Read work sections. Sync: **B** (**A** before minor 2). Id: `readSection:<hash>`. Per-device readings `d<deviceId>` (§7.8).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -753,6 +756,8 @@ Read work sections (first time read). Sync: **A**. Id: `readSection:<hash>`.
 | `lang` | lww | `lang` | yes |  |
 | `sec` | lww | `sec` | yes |  |
 | `readAt` | min | `ms` | yes |  |
+| `lastReadAt` | max | `ms?` |  | `null` (since minor 2) |
+| `d<deviceId>` | lww | `readTimes` |  | absent (since minor 2) |
 
 #### `strongFavorite`
 
@@ -965,6 +970,25 @@ Since minor 2. Passages are `canonRange`s of KJV-numbered canon ids (§7.1); ver
 **Chains.** An `xrefChain` record is the chain (title, introduction); its passages are `xrefChainItem` records pointing to it by `chain`, ordered by `position` (ties: smaller id first). Positions need not be contiguous: a device that reorders writes the new `position` of every item it moved, and shows the items in that order. Deleting a chain deletes its items too: the deleter writes a tombstone for every item it holds. An item whose chain is missing or deleted is kept in the mirror and not shown. Studio holds at most 500 chains of at most 300 passages; records beyond that stay in its mirror unprojected.
 
 **Older devices.** A device of minor 1 or older keeps `kind`, `label` and the chain entities in its mirror and writes them back (§12.2); a Studio of minor 1 keeps `userXref` without projecting it (class A then). Nothing is lost in either direction.
+
+### 7.8 Reading progress (`readChapter`, `readSection`)
+
+Since minor 2 both apps project these entities (class **B**; **A** before). One record per KJV chapter (`readChapter:<canonId>`, `canonId` = `BBCCC000`) or per work section (`readSection:<hash>`, §8.3). A live record means "read"; a tombstone means "not read" (the user unmarked it or reset the progress on some device).
+
+**Fields.**
+- `readAt` (`min`): the first time any device read it. Unchanged since minor 0.
+- `lastReadAt` (`max`, since minor 2): the newest time any device read it.
+- **Per-device readings** (since minor 2): a field named `d` followed by the writer's deviceId (16 lowercase hex, e.g. `d0123456789abcdef`), kind `lww`, type `readTimes`: the readings this device itself recorded, as an array of at most 200 entries `[t]` or `[t, ed]` (`t` = `ms`, `ed` = the `edition` read in; `readSection` entries have no edition), sorted by `t` ascending (then by `ed`, an entry without `ed` first), without duplicates; above 200 the oldest are left out. Only the device named in the field writes it (one writer, so `lww` is exact); it writes the whole array whenever its own readings of that chapter change, and `[]` when it has none left but the record lives on. A device MUST keep the per-device fields of other devices (generic merge, §12.2) and MUST NOT write them.
+
+The catalogue declares this family as `deviceFields` of the entity (`prefix`, `kind`, `type`); field names match `^d[0-9a-f]{16}$`. Projection (§7.2) takes every valid per-device field along with the catalogue fields; an invalid one is ignored, it does not quarantine the record.
+
+**Reading the record.** The chapter is read when the record is live and complete. The number of readings is the sum of the entries of all per-device fields; a record whose per-device fields list no reading at all (written only by devices without them, such as an app of minor 1) counts as one reading at `readAt`. `readAt` and `lastReadAt` are counters and outlive an unmark (§5.1): they are the first and last reading ever, not of the current readings, so a device MUST NOT count `readAt` beside listed readings. A reading of a minor-1 device on a chapter other devices list readings for is therefore not counted (the chapter is still read). A device that shows only "read / not read" (the app) MAY ignore the per-device fields; it SHOULD still write its own when it records a reading, so other devices can count it.
+
+**Writing.** Marking read: upsert with `readAt` and `lastReadAt` = the reading's time and the own per-device field. Unmarking or resetting: a tombstone (§9.3); it removes the readings of every device, which is the meaning of "unread" in both apps. A device that removes only some of its readings (Studio: unticking a reading plan day) rewrites its own field; if no reading of any device is left, it writes the tombstone.
+
+Known limits: a delete concurrent with a reading on another device is resolved for the reading (§5.3), and the revive repair (§5.4) may bring back per-device fields the delete had covered, so a count can be too high until that device's next change. Per-device fields of a device that was removed (§13) stay until the chapter is unmarked.
+
+**Older devices.** An app of minor 1 projects the records as before (it sees Studio's readings as read chapters) and keeps `lastReadAt` and the per-device fields. A Studio of minor 1 keeps the records without projecting them. Nothing is lost in either direction.
 
 ## 8. Ids
 
@@ -1364,7 +1388,7 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
-- **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. New cases in `schema-projection`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields and entities in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
+- **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. Reading progress both ways: `readChapter` and `readSection` become class **B**, gain `lastReadAt` (`max`) and per-device readings `d<deviceId>` (type `readTimes`, catalogue key `deviceFields`, projection rule 4 of §7.2, rules in §7.8). New cases in `schema-projection`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields and entities in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
 
 - **1.1** (2026-12-11, minor 1): new entity `lastRead` (one record per device, `volatile`) and the offer rule of §7.6 ("Continue reading … from <device>"); pref keys `shared.fontStep` and `app.contentLanguage` (§7.4). Rule 5 of §7.2: a value a device cannot use fully is limited only where it is used, never written back (`audiobookState.ratePct` 25 … 400 against players up to 200). Vectors `lastread-offer` (new kind `offer`), `scenario-clamp-no-echo`, new cases in `schema-projection`, `prefs`, `ids`. Writers that implement them write `formatVersion.minor = 1`. Readers of minor 0 keep `lastRead` records and the new pref keys in their mirror and write them back (§12.2); nothing else changes, so devices of both minors sync with each other.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a merged sibling is retired in two checked renames through a held name (normative), a copy under a held name needs the second rename only, a sibling is never deleted instead of renamed, a retired name too long for the folder is not attempted (deviation 33). Vectors `siblings-retired` (held names, `retiring`) and `scenario-siblings-retired` (a copy left under a held name). Desktops and scenario runners must follow; phones are not affected; the file format is unchanged.

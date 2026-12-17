@@ -1,7 +1,8 @@
 /**
- * Own data of sync format 1.2 (docs/sync/SPEC.md §7.7, §12.2) as a user meets it: an own cross
- * reference with a type and a chain are sent with "Sync now" and the details of the top-bar
- * indicator list them under "Sent". English UI; compares with `sync_status`.
+ * Own data of sync format 1.2 (docs/sync/SPEC.md §7.7, §7.8, §12.2) as a user meets it: an own
+ * cross reference with a type, a chain and a chapter marked as read are sent with "Sync now" and the
+ * details of the top-bar indicator list them under "Sent"; unmarking sends the delete. English UI;
+ * compares with `sync_status`.
  *
  * Runs after `sync.mjs` (which unlinks at its end) with a sync file of its own in a "Dropbox"
  * folder of the run's home. Windows resolves the home folder from the user profile, not from the
@@ -81,6 +82,30 @@ export default {
             `);
             ctx.check('the run wrote the file with the link, the chain and its two passages', r.wrote === true && r.n.userXref === 1 && r.n.xrefChain === 1 && r.n.xrefChainItem === 2, r);
             ctx.check('the details name them in plain words', r.xref && r.chains && r.items, r);
+          },
+        },
+        {
+          name: 'a chapter marked as read is sent and unmarking sends the delete',
+          async run(ctx) {
+            if (!linkable()) return void ctx.check('linked steps run on macOS and Linux only (home folder)', true);
+            const r = await ctx.page(`
+              ${PRE}
+              let since = (await status()).lastRun?.at ?? 0;
+              await invoke('reading_mark', { chapters: [{ book: 19, chapter: 23 }], version: 'KJV' });
+              const s = await sentAfter(['readChapter'], since);
+              await waitFor(() => state() === 'upToDate', 10000, 'up to date');
+              const d = await details();
+              const named = /Chapters read\s*1/.test(d.querySelector('[data-testid="sync-sent"]')?.textContent ?? '');
+              closeDetails();
+              since = s.lastRun.at;
+              await invoke('reading_unmark', { chapters: [{ book: 19, chapter: 23 }] });
+              const u = await sentAfter(['readChapter'], since);
+              const left = (await invoke('reading_coverage', { query: {} })).chapters.filter((c) => c.book === 19 && c.chapter === 23).length;
+              return { n: Object.fromEntries(s.lastRun.sent).readChapter, named, unmarked: Object.fromEntries(u.lastRun.sent).readChapter, left };
+            `);
+            ctx.check('the read chapter is one record in the file', r.n === 1, r);
+            ctx.check('the details name it in plain words', r.named === true, r);
+            ctx.check('unmarking sends the record again (its delete) and leaves no reading', r.unmarked === 1 && r.left === 0, r);
           },
         },
         {

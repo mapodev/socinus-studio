@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 use crate::commands::undo::{emit_change, undoable, Change};
 use crate::commands::user::blocking;
 use crate::content::Db;
-use crate::user::reading::{self, ChapterRef, Coverage, Imported, PlanDayChapters, Query, Source};
+use crate::user::reading::{self, ChapterRef, Coverage, PlanDayChapters, Query, Source};
 use crate::user::undo::Act;
 use crate::user::{now_ms, Result, UserError, UserStore};
 use crate::AppState;
@@ -38,8 +38,6 @@ pub struct CoverageView {
     #[serde(flatten)]
     pub coverage: Coverage,
     pub works: Vec<WorkView>,
-    /// Reading progress records of the phone in the sync mirror (offered for import).
-    pub synced: i64,
 }
 
 /// Titles and ids of the works (catalogue data only); `None` where the package lacks the work.
@@ -67,13 +65,10 @@ fn work_titles(app: &AppHandle, works: &[reading::WorkStat]) -> Vec<(Option<i64>
 
 #[tauri::command]
 pub async fn reading_coverage(app: AppHandle, query: Query) -> Result<CoverageView> {
-    let (coverage, synced) = on_store(app.clone(), move |_, store| {
-        store.with(|c| Ok((reading::coverage(c, &query, now_ms())?, reading::mirror_count(c)?)))
-    })
-    .await?;
+    let coverage = on_store(app.clone(), move |_, store| store.with(|c| reading::coverage(c, &query, now_ms()))).await?;
     let titles = work_titles(&app, &coverage.works);
     let works = coverage.works.iter().cloned().zip(titles).map(|(stat, (work_id, title))| WorkView { stat, work_id, title }).collect();
-    Ok(CoverageView { coverage, works, synced })
+    Ok(CoverageView { coverage, works })
 }
 
 /// Marks chapters as read now (one undo step).
@@ -155,20 +150,6 @@ pub async fn reading_work_unmark(app: AppHandle, work: String, lang: String) -> 
 #[tauri::command]
 pub async fn reading_count_plans(app: AppHandle, days: Vec<PlanDayChapters>) -> Result<usize> {
     on_store(app, move |app, store| undoable(app, store, AREA, Act::new("undo.reading.plans"), |tx| reading::count_plans(tx, &days))).await
-}
-
-/// Imports the phone's reading progress from the sync mirror (one undo step).
-#[tauri::command]
-pub async fn reading_import_synced(app: AppHandle) -> Result<Imported> {
-    on_store(app, move |app, store| {
-        undoable(app, store, AREA, Act::new("undo.reading.import"), |tx| {
-            let (entries, bad) = reading::from_mirror(tx)?;
-            let mut n = reading::import(tx, &entries)?;
-            n.skipped += bad;
-            Ok(n)
-        })
-    })
-    .await
 }
 
 /// Removes all reading progress (the UI asks first; one undo step).

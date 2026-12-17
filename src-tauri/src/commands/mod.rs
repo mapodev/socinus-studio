@@ -497,7 +497,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         quiz::quiz_list, quiz::quiz_get, quiz::quiz_create, quiz::quiz_update, quiz::quiz_delete, quiz::quiz_generate,
         // Reading progress and coverage (A2): local, not synced (the phone's records are imported on request)
         reading::reading_coverage, reading::reading_mark, reading::reading_unmark, reading::reading_auto, reading::reading_section_auto,
-        reading::reading_work_unmark, reading::reading_count_plans, reading::reading_import_synced, reading::reading_reset,
+        reading::reading_work_unmark, reading::reading_count_plans, reading::reading_reset,
         // Memory verses (V030-PLAN F5)
         memory::memory_list, memory::memory_due, memory::memory_add, memory::memory_remove, memory::memory_grade, memory::memory_reset,
         // Saved searches (V030 F10)

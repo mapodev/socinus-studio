@@ -113,15 +113,6 @@ export function ProgressPanel(props: PanelProps) {
     }
   };
 
-  const importSynced = async () => {
-    try {
-      const r = await readingApi.importSynced();
-      say(t('progress.importSynced.done', { added: r.added, known: r.known, skipped: r.skipped }));
-    } catch (e) {
-      say(errorText(e, t), true);
-    }
-  };
-
   const reset = async () => {
     setConfirmReset(false);
     try {
@@ -332,11 +323,6 @@ export function ProgressPanel(props: PanelProps) {
             <button type="button" className="progress-count-plans" onClick={() => void countPlans()}>
               {t('progress.countPlans')}
             </button>
-            {(data?.synced ?? 0) > 0 && (
-              <button type="button" className="progress-import-synced" onClick={() => void importSynced()}>
-                {t('progress.importSynced', { n: data?.synced ?? 0 })}
-              </button>
-            )}
             {!confirmReset ? (
               <button type="button" className="progress-reset" disabled={(data?.total ?? 0) === 0} onClick={() => setConfirmReset(true)}>
                 {t('progress.reset')}

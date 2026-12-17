@@ -839,6 +839,231 @@
       },
       "expect": "quarantine",
       "reason": "range"
+    },
+    {
+      "entity": "readChapter",
+      "record": {
+        "id": "readChapter:43003000",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "canonId": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 43003000
+          },
+          "readAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765000000000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "canonId": 43003000,
+        "readAt": 1765000000000,
+        "lastReadAt": null
+      }
+    },
+    {
+      "entity": "readChapter",
+      "record": {
+        "id": "readChapter:43003000",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "canonId": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 43003000
+          },
+          "readAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765000000000
+          },
+          "lastReadAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765100000000
+          },
+          "ddddddddddddddddd": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              [
+                1765000000000,
+                "KJV"
+              ],
+              [
+                1765100000000
+              ]
+            ]
+          },
+          "deeeeeeeeeeeeeeee": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": []
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "canonId": 43003000,
+        "readAt": 1765000000000,
+        "lastReadAt": 1765100000000,
+        "ddddddddddddddddd": [
+          [
+            1765000000000,
+            "KJV"
+          ],
+          [
+            1765100000000
+          ]
+        ],
+        "deeeeeeeeeeeeeeee": []
+      }
+    },
+    {
+      "entity": "readChapter",
+      "record": {
+        "id": "readChapter:43003000",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "canonId": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 43003000
+          },
+          "readAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765000000000
+          },
+          "ddddddddddddddddd": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              [
+                1765100000000
+              ],
+              [
+                1765000000000
+              ]
+            ]
+          },
+          "deeeeeeeeeeeeeeee": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              [
+                1765000000000
+              ],
+              [
+                1765000000000
+              ]
+            ]
+          },
+          "dXYZ": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              [
+                1
+              ]
+            ]
+          },
+          "note": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "x"
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "canonId": 43003000,
+        "readAt": 1765000000000,
+        "lastReadAt": null
+      }
+    },
+    {
+      "entity": "readSection",
+      "record": {
+        "id": "readSection:x",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "work": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "rakower-katechismus"
+          },
+          "lang": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "de"
+          },
+          "sec": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "s1"
+          },
+          "readAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765000000000
+          },
+          "ddddddddddddddddd": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              [
+                1765000000000
+              ],
+              [
+                1765000000000,
+                "KJV"
+              ]
+            ]
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "work": "rakower-katechismus",
+        "lang": "de",
+        "sec": "s1",
+        "readAt": 1765000000000,
+        "lastReadAt": null,
+        "ddddddddddddddddd": [
+          [
+            1765000000000
+          ],
+          [
+            1765000000000,
+            "KJV"
+          ]
+        ]
+      }
+    },
+    {
+      "entity": "readChapter",
+      "record": {
+        "id": "readChapter:43003000",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "canonId": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 43003000
+          },
+          "readAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1765000000000
+          },
+          "lastReadAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "x"
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "lastReadAt"
     }
   ]
 }

@@ -8,16 +8,19 @@
 //! - `manual`: marked by the user (a chapter, a range, a whole book; undoable).
 //! - `plan`: a ticked reading plan day (`ref` = `<planId>:<day>`, `read_at` = the day's
 //!   `completed_at`); unticking the day removes them again, in the same undo step as the plan day.
-//! - `mobile`: imported from Socinus Bible (its backup file, `readChapters`/`readSections`, or the
-//!   `readChapter`/`readSection` records of the sync mirror).
+//! - `mobile`: imported from Socinus Bible (its backup file, `readChapters`/`readSections`).
+//! - `sync` (schema V25): a reading of another device of the sync set (`ref` = its deviceId, empty
+//!   for a device that lists no readings of its own), written only by the sync projection.
 //!
 //! Chapters are KJV chapters (book 1–66, chapter within the KJV count), as in Socinus Bible and the
 //! sync catalogue (`readChapter:<canonId>`); `version` is the edition read in (`None` = unknown or
 //! every edition). Sections are `(work slug, language, section slug)` like the catalogue's
 //! `readSection`; no text is ever stored.
 //!
-//! Local only: the catalogue projects `readChapter`/`readSection` in the app alone (class A), so
-//! Studio does not write them; it only reads the mirror on request ([`from_mirror`]).
+//! Sync (format 1.2, SPEC §7.8): one `readChapter`/`readSection` record per chapter or section sums
+//! up its rows (`crate::sync::studio`): the first and last reading and this device's own readings
+//! as its per-device field; readings of other devices arrive as `sync` rows. Unmarking deletes the
+//! record and with it the readings of every device.
 //!
 //! Bounds: at most [`MAX_ROWS`] rows, [`MAX_MARK`] chapters per action, [`MAX_IMPORT`] entries per
 //! import; every aggregation returns at most 1,189 chapters, [`MAX_WORKS`] works and scans at most
@@ -58,6 +61,36 @@ pub const MIGRATION: &[&str] = &[
        (kind, ifnull(book, 0), ifnull(chapter, 0), ifnull(work_slug, ''), ifnull(lang, ''), ifnull(section, ''), source, ref, read_at)",
 ];
 
+/// Schema step V25: `source` may be `sync` (readings of other devices, sync format 1.2). SQLite
+/// cannot change a CHECK, so the table is rebuilt with its rows and indexes.
+pub const MIGRATION_SYNC: &[&str] = &[
+    "CREATE TABLE reading_log_v25 (
+       id        INTEGER PRIMARY KEY AUTOINCREMENT,
+       kind      TEXT NOT NULL CHECK (kind IN ('chapter', 'section')),
+       book      INTEGER,
+       chapter   INTEGER,
+       work_slug TEXT,
+       lang      TEXT,
+       section   TEXT,
+       version   TEXT CHECK (version IS NULL OR length(version) BETWEEN 2 AND 40),
+       source    TEXT NOT NULL CHECK (source IN ('auto', 'manual', 'plan', 'mobile', 'sync')),
+       ref       TEXT NOT NULL DEFAULT '' CHECK (length(ref) <= 80),
+       read_at   INTEGER NOT NULL,
+       CHECK ((kind = 'chapter' AND book BETWEEN 1 AND 66 AND chapter BETWEEN 1 AND 150
+               AND work_slug IS NULL AND lang IS NULL AND section IS NULL)
+           OR (kind = 'section' AND book IS NULL AND chapter IS NULL AND length(work_slug) BETWEEN 1 AND 100
+               AND length(lang) BETWEEN 2 AND 3 AND length(section) BETWEEN 1 AND 120)))",
+    "INSERT INTO reading_log_v25 (id, kind, book, chapter, work_slug, lang, section, version, source, ref, read_at)
+       SELECT id, kind, book, chapter, work_slug, lang, section, version, source, ref, read_at FROM reading_log ORDER BY id",
+    "DROP TABLE reading_log",
+    "ALTER TABLE reading_log_v25 RENAME TO reading_log",
+    "CREATE INDEX reading_log_chapter_idx ON reading_log (book, chapter, read_at) WHERE kind = 'chapter'",
+    "CREATE INDEX reading_log_section_idx ON reading_log (work_slug, lang, section, read_at) WHERE kind = 'section'",
+    "CREATE INDEX reading_log_time_idx ON reading_log (read_at)",
+    "CREATE UNIQUE INDEX reading_log_once ON reading_log
+       (kind, ifnull(book, 0), ifnull(chapter, 0), ifnull(work_slug, ''), ifnull(lang, ''), ifnull(section, ''), source, ref, read_at)",
+];
+
 /// Most rows kept (about 170 readings of every chapter of the Bible).
 pub const MAX_ROWS: i64 = 200_000;
 /// Most chapters one mark/unmark action takes (the whole Bible).
@@ -88,6 +121,8 @@ pub enum Source {
     Manual,
     Plan,
     Mobile,
+    /// Another device of the sync set (schema V25).
+    Sync,
 }
 
 impl Source {
@@ -97,6 +132,7 @@ impl Source {
             Source::Manual => "manual",
             Source::Plan => "plan",
             Source::Mobile => "mobile",
+            Source::Sync => "sync",
         }
     }
 
@@ -106,6 +142,7 @@ impl Source {
             "manual" => Source::Manual,
             "plan" => Source::Plan,
             "mobile" => Source::Mobile,
+            "sync" => Source::Sync,
             _ => return None,
         })
     }
@@ -251,8 +288,10 @@ impl Entry {
             check_version(v)?;
         }
         check_ref(&self.reference)?;
-        if (self.source == Source::Plan) == self.reference.is_empty() {
-            return Err(invalid("only plan readings carry a reference"));
+        // plan readings name their day; readings of another device may name it
+        let needs = self.source == Source::Plan;
+        if (needs && self.reference.is_empty()) || (!needs && self.source != Source::Sync && !self.reference.is_empty()) {
+            return Err(invalid("only plan and synced readings carry a reference"));
         }
         check_time(self.read_at)
     }
@@ -634,44 +673,6 @@ pub fn from_mobile_section(v: &Value) -> Option<Entry> {
     let at = v.get("readAt")?.as_i64()?.checked_mul(1000)?;
     let e = Entry::section(s("workSlug")?, s("lang")?, s("slug")?, Source::Mobile, at);
     e.validate().ok().map(|()| e)
-}
-
-/// Readings of the phone in the sync mirror (`readChapter` and `readSection` records, class A: the
-/// app projects them, Studio only keeps them). Deleted records are left out; at most
-/// [`MAX_IMPORT`] records are read. Returns the entries and the number of unusable records.
-pub fn from_mirror(c: &Connection) -> Result<(Vec<Entry>, usize)> {
-    let mut stmt = c.prepare("SELECT entity, rec FROM sync_record WHERE entity IN ('readChapter', 'readSection') ORDER BY entity, id LIMIT ?1")?;
-    let rows = stmt.query_map([MAX_IMPORT as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut out = Vec::new();
-    let mut bad = 0;
-    for (entity, text) in rows {
-        let Some(rec) = serde_json::from_str::<Value>(&text).ok().and_then(|v| crate::sync::record::from_expanded(&v).ok()) else {
-            bad += 1;
-            continue;
-        };
-        if rec.del.v {
-            continue;
-        }
-        let field = |k: &str| rec.f.get(k).map(|fs| &fs.v);
-        let at = field("readAt").and_then(Value::as_i64);
-        let entry = match entity.as_str() {
-            "readChapter" => field("canonId").and_then(Value::as_i64).and_then(chapter_of_canon).zip(at).map(|(ch, at)| Entry::chapter(ch, None, Source::Mobile, at)),
-            _ => match (field("work").and_then(Value::as_str), field("lang").and_then(Value::as_str), field("sec").and_then(Value::as_str), at) {
-                (Some(w), Some(l), Some(s), Some(at)) => Some(Entry::section(w, l, s, Source::Mobile, at)),
-                _ => None,
-            },
-        };
-        match entry.filter(|e| e.validate().is_ok()) {
-            Some(e) => out.push(e),
-            None => bad += 1,
-        }
-    }
-    Ok((out, bad))
-}
-
-/// Records of the phone's reading progress in the sync mirror (for the "import" offer).
-pub fn mirror_count(c: &Connection) -> Result<i64> {
-    Ok(c.query_row("SELECT count(*) FROM sync_record WHERE entity IN ('readChapter', 'readSection')", [], |r| r.get(0))?)
 }
 
 #[cfg(test)]

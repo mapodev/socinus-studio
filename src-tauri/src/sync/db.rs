@@ -75,8 +75,13 @@ pub fn install(c: &Connection) -> rusqlite::Result<()> {
     }
     let ins = "INSERT INTO main.sync_capture (tbl, lkey, col, at)";
     for (n, s) in SPECS.iter().enumerate() {
-        let (t, tl) = (s.table, lit(s.table));
+        let (t, tl) = (s.table, lit(studio::capture_tag(s)));
         let (kn, ko) = (studio::key_sql(s, "NEW."), studio::key_sql(s, "OLD."));
+        // an aggregate entity watches only its own rows of a shared table (reading progress)
+        let (wn, wo) = match studio::aggregate(s.entity) {
+            Some(kind) => (format!(" AND NEW.kind = {}", lit(kind)), format!(" AND OLD.kind = {}", lit(kind))),
+            None => (String::new(), String::new()),
+        };
         let anchor_cols: &[&str] = if s.anchor { &studio::ANCHOR_COLS } else { &[] };
         let cols: String = s
             .cols
@@ -86,9 +91,9 @@ pub fn install(c: &Connection) -> rusqlite::Result<()> {
             .map(|col| format!("{ins} SELECT {tl}, {kn}, {}, {NOW_MS} WHERE ({ko}) IS ({kn}) AND OLD.{col} IS NOT NEW.{col};\n", lit(col)))
             .collect();
         c.execute_batch(&format!(
-            "CREATE TEMP TRIGGER \"sync_{n}_i\" AFTER INSERT ON main.{t} WHEN {ON} BEGIN {ins} VALUES ({tl}, {kn}, '$all', {NOW_MS}); END;
-             CREATE TEMP TRIGGER \"sync_{n}_d\" AFTER DELETE ON main.{t} WHEN {ON} BEGIN {ins} VALUES ({tl}, {ko}, '$del', {NOW_MS}); END;
-             CREATE TEMP TRIGGER \"sync_{n}_u\" AFTER UPDATE ON main.{t} WHEN {ON} BEGIN
+            "CREATE TEMP TRIGGER \"sync_{n}_i\" AFTER INSERT ON main.{t} WHEN {ON}{wn} BEGIN {ins} VALUES ({tl}, {kn}, '$all', {NOW_MS}); END;
+             CREATE TEMP TRIGGER \"sync_{n}_d\" AFTER DELETE ON main.{t} WHEN {ON}{wo} BEGIN {ins} VALUES ({tl}, {ko}, '$del', {NOW_MS}); END;
+             CREATE TEMP TRIGGER \"sync_{n}_u\" AFTER UPDATE ON main.{t} WHEN {ON}{wn} BEGIN
                {ins} SELECT {tl}, {ko}, '$del', {NOW_MS} WHERE ({ko}) IS NOT ({kn});
                {ins} SELECT {tl}, {kn}, '$all', {NOW_MS} WHERE ({ko}) IS NOT ({kn});
                {cols}
@@ -180,11 +185,20 @@ pub struct DbLocal<'a> {
     /// The first failed write (the `Local` trait returns nothing): the caller fails its
     /// transaction with it ([`DbLocal::check`]), so a lost stamp is never committed as synced.
     err: Option<rusqlite::Error>,
+    /// This device's id (its per-device field of reading progress, §7.8): from the stored state,
+    /// set from the engine where one is at hand ([`DbLocal::for_device`]).
+    pub device: Option<String>,
 }
 
 impl<'a> DbLocal<'a> {
     pub fn new(c: &'a Connection, content: &'a dyn Content, cat: &'a Catalogue) -> Self {
-        DbLocal { c, content, cat, err: None }
+        let device = meta(c, "state").ok().flatten().and_then(|v| v["deviceId"].as_str().map(str::to_string));
+        DbLocal { c, content, cat, err: None, device }
+    }
+
+    /// Names the device whose rows these are (the engine's id wins over the stored state).
+    pub fn for_device(&mut self, id: &str) {
+        self.device = Some(id.to_string());
     }
 
     /// The first write that failed since the last check (the transaction must then roll back).
@@ -202,7 +216,7 @@ impl<'a> DbLocal<'a> {
 
 impl DbLocal<'_> {
     fn ctx(&self) -> Ctx<'_> {
-        Ctx { c: self.c, content: self.content, cat: self.cat }
+        Ctx { c: self.c, content: self.content, cat: self.cat, device: self.device.as_deref() }
     }
 
     fn json_row(&self, table: &str, e: &str, id: &str) -> Option<Row> {
@@ -341,9 +355,13 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let Some(last) = rows.last().map(|r| r.0) else { return Ok(0) };
+    local.for_device(&engine.device_id.clone());
     for (_, tbl, lkey, col, at) in &rows {
         let Some(s) = studio::spec_of_table(tbl) else { continue };
         let e = s.entity;
+        let aggregate = studio::aggregate(e).is_some();
+        // one reading of several went: a change of the record while any reading is left (§7.8)
+        let col = if aggregate && col == "$del" && studio::read(&local.ctx(), e, lkey)?.is_some() { "$all" } else { col.as_str() };
         if col == "$del" {
             if let Some(id) = studio::id_of(local.c, e, lkey)? {
                 engine.capture_or_keep_local(local, &key(e, &id), &["$del".to_string()], (*at).max(0));
@@ -363,14 +381,14 @@ pub fn stamp_captures(engine: &mut Engine, local: &mut DbLocal<'_>) -> rusqlite:
         } else {
             studio::ensure_uid(local.c, e, lkey)?
         };
-        let fields: Vec<String> = if col == "$all" {
+        let fields: Vec<String> = if col == "$all" || aggregate {
             row.keys().cloned().collect()
         } else {
-            match s.cols.iter().find(|(c, _)| c == col) {
+            match s.cols.iter().find(|(c, _)| *c == col) {
                 Some((_, f)) => f.iter().map(|x| x.to_string()).collect(),
-                None if studio::ANCHOR_COLS.contains(&col.as_str()) && e == "memoryVerse" => vec!["ed".into(), "from".into(), "to".into()],
-                None if studio::ANCHOR_COLS.contains(&col.as_str()) => vec!["anchor".into()],
-                None => vec![col.clone()],
+                None if studio::ANCHOR_COLS.contains(&col) && e == "memoryVerse" => vec!["ed".into(), "from".into(), "to".into()],
+                None if studio::ANCHOR_COLS.contains(&col) => vec!["anchor".into()],
+                None => vec![col.to_string()],
             }
         };
         engine.capture_or_keep_local(local, &key(e, &id), &fields, (*at).max(0));
@@ -594,6 +612,7 @@ fn seed_entities(
     only: Option<&[&str]>,
 ) -> rusqlite::Result<Preview> {
     let mut pv = Preview::default();
+    local.for_device(&engine.device_id.clone());
     // the file's live records by dedupe key
     let mut by_key: HashMap<(String, String), Vec<String>> = HashMap::new();
     let mut file_ids: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();

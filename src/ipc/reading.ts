@@ -51,8 +51,6 @@ export interface Coverage {
   editions: string[];
   /** Readings stored in all periods. */
   total: number;
-  /** Reading progress records of the phone in the sync mirror (offered for import). */
-  synced: number;
 }
 
 export interface ReadingImport {
@@ -89,8 +87,6 @@ export const readingApi = {
   unmarkWork: (work: string, lang: string) => invoke<number>('reading_work_unmark', { work, lang }),
   /** Counts ticked reading plan days (once). */
   countPlans: (days: PlanDayChapters[]) => invoke<number>('reading_count_plans', { days }),
-  /** Imports the phone's reading progress from the sync mirror. */
-  importSynced: () => invoke<ReadingImport>('reading_import_synced'),
   /** Removes all reading progress (ask first). */
   reset: () => invoke<number>('reading_reset'),
 };

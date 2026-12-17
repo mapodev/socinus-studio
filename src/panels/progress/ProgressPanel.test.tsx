@@ -10,7 +10,7 @@ let coverage: Coverage;
 const opened: unknown[][] = [];
 
 function empty(): Coverage {
-  return { chapters: [], works: [], readings: 0, activeDays: 0, streak: { current: 0, longest: 0 }, editions: [], total: 0, synced: 0 };
+  return { chapters: [], works: [], readings: 0, activeDays: 0, streak: { current: 0, longest: 0 }, editions: [], total: 0 };
 }
 
 vi.mock('../../ipc/api', async (orig) => ({
@@ -38,10 +38,6 @@ vi.mock('../../ipc/api', async (orig) => ({
     countPlans: (days: PlanDayChapters[]) => {
       calls.push({ fn: 'countPlans', args: [days] });
       return Promise.resolve(3);
-    },
-    importSynced: () => {
-      calls.push({ fn: 'importSynced', args: [] });
-      return Promise.resolve({ added: 2, known: 1, skipped: 0 });
     },
     unmarkWork: (work: string, lang: string) => {
       calls.push({ fn: 'unmarkWork', args: [work, lang] });
@@ -80,7 +76,6 @@ beforeEach(() => {
     streak: { current: 2, longest: 5 },
     editions: ['KJV', 'LUT1912'],
     total: 6,
-    synced: 4,
   };
   useSettings.setState({ uiLang: 'de' });
 });
@@ -163,8 +158,8 @@ describe('reading progress panel', () => {
     expect(days[0]).toMatchObject({ planId: 'nt-90', day: 1 });
     expect(days[0]!.chapters.length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Lesefortschritt vom Handy übernehmen (4)' }));
-    await screen.findByText('Vom Handy übernommen: 2 neu, 1 schon vorhanden, 0 übersprungen.');
+    // the phone's readings arrive through sync (format 1.2): no import offer any more
+    expect(screen.queryByRole('button', { name: /vom Handy/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Lesefortschritt zurücksetzen …' }));
     expect(screen.getByText(/Den gesamten Lesefortschritt \(6 Lesungen\) löschen\?/)).toBeTruthy();
@@ -176,7 +171,7 @@ describe('reading progress panel', () => {
     expect(calls.filter((c) => c.fn === 'reset')).toHaveLength(1);
   });
 
-  it('hides the phone import without synced records and shows the empty hint', async () => {
+  it('shows the empty hint and no reset without readings', async () => {
     coverage = empty();
     render(<ProgressPanel {...props()} />);
     await screen.findByText(/Noch nichts gelesen in diesem Zeitraum/);

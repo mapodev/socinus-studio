@@ -39,6 +39,8 @@ pub struct Ctx<'a> {
     pub c: &'a Connection,
     pub content: &'a dyn Content,
     pub cat: &'a Catalogue,
+    /// This device's id: names its own per-device field of reading progress (§7.8).
+    pub device: Option<&'a str>,
 }
 
 /// How a local row is named in `sync_map` and the capture table.
@@ -120,7 +122,30 @@ pub const SPECS: &[Spec] = &[
         cols: &[("title", &["title"]), ("intro", &["intro"]), ("created_at", &["createdAt"]), ("updated_at", &["updatedAt"])] },
     Spec { entity: "xrefChainItem", table: "chain_member", key: LocalKey::RowId, derived: false, anchor: false,
         cols: &[("chain_id", &["chain"]), ("position", &["position"]), ("canon_from", &["range"]), ("canon_to", &["range"]), ("note", &["note"])] },
+    // format 1.2 (§7.8): reading progress, one record per chapter or section over all its readings
+    Spec { entity: "readChapter", table: "reading_log", key: LocalKey::Cols(&["book", "chapter"]), derived: true, anchor: false,
+        cols: &[("read_at", &[]), ("version", &[])] },
+    Spec { entity: "readSection", table: "reading_log", key: LocalKey::Cols(&["work_slug", "lang", "section"]), derived: true, anchor: false,
+        cols: &[("read_at", &[]), ("version", &[])] },
 ];
+
+/// Entities whose record sums up several rows of their table (reading progress, §7.8): the rows
+/// they own (`kind` = this value), captured under the entity's name instead of the table's.
+pub fn aggregate(entity: &str) -> Option<&'static str> {
+    match entity {
+        "readChapter" => Some("chapter"),
+        "readSection" => Some("section"),
+        _ => None,
+    }
+}
+
+/// The name a spec's captures carry in `sync_capture.tbl`.
+pub fn capture_tag(s: &Spec) -> &'static str {
+    if aggregate(s.entity).is_some() { s.entity } else { s.table }
+}
+
+/// Most readings one per-device field lists (§7.8 `readTimes`).
+pub const MAX_READ_TIMES: usize = 200;
 
 /// The entities Studio projected before format 1.2: a link saved by an older version knows only
 /// these, so the others are newly projected entities (§12.2) on its first cycle after the update.
@@ -140,8 +165,9 @@ pub fn spec(entity: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|s| s.entity == entity)
 }
 
+/// The spec of a capture tag: a table, or the entity name of an aggregate entity.
 pub fn spec_of_table(table: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.table == table)
+    SPECS.iter().find(|s| capture_tag(s) == table)
 }
 
 /// The local key expression of a spec over `NEW.`/`OLD.` (capture triggers).
@@ -254,6 +280,17 @@ pub fn derived_of(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<O
         "planState" => Some(format!("planState:{lkey}")),
         "planDay" => Some(format!("planDay:{}:{}", parts[0], parts.get(1).unwrap_or(&""))),
         "drillCard" => Some(format!("drillCard:{lkey}")),
+        "readChapter" => match (parts[0].parse::<i64>(), parts.get(1).and_then(|x| x.parse::<i64>().ok())) {
+            (Ok(b), Some(ch)) => Some(format!("readChapter:{}", b * 1_000_000 + ch * 1000)),
+            _ => None,
+        },
+        "readSection" => {
+            let mut it = lkey.splitn(3, '|');
+            match (it.next(), it.next(), it.next()) {
+                (Some(w), Some(l), Some(s)) => ids::derived_id("readSection", &[json!(w), json!(l), json!(s)]).ok(),
+                _ => None,
+            }
+        }
         "prayerLog" => {
             let item = uid_ref(ctx.c, "prayerItem", parts[0].parse().ok())?;
             item.as_str().map(|u| format!("prayerLog:{u}:{}", parts.get(1).unwrap_or(&"")))
@@ -635,6 +672,7 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
                 ("note", r.get::<_, String>(4)?.into()),
             ]))
         })?,
+        "readChapter" | "readSection" => read_readings(ctx, s, entity, lkey)?,
         _ => None,
     };
     if let Some(r) = row.as_mut() {
@@ -650,9 +688,48 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
     Ok(row)
 }
 
+/// Readings of one chapter or section (§7.8): `readAt`/`lastReadAt` over every row, and the
+/// readings this device recorded itself as its per-device field (rows that came from other devices
+/// through sync or from a Socinus Bible backup are not its own).
+fn read_readings(ctx: &Ctx<'_>, s: &Spec, entity: &str, lkey: &str) -> rusqlite::Result<Option<Row>> {
+    let (w, p) = where_key(s, lkey);
+    let kind = aggregate(entity).unwrap_or("");
+    let mut stmt = ctx.c.prepare_cached(&format!("SELECT read_at, version, source FROM reading_log WHERE kind = '{kind}' AND {w} ORDER BY read_at, version"))?;
+    let rows: Vec<(i64, Option<String>, String)> = stmt.query_map(params_from_iter(p.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let (Some(first), Some(last)) = (rows.iter().map(|r| r.0).min(), rows.iter().map(|r| r.0).max()) else { return Ok(None) };
+    let mut o = if entity == "readChapter" {
+        let mut it = lkey.split('|').map(|x| x.parse::<i64>().unwrap_or(0));
+        let (b, ch) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+        obj(vec![("canonId", (b * 1_000_000 + ch * 1000).into())])
+    } else {
+        let mut it = lkey.splitn(3, '|');
+        obj(vec![("work", it.next().unwrap_or("").into()), ("lang", it.next().unwrap_or("").into()), ("sec", it.next().unwrap_or("").into())])
+    };
+    o.insert("readAt".into(), first.into());
+    o.insert("lastReadAt".into(), last.into());
+    if let Some(dev) = ctx.device {
+        let mut own: Vec<(i64, String)> = rows
+            .iter()
+            .filter(|r| !matches!(r.2.as_str(), "sync" | "mobile"))
+            .map(|r| (r.0, if entity == "readChapter" { r.1.clone().unwrap_or_default() } else { String::new() }))
+            .collect();
+        own.sort();
+        own.dedup();
+        let skip = own.len().saturating_sub(MAX_READ_TIMES);
+        let times: Vec<Value> = own[skip..].iter().map(|(t, ed)| if ed.is_empty() { json!([t]) } else { json!([t, ed]) }).collect();
+        o.insert(format!("d{dev}"), Value::Array(times));
+    }
+    Ok(Some(o))
+}
+
 /// Every local key of a table (linking, §8.2).
 pub fn all_keys(c: &Connection, s: &Spec) -> rusqlite::Result<Vec<String>> {
     let k = key_sql(s, "");
+    if let Some(kind) = aggregate(s.entity) {
+        let mut stmt = c.prepare(&format!("SELECT {k} FROM {} WHERE kind = '{kind}' GROUP BY {k} ORDER BY min(rowid)", s.table))?;
+        let rows = stmt.query_map([], |r| r.get(0))?.collect();
+        return rows;
+    }
     let mut stmt = c.prepare(&format!("SELECT {k} FROM {} ORDER BY rowid", s.table))?;
     let rows = stmt.query_map([], |r| r.get(0))?.collect();
     rows
@@ -662,7 +739,7 @@ pub fn all_keys(c: &Connection, s: &Spec) -> rusqlite::Result<Vec<String>> {
 pub fn row_time(c: &Connection, s: &Spec, lkey: &str) -> rusqlite::Result<i64> {
     let (w, p) = where_key(s, lkey);
     let cols: Vec<String> = c.prepare(&format!("SELECT name FROM pragma_table_info('{}')", s.table))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let expr = ["updated_at", "completed_at", "created_at", "added_at"].iter().find(|x| cols.iter().any(|c| c == *x)).copied();
+    let expr = ["updated_at", "completed_at", "created_at", "added_at", "read_at"].iter().find(|x| cols.iter().any(|c| c == *x)).copied();
     let Some(expr) = expr else { return Ok(0) };
     Ok(c.query_row(&format!("SELECT {expr} FROM {} WHERE {w}", s.table), params_from_iter(p.iter()), |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
 }
@@ -967,15 +1044,102 @@ pub fn write(ctx: &Ctx<'_>, entity: &str, id: &str, lkey: Option<&str>, f: &Row)
             upsert(c, "chain_member", lkey, &["chain_id", "position", "canon_from", "canon_to", "note"],
                 vec![int(chain), int(i(f, "position")?), int(range[0]), int(range[1]), text(s(f, "note")?)])?
         }
+        "readChapter" | "readSection" => write_readings(ctx, entity, f)?,
         other => return pend(&format!("{other} is not projected")),
     };
     Ok(key)
+}
+
+/// The readings of other devices in a record (§7.8): `(deviceId, time, edition)` per entry of their
+/// valid per-device fields (the projection left out invalid ones).
+fn remote_readings(ctx: &Ctx<'_>, entity: &str, f: &Row) -> Vec<(String, i64, Option<String>)> {
+    let Some(spec) = ctx.cat.entities.get(entity) else { return Vec::new() };
+    let own = ctx.device.map(|d| format!("d{d}"));
+    let mut out = Vec::new();
+    for (name, v) in f {
+        if !spec.is_device_field(name) || own.as_deref() == Some(name.as_str()) {
+            continue;
+        }
+        let dev = &name[1..];
+        for e in v.as_array().into_iter().flatten() {
+            let Some(t) = e.get(0).and_then(Value::as_i64) else { continue };
+            let ed = e.get(1).and_then(Value::as_str).filter(|x| crate::user::reading::check_version(x).is_ok()).map(str::to_string);
+            out.push((dev.to_string(), t, if entity == "readChapter" { ed } else { None }));
+        }
+    }
+    out
+}
+
+/// Every entry of every per-device field, own included (for the reading of a writer without one).
+fn all_read_times(ctx: &Ctx<'_>, entity: &str, f: &Row) -> Vec<i64> {
+    let Some(spec) = ctx.cat.entities.get(entity) else { return Vec::new() };
+    f.iter()
+        .filter(|(n, _)| spec.is_device_field(n))
+        .flat_map(|(_, v)| v.as_array().into_iter().flatten().filter_map(|e| e.get(0).and_then(Value::as_i64)))
+        .collect()
+}
+
+/// Reading progress of other devices into `reading_log` (§7.8): one row per reading (`source`
+/// `sync`, `ref` = the device), replacing the rows of earlier projections; the own rows stay as
+/// they are. A record whose per-device fields list no reading (written by an app of minor 1) counts
+/// once at `readAt`, unless a reading imported from the phone's backup has the same time (within a
+/// second: the backup stores seconds). `readAt` is a counter that outlives an unmark (§5.1), so it
+/// is not counted beside listed readings.
+fn write_readings(ctx: &Ctx<'_>, entity: &str, f: &Row) -> R<String> {
+    use crate::user::reading::{chapter_of_canon, check_section, MAX_ROWS};
+    let c = ctx.c;
+    let (kind, lkey, cols, vals): (&str, String, &str, Vec<SqlValue>) = if entity == "readChapter" {
+        let ch = chapter_of_canon(i(f, "canonId")?).ok_or_else(|| Pend("not a KJV chapter".into()))?;
+        ("chapter", format!("{}|{}", ch.book, ch.chapter), "book, chapter", vec![int(ch.book), int(ch.chapter)])
+    } else {
+        let (w, l, s_) = (s(f, "work")?, s(f, "lang")?, s(f, "sec")?);
+        check_section(w, l, s_).map_err(|e| Pend(e.to_string()))?;
+        ("section", format!("{w}|{l}|{s_}"), "work_slug, lang, section", vec![text(w), text(l), text(s_)])
+    };
+    let n = vals.len();
+    let wh = cols.split(", ").enumerate().map(|(k, col)| format!("{col} = ?{}", k + 1)).collect::<Vec<_>>().join(" AND ");
+    c.execute(&format!("DELETE FROM reading_log WHERE kind = '{kind}' AND source = 'sync' AND {wh}"), params_from_iter(vals.iter()))?;
+    let mut rows: Vec<(String, i64, Option<String>)> = remote_readings(ctx, entity, f);
+    let read_at = i(f, "readAt")?;
+    let listed = all_read_times(ctx, entity, f);
+    if listed.is_empty() {
+        let near: bool = c.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM reading_log WHERE kind = '{kind}' AND source = 'mobile' AND {wh} AND abs(read_at - ?{}) <= 1000)", n + 1),
+            params_from_iter(vals.iter().cloned().chain([int(read_at)])),
+            |r| r.get(0),
+        )?;
+        if !near {
+            rows.push((String::new(), read_at, None));
+        }
+    }
+    let total: i64 = c.query_row("SELECT count(*) FROM reading_log", [], |r| r.get(0))?;
+    if total + rows.len() as i64 > MAX_ROWS {
+        return pend("reading log full");
+    }
+    let q = (1..=n).map(|k| format!("?{k}")).collect::<Vec<_>>().join(", ");
+    let sql = format!(
+        "INSERT OR IGNORE INTO reading_log (kind, {cols}, version, source, ref, read_at) VALUES ('{kind}', {q}, ?{}, 'sync', ?{}, ?{})",
+        n + 1,
+        n + 2,
+        n + 3
+    );
+    for (dev, t, ed) in rows {
+        let mut v = vals.clone();
+        v.extend([ed.map_or(SqlValue::Null, |e| text(&e)), text(&dev), int(t.clamp(1, 4_102_444_800_000))]);
+        c.execute(&sql, params_from_iter(v.iter()))?;
+    }
+    Ok(lkey)
 }
 
 /// Removes the row of `lkey` (a tombstone, §7.2).
 pub fn delete(c: &Connection, entity: &str, lkey: &str) -> rusqlite::Result<()> {
     let Some(s) = spec(entity) else { return Ok(()) };
     let (w, p) = where_key(s, lkey);
+    // reading progress: unmarked on some device, every reading of every device goes (§7.8)
+    let w = match aggregate(entity) {
+        Some(kind) => format!("kind = '{kind}' AND {w}"),
+        None => w,
+    };
     c.execute(&format!("DELETE FROM {} WHERE {w}", s.table), params_from_iter(p.iter()))?;
     c.execute("DELETE FROM sync_conflict WHERE entity = ?1 AND lkey = ?2", params![entity, lkey])?;
     Ok(())

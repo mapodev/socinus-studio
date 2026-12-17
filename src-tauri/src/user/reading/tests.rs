@@ -23,7 +23,7 @@ fn migration_is_v24_and_keeps_older_data() {
     use crate::user::schema::{current_version, MIGRATIONS};
     let at = MIGRATIONS.iter().position(|m| *m == MIGRATION).expect("registered");
     assert_eq!(at + 1, 24, "reading progress is schema V24");
-    assert_eq!(current_version(), 24);
+    assert_eq!(current_version(), 25);
     // A database of V22 (before this feature) migrates and keeps its data.
     let mut c = Connection::open_in_memory().unwrap();
     {
@@ -38,7 +38,7 @@ fn migration_is_v24_and_keeps_older_data() {
         tx.commit().unwrap();
     }
     crate::user::migrate(&mut c).unwrap();
-    assert_eq!(crate::user::schema_version(&c).unwrap(), 24);
+    assert_eq!(crate::user::schema_version(&c).unwrap(), 25);
     let kept: i64 = c.query_row("SELECT count(*) FROM tag WHERE name = 'kept'", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, 1);
     assert_eq!(mark(&c, &[ch(1, 1)], None, NOW).unwrap(), 1);
@@ -47,6 +47,51 @@ fn migration_is_v24_and_keeps_older_data() {
     assert!(raw("INSERT INTO reading_log (kind, book, chapter, source, read_at) VALUES ('chapter', 67, 1, 'manual', 1)"));
     assert!(raw("INSERT INTO reading_log (kind, book, chapter, source, read_at) VALUES ('chapter', 1, 1, 'other', 1)"));
     assert!(raw("INSERT INTO reading_log (kind, work_slug, lang, section, book, source, read_at) VALUES ('section', 'w', 'de', 's', 1, 'manual', 1)"));
+}
+
+#[test]
+fn migration_v25_lets_other_devices_readings_in_and_keeps_every_row() {
+    use crate::user::schema::MIGRATIONS;
+    let at = MIGRATIONS.iter().position(|m| *m == MIGRATION_SYNC).expect("registered");
+    assert_eq!(at + 1, 25, "readings of other devices are schema V25");
+    // A database of V24 with readings of every source migrates with its rows, ids and indexes.
+    let mut c = Connection::open_in_memory().unwrap();
+    {
+        let tx = c.transaction().unwrap();
+        for s in &MIGRATIONS[..24] {
+            for ddl in *s {
+                tx.execute_batch(ddl).unwrap();
+            }
+        }
+        tx.execute("INSERT INTO schema_version (version) VALUES (24)", []).unwrap();
+        tx.execute_batch(
+            "INSERT INTO reading_log (kind, book, chapter, version, source, ref, read_at) VALUES ('chapter', 43, 3, 'KJV', 'manual', '', 5);
+             INSERT INTO reading_log (kind, book, chapter, source, ref, read_at) VALUES ('chapter', 43, 3, 'plan', 'nt-90:1', 6);
+             INSERT INTO reading_log (kind, work_slug, lang, section, source, read_at) VALUES ('section', 'rakower-katechismus', 'de', 'k01', 'mobile', 7);
+             DELETE FROM reading_log WHERE read_at = 6;",
+        )
+        .unwrap();
+        assert!(tx.execute("INSERT INTO reading_log (kind, book, chapter, source, read_at) VALUES ('chapter', 1, 1, 'sync', 1)", []).is_err(), "no sync rows before V25");
+        tx.commit().unwrap();
+    }
+    let before = snapshot(&c);
+    crate::user::migrate(&mut c).unwrap();
+    assert_eq!(crate::user::schema_version(&c).unwrap(), 25);
+    assert_eq!(snapshot(&c), before, "every reading kept");
+    let ids: Vec<i64> = c.prepare("SELECT id FROM reading_log ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(ids, vec![1, 3], "ids kept");
+    // AUTOINCREMENT goes on after the highest id ever used
+    c.execute("INSERT INTO reading_log (kind, book, chapter, source, ref, read_at) VALUES ('chapter', 1, 1, 'sync', 'dddddddddddddddd', 9)", []).unwrap();
+    assert!(c.last_insert_rowid() > 3);
+    let idx: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'reading_log' AND name LIKE 'reading_log_%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(idx, 4, "the four indexes are back");
+    assert!(c.execute("INSERT INTO reading_log (kind, book, chapter, source, ref, read_at) VALUES ('chapter', 1, 1, 'sync', 'dddddddddddddddd', 9)", []).is_err(), "the same reading once");
+    assert!(c.execute("INSERT INTO reading_log (kind, book, chapter, source, read_at) VALUES ('chapter', 1, 1, 'other', 1)", []).is_err());
+    // a synced reading round-trips through the backup entries
+    let e = snapshot(&c).into_iter().find(|e| e.source == Source::Sync).unwrap();
+    assert_eq!(e.reference, "dddddddddddddddd");
+    assert!(e.validate().is_ok());
+    assert!(Entry { reference: "x".into(), ..Entry::chapter(ch(1, 1), None, Source::Manual, NOW) }.validate().is_err(), "only plan and sync readings carry a reference");
 }
 
 #[test]
@@ -328,30 +373,6 @@ fn socinus_bible_entries_and_the_sync_mirror() {
     let s = from_mobile_section(&json!({ "workSlug": "ueber-jesus-christus-den-retter", "lang": "de", "slug": "k01", "readAt": 1_758_099_400 })).unwrap();
     assert_eq!((s.work.as_deref(), s.section.as_deref(), s.read_at), (Some("ueber-jesus-christus-den-retter"), Some("k01"), 1_758_099_400_000));
     assert!(from_mobile_section(&json!({ "workSlug": "x y", "lang": "de", "slug": "k01", "readAt": 1 })).is_none());
-
-    // The phone's records in the sync mirror (class A): live ones are imported, deleted and broken
-    // ones are not.
-    let c = open_memory().unwrap();
-    let rec = |id: &str, del: bool, f: serde_json::Value| {
-        let f: serde_json::Map<String, serde_json::Value> = f.as_object().unwrap().iter().map(|(k, v)| (k.clone(), json!({ "v": v, "h": "h1" }))).collect();
-        json!({ "id": id, "del": { "v": del, "h": "h0" }, "f": f }).to_string()
-    };
-    let put = |entity: &str, id: &str, text: String| {
-        c.execute("INSERT INTO sync_record (entity, id, rec) VALUES (?1, ?2, ?3)", params![entity, id, text]).unwrap();
-    };
-    put("readChapter", "readChapter:43003000", rec("readChapter:43003000", false, json!({ "canonId": 43003000, "readAt": NOW })));
-    put("readChapter", "readChapter:1001000", rec("readChapter:1001000", true, json!({ "canonId": 1001000, "readAt": NOW })));
-    put("readChapter", "readChapter:99001000", rec("readChapter:99001000", false, json!({ "canonId": 99001000, "readAt": NOW })));
-    put("readChapter", "readChapter:x", "{not json".into());
-    put("readSection", "readSection:a", rec("readSection:a", false, json!({ "work": "rakower-katechismus", "lang": "de", "sec": "k01", "readAt": NOW })));
-    put("readSection", "readSection:b", rec("readSection:b", false, json!({ "work": "rakower-katechismus", "lang": "de", "sec": "'; DROP", "readAt": NOW })));
-    put("highlight", "h", rec("h", false, json!({ "color": "yellow" })));
-    assert_eq!(mirror_count(&c).unwrap(), 6);
-    let (entries, bad) = from_mirror(&c).unwrap();
-    assert_eq!(bad, 3, "unknown book, broken JSON, invalid section slug");
-    assert_eq!(entries.len(), 2);
-    assert_eq!(import(&c, &entries).unwrap().added, 2);
-    assert_eq!(import(&c, &entries).unwrap(), Imported { added: 0, known: 2, skipped: 0 }, "a second import adds nothing");
 }
 
 #[test]

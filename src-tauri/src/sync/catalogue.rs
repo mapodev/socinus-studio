@@ -28,6 +28,14 @@ pub struct FieldSpec {
     pub no_revive: bool,
 }
 
+/// §7.8: a family of fields named `prefix` + a deviceId, each written only by that device.
+#[derive(Debug, Clone)]
+pub struct DeviceFields {
+    pub prefix: String,
+    pub kind: Kind,
+    pub ty: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct EntitySpec {
     /// `B`, `S` or `A` (§7.2).
@@ -35,9 +43,16 @@ pub struct EntitySpec {
     pub fields: BTreeMap<String, FieldSpec>,
     pub volatile: bool,
     pub ephemeral: bool,
+    /// Per-device fields (§7.8), since minor 2.
+    pub device_fields: Option<DeviceFields>,
 }
 
 impl EntitySpec {
+    /// Whether `name` is one of the entity's per-device fields (prefix + 16 lowercase hex).
+    pub fn is_device_field(&self, name: &str) -> bool {
+        self.device_fields.as_ref().is_some_and(|d| name.strip_prefix(d.prefix.as_str()).is_some_and(|dev| super::hlc::is_hex(dev, 16)))
+    }
+
     /// The `lwwText` fields (§5.5).
     pub fn text_fields(&self) -> impl Iterator<Item = &str> {
         self.fields.iter().filter(|(_, f)| f.kind == Kind::LwwText).map(|(n, _)| n.as_str())
@@ -89,6 +104,17 @@ impl Catalogue {
                     },
                 );
             }
+            let device_fields = match e.get("deviceFields") {
+                None => None,
+                Some(d) => Some(DeviceFields {
+                    prefix: s(&d["prefix"])?,
+                    kind: match d["kind"].as_str() {
+                        Some("lww") => Kind::Lww,
+                        k => return Err(format!("catalogue: device field kind {k:?} of {name}")),
+                    },
+                    ty: s(&d["type"])?,
+                }),
+            };
             entities.insert(
                 name.clone(),
                 EntitySpec {
@@ -96,6 +122,7 @@ impl Catalogue {
                     fields,
                     volatile: e["volatile"].as_bool().unwrap_or(false),
                     ephemeral: e["ephemeral"].as_bool().unwrap_or(false),
+                    device_fields,
                 },
             );
         }
