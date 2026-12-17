@@ -731,7 +731,7 @@ pub struct CollectionItem {
     pub anchor: Anchor,
     pub label: String,
     /// Longer note of the entry (multi-line plain text, `user::lists`; local, not synced). Absent
-    /// in backups from before schema 18.
+    /// in backups from before schema 21 (migration V21, `user::lists`).
     #[serde(default)]
     pub note: String,
     pub position: i64,

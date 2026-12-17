@@ -466,23 +466,25 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         bookmarks::bookmark_category_create, bookmarks::bookmark_category_rename, bookmarks::bookmark_category_recolor,
         bookmarks::bookmark_category_delete, bookmarks::bookmark_category_reorder,
         bookmarks::history_list, bookmarks::history_delete,
-        // Prayer list (V030 F6; private, not exposed through MCP)
+        // Prayer list (V030 F6; private; MCP: add_prayer_item and my_lists, behind the user's MCP switches)
         prayer::prayer_lists, prayer::prayer_list_create, prayer::prayer_list_rename, prayer::prayer_list_delete,
         prayer::prayer_lists_reorder, prayer::prayer_items, prayer::prayer_item_create, prayer::prayer_item_update,
         prayer::prayer_item_status, prayer::prayer_item_delete, prayer::prayer_items_reorder, prayer::prayer_today, prayer::prayer_log,
-        // Preaching log and stream/presentation session log (N20, A4; private, not exposed through MCP)
+        // Preaching log and stream/presentation session log (N20, A4; private; MCP: preaching_log, add_preaching_log_entry, behind the switches)
         preaching::preaching_list, preaching::preaching_get, preaching::preaching_save, preaching::preaching_update,
         preaching::preaching_delete, preaching::preaching_verse_list, preaching::preaching_earlier,
-        // Own topic paths (A7; private, not exposed through MCP; share files only via system dialogs)
+        // Own topic paths (A7; private; MCP: topic_paths, create_topic_path, add_topic_path_station, behind the switches;
+        // share files only via system dialogs)
         topicpaths::topicpath_list, topicpaths::topicpath_get, topicpaths::topicpath_create, topicpaths::topicpath_update,
         topicpaths::topicpath_delete, topicpaths::topicpath_station_add, topicpaths::topicpath_station_update,
         topicpaths::topicpath_station_delete, topicpaths::topicpath_reorder, topicpaths::topicpath_export, topicpaths::topicpath_import,
-        // Own cross references and chains (A1; private, local, not exposed through MCP; chain files only via system dialogs)
+        // Own cross references and chains (A1; private, local; MCP: own_cross_references, chain, create/delete_cross_reference,
+        // behind the switches; chain files only via system dialogs)
         crosslinks::crosslink_at, crosslinks::crosslink_get, crosslinks::crosslink_create, crosslinks::crosslink_update,
         crosslinks::crosslink_delete, crosslinks::chain_list, crosslinks::chain_get, crosslinks::chain_at, crosslinks::chain_create,
         crosslinks::chain_update, crosslinks::chain_delete, crosslinks::chain_member_add, crosslinks::chain_member_update,
         crosslinks::chain_member_delete, crosslinks::chain_reorder, crosslinks::chain_export, crosslinks::chain_import,
-        // Sermon editor depth (L64): illustration library (private, local, not exposed through MCP)
+        // Sermon editor depth (L64): illustration library (private, local; MCP: illustrations, create_illustration, behind the switches)
         // and the word counts of the speaking-time estimate (numbers only, never text)
         sermon::illustration_search, sermon::illustration_get, sermon::illustration_by_uids, sermon::illustration_create,
         sermon::illustration_update, sermon::illustration_delete, sermon::illustration_tags, sermon::illustration_uses,
@@ -495,7 +497,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         lists::list_item_note, lists::list_headings, lists::list_heading_add, lists::list_heading_rename, lists::list_heading_delete,
         lists::list_entries, lists::list_entries_reorder, lists::smart_lists, lists::smart_list_create, lists::smart_list_update,
         lists::smart_list_delete, lists::smart_list_freeze, lists::smart_rule_items,
-        // Bible quizzes (N25/A9): private, local, not exposed through MCP; drafts from free editions only
+        // Bible quizzes (N25/A9): private, local; MCP: quizzes, create_quiz_draft, behind the switches; drafts from free editions only
         quiz::quiz_list, quiz::quiz_get, quiz::quiz_create, quiz::quiz_update, quiz::quiz_delete, quiz::quiz_generate,
         // Reading progress and coverage (A2): local, not synced (the phone's records are imported on request)
         reading::reading_coverage, reading::reading_mark, reading::reading_unmark, reading::reading_auto, reading::reading_section_auto,
