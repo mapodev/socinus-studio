@@ -4,7 +4,8 @@
  * `src/app/sync/SyncIndicator.tsx` and compare with `sync_status`.
  *
  *  - unlinked: no indicator in the top bar; pausing is refused while sync is not set up.
- *  - link: a sync file in a "Dropbox" folder of the run's home (a detected cloud folder) makes the
+ *  - link: a subfolder of a detected cloud folder is refused without a dialog pick (audit F4); a
+ *    sync file in a "Dropbox" folder of the run's home (a detected cloud folder) makes the
  *    indicator appear "up to date" with an icon, a text and a polite live region; a new bookmark
  *    is sent: the details (a dialog) list it under "Sent" with the last run's time.
  *  - pause and resume: "Pause" in the details stops every cycle (a new bookmark stays waiting,
@@ -67,8 +68,12 @@ export default {
             const folder = join(ctx.home, 'Dropbox');
             mkdirSync(folder, { recursive: true });
             ctx.shared.syncFolder = folder;
+            const sub = join(folder, 'sub');
+            mkdirSync(sub, { recursive: true });
             const r = await ctx.page(`
               ${PRE}
+              let subRefused = false;
+              try { await invoke('sync_create', { folder: ${JSON.stringify(sub)}, deviceName: 'QA', passphrase: null }); } catch (e) { subRefused = String(e).includes('sync.err.path'); }
               await invoke('sync_create', { folder: ${JSON.stringify(folder)}, deviceName: 'QA', passphrase: null });
               await waitFor(() => state() === 'upToDate' || state() === 'idle', 20000, 'indicator');
               const first = state();
@@ -81,6 +86,7 @@ export default {
               const sent = d.querySelector('[data-testid="sync-sent"]')?.textContent ?? '';
               const run = d.querySelector('[data-testid="sync-last-run"]')?.textContent ?? '';
               const out = {
+                subRefused,
                 first,
                 icon: !!ind().querySelector('svg'),
                 text: ind().querySelector('.sync-ind-text')?.textContent ?? '',
@@ -94,6 +100,8 @@ export default {
               closeDetails();
               return out;
             `);
+            rmSync(sub, { recursive: true, force: true });
+            ctx.check('a subfolder of a cloud folder is refused without a dialog pick (audit F4)', r.subRefused === true, r);
             ctx.check('the indicator appears once linked', r.first === 'upToDate' || r.first === 'idle', r);
             ctx.check('up to date shows an icon and a text with the time', r.icon && /^Synced \d/.test(r.text), r);
             ctx.check('state changes go to a polite live region', r.live.startsWith('Sync: '), r);

@@ -3,7 +3,8 @@
 //! that wait for a running cycle are async, so they never block the main thread.
 //!
 //! Paths: a folder or file must come from the user's own pick in the native dialog (shown by Rust,
-//! never automated) or be one of the cloud folders found on this computer (`sync_targets`).
+//! never automated) or be one of the cloud folders found on this computer (`sync_targets`), or a
+//! `.sscloud` file in one.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -36,14 +37,32 @@ fn bounded(s: &str, max: usize) -> Result<&str> {
     Ok(s)
 }
 
-/// A folder or file the user picked, or a cloud folder of this computer (or a file in one).
-/// Compared after resolving symbolic links; `..` is refused outright. Returns the resolved path
-/// that was checked, so a link swapped after the check cannot redirect the command.
+/// What a command expects at a path: the folder to create the sync file in, or a sync file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Folder,
+    File,
+}
+
+/// A folder or file the user picked, or a place in a cloud folder of this computer. Compared after
+/// resolving symbolic links; `..` is refused outright. Returns the resolved path that was checked,
+/// so a link swapped after the check cannot redirect the command.
+///
+/// Without a pick, a cloud folder admits only what the UI offers from `sync_targets`: a folder
+/// must be one of the cloud folders itself (never a subfolder, where a new sync file could be
+/// planted), a file must be a `.sscloud` file in one (audit 2026-12 F4: no parse-error oracle on
+/// other files). The extension is checked on the resolved path, so a link named `.sscloud` that
+/// points elsewhere does not count.
 ///
 /// Network paths are never resolved (ADR 0009: on Windows, merely resolving `\\server\share`
 /// sends the user's credentials to that server): one counts only when the user picked exactly that
 /// path in the dialog, and picked network paths are left out when a local path is compared.
-fn allowed(path: &str) -> Result<String> {
+fn allowed(path: &str, kind: Kind) -> Result<String> {
+    allowed_in(path, kind, || crate::commands::fullbackup::cloud_folders().into_iter().map(|(_, p)| p).collect())
+}
+
+/// [`allowed`] with the cloud folders given (tests); they are asked for only when no pick matches.
+fn allowed_in(path: &str, kind: Kind, clouds: impl FnOnce() -> Vec<PathBuf>) -> Result<String> {
     let p = Path::new(bounded(path, 4096)?);
     if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return Err(invalid("sync.err.path"));
@@ -56,15 +75,24 @@ fn allowed(path: &str) -> Result<String> {
         q.canonicalize().ok().or_else(|| Some(q.parent()?.canonicalize().ok()?.join(q.file_name()?)))
     };
     let Some(rp) = real(p) else { return Err(invalid("sync.err.path")) };
-    let ok = approved().lock().iter().any(|a| a.as_path() == p || (local(a) && real(a).is_some_and(|a| a == rp)))
-        || crate::commands::fullbackup::cloud_folders().into_iter().any(|(_, path)| {
+    let picked = approved().lock().iter().any(|a| a.as_path() == p || (local(a) && real(a).is_some_and(|a| a == rp)));
+    let ok = picked
+        || clouds().into_iter().filter(|c| local(c)).any(|path| {
             let root = real(&path).unwrap_or(path);
-            rp.starts_with(&root)
+            match kind {
+                Kind::Folder => rp == root,
+                Kind::File => rp != root && rp.starts_with(&root) && is_sync_file(&rp),
+            }
         });
     if !ok {
         return Err(invalid("sync.err.path"));
     }
     rp.into_os_string().into_string().map_err(|_| invalid("sync.err.path"))
+}
+
+/// A path ending in `.sscloud` (any case: providers and file systems keep the user's spelling).
+fn is_sync_file(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("sscloud"))
 }
 
 #[tauri::command]
@@ -165,7 +193,7 @@ fn pick_file(app: &AppHandle) -> Result<Option<String>> {
 #[tauri::command]
 pub async fn sync_inspect(app: AppHandle, file: String, passphrase: Option<String>) -> Result<Inspect> {
     crate::commands::user::blocking(move || {
-        let file = allowed(&file)?;
+        let file = allowed(&file, Kind::File)?;
         runtime::inspect(&app, &file, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?)
     })
     .await
@@ -175,7 +203,7 @@ pub async fn sync_inspect(app: AppHandle, file: String, passphrase: Option<Strin
 #[tauri::command]
 pub async fn sync_create(app: AppHandle, folder: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
     crate::commands::user::blocking(move || {
-        let folder = allowed(&folder)?;
+        let folder = allowed(&folder, Kind::Folder)?;
         runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
     })
     .await
@@ -185,7 +213,7 @@ pub async fn sync_create(app: AppHandle, folder: String, device_name: String, pa
 #[tauri::command]
 pub async fn sync_join(app: AppHandle, file: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
     crate::commands::user::blocking(move || {
-        let file = allowed(&file)?;
+        let file = allowed(&file, Kind::File)?;
         runtime::link(&app, None, Some(&file), bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
     })
     .await
@@ -346,9 +374,50 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         approved().lock().insert(link.clone());
         // the checked path is the one used: swapping the link afterwards changes nothing
-        let got = allowed(link.to_str().unwrap()).unwrap();
+        let got = allowed(link.to_str().unwrap(), Kind::Folder).unwrap();
         assert_eq!(PathBuf::from(got), real.canonicalize().unwrap());
-        assert!(allowed("relative/path").is_err());
+        assert!(allowed("relative/path", Kind::Folder).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Audit F4: without a pick, a cloud folder admits only itself (to create the sync file in)
+    /// and `.sscloud` files in it (to inspect or join, also one renamed or in a subfolder).
+    #[test]
+    fn a_cloud_folder_admits_only_itself_and_sync_files() {
+        let d = std::env::temp_dir().join(format!("sscloud-cloud-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let cloud = d.join("Dropbox");
+        let sub = cloud.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        for f in [cloud.join("Socinus Sync.sscloud"), sub.join("Renamed.SSCLOUD"), cloud.join("notes.txt"), d.join("Socinus Sync.sscloud")] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        let roots = || vec![cloud.clone()];
+        let s = |p: &Path| p.to_str().unwrap().to_string();
+        // the folder `sync_targets` lists: a new sync file may be created there
+        assert!(allowed_in(&s(&cloud), Kind::Folder, roots).is_ok());
+        // sync files in it, wherever the user keeps them there
+        for f in [cloud.join("Socinus Sync.sscloud"), sub.join("Renamed.SSCLOUD"), cloud.join("not yet there.sscloud")] {
+            assert!(allowed_in(&s(&f), Kind::File, roots).is_ok(), "{f:?}");
+        }
+        // a subfolder (a planted sync file), other files, the folder as a file, a file as a folder
+        assert!(allowed_in(&s(&sub), Kind::Folder, roots).is_err());
+        assert!(allowed_in(&s(&cloud.join("notes.txt")), Kind::File, roots).is_err());
+        assert!(allowed_in(&s(&cloud), Kind::File, roots).is_err());
+        assert!(allowed_in(&s(&cloud.join("Socinus Sync.sscloud")), Kind::Folder, roots).is_err());
+        // outside every cloud folder
+        assert!(allowed_in(&s(&d.join("Socinus Sync.sscloud")), Kind::File, roots).is_err());
+        assert!(allowed_in(&s(&d), Kind::Folder, roots).is_err());
+        #[cfg(unix)]
+        {
+            // the extension counts on the resolved path: a `.sscloud` link to another file is refused
+            let link = cloud.join("bait.sscloud");
+            std::os::unix::fs::symlink(cloud.join("notes.txt"), &link).unwrap();
+            assert!(allowed_in(&s(&link), Kind::File, roots).is_err());
+        }
+        // a folder the user picked in the dialog still counts, subfolder or not
+        approved().lock().insert(sub.clone());
+        assert!(allowed_in(&s(&sub), Kind::Folder, roots).is_ok());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -359,9 +428,9 @@ mod tests {
     fn network_paths_count_only_as_picked() {
         let picked = "//nas/share/Socinus Sync.sscloud";
         approved().lock().insert(PathBuf::from(picked));
-        assert_eq!(allowed(picked).unwrap(), picked);
-        assert!(allowed("//nas/share/other.sscloud").is_err());
-        assert!(allowed("//attacker/share/Socinus Sync.sscloud").is_err());
-        assert!(allowed("//nas/share/../share/Socinus Sync.sscloud").is_err());
+        assert_eq!(allowed(picked, Kind::File).unwrap(), picked);
+        assert!(allowed("//nas/share/other.sscloud", Kind::File).is_err());
+        assert!(allowed("//attacker/share/Socinus Sync.sscloud", Kind::File).is_err());
+        assert!(allowed("//nas/share/../share/Socinus Sync.sscloud", Kind::File).is_err());
     }
 }

@@ -4,8 +4,9 @@
  * details of the top-bar indicator list them under "Sent"; unmarking sends the delete. English UI;
  * compares with `sync_status`.
  *
- * Runs after `sync.mjs` (which unlinks at its end) with a sync file of its own in a "Dropbox"
- * folder of the run's home. Windows resolves the home folder from the user profile, not from the
+ * Runs after `sync.mjs` (which unlinks at its end) with a sync file of its own in a "OneDrive"
+ * folder of the run's home (a detected cloud folder itself: without a dialog pick, a subfolder of
+ * one is refused, audit F4). Windows resolves the home folder from the user profile, not from the
  * run's throw-away home, so the linked steps would touch the real profile there: on Windows the
  * steps only check that sync is not set up. Only states, counts and entity names reach the runner,
  * never user text.
@@ -49,7 +50,7 @@ export default {
               const r = await ctx.page(`${PRE} return { linked: (await status()).linked };`);
               return void ctx.check('linked steps run on macOS and Linux only (home folder); not linked here', r.linked === false, r);
             }
-            const folder = join(ctx.home, 'Dropbox', 'qa-data');
+            const folder = join(ctx.home, 'OneDrive');
             mkdirSync(folder, { recursive: true });
             ctx.shared.syncDataFolder = folder;
             const r = await ctx.page(`
