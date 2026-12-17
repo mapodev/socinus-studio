@@ -5,6 +5,7 @@ Claude Code, Cursor or VS Code can use it to look up Bible passages, the Hebrew/
 original text, cross references, dispute dossiers and the Socinian works, always with exact
 citations. With the user's permission they can also work in the app: highlight verses, write notes,
 documents, Bible studies and sermons, fill verse lists, bookmarks, memory verses and prayer lists,
+build topic paths, quizzes and own cross references, keep the reading progress and the preaching log,
 create slide decks, export PDFs and open passages in the running app.
 
 The server is the installed program itself, started with `--mcp`. It speaks JSON-RPC 2.0 over
@@ -18,8 +19,10 @@ Access is **off by default**. In Socinus Studio, open **Settings → AI access (
 
 - **Allow AI access** turns all tools on. While it is off, clients can still connect and list the
   tools, but every call returns a message asking the user to enable access.
-- **Notes and highlights** additionally allows `my_notes` and `my_highlights`. Both tools only read
-  and are off by default.
+- **Notes and highlights** additionally allows `my_notes`, `my_highlights` and the reading tools of
+  the study data ([Study data](#study-data): verse lists, topic paths, illustrations, sermon
+  outlines, preaching log, trainer, quizzes, own cross references and chains, reading progress).
+  These tools only read and are off by default.
 - **Allow changes to my data** allows the write tools (see [Acting tools](#acting-tools)). Off by
   default.
 - **Allow controlling the app** allows `open_in_app` and `export_pdf`. Off by default.
@@ -163,6 +166,7 @@ Separate several references with `;`.
 | `list_authors` | — | Authors with the number of works and their languages. |
 | `my_notes` | `query?`, `limit?` | The user's notes and note documents, read-only. Requires the second switch. |
 | `my_highlights` | `reference?`, `limit?` | The user's highlights as references and colours, without text. Requires the second switch. |
+| `library_echoes` | `work` + `block`, or `text` (≤ 2,000 characters); `sameAuthor?`, `scope?`, `cursor?`, `limit?` (≤ 20), `lang?` | Echoes in the library: paragraphs of other authors' works similar to a work paragraph or a text, as cited excerpts of ≤ 300 characters with similarity, shared references and shared words. Same function and bounds as the app (`commands::echoes`: ≤ 2 per work, one per section, ≤ 20 per call, ≤ 30 per source); every excerpt is charged to the read throttle there, exactly as in the app. |
 
 ## Acting tools
 
@@ -198,9 +202,56 @@ questions and 100 sermon points per call; texts up to 50,000 characters.
 | `create_slide_deck` | changes | `title`, `subtitle?`, `reference?`, `edition?`, `outline[]?` | Deck file in `slides/` (title, outline and verse slides of a free edition, ≤ 3 chapters / 150 verses; protected editions are refused). Saved through `slides::save_deck_in`, which strips protected text. **Not in the undo history**: decks are files; the user deletes a deck in the Slides panel. |
 | `add_memory_verse` | changes | `reference` (≤ 30 verses), `edition?`, `deck?` | Memory verse, due today. |
 | `add_prayer_item` | changes | `title`, `text?`, `list?` (id or name; a new name creates the list), `schedule?`, `references?` | Prayer entry. |
-| `set_reading_plan_day` | changes | `plan`, `day`, `done?` | Marks a day of a plan the user has started. |
+| `set_reading_plan_day` | changes | `plan`, `day`, `done?` | Marks a day of a plan the user has started. As in the app (`user_plan_mark`), the chapters the day finishes count in the reading progress in the same undo step and go again when the day is unticked; custom plans (`u-…`) compute their days in the UI, so their chapters count only when the day is ticked in the app. |
 | `open_in_app` | control | exactly one of `reference` (+ `edition`), `strong`, `work` (+ `block`), `dossier`, `documentId`, `search` (+ `scope`) | Opens the target in the running app (see below). |
 | `export_pdf` | control | `reference` (+ `editions[]` ≤ 3, `crossReferences?`, `title?`) or `documentId` (+ `leader?`); `path?`, `paper?`, `lang?` | Typesets a PDF (see below) and returns its path. |
+
+## Study data
+
+The tools for the study features of 0.4/0.5 (FEATURES B7, `src-tauri/src/mcp/study.rs`). They call
+the same model functions as the app's commands (`user::lists`, `user::topicpaths`,
+`user::illustrations`, `user::preaching`, `user::trainer`, `user::quiz`, `user::crosslinks`,
+`user::reading`, the quiz generator `commands::quiz::generate`). Reading needs **Notes and
+highlights**; changing needs **Allow changes to my data**, and every change is one undo entry
+"AI (MCP): …" like the other acting tools (`undoEntry`, `appRefreshed` in the result).
+
+**Checked input.** Every argument is checked against the tool's input schema before anything is
+read: unknown fields are refused (also inside stations and rules), as are wrong types, texts over
+their length, numbers out of range and lists over their size. No tool takes SQL, a file path or a
+folder; text that looks like SQL is stored as plain text. **Bounded output.** Lists come in pages
+(`offset`, `limit`, `next`; at most 20–100 rows), long own texts are cut (600 characters in lists,
+4,000 for one item). Results hold references, counts and the user's own words; quiz verses come
+from free editions only.
+
+| Tool | Switch | Arguments | Does |
+| --- | --- | --- | --- |
+| `verse_list` | notes | `list` (id or name) or `smartList` (id); `offset?`, `limit?` (≤ 100), `lang?` | A verse list in display order: headings and entries (reference, label, note), or the passages of a smart list (highlight, tag and author rules, ≤ 500; a saved search runs in the app). |
+| `topic_paths` | notes | `id?`, `offset?`, `limit?` (≤ 50) | The own topic paths, or one path with its stations (passage, work passage, dossier, word, commentary, question). |
+| `illustrations` | notes | `id?` or `query?`, `tag?`, `reference?`; `offset?`, `limit?` (≤ 20) | The illustration library: search, or one illustration. |
+| `sermon_outline` | notes | `documentId`, `part?` (`outline`/`runSheet`), `offset?`, `limit?` (≤ 50) | A sermon's outline (points with level, kind, passages) or its run sheet (cues with kind, title, planned seconds, passages). |
+| `preaching_log` | notes | `id?` or `reference?`; `offset?`, `limit?` (≤ 50) | Entries newest first (date, kind, title, place, passages), optionally on a passage; one entry with its time marks. |
+| `trainer_stats` | notes | — | Trainer decks with their source, card statistics (total, due today, learned, lapses), practice of the last 60 days, parsing results, goal. |
+| `quizzes` | notes | `id?`, `offset?`, `limit?` (≤ 20) | The quizzes, or one quiz with its questions (prompt, options, answer, passage). |
+| `own_cross_references` | notes | `reference` (one passage), `limit?` (≤ 100) | Own links touching the passage in both directions, and the chains it belongs to with its step. |
+| `chain` | notes | `id?`, `offset?`, `limit?` (≤ 100) | The chains, or one chain walked step by step. |
+| `reading_progress` | notes | `book?`, `period?` (`all`/`year`/`30days`), `edition?` | Chapters read of 1,189 (per testament and book), readings, reading days, streaks, read works (≤ 20, catalogue titles); with `book` its chapters with counts. |
+| `set_verse_list_note` | changes | `itemId`, `note` (≤ 4,000) | The longer note of a verse list entry (`undo.mcp.list-note`). |
+| `add_verse_list_heading` | changes | `list`, `title`, `before?` | A section heading in a verse list (`undo.mcp.list-heading`). |
+| `create_smart_list` | changes | `name`, `rule` (`{kind: highlight, colors}`, `{kind: tag, tag}` or `{kind: author, author}`) | A smart list, checked by `lists::Rule::validate` (`undo.mcp.smart-create`). Search rules are made in the app's search. |
+| `create_topic_path` | changes | `title`, `intro?`, `stations[]?` (≤ 50; each one of `reference`, `dossier`, `strong`, plus `title?`, `comment?`, `question?`) | An own topic path (`undo.mcp.topicpath-create`). |
+| `add_topic_path_station` | changes | `path`, `station`, `position?` | One more station (`undo.mcp.topicpath-station`). |
+| `create_illustration` | changes | `title`, `kind?`, `body?`, `source?`, `tags?` (≤ 20), `references?` (≤ 20) | An entry of the illustration library (`undo.mcp.illustration`). |
+| `add_preaching_log_entry` | changes | `title`, `date` (YYYY-MM-DD), `place?`, `references?` | A manual preaching log entry (`undo.mcp.preaching`). |
+| `create_quiz_draft` | changes | `title`, `reference` (≤ 20 passages), `edition?`, `kinds?`, `count?` (≤ 50) | A quiz draft from the app's generator in a free edition (`undo.mcp.quiz`); needs the content packages. |
+| `create_cross_reference` | changes | `from`, `to` (one passage each), `kind?`, `label?`, `note?` | An own cross reference; the same link in either direction is not added twice (`undo.mcp.crosslink`). |
+| `delete_cross_reference` | changes | `id` | Deletes an own cross reference (`undo.mcp.crosslink-delete`; `destructiveHint`). |
+| `mark_chapters_read` | changes | `reference` (≤ 50 passages, ≤ 1,189 chapters), `edition?` | Marks the chapters the passages touch as read now (`undo.mcp.reading-mark`). |
+| `unmark_chapters_read` | changes | `reference` | Removes every reading of those chapters (`undo.mcp.reading-unmark`; `destructiveHint`). |
+
+Not offered: editing or deleting existing topic paths, illustrations, preaching log entries, quizzes
+and chains (the app does that), trainer reviews (they are practice in the app), run sheet edits
+(the run sheet is built from the outline in the UI), and the start tasks and focus mode (window
+state, not user data).
 
 **PDF export runs in Rust**, as in the app: `pdf::data::build` in `Mode::Export`, Typst, then the
 file. Passages use the study-folder template (one edition) or the comparison template (2–3
@@ -276,6 +327,7 @@ debug app it runs under the identifier `de.mapodev.socinusstudio.dev` (`run_iden
 | `src-tauri/src/mcp/tools.rs` | Tool definitions and implementations |
 | `src-tauri/src/mcp/refs.rs` | Reference parser for DE/EN/PL. The book table and the DE/EN aliases are read from `src/core/bibleref/*.ts` at compile time. |
 | `src-tauri/src/mcp/write.rs` | Acting tools: definitions, switches, implementations |
+| `src-tauri/src/mcp/study.rs` | Study data tools (FEATURES B7): definitions, schema check, implementations |
 | `src-tauri/src/mcp/bridge.rs` | Bridge to the running app (lock, request files, app-side poller) |
 | `src-tauri/src/mcp/settings.rs` | `mcp.json`, call log, Claude Desktop entry |
 | `src-tauri/src/commands/mcp.rs` | Commands for the settings panel |
@@ -290,5 +342,7 @@ Tests:
   acting tool (refused while its switch is off; rows written, undo entry `undo.mcp.*` present and
   undoable, sync capture, bridge requests), and, with real packages, every tool plus the guard
   limits and pauses, PDF exports (home-folder rule, no overwrite, export rule cutting work excerpts) and
-  slide decks.
+  slide decks; the study tools (switches, schema checks with unknown fields, SQL in place of ids and
+  file paths, paging, undo of every change, reading plan days counting their chapters, echoes
+  charged to the read throttle exactly like the app's command, quiz drafts from the generator).
 - `cargo test --lib guard`: shared counters between two processes.

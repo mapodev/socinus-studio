@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanProgress } from '../../ipc/api';
-import type { ReadingPlan } from '../plans/plans';
+import { PLANS, type ReadingPlan } from '../plans/plans';
 import {
   bookOfName,
   buildGrid,
@@ -114,5 +114,14 @@ describe('reading plans', () => {
       { planId: 'unknown', startDay: 1, active: true, completed: [{ day: 1, completedAt: 5 }] },
     ];
     expect(planDaysToCount(progress, [plan])).toEqual([{ planId: 'p', day: 1, chapters: [{ book: 40, chapter: 1 }] }]);
+  });
+});
+
+describe('bundled plan days (the MCP server counts the same: src-tauri/src/mcp/study.rs)', () => {
+  const day = (id: string, n: number) => chaptersOfDay(PLANS.find((p) => p.id === id)!.days[n - 1]!);
+  it('day 1 of "Bible in a year" finishes Genesis 1–3; Psalm 119 counts on the day that finishes it', () => {
+    expect(day('bible-year', 1)).toEqual([1, 2, 3].map((chapter) => ({ book: 1, chapter })));
+    expect(day('bible-year', 187)).not.toContainEqual({ book: 19, chapter: 119 });
+    expect(day('bible-year', 188)).toContainEqual({ book: 19, chapter: 119 });
   });
 });

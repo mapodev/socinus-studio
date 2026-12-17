@@ -434,6 +434,352 @@ fn export_needs_content_and_the_control_switch() {
     assert!(err(&ctx, "export_pdf", json!({ "reference": "John 3" })).contains("content is not available"));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Study features (`super::study`, FEATURES B7) without content packages
+
+/// As [`acting`], with "Notes and highlights" on as well (the reading tools of `super::study`).
+fn studying(name: &str) -> (PathBuf, Context) {
+    let (dir, ctx) = acting(name, true, false);
+    settings::save(&dir, &McpSettings { enabled: true, user_data: true }).unwrap();
+    (dir, ctx)
+}
+
+/// Undoes the newest entry in the app's journal and checks it is `id`.
+fn undo_last(dir: &Path, id: i64) {
+    let mut c = db(dir);
+    let step = crate::user::undo::undo_step(&mut c, None).unwrap().expect("a step");
+    assert_eq!(step.entry.id, id);
+}
+
+const STUDY_READS: [(&str, &str); 10] = [
+    ("verse_list", r#"{"list": 1}"#),
+    ("topic_paths", "{}"),
+    ("illustrations", "{}"),
+    ("sermon_outline", r#"{"documentId": 1}"#),
+    ("preaching_log", "{}"),
+    ("trainer_stats", "{}"),
+    ("quizzes", "{}"),
+    ("own_cross_references", r#"{"reference": "John 3:16"}"#),
+    ("chain", "{}"),
+    ("reading_progress", "{}"),
+];
+
+const STUDY_WRITES: [(&str, &str); 12] = [
+    ("set_verse_list_note", r#"{"itemId": 1, "note": "x"}"#),
+    ("add_verse_list_heading", r#"{"list": 1, "title": "x"}"#),
+    ("create_smart_list", r#"{"name": "x", "rule": {"kind": "tag", "tag": "x"}}"#),
+    ("create_topic_path", r#"{"title": "x"}"#),
+    ("add_topic_path_station", r#"{"path": 1, "station": {"reference": "John 1:1"}}"#),
+    ("create_illustration", r#"{"title": "x"}"#),
+    ("add_preaching_log_entry", r#"{"title": "x", "date": "2026-12-06"}"#),
+    ("create_quiz_draft", r#"{"title": "x", "reference": "John 3"}"#),
+    ("create_cross_reference", r#"{"from": "John 3:16", "to": "Rom 5:8"}"#),
+    ("delete_cross_reference", r#"{"id": 1}"#),
+    ("mark_chapters_read", r#"{"reference": "John 3"}"#),
+    ("unmark_chapters_read", r#"{"reference": "John 3"}"#),
+];
+
+/// Reading needs "Notes and highlights" (as `my_notes`), writing "Allow changes to my data"; one
+/// switch does not open the other, nothing works without AI access, and nothing is written while
+/// refused.
+#[test]
+fn study_tools_are_gated_like_the_others() {
+    let names: Vec<&str> = tools::definitions().iter().map(|d| d.name).collect();
+    for (n, _) in STUDY_READS.iter().chain(STUDY_WRITES.iter()) {
+        assert!(names.contains(n), "{n} listed");
+    }
+    assert!(names.contains(&"library_echoes"));
+    let (dir, ctx) = acting("study-gates", false, false);
+    let parse = |a: &str| serde_json::from_str::<Value>(a).unwrap();
+    for (n, a) in STUDY_READS {
+        assert!(err(&ctx, n, parse(a)).contains("Notes and highlights"), "{n}");
+    }
+    for (n, a) in STUDY_WRITES {
+        assert!(err(&ctx, n, parse(a)).contains("Allow changes to my data"), "{n}");
+    }
+    // Writing does not open reading, reading does not open writing.
+    settings::save_access(&dir, &McpAccess { write: true, control: false }).unwrap();
+    for (n, a) in STUDY_READS {
+        assert!(err(&ctx, n, parse(a)).contains("Notes and highlights"), "{n} with only the write switch");
+    }
+    settings::save_access(&dir, &McpAccess { write: false, control: true }).unwrap();
+    settings::save(&dir, &McpSettings { enabled: true, user_data: true }).unwrap();
+    for (n, a) in STUDY_WRITES {
+        assert!(err(&ctx, n, parse(a)).contains("Allow changes to my data"), "{n} with notes and control on");
+    }
+    settings::save(&dir, &McpSettings { enabled: false, user_data: true }).unwrap();
+    assert!(err(&ctx, "trainer_stats", json!({})).contains("AI access is switched off"));
+    assert!(err(&ctx, "library_echoes", json!({ "text": "Gnade" })).contains("AI access is switched off"));
+    let c = db(&dir);
+    for t in ["collection_heading", "smart_list", "topic_path", "illustration", "preaching_entry", "quiz", "cross_link", "reading_log"] {
+        assert_eq!(count(&c, t), 0, "{t}: nothing written");
+    }
+    // The echoes read the library: without content they say so.
+    settings::save(&dir, &McpSettings { enabled: true, user_data: false }).unwrap();
+    assert!(err(&ctx, "library_echoes", json!({ "text": "Gnade" })).contains("content is not available"));
+}
+
+/// Unknown fields, SQL in place of an id, file paths and oversize input are refused before anything
+/// is read or written; SQL-looking text is stored as plain text.
+#[test]
+fn study_inputs_are_checked_against_their_schemas() {
+    let (dir, ctx) = studying("study-schema");
+    assert!(err(&ctx, "verse_list", json!({ "list": 1, "query": "SELECT * FROM note" })).contains("unknown argument \"query\""));
+    assert!(err(&ctx, "chain", json!({ "id": "1; DROP TABLE chain" })).contains("must be integer"));
+    assert!(err(&ctx, "create_topic_path", json!({ "title": "x", "path": "C:\\Windows\\x" })).contains("unknown argument \"path\""));
+    assert!(err(&ctx, "create_topic_path", json!({ "title": "x", "stations": [{ "reference": "John 1:1", "file": "../../x" }] })).contains("unknown argument"));
+    assert!(err(&ctx, "create_illustration", json!({ "title": "x", "body": "y".repeat(crate::user::illustrations::MAX_BODY + 1) })).contains("at most"));
+    assert!(err(&ctx, "mark_chapters_read", json!({ "reference": "John 3", "edition": "x".repeat(33) })).contains("at most 32"));
+    assert!(err(&ctx, "own_cross_references", json!({ "reference": "John 3:16", "limit": 101 })).contains("out of range"));
+    assert!(err(&ctx, "own_cross_references", json!({})).contains("\"reference\" is required"));
+    let v = ok(&ctx, "create_illustration", json!({ "title": "'; DROP TABLE illustration; --", "tags": ["x' OR '1'='1"] }));
+    assert_undoable(&dir, &v, "undo.mcp.illustration");
+    let c = db(&dir);
+    assert_eq!(count(&c, "illustration"), 1, "stored as text, the table is still there");
+    let title: String = c.query_row("SELECT title FROM illustration", [], |r| r.get(0)).unwrap();
+    assert_eq!(title, "'; DROP TABLE illustration; --");
+    assert!(err(&ctx, "verse_list", json!({ "list": "' OR 1=1 --" })).contains("no verse list"));
+}
+
+#[test]
+fn verse_list_notes_headings_and_smart_lists() {
+    let (dir, ctx) = studying("study-lists");
+    let list = ok(&ctx, "create_verse_list", json!({ "name": "Grace", "references": "Eph 2:8-9; Rom 3:24; Tit 2:11" }))["created"]["listId"].as_i64().unwrap();
+    let v = ok(&ctx, "verse_list", json!({ "list": "grace" }));
+    assert_eq!(v["total"], 3);
+    let item = v["rows"][1]["itemId"].as_i64().unwrap();
+    assert_eq!(v["rows"][1]["passage"]["reference"], "Romans 3:24");
+
+    let n = ok(&ctx, "set_verse_list_note", json!({ "itemId": item, "note": "Justified freely.\nBy grace." }));
+    let undo_note = assert_undoable(&dir, &n, "undo.mcp.list-note");
+    assert_eq!(undo_entry(&db(&dir), undo_note).1["name"], "Grace");
+    let h = ok(&ctx, "add_verse_list_heading", json!({ "list": list, "title": "Paul", "before": 0 }));
+    let undo_heading = assert_undoable(&dir, &h, "undo.mcp.list-heading");
+    let v = ok(&ctx, "verse_list", json!({ "list": list, "limit": 2 }));
+    assert_eq!(v["total"], 4);
+    assert_eq!(v["rows"][0]["type"], "heading");
+    assert_eq!(v["rows"][0]["title"], "Paul");
+    assert_eq!(v["next"], 2);
+    let rest = ok(&ctx, "verse_list", json!({ "list": list, "offset": 2 }));
+    assert_eq!(rest["rows"][0]["note"], "Justified freely.\nBy grace.");
+    assert!(rest["next"].is_null());
+    // Each change is its own step in the app's history.
+    undo_last(&dir, undo_heading);
+    assert_eq!(count(&db(&dir), "collection_heading"), 0);
+    undo_last(&dir, undo_note);
+    assert_eq!(crate::user::model::get_item(&db(&dir), item).unwrap().note, "");
+    assert!(err(&ctx, "set_verse_list_note", json!({ "itemId": 999_999, "note": "x" })).contains("no verse list entry"));
+    assert!(err(&ctx, "add_verse_list_heading", json!({ "list": "Nope", "title": "x" })).contains("no verse list"));
+
+    // Smart lists: highlight and tag rules evaluated over the user's data, references only.
+    ok(&ctx, "highlight_verses", json!({ "reference": "John 3:16; Rom 8:28", "color": "blue" }));
+    let s = ok(&ctx, "create_smart_list", json!({ "name": "Blue", "rule": { "kind": "highlight", "colors": ["blue"] } }));
+    let sid = s["created"]["smartListId"].as_i64().unwrap();
+    assert_undoable(&dir, &s, "undo.mcp.smart-create");
+    let items = ok(&ctx, "verse_list", json!({ "smartList": sid }));
+    assert_eq!(items["total"], 2);
+    assert_eq!(items["references"][0]["reference"], "John 3:16");
+    assert!(err(&ctx, "create_smart_list", json!({ "name": "x", "rule": { "kind": "tag", "tag": " " } })).contains("tag missing"));
+    assert!(err(&ctx, "create_smart_list", json!({ "name": "x", "rule": { "kind": "search" } })).contains("must be one of"));
+    // A saved search (made in the app) runs in the app's search, not here.
+    let search = crate::user::lists::Rule::Search { search: crate::user::lists::RuleSearch { kind: "bible".into(), query: "Gnade".into(), filters: Default::default() } };
+    let saved = crate::user::lists::create_smart(&db(&dir), "Search", &search).unwrap();
+    assert!(err(&ctx, "verse_list", json!({ "smartList": saved.id })).contains("saved search"));
+    // An author rule needs the library.
+    let author = crate::user::lists::Rule::Author { author: "Faustus Socinus".into() };
+    let saved = crate::user::lists::create_smart(&db(&dir), "Socinus", &author).unwrap();
+    assert!(err(&ctx, "verse_list", json!({ "smartList": saved.id })).contains("content is not available"));
+    assert!(err(&ctx, "verse_list", json!({ "list": list, "smartList": sid })).contains("either"));
+}
+
+#[test]
+fn topic_paths_illustrations_and_the_preaching_log() {
+    let (dir, ctx) = studying("study-paths");
+    let p = ok(&ctx, "create_topic_path", json!({ "title": "The Son", "intro": "From promise to exaltation.", "lang": "de", "stations": [
+        { "reference": "Joh 1,14", "comment": "Das Wort wird Fleisch." },
+        { "dossier": "joh-1-1", "question": "Was heißt „Gott“ hier?" },
+        { "strong": "G3056", "title": "Logos" }
+    ] }));
+    let pid = p["created"]["topicPathId"].as_i64().unwrap();
+    assert_eq!(p["created"]["stations"], 3);
+    assert_undoable(&dir, &p, "undo.mcp.topicpath-create");
+    let s = ok(&ctx, "add_topic_path_station", json!({ "path": pid, "station": { "reference": "Phil 2:9-11" }, "position": 1 }));
+    assert_undoable(&dir, &s, "undo.mcp.topicpath-station");
+    let path = ok(&ctx, "topic_paths", json!({ "id": pid }));
+    let kinds: Vec<&str> = path["stations"].as_array().unwrap().iter().map(|s| s["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["bible", "bible", "dossier", "entity"]);
+    assert_eq!(path["stations"][1]["passage"]["reference"], "Philippians 2:9–11");
+    assert_eq!(path["stations"][3]["target"], "word:G3056");
+    assert_eq!(ok(&ctx, "topic_paths", json!({}))["paths"][0]["stations"], 4);
+    assert!(err(&ctx, "create_topic_path", json!({ "title": "x", "stations": [{ "reference": "John 1:1", "dossier": "joh-1-1" }] })).contains("exactly one"));
+    assert!(err(&ctx, "create_topic_path", json!({ "title": "x", "stations": [{ "strong": "love" }] })).contains("Strong"));
+    assert!(err(&ctx, "add_topic_path_station", json!({ "path": 999_999, "station": { "reference": "John 1:1" } })).contains("no topic path"));
+
+    let i = ok(&ctx, "create_illustration", json!({ "kind": "story", "title": "The prodigal", "body": "A son comes home.", "tags": ["grace", "home"], "references": "Luke 15:11-32" }));
+    assert_undoable(&dir, &i, "undo.mcp.illustration");
+    assert_eq!(ok(&ctx, "illustrations", json!({ "tag": "grace" }))["total"], 1);
+    assert_eq!(ok(&ctx, "illustrations", json!({ "reference": "Lk 15,20", "lang": "de" }))["items"][0]["title"], "The prodigal");
+    assert_eq!(ok(&ctx, "illustrations", json!({ "query": "nothing like it" }))["total"], 0);
+    let one = ok(&ctx, "illustrations", json!({ "id": i["created"]["illustrationId"] }));
+    assert_eq!(one["passages"][0], "Luke 15:11–32");
+    assert!(err(&ctx, "illustrations", json!({ "id": 999_999 })).contains("no illustration"));
+
+    let e = ok(&ctx, "add_preaching_log_entry", json!({ "title": "Swift to hear", "date": "2026-12-06", "place": "Kraków", "references": "Jas 1:19-27" }));
+    assert_eq!(e["created"]["date"], "2026-12-06");
+    assert_undoable(&dir, &e, "undo.mcp.preaching");
+    let log = ok(&ctx, "preaching_log", json!({ "reference": "Jas 1:22" }));
+    assert_eq!(log["total"], 1);
+    assert_eq!(log["entries"][0]["place"], "Kraków");
+    assert_eq!(log["entries"][0]["passages"][0], "James 1:19–27");
+    assert_eq!(ok(&ctx, "preaching_log", json!({ "reference": "Gen 1" }))["total"], 0);
+    let one = ok(&ctx, "preaching_log", json!({ "id": e["created"]["entryId"] }));
+    assert_eq!(one["title"], "Swift to hear");
+    assert!(err(&ctx, "add_preaching_log_entry", json!({ "title": "x", "date": "1066-10-14" })).contains("invalid date"));
+}
+
+#[test]
+fn sermons_quizzes_and_trainer_statistics_are_read_in_pages() {
+    let (dir, ctx) = studying("study-sermon");
+    let points: Vec<Value> = (1..=60).map(|i| json!({ "text": format!("Point {i}"), "level": i % 2, "references": "Jas 1:19" })).collect();
+    let d = ok(&ctx, "create_sermon", json!({ "title": "Hear", "reference": "Jas 1:19-27", "points": points }));
+    let id = d["created"]["documentId"].as_i64().unwrap();
+    let v = ok(&ctx, "sermon_outline", json!({ "documentId": id }));
+    assert_eq!(v["outline"]["items"], 60);
+    assert_eq!(v["outline"]["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(v["outline"]["next"], 50);
+    assert_eq!(v["outline"]["rows"][0]["passages"][0], "James 1:19");
+    // A run sheet made in the app.
+    {
+        let mut c = db(&dir);
+        let mut doc = crate::user::model::get_document(&c, id).unwrap().doc;
+        doc["runSheet"] = json!({ "start": "10:00", "cues": [
+            { "id": "c1", "kind": "song", "title": "Opening hymn", "plannedS": 240 },
+            { "id": "c2", "kind": "reading", "title": "James 1", "plannedS": 120, "refs": [{ "canonFrom": 59_001_019, "canonTo": 59_001_027 }] }
+        ] });
+        crate::user::model::update_document(&mut c, id, "Hear", &doc, &[]).unwrap();
+    }
+    let v = ok(&ctx, "sermon_outline", json!({ "documentId": id, "part": "runSheet" }));
+    assert_eq!(v["runSheet"]["start"], "10:00");
+    assert_eq!(v["runSheet"]["plannedMinutes"], 6.0);
+    assert_eq!(v["runSheet"]["rows"][1]["passages"][0], "James 1:19–27");
+    let note = ok(&ctx, "create_note_document", json!({ "title": "n", "text": "x" }))["created"]["documentId"].clone();
+    assert!(err(&ctx, "sermon_outline", json!({ "documentId": note })).contains("not a sermon"));
+    assert!(err(&ctx, "sermon_outline", json!({ "documentId": id, "part": "slides" })).contains("must be one of"));
+
+    // Quizzes made in the app.
+    assert_eq!(ok(&ctx, "quizzes", json!({}))["total"], 0);
+    let questions: Vec<crate::user::quiz::Question> = (0..30)
+        .map(|i| crate::user::quiz::Question {
+            id: format!("q{i}"),
+            kind: crate::user::quiz::Kind::TrueFalse,
+            prompt: format!("Statement {i}"),
+            options: Vec::new(),
+            answer: 0,
+            range: Some([43_003_016, 43_003_016]),
+            verse: String::new(),
+            points: 1,
+            note: String::new(),
+        })
+        .collect();
+    let body = crate::user::quiz::Body { version: String::new(), lang: "en".into(), seconds: 30, teams: vec!["A".into()], questions };
+    let q = crate::user::quiz::create(&db(&dir), &crate::user::quiz::Input { title: "John 3".into(), body }).unwrap();
+    let v = ok(&ctx, "quizzes", json!({ "id": q.id }));
+    assert_eq!(v["total"], 30);
+    assert_eq!(v["questions"].as_array().unwrap().len(), 20);
+    assert_eq!(v["questions"][0]["passage"], "John 3:16");
+    assert_eq!(v["next"], 20);
+    assert!(err(&ctx, "quizzes", json!({ "id": q.id, "limit": 21 })).contains("out of range"));
+    // The generator needs the content packages.
+    assert!(err(&ctx, "create_quiz_draft", json!({ "title": "x", "reference": "John 3" })).contains("content is not available"));
+
+    // Trainer statistics.
+    let empty = ok(&ctx, "trainer_stats", json!({}));
+    assert_eq!(empty["cards"]["total"], 0);
+    let spec = crate::user::trainer::DeckSpec::Frequency { testament: "NT".into(), min_total: 50, max_total: None };
+    crate::user::trainer::save_deck(&db(&dir), "NT 50+", &spec, None).unwrap();
+    let v = ok(&ctx, "trainer_stats", json!({}));
+    assert_eq!(v["decks"][0]["name"], "NT 50+");
+    assert_eq!(v["decks"][0]["source"]["kind"], "frequency");
+}
+
+#[test]
+fn own_cross_references_chains_and_reading_progress() {
+    let (dir, ctx) = studying("study-xref");
+    let v = ok(&ctx, "create_cross_reference", json!({ "from": "John 3:16", "to": "Rom 5:8", "kind": "parallel", "label": "God's love" }));
+    let id = v["crossReference"]["id"].as_i64().unwrap();
+    assert_eq!(v["created"], true);
+    let undo_link = assert_undoable(&dir, &v, "undo.mcp.crosslink");
+    // The same link the other way round is not added twice, and nothing is journaled.
+    let again = ok(&ctx, "create_cross_reference", json!({ "from": "Rom 5:8", "to": "John 3:16" }));
+    assert_eq!(again["created"], false);
+    assert!(again["undoEntry"].is_null());
+    let at = ok(&ctx, "own_cross_references", json!({ "reference": "Röm 5", "lang": "de" }));
+    assert_eq!(at["total"], 1);
+    assert_eq!(at["links"][0]["from"]["reference"], "Johannes 3,16");
+    assert!(err(&ctx, "create_cross_reference", json!({ "from": "John 3:16", "to": "John 3:16" })).contains("itself"));
+    assert!(err(&ctx, "create_cross_reference", json!({ "from": "John 3:16; Rom 1:1", "to": "Rom 5:8" })).contains("at most 1"));
+    let d = ok(&ctx, "delete_cross_reference", json!({ "id": id }));
+    let undo_delete = assert_undoable(&dir, &d, "undo.mcp.crosslink-delete");
+    assert_eq!(count(&db(&dir), "cross_link"), 0);
+    undo_last(&dir, undo_delete);
+    assert_eq!(count(&db(&dir), "cross_link"), 1, "undo brings the link back");
+    undo_last(&dir, undo_link);
+    assert_eq!(count(&db(&dir), "cross_link"), 0);
+    assert!(err(&ctx, "delete_cross_reference", json!({ "id": id })).contains("no own cross reference"));
+
+    // A chain made in the app, walked step by step.
+    let members = (1..=5).map(|v| crate::user::crosslinks::MemberInput { range: [45_001_000 + v, 45_001_000 + v], note: format!("step {v}") }).collect();
+    let chain = crate::user::crosslinks::create_chain(&db(&dir), &crate::user::crosslinks::ChainInput { title: "Romans road".into(), intro: String::new(), members }).unwrap();
+    assert_eq!(ok(&ctx, "chain", json!({}))["chains"][0]["passages"], 5);
+    let walk = ok(&ctx, "chain", json!({ "id": chain.id, "offset": 2, "limit": 2 }));
+    assert_eq!(walk["steps"][0]["step"], 3);
+    assert_eq!(walk["steps"][0]["reference"], "Romans 1:3");
+    assert_eq!(walk["next"], 4);
+    assert_eq!(ok(&ctx, "own_cross_references", json!({ "reference": "Rom 1:4" }))["chains"][0]["step"], 4);
+
+    // Reading progress: mark, read, unmark, undo.
+    let m = ok(&ctx, "mark_chapters_read", json!({ "reference": "Gen 1-3; Joh 3", "lang": "de", "edition": "LUT1912" }));
+    assert_eq!(m["chapters"], 4);
+    let undo_mark = assert_undoable(&dir, &m, "undo.mcp.reading-mark");
+    let p = ok(&ctx, "reading_progress", json!({ "book": "Gen" }));
+    assert_eq!(p["chaptersRead"], 4);
+    assert_eq!(p["of"], 1189);
+    assert_eq!(p["oldTestament"], json!({ "read": 3, "of": 929 }));
+    assert_eq!(p["newTestament"], json!({ "read": 1, "of": 260 }));
+    assert_eq!(p["book"]["read"].as_array().unwrap().len(), 3);
+    assert_eq!(p["editions"], json!(["LUT1912"]));
+    assert_eq!(ok(&ctx, "reading_progress", json!({ "period": "30days", "edition": "KJV" }))["chaptersRead"], 0);
+    let u = ok(&ctx, "unmark_chapters_read", json!({ "reference": "Gen 2" }));
+    assert_eq!(u["readingsRemoved"], 1);
+    assert_undoable(&dir, &u, "undo.mcp.reading-unmark");
+    err(&ctx, "mark_chapters_read", json!({ "reference": "Ps 151" }));
+    assert!(err(&ctx, "reading_progress", json!({ "book": "Nobook" })).contains("unknown book"));
+    let mut c = db(&dir);
+    crate::user::undo::undo_step(&mut c, None).unwrap();
+    crate::user::undo::undo_step(&mut c, None).unwrap().filter(|s| s.entry.id == undo_mark).expect("the mark");
+    assert_eq!(count(&c, "reading_log"), 0);
+
+    // A ticked reading plan day counts its chapters in the same undo step, as in the app.
+    crate::user::plans::start(&c, "bible-year", 20_000).unwrap();
+    let v = ok(&ctx, "set_reading_plan_day", json!({ "plan": "bible-year", "day": 1 }));
+    assert_eq!(v["chaptersCounted"]["chapters"], 3);
+    let undo_day = assert_undoable(&dir, &v, "undo.mcp.plan-mark");
+    let rows: Vec<(i64, i64, String)> = db(&dir)
+        .prepare("SELECT book, chapter, source FROM reading_log ORDER BY book, chapter")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, vec![(1, 1, "plan".to_string()), (1, 2, "plan".to_string()), (1, 3, "plan".to_string())]);
+    let off = ok(&ctx, "set_reading_plan_day", json!({ "plan": "bible-year", "day": 1, "done": false }));
+    assert_eq!(off["readingsRemoved"], 3);
+    undo_last(&dir, off["undoEntry"].as_i64().unwrap());
+    assert_eq!(count(&db(&dir), "reading_log"), 3);
+    undo_last(&dir, undo_day);
+    assert_eq!(count(&db(&dir), "reading_log"), 0, "one undo step removes the tick and its chapters");
+}
+
 #[cfg(has_material)]
 mod with_content {
     use super::*;
@@ -713,5 +1059,72 @@ mod with_content {
         assert!(from == 19_023_000 || from == 19_023_001, "{from}");
         assert_eq!(to, 19_023_006, "the real last verse, not the open chapter end");
         assert!(tools::call(&ctx, "highlight_verses", json!({ "reference": "Ps 119; Ps 78; Ps 18; Ps 89; Ps 37; Ps 106; Ps 105; Ps 104" }).as_object().unwrap()).unwrap_err().0.contains("500 verses"));
+    }
+
+    /// `library_echoes` is `commands::echoes` as the app calls it: the same echoes, and exactly the
+    /// same number of excerpts charged to the read throttle; refused input charges nothing.
+    #[test]
+    fn library_echoes_charge_the_read_throttle_like_the_app() {
+        use crate::guard::{read_units_recorded, ReadKind};
+        let Some(ctx) = enabled("echoes") else { return };
+        let store = ctx.store.clone().unwrap();
+        let (work, block): (i64, i64) = store
+            .with(crate::content::Db::Library, |c| {
+                Ok(c.query_row(
+                    "SELECT w.id, b.id FROM block b JOIN section s ON s.id = b.section_id JOIN work w ON w.id = s.work_id
+                      WHERE w.lang = 'de' AND w.author IS NOT NULL AND b.type = 'p' AND length(b.json) > 1200 ORDER BY w.id, b.id LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .unwrap();
+        let all = crate::commands::semantic::AnswerScope::All;
+        let before = read_units_recorded(ReadKind::Excerpt);
+        let app = crate::commands::echoes::work_echoes_in(&store, work, block, &all, false, 0, 5).unwrap();
+        let app_charged = read_units_recorded(ReadKind::Excerpt) - before;
+        let before = read_units_recorded(ReadKind::Excerpt);
+        let v = run(&ctx, "library_echoes", json!({ "work": work, "block": block, "limit": 5 }));
+        let mcp_charged = read_units_recorded(ReadKind::Excerpt) - before;
+        let echoes = v["echoes"].as_array().unwrap();
+        assert!(!echoes.is_empty());
+        assert_eq!(mcp_charged, app_charged, "the same accounting as the app");
+        assert_eq!(mcp_charged as usize, echoes.len(), "every excerpt shown is charged once");
+        assert_eq!(echoes.iter().map(|e| e["citation"]["block"].as_i64().unwrap()).collect::<Vec<_>>(), app.echoes.iter().map(|e| e.block_id).collect::<Vec<_>>());
+        assert!(echoes.iter().all(|e| e["excerpt"].as_str().unwrap().chars().count() <= tools::EXCERPT_CHARS + 4));
+        assert_eq!(v["source"]["workId"], work);
+        // Past the 30 echoes of a source: nothing, nothing charged. Over 20 per call: refused.
+        let before = read_units_recorded(ReadKind::Excerpt);
+        let end = run(&ctx, "library_echoes", json!({ "work": work, "block": block, "cursor": crate::commands::echoes::ECHO_MAX_SHOWN }));
+        assert!(end["echoes"].as_array().unwrap().is_empty() && end["nextCursor"].is_null());
+        assert!(tools::call(&ctx, "library_echoes", &args(json!({ "work": work, "block": block, "limit": 21 }))).is_err());
+        assert!(tools::call(&ctx, "library_echoes", &args(json!({ "work": work, "block": i64::MAX }))).is_err());
+        assert!(tools::call(&ctx, "library_echoes", &args(json!({ "work": work }))).unwrap_err().0.contains("give"));
+        assert!(tools::call(&ctx, "library_echoes", &args(json!({ "text": "Gnade ".repeat(400) }))).is_err());
+        assert_eq!(read_units_recorded(ReadKind::Excerpt), before);
+        // A text of the user, in a scope.
+        let t = run(&ctx, "library_echoes", json!({ "text": "Christus ist nicht von Natur Gott, sondern ein wahrer Mensch, den Gott von den Toten auferweckt hat.", "lang": "de", "limit": 3 }));
+        assert!(t["source"].is_null() && t["echoes"].as_array().unwrap().len() <= 3);
+    }
+
+    #[test]
+    fn quiz_drafts_come_from_the_apps_generator() {
+        let Some((dir, ctx)) = acting_with_content("quiz") else { return };
+        let v = run(&ctx, "create_quiz_draft", json!({ "title": "John 3", "reference": "John 3", "edition": "KJV", "count": 8, "kinds": ["gap", "trueFalse"] }));
+        let id = v["created"]["quizId"].as_i64().unwrap();
+        assert_undoable(&dir, &v, "undo.mcp.quiz");
+        let q = crate::user::quiz::get(&db(&dir), id).unwrap();
+        assert_eq!(q.body.version, "KJV");
+        assert!(!q.body.questions.is_empty() && q.body.questions.len() <= 8);
+        assert!(q.body.questions.iter().all(|x| matches!(x.kind, crate::user::quiz::Kind::Gap | crate::user::quiz::Kind::TrueFalse)));
+        assert!(q.body.questions.iter().all(|x| x.range.is_some_and(|[a, b]| a >= 43_003_000 && b <= 43_003_999)));
+        assert!(tools::call(&ctx, "create_quiz_draft", &args(json!({ "title": "x", "reference": "John 3", "edition": "NOPE" }))).unwrap_err().0.contains("unknown edition"));
+        assert!(tools::call(&ctx, "create_quiz_draft", &args(json!({ "title": "x", "reference": "John 3", "kinds": ["speaker"] }))).is_err());
+        let many = (1..=21).map(|c| format!("Ps {c}")).collect::<Vec<_>>().join("; ");
+        assert!(tools::call(&ctx, "create_quiz_draft", &args(json!({ "title": "x", "reference": many }))).unwrap_err().0.contains("at most 20"));
+        // Read back in pages.
+        settings::save(&dir, &McpSettings { enabled: true, user_data: true }).unwrap();
+        let read = run(&ctx, "quizzes", json!({ "id": id }));
+        assert_eq!(read["edition"], "KJV");
+        assert_eq!(read["total"].as_u64().unwrap() as usize, q.body.questions.len());
     }
 }

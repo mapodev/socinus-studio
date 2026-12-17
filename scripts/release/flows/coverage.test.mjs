@@ -1,7 +1,7 @@
 /**
  * Coverage gate of the release tests (docs/RELEASE.md, "Release tests"; runs in stage source with
  * vitest): every panel of src/panels/registry.tsx and every tool of the MCP server
- * (src-tauri/src/mcp/tools.rs, write.rs) is covered by at least one feature flow of stage ui
+ * (src-tauri/src/mcp/tools.rs, write.rs, study.rs) is covered by at least one feature flow of stage ui
  * (`covers` of scripts/release/flows/<area>.mjs). Every MCP tool also has a valid (`expect`) and an
  * invalid (`refused`) call in scripts/release/mcp_probe.py. Panels covered only by the generic
  * "every panel opens" flow are listed in `shallow` and printed as a warning.
@@ -21,7 +21,7 @@ const files = await Promise.all(FLOW_FILES.map(async (f) => ({ file: f, def: (aw
 /** Tool names of the Rust definitions (`ToolDef { name: "…"`). */
 function rustTools() {
   const names = new Set();
-  for (const f of ['tools.rs', 'write.rs']) {
+  for (const f of ['tools.rs', 'write.rs', 'study.rs']) {
     const src = readFileSync(join(ROOT, 'src-tauri', 'src', 'mcp', f), 'utf8');
     for (const m of src.matchAll(/ToolDef\s*\{\s*name:\s*"([a-z_]+)"/g)) names.add(m[1]);
   }
@@ -69,7 +69,7 @@ describe('release flows: coverage gate', () => {
 
   it('every MCP tool is covered by a flow', () => {
     const tools = rustTools();
-    expect(tools.length, 'MCP tool definitions found').toBeGreaterThan(30);
+    expect(tools.length, 'MCP tool definitions found').toBeGreaterThan(60);
     const have = covered('mcp');
     const uncovered = tools.filter((t) => !have.has(t));
     expect(uncovered, `MCP tools without a flow (add them to a flow's covers.mcp): ${uncovered.join(', ')}`).toEqual([]);

@@ -8,6 +8,9 @@
  *    Romans 8:28 in the window (after the app's "Open link" question).
  *  - an AI bookmark shows up and is undone in the app: `add_bookmark` with "Allow changes to my
  *    data" appears in the bookmarks panel without a restart; Edit › Undo in the app removes it.
+ *  - study tools (FEATURES B7, src-tauri/src/mcp/study.rs): `mark_chapters_read` marks Ruth 1–2,
+ *    `reading_progress` reports them, the open Reading Progress panel shows them without a restart
+ *    and Edit › Undo in the app removes them again.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -25,6 +28,10 @@ export const MCP_TOOLS = [
   'list_highlight_colors', 'my_lists', 'highlight_verses', 'remove_highlights', 'add_note', 'update_note', 'create_note_document',
   'append_to_document', 'add_bookmark', 'create_verse_list', 'add_to_verse_list', 'create_study', 'create_sermon', 'create_slide_deck',
   'add_memory_verse', 'add_prayer_item', 'set_reading_plan_day', 'open_in_app', 'export_pdf',
+  'verse_list', 'topic_paths', 'illustrations', 'sermon_outline', 'preaching_log', 'trainer_stats', 'quizzes', 'own_cross_references', 'chain',
+  'reading_progress', 'library_echoes', 'set_verse_list_note', 'add_verse_list_heading', 'create_smart_list', 'create_topic_path',
+  'add_topic_path_station', 'create_illustration', 'add_preaching_log_entry', 'create_quiz_draft', 'create_cross_reference',
+  'delete_cross_reference', 'mark_chapters_read', 'unmark_chapters_read',
 ];
 
 function python() {
@@ -135,6 +142,45 @@ export default {
             `);
             ctx.check('the bookmarks panel shows it without a restart', r.shown === true, r);
             ctx.check('Edit › Undo in the app removes it', r.undone === true && r.rowGone === true, r);
+          },
+        },
+      ],
+    },
+    {
+      name: 'AI marks chapters read; the progress panel shows them and Undo removes them',
+      steps: [
+        {
+          name: 'mark_chapters_read',
+          async run(ctx) {
+            await ctx.page(`
+              const q = await qa();
+              await resetLayout();
+              await invoke('reading_reset');
+              q.open('progress', {}, { reuse: true });
+              const p = () => q.panels().find((x) => x.kind === 'progress');
+              await waitFor(() => p() && q.element(p().id)?.querySelector('.progress-summary'), 15000, 'progress panel');
+              return true;
+            `);
+            const marked = await withMcp(ctx, (c) => c.tool('mark_chapters_read', { reference: 'Ruth 1-2' }));
+            ctx.check('mark_chapters_read stores two chapters in one undo step', marked.isError === false && marked.json?.chapters === 2 && marked.json?.undoEntry > 0, marked.text.slice(0, 200));
+            const read = await withMcp(ctx, (c) => c.tool('reading_progress', { book: 'Ruth' }));
+            ctx.check('reading_progress reports them', read.isError === false && read.json?.book?.read?.length === 2, read.text.slice(0, 200));
+            const r = await ctx.page(`
+              const q = await qa();
+              const p = q.panels().find((x) => x.kind === 'progress');
+              const el = q.element(p.id);
+              const cell = (c) => el.querySelector('[data-book="8"] [data-chapter="' + c + '"]');
+              const cov = async () => invoke('reading_coverage', { query: { from: null, to: null, version: null, tzOffsetMin: 0 } });
+              const shown = await waitFor(() => cell(1)?.getAttribute('data-count') === '1' && cell(2)?.getAttribute('data-count') === '1', 10000, 'Ruth 1-2 in the grid').then(() => true).catch(() => false);
+              document.activeElement?.blur?.();
+              q.run('edit-undo');
+              const undone = await waitFor(async () => !(await cov()).chapters.some((c) => c.book === 8), 10000, 'undo').then(() => true).catch(() => false);
+              const cleared = await waitFor(() => (cell(1)?.getAttribute('data-count') ?? '0') === '0', 8000, 'grid cleared').then(() => true).catch(() => false);
+              await resetLayout();
+              return { shown, undone, cleared };
+            `);
+            ctx.check('the progress panel shows them without a restart', r.shown === true, r);
+            ctx.check('Edit › Undo in the app removes them', r.undone === true && r.cleared === true, r);
           },
         },
       ],

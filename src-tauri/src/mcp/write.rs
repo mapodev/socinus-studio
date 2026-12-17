@@ -83,12 +83,16 @@ pub enum Gate {
     Write,
     Control,
     Helper,
+    /// Reading the user's own study data (`super::study`): "Notes and highlights", like `my_notes`.
+    UserData,
 }
 
 pub fn gate(name: &str) -> Option<Gate> {
     match name {
         "list_highlight_colors" | "my_lists" => Some(Gate::Helper),
         "open_in_app" | "export_pdf" => Some(Gate::Control),
+        n if super::study::is_read(n) => Some(Gate::UserData),
+        n if super::study::is_write(n) => Some(Gate::Write),
         n if definitions().iter().any(|d| d.name == n) => Some(Gate::Write),
         _ => None,
     }
@@ -97,9 +101,9 @@ pub fn gate(name: &str) -> Option<Gate> {
 /// MCP tool annotations: (read-only, destructive, idempotent).
 pub fn annotations(name: &str) -> (bool, bool, bool) {
     match gate(name) {
-        Some(Gate::Helper) => (true, false, true),
+        Some(Gate::Helper | Gate::UserData) => (true, false, true),
         None => (true, false, true),
-        _ if name == "remove_highlights" => (false, true, true),
+        _ if name == "remove_highlights" || super::study::is_destructive(name) => (false, true, true),
         _ if name == "set_reading_plan_day" => (false, false, true),
         _ => (false, false, false),
     }
@@ -294,7 +298,7 @@ pub fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_reading_plan_day",
-            description: "Marks a day of a reading plan the user has started (plan id from my_lists) as read, or unread with done=false. Needs \"Allow changes to my data\"; undoable in the app.",
+            description: "Marks a day of a reading plan the user has started (plan id from my_lists) as read, or unread with done=false; the chapters the day finishes count in the reading progress, as in the app (bundled plans). Needs \"Allow changes to my data\"; undoable in the app.",
             schema: object(json!({ "plan": { "type": "string" }, "day": { "type": "integer", "minimum": 1 }, "done": { "type": "boolean", "description": "Default true." } }), &["plan", "day"]),
         },
         ToolDef {
@@ -340,16 +344,16 @@ pub fn definitions() -> Vec<ToolDef> {
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-fn sql(e: rusqlite::Error) -> ToolError {
+pub(super) fn sql(e: rusqlite::Error) -> ToolError {
     ToolError::new(e.to_string())
 }
 
-fn data_dir(ctx: &Context) -> Result<&Path, ToolError> {
+pub(super) fn data_dir(ctx: &Context) -> Result<&Path, ToolError> {
     ctx.data_dir.as_deref().ok_or_else(|| ToolError::new("no app data directory"))
 }
 
 /// A read-write connection to `user.db` for one call (see the module docs, "Concurrency").
-fn open_rw(dir: &Path) -> Result<Connection, ToolError> {
+pub(super) fn open_rw(dir: &Path) -> Result<Connection, ToolError> {
     let path = dir.join("user.db");
     if !path.exists() {
         return Err(ToolError::new(NO_USER_DB));
@@ -368,19 +372,19 @@ fn recorded() -> Option<i64> {
 }
 
 /// One undoable action (model functions on a transaction).
-fn journaled<T>(c: &mut Connection, act: Act, f: impl FnOnce(&Transaction<'_>) -> user::Result<T>) -> Result<(T, Option<i64>), ToolError> {
+pub(super) fn journaled<T>(c: &mut Connection, act: Act, f: impl FnOnce(&Transaction<'_>) -> user::Result<T>) -> Result<(T, Option<i64>), ToolError> {
     let v = undo::action(c, act.arg("origin", ORIGIN), f)?;
     Ok((v, recorded()))
 }
 
 /// One undoable action (model functions that open their own transaction).
-fn journaled_mut<T>(c: &mut Connection, act: Act, f: impl FnOnce(&mut Connection) -> user::Result<T>) -> Result<(T, Option<i64>), ToolError> {
+pub(super) fn journaled_mut<T>(c: &mut Connection, act: Act, f: impl FnOnce(&mut Connection) -> user::Result<T>) -> Result<(T, Option<i64>), ToolError> {
     let v = undo::action_mut(c, act.arg("origin", ORIGIN), f)?;
     Ok((v, recorded()))
 }
 
 /// Adds the undo entry and whether the running app was told, then announces the change.
-fn finish(dir: &Path, areas: &[&str], mut out: Value, undo_id: Option<i64>) -> Value {
+pub(super) fn finish(dir: &Path, areas: &[&str], mut out: Value, undo_id: Option<i64>) -> Value {
     let refreshed = bridge::notify_changed(dir, areas);
     if let Value::Object(m) = &mut out {
         m.insert("undoEntry".into(), json!(undo_id));
@@ -390,11 +394,11 @@ fn finish(dir: &Path, areas: &[&str], mut out: Value, undo_id: Option<i64>) -> V
     out
 }
 
-fn short(s: &str, max: usize) -> String {
+pub(super) fn short(s: &str, max: usize) -> String {
     s.trim().chars().take(max).collect()
 }
 
-fn text_arg(args: &Args, key: &str) -> Result<String, ToolError> {
+pub(super) fn text_arg(args: &Args, key: &str) -> Result<String, ToolError> {
     let t = need_str(args, key)?;
     if t.chars().count() > MAX_TEXT {
         return Err(ToolError::new(format!("\"{key}\" is longer than {MAX_TEXT} characters")));
@@ -402,19 +406,19 @@ fn text_arg(args: &Args, key: &str) -> Result<String, ToolError> {
     Ok(t)
 }
 
-fn opt_text(args: &Args, key: &str) -> Result<String, ToolError> {
+pub(super) fn opt_text(args: &Args, key: &str) -> Result<String, ToolError> {
     match str_arg(args, key) {
         Some(_) => text_arg(args, key),
         None => Ok(String::new()),
     }
 }
 
-fn tags_arg(args: &Args) -> Option<Vec<String>> {
+pub(super) fn tags_arg(args: &Args) -> Option<Vec<String>> {
     let list = args.get("tags")?.as_array()?;
     Some(list.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(20).collect())
 }
 
-fn bool_arg(args: &Args, key: &str, default: bool) -> bool {
+pub(super) fn bool_arg(args: &Args, key: &str, default: bool) -> bool {
     match args.get(key) {
         Some(Value::Bool(b)) => *b,
         Some(Value::String(s)) => matches!(s.trim(), "true" | "yes" | "1"),
@@ -422,7 +426,7 @@ fn bool_arg(args: &Args, key: &str, default: bool) -> bool {
     }
 }
 
-fn parse_refs(args: &Args, key: &str, lang: Lang) -> Result<Vec<Passage>, ToolError> {
+pub(super) fn parse_refs(args: &Args, key: &str, lang: Lang) -> Result<Vec<Passage>, ToolError> {
     let list = refs::parse(&need_str(args, key)?, lang)?;
     if list.len() > MAX_ITEMS {
         return Err(ToolError::new(format!("at most {MAX_ITEMS} passages per call")));
@@ -430,7 +434,7 @@ fn parse_refs(args: &Args, key: &str, lang: Lang) -> Result<Vec<Passage>, ToolEr
     Ok(list)
 }
 
-fn one_ref(args: &Args, key: &str, lang: Lang) -> Result<Passage, ToolError> {
+pub(super) fn one_ref(args: &Args, key: &str, lang: Lang) -> Result<Passage, ToolError> {
     let list = parse_refs(args, key, lang)?;
     match list.as_slice() {
         [p] => Ok(*p),
@@ -440,15 +444,15 @@ fn one_ref(args: &Args, key: &str, lang: Lang) -> Result<Passage, ToolError> {
 
 /// A passage resolved to its real first and last verse, with the number of verses.
 #[derive(Debug, Clone, Copy)]
-struct Span {
-    from: i64,
-    to: i64,
-    verses: usize,
+pub(super) struct Span {
+    pub(super) from: i64,
+    pub(super) to: i64,
+    pub(super) verses: usize,
 }
 
 /// Real verse bounds of `p` from a free reference edition (a whole chapter becomes its first to its
 /// last verse); without content, the parsed bounds and an estimate of 30 verses per chapter.
-fn span_of(ctx: &Context, p: &Passage, max: usize) -> Span {
+pub(super) fn span_of(ctx: &Context, p: &Passage, max: usize) -> Span {
     let (from, to) = (p.canon_from(), p.canon_to());
     if let (Some(a), Some(b), true) = (p.verse_from, p.verse_to, p.chapter_from == p.chapter_to) {
         return Span { from, to, verses: (b - a + 1).max(1) as usize };
@@ -464,16 +468,16 @@ fn span_of(ctx: &Context, p: &Passage, max: usize) -> Span {
     Span { from, to, verses: p.chapter_count().max(1) as usize * 30 }
 }
 
-fn bible_anchor(version: Option<String>, s: Span) -> Anchor {
+pub(super) fn bible_anchor(version: Option<String>, s: Span) -> Anchor {
     Anchor::Bible { version, canon_from: s.from, canon_to: s.to, word_from: None, word_to: None }
 }
 
-fn label(from: i64, to: i64, lang: Lang) -> String {
+pub(super) fn label(from: i64, to: i64, lang: Lang) -> String {
     refs::from_canon_range(from, to).label(lang)
 }
 
 /// `edition` as a known code (checked against the packages when they are open).
-fn edition_code(ctx: &Context, code: &str) -> Result<String, ToolError> {
+pub(super) fn edition_code(ctx: &Context, code: &str) -> Result<String, ToolError> {
     match ctx.store.as_deref() {
         Some(store) => Ok(tools::edition(ctx, store, code)?.code.clone()),
         None if !code.is_empty() && code.len() <= 32 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => Ok(code.to_string()),
@@ -481,25 +485,25 @@ fn edition_code(ctx: &Context, code: &str) -> Result<String, ToolError> {
     }
 }
 
-fn opt_edition(ctx: &Context, args: &Args) -> Result<Option<String>, ToolError> {
+pub(super) fn opt_edition(ctx: &Context, args: &Args) -> Result<Option<String>, ToolError> {
     str_arg(args, "edition").map(|e| edition_code(ctx, &e)).transpose()
 }
 
-fn edition_or_default(ctx: &Context, args: &Args, lang: Lang) -> Result<String, ToolError> {
+pub(super) fn edition_or_default(ctx: &Context, args: &Args, lang: Lang) -> Result<String, ToolError> {
     Ok(opt_edition(ctx, args)?.unwrap_or_else(|| tools::default_edition(lang).to_string()))
 }
 
-fn store(ctx: &Context) -> Result<&ContentStore, ToolError> {
+pub(super) fn store(ctx: &Context) -> Result<&ContentStore, ToolError> {
     ctx.store.as_deref().ok_or_else(|| ToolError::new(format!("Socinus Studio content is not available: {}", ctx.content_error)))
 }
 
 /// An id (number) or a name (string) from `args[key]`.
-enum IdOrName {
+pub(super) enum IdOrName {
     Id(i64),
     Name(String),
 }
 
-fn id_or_name(args: &Args, key: &str) -> Option<IdOrName> {
+pub(super) fn id_or_name(args: &Args, key: &str) -> Option<IdOrName> {
     match args.get(key)? {
         Value::Number(n) => n.as_i64().map(IdOrName::Id),
         Value::String(s) if s.trim().parse::<i64>().is_ok() => s.trim().parse().ok().map(IdOrName::Id),
@@ -509,13 +513,13 @@ fn id_or_name(args: &Args, key: &str) -> Option<IdOrName> {
 }
 
 /// Today as the app counts days (local calendar day since 1970-01-01, `dayNumber` in the UI).
-fn local_day() -> i64 {
+pub(super) fn local_day() -> i64 {
     let now = user::now_ms().div_euclid(1000);
     (now + local_offset(now)).div_euclid(86_400)
 }
 
 #[cfg(unix)]
-fn local_offset(t: i64) -> i64 {
+pub(super) fn local_offset(t: i64) -> i64 {
     let tt = t as libc::time_t;
     // SAFETY: `localtime_r` writes only into the `tm` we own; a null result is handled.
     unsafe {
@@ -529,7 +533,7 @@ fn local_offset(t: i64) -> i64 {
 }
 
 #[cfg(not(unix))]
-fn local_offset(_t: i64) -> i64 {
+pub(super) fn local_offset(_t: i64) -> i64 {
     0
 }
 
@@ -1250,9 +1254,22 @@ fn set_reading_plan_day(dir: &Path, args: &Args) -> Out {
     let done = bool_arg(args, "done", true);
     let mut c = open_rw(dir)?;
     plans::get(&c, &plan).map_err(|_| ToolError::new(format!("the plan \"{plan}\" is not started; my_lists shows the plans in progress")))?;
+    // The chapters the day finishes count in the reading progress, in the same undo step, as when
+    // the user ticks the day (`user_plan_mark`). Custom plans compute their days in the UI only.
+    let chapters = super::study::plan_day_chapters(&plan, day);
     let act = Act::new(if done { "undo.mcp.plan-mark" } else { "undo.mcp.plan-unmark" }).arg("plan", plan.clone()).arg("day", day);
-    let (p, undo_id) = journaled(&mut c, act, |tx| plans::set_day(tx, &plan, day, done))?;
-    Ok(finish(dir, &["plans"], json!({ "planId": p.plan_id, "day": day, "done": done, "daysDone": p.completed.len() }), undo_id))
+    let ((p, counted), undo_id) = journaled(&mut c, act, |tx| {
+        let p = plans::set_day(tx, &plan, day, done)?;
+        let n = user::reading::plan_day(tx, &plan, day, done, chapters.as_deref().unwrap_or_default())?;
+        Ok((p, n))
+    })?;
+    let mut out = json!({ "planId": p.plan_id, "day": day, "done": done, "daysDone": p.completed.len() });
+    match (&chapters, done) {
+        (_, false) => out["readingsRemoved"] = json!(counted),
+        (Some(list), true) => out["chaptersCounted"] = json!({ "chapters": list.len(), "readingsAdded": counted }),
+        (None, true) => out["note"] = json!("A custom plan: its chapters count in the reading progress when the day is ticked in the app."),
+    }
+    Ok(finish(dir, &["plans", "reading"], out, undo_id))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -50,11 +50,11 @@ if not args:
 
 failures = []
 
-# Every tool of the MCP server (src-tauri/src/mcp/tools.rs, write.rs). The coverage gate
+# Every tool of the MCP server (src-tauri/src/mcp/tools.rs, write.rs, study.rs). The coverage gate
 # (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
 # each tool has a valid (`expect`) and an invalid (`refused`) call below.
-READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights"}
-WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf"}
+READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes"}
+WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read"}
 
 
 # Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
@@ -220,6 +220,9 @@ def full():
     if hits and hits.get("hits"):
         c = hits["hits"][0]["citation"]
         expect(server, "of the first hit", "get_quote", {"work": c["workId"], "section": c["sectionId"], "block": c["block"], "following": 5}, lambda v: 0 < len(v["text"]) <= 1202 and v["citation"]["block"] == c["block"])
+        # Echoes in the library: other authors' paragraphs, short cited excerpts, at most `limit`.
+        expect(server, "of the first hit", "library_echoes", {"work": c["workId"], "block": c["block"], "limit": 5}, lambda v: len(v["echoes"]) <= 5 and all(len(e["excerpt"]) <= 302 and e["citation"]["link"].startswith("socinusstudio://work/") for e in v["echoes"]))
+    refused(server, "without a paragraph or a text", "library_echoes", {}, "give")
     expect(server, "John 1:1", "socinians_on_verse", {"reference": "John 1:1", "lang": "en"}, lambda v: v["total"] > 5 and len(v["passages"]) <= 5)
     expect(server, "all", "dispute_dossier", {}, lambda v: len(v["dossiers"]) == 63)
     expect(server, "joh-1-1", "dispute_dossier", {"id": "joh-1-1", "lang": "en"}, lambda v: v["dossier"]["reference"] == "John 1:1")
@@ -259,6 +262,7 @@ def full():
     # The user's data: off unless the second switch is on.
     refused(server, "while 'Notes and highlights' is off", "my_notes", {})
     refused(server, "while 'Notes and highlights' is off", "my_highlights", {"reference": "John 3:16"})
+    refused(server, "while 'Notes and highlights' is off", "trainer_stats", {}, "notes and highlights")
     refused(server, "while 'Allow changes to my data' is off", "add_bookmark", {"reference": "John 3:16"}, "changes")
     refused(server, "while 'Allow controlling the app' is off", "export_pdf", {"reference": "John 3:16"}, "controlling")
     settings(True, True)
@@ -307,7 +311,7 @@ def acting(server):
     refused(server, "of an unknown list", "add_to_verse_list", {"list": "no such list", "references": "John 3:16"})
     expect(server, "", "create_study", {"title": "Release probe study", "reference": "John 1:1-3", "edition": "KJV", "questions": [{"text": "Who is the Word?", "section": "observe"}]}, lambda v: v["created"]["questions"] == 1)
     refused(server, "without questions", "create_study", {"title": "x", "reference": "John 1:1"})
-    expect(server, "", "create_sermon", {"title": "Release probe sermon", "points": [{"text": "Grace", "level": 0, "references": "Eph 2:8"}]}, lambda v: v["created"]["points"] == 1)
+    sermon = expect(server, "", "create_sermon", {"title": "Release probe sermon", "points": [{"text": "Grace", "level": 0, "references": "Eph 2:8"}]}, lambda v: v["created"]["points"] == 1)
     refused(server, "without points", "create_sermon", {"title": "x"})
     expect(server, "Ps 23 KJV", "create_slide_deck", {"title": "Release probe deck", "reference": "Ps 23", "edition": "KJV"}, lambda v: v["created"]["slides"] >= 6)
     refused(server, "over more than 3 chapters", "create_slide_deck", {"title": "x", "reference": "Gen 1-4", "edition": "KJV"})
@@ -315,7 +319,7 @@ def acting(server):
     refused(server, "of more than 30 verses", "add_memory_verse", {"reference": "Ps 119", "edition": "KJV"})
     expect(server, "", "add_prayer_item", {"title": "Release probe", "list": "Release probe prayers", "schedule": "daily"}, lambda v: v["prayerItemId"] > 0)
     refused(server, "with an invalid schedule", "add_prayer_item", {"title": "x", "schedule": "hourly"})
-    expect(server, "nt-90 day 2", "set_reading_plan_day", {"plan": "nt-90", "day": 2}, lambda v: v["planId"] == "nt-90" and v["done"] is True)
+    expect(server, "nt-90 day 2", "set_reading_plan_day", {"plan": "nt-90", "day": 2}, lambda v: v["planId"] == "nt-90" and v["done"] is True and v["chaptersCounted"]["chapters"] == 2)
     refused(server, "of a plan not started", "set_reading_plan_day", {"plan": "no-such-plan", "day": 1})
     refused(server, "without a target", "open_in_app", {})
     refused(server, "while the app is not running", "open_in_app", {"reference": "John 3:16"}, "not running")
@@ -323,6 +327,74 @@ def acting(server):
     if pdf and pdf.get("path") and os.path.exists(pdf["path"]):
         os.remove(pdf["path"])
     refused(server, "without reference or document", "export_pdf", {})
+    study(server, lst, sermon)
+
+
+def study(server, lst, sermon):
+    """The study tools (src-tauri/src/mcp/study.rs) on the seeded user.db: each with a valid and an
+    invalid call (unknown fields, unknown ids, impossible input)."""
+    # Verse lists: entries, notes, headings, smart lists.
+    refused(server, "with an unknown field", "verse_list", {"list": 1, "sql": "SELECT 1"}, "unknown argument")
+    if lst:
+        lid = lst["created"]["listId"]
+        rows = expect(server, "of the probe list", "verse_list", {"list": lid}, lambda v: v["total"] == 3 and v["rows"][0]["type"] == "entry")
+        if rows and rows.get("rows"):
+            item = rows["rows"][0]["itemId"]
+            expect(server, "", "set_verse_list_note", {"itemId": item, "note": "Release probe note"}, lambda v: v["updated"]["itemId"] == item and v["undoEntry"] is not None)
+        expect(server, "", "add_verse_list_heading", {"list": lid, "title": "Release probe heading", "before": 0}, lambda v: v["created"]["headingId"] > 0)
+    refused(server, "of an unknown entry", "set_verse_list_note", {"itemId": 999999999, "note": "x"})
+    refused(server, "of an unknown list", "add_verse_list_heading", {"list": "no such list", "title": "x"})
+    smart = expect(server, "of green and yellow highlights", "create_smart_list", {"name": "Release probe smart", "rule": {"kind": "highlight", "colors": ["green", "yellow"]}}, lambda v: v["created"]["smartListId"] > 0)
+    if smart:
+        expect(server, "of the smart list", "verse_list", {"smartList": smart["created"]["smartListId"]}, lambda v: isinstance(v["references"], list))
+    refused(server, "of a search rule", "create_smart_list", {"name": "x", "rule": {"kind": "search"}})
+    # Topic paths.
+    path = expect(server, "with three stations", "create_topic_path", {"title": "Release probe path", "stations": [{"reference": "John 1:1-14", "comment": "The Word"}, {"dossier": "joh-1-1"}, {"strong": "G3056"}]}, lambda v: v["created"]["stations"] == 3)
+    refused(server, "with a station of two targets", "create_topic_path", {"title": "x", "stations": [{"reference": "John 1:1", "strong": "G26"}]}, "exactly one")
+    if path:
+        pid = path["created"]["topicPathId"]
+        expect(server, "", "add_topic_path_station", {"path": pid, "station": {"reference": "Phil 2:5-11"}}, lambda v: v["updated"]["stations"] == 4)
+        expect(server, "the probe path", "topic_paths", {"id": pid}, lambda v: v["total"] == 4 and v["stations"][2]["kind"] == "dossier")
+    refused(server, "of an unknown path", "add_topic_path_station", {"path": 999999999, "station": {"reference": "John 1:1"}})
+    refused(server, "of an unknown path", "topic_paths", {"id": 999999999})
+    # Illustrations, sermons, the preaching log.
+    expect(server, "", "create_illustration", {"kind": "story", "title": "Release probe story", "body": "A son comes home.", "tags": ["probe"], "references": "Luke 15:11-32"}, lambda v: v["created"]["illustrationId"] > 0)
+    refused(server, "of an unknown kind", "create_illustration", {"title": "x", "kind": "joke"})
+    expect(server, "by tag", "illustrations", {"tag": "probe"}, lambda v: v["total"] == 1)
+    refused(server, "of an unknown id", "illustrations", {"id": 999999999})
+    if sermon:
+        expect(server, "of the probe sermon", "sermon_outline", {"documentId": sermon["created"]["documentId"]}, lambda v: v["outline"]["items"] == 1)
+    refused(server, "of an unknown document", "sermon_outline", {"documentId": 999999999})
+    expect(server, "", "add_preaching_log_entry", {"title": "Release probe sermon", "date": "2026-12-06", "references": "Jas 1:19-27"}, lambda v: v["created"]["date"] == "2026-12-06")
+    refused(server, "of an impossible date", "add_preaching_log_entry", {"title": "x", "date": "2026-02-30"}, "YYYY-MM-DD")
+    expect(server, "on James 1:22", "preaching_log", {"reference": "Jas 1:22"}, lambda v: v["total"] >= 1)
+    refused(server, "of an unknown entry", "preaching_log", {"id": 999999999})
+    # Trainer and quizzes.
+    expect(server, "", "trainer_stats", {}, lambda v: isinstance(v["decks"], list) and v["cards"]["total"] >= 0)
+    refused(server, "with an unknown field", "trainer_stats", {"deck": 1}, "unknown argument")
+    quiz = expect(server, "John 3 KJV", "create_quiz_draft", {"title": "Release probe quiz", "reference": "John 3", "edition": "KJV", "count": 5}, lambda v: 0 < v["created"]["questions"] <= 5)
+    refused(server, "of a kind the generator does not make", "create_quiz_draft", {"title": "x", "reference": "John 3", "kinds": ["speaker"]})
+    if quiz:
+        expect(server, "the probe quiz", "quizzes", {"id": quiz["created"]["quizId"]}, lambda v: v["edition"] == "KJV" and v["questions"])
+    refused(server, "of an unknown quiz", "quizzes", {"id": 999999999})
+    # Own cross references and chains.
+    link = expect(server, "John 3:16 → Rom 5:8", "create_cross_reference", {"from": "John 3:16", "to": "Rom 5:8", "kind": "parallel"}, lambda v: v["created"] is True)
+    refused(server, "to itself", "create_cross_reference", {"from": "John 3:16", "to": "John 3:16"})
+    expect(server, "at Rom 5", "own_cross_references", {"reference": "Rom 5"}, lambda v: v["total"] >= 1)
+    refused(server, "of an invalid reference", "own_cross_references", {"reference": "Xyz 99,99"})
+    if link:
+        lid = link["crossReference"]["id"]
+        expect(server, "", "delete_cross_reference", {"id": lid}, lambda v: v["deleted"]["id"] == lid)
+    refused(server, "of an unknown link", "delete_cross_reference", {"id": 999999999})
+    expect(server, "list", "chain", {}, lambda v: isinstance(v["chains"], list))
+    refused(server, "of an unknown chain", "chain", {"id": 999999999})
+    # Reading progress.
+    expect(server, "Gen 1-3", "mark_chapters_read", {"reference": "Gen 1-3", "edition": "KJV"}, lambda v: v["chapters"] == 3 and v["undoEntry"] is not None)
+    refused(server, "of a chapter that does not exist", "mark_chapters_read", {"reference": "Gen 51"})
+    expect(server, "of Genesis", "reading_progress", {"book": "Gen"}, lambda v: v["chaptersRead"] >= 3 and len(v["book"]["read"]) >= 3)
+    refused(server, "of an unknown period", "reading_progress", {"period": "decade"})
+    expect(server, "Gen 2", "unmark_chapters_read", {"reference": "Gen 2"}, lambda v: v["readingsRemoved"] >= 1)
+    refused(server, "without a reference", "unmark_chapters_read", {})
 
 
 if data_dir:

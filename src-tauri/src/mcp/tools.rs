@@ -100,7 +100,7 @@ pub(super) fn ref_prop() -> Value {
 }
 
 /// Scope of `cited_answer` (`semantic::AnswerScope`): the same shape the app sends.
-fn scope_prop() -> Value {
+pub(super) fn scope_prop() -> Value {
     json!({
         "type": "object",
         "description": "Where the excerpts come from (default: the whole library). {\"kind\": \"author\", \"author\": name as in list_authors}, {\"kind\": \"work\", \"workId\": id as in list_works}, {\"kind\": \"works\", \"workIds\": [ids]} or {\"kind\": \"years\", \"from\": year, \"to\": year} (year of the original edition).",
@@ -118,7 +118,7 @@ fn scope_prop() -> Value {
 }
 
 /// The optional `scope` of `cited_answer`; checked again (and resolved) by `semantic::scope_works`.
-fn scope_arg(args: &Args) -> Result<semantic::AnswerScope, ToolError> {
+pub(super) fn scope_arg(args: &Args) -> Result<semantic::AnswerScope, ToolError> {
     match args.get("scope") {
         None | Some(Value::Null) => Ok(semantic::AnswerScope::All),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| ToolError::new(format!("invalid scope: {e}"))),
@@ -254,6 +254,8 @@ pub fn definitions() -> Vec<ToolDef> {
     ];
     // Acting tools (`super::write`): listed always, usable only with their switches.
     defs.extend(super::write::definitions());
+    // Study features (`super::study`): reading and changing the user's study data, echoes.
+    defs.extend(super::study::definitions());
     defs
 }
 
@@ -383,7 +385,7 @@ pub fn search_query(text: &str) -> search::SearchQuery {
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
 
-fn excerpt_text(e: &guide::Excerpt) -> String {
+pub(super) fn excerpt_text(e: &guide::Excerpt) -> String {
     let mut t = e.text.trim().to_string();
     if e.cut_start {
         t = format!("… {t}");
@@ -403,7 +405,7 @@ fn work_link(slug: &str, lang: &str, section: i64, block: i64) -> String {
 }
 
 /// Exact citation of a work passage: author, title, section, block, link.
-fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: i64, section_title: Option<&str>, block_id: i64) -> Value {
+pub(super) fn work_citation(ctx: &Context, store: &ContentStore, work_id: i64, section_id: i64, section_title: Option<&str>, block_id: i64) -> Value {
     let w = ctx.work(store, work_id);
     let (title, author, slug, lang, year) = match &w {
         Some(w) => (w.title.clone(), w.author.clone(), w.slug.clone(), w.lang.clone(), w.year_orig),
@@ -1176,15 +1178,22 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
             super::write::Gate::Write => access.write,
             super::write::Gate::Control => access.control,
             super::write::Gate::Helper => settings.user_data || access.write,
+            super::write::Gate::UserData => settings.user_data,
         };
         if !allowed {
             return Err(ToolError::new(match gate {
                 super::write::Gate::Write => super::write::WRITE_HINT,
                 super::write::Gate::Control => super::write::CONTROL_HINT,
                 super::write::Gate::Helper => super::write::HELPER_HINT,
+                super::write::Gate::UserData => USER_DATA_HINT,
             }));
         }
-        super::write::call(ctx, name, args)?
+        if super::study::is_study_tool(name) {
+            super::study::validate(name, args)?;
+            super::study::call(ctx, name, args)?
+        } else {
+            super::write::call(ctx, name, args)?
+        }
     } else if is_user_tool(name) {
         if !settings.user_data {
             return Err(ToolError::new(USER_DATA_HINT));
@@ -1216,6 +1225,10 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Result<String, ToolError>
             "catechism_on_verse" => catechism_on_verse(ctx, store, args)?,
             "list_works" => list_works(ctx, store, args)?,
             "list_authors" => list_authors(ctx, store)?,
+            "library_echoes" => {
+                super::study::validate(name, args)?;
+                super::study::library_echoes(ctx, store, args)?
+            }
             other => return Err(ToolError::new(format!("unknown tool {other}"))),
         }
     };
@@ -1255,7 +1268,7 @@ mod tests {
     #[test]
     fn definitions_are_well_formed() {
         let defs = definitions();
-        assert_eq!(defs.len(), 39);
+        assert_eq!(defs.len(), 62);
         let mut names: Vec<&str> = defs.iter().map(|d| d.name).collect();
         names.sort();
         names.dedup();
