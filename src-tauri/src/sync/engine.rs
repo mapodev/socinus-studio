@@ -39,6 +39,30 @@ pub const MASS_DELETE_WINDOW_MS: i64 = 86_400_000;
 /// reading places (§7.6). Applying them refreshes no view; the caller reads `Engine::quiet_changed`.
 pub const QUIET: &[&str] = &["pref", "lastRead"];
 
+/// The bucket of an entity in the per-entity counts of the status ([`Report::received`],
+/// [`Engine::unsent`]): catalogue entities by name, everything else (unknown entities of a newer
+/// minor, or names a damaged or hostile file made up) as `other`, so the counts stay bounded by
+/// the catalogue whatever a file holds.
+pub fn count_bucket<'a>(cat: &Catalogue, e: &'a str) -> &'a str {
+    if cat.entities.contains_key(e) {
+        e
+    } else {
+        "other"
+    }
+}
+
+/// Records of `after` that differ from `before` (new, changed or deleted), per [`count_bucket`].
+pub fn changed_by_entity(cat: &Catalogue, before: &State, after: &State) -> BTreeMap<String, usize> {
+    let mut out: BTreeMap<String, usize> = BTreeMap::new();
+    for (e, m) in after {
+        let n = m.values().filter(|r| get(before, e, &r.id) != Some(*r)).count();
+        if n > 0 {
+            *out.entry(count_bucket(cat, e).to_string()).or_default() += n;
+        }
+    }
+    out
+}
+
 pub fn key(e: &str, id: &str) -> Key {
     (e.to_string(), id.to_string())
 }
@@ -147,6 +171,12 @@ pub struct Report {
     pub siblings: Vec<(String, Option<&'static str>)>,
     /// The own bytes of this cycle's write did not decode (`E_VERIFY`): kept aside, writing pauses.
     pub own_invalid: bool,
+    /// Records the merge of the file and its siblings changed in the mirror, per entity
+    /// ([`count_bucket`]): what this cycle received from other devices.
+    pub received: BTreeMap<String, usize>,
+    /// This device's own changes a confirmed write of this cycle carried, per entity (set by the
+    /// runtime from [`Engine::sent`]).
+    pub sent: BTreeMap<String, usize>,
 }
 
 /// What the main file was when the cycle read it: a write replaces it only while it still is
@@ -338,6 +368,11 @@ pub struct Engine {
     pub gen: u64,
     pub gen_outside: u64,
     pub journal: bool,
+    /// Records folded since the last confirmed write, per entity ([`count_bucket`]); a confirmed
+    /// write moves them to [`Engine::sent`]. Status only, not persisted.
+    pub unsent: BTreeMap<String, usize>,
+    /// What the last confirmed write carried of this device's own changes, per entity.
+    pub sent: BTreeMap<String, usize>,
     pub sync_id: Option<String>,
     pub aliases: BTreeSet<String>,
     pub restart_of: Option<String>,
@@ -404,6 +439,8 @@ impl Engine {
             gen: 0,
             gen_outside: 0,
             journal: false,
+            unsent: BTreeMap::new(),
+            sent: BTreeMap::new(),
             sync_id: None,
             aliases: BTreeSet::new(),
             restart_of: None,
@@ -530,6 +567,7 @@ impl Engine {
                     let next = merge_record(r, &tomb);
                     put(&mut self.mirror, e, next);
                     folded += 1;
+                    *self.unsent.entry(count_bucket(&self.cat, e).to_string()).or_default() += 1;
                 }
                 local.set_snap(e, id, None);
                 local.undirty(&k);
@@ -588,6 +626,7 @@ impl Engine {
             local.set_snap(e, id, Some(row));
             local.undirty(&k);
             folded += 1;
+            *self.unsent.entry(count_bucket(&self.cat, e).to_string()).or_default() += 1;
         }
         folded
     }
@@ -912,6 +951,7 @@ impl Engine {
                 }
             }
         }
+        report.received = changed_by_entity(&self.cat, &before, &self.mirror);
         // step 8: history window, drops, acknowledgements, revive repair, projection
         self.history_window(local);
         if let Some(f) = &file {
@@ -1060,6 +1100,7 @@ impl Engine {
             && decodes;
         self.journal = false;
         if confirmed {
+            self.sent = std::mem::take(&mut self.unsent);
             for (k, _) in local.dirty() {
                 if !self.not_synced.contains(&k) {
                     local.undirty(&k);

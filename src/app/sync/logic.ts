@@ -40,7 +40,9 @@ export function previewTotals(p: SyncPreview | null): { toHere: number; toFile: 
 /** States that need the user (shown as a warning, not a progress line). */
 export function needsAttention(s: SyncStatus): boolean {
   return (
-    ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error', 'paused'].includes(s.state) ||
+    ['missing', 'key', 'newer', 'foreign', 'otherSet', 'security', 'tooLarge', 'removed', 'error'].includes(s.state) ||
+    // a pause after failures needs the user; a pause the user chose does not
+    (s.state === 'paused' && !s.userPaused) ||
     s.held > 0 ||
     (s.heldDeletes ?? 0) > 0 ||
     (s.siblingsRefused ?? 0) > 0 ||

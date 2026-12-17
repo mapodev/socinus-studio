@@ -1119,6 +1119,8 @@ Providers may: lose a write (overwrite with an upload from another device), crea
 
 Phones: no background execution; sync on start, on foreground, 15 s after local changes, every 5 minutes in the foreground, and once when going to the background. Studio: file watcher, a 2-minute timer, debounced after changes, and on quit (at most 3 s).
 
+Studio (`src-tauri/src/sync/runtime/sched.rs`): one cycle at a time; triggers that arrive while one runs or before it starts make one cycle. After a failed cycle, errors that the next read may clear (class `waiting`, timeouts, a missing file, a lost compare-and-swap, an unconfirmed write) are retried after 15 s, doubling to at most 5 minutes; errors only the user can clear (key, foreign, newer, other set, security, too large) every 15 minutes. Local changes and focus do not shorten a running backoff; "Sync now" does. The user can pause sync: nothing is read or written, captured changes keep their stamps (§9.3) and are folded on resume. On quit, a cycle still running after 2.5 s stops before its database transaction, its write or its sibling renames; nothing it did not do is lost, because captured changes and the mirror persist (§9.4 journal flag).
+
 Changes of `volatile` entities (§7.3) alone do not trigger the 15 s sync: they are written with the next other write, when going to the background, or at the latest every 5 minutes. So reading and listening do not upload the file every few seconds.
 
 Phones cannot see siblings (§9.2). When a phone finds conflicted copies of its sync file by name in a document picker or the provider reports them, it SHOULD show a hint "Open Socinus Studio to merge conflicted copies".

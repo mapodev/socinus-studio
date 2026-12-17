@@ -263,8 +263,9 @@ function StatusLine({ s }: { s: SyncStatus }) {
     <div className={`sync-status${warn ? ' warn' : ''}`} role="status">
       <div className="sync-state">
         {warn ? <AlertTriangle size={15} aria-hidden /> : <Cloud size={15} aria-hidden />}
-        <strong>{t(`sync.state.${s.state}`)}</strong>
+        <strong>{s.userPaused ? t('syncInd.short.paused') : t(`sync.state.${s.state}`)}</strong>
       </div>
+      {s.userPaused && <div className="set-hint">{t('syncInd.long.paused')}</div>}
       {s.rejoin && <div className="set-hint">{t('sync.rejoinPending')}</div>}
       {s.error === 'E_WRITE' && <div className="set-hint">{t('sync.writeFailed')}</div>}
       <div className="set-hint">{s.lastSyncAt ? t('sync.lastSync', { date: date(s.lastSyncAt) }) : t('sync.never')}</div>
@@ -455,8 +456,11 @@ function Linked({ s, onChange }: { s: SyncStatus; onChange: (s: SyncStatus) => v
       <PhoneConnect key={s.file ?? ''} encrypted={s.encrypted} />
       {error && <p className="sync-problem" role="alert">{error}</p>}
       <div className="sync-actions">
-        <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing'} onClick={() => run(syncApi.now())}>
+        <button type="button" className="set-button sync-primary" disabled={s.state === 'syncing' || !!s.userPaused} onClick={() => run(syncApi.now())}>
           <RefreshCw size={14} aria-hidden /> {t('sync.now')}
+        </button>
+        <button type="button" className="set-button" aria-pressed={!!s.userPaused} onClick={() => run(syncApi.pause(!s.userPaused))}>
+          {s.userPaused ? t('syncInd.resume') : t('syncInd.pause')}
         </button>
         <button type="button" className="set-button" onClick={() => void confirmStep(t('sync.unlinkConfirm')).then((yes) => {
             if (yes) run(syncApi.unlink());

@@ -326,9 +326,9 @@ fn a_panicking_file_access_frees_its_slot_and_failures_back_off() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(got, Some(7), "the slot is free again after a panic");
-    assert_eq!(super::backoff_after(1), Duration::from_secs(15));
-    assert_eq!(super::backoff_after(3), Duration::from_secs(60));
-    assert_eq!(super::backoff_after(40), super::MAX_BACKOFF);
+    assert_eq!(super::sched::retry_delay(super::sched::Retry::Transient, 1), Duration::from_secs(15));
+    assert_eq!(super::sched::retry_delay(super::sched::Retry::Transient, 3), Duration::from_secs(60));
+    assert_eq!(super::sched::retry_delay(super::sched::Retry::Transient, 40), super::sched::TRANSIENT_MAX);
     for code in ["E_VERIFY", "E_PLACEHOLDER", "E_CHANGED", "E_TRUNCATED"] {
         assert_eq!(super::state_of(code), "waiting", "{code}");
     }
@@ -344,4 +344,49 @@ fn a_link_setting_without_link_state_is_not_linked() {
     st.load(&user);
     assert!(st.engine.lock().is_none(), "no engine with an empty device id and no encryption expectation");
     assert!(!st.status().linked);
+}
+
+/// The user's pause is part of the link settings in `user.db`, so it outlasts a restart; older
+/// settings without it are not paused.
+#[test]
+fn a_user_pause_is_kept_with_the_link_settings() {
+    let mut c = super::Config { path: "/x/Socinus Sync.sscloud".into(), user_paused: true, ..Default::default() };
+    let back = super::Config::from(&c.to_json());
+    assert!(back.user_paused);
+    assert_eq!(back.path, c.path);
+    c.user_paused = false;
+    assert!(!super::Config::from(&c.to_json()).user_paused);
+    assert!(!super::Config::from(&serde_json::json!({"path": "/x/a.sscloud", "encrypted": false})).user_paused);
+    // a write pause is not persisted: a restart reads again
+    let w = super::Config { paused: Some("E_WRITE"), ..Default::default() };
+    assert!(super::Config::from(&w.to_json()).paused.is_none());
+}
+
+/// The last run's counts are a bounded list, largest first, without empty entries.
+#[test]
+fn the_last_run_counts_are_bounded_and_sorted() {
+    let mut m = std::collections::BTreeMap::new();
+    for i in 0..500 {
+        m.insert(format!("e{i:03}"), i % 7);
+    }
+    m.insert("bookmark".into(), 1000);
+    let l = super::count_list(&m);
+    assert_eq!(l.len(), super::SUMMARY_ENTITIES);
+    assert_eq!(l[0], ("bookmark".to_string(), 1000));
+    assert!(l.windows(2).all(|w| w[0].1 >= w[1].1));
+    assert!(l.iter().all(|(_, n)| *n > 0));
+    assert!(super::count_list(&Default::default()).is_empty());
+}
+
+/// Quitting cancels at the deadline: a status error of the cancel is no failure and needs no user.
+#[test]
+fn a_cancelled_cycle_is_no_failure() {
+    assert_eq!(super::state_of("E_CANCELLED"), "waiting");
+    assert_eq!(super::state_of("E_MOVED"), "syncing");
+    assert_eq!(super::static_code("E_MOVED"), "E_MOVED");
+    assert_eq!(super::static_code("anything else"), "E_OTHER");
+    let st = super::SyncState::new(None);
+    assert!(!st.cancelled());
+    st.gate.quit(std::time::Instant::now());
+    assert!(st.cancelled(), "past the deadline");
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncStatus } from '../../ipc/api';
-import { STUCK_MS, freshEvents, indicatorLevel, noticeEvents } from './indicatorLogic';
+import { MAX_ROWS, STUCK_MS, countRows, errorKey, freshEvents, indicatorLevel, indicatorState, noticeEvents } from './indicatorLogic';
 
 const status = (p: Partial<SyncStatus>): SyncStatus =>
   ({
@@ -35,5 +35,45 @@ describe('sync indicator', () => {
     r = freshEvents(r.seen, status({}));
     expect(r.fresh).toEqual([]);
     expect(freshEvents(r.seen, status({ heldDeletes: 1 })).fresh).toEqual(['heldDeletes']);
+  });
+
+  it('orders the states: pause, offline, decisions, problems, conflicts, activity', () => {
+    expect(indicatorState(status({ userPaused: true, state: 'paused', error: 'E_TIMEOUT', conflicts: 3 }), null, 0)).toBe('paused');
+    expect(indicatorState(status({ state: 'waiting', error: 'E_TIMEOUT', conflicts: 3 }), null, 0)).toBe('offline');
+    expect(indicatorState(status({ state: 'waiting', error: 'E_TIMEOUT' }), 0, STUCK_MS + 1)).toBe('error');
+    expect(indicatorState(status({ held: 2, state: 'key' }), null, 0)).toBe('conflicts');
+    expect(indicatorState(status({ state: 'key', conflicts: 1 }), null, 0)).toBe('error');
+    expect(indicatorState(status({ conflicts: 1, state: 'syncing' }), null, 0)).toBe('conflicts');
+    expect(indicatorState(status({ state: 'syncing' }), null, 0)).toBe('syncing');
+    expect(indicatorState(status({ state: 'waiting', error: 'E_TRUNCATED' }), null, 0)).toBe('syncing');
+    expect(indicatorState(status({ lastSyncAt: null }), null, 0)).toBe('idle');
+    expect(indicatorState(status({}), null, 0)).toBe('upToDate');
+    // a pause the user chose is no warning and no notice
+    expect(indicatorLevel(status({ userPaused: true, state: 'paused' }), null, 0)).toBe('ok');
+    expect(noticeEvents(status({ userPaused: true, state: 'paused' }))).toEqual([]);
+  });
+
+  it('turns every code into a readable text key, never the bare code', () => {
+    expect(errorKey('E_TIMEOUT', 'waiting')).toBe('sync.code.E_TIMEOUT');
+    expect(errorKey('E_MOVED', 'syncing')).toBe('sync.code.E_MOVED');
+    expect(errorKey('E_HEADER', 'waiting')).toBe('sync.state.waiting');
+    expect(errorKey('E_SOMETHING', 'synced')).toBe('syncInd.err.other');
+    expect(errorKey('E_SOMETHING', 'paused')).toBe('syncInd.err.other');
+  });
+
+  it('bounds and sanitises the per-entity counts', () => {
+    const many: [string, number][] = Array.from({ length: 1000 }, (_, i) => [`x${i}`, 1]);
+    many.push(['note', 5], ['bookmark', 2], ['highlight', -4], ['tag', Number.NaN], ['folder', 0]);
+    const r = countRows([['note', 5], ['bookmark', 2], ...many.slice(0, 150)]);
+    expect(r.rows[0]).toEqual({ key: 'syncEnt.other', n: 150 });
+    expect(r.rows.map((x) => x.key)).toEqual(['syncEnt.other', 'syncEnt.note', 'syncEnt.bookmark']);
+    expect(r.total).toBe(157);
+    const all = countRows(['note', 'bookmark', 'highlight', 'tag', 'folder', 'collection', 'planDay', 'prayerItem', 'drillCard', 'document'].map((e, i) => [e, 10 - i] as [string, number]));
+    expect(all.rows.length).toBe(MAX_ROWS);
+    expect(all.rest).toBe(2 + 1);
+    expect(countRows(null)).toEqual({ rows: [], rest: 0, total: 0 });
+    expect(countRows([['note', -1], ['tag', Number.NaN]] as [string, number][])).toEqual({ rows: [], rest: 0, total: 0 });
+    // a hostile list is read only up to 200 entries
+    expect(countRows(Array.from({ length: 10_000 }, () => ['note', 1] as [string, number])).total).toBe(200);
   });
 });

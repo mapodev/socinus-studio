@@ -193,6 +193,12 @@ pub fn sync_now(state: State<'_, SyncState>) {
     state.sync_now();
 }
 
+/// Pauses (`true`) or resumes sync (kept across restarts); resuming runs a cycle at once.
+#[tauri::command]
+pub async fn sync_pause(app: AppHandle, paused: bool) -> Result<Status> {
+    crate::commands::user::blocking(move || runtime::set_user_paused(&app, paused)).await
+}
+
 #[tauri::command]
 pub async fn sync_rename_device(app: AppHandle, name: String) -> Result<()> {
     crate::commands::user::blocking(move || runtime::rename_device(&app, bounded(&name, 400)?)).await

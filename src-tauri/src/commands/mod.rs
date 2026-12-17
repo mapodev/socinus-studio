@@ -310,7 +310,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         fullbackup::backup_auto_get, fullbackup::backup_auto_set, fullbackup::backup_auto_pick_folder, fullbackup::backup_auto_tick,
         fullbackup::backup_auto_run_now,
         sync::sync_status, sync::sync_targets, sync::sync_pick_folder, sync::sync_pick_file, sync::sync_inspect,
-        sync::sync_create, sync::sync_join, sync::sync_unlink, sync::sync_now, sync::sync_rename_device,
+        sync::sync_create, sync::sync_join, sync::sync_unlink, sync::sync_now, sync::sync_pause, sync::sync_rename_device,
         sync::sync_devices, sync::sync_forget_device, sync::sync_set_place, sync::sync_place_offer, sync::sync_prefs, sync::sync_put_prefs, sync::sync_resolve_held, sync::sync_resolve_deletes, sync::sync_conflicts,
         sync::sync_conflict_dismiss, sync::sync_repair, sync::sync_start_over, sync::sync_set_passphrase, sync::sync_phone_link,
         sync_history::sync_history_list, sync_history::sync_history_restore, crash::crash_previous, crash::crash_dismiss, crash::crash_report, crate::mcp::app::mcp_access, crate::mcp::app::mcp_set_access,

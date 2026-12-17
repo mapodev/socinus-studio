@@ -46,8 +46,28 @@ export interface SyncStatus {
   siblingsRefused: number;
   /** Up to 10 of them, those that will not merge first, then those whose rename waits. */
   siblingList: SyncSibling[];
-  /** Failed cycles in a row (the retries back off from 15 s to 15 min). */
+  /** Failed cycles in a row (transient errors are retried after 15 s → 5 min, others every 15 min). */
   consecutiveFailures?: number;
+  /** The user paused sync: nothing is read or written until resumed (changes are kept). */
+  userPaused?: boolean;
+  /** When the next attempt after a failure is due (ms since 1970). */
+  nextRetryAt?: number | null;
+  /** The last cycle that read the file. */
+  lastRun?: SyncRun | null;
+}
+
+/** One sync cycle as the status indicator's details show it. */
+export interface SyncRun {
+  /** End of the cycle (ms since 1970). */
+  at: number;
+  ms: number;
+  error: string | null;
+  /** The file was written and the write confirmed. */
+  wrote: boolean;
+  /** Own changes the write carried, per entity of the sync catalogue (`other`: unknown entities), largest first. */
+  sent: [string, number][];
+  /** Entries the merge changed here, per entity, largest first. */
+  received: [string, number][];
 }
 
 /** A conflicted copy of the sync file made by the cloud service (spec §9.2). */
@@ -120,6 +140,8 @@ export const syncApi = {
   join: (file: string, deviceName: string, passphrase?: string | null) => invoke<SyncStatus>('sync_join', { file, deviceName, passphrase: passphrase || null }),
   unlink: () => invoke<SyncStatus>('sync_unlink'),
   now: () => invoke<void>('sync_now'),
+  /** Pauses (`true`) or resumes sync; kept across restarts, resuming syncs at once. */
+  pause: (paused: boolean) => invoke<SyncStatus>('sync_pause', { paused }),
   renameDevice: (name: string) => invoke<void>('sync_rename_device', { name }),
   devices: () => invoke<SyncDevice[]>('sync_devices'),
   forgetDevice: (deviceId: string) => invoke<void>('sync_forget_device', { deviceId }),

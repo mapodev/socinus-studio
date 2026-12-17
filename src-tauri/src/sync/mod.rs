@@ -18,6 +18,7 @@ pub mod history;
 pub mod hlc;
 pub mod machine;
 pub mod ids;
+pub mod locate;
 pub mod merge;
 pub mod phone;
 pub mod place;
@@ -39,6 +40,8 @@ mod tests_db;
 mod tests_hardening;
 #[cfg(test)]
 mod tests_props;
+#[cfg(test)]
+mod tests_runtime;
 #[cfg(test)]
 mod tests_safety;
 #[cfg(test)]

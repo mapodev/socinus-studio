@@ -11,6 +11,7 @@
 //! `instance` and the outside restore generation) and `sync-secret.json` (the passphrase,
 //! readable only by the user).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -37,12 +38,14 @@ use super::store::{io_status, resolved, FsFile, SyncFile};
 use crate::user::{now_ms, Result, UserError, UserStore};
 
 mod link;
+pub mod sched;
 mod shared;
 #[cfg(test)]
 mod tests;
 
 pub use link::*;
 pub use shared::*;
+use sched::{Gate, Outcome, Scheduler};
 
 pub const STATUS_EVENT: &str = "sync-status-changed";
 pub const FILE_NAME: &str = "Socinus Sync.sscloud";
@@ -51,15 +54,16 @@ const STAT_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_secs(2);
 const STAT_EVERY: Duration = Duration::from_secs(10);
-const PERIOD: Duration = Duration::from_secs(120);
-const DEBOUNCE: Duration = Duration::from_secs(5);
 const QUIT_BUDGET: Duration = Duration::from_secs(3);
-/// Retries after failed cycles back off from 15 s to this.
-const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// The last cycle on quit stops at its next safe point after this (inside [`QUIT_BUDGET`]), so it
+/// never starts a database transaction or a write that the exit would cut off.
+const QUIT_DEADLINE: Duration = Duration::from_millis(2500);
 /// Consecutive write or verify failures after which writing pauses until "Sync now".
 const PAUSE_AFTER: u32 = 5;
-/// While paused, the file is read this rarely (nothing is written).
-const PAUSED_PERIOD: Duration = MAX_BACKOFF;
+/// How long the search for a moved sync file (§9.6) may take.
+const LOCATE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Entities listed per direction in the last run's summary (the catalogue has fewer).
+const SUMMARY_ENTITIES: usize = 64;
 /// How long [`place_offer`] waits for a running cycle before it offers nothing.
 const OFFER_WAIT: Duration = Duration::from_millis(250);
 
@@ -105,8 +109,41 @@ pub struct Status {
     pub sibling_list: Vec<View>,
     /// The newest foreign write: device name and time (honest status, plan §4.5).
     pub last_foreign: Option<(String, i64)>,
-    /// Failed cycles in a row (the retries back off from 15 s to 15 min).
+    /// Failed cycles in a row (transient errors are retried after 15 s → 5 min, errors that need
+    /// the user every 15 min; `sched`).
     pub consecutive_failures: u32,
+    /// The user paused sync (Settings › Sync or the status indicator): nothing is read or written
+    /// until resumed; local changes are still captured and stamped.
+    pub user_paused: bool,
+    /// When the next attempt after a failed cycle is due (ms since 1970), while retries wait.
+    pub next_retry_at: Option<i64>,
+    /// The last cycle that read the file (also a failed one).
+    pub last_run: Option<RunSummary>,
+}
+
+/// One cycle as the details of the status indicator show it.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    /// End of the cycle (ms since 1970).
+    pub at: i64,
+    pub ms: u64,
+    pub error: Option<String>,
+    /// The cycle wrote the file and the write was confirmed.
+    pub wrote: bool,
+    /// Own changes the confirmed write carried, per entity (`other`: entities this version does
+    /// not know).
+    pub sent: Vec<(String, usize)>,
+    /// Entries the merge changed here, per entity.
+    pub received: Vec<(String, usize)>,
+}
+
+/// A per-entity count map as a bounded list, largest first (ties by name).
+fn count_list(m: &BTreeMap<String, usize>) -> Vec<(String, usize)> {
+    let mut v: Vec<(String, usize)> = m.iter().filter(|(_, n)| **n > 0).map(|(e, n)| (e.clone(), *n)).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    v.truncate(SUMMARY_ENTITIES);
+    v
 }
 
 /// Link settings stored in `sync_meta` (`config`).
@@ -123,6 +160,8 @@ struct Config {
     write_failures: u32,
     /// Writing paused, with the code that paused it, until "Sync now" (not persisted).
     paused: Option<&'static str>,
+    /// Paused by the user (persisted: a pause outlasts a restart until the user resumes).
+    user_paused: bool,
 }
 
 impl Config {
@@ -132,11 +171,12 @@ impl Config {
             encrypted: v["encrypted"] == true,
             first_invalid_at: v["firstInvalidAt"].as_i64(),
             last_stat: v["lastStat"].as_array().and_then(|a| Some((a.first()?.as_u64()?, a.get(1)?.as_i64()?))),
+            user_paused: v["userPaused"] == true,
             ..Default::default()
         }
     }
     fn to_json(&self) -> Value {
-        json!({"path": self.path, "encrypted": self.encrypted, "firstInvalidAt": self.first_invalid_at, "lastStat": self.last_stat.map(|(l, m)| json!([l, m]))})
+        json!({"path": self.path, "encrypted": self.encrypted, "firstInvalidAt": self.first_invalid_at, "lastStat": self.last_stat.map(|(l, m)| json!([l, m])), "userPaused": self.user_paused})
     }
 }
 
@@ -144,6 +184,8 @@ enum Msg {
     Now,
     Changed,
     Focus,
+    /// The user paused (`true`) or resumed sync.
+    Paused(bool),
     Quit(Sender<()>),
 }
 
@@ -162,6 +204,8 @@ pub struct SyncState {
     /// Preference pushes and pulls that found a cycle holding the engine ([`put_prefs`],
     /// [`prefs`]): the worker records the values and asks the windows to pull again once it is free.
     prefs_parked: Mutex<ParkedPrefs>,
+    /// One cycle at a time, and the quit deadline its safe points check.
+    gate: Gate,
 }
 
 /// See [`SyncState::prefs_parked`].
@@ -197,7 +241,7 @@ fn content_of(app: &AppHandle) -> Option<std::sync::Arc<crate::content::ContentS
 
 impl SyncState {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None), devices_seen: Mutex::new(Vec::new()), prefs_parked: Mutex::new(ParkedPrefs::default()) }
+        SyncState { engine: Mutex::new(None), status: Mutex::new(Status { state: "unlinked".into(), ..Default::default() }), tx: Mutex::new(None), dir, place: Mutex::new(None), devices_seen: Mutex::new(Vec::new()), prefs_parked: Mutex::new(ParkedPrefs::default()), gate: Gate::default() }
     }
 
     fn device_file(&self) -> Option<PathBuf> {
@@ -282,7 +326,14 @@ impl SyncState {
             Ok(Some((e, Config::from(&cfg), db::meta(c, "rejoin")?.is_some())))
         });
         if let Ok(Some((e, cfg, rejoin))) = loaded {
-            let state = if e.status == "removed" { "removed" } else { "syncing" };
+            let user_paused = cfg.user_paused;
+            let state = if e.status == "removed" {
+                "removed"
+            } else if user_paused {
+                "paused"
+            } else {
+                "syncing"
+            };
             let (name, device_id, file, encrypted) = (e.name.clone(), e.device_id.clone(), cfg.path.clone(), cfg.encrypted);
             // the engine is set before the status says linked (a caller seeing `linked` finds it),
             // and the status guard is never held while the engine is taken: elsewhere the engine
@@ -296,6 +347,7 @@ impl SyncState {
             st.device_name = name;
             st.device_id = device_id;
             st.encrypted = encrypted;
+            st.user_paused = user_paused;
         }
     }
 
@@ -328,11 +380,19 @@ impl SyncState {
         self.poke(Msg::Focus);
     }
 
-    /// On quit: one last cycle when something is waiting (at most 3 s).
+    /// On quit: one last cycle when something is waiting (at most 3 s). A cycle still running
+    /// at the deadline stops at its next safe point (before the database transaction, before the
+    /// write, before renames); whatever it did not do stays captured for the next start (§9.3).
     pub fn flush(&self) {
+        self.gate.quit(Instant::now() + QUIT_DEADLINE);
         let (tx, rx) = mpsc::channel();
         self.poke(Msg::Quit(tx));
         let _ = rx.recv_timeout(QUIT_BUDGET);
+    }
+
+    /// Whether the running cycle must stop at its next safe point (the app quits).
+    fn cancelled(&self) -> bool {
+        self.gate.cancelled(Instant::now())
     }
 }
 
@@ -417,10 +477,11 @@ fn invalid_file(code: &str) -> bool {
 fn state_of(code: &str) -> &'static str {
     match code {
         "E_MISSING" => "missing",
+        "E_MOVED" => "syncing",
         "E_OTHER_SET" => "otherSet",
         // E_VERIFY: an own write not confirmed; E_PLACEHOLDER: iCloud still downloads the file;
         // E_CHANGED: another device wrote between the read and the write
-        "E_TIMEOUT" | "E_IO" | "E_REJOIN" | "E_VERIFY" | "E_PLACEHOLDER" | "E_CHANGED" => "waiting",
+        "E_TIMEOUT" | "E_IO" | "E_REJOIN" | "E_VERIFY" | "E_PLACEHOLDER" | "E_CHANGED" | "E_CANCELLED" => "waiting",
         c => match super::error_class(c) {
             Some("waiting") => "waiting",
             Some("foreign") => "foreign",
@@ -434,14 +495,26 @@ fn state_of(code: &str) -> &'static str {
     }
 }
 
+/// §9.6: a valid file of the linked set beside the missing one (header only, bounded, timed).
+fn locate_moved(engine: &Engine, path: &Path) -> Option<super::locate::Found> {
+    let sync_id = engine.sync_id.clone()?;
+    // not linked to an expectation yet: nothing to compare the encryption with, no search
+    let enc = engine.enc_expected.clone()?;
+    let aliases: Vec<String> = engine.aliases.iter().cloned().collect();
+    let p = path.to_path_buf();
+    timed(LOCATE_TIMEOUT, move || super::locate::find_moved(&p, &sync_id, &aliases, enc.as_ref())).flatten()
+}
+
 /// One cycle now (worker thread or a command). `force` skips the idle check.
 pub fn run_cycle(app: &AppHandle, force: bool) {
     let Some(st) = app.try_state::<SyncState>() else { return };
     let Some(user) = app.try_state::<UserStore>() else { return };
+    // never two cycles at once: a second caller asks for one more run instead (`sched::Gate`)
+    let Some(_ticket) = st.gate.try_enter() else { return };
     let started = Instant::now();
     let mut guard = st.engine.lock();
     let Some((engine, cfg)) = guard.as_mut() else { return };
-    if engine.status == "removed" {
+    if engine.status == "removed" || cfg.user_paused || st.cancelled() {
         return;
     }
     if force && cfg.paused.take().is_some() {
@@ -485,6 +558,23 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
             return;
         }
     };
+    // safe point: nothing was changed yet (the read changes nothing)
+    if st.cancelled() {
+        finish(app, &st, engine, cfg, None, Some("E_CANCELLED"), started);
+        return;
+    }
+    // §9.6: the file is gone from its place; a valid file of the set in the same folder (renamed
+    // by the user or the provider) becomes the sync file
+    if inputs.main.is_none() && !rejoin {
+        if let Some(found) = locate_moved(engine, &path) {
+            log::info!(target: "sync", "the sync file was moved: now {:?} (rev {})", found.path.file_name().unwrap_or_default(), found.rev);
+            cfg.path = found.path.to_string_lossy().into_owned();
+            cfg.last_stat = None;
+            finish(app, &st, engine, cfg, None, Some("E_MOVED"), started);
+            st.poke(Msg::Now);
+            return;
+        }
+    }
     if rejoin {
         // plan D12: nothing is merged or projected before the re-join, so a foreign change never
         // lands over rows nobody captured since the restore
@@ -532,6 +622,18 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
             return;
         }
     };
+    // safe point: the merge is committed with the mirror; a write not started is simply due again
+    // at the next start (the file lacks the mirror's changes, §9.1 step 9)
+    let job = match job {
+        Some(job) if st.cancelled() => {
+            // the planned write is closed as unconfirmed (as while paused): the next start reads
+            // first and writes the difference (§9.4 journal flag)
+            let _ = user.with(|c| service::confirm(c, engine, &*content, &job, None));
+            report.error = Some("E_CANCELLED");
+            None
+        }
+        j => j,
+    };
     drop(inputs);
     let memo_at = engine.sibling_now(at);
     engine.siblings.judged(&report.siblings, memo_at);
@@ -574,12 +676,13 @@ pub fn run_cycle(app: &AppHandle, force: bool) {
             st.save_gen(&engine.instance, engine.gen_outside);
             engine.siblings.confirmed(memo_at);
             cfg.last_stat = stat_timed(&path);
+            report.sent = std::mem::take(&mut engine.sent);
         }
     }
     // renames of merged siblings (also those a provider refused before), outside the main slot;
     // the memo follows every rename, so the next idle check compares against the folder as it is
     let memo_at = engine.sibling_now(now_ms());
-    if !engine.siblings.to_retire(memo_at).is_empty() {
+    if !st.cancelled() && !engine.siblings.to_retire(memo_at).is_empty() {
         let wall = engine.wall(at);
         service::retire(&file, &mut engine.siblings, wall, memo_at);
     }
@@ -600,8 +703,9 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
             cfg.failures = 0;
             cfg.write_failures = 0;
         }
-        // another device's write came first: no failure, the next cycle follows at once
-        Some("E_CHANGED") => {}
+        // another device's write came first, the file was found under a new name, the app quits:
+        // no failure
+        Some("E_CHANGED" | "E_MOVED" | "E_CANCELLED") => {}
         Some(e) => {
             cfg.failures = cfg.failures.saturating_add(1);
             if matches!(e, "E_WRITE" | "E_VERIFY") {
@@ -670,6 +774,20 @@ fn finish(app: &AppHandle, st: &SyncState, engine: &Engine, cfg: &mut Config, re
         (s.siblings_waiting, s.siblings_refused, s.sibling_list) = engine.siblings.summary();
         s.repair_offered = cfg.first_invalid_at.is_some_and(|t| now - t > 86_400_000);
         s.last_foreign = last_foreign;
+        s.user_paused = cfg.user_paused;
+        if err.is_none() {
+            s.next_retry_at = None;
+        }
+        if err != Some("E_CANCELLED") {
+            s.last_run = Some(RunSummary {
+                at: now,
+                ms,
+                error: err.map(str::to_string),
+                wrote: report.is_some_and(|r| r.confirmed),
+                sent: report.map(|r| count_list(&r.sent)).unwrap_or_default(),
+                received: report.map(|r| count_list(&r.received)).unwrap_or_default(),
+            });
+        }
     }
     if let Some(r) = report {
         log::info!(
@@ -696,88 +814,129 @@ pub fn start(app: &AppHandle) {
     std::thread::Builder::new()
         .name("sync".into())
         .spawn(move || {
-            let mut due: Option<Instant> = Some(Instant::now() + Duration::from_secs(3));
-            let mut last_run = Instant::now();
-            let mut last_focus = Instant::now() - PERIOD;
+            let mut sch = Scheduler::new(Instant::now());
+            sch.set_user_paused(app.state::<SyncState>().status.lock().user_paused, Instant::now());
             let mut last_stat = Instant::now();
-            let mut forced = true; // the first cycle after start reads the file in any case
             loop {
-                let wait = due.map_or(TICK, |d| d.saturating_duration_since(Instant::now()).min(TICK));
-                let msg = rx.recv_timeout(wait);
-                let linked = app.state::<SyncState>().engine.lock().is_some();
+                let first = rx.recv_timeout(sch.wait(Instant::now(), TICK));
+                if matches!(first, Err(RecvTimeoutError::Disconnected)) {
+                    return;
+                }
+                // every trigger that waits is taken now: several of them make one cycle
+                let mut quit = None;
+                for msg in first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+                    let now = Instant::now();
+                    match msg {
+                        Msg::Quit(ack) => quit = Some(ack),
+                        Msg::Now => sch.on_now(now),
+                        Msg::Changed => sch.on_changed(now),
+                        Msg::Focus => sch.on_focus(now),
+                        Msg::Paused(p) => sch.set_user_paused(p, now),
+                    }
+                }
+                let st = app.state::<SyncState>();
+                let linked = st.engine.lock().is_some();
                 record_parked_place(&app);
                 record_parked_prefs(&app);
-                match msg {
-                    Ok(Msg::Quit(ack)) => {
-                        if linked {
-                            caught(&app, "the last sync cycle", || run_cycle(&app, false));
-                        }
-                        let _ = ack.send(());
-                        return;
+                if let Some(ack) = quit {
+                    // one last cycle within the quit budget, unless the user paused sync
+                    if linked && !sch.user_paused() && !st.cancelled() {
+                        caught(&app, "the last sync cycle", || run_cycle(&app, false));
                     }
-                    Ok(Msg::Now) => {
-                        forced = true;
-                        due = Some(Instant::now());
-                    }
-                    Ok(Msg::Changed) => due = Some(Instant::now() + DEBOUNCE),
-                    Ok(Msg::Focus) if last_focus.elapsed() > Duration::from_secs(30) => {
-                        last_focus = Instant::now();
-                        due = Some(Instant::now());
-                    }
-                    Ok(Msg::Focus) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                    Err(RecvTimeoutError::Timeout) => {}
+                    let _ = ack.send(());
+                    return;
                 }
                 if !linked {
-                    due = None;
+                    sch.clear();
                     continue;
+                }
+                // a new link starts unpaused, a loaded one as it was stored
+                let paused_now = st.status.lock().user_paused;
+                if paused_now != sch.user_paused() {
+                    sch.set_user_paused(paused_now, Instant::now());
                 }
                 // local changes: stamp them now (§9.3) and sync 5 s later
                 let captured = app.try_state::<UserStore>().is_some_and(|u| u.with(|c| Ok(db::has_captures(c)?)).unwrap_or(false));
                 if captured {
                     caught(&app, "the stamp pass", || stamp_now(&app));
-                    if due.is_none() {
-                        due = Some(Instant::now() + DEBOUNCE);
+                    if sch.due().is_none() {
+                        sch.on_changed(Instant::now());
                     }
                 }
-                let file_changed = last_stat.elapsed() >= STAT_EVERY && {
+                let file_changed = !sch.user_paused() && last_stat.elapsed() >= STAT_EVERY && {
                     last_stat = Instant::now();
-                    let st = app.state::<SyncState>();
                     let g = st.engine.lock();
                     g.as_ref().is_some_and(|(_, cfg)| stat_timed(Path::new(&cfg.path)) != cfg.last_stat)
                 };
-                // paused: only rare read cycles until "Sync now" (which forces one)
-                let paused = !forced && app.state::<SyncState>().status.lock().state == "paused";
-                let periodic = last_run.elapsed() >= if paused { PAUSED_PERIOD } else { PERIOD };
-                let fire = if paused { periodic } else { due.is_some_and(|d| Instant::now() >= d) || file_changed || periodic };
-                if fire {
-                    due = None;
-                    last_run = Instant::now();
-                    let force = std::mem::take(&mut forced);
-                    caught(&app, "a sync cycle", || run_cycle(&app, force));
-                    let status = app.state::<SyncState>().status();
-                    if status.state == "paused" {
-                        due = Some(Instant::now() + PAUSED_PERIOD);
-                    } else if status.consecutive_failures > 0 {
-                        due = Some(Instant::now() + backoff_after(status.consecutive_failures));
-                    }
-                    // a sibling to read or rename again (§9.2): at its time, not before the
-                    // debounce; a failed cycle keeps its own backoff
-                    let next = app.state::<SyncState>().engine.lock().as_ref().and_then(|(e, _)| Some((e.siblings.next_due()?, e.sibling_now(now_ms()))));
-                    if let Some((t, now)) = next.filter(|_| status.error.is_none()) {
-                        let wait = Duration::from_millis((t - now).max(0) as u64).max(DEBOUNCE);
-                        let at = Instant::now() + wait;
-                        due = Some(due.map_or(at, |d| d.min(at)));
-                    }
+                let now = Instant::now();
+                if !sch.should_fire(now, file_changed) {
+                    continue;
+                }
+                let force = sch.fired(now);
+                caught(&app, "a sync cycle", || run_cycle(&app, force));
+                let status = st.status();
+                // a sibling to read or rename again (§9.2): at its time, not before the debounce
+                let sibling_in = st.engine.lock().as_ref().and_then(|(e, _)| {
+                    let (t, now) = (e.siblings.next_due()?, e.sibling_now(now_ms()));
+                    Some(Duration::from_millis((t - now).max(0) as u64))
+                });
+                let error = status.error.as_deref().map(static_code);
+                let done = Instant::now();
+                sch.finished(
+                    done,
+                    Outcome { error: error.filter(|e| !matches!(*e, "E_MOVED" | "E_CANCELLED")), write_paused: status.state == "paused" && !status.user_paused, sibling_in },
+                );
+                // the time of the next attempt as the scheduler decided it (status only)
+                let next = sch.retry_in(done).map(|d| now_ms() + d.as_millis() as i64);
+                if status.next_retry_at != next {
+                    st.status.lock().next_retry_at = next;
+                    emit_status(&app, &st);
+                }
+                // a caller found the cycle running, or the file was found under a new name: at once
+                if st.gate.take_rerun() || error == Some("E_MOVED") {
+                    sch.on_now(Instant::now());
                 }
             }
         })
         .ok();
 }
 
-/// The wait after `n` failed cycles in a row: 15 s, doubled per failure, at most [`MAX_BACKOFF`].
-fn backoff_after(n: u32) -> Duration {
-    Duration::from_secs(15).saturating_mul(1u32 << n.saturating_sub(1).min(10)).min(MAX_BACKOFF)
+/// The `'static` code of a status error (an unknown one counts as an error that needs the user).
+fn static_code(code: &str) -> &'static str {
+    const KNOWN: &[&str] = &[
+        "E_TIMEOUT", "E_IO", "E_MISSING", "E_PLACEHOLDER", "E_CHANGED", "E_VERIFY", "E_WRITE", "E_REJOIN", "E_CANCELLED", "E_MOVED", "E_EMPTY",
+        "E_TRUNCATED", "E_ENDMARK", "E_CHUNK_HASH", "E_CHUNK_TAG", "E_CHUNK_DEFLATE", "E_RECORD", "E_CHUNK_ORDER", "E_HEADER", "E_MAC",
+    ];
+    KNOWN.iter().find(|k| **k == code).copied().unwrap_or("E_OTHER")
+}
+
+/// Pauses (`true`) or resumes sync by the user's choice (Settings › Sync, the status indicator).
+/// While paused nothing is read or written; changes are still captured with their stamps and
+/// synced after resuming, which runs a cycle at once. The choice is kept across restarts.
+pub fn set_user_paused(app: &AppHandle, paused: bool) -> Result<Status> {
+    let st = app.state::<SyncState>();
+    let user = app.state::<UserStore>();
+    {
+        let mut g = st.engine.lock();
+        let Some((_, cfg)) = g.as_mut() else { return Err(invalid("sync.err.notLinked")) };
+        cfg.user_paused = paused;
+        let json = cfg.to_json();
+        user.with(|c| Ok(db::set_meta(c, "config", &json)?))?;
+    }
+    log::info!(target: "sync", "sync {} by the user", if paused { "paused" } else { "resumed" });
+    {
+        let mut s = st.status.lock();
+        s.user_paused = paused;
+        s.next_retry_at = None;
+        if paused {
+            s.state = "paused".into();
+        } else if s.state == "paused" && s.error.is_none() {
+            s.state = "syncing".into();
+        }
+    }
+    st.poke(Msg::Paused(paused));
+    emit_status(app, &st);
+    Ok(st.status())
 }
 
 /// Runs a step of the sync worker so that a panic in it never takes the app down: it is logged,
