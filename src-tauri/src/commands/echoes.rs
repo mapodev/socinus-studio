@@ -756,7 +756,7 @@ mod real {
         assert_eq!(first.lang, "de");
         for e in &first.echoes {
             let units = e.excerpt.text.encode_utf16().count();
-            eprintln!("  [{:.3}] {} ({:?}, {:?}) refs {:?} terms {:?}", e.score, e.work_title, e.author, e.year, e.shared_refs, e.shared_terms);
+            eprintln!("  [{:.3}] work {} ({:?}): {} shared refs, {} shared terms", e.score, e.work_id, e.year, e.shared_refs.len(), e.shared_terms.len());
             assert!(units <= ECHO_CHARS, "{units} units");
             assert!((0.0..=1.0).contains(&e.score));
             assert!(e.shared_refs.len() <= WHY_MAX && e.shared_terms.len() <= WHY_MAX);

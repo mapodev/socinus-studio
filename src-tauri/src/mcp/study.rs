@@ -472,6 +472,27 @@ fn page_args(args: &Args, default: usize, max: usize) -> (usize, usize) {
     (offset, limit)
 }
 
+/// Characters the rows of one page may take: with the frame of the result it stays below
+/// `tools::MAX_OUTPUT_CHARS` even when every row carries the longest texts its caps allow.
+const PAGE_CHARS: usize = 30_000;
+
+/// The rows of a page (from [`page`], starting at `offset`) as JSON, cut before the row that would
+/// pass [`PAGE_CHARS`] (one row at least); `next` then points at the first row left out. A row
+/// `to_json` maps to `None` (an inconsistent entry) is passed over.
+fn fit<T>(rows: &[T], offset: usize, next: Option<usize>, to_json: impl Fn(usize, &T) -> Option<Value>) -> (Vec<Value>, Option<usize>) {
+    let mut out = Vec::new();
+    let mut used = 0;
+    for (i, row) in rows.iter().enumerate() {
+        let Some(v) = to_json(i, row) else { continue };
+        used += v.to_string().chars().count() + 1;
+        if used > PAGE_CHARS && !out.is_empty() {
+            return (out, Some(offset + i));
+        }
+        out.push(v);
+    }
+    (out, next)
+}
+
 /// One page of `rows` with the cursor of the next.
 fn page<T>(rows: &[T], offset: usize, limit: usize) -> (&[T], Option<usize>) {
     let start = offset.min(rows.len());
@@ -627,15 +648,12 @@ fn verse_list(ctx: &Context, dir: &Path, args: &Args) -> Out {
     let headings: HashMap<i64, lists::Heading> = lists::headings(&c, list.id)?.into_iter().map(|h| (h.id, h)).collect();
     let order = lists::entries(&c, list.id)?;
     let (rows, next) = page(&order, offset, limit);
-    let rows: Vec<Value> = rows
-        .iter()
-        .filter_map(|e| match e {
-            lists::EntryRef::Heading { id } => headings.get(id).map(|h| json!({ "type": "heading", "headingId": h.id, "title": h.title })),
-            lists::EntryRef::Item { id } => items.get(id).map(|i| {
-                json!({ "type": "entry", "itemId": i.id, "passage": anchor_label(&i.anchor, ctx, lang), "label": i.label, "note": cap(&i.note, ROW_TEXT) })
-            }),
-        })
-        .collect();
+    let (rows, next) = fit(rows, offset, next, |_, e| match e {
+        lists::EntryRef::Heading { id } => headings.get(id).map(|h| json!({ "type": "heading", "headingId": h.id, "title": h.title })),
+        lists::EntryRef::Item { id } => items.get(id).map(|i| {
+            json!({ "type": "entry", "itemId": i.id, "passage": anchor_label(&i.anchor, ctx, lang), "label": i.label, "note": cap(&i.note, ROW_TEXT) })
+        }),
+    });
     Ok(json!({ "listId": list.id, "name": list.name, "description": cap(&list.description, ROW_TEXT), "total": order.len(), "rows": rows, "next": next }))
 }
 
@@ -667,9 +685,10 @@ fn topic_paths(dir: &Path, args: &Args) -> Out {
     };
     let p = found(topicpaths::get(&c, id), "topic path", id, " (see topic_paths)")?;
     let (rows, next) = page(&p.stations, offset, limit);
+    let (rows, next) = fit(rows, offset, next, |_, s| Some(station_json(s, lang)));
     Ok(json!({
         "id": p.id, "title": p.title, "intro": cap(&p.intro, ITEM_TEXT), "origin": p.origin, "total": p.stations.len(),
-        "stations": rows.iter().map(|s| station_json(s, lang)).collect::<Vec<_>>(), "next": next,
+        "stations": rows, "next": next,
     }))
 }
 
@@ -712,23 +731,29 @@ fn sermon_outline(dir: &Path, args: &Args) -> Out {
     if str_arg(args, "part").as_deref() == Some("runSheet") {
         let sheet = doc.run_sheet.unwrap_or_default();
         let (rows, next) = page(&sheet.cues, offset, limit);
+        let (rows, next) = fit(rows, offset, next, |_, c| {
+            Some(json!({
+                "cueId": c.id, "kind": c.kind, "title": c.title, "plannedSeconds": c.planned_s, "main": c.main,
+                "passages": c.refs.iter().map(|r| range_label([r.canon_from, r.canon_to], lang)).collect::<Vec<_>>(), "notes": cap(&c.notes, ROW_TEXT),
+            }))
+        });
         let planned: u32 = sheet.cues.iter().map(|c| c.planned_s).sum();
         out["runSheet"] = json!({
             "start": sheet.start, "cues": sheet.cues.len(), "plannedMinutes": (f64::from(planned) / 60.0 * 10.0).round() / 10.0,
-            "rows": rows.iter().map(|c| json!({
-                "cueId": c.id, "kind": c.kind, "title": c.title, "plannedSeconds": c.planned_s, "main": c.main,
-                "passages": c.refs.iter().map(|r| range_label([r.canon_from, r.canon_to], lang)).collect::<Vec<_>>(), "notes": cap(&c.notes, ROW_TEXT),
-            })).collect::<Vec<_>>(),
+            "rows": rows,
             "next": next,
         });
     } else {
         let (rows, next) = page(&doc.items, offset, limit);
-        out["outline"] = json!({
-            "items": doc.items.len(),
-            "rows": rows.iter().map(|i| json!({
+        let (rows, next) = fit(rows, offset, next, |_, i| {
+            Some(json!({
                 "itemId": i.id, "kind": i.kind, "level": i.level, "main": i.main, "text": cap(&i.text, ROW_TEXT),
                 "passages": i.refs.iter().map(|r| range_label([r.canon_from, r.canon_to], lang)).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            }))
+        });
+        out["outline"] = json!({
+            "items": doc.items.len(),
+            "rows": rows,
             "next": next,
         });
     }
@@ -795,15 +820,12 @@ fn quizzes(dir: &Path, args: &Args) -> Out {
     let (offset, limit) = page_args(args, 20, 20);
     let q = found(quiz::get(&c, id), "quiz", id, " (see quizzes)")?;
     let (rows, next) = page(&q.body.questions, offset, limit);
-    let rows: Vec<Value> = rows
-        .iter()
-        .map(|x| {
-            json!({
-                "id": x.id, "kind": x.kind, "prompt": cap(&x.prompt, ROW_TEXT), "options": x.options.iter().map(|o| cap(o, 200)).collect::<Vec<_>>(),
-                "answer": x.answer, "passage": x.range.map(|r| range_label(r, lang)), "verse": cap(&x.verse, ROW_TEXT), "points": x.points, "note": cap(&x.note, 300),
-            })
-        })
-        .collect();
+    let (rows, next) = fit(rows, offset, next, |_, x| {
+        Some(json!({
+            "id": x.id, "kind": x.kind, "prompt": cap(&x.prompt, ROW_TEXT), "options": x.options.iter().map(|o| cap(o, 200)).collect::<Vec<_>>(),
+            "answer": x.answer, "passage": x.range.map(|r| range_label(r, lang)), "verse": cap(&x.verse, ROW_TEXT), "points": x.points, "note": cap(&x.note, 300),
+        }))
+    });
     Ok(json!({
         "id": q.id, "title": q.title, "edition": q.body.version, "lang": q.body.lang, "secondsPerQuestion": q.body.seconds, "teams": q.body.teams,
         "total": q.body.questions.len(), "questions": rows, "next": next,
@@ -822,10 +844,12 @@ fn own_cross_references(ctx: &Context, dir: &Path, args: &Args) -> Out {
     let c = open_read(dir)?;
     let at = xl::links_at(&c, from, to)?;
     let chains = xl::chains_at(&c, from, to)?;
+    let shown = &at.links[..at.links.len().min(limit)];
+    let (links, cut) = fit(shown, 0, None, |_, l| Some(link_json(l, lang)));
     Ok(json!({
         "passage": range_label([from, to], lang),
-        "total": at.links.len(), "truncated": at.truncated || at.links.len() > limit,
-        "links": at.links.iter().take(limit).map(|l| link_json(l, lang)).collect::<Vec<_>>(),
+        "total": at.links.len(), "truncated": at.truncated || at.links.len() > limit || cut.is_some(),
+        "links": links,
         "chains": chains.iter().take(limit).map(|h| json!({ "chainId": h.chain_id, "title": h.title, "step": h.index + 1, "of": h.total, "passage": range_label(h.range, lang) })).collect::<Vec<_>>(),
     }))
 }
@@ -841,17 +865,13 @@ fn chain(dir: &Path, args: &Args) -> Out {
     };
     let k = found(xl::get_chain(&c, id), "chain", id, " (see chain)")?;
     let (rows, next) = page(&k.members, offset, limit);
-    let steps: Vec<Value> = rows
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let mut v = range_json(m.range, lang);
-            v["step"] = json!(offset + i + 1);
-            v["memberId"] = json!(m.id);
-            v["note"] = json!(cap(&m.note, ROW_TEXT));
-            v
-        })
-        .collect();
+    let (steps, next) = fit(rows, offset, next, |i, m| {
+        let mut v = range_json(m.range, lang);
+        v["step"] = json!(offset + i + 1);
+        v["memberId"] = json!(m.id);
+        v["note"] = json!(cap(&m.note, ROW_TEXT));
+        Some(v)
+    });
     Ok(json!({ "id": k.id, "title": k.title, "intro": cap(&k.intro, ITEM_TEXT), "total": k.members.len(), "steps": steps, "next": next }))
 }
 

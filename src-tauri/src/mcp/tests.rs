@@ -702,6 +702,37 @@ fn sermons_quizzes_and_trainer_statistics_are_read_in_pages() {
     assert_eq!(v["decks"][0]["source"]["kind"], "frequency");
 }
 
+/// QA 0.5: a page whose rows carry the longest texts the caps allow is cut to fit the result limit
+/// (with the cursor at the first step left out) instead of failing as "too large".
+#[test]
+fn long_notes_shorten_the_page_instead_of_failing() {
+    let (dir, ctx) = studying("study-fit");
+    let members = (1..=100)
+        .map(|v| crate::user::crosslinks::MemberInput { range: [45_001_000 + v, 45_001_000 + v], note: "Gnade und Wahrheit ".repeat(100) })
+        .collect();
+    let chain = crate::user::crosslinks::create_chain(&db(&dir), &crate::user::crosslinks::ChainInput { title: "Lang".into(), intro: String::new(), members }).unwrap();
+    let walk = ok(&ctx, "chain", json!({ "id": chain.id, "limit": 100 }));
+    let steps = walk["steps"].as_array().unwrap().len();
+    assert!(steps > 0 && steps < 100, "{steps} steps");
+    assert_eq!(walk["next"], steps, "the next page starts at the first step left out");
+    let rest = ok(&ctx, "chain", json!({ "id": chain.id, "offset": steps, "limit": 100 }));
+    assert_eq!(rest["steps"][0]["step"], steps + 1);
+
+    let c = db(&dir);
+    for v in 1..=100 {
+        let to = [43_001_000 + v, 43_001_000 + v];
+        crate::user::crosslinks::create_link(
+            &c,
+            &crate::user::crosslinks::LinkInput { from: [45_005_008, 45_005_008], to, kind: "theme".into(), label: "L".repeat(150), note: "n".repeat(2_000) },
+        )
+        .unwrap();
+    }
+    let at = ok(&ctx, "own_cross_references", json!({ "reference": "Rom 5:8", "limit": 100 }));
+    assert_eq!(at["total"], 100);
+    assert_eq!(at["truncated"], true);
+    assert!(at["links"].as_array().unwrap().len() < 100);
+}
+
 #[test]
 fn own_cross_references_chains_and_reading_progress() {
     let (dir, ctx) = studying("study-xref");
