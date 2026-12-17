@@ -548,6 +548,51 @@ pub struct Preview {
 /// keys. Each row becomes a captured change stamped with its own time (clamped to `wall`, counter
 /// 0). With `dry`, nothing is written and only the preview is computed.
 pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, wall: i64, dry: bool) -> rusqlite::Result<Preview> {
+    let pv = seed_entities(engine, local, file, wall, dry, None)?;
+    if !dry {
+        set_projected(local.c)?;
+    }
+    Ok(pv)
+}
+
+/// Remembers which entities this version projects (§12.2 "Newly projected entities").
+fn set_projected(c: &Connection) -> rusqlite::Result<()> {
+    set_meta(c, "projected", &json!(SPECS.iter().map(|s| s.entity).collect::<Vec<_>>()))
+}
+
+/// §12.2: the first cycle after an update that projects entities the link did not project before
+/// (`userXref` and the chains since format 1.2). The own rows of those entities are matched to the
+/// mirror's records by their dedupe key and captured, as at a join, and every record of them in
+/// the mirror is projected in this cycle. Runs once per link; returns the entities it took up.
+pub fn upgrade_projection(engine: &mut Engine, local: &mut DbLocal<'_>, wall: i64) -> rusqlite::Result<Vec<&'static str>> {
+    let had: Vec<String> = match meta(local.c, "projected")? {
+        Some(v) => v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        None => studio::PROJECTED_BEFORE_1_2.iter().map(|s| s.to_string()).collect(),
+    };
+    let new: Vec<&'static str> = SPECS.iter().map(|s| s.entity).filter(|e| !had.iter().any(|h| h == e)).collect();
+    if new.is_empty() {
+        return Ok(new);
+    }
+    let known: State = engine.mirror.iter().filter(|(e, _)| new.contains(&e.as_str())).map(|(e, m)| (e.clone(), m.clone())).collect();
+    seed_entities(engine, local, Some(&known), wall, false, Some(&new))?;
+    for (e, m) in &known {
+        for id in m.keys() {
+            engine.pending.insert(key(e, id));
+        }
+    }
+    set_projected(local.c)?;
+    log::info!(target: "sync", "now projected: {}", new.join(", "));
+    Ok(new)
+}
+
+fn seed_entities(
+    engine: &mut Engine,
+    local: &mut DbLocal<'_>,
+    file: Option<&State>,
+    wall: i64,
+    dry: bool,
+    only: Option<&[&str]>,
+) -> rusqlite::Result<Preview> {
     let mut pv = Preview::default();
     // the file's live records by dedupe key
     let mut by_key: HashMap<(String, String), Vec<String>> = HashMap::new();
@@ -570,7 +615,7 @@ pub fn seed(engine: &mut Engine, local: &mut DbLocal<'_>, file: Option<&State>, 
     }
     let mut used: std::collections::HashSet<(String, String)> = Default::default();
     let mut ordinals: HashMap<(String, String), usize> = HashMap::new();
-    for s in SPECS {
+    for s in SPECS.iter().filter(|s| only.is_none_or(|o| o.contains(&s.entity))) {
         let e = s.entity;
         for lkey in studio::all_keys(local.c, s)? {
             let Some(row) = studio::read(&local.ctx(), e, &lkey)? else { continue };

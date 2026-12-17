@@ -91,7 +91,7 @@ export const ENTITY_LABELS = [
   'bookmark', 'bookmarkCategory', 'highlight', 'highlightLabel', 'note', 'document', 'folder', 'tag', 'tagLink', 'collection', 'collectionItem',
   'planState', 'planDay', 'customPlan', 'memoryVerse', 'history', 'prayerList', 'prayerItem', 'prayerLog', 'savedSearch', 'drillCard',
   'bookProject', 'bookBlock', 'slideDeck', 'readingPosition', 'lastRead', 'readChapter', 'readSection', 'strongFavorite', 'moduleFavorite',
-  'readingPlace', 'userXref', 'audiobookState', 'audiobookBookmark', 'listeningDay', 'listeningBook', 'device', 'pref', 'other',
+  'readingPlace', 'userXref', 'xrefChain', 'xrefChainItem', 'audiobookState', 'audiobookBookmark', 'listeningDay', 'listeningBook', 'device', 'pref', 'other',
 ] as const;
 
 /** Most rows of a count list shown; the rest are summed into one line. */

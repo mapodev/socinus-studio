@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.1 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6)
+- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -423,9 +423,9 @@ A device turns a live record of a catalogued entity into a local row ("projectio
 
 A tombstone removes the local row. Vector `schema-projection`.
 
-Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`. Entities marked `volatile` (`history`, `readingPosition`, `lastRead`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
+Fields marked `noRevive` in the catalogue (§5.2): every `position`, and `updatedAt` of `note`, `document`, `slideDeck`, `readingPlace`, `audiobookState`, `xrefChain`. Entities marked `volatile` (`history`, `readingPosition`, `lastRead`, `audiobookState`, `listeningDay`) change often without the user expecting an immediate sync (§9.7).
 
-The **Sync** column says who projects: **B** both apps; **S** Studio only (the app keeps the records in its mirror); **A** the app only (Studio keeps them in its mirror). A device MUST keep and write back records of entities it does not project.
+The **Sync** column says who projects: **B** both apps; **S** Studio only (the app keeps the records in its mirror); **A** the app only (Studio keeps them in its mirror). A device MUST keep and write back records of entities it does not project. The class of an entity may widen in a minor version (A or S to B); a device that starts projecting an entity it only kept before follows §12.2 ("Newly projected entities").
 
 ### 7.3 Entities
 
@@ -791,7 +791,7 @@ App reading places. Sync: **A**. Id: `uid`.
 
 #### `userXref`
 
-User cross references. Sync: **A**. Id: `uid`.
+Own cross references: a link between two passages (§7.7). Sync: **B** (since minor 2; **A** before). Id: `uid`. `kind` and `label` since minor 2.
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -799,6 +799,30 @@ User cross references. Sync: **A**. Id: `uid`.
 | `to` | lww | `canonRange` | yes |  |
 | `note` | lww | `str<=2000` |  | `""` |
 | `createdAt` | lww | `ms` | yes |  |
+| `kind` | lww | `str<=32` |  | `""` |
+| `label` | lww | `str<=200` |  | `""` |
+
+#### `xrefChain`
+
+Chains of cross references: an ordered list of passages under a title (§7.7). Sync: **B**. Id: `uid`. Since minor 2.
+
+| Field | Kind | Type | Key | Default |
+|---|---|---|---|---|
+| `title` | lww | `str1<=200` | yes |  |
+| `intro` | lww | `str<=4000` |  | `""` |
+| `createdAt` | lww | `ms` | yes |  |
+| `updatedAt` | lww | `ms` |  | `0` |
+
+#### `xrefChainItem`
+
+One passage of a chain (§7.7). Sync: **B**. Id: `uid`. Since minor 2.
+
+| Field | Kind | Type | Key | Default |
+|---|---|---|---|---|
+| `chain` | lww | `uid` | yes |  |
+| `range` | lww | `canonRange` | yes |  |
+| `note` | lww | `str<=2000` |  | `""` |
+| `position` | lww | `int` |  | `0` |
 
 #### `audiobookState`
 
@@ -932,6 +956,16 @@ Since minor 1. "Continue reading at John 3:16 (from iPhone)" without ever moving
 
 Ordering by the stamp, not by `updatedAt`, keeps the decision causal: a device that read after merging another device's place stamps its own place later (§4.4), whatever the wall clocks say. A device SHOULD show the result quietly (start page, reader) with the place, the device name (from `device:<d>`) and the time, MUST NOT navigate without the user's action, and MAY let the user dismiss it (kept locally, never in the file). Following the offer is a change of place and writes `mine`, which ends the offer. A verse place in an edition the device does not have opens in its default edition; a work place that cannot be placed (the work is missing) is not offered. Vector `lastread-offer`.
 
+### 7.7 Own cross references and chains (`userXref`, `xrefChain`, `xrefChainItem`)
+
+Since minor 2. Passages are `canonRange`s of KJV-numbered canon ids (§7.1); verse `000` stands for the start of a whole chapter and `999` for its end. Only references and the user's own text travel, never text of an edition.
+
+**Links.** A `userXref` record links `from` to `to`. A link and its reverse (`from` and `to` swapped) are the same link: a device SHOULD NOT create a second record for a pair it already has in either direction, and shows a link at both ends. `kind` is the type of the link; the values of minor 2 are `""` (no type), `parallel`, `contrast`, `fulfilment`, `quotation` and `theme`. A device shows a value it does not know as no type and keeps it (§7.2 rule 5): it writes `kind` only when its user sets one, so a newer type is never lost on an older device. `label` is a short caption of the link. A device that cannot hold a link as it is (Studio: each side inside one book; at most 10,000 links) keeps the record in its mirror without projecting it.
+
+**Chains.** An `xrefChain` record is the chain (title, introduction); its passages are `xrefChainItem` records pointing to it by `chain`, ordered by `position` (ties: smaller id first). Positions need not be contiguous: a device that reorders writes the new `position` of every item it moved, and shows the items in that order. Deleting a chain deletes its items too: the deleter writes a tombstone for every item it holds. An item whose chain is missing or deleted is kept in the mirror and not shown. Studio holds at most 500 chains of at most 300 passages; records beyond that stay in its mirror unprojected.
+
+**Older devices.** A device of minor 1 or older keeps `kind`, `label` and the chain entities in its mirror and writes them back (§12.2); a Studio of minor 1 keeps `userXref` without projecting it (class A then). Nothing is lost in either direction.
+
 ## 8. Ids
 
 ### 8.1 Random uids
@@ -942,7 +976,7 @@ New local records of `uid` entities get 32 random lowercase hex digits. Studio's
 
 At creation and at join, rows that exist before linking get **seed uids**: `h32("sscloud-seed-v1|" + entity + "|" + canon(key))`, where `h32(s)` = the first 32 hex digits of SHA-256 of the UTF-8 of `s`, and `key` = `[dedupe key…, n]` with `n` the 0-based ordinal among local rows that share the dedupe key. The formula does not contain the syncId: two devices joining at the same moment with the same imported item produce the same uid (scenario `scenario-simultaneous-join`, plan hole H6a), and so do two devices that create two sync sets at once and merge them later (scenario `scenario-seed-two-sets`).
 
-Dedupe keys (anchors as `anchorKey`, §8.3, unless noted): bookmark `[anchor]`; highlight `[anchor with r, style]`; note `[anchor, createdAt]`; collection `[lowercased name]`; collectionItem `[collection, ref or anchor]`; memoryVerse `[ed, from, to]`; prayerList `[name]`; prayerItem `[list, title, createdAt]`; document `[title, createdAt]` (Studio documents with a 32-hex `item_uid` keep it); tag, folder, bookmarkCategory `[name]`; savedSearch `[kind, query]`. Derived-id entities (§8.3) need no seed. Other uid entities get random uids and are matched at a join only by id.
+Dedupe keys (anchors as `anchorKey`, §8.3, unless noted): bookmark `[anchor]`; highlight `[anchor with r, style]`; note `[anchor, createdAt]`; collection `[lowercased name]`; collectionItem `[collection, ref or anchor]`; memoryVerse `[ed, from, to]`; prayerList `[name]`; prayerItem `[list, title, createdAt]`; document `[title, createdAt]` (Studio documents with a 32-hex `item_uid` keep it); tag, folder, bookmarkCategory `[name]`; savedSearch `[kind, query]`; userXref `[a, b]` with `a`, `b` = `from` and `to` in ascending order (first by start, then by end), so a link and its reverse match (§7.7). Derived-id entities (§8.3) need no seed. Other uid entities get random uids and are matched at a join only by id.
 
 Join (a device with data):
 1. Read the file into the mirror without projecting; store `encExpected` (§10.4).
@@ -1231,6 +1265,13 @@ A minor version adds entities, fields, kinds of anchors in new entities, or pref
 
 Writers set `formatVersion.minor` to the highest minor they implement. Vectors `merge-unknown`, `scenario-unknown-minor` (plan hole H9).
 
+**Newly projected entities.** A minor may widen the class of an entity (§7.2) or add an entity a device already kept as unknown. A device that, after an update, projects an entity it only kept before MUST, in its first cycle with the new version:
+1. match its own rows of that entity to the live records of its mirror by the dedupe key (§8.2), as at a join: a matched row takes the record's id and its values are merged as stamped at the row's time (the copy rule included); unmatched rows get seed uids;
+2. project every live, complete and valid record of that entity in its mirror (records unchanged by the merge included);
+3. remember which entities it projects, so the step runs once.
+
+Rows created before the update are thus sent once, and records other devices wrote before the update appear without waiting for a change.
+
 ### 12.3 Changelog of the format
 
 See §16.
@@ -1322,6 +1363,8 @@ Open points (outside this spec's authority):
 - `.sscloud` vectors are reader vectors: writers are checked by decoding their output, not by comparing bytes, because DEFLATE output differs between libraries.
 
 ## 16. Changelog
+
+- **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. New cases in `schema-projection`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields and entities in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
 
 - **1.1** (2026-12-11, minor 1): new entity `lastRead` (one record per device, `volatile`) and the offer rule of §7.6 ("Continue reading … from <device>"); pref keys `shared.fontStep` and `app.contentLanguage` (§7.4). Rule 5 of §7.2: a value a device cannot use fully is limited only where it is used, never written back (`audiobookState.ratePct` 25 … 400 against players up to 200). Vectors `lastread-offer` (new kind `offer`), `scenario-clamp-no-echo`, new cases in `schema-projection`, `prefs`, `ids`. Writers that implement them write `formatVersion.minor = 1`. Readers of minor 0 keep `lastRead` records and the new pref keys in their mirror and write them back (§12.2); nothing else changes, so devices of both minors sync with each other.
 - **1.0** (2026-12-10, amendment before the first release): §9.2 a merged sibling is retired in two checked renames through a held name (normative), a copy under a held name needs the second rename only, a sibling is never deleted instead of renamed, a retired name too long for the folder is not attempted (deviation 33). Vectors `siblings-retired` (held names, `retiring`) and `scenario-siblings-retired` (a copy left under a held name). Desktops and scenario runners must follow; phones are not affected; the file format is unchanged.

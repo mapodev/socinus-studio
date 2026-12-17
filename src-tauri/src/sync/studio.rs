@@ -112,6 +112,22 @@ pub const SPECS: &[Spec] = &[
             ("font", &["font"]), ("toc", &["toc"]), ("cover", &["cover"]), ("created_at", &["createdAt"])] },
     Spec { entity: "bookBlock", table: "book_block", key: LocalKey::RowId, derived: false, anchor: false,
         cols: &[("project_id", &["project"]), ("position", &["position"]), ("kind", &["kind"]), ("data", &["data"]), ("created_at", &["createdAt"])] },
+    // format 1.2 (§7.7): own cross references and chains
+    Spec { entity: "userXref", table: "cross_link", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("from_canon", &["from"]), ("from_canon_end", &["from"]), ("to_canon", &["to"]), ("to_canon_end", &["to"]), ("kind", &["kind"]),
+            ("label", &["label"]), ("note", &["note"]), ("created_at", &["createdAt"])] },
+    Spec { entity: "xrefChain", table: "chain", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("title", &["title"]), ("intro", &["intro"]), ("created_at", &["createdAt"]), ("updated_at", &["updatedAt"])] },
+    Spec { entity: "xrefChainItem", table: "chain_member", key: LocalKey::RowId, derived: false, anchor: false,
+        cols: &[("chain_id", &["chain"]), ("position", &["position"]), ("canon_from", &["range"]), ("canon_to", &["range"]), ("note", &["note"])] },
+];
+
+/// The entities Studio projected before format 1.2: a link saved by an older version knows only
+/// these, so the others are newly projected entities (§12.2) on its first cycle after the update.
+pub const PROJECTED_BEFORE_1_2: &[&str] = &[
+    "bookmarkCategory", "bookmark", "highlight", "highlightLabel", "note", "folder", "document", "tag", "tagLink", "collection",
+    "collectionItem", "planState", "planDay", "memoryVerse", "prayerList", "prayerItem", "prayerLog", "savedSearch", "drillCard",
+    "bookProject", "bookBlock",
 ];
 
 /// Child tables whose changes are changes of a field of their parent record.
@@ -593,6 +609,32 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
                 ("conflictOf", conflict_of(c, "bookBlock", lkey)?),
             ]))
         })?,
+        "userXref" => one("SELECT from_canon, from_canon_end, to_canon, to_canon_end, kind, label, note, created_at FROM cross_link", &|r| {
+            Ok(obj(vec![
+                ("from", json!([r.get::<_, i64>(0)?, r.get::<_, i64>(1)?])),
+                ("to", json!([r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])),
+                ("kind", r.get::<_, String>(4)?.into()),
+                ("label", r.get::<_, String>(5)?.into()),
+                ("note", r.get::<_, String>(6)?.into()),
+                ("createdAt", r.get::<_, i64>(7)?.into()),
+            ]))
+        })?,
+        "xrefChain" => one("SELECT title, intro, created_at, updated_at FROM chain", &|r| {
+            Ok(obj(vec![
+                ("title", r.get::<_, String>(0)?.into()),
+                ("intro", r.get::<_, String>(1)?.into()),
+                ("createdAt", r.get::<_, i64>(2)?.into()),
+                ("updatedAt", r.get::<_, i64>(3)?.into()),
+            ]))
+        })?,
+        "xrefChainItem" => one("SELECT chain_id, position, canon_from, canon_to, note FROM chain_member", &|r| {
+            Ok(obj(vec![
+                ("chain", uid_ref(c, "xrefChain", r.get(0)?)?),
+                ("position", r.get::<_, i64>(1)?.into()),
+                ("range", json!([r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])),
+                ("note", r.get::<_, String>(4)?.into()),
+            ]))
+        })?,
         _ => None,
     };
     if let Some(r) = row.as_mut() {
@@ -637,6 +679,14 @@ fn i(f: &Row, k: &str) -> R<i64> {
 
 fn b(f: &Row, k: &str) -> bool {
     f.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// A `canonRange` field as `[from, to]`.
+fn passage(f: &Row, k: &str) -> R<[i64; 2]> {
+    match f.get(k).and_then(Value::as_array).map(|a| a.iter().map(Value::as_i64).collect::<Vec<_>>()).as_deref() {
+        Some([Some(a), Some(b)]) => Ok([*a, *b]),
+        _ => pend(&format!("{k} not a passage")),
+    }
 }
 
 fn anchor_of(ctx: &Ctx<'_>, f: &Row) -> R<Anchor> {
@@ -857,6 +907,66 @@ pub fn write(ctx: &Ctx<'_>, entity: &str, id: &str, lkey: Option<&str>, f: &Row)
             set_conflict(c, "bookBlock", &k, &f["conflictOf"])?;
             k
         }
+        "userXref" => {
+            use crate::user::crosslinks::{check_range, KINDS, MAX_LINKS};
+            let (from, to) = (passage(f, "from")?, passage(f, "to")?);
+            // a link the cross-references panel cannot hold (one book per side) stays in the mirror
+            if check_range(&from).is_err() || check_range(&to).is_err() {
+                return pend("link across books");
+            }
+            // a type this version does not know is shown as none and kept in the record (§7.7)
+            let kind = s(f, "kind")?;
+            let kind = if KINDS.contains(&kind) { kind } else { "" };
+            let new = lkey.and_then(|k| k.parse::<i64>().ok()).is_none_or(|id| {
+                !c.query_row("SELECT EXISTS (SELECT 1 FROM cross_link WHERE id = ?1)", [id], |r| r.get::<_, bool>(0)).unwrap_or(false)
+            });
+            if new {
+                let total: i64 = c.query_row("SELECT count(*) FROM cross_link", [], |r| r.get(0))?;
+                // the same pair (either direction) twice is one link here: the second waits
+                let twin: bool = c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM cross_link WHERE (from_canon = ?1 AND from_canon_end = ?2 AND to_canon = ?3 AND to_canon_end = ?4)
+                        OR (from_canon = ?3 AND from_canon_end = ?4 AND to_canon = ?1 AND to_canon_end = ?2))",
+                    params![from[0], from[1], to[0], to[1]],
+                    |r| r.get(0),
+                )?;
+                if total >= MAX_LINKS || twin {
+                    return pend("link limit or same link");
+                }
+            }
+            upsert(c, "cross_link", lkey, &["from_canon", "from_canon_end", "to_canon", "to_canon_end", "kind", "label", "note", "created_at", "updated_at"], vec![
+                int(from[0]), int(from[1]), int(to[0]), int(to[1]), text(kind), text(s(f, "label")?), text(s(f, "note")?), int(i(f, "createdAt")?), int(now),
+            ])?
+        }
+        "xrefChain" => {
+            use crate::user::crosslinks::MAX_CHAINS;
+            let exists = lkey.and_then(|k| k.parse::<i64>().ok()).is_some_and(|id| {
+                c.query_row("SELECT EXISTS (SELECT 1 FROM chain WHERE id = ?1)", [id], |r| r.get::<_, bool>(0)).unwrap_or(false)
+            });
+            if !exists && c.query_row("SELECT count(*) FROM chain", [], |r| r.get::<_, i64>(0))? >= MAX_CHAINS {
+                return pend("chain limit");
+            }
+            let title = s(f, "title")?.trim();
+            if title.is_empty() || title.chars().count() > crate::user::crosslinks::MAX_TITLE {
+                return pend("chain title");
+            }
+            upsert(c, "chain", lkey, &["title", "intro", "created_at", "updated_at"], vec![text(title), text(s(f, "intro")?), int(i(f, "createdAt")?), int(upd)])?
+        }
+        "xrefChainItem" => {
+            use crate::user::crosslinks::{check_range, MAX_MEMBERS};
+            let chain = local_ref(c, "xrefChain", &f["chain"])?.ok_or_else(|| Pend("chain".into()))?;
+            let range = passage(f, "range")?;
+            if check_range(&range).is_err() {
+                return pend("passage across books");
+            }
+            let moved_in = lkey.and_then(|k| k.parse::<i64>().ok()).is_none_or(|id| {
+                c.query_row("SELECT chain_id FROM chain_member WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok() != Some(chain)
+            });
+            if moved_in && c.query_row("SELECT count(*) FROM chain_member WHERE chain_id = ?1", [chain], |r| r.get::<_, i64>(0))? >= MAX_MEMBERS as i64 {
+                return pend("chain full");
+            }
+            upsert(c, "chain_member", lkey, &["chain_id", "position", "canon_from", "canon_to", "note"],
+                vec![int(chain), int(i(f, "position")?), int(range[0]), int(range[1]), text(s(f, "note")?)])?
+        }
         other => return pend(&format!("{other} is not projected")),
     };
     Ok(key)
@@ -892,6 +1002,12 @@ pub fn dedupe_key(entity: &str, f: &Map<String, Value>) -> Option<Vec<Value>> {
         "prayerItem" => vec![g("list"), g("title"), g("createdAt")],
         "document" => vec![g("title"), g("createdAt")],
         "savedSearch" => vec![g("kind"), g("query")],
+        // a link and its reverse are the same link (§7.7, §8.2)
+        "userXref" => {
+            let (a, b) = (g("from"), g("to"));
+            let k = |v: &Value| (v[0].as_i64().unwrap_or(0), v[1].as_i64().unwrap_or(0));
+            if k(&b) < k(&a) { vec![b, a] } else { vec![a, b] }
+        }
         _ => return None,
     })
 }

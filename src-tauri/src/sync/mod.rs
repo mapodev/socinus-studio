@@ -50,6 +50,8 @@ mod tests_shared;
 mod tests_siblings;
 #[cfg(test)]
 mod tests_vectors;
+#[cfg(test)]
+mod tests_xref;
 
 use std::fmt;
 

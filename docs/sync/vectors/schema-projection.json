@@ -569,6 +569,276 @@
       },
       "expect": "quarantine",
       "reason": "anchor"
+    },
+    {
+      "entity": "userXref",
+      "record": {
+        "id": "00000000000000000000000000000011",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "from": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              43003016,
+              43003016
+            ]
+          },
+          "to": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              45005008,
+              45005008
+            ]
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "from": [
+          43003016,
+          43003016
+        ],
+        "to": [
+          45005008,
+          45005008
+        ],
+        "note": "",
+        "createdAt": 1796774400000,
+        "kind": "",
+        "label": ""
+      }
+    },
+    {
+      "entity": "userXref",
+      "record": {
+        "id": "00000000000000000000000000000012",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "from": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              23053005,
+              23053006
+            ]
+          },
+          "to": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              40008017,
+              40008017
+            ]
+          },
+          "note": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "Jesaja 53"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          },
+          "kind": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "prophecy"
+          },
+          "label": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "Heilung"
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "from": [
+          23053005,
+          23053006
+        ],
+        "to": [
+          40008017,
+          40008017
+        ],
+        "note": "Jesaja 53",
+        "createdAt": 1796774400000,
+        "kind": "prophecy",
+        "label": "Heilung"
+      }
+    },
+    {
+      "entity": "userXref",
+      "record": {
+        "id": "00000000000000000000000000000013",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "from": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              43003016,
+              43003016
+            ]
+          },
+          "to": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              45005008,
+              45005008
+            ]
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          },
+          "kind": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 7
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "kind"
+    },
+    {
+      "entity": "xrefChain",
+      "record": {
+        "id": "00000000000000000000000000000014",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "title": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "Christus und der Vater"
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "title": "Christus und der Vater",
+        "intro": "",
+        "createdAt": 1796774400000,
+        "updatedAt": 0
+      }
+    },
+    {
+      "entity": "xrefChain",
+      "record": {
+        "id": "00000000000000000000000000000015",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "title": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "   "
+          },
+          "createdAt": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 1796774400000
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "title"
+    },
+    {
+      "entity": "xrefChainItem",
+      "record": {
+        "id": "00000000000000000000000000000016",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "chain": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "00000000000000000000000000000014"
+          },
+          "range": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              43014028,
+              43014028
+            ]
+          },
+          "position": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": 3
+          }
+        }
+      },
+      "expect": "fields",
+      "fields": {
+        "chain": "00000000000000000000000000000014",
+        "range": [
+          43014028,
+          43014028
+        ],
+        "note": "",
+        "position": 3
+      }
+    },
+    {
+      "entity": "xrefChainItem",
+      "record": {
+        "id": "00000000000000000000000000000017",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "range": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              43014028,
+              43014028
+            ]
+          }
+        }
+      },
+      "expect": "incomplete",
+      "reason": "chain"
+    },
+    {
+      "entity": "xrefChainItem",
+      "record": {
+        "id": "00000000000000000000000000000018",
+        "del": {
+          "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+          "v": false
+        },
+        "f": {
+          "chain": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": "00000000000000000000000000000014"
+          },
+          "range": {
+            "h": "1796774400001.0000.bbbbbbbbbbbbbbbb",
+            "v": [
+              43014029,
+              43014028
+            ]
+          }
+        }
+      },
+      "expect": "quarantine",
+      "reason": "range"
     }
   ]
 }

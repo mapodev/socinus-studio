@@ -77,3 +77,19 @@ describe('sync indicator', () => {
     expect(countRows(Array.from({ length: 10_000 }, () => ['note', 1] as [string, number])).total).toBe(200);
   });
 });
+
+describe('entity labels', () => {
+  it('name every entity of the sync catalogue in German, English and Polish', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dictionaries } = await import('../i18n');
+    await import('./indicatorTexts');
+    const { ENTITY_LABELS } = await import('./indicatorLogic');
+    const cat = JSON.parse(readFileSync('docs/sync/catalogue.json', 'utf8')) as { entities: Record<string, unknown> };
+    const labels: readonly string[] = ENTITY_LABELS;
+    for (const e of Object.keys(cat.entities)) {
+      expect(labels, e).toContain(e);
+      for (const lang of ['de', 'en', 'pl'] as const) expect(dictionaries()[lang][`syncEnt.${e}`], `${lang} ${e}`).toBeTruthy();
+    }
+    expect(countRows([['xrefChain', 2], ['xrefChainItem', 5]]).rows.map((r) => r.key)).toEqual(['syncEnt.xrefChainItem', 'syncEnt.xrefChain']);
+  });
+});

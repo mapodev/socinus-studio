@@ -17,12 +17,11 @@
 //! [`MAX_MEMBERS`] members each). Every user-initiated change is one undoable action
 //! (`commands::crosslinks`); the undo journal covers the tables through its triggers.
 //!
-//! Sync: local. The shared catalogue (`docs/sync/catalogue.json`) has the Socinus Bible app's own
-//! cross references as entity `userXref` with sync class **A** (only the app projects it; Studio
-//! keeps the records in its mirror untouched). Projecting it here needs a catalogue change (class
-//! B, and fields for type and label) agreed with the app; until then the app's links come in
-//! through its backup file (`user::mobile`, list `userXrefs`). Both kinds travel in `.szbackup`
-//! (`crossLinks`, `chains`).
+//! Sync (format 1.2, `docs/sync/SPEC.md` §7.7): links are the catalogue entity `userXref` (class
+//! B, shared with the Socinus Bible app, which writes them without type and label up to its minor
+//! 1), chains `xrefChain` with their passages `xrefChainItem`; the projection lives in
+//! `sync::studio`. The app's links also come in through its backup file (`user::mobile`, list
+//! `userXrefs`). Both kinds travel in `.szbackup` (`crossLinks`, `chains`).
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};

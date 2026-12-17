@@ -190,6 +190,7 @@ fn apply_tx(
             db::set_applying(&tx, true)?;
             let cat = engine.cat.clone();
             let mut local = DbLocal::new(&tx, content, &cat);
+            db::upgrade_projection(engine, &mut local, engine.wall(at))?;
             db::stamp_captures(engine, &mut local)?;
             let guarded;
             let opts = if guard {
@@ -251,6 +252,8 @@ pub fn stamp(conn: &mut Connection, engine: &mut Engine) -> Result<usize> {
     let tx = conn.transaction()?;
     let cat = engine.cat.clone();
     let mut local = DbLocal::new(&tx, &super::anchor::NoContent, &cat);
+    // rows of newly projected entities are matched to the mirror before a capture names them
+    db::upgrade_projection(engine, &mut local, engine.wall(crate::user::now_ms()))?;
     let n = db::stamp_captures(engine, &mut local)?;
     local.check()?; // a lost stamp rolls the pass back: the captures stay for the next one
     db::save_state(&tx, engine)?;

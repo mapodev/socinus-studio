@@ -30,6 +30,7 @@ export const FLOW_FILES = [
   'progress.mjs',
   'rntedition.mjs',
   'sync.mjs',
+  'syncdata.mjs',
   'settings.mjs',
   'guard.mjs',
   'mcp.mjs',
