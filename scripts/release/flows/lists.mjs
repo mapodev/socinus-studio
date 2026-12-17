@@ -181,7 +181,7 @@ export default {
               await waitFor(() => el.querySelector('.collection-title')?.textContent?.includes(${JSON.stringify(RENAMED)}), 5000, 'list selected again').catch(() => null);
               return { rule: stored?.rule ?? null, listed, frozen: !!frozen, smartGone };
             `);
-            ctx.check('"New smart list" stores the highlight rule', JSON.stringify(r.rule) === JSON.stringify({ kind: 'highlight', colors: ['violet'] }), r);
+            ctx.check('"New smart list" stores the highlight rule', r.rule?.kind === 'highlight' && JSON.stringify(r.rule.colors) === JSON.stringify(['violet']) && Object.keys(r.rule).length === 2, r);
             ctx.check('the smart list lists the highlighted John 3:16', r.listed === true, r);
             ctx.check('"Convert to a normal verse list" stores a verse list with the verse', r.frozen === true, r);
             ctx.check('the smart list is gone after converting', r.smartGone === true, r);
