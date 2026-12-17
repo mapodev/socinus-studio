@@ -990,6 +990,15 @@ Known limits: a delete concurrent with a reading on another device is resolved f
 
 **Older devices.** An app of minor 1 projects the records as before (it sees Studio's readings as read chapters) and keeps `lastReadAt` and the per-device fields. A Studio of minor 1 keeps the records without projecting them. Nothing is lost in either direction.
 
+### 7.9 Open items between the apps (non-normative)
+
+Records of these entities are kept, merged and written back by Studio unchanged (§7.2), so nothing is lost; they are not projected there yet. Each needs a decision before either app changes:
+
+- **`customPlan`**: Studio stores the plan's spec (`studioSpec`) and computes its days; the format requires `readings` (type `readings`, one entry per day). The entry format of `readings` is not yet written down in this spec. Needed from the app team: the exact entry shape the app writes (proposal: an array of `canonRange` passages per day), so Studio can write `readings` for its plans and project plans the app created without `studioSpec`.
+- **`history`**: one record per target (§8.3 derived id from `anchorKey(target)`), Studio stores one row per visit. Studio can project it as the newest visit per target; not done yet because navigation history is ephemeral (§5.9) and of low value across devices.
+- **`slideDeck`** (class S): Studio's decks are files in its data folder, outside the change capture of `user.db`; projecting them needs the decks moved into `user.db` first. The app is not affected.
+- **Clean up deleted entries** (§5.7 "Too large"): a writer may drop tombstones older than 30 days, but a follower adopts a drop only for tombstones older than the hard-cap age (365 days, §5.7 "Following a drop") and would write the younger ones back. Before Studio offers the clean-up, the follower rule needs the drop's age limit (proposal: a header field `dropAgeMs`, readers of older minors keep using 365 days, which only delays the clean-up). Needs agreement and the app's follower change.
+
 ## 8. Ids
 
 ### 8.1 Random uids
