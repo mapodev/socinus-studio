@@ -91,7 +91,7 @@ import { DocumentList } from '../study/DocumentList';
 import { Backlinks } from '../notes/WikiParts';
 import { RepeatHint } from '../preachinglog/RepeatHint';
 import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
-import { sermonRanges } from '../dossier/docCheck';
+import { sermonRanges } from '../dossier/docCheckRanges';
 import { FIND_ROOT } from '../../app/find/registry';
 
 export function SermonPanel(props: PanelProps) {

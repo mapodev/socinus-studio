@@ -18,7 +18,7 @@ import { rangeLabel, type CanonRange } from '../../app/docTitle';
 import { Floating } from '../../app/floating';
 import { openDossier } from '../../app/workspaceApi';
 import { termLabel } from './terms';
-import { checkSummary, chipDossiers } from './docCheck';
+import { checkSummary, chipDossiers } from './docCheckRanges';
 import type { KeyPassage } from '../textcrit/keyPassages';
 import './texts';
 import './checkTexts';

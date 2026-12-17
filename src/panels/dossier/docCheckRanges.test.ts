@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocJson } from '../../ipc/api';
-import { BADGES_PER_CHIP, CHECK_MAX_RANGES, checkSummary, chipDossiers, distinctRanges, noteRanges, sermonRanges, studyRanges, textRanges } from './docCheck';
+import { BADGES_PER_CHIP, CHECK_MAX_RANGES, checkSummary, chipDossiers, distinctRanges, noteRanges, sermonRanges, studyRanges, textRanges } from './docCheckRanges';
 import { newSermon, type SermonDoc } from '../sermon/model';
 import type { StudyDoc } from '../study/model';
 

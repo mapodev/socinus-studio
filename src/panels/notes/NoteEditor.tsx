@@ -27,7 +27,7 @@ import { openWikiLink, wikiAttrsOf } from './wikiOpen';
 import { Backlinks, WikiSuggestPopup } from './WikiParts';
 import { DossierBadges, dossierBadgesKey } from './dossierBadges';
 import { DocCheckButton } from '../dossier/DocCheck';
-import { noteRanges } from '../dossier/docCheck';
+import { noteRanges } from '../dossier/docCheckRanges';
 import { openDossier } from '../../app/workspaceApi';
 import { FIND_ROOT } from '../../app/find/registry';
 import { openTextEchoes } from '../echoes/open';

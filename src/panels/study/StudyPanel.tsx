@@ -38,7 +38,7 @@ import { DocumentList } from './DocumentList';
 import { anchorKey, resolveCached } from './quoteCache';
 import { Backlinks } from '../notes/WikiParts';
 import { DocCheckButton, DossierBadges } from '../dossier/DocCheck';
-import { studyRanges } from '../dossier/docCheck';
+import { studyRanges } from '../dossier/docCheckRanges';
 import { FIND_ROOT } from '../../app/find/registry';
 
 /** Passage of the link group as text ("Jak 1,19–27"), the default of a new study. */

@@ -8,7 +8,7 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { chipDossiers } from '../dossier/docCheck';
+import { chipDossiers } from '../dossier/docCheckRanges';
 import { WIKI_LINK } from './wikiShared';
 
 export interface BadgeSpot {
