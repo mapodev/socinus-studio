@@ -339,6 +339,18 @@
         "Handout as PDF…",
         "Materiały jako PDF…"
        ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "export-rnt-edition",
+       "label": [
+        "Rakówer NT 1630 als Leseausgabe …",
+        "RNT 1630 Reading Edition…",
+        "NT Rakowski 1630 – wydanie do czytania…"
+       ]
       }
      ]
     },

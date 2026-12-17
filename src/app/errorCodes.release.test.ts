@@ -20,6 +20,7 @@ import { backendNote } from '../panels/search/backendNote';
 import { grammarErrorKey } from '../ipc/grammar';
 import { liveErrorText } from '../live/errors';
 import { shelfErrorKey } from '../panels/mybooks/model';
+import { rntEditionErrorText } from './rntedition/errors';
 import type { AutoView } from '../ipc/backup';
 // Registers the texts of every explainer below (they import them as well; explicit on purpose).
 import '../panels/modules/texts';
@@ -181,6 +182,8 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
   },
   // Live Studio `liveErrorText`: `[live] <category>: <detail>` → `live.err.<category>` (+ detail).
   { match: (c) => c === 'live', explain: (c, lang) => liveErrorText(new Error(sample(c)), tr(lang)) },
+  // RNT reading edition dialog `rntEditionErrorText`: `[rnt-edition-…]` → `rntedition.*`.
+  { match: (c) => c.startsWith('rnt-edition-'), explain: (c, lang) => rntEditionErrorText(new Error(sample(c)), tr(lang)) },
   // BookBuilderPanel (inline): `[book-exists] <path>` → `book.exists`.
   { match: (c) => c === 'book-exists', explain: (_c, lang) => translate(lang, 'book.exists', { path: '/x/book.pdf' }) },
 ];

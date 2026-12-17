@@ -20,6 +20,7 @@ pub mod menu;
 pub mod modules;
 pub mod user;
 pub mod pdf;
+pub mod rntedition;
 pub mod sessions;
 pub mod shots;
 #[cfg(debug_assertions)]

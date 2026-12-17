@@ -305,8 +305,14 @@ impl SaveTickets {
 pub static SAVE_TICKETS: SaveTickets = SaveTickets::new();
 
 /// File kinds a save ticket can be issued for: (kind, extension, filter label).
-const SAVE_KINDS: [(&str, &str, &str); 5] =
-    [("pdf", "pdf", "PDF"), ("md", "md", "Markdown"), ("png", "png", "PNG"), ("csv", "csv", "CSV"), ("json", "json", "JSON")];
+const SAVE_KINDS: [(&str, &str, &str); 6] = [
+    ("pdf", "pdf", "PDF"),
+    ("md", "md", "Markdown"),
+    ("png", "png", "PNG"),
+    ("csv", "csv", "CSV"),
+    ("json", "json", "JSON"),
+    ("epub", "epub", "EPUB"),
+];
 
 /// Text file kinds [`save_text_file`] writes.
 const TEXT_KINDS: [&str; 3] = ["md", "csv", "json"];
@@ -320,7 +326,7 @@ pub struct SaveTarget {
     pub path: String,
 }
 
-/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`) named `name`; returns a ticket
+/// Shows the save dialog for a file of `kind` (`pdf`, `md`, `png`, `csv`, `json`, `epub`) named `name`; returns a ticket
 /// for that file, `None` if the dialog was cancelled. The dialog waits on the blocking pool: held
 /// open for minutes, it must not occupy an async runtime worker.
 #[tauri::command]

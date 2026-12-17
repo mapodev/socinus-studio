@@ -11,6 +11,7 @@ import '../../panels/notes/notes.css';
 import { usePack } from '../studypack/store';
 import { useCopyVerses } from '../copyverses/store';
 import { useLinkDialog } from '../crosslinks/store';
+import { useRntEdition } from '../rntedition/store';
 import { useT } from '../i18n';
 import { PLATFORM } from '../platform';
 import { useSettings } from '../store';
@@ -28,6 +29,7 @@ const BackupDialog = lazy(() => import('../../panels/notes/BackupDialog').then((
 const PackDialog = lazy(() => import('../studypack/PackDialog').then((m) => ({ default: m.PackDialog })));
 const CopyVersesDialog = lazy(() => import('../copyverses/CopyVersesDialog').then((m) => ({ default: m.CopyVersesDialog })));
 const LinkDialog = lazy(() => import('../crosslinks/LinkDialog').then((m) => ({ default: m.LinkDialog })));
+const RntEditionDialog = lazy(() => import('../rntedition/RntEditionDialog').then((m) => ({ default: m.RntEditionDialog })));
 
 /** In-app menu bar (Windows/Linux only; macOS has the native bar and renders nothing here). */
 export function AppMenuBar() {
@@ -134,6 +136,7 @@ export function MenuDialogs() {
   const packOpen = usePack((s) => s.mode !== null);
   const copyOpen = useCopyVerses((s) => s.request !== null);
   const linkOpen = useLinkDialog((s) => s.request !== null);
+  const rntOpen = useRntEdition((s) => s.open);
   // Automatic backups and reload after a restore (F19).
   useBackupAgent();
   return (
@@ -158,6 +161,11 @@ export function MenuDialogs() {
       {linkOpen && (
         <Suspense fallback={null}>
           <LinkDialog />
+        </Suspense>
+      )}
+      {rntOpen && (
+        <Suspense fallback={null}>
+          <RntEditionDialog />
         </Suspense>
       )}
     </>

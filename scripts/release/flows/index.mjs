@@ -28,6 +28,7 @@ export const FLOW_FILES = [
   'runsheet.mjs',
   'quiz.mjs',
   'progress.mjs',
+  'rntedition.mjs',
   'settings.mjs',
   'guard.mjs',
   'mcp.mjs',

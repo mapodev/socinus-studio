@@ -71,4 +71,16 @@ export type {
 export { linksApi, packApi, DEEPLINK_OPEN } from './links';
 export type { Incoming, PackApplied, PackCatalog, PackChoice, PackEntry, PackPreview, PackSection, PackSelection, PackStatus } from './links';
 export { citeApi } from './cite';
+export { rntEditionApi, RNT_EDITION_MAX_VERSES, RNT_EDITION_PROGRESS } from './rntedition';
+export type {
+  RntEditionBook,
+  RntEditionFormat,
+  RntEditionInfo,
+  RntEditionLayout,
+  RntEditionProgress,
+  RntEditionRequest,
+  RntEditionSaved,
+  RntNotePlacement,
+  RntVerseNumbers,
+} from './rntedition';
 export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';

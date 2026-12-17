@@ -12,7 +12,7 @@ pub mod translit;
 pub mod world;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use serde::{Deserialize, Serialize};
 use typst::diag::{SourceDiagnostic, Warned};
@@ -109,7 +109,7 @@ pub enum Paper {
 }
 
 impl Paper {
-    fn typst_name(self) -> &'static str {
+    pub(crate) fn typst_name(self) -> &'static str {
         match self {
             Paper::A4 => "a4",
             Paper::A5 => "a5",
@@ -165,8 +165,14 @@ fn diagnostics(diags: &[SourceDiagnostic]) -> String {
 
 /// Typesets a finished data document (output of [`data::build`]) with a template.
 pub fn typeset(template: Template, doc: &serde_json::Value) -> Result<PagedDocument> {
+    typeset_source(template.source(), doc)
+}
+
+/// Typesets a data document with a template source outside [`Template`] (the RNT reading edition,
+/// `crate::rntedition`, which the PDF panel commands never typeset).
+pub fn typeset_source(source: &'static str, doc: &serde_json::Value) -> Result<PagedDocument> {
     let json = serde_json::to_vec(doc).map_err(|e| ContentError::Other(e.to_string()))?;
-    let world = world::StudioWorld::new(template.source(), json);
+    let world = world::StudioWorld::new(source, json);
     let Warned { output, warnings } = typst::compile::<PagedDocument>(&world);
     // Memoisation caches of Typst grow with every compilation; keep only recent entries.
     typst::comemo::evict(8);

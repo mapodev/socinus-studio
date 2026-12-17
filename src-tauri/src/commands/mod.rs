@@ -74,6 +74,7 @@ pub mod instant;
 pub mod live;
 pub mod quitsave;
 pub mod userlane;
+pub mod rntedition;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -370,6 +371,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         pdf::pdf_render,
         pdf::pdf_save,
         pdf::pdf_open,
+        rntedition::rnt_edition_info,
+        rntedition::rnt_edition_export,
+        rntedition::rnt_edition_cancel,
         context::context_for_verse,
         context::context_passages,
         context::context_heat,

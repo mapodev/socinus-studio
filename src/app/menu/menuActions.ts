@@ -23,6 +23,7 @@ import { installTopicPathActions } from '../../panels/topics/ctxItems';
 import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
+import { openRntEdition } from '../rntedition/store';
 import { routeUndo } from '../undo/keys';
 import '../copyverses/ctxItems'; // registers `copy-verses` (Edit › Copy Bible Verses…)
 import '../../live/action'; // registers `live-studio` (one box: Open Live Studio)
@@ -204,6 +205,8 @@ export function installMenuActions(): void {
   menuAction('backup-export', () => useUi.getState().openBackup('export'), { keywords: 'backup sicherung kopia export' });
   menuAction('backup-import', () => useUi.getState().openBackup('import'), { keywords: 'restore import wiederherstellen przywróć socinus bible backup' });
   menuAction('pack-export', () => usePack.getState().openExport(), { keywords: 'study pack studienpaket pakiet share teilen sstudy export class kurs' });
+  // RNT 1630 reading edition as PDF or EPUB (FEATURES B31b).
+  menuAction('export-rnt-edition', () => openRntEdition(), { keywords: 'racovian rakow raków rnt 1630 reading edition leseausgabe wydanie epub ebook e-book pdf print drucken druk new testament' });
   menuAction('pack-import', () => usePack.getState().openImport(), { keywords: 'study pack studienpaket pakiet import sstudy merge' });
   // Personal books (F13): pick a file → book in one step; the clipboard (web page or text) → book.
   menuAction('new-book', () => requestShelf({ kind: 'pick' }), { item: 'import-book', keywords: 'personal book eigenes buch własna książka docx odt word markdown html pdf epub' });

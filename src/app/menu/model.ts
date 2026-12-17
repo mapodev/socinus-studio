@@ -163,6 +163,8 @@ export const MENUS: readonly TopMenu[] = [
         SEP,
         item('export-slides', ['Präsentation als PDF …', 'Slides as PDF…', 'Prezentacja jako PDF…'], { enabled: 'slides' }),
         item('export-handout', ['Handzettel als PDF …', 'Handout as PDF…', 'Materiały jako PDF…'], { enabled: 'slides' }),
+        SEP,
+        item('export-rnt-edition', ['Rakówer NT 1630 als Leseausgabe …', 'RNT 1630 Reading Edition…', 'NT Rakowski 1630 – wydanie do czytania…']),
       ]),
       item('print', ['Drucken …', 'Print…', 'Drukuj…'], { keys: 'mod+p', enabled: 'doc' }),
       SEP,
