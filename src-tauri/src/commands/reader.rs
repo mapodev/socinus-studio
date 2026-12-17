@@ -176,7 +176,7 @@ pub(crate) fn words_and_strongs(
     if ids.is_empty() && extra.is_empty() {
         return Ok((vec![], vec![]));
     }
-    store.with(Db::Bible, |c| {
+    store.read(Db::Bible, |c| {
         let mut text = WordText::new(c, lang);
         let words = load_words(&mut text, c, ids)?;
         let mut keys: BTreeSet<(String, i64)> = extra.iter().cloned().collect();
@@ -426,7 +426,16 @@ fn chapter_verses(c: &Connection, vid: i64, book: i64, chapter: i64) -> Result<V
 }
 
 /// Loads a chapter of a version with everything the reader shows (without the guard check).
+/// An edition of the Bible file reads everything in one read transaction (chapter switch
+/// budget, D5: some 600 statements, half the time went into taking the file lock per statement).
 pub fn load_chapter(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<ChapterData> {
+    if locate_version(version) == Db::Bible {
+        return store.read(Db::Bible, |_| load_chapter_parts(store, version, book, chapter, lang));
+    }
+    load_chapter_parts(store, version, book, chapter, lang)
+}
+
+fn load_chapter_parts(store: &ContentStore, version: &str, book: i64, chapter: i64, lang: Lang) -> Result<ChapterData> {
     let db = locate_version(version);
     let mut data = store.with(db, |c| {
         let vid = version_id(c, version)?;

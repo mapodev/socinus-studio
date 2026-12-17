@@ -521,6 +521,35 @@ impl ContentStore {
         self.pool(db)?.with(f)
     }
 
+    /// [`ContentStore::with`] in one read transaction: the statements of `f` (and of every nested
+    /// `with` on this file) share one lock and one check of the file and of the attached open data
+    /// package, instead of taking them once per statement (about 50 µs a statement on Windows; a
+    /// chapter with its words and lexicon summaries runs several hundred). A transaction already
+    /// open on the connection is kept; imported modules run as with [`ContentStore::with`].
+    pub fn read<T>(&self, db: Db, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if matches!(db, Db::Module(_)) {
+            return self.with(db, f);
+        }
+        self.with(db, |c| {
+            if !c.is_autocommit() {
+                return f(c);
+            }
+            c.execute_batch("BEGIN")?;
+            /// Ends the transaction however `f` ends (an error or a panic included), so the
+            /// connection goes back to the pool without a lock held.
+            struct End<'a>(&'a Connection);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    if !self.0.is_autocommit() {
+                        let _ = self.0.execute_batch("COMMIT");
+                    }
+                }
+            }
+            let _end = End(c);
+            f(c)
+        })
+    }
+
     /// The pool of `db`; an optional file is opened on its first use (each connection checked as
     /// at the start; a failure is reported to this caller and tried again on the next use).
     fn pool(&self, db: Db) -> Result<&Pool> {
@@ -792,6 +821,32 @@ mod pool_tests {
         });
         held_rx.recv_timeout(Duration::from_secs(5)).expect("connection held");
         release_tx
+    }
+
+    /// `read` runs its statements and those of nested calls in one transaction, and the connection
+    /// leaves it however the closure ends: a value, an error or a panic.
+    #[test]
+    fn read_shares_one_transaction_and_always_ends_it() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);").unwrap();
+        let store = ContentStore::from_connections(Path::new("."), vec![(Db::Bible, vec![c])], false);
+        let autocommit = || store.with(Db::Bible, |c| Ok(c.is_autocommit())).unwrap();
+        let n: i64 = store
+            .read(Db::Bible, |c| {
+                assert!(!c.is_autocommit(), "a transaction is open");
+                let inner = store.read(Db::Bible, |c| Ok((c.is_autocommit(), c.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))?)))?;
+                let nested = store.with(Db::Bible, |c| Ok(c.is_autocommit()))?;
+                assert_eq!((inner.0, nested), (false, false), "nested calls run in the same transaction");
+                Ok(inner.1)
+            })
+            .unwrap();
+        assert_eq!(n, 1);
+        assert!(autocommit(), "ended after a value");
+        assert!(store.read(Db::Bible, |c| Ok(c.query_row("SELECT x FROM missing", [], |r| r.get::<_, i64>(0))?)).is_err());
+        assert!(autocommit(), "ended after an error");
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.read(Db::Bible, |_| -> Result<()> { panic!("boom") })));
+        assert!(panicked.is_err());
+        assert!(autocommit(), "ended after a panic");
     }
 
     /// A long query on the first connection does not stall callers once another connection frees
