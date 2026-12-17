@@ -399,7 +399,8 @@ fn echoes_for(store: &ContentStore, idx: &SemanticIndex, query: Query<'_>, scope
     }
     let pool: Vec<(i64, f32)> = idx.rank_docs(&query.vector, docs.into_iter(), ECHO_POOL).into_iter().map(|(d, s)| (idx.ref_of(d), s)).collect();
     let ids: Vec<i64> = pool.iter().map(|p| p.0).collect();
-    let (rows, refs) = store.with(Db::Library, |c| Ok((hit_rows(c, &ids)?, block_refs(c, &ids)?)))?;
+    // One read transaction: `block_refs` runs one statement per candidate (up to ECHO_POOL).
+    let (rows, refs) = store.read(Db::Library, |c| Ok((hit_rows(c, &ids)?, block_refs(c, &ids)?)))?;
     let mut ranked: Vec<Cand> = pool
         .iter()
         .filter_map(|&(id, score)| {
